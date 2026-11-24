@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -18,12 +20,57 @@ import (
 
 type ClashProxyHandler struct {
 	settingsSvc *service.SettingsService
+	selector    proxySelector
 }
 
-func NewClashProxyHandler(settingsSvc *service.SettingsService) *ClashProxyHandler {
+type proxySelector interface {
+	SelectProxy(group, member string) error
+}
+
+func NewClashProxyHandler(settingsSvc *service.SettingsService, selector proxySelector) *ClashProxyHandler {
 	return &ClashProxyHandler{
 		settingsSvc: settingsSvc,
+		selector:    selector,
 	}
+}
+
+func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
+	// Use the original encoded path so a slash inside a group name is not
+	// confused with a separator. The Clash route matches a single segment.
+	escapedName := strings.TrimPrefix(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
+	escapedName = strings.TrimSuffix(escapedName, "/")
+	if escapedName == "" || strings.Contains(escapedName, "/") {
+		c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
+		return
+	}
+	group, err := url.PathUnescape(escapedName)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid proxy name"})
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)).Decode(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "Body invalid"})
+		return
+	}
+	if err := h.selector.SelectProxy(group, req.Name); err != nil {
+		logging.Error("core.proxy_selection", "策略组切换失败: %s", err)
+		switch {
+		case errors.Is(err, service.ErrCoreOutboundNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
+		case errors.Is(err, service.ErrCoreOutboundNotSelector), errors.Is(err, service.ErrCoreSelectorMember):
+			c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		default:
+			c.JSON(http.StatusBadGateway, model.ErrorResponse{
+				Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
+			})
+		}
+		return
+	}
+	logging.Info("core.proxy_selection", "核心策略组节点已切换")
+	c.Status(http.StatusNoContent)
 }
 
 func (h *ClashProxyHandler) targetBase() (string, string) {
@@ -98,22 +145,12 @@ func (h *ClashProxyHandler) Proxy(c *gin.Context) {
 	// 发送请求
 	resp, err := client.Do(proxyReq)
 	if err != nil {
-		if c.Request.Method == http.MethodPut {
-			logging.Error("core.proxy_selection", "策略组切换失败：无法连接核心")
-		}
 		c.JSON(http.StatusBadGateway, model.ErrorResponse{
 			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: "Failed to connect to Clash API (" + clashURL + "): " + err.Error()},
 		})
 		return
 	}
 	defer resp.Body.Close()
-	if c.Request.Method == http.MethodPut {
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			logging.Info("core.proxy_selection", "核心策略组节点已切换")
-		} else {
-			logging.Error("core.proxy_selection", "策略组切换失败：核心返回 HTTP %d", resp.StatusCode)
-		}
-	}
 
 	// 复制响应头
 	for key, values := range resp.Header {

@@ -49,7 +49,7 @@ func RegisterRoutes(
 	dashboardH := handler.NewDashboardHandler(dashboardSvc)
 	sshHostH := handler.NewSSHHostHandler(sshHostSvc)
 
-	clashProxyH := handler.NewClashProxyHandler(settingsSvc)
+	clashProxyH := handler.NewClashProxyHandler(settingsSvc, singboxSvc)
 
 	v1 := r.Group("/api/v1")
 	v1.Use(configMutationMiddleware(reconcileSvc))
@@ -228,7 +228,7 @@ func RegisterRoutes(
 		v1.GET("/clash/traffic", clashProxyH.Proxy)
 		v1.GET("/clash/connections", clashProxyH.Proxy)
 		v1.GET("/clash/proxies", clashProxyH.Proxy)
-		v1.PUT("/clash/proxies/*name", clashProxyH.Proxy)
+		v1.PUT("/clash/proxies/*name", clashProxyH.SelectProxy)
 	}
 }
 

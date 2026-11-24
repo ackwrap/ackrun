@@ -1,8 +1,7 @@
 package service
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,19 +11,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-func TestCollectionHealthCheckUsesClashAPIAndPersistsResult(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.URL.Path, "/proxies/Node-1-node-1/delay") {
-			t.Fatalf("unexpected path: %s", r.URL.Path)
-		}
-		if got := r.URL.Query().Get("url"); got != "http://connectivity.example/generate_204" {
-			t.Fatalf("unexpected test URL: %s", got)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"delay":123}`))
-	}))
-	defer server.Close()
-
+func TestCollectionHealthCheckUsesCoreProbeAndPersistsResult(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -42,7 +29,12 @@ func TestCollectionHealthCheckUsesClashAPIAndPersistsResult(t *testing.T) {
 	}
 
 	svc := NewProxyCollectionService(db, nil)
-	svc.clashBaseURL = server.URL
+	svc.SetCoreDelayProbe(func(tag, testURL string) (int, error) {
+		if tag != "Node-1-node-1" || testURL != "http://connectivity.example/generate_204" {
+			t.Errorf("unexpected probe: tag %q, URL %q", tag, testURL)
+		}
+		return 123, nil
+	})
 	routeRuleID := createHealthTestProxyRule(t, db, "Auto")
 	collection, err := svc.Create(model.ProxyCollectionRequest{
 		Name: "Auto", RouteRuleID: routeRuleID, Type: "urltest", SourceType: "manual", NodeUIDs: []string{"node-1"},
@@ -88,22 +80,20 @@ func TestCollectionHealthSettingsValidation(t *testing.T) {
 	}
 }
 
-func TestCollectionHealthCheckReportsClashFailure(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
-	}))
-	defer server.Close()
-	svc := &ProxyCollectionService{httpClient: server.Client(), clashBaseURL: server.URL}
+func TestCollectionHealthCheckReportsCoreFailure(t *testing.T) {
+	svc := &ProxyCollectionService{probeDelay: func(string, string) (int, error) {
+		return 0, errors.New("合成测速失败")
+	}}
 	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
-	if result.Success || !strings.Contains(result.Error, "HTTP 503") {
+	if result.Success || !strings.Contains(result.Error, "合成测速失败") {
 		t.Fatalf("unexpected failure result: %+v", result)
 	}
 }
 
 func TestCollectionHealthCheckExplainsMissingActiveOutbound(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-	svc := &ProxyCollectionService{httpClient: server.Client(), clashBaseURL: server.URL}
+	svc := &ProxyCollectionService{probeDelay: func(string, string) (int, error) {
+		return 0, ErrCoreOutboundNotFound
+	}}
 	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
 	if result.Success || !strings.Contains(result.Error, "尚未载入当前运行配置") {
 		t.Fatalf("unexpected missing outbound result: %+v", result)

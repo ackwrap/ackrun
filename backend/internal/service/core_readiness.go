@@ -29,8 +29,8 @@ func coreStartupContext(processExited <-chan struct{}) (context.Context, context
 	}
 }
 
-// The runtime API and DNS share one startup deadline. A failed probe must not
-// restart the budget, and process exit cancels in-flight network requests.
+// A failed network probe must not restart the startup budget, and instance
+// exit cancels in-flight network requests.
 func waitForCoreReadiness(ctx context.Context, probe func(context.Context) error) error {
 	var lastErr error
 	for {

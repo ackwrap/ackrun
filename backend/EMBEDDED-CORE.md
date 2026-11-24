@@ -9,14 +9,16 @@
 Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标。本文不把本地构建、
 配置校验、回环转发或 Docker 验收当作真机通过。
 
+内嵌后仍存在的本机调用及处理顺序见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
+
 ## 已迁移的边界
 
 | 顺序 | 改动 | 验证边界 |
 | --- | --- | --- |
 | 1 | SSR 原型先验证注册和 UDP 域名；正式构建改为链接完整补丁栈，SSR 包适配接入正式核心。 | 原型 (`60829f6`) 仅作记录，正式构建不依赖 `experiments/`。 |
 | 2 | [构建入口](scripts/embedded-core.py) 从父仓库的 Git 指针读取 wrapper `e678aac7` 及 upstream `c005f353`（`v1.14.4`），在临时目录按 `patches/series` 应用补丁。Go workspace 继承补丁的 `sing-vmess` 替换，版本写入构建产物。 | 不改 `sing-box-wrap`、官方子模块以及两级 gitlink；不提交临时源码。 |
-| 3 | [核心生命周期](internal/service/singbox.go) 使用 `Box.Start/Close`，保留已加载配置快照。预校验与启动使用同一份候选字节；启动失败且允许安全重试时，恢复旧实例，不覆盖磁盘上的活动文件。就绪继续依赖补丁版 `/health`、网络所有权和节点暴露同步。 | 进程内崩溃没有独立核心进程可强杀，现有连接不保证跨重载保留。 |
-| 4 | REST 和 WebSocket 继续使用现有路径。`/runtime` 返回 `core_mode: embedded` 和实例运行时间，不用 Ackwrap PID 冒充核心 PID。流量采样按实例区分；核心日志回调进入原日志缓存和实时通道。 | 兼容安装 GET 返回随应用固定的版本，POST 返回 HTTP 409。移除核心下载/解包/替换事务，不删除旧版本数据和二进制。 |
+| 3 | [核心生命周期](internal/service/singbox.go) 使用 `Box.Start/Close`，保留已加载配置快照。预校验与启动使用同一份候选字节；启动失败且允许安全重试时，恢复旧实例，不覆盖磁盘上的活动文件。就绪仍依赖网络所有权、启用的 DNS 接管与节点暴露同步；不再单独轮询 `/health`。 | 进程内崩溃没有独立核心进程可强杀，现有连接不保证跨重载保留。 |
+| 4 | REST 和 WebSocket 继续使用现有路径。`/runtime` 返回 `core_mode: embedded` 和实例运行时间，不用 Ackwrap PID 冒充核心 PID。流量采样直接读取实例计数；核心日志回调进入原日志缓存和实时通道。 | 兼容安装 GET 返回随应用固定的版本，POST 返回 HTTP 409。移除核心下载/解包/替换事务，不删除旧版本数据和二进制。 |
 | 5 | 生成配置、活动配置与保护配置使用库校验；Geo SRS 的编译、验证与 `geoip-private` 反编译使用库，不再需要 CLI。 | 加载候选不启动监听或配置 TUN；SRS 缓存仍先校验再替换。 |
 | 6 | 接入原 TUN 路由所有权、DNS 接管和防泄漏流程。Linux / Windows 对同一数据目录持有实例文件锁；`network-repair`（包括 `--force`）在实例存活且持锁时拒绝清理。 | TUN 启动失败时，上游可能已清理但不返回清理错误；此时拒绝重新启动或强制修复，退出 Ackwrap 后再检查网络。不得用另一个数据目录绕过锁。 |
 

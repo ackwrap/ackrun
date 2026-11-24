@@ -111,9 +111,10 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 		t.Fatal("the active config was not checked by the embedded library")
 	}
 	request(http.MethodPost, "/core/start", http.StatusOK)
-	assertRunning() // also requires the patched /health and node-exposure list at startup
+	assertRunning() // startup still requires the patched node-exposure API to sync
 	assertEmbeddedWebSocketStatus(t, app.Handler())
 	checkDynamicEmbeddedInbound(t, coreSecret, origin.URL)
+	request(http.MethodGet, "/clash/proxies", http.StatusOK)
 
 	if logs := request(http.MethodGet, "/logs/core", http.StatusOK); !strings.Contains(logs, "sing-box started") || strings.Contains(logs, coreSecret) {
 		t.Fatal("core log callback is missing or contains its private token")
@@ -206,11 +207,11 @@ func checkDynamicEmbeddedInbound(t *testing.T, token, origin string) {
 	address := listener.Addr().String()
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	apiURL := "http://127.0.0.1:9097/api/v1/node-exposures/1000"
+	apiURL := "http://127.0.0.1:9097/api/v1"
 	client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 5 * time.Second}
-	call := func(method, content string, code int) {
+	call := func(method, path, content string, code int) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, apiURL, strings.NewReader(content))
+		req, err := http.NewRequestWithContext(t.Context(), method, apiURL+path, strings.NewReader(content))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,7 +226,8 @@ func checkDynamicEmbeddedInbound(t *testing.T, token, origin string) {
 			t.Fatalf("runtime API %s = %d, want %d", method, response.StatusCode, code)
 		}
 	}
-	call(http.MethodPut, fmt.Sprintf(`{"inbound":{"type":"mixed","listen":"127.0.0.1","listen_port":%d},"outbound_tag":"direct"}`, port), http.StatusOK)
+	call(http.MethodGet, "/health", "", http.StatusOK)
+	call(http.MethodPut, "/node-exposures/1000", fmt.Sprintf(`{"inbound":{"type":"mixed","listen":"127.0.0.1","listen_port":%d},"outbound_tag":"direct"}`, port), http.StatusOK)
 	proxy, _ := url.Parse("http://" + address)
 	throughExposure := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true}, Timeout: 5 * time.Second}
 	response, err := throughExposure.Get(origin)
@@ -237,7 +239,7 @@ func checkDynamicEmbeddedInbound(t *testing.T, token, origin string) {
 	if err != nil || string(reply) != "forwarded by the embedded core" {
 		t.Fatal("dynamic node exposure did not forward to the loopback origin")
 	}
-	call(http.MethodDelete, "", http.StatusNoContent)
+	call(http.MethodDelete, "/node-exposures/1000", "", http.StatusNoContent)
 	assertListenerReleased(t, address)
 }
 

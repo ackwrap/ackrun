@@ -310,11 +310,20 @@ func (svc *SingboxService) restoreEmbeddedConfig(previous []byte, reloadErr erro
 func (svc *SingboxService) embeddedRuntimeStatus() (model.RuntimeStatus, int64, int) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
-	if svc.embeddedRun != nil && !svc.stopping && !svc.coreStartedAt.IsZero() {
-		return model.RuntimeRunning, int64(time.Since(svc.coreStartedAt).Seconds()), mixedInboundPort(svc.embeddedRun.config)
+	if run := svc.readyEmbeddedRunLocked(); run != nil {
+		return model.RuntimeRunning, int64(time.Since(svc.coreStartedAt).Seconds()), mixedInboundPort(run.config)
 	}
 	if svc.lastError != "" {
 		return model.RuntimeError, 0, 0
 	}
 	return model.RuntimeStopped, 0, 0
+}
+
+// Callers hold mu. An instance can exist while startup or cleanup is still in
+// progress, but only a ready instance may serve management operations.
+func (svc *SingboxService) readyEmbeddedRunLocked() *embeddedRun {
+	if svc.stopping || svc.coreStartedAt.IsZero() {
+		return nil
+	}
+	return svc.embeddedRun
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,27 +18,26 @@ import (
 	"github.com/ackwrap/ackrun/internal/paths"
 )
 
-func TestCoreStartupWaitsPastLegacyRuntimeAPITimeout(t *testing.T) {
-	// Cold rule-set initialization can outlast the former five-second API wait.
-	readyAt := time.Now().Add(6 * time.Second)
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		if time.Now().Before(readyAt) {
-			writer.WriteHeader(http.StatusServiceUnavailable)
-			return
+func TestCoreStartupExposureSyncDoesNotPollHealth(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		if request.URL.Path != "/node-exposures" {
+			t.Errorf("unexpected request: %s", request.URL.Path)
 		}
-		writer.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
 	client := NewNodeExposureRuntimeClient("startup-test-secret")
 	client.baseURL = server.URL
-	ctx, cancel := coreStartupContext(make(chan struct{}))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if err := client.WaitReady(ctx); err != nil {
-		t.Fatalf("slow core was rejected before startup completed: %v", err)
+	if err := client.Sync(ctx, nil); err == nil || requests.Load() != 1 {
+		t.Fatalf("sync error = %v, requests = %d, want one failed sync", err, requests.Load())
 	}
 }
 
-func TestCoreStartupExitCancelsInFlightHealthRequest(t *testing.T) {
+func TestCoreStartupExitCancelsInFlightExposureSync(t *testing.T) {
 	requestStarted := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		close(requestStarted)
@@ -50,24 +50,24 @@ func TestCoreStartupExitCancelsInFlightHealthRequest(t *testing.T) {
 	ctx, cancel := coreStartupContext(processExited)
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- client.WaitReady(ctx) }()
+	go func() { result <- client.Sync(ctx, nil) }()
 	select {
 	case <-requestStarted:
 	case <-time.After(time.Second):
-		t.Fatal("health request did not start")
+		t.Fatal("exposure sync request did not start")
 	}
 	close(processExited)
 	select {
 	case err := <-result:
 		if !errors.Is(err, errCoreExitedDuringStartup) {
-			t.Fatalf("readiness error = %v, want process exit", err)
+			t.Fatalf("exposure sync error = %v, want instance exit", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("health request was not canceled after process exit")
+		t.Fatal("exposure sync was not canceled after instance exit")
 	}
 }
 
-func TestCoreHealthRequestHonorsStartupDeadline(t *testing.T) {
+func TestExposureSyncHonorsStartupDeadline(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		<-request.Context().Done()
 	}))
@@ -76,8 +76,8 @@ func TestCoreHealthRequestHonorsStartupDeadline(t *testing.T) {
 	client.baseURL = server.URL
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if err := client.WaitReady(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("readiness error = %v, want startup deadline", err)
+	if err := client.Sync(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exposure sync error = %v, want startup deadline", err)
 	}
 }
 
@@ -117,8 +117,6 @@ func TestNodeExposureRuntimeClientSyncsDesiredState(t *testing.T) {
 			return
 		}
 		switch {
-		case request.Method == http.MethodGet && request.URL.Path == "/api/v1/health":
-			_ = json.NewEncoder(writer).Encode(map[string]string{"status": "ok"})
 		case request.Method == http.MethodGet && request.URL.Path == "/api/v1/node-exposures":
 			_ = json.NewEncoder(writer).Encode(map[string]interface{}{
 				"items": []map[string]string{{"id": "1"}, {"id": "99"}},
@@ -156,7 +154,7 @@ func TestNodeExposureRuntimeClientSyncsDesiredState(t *testing.T) {
 		NodeExists:  true,
 		NodeEnabled: true,
 	}
-	if err := client.Sync([]model.NodeExposureWithNode{item}); err != nil {
+	if err := client.Sync(t.Context(), []model.NodeExposureWithNode{item}); err != nil {
 		t.Fatal(err)
 	}
 	if putCalls != 1 || len(deleted) != 1 || deleted[0] != "99" {
@@ -183,7 +181,7 @@ func TestNodeExposureRuntimeClientRedactsSecretFromErrors(t *testing.T) {
 	defer server.Close()
 	client := NewNodeExposureRuntimeClient(secret)
 	client.baseURL = server.URL
-	_, err := client.request(http.MethodGet, "/health", nil, http.StatusOK)
+	_, err := client.request(t.Context(), http.MethodGet, "/node-exposures", nil, http.StatusOK)
 	if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[REDACTED]") {
 		t.Fatalf("error was not redacted: %v", err)
 	}

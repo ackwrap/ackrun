@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -26,8 +24,7 @@ type ProxyCollectionService struct {
 	healthJobsMu sync.Mutex
 	mu           sync.Mutex
 	runningTests map[int]bool
-	httpClient   *http.Client
-	clashBaseURL string
+	probeDelay   coreDelayProbe
 }
 
 var (
@@ -52,8 +49,11 @@ func NewProxyCollectionService(store *store.Store, realtime *RealtimeService) *P
 		cron:         newSchedulerCron(),
 		entries:      make(map[int]cron.EntryID),
 		runningTests: make(map[int]bool),
-		httpClient:   &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+func (s *ProxyCollectionService) SetCoreDelayProbe(probe func(string, string) (int, error)) {
+	s.probeDelay = probe
 }
 
 // Create 创建代理集合

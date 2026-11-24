@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -256,7 +257,7 @@ func (s *NodeExposureService) applyRuntimeItem(item model.NodeExposureWithNode) 
 	return s.runtime.Delete(item.ID)
 }
 
-func (s *NodeExposureService) SyncRuntime() error {
+func (s *NodeExposureService) SyncRuntime(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.runtime == nil {
@@ -267,7 +268,7 @@ func (s *NodeExposureService) SyncRuntime() error {
 		return err
 	}
 	logging.Info("node_exposure.sync", "同步 %d 项节点暴露到核心运行时", len(items))
-	if err := s.runtime.Sync(items); err != nil {
+	if err := s.runtime.Sync(ctx, items); err != nil {
 		redactedErr := s.redactError(err)
 		logging.Error("node_exposure.sync", "同步节点暴露失败: %v", redactedErr)
 		return redactedErr

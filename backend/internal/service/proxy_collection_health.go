@@ -1,16 +1,12 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/robfig/cron/v3"
@@ -254,52 +250,9 @@ func (s *ProxyCollectionService) collectionNodes(collection *model.ProxyCollecti
 }
 
 func (s *ProxyCollectionService) testNode(uid, outboundTag, testURL string) model.CollectionTestNodeResult {
-	baseURL, secret, err := s.clashAPI()
+	delay, err := s.probeDelay.test(outboundTag, testURL)
 	if err != nil {
 		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}
 	}
-	endpoint := fmt.Sprintf("%s/proxies/%s/delay?timeout=10000&url=%s", baseURL, url.PathEscape(outboundTag), url.QueryEscape(testURL))
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
-	if err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}
-	}
-	httpclient.SetBrowserUserAgent(req)
-	if secret != "" {
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: "无法连接 sing-box: " + err.Error()}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusNotFound {
-			return model.CollectionTestNodeResult{UID: uid, Error: "节点尚未载入当前运行配置，请等待配置自动应用完成后重试"}
-		}
-		return model.CollectionTestNodeResult{UID: uid, Error: fmt.Sprintf("Clash API 返回 HTTP %d", resp.StatusCode)}
-	}
-	var payload struct {
-		Delay int `json:"delay"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: "无法解析测速响应: " + err.Error()}
-	}
-	if payload.Delay <= 0 {
-		return model.CollectionTestNodeResult{UID: uid, Error: "测速未返回有效延迟"}
-	}
-	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: payload.Delay}
-}
-
-func (s *ProxyCollectionService) clashAPI() (string, string, error) {
-	if s.clashBaseURL != "" {
-		return strings.TrimRight(s.clashBaseURL, "/"), "", nil
-	}
-	settings, err := s.store.GetExperimentalSettings()
-	if err != nil {
-		return "", "", err
-	}
-	if settings == nil || settings.ClashAPIPort == "" {
-		return "", "", fmt.Errorf("Clash API 未配置")
-	}
-	return "http://127.0.0.1:" + settings.ClashAPIPort, settings.ClashAPISecret, nil
+	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: delay}
 }

@@ -21,6 +21,11 @@ var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
 
 type embeddedLibrary struct{}
 
+type embeddedLibraryInstance struct {
+	*box.Box
+	ctx context.Context
+}
+
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
 
 func (embeddedLibrary) Version() string { return linkedCoreVersion() }
@@ -57,7 +62,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(sourc
 		factory := instance.LogFactory()
 		factory.AttachPlatformWriter(embeddedLogWriter{level: factory.Level(), emit: emit})
 	}
-	return instance, nil
+	return &embeddedLibraryInstance{Box: instance, ctx: ctx}, nil
 }
 
 func checkEmbeddedOptions(options option.Options) error {

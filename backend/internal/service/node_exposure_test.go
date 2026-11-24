@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -270,7 +271,7 @@ func TestNodeExposureSyncRuntimeUsesStoredItems(t *testing.T) {
 	}
 	runtime := &nodeExposureRuntimeStub{}
 	svc.SetRuntimeDependencies(runtime, &nodeExposureCoreStub{running: true})
-	if err := svc.SyncRuntime(); err != nil {
+	if err := svc.SyncRuntime(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if len(runtime.synced) != 1 || runtime.synced[0].Name != "sync item" {
@@ -292,7 +293,7 @@ func TestNodeExposureSyncRuntimeRedactsStoredPassword(t *testing.T) {
 	}
 	runtime := &nodeExposureRuntimeStub{syncErr: errors.New("runtime rejected " + password)}
 	svc.SetRuntimeDependencies(runtime, &nodeExposureCoreStub{running: true})
-	err := svc.SyncRuntime()
+	err := svc.SyncRuntime(t.Context())
 	if err == nil || strings.Contains(err.Error(), password) || !strings.Contains(err.Error(), "[REDACTED]") {
 		t.Fatalf("sync error was not redacted: %v", err)
 	}
@@ -340,7 +341,7 @@ type nodeExposureRuntimeStub struct {
 	syncErr      error
 }
 
-func (stub *nodeExposureRuntimeStub) Sync(items []model.NodeExposureWithNode) error {
+func (stub *nodeExposureRuntimeStub) Sync(_ context.Context, items []model.NodeExposureWithNode) error {
 	stub.synced = append([]model.NodeExposureWithNode(nil), items...)
 	return stub.syncErr
 }

@@ -29,7 +29,7 @@ const (
 )
 
 type nodeExposureRuntime interface {
-	Sync(items []model.NodeExposureWithNode) error
+	Sync(ctx context.Context, items []model.NodeExposureWithNode) error
 	Upsert(item model.NodeExposureWithNode) error
 	Delete(id int64) error
 }
@@ -137,13 +137,10 @@ func singboxRuntimeAPIServiceConfig(secret string) map[string]interface{} {
 	}
 }
 
-func (c *NodeExposureRuntimeClient) Sync(items []model.NodeExposureWithNode) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := c.WaitReady(ctx); err != nil {
-		return err
-	}
-	activeIDs, err := c.listIDs()
+func (c *NodeExposureRuntimeClient) Sync(ctx context.Context, items []model.NodeExposureWithNode) error {
+	// The API listener is bound synchronously by Box.Start. Read the actual
+	// state once; a failed sync still prevents declaring the core ready.
+	activeIDs, err := c.listIDs(ctx)
 	if err != nil {
 		return err
 	}
@@ -156,7 +153,7 @@ func (c *NodeExposureRuntimeClient) Sync(items []model.NodeExposureWithNode) err
 		if !item.NodeExists || !item.NodeEnabled {
 			return fmt.Errorf("节点暴露 %q 的目标节点不存在或已停用", item.Name)
 		}
-		if err := c.Upsert(item); err != nil {
+		if err := c.upsert(ctx, item); err != nil {
 			return fmt.Errorf("同步节点暴露 %d 失败: %w", item.ID, err)
 		}
 		desiredIDs[item.ID] = true
@@ -165,7 +162,7 @@ func (c *NodeExposureRuntimeClient) Sync(items []model.NodeExposureWithNode) err
 		if desiredIDs[id] {
 			continue
 		}
-		if err := c.Delete(id); err != nil {
+		if err := c.delete(ctx, id); err != nil {
 			return fmt.Errorf("清理节点暴露 %d 失败: %w", id, err)
 		}
 	}
@@ -173,8 +170,12 @@ func (c *NodeExposureRuntimeClient) Sync(items []model.NodeExposureWithNode) err
 }
 
 func (c *NodeExposureRuntimeClient) Upsert(item model.NodeExposureWithNode) error {
+	return c.upsert(context.Background(), item)
+}
+
+func (c *NodeExposureRuntimeClient) upsert(ctx context.Context, item model.NodeExposureWithNode) error {
 	if !item.Enabled {
-		return c.Delete(item.ID)
+		return c.delete(ctx, item.ID)
 	}
 	payload := coreNodeExposureRequest{
 		Inbound: map[string]interface{}{
@@ -197,12 +198,17 @@ func (c *NodeExposureRuntimeClient) Upsert(item model.NodeExposureWithNode) erro
 	if err != nil {
 		return fmt.Errorf("编码节点暴露请求: %w", err)
 	}
-	_, err = c.request(http.MethodPut, "/node-exposures/"+strconv.FormatInt(item.ID, 10), content, http.StatusOK)
+	_, err = c.request(ctx, http.MethodPut, "/node-exposures/"+strconv.FormatInt(item.ID, 10), content, http.StatusOK)
 	return err
 }
 
 func (c *NodeExposureRuntimeClient) Delete(id int64) error {
+	return c.delete(context.Background(), id)
+}
+
+func (c *NodeExposureRuntimeClient) delete(ctx context.Context, id int64) error {
 	_, err := c.request(
+		ctx,
 		http.MethodDelete,
 		"/node-exposures/"+strconv.FormatInt(id, 10),
 		nil,
@@ -212,19 +218,8 @@ func (c *NodeExposureRuntimeClient) Delete(id int64) error {
 	return err
 }
 
-func (c *NodeExposureRuntimeClient) WaitReady(ctx context.Context) error {
-	err := waitForCoreReadiness(ctx, func(ctx context.Context) error {
-		_, err := c.requestContext(ctx, http.MethodGet, "/health", nil, http.StatusOK)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("等待核心运行时 API 就绪失败: %w", err)
-	}
-	return nil
-}
-
-func (c *NodeExposureRuntimeClient) listIDs() (map[int64]bool, error) {
-	content, err := c.request(http.MethodGet, "/node-exposures", nil, http.StatusOK)
+func (c *NodeExposureRuntimeClient) listIDs(ctx context.Context) (map[int64]bool, error) {
+	content, err := c.request(ctx, http.MethodGet, "/node-exposures", nil, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -243,11 +238,7 @@ func (c *NodeExposureRuntimeClient) listIDs() (map[int64]bool, error) {
 	return result, nil
 }
 
-func (c *NodeExposureRuntimeClient) request(method, path string, content []byte, expectedStatuses ...int) ([]byte, error) {
-	return c.requestContext(context.Background(), method, path, content, expectedStatuses...)
-}
-
-func (c *NodeExposureRuntimeClient) requestContext(ctx context.Context, method, path string, content []byte, expectedStatuses ...int) ([]byte, error) {
+func (c *NodeExposureRuntimeClient) request(ctx context.Context, method, path string, content []byte, expectedStatuses ...int) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(content))
 	if err != nil {
 		return nil, err
@@ -258,6 +249,9 @@ func (c *NodeExposureRuntimeClient) requestContext(ctx context.Context, method, 
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			return nil, cause
+		}
 		return nil, fmt.Errorf("请求核心运行时 API: %w", err)
 	}
 	defer response.Body.Close()

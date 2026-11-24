@@ -46,8 +46,7 @@ type SingboxService struct {
 	closing            atomic.Bool
 	lastError          string
 	beforeStart        func() error
-	waitReady          func(context.Context) error
-	afterStart         func() error
+	afterStart         func(context.Context) error
 	beforeStop         func()
 	transitionGuard    coreTransitionGuard
 	runningTUN         bool                     // lifecycleMu: capture old mode before config regeneration
@@ -71,11 +70,10 @@ func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService
 	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, embeddedCore: NewEmbeddedCore(), dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
 }
 
-func (svc *SingboxService) SetStartHooks(beforeStart func() error, waitReady func(context.Context) error, afterStart func() error) {
+func (svc *SingboxService) SetStartHooks(beforeStart func() error, afterStart func(context.Context) error) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	svc.beforeStart = beforeStart
-	svc.waitReady = waitReady
 	svc.afterStart = afterStart
 }
 
@@ -122,15 +120,9 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult) (*model.Act
 	ctx, cancel := coreStartupContext(started.instanceClosed)
 	defer cancel()
 	svc.mu.Lock()
-	waitReady := svc.waitReady
 	afterStart := svc.afterStart
 	svc.mu.Unlock()
 	logging.Info("core.start", "等待核心启动就绪，超时: %s", coreStartupReadinessTimeout)
-	if waitReady != nil {
-		if err := waitReady(ctx); err != nil {
-			return svc.failStartup(fmt.Errorf("核心启动就绪失败: %w", err), "startup readiness failed")
-		}
-	}
 	if started.ownership != nil {
 		select {
 		case <-started.ownership.done:
@@ -149,7 +141,7 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult) (*model.Act
 		}
 	}
 	if afterStart != nil {
-		if err := afterStart(); err != nil {
+		if err := afterStart(ctx); err != nil {
 			return svc.failStartup(fmt.Errorf("核心运行时同步失败: %w", err), "runtime synchronization failed")
 		}
 	}
