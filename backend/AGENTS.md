@@ -74,8 +74,8 @@ are defined by the source. Read only the implementation relevant to the task.
 - Rule subscription creation and URL/format/proxy changes trigger async sync.
   Maintain manual and daily/weekly sync for rule subscriptions and Geo assets,
   including observable failures. Geo assets use `Paths.GeoDir`.
-- Write generated configs to a temporary file, run the selected core's
-  `sing-box check -c <temporary-config>` and replace the active file only on
+- Write generated configs to a temporary file and validate them with the linked
+  sing-box library without starting listeners. Replace the active file only on
   success. A failure must preserve the working config and reach the caller/UI.
 - Preserve process and enabled-node direct bypass rules ahead of user rules,
   with process lookup enabled, to prevent TUN/global proxy loops. Match node
@@ -96,3 +96,5 @@ Follow the [root verification matrix](../AGENTS.md#validation). Choose focused t
 for changed contracts, especially sync failure preserving nodes, UID inheritance,
 migrations preserving data, and invalid configuration preserving the active file.
 Exercise only the cases affected by the task; this is not an additional full-suite gate.
+Use `python scripts/embedded-core.py <build|test|vet> ./...` in `backend/` to run
+Go against the pinned patch stack; see [embedded core](EMBEDDED-CORE.md).

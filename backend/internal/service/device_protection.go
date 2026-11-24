@@ -265,7 +265,7 @@ func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.Ge
 	next := *previous
 	next.DeviceProtectionEnabled = enabled
 	if enabled {
-		g := NewConfigGeneratorService(svc.store, core.paths)
+		g := NewConfigGeneratorService(svc.store, core.paths, core)
 		if err := g.validateDevicePolicies(); err != nil {
 			return err
 		}
@@ -305,6 +305,10 @@ func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.Ge
 // Startup holds networkLifecycleMu; read-only restart preflight also checks the
 // staged file under configFileMu. Do not acquire svc.mu recursively here.
 func (svc *SingboxService) validateProtectedConfig(path string) error {
+	return svc.validateProtectedConfigFrom(func() ([]byte, error) { return os.ReadFile(path) })
+}
+
+func (svc *SingboxService) validateProtectedConfigFrom(readConfig func() ([]byte, error)) error {
 	if svc.deviceProtection == nil || svc.store == nil {
 		return nil
 	}
@@ -344,12 +348,12 @@ func (svc *SingboxService) validateProtectedConfig(path string) error {
 	if err := svc.deviceProtection.Verify(desired, excluded, fakeIPs...); err != nil {
 		return err
 	}
-	g := NewConfigGeneratorService(svc.store, svc.paths)
+	g := NewConfigGeneratorService(svc.store, svc.paths, svc)
 	expected, err := g.protectedConfigSections()
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
+	data, err := readConfig()
 	if err != nil {
 		return err
 	}
@@ -362,7 +366,7 @@ func (svc *SingboxService) validateProtectedConfig(path string) error {
 			return fmt.Errorf("受管配置同步后 %s 仍与当前策略不一致，请重试启动", key)
 		}
 	}
-	state, err := readActiveTUNState(path)
+	state, err := parseActiveTUNState(data)
 	if err != nil {
 		return err
 	}

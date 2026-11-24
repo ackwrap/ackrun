@@ -93,11 +93,7 @@ func TestBuildSSHSingboxDeploymentGeneratesValidatedProtocolShapes(t *testing.T)
 func TestGeneratedSSHSingboxConfigsPassInstalledCoreCheck(t *testing.T) {
 	binaryPath := os.Getenv("ACKWRAP_SINGBOX_114_BIN")
 	if binaryPath == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Skip("cannot locate installed sing-box")
-		}
-		binaryPath = filepath.Join(home, "ackwrap", "bin", "sing-box.exe")
+		t.Skip("set ACKWRAP_SINGBOX_114_BIN to validate standalone node deployment configs")
 	}
 	if info, err := os.Stat(binaryPath); err != nil || info.IsDir() {
 		t.Skip("installed sing-box verification binary unavailable")

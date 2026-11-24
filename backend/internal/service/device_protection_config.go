@@ -54,9 +54,8 @@ func (g *ConfigGeneratorService) protectedConfigSections() (map[string]interface
 	return normalized, nil
 }
 
-// Caller holds configFileMu, including restart preflight and the already-locked
-// core-update path. Do not acquire lifecycle/snapshot locks or call ReconcileCurrent
-// here: those callers may already own them.
+// Caller holds configFileMu. Do not acquire lifecycle/snapshot locks or call
+// ReconcileCurrent here: callers may already hold those locks.
 func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr error) {
 	if svc.store == nil || svc.deviceProtection == nil {
 		return nil
@@ -73,7 +72,7 @@ func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr erro
 			logging.Error("device_protection.reconcile", "启动前同步受管配置失败，保留原配置: %v", resultErr)
 		}
 	}()
-	g := NewConfigGeneratorService(svc.store, svc.paths)
+	g := NewConfigGeneratorService(svc.store, svc.paths, svc)
 	expected, err := g.protectedConfigSections()
 	if err != nil {
 		return err

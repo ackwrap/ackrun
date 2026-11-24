@@ -5,6 +5,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 BACKEND = ROOT / "backend"
 OPENWRT = ROOT / "openwrt"
+BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py")]
 
 
 def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -36,8 +38,8 @@ def build_frontend() -> None:
 
 
 def run_checks() -> None:
-    run(["go", "test", "./..."], BACKEND)
-    run(["go", "vet", "./..."], BACKEND)
+    run([*BACKEND_GO, "test", "./..."], BACKEND)
+    run([*BACKEND_GO, "vet", "./..."], BACKEND)
 
 
 def build_binary(target: str, arch: str, version: str, output_dir: Path) -> Path:
@@ -52,7 +54,7 @@ def build_binary(target: str, arch: str, version: str, output_dir: Path) -> Path
         env["GOARM64"] = "v8.0"
     run(
         [
-            "go",
+            *BACKEND_GO,
             "build",
             "-trimpath",
             "-ldflags=-s -w "

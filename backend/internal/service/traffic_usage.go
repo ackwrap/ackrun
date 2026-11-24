@@ -109,10 +109,10 @@ func (svc *TrafficUsageService) session() (string, int64) {
 	}
 	svc.core.mu.Lock()
 	defer svc.core.mu.Unlock()
-	if !svc.core.isRunning() || svc.core.coreStartedAt.IsZero() {
+	if !svc.core.isRunning() || svc.core.stopping || svc.core.coreStartedAt.IsZero() {
 		return "", 0
 	}
-	return fmt.Sprintf("%d:%d", svc.core.pid, svc.core.coreStartedAt.UnixNano()), svc.core.coreStartedAt.Unix()
+	return fmt.Sprintf("embedded:%d", svc.core.coreStartedAt.UnixNano()), svc.core.coreStartedAt.Unix()
 }
 
 func (svc *TrafficUsageService) collect(ctx context.Context) error {

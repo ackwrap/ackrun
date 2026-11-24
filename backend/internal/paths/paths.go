@@ -22,7 +22,7 @@ func IsConfigFileName(name string) bool {
 
 type Paths struct {
 	DataDir       string
-	BinaryDir     string
+	BinaryDir     string // legacy path for process-name bypass only
 	BinaryPath    string
 	ConfigDir     string
 	ConfigPath    string
@@ -85,7 +85,7 @@ func (p *Paths) EnsureDirs() error {
 	if p.DashboardsDir == "" {
 		p.DashboardsDir = filepath.Join(p.DataDir, "dash")
 	}
-	dirs := []string{p.DataDir, p.BinaryDir, p.ConfigDir, p.RulesDir, p.GeoDir, p.DownloadsDir, p.DashboardsDir}
+	dirs := []string{p.DataDir, p.ConfigDir, p.RulesDir, p.GeoDir, p.DownloadsDir, p.DashboardsDir}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			return err
@@ -191,6 +191,10 @@ func (p *Paths) DeviceProtectionRulesPath() string {
 
 func (p *Paths) NetworkLifecycleLockPath() string {
 	return filepath.Join(p.DataDir, ".network-lifecycle.lock")
+}
+
+func (p *Paths) EmbeddedCoreLockPath() string {
+	return filepath.Join(p.DataDir, ".embedded-core.lock")
 }
 
 func (p *Paths) CoreTransitionGuardPath() string {

@@ -9,7 +9,7 @@ import (
 
 func TestGeneratedDashboardUpdateURL(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, p, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, p := newScheduledRestartConfigGenerator(t, core)
 	tests := []struct {
 		name        string
 		dashboard   string

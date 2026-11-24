@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +19,7 @@ func TestPingBypassSettingRejectsRunningCoreAndMixedProtectionUpdate(t *testing.
 			if err := db.SetGeneralSettings(previous); err != nil {
 				t.Fatal(err)
 			}
-			running := &SingboxService{pid: 1, cmd: &exec.Cmd{Process: &os.Process{}}}
+			running := &SingboxService{embeddedRun: &embeddedRun{}}
 			svc.SetModeDependencies(running, nil)
 			if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled}); err == nil || !strings.Contains(err.Error(), "请先停止核心") {
 				t.Fatalf("running core accepted a Ping policy change: %v", err)

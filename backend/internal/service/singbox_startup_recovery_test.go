@@ -35,7 +35,7 @@ func TestStartupRecoveryKeepsProtectionOnStopFailure(t *testing.T) {
 			if err := os.WriteFile(svc.routeTableStatePath(), marker, 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := svc.recoverBeforeStart(func() error {
+			err := svc.recoverBeforeStart(activeTUNState{}, func() error {
 				if !blocked {
 					t.Fatal("stopped the existing core before enabling protection")
 				}
@@ -58,19 +58,16 @@ func TestStartupRecoveryKeepsProtectionOnStopFailure(t *testing.T) {
 
 func TestStartupValidatesReplacementBeforeRecovery(t *testing.T) {
 	root := t.TempDir()
-	binary := filepath.Join(root, "core")
-	if err := os.WriteFile(binary, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
 	svc := &SingboxService{
-		paths:      &paths.Paths{DataDir: root, BinaryPath: binary},
-		realtime:   NewRealtimeService(),
-		runningTUN: true,
+		paths:        &paths.Paths{DataDir: root},
+		realtime:     NewRealtimeService(),
+		embeddedCore: NewEmbeddedCore(),
+		runningTUN:   true,
 		transitionGuard: transitionGuardStub{
 			block: func() error { t.Fatal("invalid replacement entered recovery"); return nil },
 		},
 	}
-	_, err := svc.start(func() (string, error) { return "", errors.New("synthetic invalid config") })
+	_, err := svc.start(func() ([]byte, error) { return nil, errors.New("synthetic invalid config") })
 	if err == nil || !strings.Contains(err.Error(), "synthetic invalid config") {
 		t.Fatalf("replacement validation failure lost: %v", err)
 	}

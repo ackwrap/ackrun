@@ -52,7 +52,6 @@ start_service() {
 	procd_set_param env ACKWRAP_LISTEN_ADDR="0.0.0.0:$port"
 	procd_append_param env ACKWRAP_API_TOKEN="$api_token"
 	procd_append_param env ACKWRAP_DATA_DIR="$data_dir"
-	procd_append_param env ACKWRAP_BINARY_DIR="$data_dir/bin"
 	[ -n "$timezone" ] && procd_append_param env TZ="$timezone"
 	procd_set_param respawn 3600 5 5
 	procd_set_param limits nofile="1048576 1048576"
@@ -135,7 +134,7 @@ network_repair() {
 	fi
 	config_load ackwrap
 	config_get data_dir main data_dir /etc/ackwrap
-	output="$(ACKWRAP_DATA_DIR="$data_dir" ACKWRAP_BINARY_DIR="$data_dir/bin" /usr/bin/ackwrap network-repair $force_arg 2>&1)"
+	output="$(ACKWRAP_DATA_DIR="$data_dir" /usr/bin/ackwrap network-repair $force_arg 2>&1)"
 	status=$?
 	message="$(printf '%s\n' "$output" | tail -n 1)"
 	case "$status" in

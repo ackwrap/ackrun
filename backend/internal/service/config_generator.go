@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -50,6 +49,7 @@ type ConfigGeneratorService struct {
 	paths                 *paths.Paths
 	singbox               configGeneratorCore
 	readCoreVersion       func() string
+	checkCoreConfig       func(string) error
 	dnsmasqSupported      func() bool
 	nodeBypassLookup      func(context.Context, string) ([]net.IP, error)
 	runtimeAPISecret      string
@@ -122,11 +122,16 @@ func NewConfigGeneratorService(store *store.Store, paths *paths.Paths, singbox .
 	if len(singbox) > 0 {
 		sb = singbox[0]
 	}
-	return &ConfigGeneratorService{
+	service := &ConfigGeneratorService{
 		store:   store,
 		paths:   paths,
 		singbox: sb,
 	}
+	if sb != nil {
+		service.readCoreVersion = sb.getVersion
+		service.checkCoreConfig = sb.checkConfig
+	}
+	return service
 }
 
 // Generate 生成完整配置
@@ -3006,10 +3011,7 @@ func (s *ConfigGeneratorService) coreVersion() string {
 	if s.readCoreVersion != nil {
 		return s.readCoreVersion()
 	}
-	if s.paths != nil {
-		return readSingboxVersion(s.paths.BinaryPath)
-	}
-	return ""
+	return linkedCoreVersion()
 }
 
 func dnsRuleMap(conditions map[string]interface{}, settings *model.DNSRule) map[string]interface{} {
@@ -3357,26 +3359,14 @@ func (s *ConfigGeneratorService) generateRouteRules(rule *model.RouteRule) ([]ma
 
 // validateConfig 验证配置文件
 func (s *ConfigGeneratorService) validateConfig(configPath string) (bool, string) {
-	binaryPath := s.paths.BinaryPath
-	if binaryPath == "" {
-		return false, "sing-box 未安装"
+	validate := s.checkCoreConfig
+	if validate == nil {
+		validate = checkLinkedCoreFile
 	}
-
-	logging.Info("config_generator.validate", "验证配置: %s", configPath)
-
-	// 执行 sing-box check
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command(binaryPath, "check", "-c", configPath)
-	} else {
-		cmd = exec.Command(binaryPath, "check", "-c", configPath)
+	logging.Info("config_generator.validate", "用内嵌核心校验配置: %s", configPath)
+	if err := validate(configPath); err != nil {
+		return false, err.Error()
 	}
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return false, fmt.Sprintf("配置验证失败: %s", strings.TrimSpace(cleanLogLine(string(output))))
-	}
-
 	return true, ""
 }
 

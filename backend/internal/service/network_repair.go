@@ -29,17 +29,24 @@ func repairNetwork(p *paths.Paths, force, resetProtection bool) (string, error) 
 		logging.Error("network.repair", "网络修复失败：路径配置不可用")
 		return "", errors.New("路径配置不可用")
 	}
-	if force {
-		if err := stopPlatformSingboxForRepair(); err != nil {
-			return "", err
-		}
+	// Check the nonblocking instance lock first: a library that is still
+	// starting can also hold the network lifecycle lock.
+	releaseEmbedded, err := tryLockEmbeddedCore(p.EmbeddedCoreLockPath())
+	if err != nil {
+		return "", err // Even --force must not clean a live in-process TUN.
 	}
+	defer releaseEmbedded()
 	releaseNetworkLock, err := acquireNetworkLifecycleFileLock(p.NetworkLifecycleLockPath())
 	if err != nil {
 		logging.Error("network.repair", "网络修复失败：无法获取网络生命周期锁")
 		return "", err
 	}
 	defer releaseNetworkLock()
+	if force {
+		if err := stopPlatformSingboxForRepair(); err != nil {
+			return "", err
+		}
+	}
 
 	svc := &SingboxService{paths: p, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p)}
 	var resetErr error

@@ -9,7 +9,7 @@ import (
 
 func TestGeneratedClashAPIStaysLocalWithoutDashboard(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, _, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, _ := newScheduledRestartConfigGenerator(t, core)
 	for _, secret := range []string{"", "synthetic-secret"} {
 		var settings model.ExperimentalSettings
 		if err := json.Unmarshal([]byte(`{

@@ -103,14 +103,18 @@ func (s *ConfigGeneratorService) deviceFakeIPCIDRs() ([]string, error) {
 }
 
 func (svc *SingboxService) deviceFakeIPCIDRs() ([]string, error) {
-	values, err := protectedFakeIPCIDRs(svc.store, svc.paths, svc.deviceProtection)
+	return svc.deviceFakeIPCIDRsFrom(svc.paths, nil)
+}
+
+func (svc *SingboxService) deviceFakeIPCIDRsFrom(p *paths.Paths, extra []string) ([]string, error) {
+	values, err := protectedFakeIPCIDRs(svc.store, p, svc.deviceProtection)
 	if err != nil {
 		return nil, err
 	}
 	if running := svc.runningFakeIPCIDRs.Load(); running != nil {
 		values = append(values, (*running)...)
 	}
-	return normalizeDeviceFakeIPCIDRs(values...)
+	return normalizeDeviceFakeIPCIDRs(append(values, extra...)...)
 }
 
 // Subtract complete prefixes, rather than testing only a network's first IP.

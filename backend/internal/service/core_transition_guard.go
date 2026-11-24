@@ -24,35 +24,24 @@ func (svc *SingboxService) ProtectForAppUpdate() error {
 	if !svc.IsRunning() {
 		return nil
 	}
-	return svc.protectCoreTransition()
+	return svc.protectCoreTransition(activeTUNState{})
 }
 
-func (svc *SingboxService) protectCoreTransition() error {
+func (svc *SingboxService) protectCoreTransition(candidate activeTUNState) error {
 	if svc.transitionGuard == nil {
 		return nil
 	}
-	protected := svc.runningTUN
-	sources := append([]string(nil), svc.runningDeviceIPs...)
-	configPath, exists, err := svc.paths.ActiveConfigPath()
-	if err != nil {
-		return err
-	}
-	if exists {
-		state, err := readActiveTUNState(configPath)
-		if err != nil {
-			return err
-		}
-		protected = protected || state.ManagesRoutes
-		sources = appendUniqueStrings(sources, state.DeviceDNSCIDRs...)
-	}
-	if !protected {
+	if !svc.runningTUN && !candidate.ManagesRoutes {
 		return nil
 	}
-	sources, err = svc.transitionDeviceSources(sources)
+	sources := appendUniqueStrings(append([]string(nil), svc.runningDeviceIPs...), candidate.DeviceDNSCIDRs...)
+	sources, err := svc.transitionDeviceSources(sources)
 	if err != nil {
 		return err
 	}
-	fakeIPs, err := svc.deviceFakeIPCIDRs()
+	// Use loaded and preflighted ranges, not the active file which could have
+	// changed since preflight (or become invalid before daemon shutdown).
+	fakeIPs, err := svc.deviceFakeIPCIDRsFrom(nil, candidate.FakeIPCIDRs)
 	if err != nil {
 		return err
 	}

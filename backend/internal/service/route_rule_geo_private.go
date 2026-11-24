@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"os"
-	"os/exec"
-	"strings"
+
+	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/route/rule"
+	boxjson "github.com/sagernet/sing/common/json"
 )
 
 // private is published as an independent SRS and is absent from SagerNet's
@@ -17,14 +19,11 @@ import (
 const geoPrivateRuleSetMaxSize = 1024 * 1024
 
 func (svc *RouteRuleService) sagerNetPrivateRuleSetSource(ctx context.Context) ([]byte, error) {
-	if svc.paths == nil || strings.TrimSpace(svc.paths.BinaryPath) == "" {
-		return nil, fmt.Errorf("sing-box 未安装，无法解码 SagerNet geoip-private")
-	}
 	binary, _, err := svc.GeneratedGeoRuleSetContentContext(ctx, "geoip-private")
 	if err != nil {
 		return nil, fmt.Errorf("读取 SagerNet geoip-private 失败: %w", err)
 	}
-	return decompileGeoPrivateRuleSet(ctx, svc.paths.BinaryPath, svc.paths.RulesDir, binary)
+	return decompileGeoPrivateRuleSet(ctx, binary)
 }
 
 func (svc *RouteRuleService) sagerNetPrivatePrefixes(ctx context.Context) ([]netip.Prefix, error) {
@@ -35,49 +34,33 @@ func (svc *RouteRuleService) sagerNetPrivatePrefixes(ctx context.Context) ([]net
 	return geoPrivateRuleSetPrefixes(source)
 }
 
-func decompileGeoPrivateRuleSet(ctx context.Context, core, directory string, binary []byte) ([]byte, error) {
+func decompileGeoPrivateRuleSet(ctx context.Context, binary []byte) ([]byte, error) {
 	if len(binary) > geoPrivateRuleSetMaxSize {
 		return nil, fmt.Errorf("SagerNet geoip-private SRS 超过大小限制")
 	}
-	decompileCtx, cancel := context.WithTimeout(ctx, generatedGeoRuleSetValidationTimeout)
-	defer cancel()
-	if err := decompileCtx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("解码 SagerNet geoip-private 失败: %w", err)
 	}
-	file, err := os.CreateTemp(directory, ".geoip-private-*.json")
-	if err != nil {
-		return nil, fmt.Errorf("创建 geoip-private 临时文件失败: %w", err)
-	}
-	path := file.Name()
-	defer os.Remove(path)
-	if err := file.Close(); err != nil {
+	if err := validateGeneratedGeoRuleSetSize(binary, geoPrivateRuleSetMaxSize); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(decompileCtx, core, "rule-set", "decompile", "--output", path, "stdin")
-	cmd.Stdin = bytes.NewReader(binary)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		if decompileCtx.Err() != nil {
-			return nil, fmt.Errorf("解码 SagerNet geoip-private 失败: %w", decompileCtx.Err())
-		}
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return nil, fmt.Errorf("sing-box 解码 SagerNet geoip-private 失败: %s", message)
-	}
-	file, err = os.Open(path)
+	compat, err := srs.Read(bytes.NewReader(binary), true)
 	if err != nil {
-		return nil, fmt.Errorf("读取 geoip-private 解码结果失败: %w", err)
+		return nil, fmt.Errorf("sing-box 解码 SagerNet geoip-private 失败: %w", err)
 	}
-	defer file.Close()
-	source, err := io.ReadAll(io.LimitReader(file, geoPrivateRuleSetMaxSize+1))
+	if rule.HasHeadlessRule(compat.Options.Rules, func(item option.DefaultHeadlessRule) bool {
+		return item.AdGuardDomainMatcher != nil
+	}) {
+		return nil, fmt.Errorf("SagerNet geoip-private 包含 AdGuard 规则，不是纯 IP CIDR 规则集")
+	}
+	source, err := boxjson.Marshal(compat)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := geoPrivateRuleSetPrefixes(source); err != nil {
 		return nil, err
 	}
-	return source, nil
+	return source, ctx.Err()
 }
 
 // Keep lookup semantics exact: accepting other fields, inverse or logical

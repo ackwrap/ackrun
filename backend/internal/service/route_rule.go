@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -1568,27 +1567,6 @@ func (svc *RouteRuleService) cachedGeneratedGeoRuleSetContentContext(ctx context
 	}
 	logging.Info("route_rule_geo.cache", "Geo 规则集已缓存: %s", tag)
 	return data, "application/octet-stream", nil
-}
-
-func (svc *RouteRuleService) validateGeneratedGeoRuleSetFile(ctx context.Context, filePath string) error {
-	if svc.ruleSetValidator != nil {
-		return svc.ruleSetValidator(ctx, filePath)
-	}
-	if svc.paths == nil || strings.TrimSpace(svc.paths.BinaryPath) == "" {
-		return fmt.Errorf("sing-box 未安装，无法验证规则集")
-	}
-	validationCtx, cancel := context.WithTimeout(ctx, generatedGeoRuleSetValidationTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(validationCtx, svc.paths.BinaryPath, "rule-set", "match", filePath, "ackwrap.invalid", "--format", "binary")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return fmt.Errorf("sing-box rule-set validation failed: %s", message)
-	}
-	return nil
 }
 
 func (svc *RouteRuleService) lockGeneratedGeoRuleSet(tag string) func() {

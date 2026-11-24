@@ -1,75 +1,49 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"os"
-	"os/exec"
 	"sync"
+
+	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/route/rule"
 )
 
 const geoValidationCacheMaxEntries = 256
 
-type geoValidationKey struct {
-	digest   [sha256.Size]byte
-	corePath string
-}
-
 type geoRuleSetValidationCache struct {
 	mu      sync.Mutex
-	entries map[geoValidationKey]os.FileInfo
-}
-
-func (svc *RouteRuleService) geoValidationCore() (string, os.FileInfo, error) {
-	if svc.paths == nil || svc.paths.BinaryPath == "" {
-		if svc.ruleSetValidator != nil {
-			return "", nil, nil
-		}
-		return "", nil, fmt.Errorf("sing-box 未安装，无法验证规则集")
-	}
-	path, err := exec.LookPath(svc.paths.BinaryPath)
-	if err != nil {
-		return "", nil, err
-	}
-	info, err := os.Stat(path)
-	return path, info, err
+	entries map[[sha256.Size]byte]struct{}
 }
 
 func (svc *RouteRuleService) validateCachedGeoRuleSet(ctx context.Context, data []byte, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	core, info, err := svc.geoValidationCore()
-	if err != nil {
-		return err
-	}
-	key := geoValidationKey{digest: sha256.Sum256(data), corePath: core}
+	key := sha256.Sum256(data)
 	cache := &svc.geoValidations
 	cache.mu.Lock()
-	previous, ok := cache.entries[key]
+	_, ok := cache.entries[key]
 	cache.mu.Unlock()
-	if ok && ((core == "" && previous == nil) || sameGeoFile(previous, info)) {
+	if ok {
 		return nil
 	}
 	if err := validateGeneratedGeoRuleSet(data); err != nil {
 		return err
 	}
-	if err := svc.validateGeneratedGeoRuleSetFile(ctx, path); err != nil {
+	if err := svc.validateEmbeddedGeoRuleSet(ctx, data, path); err != nil {
 		return err
 	}
-	// A core replacement during validation must not certify bytes for the new core.
-	afterCore, afterInfo, err := svc.geoValidationCore()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if core != afterCore || (core != "" && !sameGeoFile(info, afterInfo)) {
-		return fmt.Errorf("sing-box changed during rule-set validation")
-	}
+	// The linked validator only changes when the Ackwrap process is replaced.
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if cache.entries == nil {
-		cache.entries = make(map[geoValidationKey]os.FileInfo)
+		cache.entries = make(map[[sha256.Size]byte]struct{})
 	}
 	if len(cache.entries) >= geoValidationCacheMaxEntries {
 		for key := range cache.entries {
@@ -77,6 +51,31 @@ func (svc *RouteRuleService) validateCachedGeoRuleSet(ctx context.Context, data 
 			break
 		}
 	}
-	cache.entries[key] = info
+	cache.entries[key] = struct{}{}
 	return nil
+}
+
+func (svc *RouteRuleService) validateEmbeddedGeoRuleSet(ctx context.Context, data []byte, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, generatedGeoRuleSetValidationTimeout)
+	defer cancel()
+	if svc.ruleSetValidator != nil {
+		return svc.ruleSetValidator(ctx, path)
+	}
+	compat, err := srs.Read(bytes.NewReader(data), false)
+	if err != nil {
+		return fmt.Errorf("sing-box 解析 Geo 规则集失败: %w", err)
+	}
+	plain, err := compat.Upgrade()
+	if err != nil {
+		return err
+	}
+	for i, item := range plain.Rules {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := rule.NewHeadlessRule(ctx, item); err != nil {
+			return fmt.Errorf("Geo 规则集第 %d 条规则无效: %w", i+1, err)
+		}
+	}
+	return ctx.Err()
 }

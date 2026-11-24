@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,23 +36,20 @@ type SingboxService struct {
 	deviceDNS          deviceDNSLifecycle
 	deviceProtection   deviceProtectionFirewall
 	dnsmasqSupported   func() bool
-	cmd                *exec.Cmd
-	pid                int
+	embeddedCore       EmbeddedCore
+	embeddedRun        *embeddedRun // mu; retained until library close is confirmed
 	coreStartedAt      time.Time
 	mu                 sync.Mutex
 	lifecycleMu        sync.Mutex
 	networkLifecycleMu sync.Mutex
-	done               chan error
 	stopping           bool
-	stopReason         string
-	cachedVer          string
+	closing            atomic.Bool
 	lastError          string
 	beforeStart        func() error
 	waitReady          func(context.Context) error
 	afterStart         func() error
 	beforeStop         func()
 	transitionGuard    coreTransitionGuard
-	transitionHeld     bool                     // lifecycleMu: updates keep protection through rollback/DB commit
 	runningTUN         bool                     // lifecycleMu: capture old mode before config regeneration
 	runningDeviceIPs   []string                 // lifecycleMu: retain IPs when rules/config change; MACs are persisted
 	runningFakeIPCIDRs atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
@@ -61,7 +57,8 @@ type SingboxService struct {
 
 type coreStartResult struct {
 	response        *model.ActionResponse
-	processExited   <-chan struct{}
+	instanceClosed  <-chan struct{}
+	ownership       *embeddedOwnership
 	dnsmasqTakeover bool
 	deviceDNSCIDRs  []string
 }
@@ -71,7 +68,7 @@ var (
 )
 
 func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService, s *store.Store) *SingboxService {
-	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
+	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, embeddedCore: NewEmbeddedCore(), dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
 }
 
 func (svc *SingboxService) SetStartHooks(beforeStart func() error, waitReady func(context.Context) error, afterStart func() error) {
@@ -98,6 +95,9 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 }
 
 func (svc *SingboxService) prepareStartConfig() error {
+	if svc.closing.Load() {
+		return errors.New("Ackwrap 正在关闭")
+	}
 	svc.mu.Lock()
 	beforeStart := svc.beforeStart
 	svc.mu.Unlock()
@@ -110,12 +110,16 @@ func (svc *SingboxService) prepareStartConfig() error {
 	return nil
 }
 
-func (svc *SingboxService) startAndSync(validateConfig func() (string, error)) (*model.ActionResponse, error) {
-	started, err := svc.start(validateConfig)
+func (svc *SingboxService) startAndSync(loadConfig func() ([]byte, error)) (*model.ActionResponse, error) {
+	started, err := svc.start(loadConfig)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := coreStartupContext(started.processExited)
+	return svc.syncStartedCore(started)
+}
+
+func (svc *SingboxService) syncStartedCore(started *coreStartResult) (*model.ActionResponse, error) {
+	ctx, cancel := coreStartupContext(started.instanceClosed)
 	defer cancel()
 	svc.mu.Lock()
 	waitReady := svc.waitReady
@@ -125,6 +129,16 @@ func (svc *SingboxService) startAndSync(validateConfig func() (string, error)) (
 	if waitReady != nil {
 		if err := waitReady(ctx); err != nil {
 			return svc.failStartup(fmt.Errorf("核心启动就绪失败: %w", err), "startup readiness failed")
+		}
+	}
+	if started.ownership != nil {
+		select {
+		case <-started.ownership.done:
+			if err := started.ownership.err; err != nil {
+				return svc.failStartup(fmt.Errorf("记录内嵌核心网络所有权失败: %w", err), "network ownership failed")
+			}
+		case <-ctx.Done():
+			return svc.failStartup(fmt.Errorf("等待内嵌核心网络所有权失败: %w", context.Cause(ctx)), "network ownership failed")
 		}
 	}
 	if started.dnsmasqTakeover {
@@ -144,7 +158,11 @@ func (svc *SingboxService) startAndSync(validateConfig func() (string, error)) (
 			return svc.failStartup(fmt.Errorf("设备 DNS 接管失败: %w", err), "device DNS takeover failed")
 		}
 	}
-	return svc.markStarted(started.response)
+	response, err := svc.markStarted(started.response)
+	if err != nil {
+		return svc.failStartup(err, "final readiness failed")
+	}
+	return response, nil
 }
 
 func (svc *SingboxService) activateDeviceDNS(ctx context.Context, cidrs []string) error {
@@ -172,7 +190,7 @@ func (svc *SingboxService) activateDNSMasq(ctx context.Context) error {
 	if svc.dnsmasq == nil {
 		return errors.New("dnsmasq 生命周期服务不可用")
 	}
-	// A process exit may race readiness. Keep activation serialized with exit
+	// Keep activation serialized with stale-state repair and exit
 	// cleanup so cleanup cannot restore DNS before activation has finished.
 	svc.networkLifecycleMu.Lock()
 	defer svc.networkLifecycleMu.Unlock()
@@ -188,25 +206,8 @@ func (svc *SingboxService) activateDNSMasq(ctx context.Context) error {
 }
 
 func (svc *SingboxService) failStartup(startErr error, reason string) (*model.ActionResponse, error) {
-	svc.mu.Lock()
-	svc.lastError = startErr.Error()
-	svc.mu.Unlock()
-	logging.Error("core.start", "%v", startErr)
-	var stopErr error
-	if svc.IsRunning() {
-		_, stopErr = svc.stop(reason)
-	}
-	settleErr := svc.waitUntilStopped(12 * time.Second)
-	if stopErr != nil {
-		stopErr = fmt.Errorf("stop core after startup failure: %w", stopErr)
-	}
-	svc.realtime.Broadcast("core.status", map[string]any{
-		"status": "error",
-		"pid":    0,
-		"error":  startErr.Error(),
-	})
-	svc.broadcastRuntimeStatus(model.RuntimeError, 0)
-	return nil, errors.Join(startErr, stopErr, settleErr)
+	_, stopErr := svc.stop(reason)
+	return nil, svc.reportEmbeddedFailure(errors.Join(startErr, stopErr))
 }
 
 func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.ActionResponse, error) {
@@ -215,45 +216,23 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 	if !svc.isRunning() || svc.stopping {
 		return nil, errors.New("sing-box exited before startup completed")
 	}
-	if !svc.transitionHeld {
-		if err := svc.releaseCoreTransition(); err != nil {
-			return nil, err
-		}
+	if err := svc.releaseCoreTransition(); err != nil {
+		return nil, err
 	}
-	pid := svc.pid
-	logging.Info("core.start", "sing-box started, pid=%d", pid)
+	svc.coreStartedAt = time.Now()
+	logging.Info("core.start", "embedded sing-box is ready")
 	svc.realtime.Broadcast("core.status", map[string]any{
 		"status": "running",
-		"pid":    pid,
+		"pid":    0,
 	})
-	svc.broadcastRuntimeStatus(model.RuntimeRunning, pid)
+	svc.broadcastRuntimeStatus(model.RuntimeRunning)
 	return response, nil
 }
 
-func (svc *SingboxService) waitUntilStopped(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		svc.mu.Lock()
-		running := svc.isRunning()
-		stopping := svc.stopping
-		pid := svc.pid
-		svc.mu.Unlock()
-		if !running && !stopping {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("sing-box did not settle after startup failure (pid=%d)", pid)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// StartIfConfigured starts the core after backend startup when both its binary
-// and an active configuration are available.
+// StartIfConfigured starts the embedded core when it has an active configuration.
 func (svc *SingboxService) StartIfConfigured() error {
 	return startIfConfigured(
 		svc.IsRunning,
-		svc.paths.BinaryPath,
 		svc.paths.ActiveConfigPath,
 		func() error {
 			_, err := svc.Start()
@@ -262,17 +241,10 @@ func (svc *SingboxService) StartIfConfigured() error {
 	)
 }
 
-func startIfConfigured(isRunning func() bool, binaryPath string, activeConfig func() (string, bool, error), start func() error) error {
+func startIfConfigured(isRunning func() bool, activeConfig func() (string, bool, error), start func() error) error {
 	if isRunning() {
 		logging.Info("core.auto_start", "sing-box is already running")
 		return nil
-	}
-	if _, err := os.Stat(binaryPath); err != nil {
-		if os.IsNotExist(err) {
-			logging.Info("core.auto_start", "skipping auto-start because sing-box is not installed")
-			return nil
-		}
-		return fmt.Errorf("check sing-box binary: %w", err)
 	}
 	_, configured, err := activeConfig()
 	if err != nil {
@@ -287,7 +259,10 @@ func startIfConfigured(isRunning func() bool, binaryPath string, activeConfig fu
 	return start()
 }
 
-func (svc *SingboxService) start(validateConfig func() (string, error)) (*coreStartResult, error) {
+func (svc *SingboxService) start(loadConfig func() ([]byte, error)) (*coreStartResult, error) {
+	if svc.closing.Load() {
+		return nil, errors.New("Ackwrap 正在关闭")
+	}
 	svc.networkLifecycleMu.Lock()
 	defer svc.networkLifecycleMu.Unlock()
 	releaseNetworkLock, err := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
@@ -303,210 +278,31 @@ func (svc *SingboxService) start(validateConfig func() (string, error)) (*coreSt
 		return nil, fmt.Errorf("sing-box is stopping")
 	}
 	if svc.isRunning() {
-		return nil, fmt.Errorf("sing-box is already running (pid=%d)", svc.pid)
+		return nil, errors.New("内嵌核心已运行")
 	}
-	// Restore protection before validating the replacement, but do not stop an
-	// existing core until the replacement binary and configuration are usable.
+	releaseEmbeddedLease, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if svc.embeddedRun == nil {
+			releaseEmbeddedLease()
+		}
+	}()
+	// Restore protection before validating a candidate.
 	if err := svc.restoreDeviceProtection(); err != nil {
 		return nil, fmt.Errorf("恢复设备防泄漏失败，核心未停止: %w", err)
 	}
 
-	if _, err := os.Stat(svc.paths.BinaryPath); err != nil {
-		return nil, fmt.Errorf("check sing-box binary: %w", err)
-	}
-
-	configPath, err := validateConfig()
+	data, err := loadConfig()
 	if err != nil {
-		svc.realtime.Broadcast("core.status", map[string]any{
-			"status": "error",
-			"pid":    0,
-			"error":  err.Error(),
-		})
-		return nil, err
+		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
-	if err := svc.validateProtectedConfig(configPath); err != nil {
-		return nil, fmt.Errorf("设备防泄漏启动校验失败: %w", err)
-	}
-	if err := svc.recoverBeforeStart(stopPlatformSingboxForStart); err != nil {
-		logging.Error("core.recover", "启动前恢复失败，取消启动: %v", err)
-		return nil, err
-	}
-	logging.Info("core.start", "starting sing-box")
-	svc.realtime.Broadcast("core.status", map[string]any{
-		"status": "starting",
-		"pid":    0,
-		"error":  "",
-	})
-
-	svc.lastError = ""
-	svc.stopReason = ""
-
-	cmd := exec.Command(svc.paths.BinaryPath, "run", "-c", configPath, "--disable-color")
-	if err := prepareProcessCommand(cmd); err != nil {
-		svc.realtime.Broadcast("core.status", map[string]any{
-			"status": "error",
-			"pid":    0,
-			"error":  err.Error(),
-		})
-		return nil, fmt.Errorf("prepare sing-box process: %w", err)
-	}
-
-	stdout, err := cmd.StdoutPipe()
+	started, err := svc.startEmbeddedLocked(data, releaseEmbeddedLease)
 	if err != nil {
-		return nil, fmt.Errorf("capture sing-box stdout: %w", err)
+		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("capture sing-box stderr: %w", err)
-	}
-	processStarted := false
-	defer func() {
-		if !processStarted {
-			_ = stdout.Close()
-			_ = stderr.Close()
-		}
-	}()
-	tunState, err := readActiveTUNState(configPath)
-	if err != nil {
-		return nil, fmt.Errorf("read active TUN state: %w", err)
-	}
-	dnsmasqTakeover, err := svc.shouldActivateDNSMasqTakeover(tunState)
-	if err != nil {
-		return nil, fmt.Errorf("check OpenWrt DNS takeover settings: %w", err)
-	}
-	routeTableBaseline, err := snapshotPlatformPriorityOneTables(tunState)
-	if err != nil {
-		logging.Error("core.start", "network ownership preflight failed: %v", err)
-		return nil, fmt.Errorf("snapshot network state before starting sing-box: %w", err)
-	}
-	pendingOwnership := routeTableBaseline.Required
-	if pendingOwnership {
-		pendingState, err := pendingSingboxRouteTableState(routeTableBaseline)
-		if err != nil {
-			return nil, fmt.Errorf("prepare pending sing-box network ownership: %w", err)
-		}
-		if err := writeSingboxRouteTableState(svc.routeTableStatePath(), pendingState); err != nil {
-			return nil, fmt.Errorf("persist pending sing-box network ownership: %w", err)
-		}
-	}
-
-	if err := startRecoveredCore(cmd, verifyPlatformSingboxStopped); err != nil {
-		startErr := fmt.Errorf("start sing-box: %w", err)
-		if pendingOwnership {
-			if discardErr := discardPendingSingboxRouteTableState(svc.routeTableStatePath()); discardErr != nil {
-				startErr = errors.Join(startErr, discardErr)
-			}
-		}
-		svc.realtime.Broadcast("core.status", map[string]any{
-			"status": "error",
-			"pid":    0,
-			"error":  startErr.Error(),
-		})
-		return nil, startErr
-	}
-	processStarted = true
-	svc.runningTUN = tunState.ManagesRoutes
-	svc.runningDeviceIPs = append([]string(nil), tunState.DeviceDNSCIDRs...)
-	svc.runningFakeIPCIDRs.Store(&tunState.FakeIPCIDRs)
-
-	svc.cmd = cmd
-	svc.pid = cmd.Process.Pid
-	svc.coreStartedAt = time.Now()
-	svc.done = make(chan error, 1)
-	svc.stopping = false
-	done := svc.done
-	processExited := make(chan struct{})
-
-	var logWG sync.WaitGroup
-	logWG.Add(2)
-	go func() {
-		defer logWG.Done()
-		svc.captureCoreLog(stdout, "stdout")
-	}()
-	go func() {
-		defer logWG.Done()
-		svc.captureCoreLog(stderr, "stderr")
-	}()
-	ownershipResult := make(chan error, 1)
-	if pendingOwnership {
-		go func() {
-			ownershipErr := recordPlatformSingboxRouteTables(svc.routeTableStatePath(), processExited)
-			if ownershipErr != nil {
-				logging.Error("core.cleanup", "record sing-box route-table ownership failed: %v", ownershipErr)
-			}
-			ownershipResult <- ownershipErr
-		}()
-	} else {
-		ownershipResult <- nil
-	}
-
-	go func() {
-		err := cmd.Wait()
-		close(processExited)
-		svc.networkLifecycleMu.Lock()
-		releaseNetworkLock, networkLockErr := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
-		logWG.Wait()
-		<-ownershipResult
-		svc.mu.Lock()
-		intentionalStop := svc.cmd == cmd && svc.stopping
-		stopReason := svc.stopReason
-		lastError := svc.lastError
-		if svc.cmd == cmd {
-			svc.stopping = true
-			svc.pid = 0
-			svc.cmd = nil
-			svc.done = nil
-			svc.coreStartedAt = time.Time{}
-		}
-		svc.mu.Unlock()
-
-		statusMsg, runtimeStatus, errorMessage := coreExitState(err, intentionalStop, lastError)
-		cleanupErr := svc.cleanupAfterProcessExit(networkLockErr)
-		if cleanupErr != nil {
-			statusMsg = "error"
-			runtimeStatus = model.RuntimeError
-			if errorMessage != "" {
-				errorMessage += "；"
-			}
-			errorMessage += "sing-box 已停止，但系统网络残留清理失败：" + cleanupErr.Error()
-			logging.Error("core.cleanup", "cleanup after sing-box exit failed: %v", cleanupErr)
-		}
-		if intentionalStop {
-			logging.Info("core.stop", "sing-box stopped, reason=%s", stopReason)
-		} else if err != nil {
-			logging.Error("core.start", "sing-box exited unexpectedly: %v", err)
-		} else {
-			logging.Error("core.start", "sing-box exited unexpectedly without a process error")
-		}
-		svc.realtime.Broadcast("core.status", map[string]any{
-			"status": statusMsg,
-			"pid":    0,
-			"error":  errorMessage,
-		})
-		svc.broadcastRuntimeStatus(runtimeStatus, 0)
-		svc.mu.Lock()
-		svc.stopping = false
-		svc.mu.Unlock()
-		if releaseNetworkLock != nil {
-			releaseNetworkLock()
-		}
-		svc.networkLifecycleMu.Unlock()
-		done <- cleanupErr
-		close(done)
-	}()
-	return &coreStartResult{
-		response:        &model.ActionResponse{Success: true, Message: "service started"},
-		processExited:   processExited,
-		dnsmasqTakeover: dnsmasqTakeover,
-		deviceDNSCIDRs:  tunState.DeviceDNSCIDRs,
-	}, nil
-}
-
-func (svc *SingboxService) cleanupAfterProcessExit(networkLockErr error) error {
-	if networkLockErr != nil {
-		return fmt.Errorf("acquire network lifecycle lock before exit cleanup: %w", networkLockErr)
-	}
-	return svc.recoverStoppedState(true, false)
+	return started, nil
 }
 
 func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState) (bool, error) {
@@ -540,12 +336,14 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 }
 
 func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
+	svc.closing.Store(true)
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	if svc.IsRunning() {
-		if err := svc.protectCoreTransition(); err != nil {
-			return nil, err
-		}
+	if !svc.IsRunning() {
+		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
+	}
+	if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
+		return nil, err
 	}
 	return svc.stop("Ackwrap backend shutdown")
 }
@@ -558,57 +356,9 @@ func (svc *SingboxService) stop(reason string) (*model.ActionResponse, error) {
 	if beforeStop != nil {
 		beforeStop()
 	}
-	svc.mu.Lock()
-	if !svc.isRunning() {
-		svc.mu.Unlock()
-		return nil, fmt.Errorf("sing-box is not running")
+	if err := svc.stopEmbedded(reason); err != nil {
+		return nil, err
 	}
-
-	pid := svc.pid
-	cmd := svc.cmd
-	done := svc.done
-	svc.stopping = true
-	svc.stopReason = reason
-	svc.mu.Unlock()
-
-	logging.Info("core.stop", "stopping sing-box, pid=%d, reason=%s", pid, reason)
-
-	svc.realtime.Broadcast("core.status", map[string]any{
-		"status": "stopping",
-		"pid":    pid,
-	})
-
-	if cmd == nil || cmd.Process == nil {
-		return nil, fmt.Errorf("sing-box process handle is unavailable (pid=%d)", pid)
-	}
-	if err := requestProcessShutdown(cmd.Process); err != nil {
-		logging.Error("core.stop", "graceful stop signal failed, force killing sing-box, pid=%d: %v", pid, err)
-		if killErr := cmd.Process.Kill(); killErr != nil {
-			return nil, fmt.Errorf("request sing-box shutdown: %v; force kill: %w", err, killErr)
-		}
-	}
-	if done != nil {
-		select {
-		case cleanupErr := <-done:
-			if cleanupErr != nil {
-				return nil, fmt.Errorf("sing-box stopped but network cleanup failed: %w", cleanupErr)
-			}
-		case <-time.After(10 * time.Second):
-			logging.Info("core.stop", "force killing sing-box, pid=%d", pid)
-			if cmd != nil && cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
-			select {
-			case cleanupErr := <-done:
-				if cleanupErr != nil {
-					return nil, fmt.Errorf("sing-box stopped but network cleanup failed: %w", cleanupErr)
-				}
-			case <-time.After(2 * time.Second):
-				return nil, fmt.Errorf("sing-box process did not exit after force kill (pid=%d)", pid)
-			}
-		}
-	}
-
 	return &model.ActionResponse{Success: true, Message: "service stopped"}, nil
 }
 
@@ -631,6 +381,15 @@ func (svc *SingboxService) RecoverStaleState() error {
 	if running {
 		return nil
 	}
+	releaseEmbedded, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+	if errors.Is(err, ErrNetworkRepairCoreRunning) {
+		logging.Info("core.cleanup", "skipping stale-state cleanup because an embedded sing-box is running")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer releaseEmbedded()
 	return svc.recoverStoppedState(false, false)
 }
 
@@ -719,56 +478,70 @@ func (svc *SingboxService) restartWithReason(reason string) (*model.ActionRespon
 }
 
 func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error) {
-	if _, err := svc.validateActiveConfig(); err != nil {
+	candidate, err := svc.validateActiveConfig()
+	if err != nil {
 		return nil, err
 	}
-	if err := svc.protectCoreTransition(); err != nil {
+	tunState, err := parseActiveTUNState(candidate)
+	if err != nil {
 		return nil, err
 	}
+	if err := svc.protectCoreTransition(tunState); err != nil {
+		return nil, err
+	}
+	svc.mu.Lock()
+	var previous []byte
+	if svc.embeddedRun != nil {
+		previous = svc.embeddedRun.config
+	}
+	svc.mu.Unlock()
 	if _, err := svc.stop(reason); err != nil {
 		return nil, err
 	}
 
-	return svc.startAndSync(svc.validateActiveConfig)
+	// The active file can change while the old instance is closing. Only
+	// start the exact bytes that passed preflight.
+	response, err := svc.startAndSync(func() ([]byte, error) { return candidate, nil })
+	if err == nil || previous == nil || svc.IsRunning() {
+		return response, err
+	}
+	return svc.restoreEmbeddedConfig(previous, err)
 }
 
-func (svc *SingboxService) validateActiveConfig() (string, error) {
+func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
 	return svc.validateActiveConfigLocked()
 }
 
-func (svc *SingboxService) validateActiveConfigLocked() (string, error) {
+func (svc *SingboxService) validateActiveConfigLocked() ([]byte, error) {
 	configPath, ok, err := svc.paths.ActiveConfigPath()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !ok {
-		return "", fmt.Errorf("config file not found")
+		return nil, fmt.Errorf("config file not found")
 	}
 	// Repair stale managed sections before checking the active file. In a
 	// restart this preflight completes before the running core is stopped.
 	if err := svc.reconcileProtectedConfig(configPath); err != nil {
-		return "", fmt.Errorf("同步设备防泄漏配置失败: %w", err)
+		return nil, fmt.Errorf("同步设备防泄漏配置失败: %w", err)
+	}
+	if err := svc.migrateRuleSetAccessToken(configPath); err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if _, _, err := migrateDevelopmentConfigData(data, svc.getVersion()); err != nil {
-		return "", err
+	if err := checkEmbeddedConfig(svc.embeddedCore, data); err != nil {
+		return nil, err
 	}
-	if err := svc.migrateRuleSetAccessToken(configPath); err != nil {
-		return "", err
-	}
-	if output, err := exec.Command(svc.paths.BinaryPath, "check", "-c", configPath).CombinedOutput(); err != nil {
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return "", fmt.Errorf("config check failed: %s", message)
-	}
-	return configPath, nil
+	return data, nil
+}
+
+func (svc *SingboxService) checkConfig(path string) error {
+	return checkEmbeddedFile(svc.embeddedCore, path)
 }
 
 func (svc *SingboxService) migrateRuleSetAccessToken(configPath string) error {
@@ -804,12 +577,8 @@ func (svc *SingboxService) migrateRuleSetAccessToken(configPath string) error {
 	if err := stagedFile.Close(); err != nil {
 		return fmt.Errorf("close rule-set authentication migration file: %w", err)
 	}
-	if output, err := exec.Command(svc.paths.BinaryPath, "check", "-c", stagedPath).CombinedOutput(); err != nil {
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return fmt.Errorf("rule-set authentication migration validation failed: %s", message)
+	if err := svc.checkConfig(stagedPath); err != nil {
+		return fmt.Errorf("rule-set authentication migration validation failed: %w", err)
 	}
 	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, configPath, time.Now()); err != nil {
 		return fmt.Errorf("backup config before rule-set authentication migration: %w", err)
@@ -856,7 +625,7 @@ func (svc *SingboxService) ApplyConfigRuntime(startIfStopped bool) (bool, error)
 }
 
 func (svc *SingboxService) isRunning() bool {
-	return svc.pid > 0 && svc.cmd != nil && svc.cmd.Process != nil
+	return svc.embeddedRun != nil
 }
 
 func (svc *SingboxService) IsRunning() bool {
@@ -866,47 +635,22 @@ func (svc *SingboxService) IsRunning() bool {
 }
 
 func (svc *SingboxService) IsInstalledAndConfigured() bool {
-	if _, err := os.Stat(svc.paths.BinaryPath); err != nil {
-		return false
-	}
 	_, configured, err := svc.paths.ActiveConfigPath()
 	return err == nil && configured
 }
 
-func (svc *SingboxService) GetPID() int {
-	pid, _ := svc.GetProcessState()
-	return pid
-}
-
-func (svc *SingboxService) GetProcessState() (int, int64) {
-	svc.mu.Lock()
-	defer svc.mu.Unlock()
-	if svc.isRunning() && !svc.coreStartedAt.IsZero() {
-		return svc.pid, int64(time.Since(svc.coreStartedAt).Seconds())
-	}
-	return 0, 0
-}
-
-func (svc *SingboxService) broadcastRuntimeStatus(status model.RuntimeStatus, pid int) {
-	version := ""
-	if st, err := svc.store.GetInstallState(); err == nil && isSingboxVersion(st.Version) {
-		version = st.Version
-	} else if svc.cachedVer != "" {
-		version = svc.cachedVer
-	} else if v := svc.getVersion(); v != "" {
-		version = v
-		svc.cachedVer = v
-	}
-	resp := model.RuntimeResponse{Status: status, PID: pid, Version: version}
-	if status == model.RuntimeRunning && pid > 0 && !svc.coreStartedAt.IsZero() {
+func (svc *SingboxService) broadcastRuntimeStatus(status model.RuntimeStatus) {
+	resp := model.RuntimeResponse{Status: status, Version: svc.getVersion(), CoreMode: "embedded"}
+	if status == model.RuntimeRunning {
 		coreUptimeSeconds := int64(time.Since(svc.coreStartedAt).Seconds())
 		resp.CoreUptimeSeconds = &coreUptimeSeconds
+		resp.ProxyPort = mixedInboundPort(svc.embeddedRun.config)
 	}
 	svc.realtime.Broadcast("runtime.status", resp)
 }
 
 func (svc *SingboxService) getVersion() string {
-	return readSingboxVersion(svc.paths.BinaryPath)
+	return svc.embeddedCore.Version()
 }
 
 func cleanLogLine(line string) string {
@@ -918,50 +662,18 @@ func redactAccessToken(value string) string {
 	return logging.RedactAccessToken(value)
 }
 
-func (svc *SingboxService) captureCoreLog(reader io.Reader, source string) {
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := cleanLogLine(scanner.Text())
-		if line == "" {
-			continue
-		}
-		now := time.Now().UnixMilli()
-		entry := svc.coreLogs.Append(source, now, line)
-		svc.realtime.Broadcast("core.log", entry)
-		if source == "stderr" && strings.Contains(line, "FATAL") {
-			svc.mu.Lock()
-			svc.lastError = line
-			svc.mu.Unlock()
-		}
-	}
-}
-
-func coreExitErrorMessage(lastError string, processErr error) string {
-	lower := strings.ToLower(lastError)
+func embeddedStartupErrorMessage(message string) string {
+	lower := strings.ToLower(message)
 	if strings.Contains(lower, "configure tun interface") && strings.Contains(lower, "access is denied") {
 		return "TUN 模式启动失败：Windows 拒绝创建 TUN 网卡，请以管理员身份运行 AckWrap"
 	}
 	if strings.Contains(lower, "auto-redirect") || strings.Contains(lower, "auto_redirect") || strings.Contains(lower, "nftables") {
-		return "OpenWrt 透明代理启动失败：sing-box 无法配置 nftables/fw4，请确认以 root 或 CAP_NET_ADMIN 运行且系统使用 fw4/nftables；核心错误：" + lastError
+		return "OpenWrt 透明代理启动失败：sing-box 无法配置 nftables/fw4，请确认以 root 或 CAP_NET_ADMIN 运行且系统使用 fw4/nftables；核心错误：" + message
 	}
 	if strings.Contains(lower, "configure tun interface") && (strings.Contains(lower, "operation not permitted") || strings.Contains(lower, "permission denied")) {
 		return "TUN 模式启动失败：缺少创建 TUN 和修改路由的权限，请以 root 运行或授予 CAP_NET_ADMIN"
 	}
-	if lastError != "" {
-		return lastError
-	}
-	return processErr.Error()
-}
-
-func coreExitState(processErr error, intentionalStop bool, lastError string) (string, model.RuntimeStatus, string) {
-	if !intentionalStop {
-		if processErr == nil {
-			processErr = fmt.Errorf("sing-box process exited without an error status")
-		}
-		return "error", model.RuntimeError, coreExitErrorMessage(lastError, processErr)
-	}
-	return "stopped", model.RuntimeStopped, ""
+	return message
 }
 
 type clashAPIResponseError struct {
@@ -1051,6 +763,10 @@ func readActiveTUNState(configPath string) (activeTUNState, error) {
 	if err != nil {
 		return activeTUNState{}, err
 	}
+	return parseActiveTUNState(data)
+}
+
+func parseActiveTUNState(data []byte) (activeTUNState, error) {
 	var config struct {
 		DNS      *struct{} `json:"dns"`
 		Inbounds []struct {
@@ -1219,37 +935,29 @@ func (svc *SingboxService) networkCheck() *model.MaintenanceCheckResponse {
 		checks = append(checks, model.MaintenanceCheck{Key: key, Label: label, Status: status, Message: message})
 	}
 
-	binaryReady := false
-	if _, err := os.Stat(svc.paths.BinaryPath); err != nil {
-		add("binary", "核心程序", "fail", "sing-box 核心程序不存在")
-	} else {
-		binaryReady = true
-		add("binary", "核心程序", "pass", "sing-box 核心程序可用")
-	}
+	add("binary", "核心程序", "pass", "sing-box 已内嵌到 Ackwrap")
 
 	configPath, configPresent, configPathErr := svc.paths.ActiveConfigPath()
 	if configPathErr != nil {
 		add("config", "配置文件", "fail", "无法读取当前配置状态")
 	} else if !configPresent {
 		add("config", "配置文件", "fail", "当前没有可用配置文件")
-	} else if !binaryReady {
-		add("config", "配置文件", "warn", "需要安装核心后才能校验配置")
 	} else if _, err := svc.validateActiveConfig(); err != nil {
 		add("config", "配置文件", "fail", "当前配置未通过 sing-box 校验")
 	} else {
 		add("config", "配置文件", "pass", "当前配置校验通过")
 	}
 
-	running := svc.IsRunning()
-	if running {
-		add("process", "核心进程", "pass", "sing-box 核心正在运行")
+	status, _, _ := svc.embeddedRuntimeStatus()
+	if status == model.RuntimeRunning {
+		add("process", "内嵌核心实例", "pass", "sing-box 核心正在运行")
 		if err := svc.requestClashAPI(http.MethodGet, "/version"); err != nil {
 			add("clash_api", "Clash API 端口", "fail", "Clash API 不可访问，请检查端口和密钥设置")
 		} else {
 			add("clash_api", "Clash API 端口", "pass", "Clash API 可正常访问")
 		}
 	} else {
-		add("process", "核心进程", "warn", "sing-box 核心当前未运行")
+		add("process", "内嵌核心实例", "warn", "sing-box 核心当前未运行")
 		add("clash_api", "Clash API 端口", "warn", "核心启动后才能检测 Clash API")
 	}
 

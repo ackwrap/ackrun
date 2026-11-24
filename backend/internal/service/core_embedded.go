@@ -1,0 +1,320 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/model"
+)
+
+const embeddedCloseTimeout = 10 * time.Second
+
+// EmbeddedCore is the library boundary of the normal Ackwrap lifecycle.
+// New must validate and construct without starting listeners.
+type EmbeddedCore interface {
+	Version() string
+	New(ctx context.Context, data []byte, emit func(source, line string)) (EmbeddedCoreInstance, error)
+}
+
+type EmbeddedCoreInstance interface {
+	Start() error
+	Close() error
+}
+
+type embeddedRun struct {
+	instance     EmbeddedCoreInstance
+	config       []byte
+	logValues    any
+	cancel       context.CancelFunc
+	exited       chan struct{}
+	closeErr     error // published by closing exited
+	releaseLease func()
+	ownership    *embeddedOwnership
+	tun          bool
+}
+
+type embeddedOwnership struct {
+	done chan struct{}
+	err  error // published by closing done
+}
+
+func checkEmbeddedFile(core EmbeddedCore, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return checkEmbeddedConfig(core, data)
+}
+
+func checkLinkedCoreFile(path string) error {
+	return checkEmbeddedFile(NewEmbeddedCore(), path)
+}
+
+func checkEmbeddedConfig(core EmbeddedCore, data []byte) error {
+	if _, _, err := migrateDevelopmentConfigData(data, core.Version()); err != nil {
+		return err
+	}
+	run, err := newEmbeddedRun(core, data, nil)
+	if err != nil {
+		return err
+	}
+	return run.close()
+}
+
+func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(string, string)) (*embeddedRun, error) {
+	var logValues any
+	if err := json.Unmarshal(data, &logValues); err != nil {
+		return nil, errors.New("内嵌核心配置不是有效 JSON")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var emit func(string, string)
+	if observer != nil {
+		emit = func(source, line string) {
+			if ctx.Err() != nil {
+				return
+			}
+			if line = embeddedDiagnostic(line, logValues); line != "" {
+				observer(source, line)
+			}
+		}
+	}
+	instance, err := core.New(ctx, data, emit)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("内嵌核心配置校验失败: %s", embeddedDiagnostic(err.Error(), logValues))
+	}
+	return &embeddedRun{instance: instance, config: data, logValues: logValues, cancel: cancel, exited: make(chan struct{})}, nil
+}
+
+func (run *embeddedRun) close() error {
+	run.cancel()
+	if err := run.instance.Close(); err != nil {
+		return fmt.Errorf("内嵌核心关闭失败: %s", embeddedDiagnostic(err.Error(), run.logValues))
+	}
+	return nil
+}
+
+func embeddedDiagnostic(line string, logValues any) string {
+	return strings.TrimSpace(redactCoreCheckValues(cleanLogLine(line), logValues))
+}
+
+// In addition to credentials, a core diagnostic may quote node addresses.
+func redactCoreCheckValues(message string, value any) string {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, item := range typed {
+			switch strings.ToLower(key) {
+			case "server", "server_name", "address", "host", "url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
+				message = redactConfigSecretValue(message, item)
+			default:
+				if isSensitiveConfigField(key) {
+					message = redactConfigSecretValue(message, item)
+				} else {
+					message = redactCoreCheckValues(message, item)
+				}
+			}
+		}
+	case []any:
+		for _, item := range typed {
+			message = redactCoreCheckValues(message, item)
+		}
+	}
+	return message
+}
+
+// Callers hold the normal network lifecycle locks and mu. The lease stays
+// open as long as this library may own listeners or TUN resources.
+func (svc *SingboxService) startEmbeddedLocked(data []byte, releaseLease func()) (*coreStartResult, error) {
+	if err := svc.validateProtectedConfigFrom(func() ([]byte, error) { return data, nil }); err != nil {
+		return nil, fmt.Errorf("设备防泄漏启动校验失败: %w", err)
+	}
+	tunState, err := parseActiveTUNState(data)
+	if err != nil {
+		return nil, err
+	}
+	dnsmasqTakeover, err := svc.shouldActivateDNSMasqTakeover(tunState)
+	if err != nil {
+		return nil, err
+	}
+	run, err := newEmbeddedRun(svc.embeddedCore, data, func(source, line string) {
+		entry := svc.coreLogs.Append(source, time.Now().UnixMilli(), line)
+		svc.realtime.Broadcast("core.log", entry)
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Do not kill another daemon to switch runtime backends. Stop the
+	// previous external core first, then use the same stale-state recovery.
+	if err := svc.recoverBeforeStart(tunState, verifyPlatformSingboxStopped); err != nil {
+		return nil, errors.Join(err, run.close())
+	}
+	pending, err := svc.prepareNetworkOwnership(tunState)
+	if err != nil {
+		return nil, errors.Join(err, run.close())
+	}
+	if err := verifyPlatformSingboxStopped(); err != nil {
+		if pending {
+			err = errors.Join(err, discardPendingSingboxRouteTableState(svc.routeTableStatePath()))
+		}
+		return nil, errors.Join(err, run.close())
+	}
+
+	svc.realtime.Broadcast("core.status", map[string]any{"status": "starting", "pid": 0})
+	svc.lastError = ""
+	run.releaseLease = releaseLease
+	run.tun = tunState.Enabled
+	svc.embeddedRun = run
+	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
+	startErr := func() (err error) {
+		// Some rule sets are fetched from Ackwrap's own HTTP server. Keep
+		// status reads available during library startup.
+		svc.mu.Unlock()
+		defer svc.mu.Lock()
+		deadline := time.AfterFunc(coreStartupReadinessTimeout, run.cancel)
+		defer func() {
+			if !deadline.Stop() {
+				err = errors.Join(err, errors.New("内嵌核心启动超时"))
+			}
+		}()
+		return run.instance.Start()
+	}()
+	if startErr != nil {
+		startErr = fmt.Errorf("内嵌核心启动失败: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
+		closeErr := run.close()
+		if tunState.Enabled {
+			// Box.Start has already called Close, but does not return the
+			// cleanup error. A second Close cannot prove that TUN is gone.
+			closeErr = errors.Join(closeErr, errors.New("无法确认内嵌 TUN 启动失败后已清理，需退出 Ackwrap 后检查网络"))
+		}
+		if closeErr != nil {
+			run.closeErr = closeErr
+			svc.stopping = true
+			close(run.exited)
+		} else {
+			svc.embeddedRun = nil
+		}
+		return nil, errors.Join(startErr, closeErr)
+	}
+	svc.rememberRunningNetwork(tunState)
+	if pending {
+		ownership := &embeddedOwnership{done: make(chan struct{})}
+		run.ownership = ownership
+		go func() {
+			ownership.err = recordPlatformSingboxRouteTables(svc.routeTableStatePath(), run.exited)
+			close(ownership.done)
+		}()
+	}
+	return &coreStartResult{
+		response:        &model.ActionResponse{Success: true, Message: "service started"},
+		instanceClosed:  run.exited,
+		ownership:       run.ownership,
+		dnsmasqTakeover: dnsmasqTakeover,
+		deviceDNSCIDRs:  tunState.DeviceDNSCIDRs,
+	}, nil
+}
+
+func (svc *SingboxService) reportEmbeddedFailure(err error) error {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	return svc.reportEmbeddedFailureLocked(err)
+}
+
+func (svc *SingboxService) reportEmbeddedFailureLocked(err error) error {
+	svc.lastError = err.Error()
+	logging.Error("core.embedded", "%v", err)
+	svc.realtime.Broadcast("core.status", map[string]any{"status": "error", "pid": 0, "error": err.Error()})
+	svc.broadcastRuntimeStatus(model.RuntimeError)
+	return err
+}
+
+func (svc *SingboxService) stopEmbedded(reason string) error {
+	svc.mu.Lock()
+	run := svc.embeddedRun
+	if run == nil {
+		svc.mu.Unlock()
+		return errors.New("内嵌核心未运行")
+	}
+	if !svc.stopping {
+		svc.stopping = true
+		svc.realtime.Broadcast("core.status", map[string]any{"status": "stopping", "pid": 0})
+		go func() {
+			run.closeErr = run.close()
+			close(run.exited)
+		}()
+	}
+	svc.mu.Unlock()
+
+	timer := time.NewTimer(embeddedCloseTimeout)
+	defer timer.Stop()
+	select {
+	case <-run.exited:
+		if run.closeErr != nil {
+			return svc.reportEmbeddedFailure(run.closeErr)
+		}
+	case <-timer.C:
+		// This instance cannot be killed separately. Keep ownership so no
+		// restart can replace a possibly live listener.
+		return svc.reportEmbeddedFailure(errors.New("等待内嵌核心关闭超时；不会启动另一实例"))
+	}
+
+	// Keep the lease until network cleanup finishes. An observer may still be
+	// writing the ownership marker, so wait for it before using the marker.
+	if run.ownership != nil {
+		<-run.ownership.done
+	}
+	svc.networkLifecycleMu.Lock()
+	defer svc.networkLifecycleMu.Unlock()
+	releaseNetworkLock, lockErr := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
+	if releaseNetworkLock != nil {
+		defer releaseNetworkLock()
+	}
+	cleanupErr := svc.cleanupStoppedCore(lockErr, run.tun)
+	run.releaseLease()
+	svc.mu.Lock()
+	svc.embeddedRun = nil
+	svc.coreStartedAt = time.Time{}
+	svc.stopping = false
+	svc.lastError = ""
+	svc.mu.Unlock()
+	if cleanupErr != nil {
+		return svc.reportEmbeddedFailure(fmt.Errorf("内嵌核心已关闭，但网络清理失败: %w", cleanupErr))
+	}
+	logging.Info("core.stop", "embedded sing-box stopped, reason=%s", reason)
+	svc.realtime.Broadcast("core.status", map[string]any{"status": "stopped", "pid": 0})
+	svc.broadcastRuntimeStatus(model.RuntimeStopped)
+	return nil
+}
+
+func (svc *SingboxService) cleanupStoppedCore(lockErr error, flushDNS bool) error {
+	if lockErr != nil {
+		return fmt.Errorf("acquire network lifecycle lock before core cleanup: %w", lockErr)
+	}
+	return svc.recoverStoppedState(flushDNS, false)
+}
+
+func (svc *SingboxService) restoreEmbeddedConfig(previous []byte, reloadErr error) (*model.ActionResponse, error) {
+	_, restoreErr := svc.startAndSync(func() ([]byte, error) { return previous, nil })
+	if restoreErr != nil {
+		return nil, svc.reportEmbeddedFailure(fmt.Errorf("重载失败: %v；恢复旧实例失败: %w", reloadErr, restoreErr))
+	}
+	logging.Info("core.embedded", "内嵌核心已恢复上一次运行的配置")
+	return nil, fmt.Errorf("重载失败，已恢复旧实例: %w", reloadErr)
+}
+
+func (svc *SingboxService) embeddedRuntimeStatus() (model.RuntimeStatus, int64, int) {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if svc.embeddedRun != nil && !svc.stopping && !svc.coreStartedAt.IsZero() {
+		return model.RuntimeRunning, int64(time.Since(svc.coreStartedAt).Seconds()), mixedInboundPort(svc.embeddedRun.config)
+	}
+	if svc.lastError != "" {
+		return model.RuntimeError, 0, 0
+	}
+	return model.RuntimeStopped, 0, 0
+}

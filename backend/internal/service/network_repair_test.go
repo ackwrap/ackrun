@@ -17,12 +17,12 @@ func (lifecycle *recordingDNSMasqLifecycle) Restore() (bool, error) {
 	return true, nil
 }
 
-func TestCleanupAfterProcessExitSkipsCleanupWithoutLock(t *testing.T) {
+func TestClosedCoreSkipsNetworkCleanupWithoutLock(t *testing.T) {
 	dnsmasq := &recordingDNSMasqLifecycle{}
 	svc := &SingboxService{dnsmasq: dnsmasq}
-	err := svc.cleanupAfterProcessExit(errors.New("lock failed"))
+	err := svc.cleanupStoppedCore(errors.New("lock failed"), true)
 	if err == nil || !strings.Contains(err.Error(), "network lifecycle lock") {
-		t.Fatalf("cleanupAfterProcessExit() error = %v", err)
+		t.Fatalf("cleanupStoppedCore() error = %v", err)
 	}
 	if dnsmasq.restoreCalls != 0 {
 		t.Fatalf("dnsmasq restore calls = %d", dnsmasq.restoreCalls)

@@ -464,10 +464,7 @@ func (svc *DNSService) coreVersion() string {
 	if svc.readCoreVersion != nil {
 		return svc.readCoreVersion()
 	}
-	if svc.paths != nil {
-		return readSingboxVersion(svc.paths.BinaryPath)
-	}
-	return ""
+	return linkedCoreVersion()
 }
 
 func applyDNSMode(settings *model.DNSGlobalSettings) {

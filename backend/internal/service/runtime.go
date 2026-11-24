@@ -74,43 +74,27 @@ func (svc *RuntimeService) GetStatus() (*model.RuntimeResponse, error) {
 	logging.Info("runtime.check", "checking runtime status")
 
 	uptimeSeconds := int64(time.Since(svc.startedAt).Seconds())
-	resp := &model.RuntimeResponse{Platform: runtime.GOOS, UptimeSeconds: &uptimeSeconds}
-
-	if _, err := os.Stat(svc.paths.BinaryPath); os.IsNotExist(err) {
-		logging.Info("runtime.check", "binary not found: %s", svc.paths.BinaryPath)
-		resp.Status = model.RuntimeNotInstalled
-		return resp, nil
+	status, coreUptime, port := svc.singbox.embeddedRuntimeStatus()
+	resp := &model.RuntimeResponse{
+		Platform: runtime.GOOS, UptimeSeconds: &uptimeSeconds,
+		CoreMode: "embedded", Version: svc.singbox.getVersion(),
+		Status: status, ProxyPort: port,
 	}
-
-	resp.Version = svc.getVersion()
-
-	if configPath, ok, err := svc.paths.ActiveConfigPath(); err != nil {
-		return nil, err
-	} else if !ok {
-		logging.Info("runtime.check", "config not found in: %s", svc.paths.ConfigDir)
-		resp.Status = model.RuntimeNoConfig
-		return resp, nil
-	} else {
-		resp.ProxyPort = readMixedInboundPort(configPath)
+	if status == model.RuntimeRunning {
+		resp.CoreUptimeSeconds = &coreUptime
+	} else if status == model.RuntimeStopped {
+		if path, ok, err := svc.paths.ActiveConfigPath(); err != nil {
+			return nil, err
+		} else if !ok {
+			resp.Status = model.RuntimeNoConfig
+		} else if data, err := os.ReadFile(path); err == nil {
+			resp.ProxyPort = mixedInboundPort(data)
+		}
 	}
-
-	pid, coreUptimeSeconds := svc.singbox.GetProcessState()
-	if pid > 0 {
-		resp.Status = model.RuntimeRunning
-		resp.PID = pid
-		resp.CoreUptimeSeconds = &coreUptimeSeconds
-		return resp, nil
-	}
-
-	resp.Status = model.RuntimeStopped
 	return resp, nil
 }
 
-func readMixedInboundPort(configPath string) int {
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return 0
-	}
+func mixedInboundPort(data []byte) int {
 	var config struct {
 		Inbounds []struct {
 			Type       string `json:"type"`
@@ -126,19 +110,4 @@ func readMixedInboundPort(configPath string) int {
 		}
 	}
 	return 0
-}
-
-var cachedVersion string
-
-func (svc *RuntimeService) getVersion() string {
-	installState, err := svc.store.GetInstallState()
-	if err == nil && isSingboxVersion(installState.Version) {
-		return installState.Version
-	}
-	if cachedVersion != "" {
-		return cachedVersion
-	}
-
-	cachedVersion = readSingboxVersion(svc.paths.BinaryPath)
-	return cachedVersion
 }

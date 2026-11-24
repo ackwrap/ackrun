@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -242,14 +241,14 @@ func TestDeviceProtectionSettingsModesAndMutationLifecycle(t *testing.T) {
 	routes := NewRouteRuleService(db, g.paths, nil)
 	routes.SetDeviceProtectionCore(core)
 	// Running-core checks must reject both settings and device-set mutations.
-	core.pid, core.cmd = 123, &exec.Cmd{Process: &os.Process{Pid: 123}}
+	core.embeddedRun = &embeddedRun{}
 	if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}); err == nil {
 		t.Fatal("protection disabled while core was running")
 	}
 	if _, err := routes.Delete(rules[1].ID); err == nil {
 		t.Fatal("device removed while core was running")
 	}
-	core.pid, core.cmd = 0, nil
+	core.embeddedRun = nil
 	if _, err := routes.Delete(rules[1].ID); err != nil {
 		t.Fatal(err)
 	}

@@ -5,12 +5,11 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -23,34 +22,24 @@ func protectedConfigFixture(t *testing.T) (*SingboxService, map[string]interface
 	db, g, _ := devicePolicyFixture(t)
 	g.paths.ConfigDir = filepath.Join(g.paths.DataDir, "config")
 	g.paths.ConfigPath = filepath.Join(g.paths.ConfigDir, "custom.json")
-	g.paths.BinaryPath = filepath.Join(g.paths.DataDir, "sing-box")
 	if err := os.MkdirAll(g.paths.ConfigDir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	// Check the actual candidate file: stale sections must be repaired before
 	// check, and validation failures must never replace the active file.
-	script := `#!/bin/sh
-case "$1" in
-version) echo 'sing-box version 1.14.3'; exit 0 ;;
-check)
-  if [ -f "$(dirname "$0")/reject-check" ]; then
-    echo 'invalid node 192.0.2.10 synthetic-secret' >&2
-    exit 1
-  fi
-  if grep -q 'stale-managed-section' "$3"; then
-    echo 'stale managed section' >&2
-    exit 1
-  fi
-  exit 0 ;;
-*) exit 1 ;;
-esac
-`
-	if err := os.WriteFile(g.paths.BinaryPath, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
 	g.dnsmasqSupported = platformSupportsDNSMasqTakeover
 	firewall, _ := testDeviceProtection(t)
 	core := NewSingboxService(g.paths, NewRealtimeService(), nil, db)
+	core.embeddedCore = embeddedCoreFixture{newInstance: func(data []byte) (EmbeddedCoreInstance, error) {
+		if _, err := os.Stat(filepath.Join(g.paths.DataDir, "reject-check")); err == nil {
+			return nil, errors.New("invalid node 192.0.2.10 synthetic-secret")
+		}
+		if bytes.Contains(data, []byte("stale-managed-section")) {
+			return nil, errors.New("stale managed section")
+		}
+		return embeddedInstanceFixture{}, nil
+	}}
+	g.readCoreVersion = core.getVersion
 	core.deviceProtection = firewall
 	settings := NewSettingsService(db)
 	settings.SetModeDependencies(core, g)
@@ -96,16 +85,20 @@ func TestProtectedConfigStartupRepairsStaleSections(t *testing.T) {
 			}
 			before := writeProtectedConfig(t, core, config)
 			logging.ClearToolLogs()
-			path, err := core.validateActiveConfig()
-			if err != nil || path != core.paths.ConfigPath {
-				t.Fatalf("startup preflight failed: path=%s error=%v", path, err)
+			prepared, err := core.validateActiveConfig()
+			if err != nil {
+				t.Fatalf("startup preflight failed: %v", err)
 			}
+			path := core.paths.ConfigPath
 			if err := core.validateProtectedConfig(path); err != nil {
 				t.Fatalf("repaired config failed protection checks: %v", err)
 			}
 			after, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !bytes.Equal(after, prepared) {
+				t.Fatal("startup preflight did not snapshot the repaired file")
 			}
 			var original, repaired map[string]interface{}
 			_ = json.Unmarshal(before, &original)
@@ -179,19 +172,15 @@ func TestProtectedConfigFailedRepairPreservesRunningCoreAndFile(t *testing.T) {
 				config["inbounds"] = []interface{}{}
 				before = writeProtectedConfig(t, core, config)
 			}
-			process := exec.Command("sleep", "60")
-			if err := process.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = process.Process.Kill(); _ = process.Wait() })
-			core.cmd, core.pid = process, process.Process.Pid
+			running := &embeddedRun{cancel: func() {}, exited: make(chan struct{}), instance: embeddedInstanceFixture{}}
+			core.embeddedRun = running
 			logging.ClearToolLogs()
 			if _, err := core.Restart(); err == nil {
 				t.Fatal("failed repair was ignored")
 			} else if strings.Contains(err.Error(), "synthetic-secret") || strings.Contains(err.Error(), "192.0.2.10") {
 				t.Fatal("repair error exposed configuration values")
 			}
-			if err := process.Process.Signal(syscall.Signal(0)); err != nil || !core.IsRunning() {
+			if !core.IsRunning() || core.embeddedRun != running {
 				t.Fatal("failed repair stopped the running core")
 			}
 			after, err := os.ReadFile(core.paths.ConfigPath)

@@ -128,9 +128,9 @@ Go 服务（Gin）
                   |
              配置生成器
                   |
-           sing-box check
+           内嵌库校验
                   |
-          定制 sing-box 核心
+          同进程定制 sing-box 核心
 ```
 
 | 层级 | 技术 |
@@ -145,22 +145,24 @@ Go 服务（Gin）
 
 ### 验证
 
-```bash
-cd backend
-go build ./...
-go test ./...
-go vet ./...
+构建需要 Go 1.26.3+、Python 3.10+ 和已初始化的递归子模块，详见[核心迁移与验收记录](backend/EMBEDDED-CORE.md)。
 
-cd ../frontend
+```bash
+# 在仓库根目录执行
+git submodule update --init --recursive
+python backend/scripts/embedded-core.py build ./...
+python backend/scripts/embedded-core.py test ./...
+python backend/scripts/embedded-core.py vet ./...
+
+cd frontend
 npm run build
 ```
 
 ### 本地运行
 
 ```bash
-# 终端 1
-cd backend
-ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 go run ./cmd/server
+# 终端 1（仓库根目录）
+ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 python backend/scripts/embedded-core.py run ./cmd/server
 
 # 终端 2
 cd frontend
@@ -224,4 +226,4 @@ sing-box-wrap/    Ackwrap 维护的 sing-box 子模块
 
 ## 许可证
 
-Ackwrap 使用 [MIT License](./LICENSE) 发布。第三方代码与资源仍遵循其原始许可证。
+Ackwrap 自有代码使用 [MIT License](./LICENSE)，第三方代码与资源仍遵循原许可证。分发链接 sing-box 的构建产物须遵守其 GPLv3 分发要求，详见[内嵌核心记录](backend/EMBEDDED-CORE.md)。

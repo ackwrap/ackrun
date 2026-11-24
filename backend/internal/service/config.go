@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -28,11 +27,9 @@ type ConfigService struct {
 }
 
 type configValidationCacheEntry struct {
-	modTimeNS       int64
-	size            int64
-	binaryModTimeNS int64
-	binarySize      int64
-	err             error
+	modTimeNS int64
+	size      int64
+	err       error
 }
 
 var (
@@ -199,11 +196,7 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s", ErrConfigFileNotFound, requestedName)
 	}
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(targetPath); err != nil {
+	if err := svc.validateFile(targetPath); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrConfigFileInvalid, err)
 	}
 	if err := writeActiveConfigMarker(svc.paths, targetPath); err != nil {
@@ -260,11 +253,7 @@ func (svc *ConfigService) GenerateDefault() error {
 	}
 	defer os.Remove(tmpPath)
 
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(tmpPath); err != nil {
+	if err := svc.validateFile(tmpPath); err != nil {
 		return fmt.Errorf("config validation failed: %w", err)
 	}
 	if _, err := os.Stat(svc.paths.ConfigPath); err == nil {
@@ -291,12 +280,9 @@ func (svc *ConfigService) GenerateDefault() error {
 		FileName:  filepath.Base(svc.paths.ConfigPath),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
-	version := ""
-	if st, err := svc.store.GetInstallState(); err == nil {
-		version = st.Version
-	}
-	svc.realtime.Broadcast("runtime.status", model.RuntimeResponse{Status: model.RuntimeStopped, Version: version})
-
+	svc.realtime.Broadcast("runtime.status", model.RuntimeResponse{
+		Status: model.RuntimeStopped, Version: linkedCoreVersion(), CoreMode: "embedded",
+	})
 	return nil
 }
 
@@ -361,7 +347,7 @@ func (svc *ConfigService) RestoreLatestBackup() (*model.ActionResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read backup: %w", err)
 	}
-	version := readSingboxVersion(svc.paths.BinaryPath)
+	version := linkedCoreVersion()
 	data, migrated, err := migrateInlineACMEConfig(data, version)
 	if err != nil {
 		return nil, fmt.Errorf("migrate backup config: %w", err)
@@ -413,29 +399,12 @@ func (svc *ConfigService) RestoreLatestBackup() (*model.ActionResponse, error) {
 }
 
 func (svc *ConfigService) validateFile(path string) error {
-	if svc.configValidator != nil {
-		if err := svc.configValidator(path); err != nil {
-			return err
-		}
-		logging.Info("config.validate", "config validated: %s", path)
-		return nil
+	validate := svc.configValidator
+	if validate == nil {
+		validate = checkLinkedCoreFile
 	}
-	binPath := svc.paths.BinaryPath
-	if _, err := os.Stat(binPath); os.IsNotExist(err) {
-		return fmt.Errorf("sing-box binary not found")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err := validate(path); err != nil {
 		return err
-	}
-	if _, _, err := migrateDevelopmentConfigData(data, readSingboxVersion(binPath)); err != nil {
-		return err
-	}
-
-	cmd := exec.Command(binPath, "check", "-c", path)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("sing-box check failed: %s: %w", strings.TrimSpace(cleanLogLine(string(output))), err)
 	}
 
 	logging.Info("config.validate", "config validated: %s", path)
@@ -447,19 +416,9 @@ func (svc *ConfigService) validateFileCached(path string, info os.FileInfo) erro
 	defer svc.validationMu.Unlock()
 
 	key := filepath.Clean(path)
-	binaryInfo, _ := os.Stat(svc.paths.BinaryPath)
-	var binaryModTimeNS, binarySize int64
-	if binaryInfo != nil {
-		binaryModTimeNS, binarySize = binaryInfo.ModTime().UnixNano(), binaryInfo.Size()
-	}
-	if cached, ok := svc.validationCache[key]; ok && cached.modTimeNS == info.ModTime().UnixNano() && cached.size == info.Size() && cached.binaryModTimeNS == binaryModTimeNS && cached.binarySize == binarySize {
+	if cached, ok := svc.validationCache[key]; ok && cached.modTimeNS == info.ModTime().UnixNano() && cached.size == info.Size() {
 		return cached.err
 	}
-	return svc.validateFileAndCacheLocked(key, path, info)
-}
-
-func (svc *ConfigService) validateFileAndCacheLocked(key, path string, info os.FileInfo) error {
-	binaryBefore, _ := os.Stat(svc.paths.BinaryPath)
 	err := svc.validateFile(path)
 	if svc.validationCache == nil {
 		svc.validationCache = make(map[string]configValidationCacheEntry)
@@ -468,16 +427,6 @@ func (svc *ConfigService) validateFileAndCacheLocked(key, path string, info os.F
 		modTimeNS: info.ModTime().UnixNano(),
 		size:      info.Size(),
 		err:       err,
-	}
-	binaryAfter, _ := os.Stat(svc.paths.BinaryPath)
-	if (binaryBefore == nil) != (binaryAfter == nil) || binaryBefore != nil && (binaryBefore.ModTime() != binaryAfter.ModTime() || binaryBefore.Size() != binaryAfter.Size()) {
-		// A concurrent update must not cache the old core's result under the new
-		// core's fingerprint.
-		delete(svc.validationCache, key)
-	} else if binaryAfter != nil {
-		entry := svc.validationCache[key]
-		entry.binaryModTimeNS, entry.binarySize = binaryAfter.ModTime().UnixNano(), binaryAfter.Size()
-		svc.validationCache[key] = entry
 	}
 	return err
 }

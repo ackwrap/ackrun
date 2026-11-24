@@ -1,9 +1,9 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -1151,36 +1151,7 @@ func TestGenerateOutboundsRejectsInvalidWireGuardEndpoint(t *testing.T) {
 	}
 }
 
-func TestGeneratedWireGuardEndpointPassesAvailableSingBoxCheck(t *testing.T) {
-	binaryPath := strings.TrimSpace(os.Getenv("ACKWRAP_SINGBOX_114_BIN"))
-	explicitBinary := binaryPath != ""
-	if !explicitBinary {
-		if runtime.GOOS != "windows" {
-			t.Skip("set ACKWRAP_SINGBOX_114_BIN to run the sing-box 1.14 integration check")
-		}
-		homeDir, err := os.UserHomeDir()
-		if err != nil {
-			t.Skipf("cannot locate installed sing-box: %v", err)
-		}
-		binaryPath = filepath.Join(homeDir, "ackwrap", "bin", "sing-box.exe")
-	}
-	if _, err := os.Stat(binaryPath); err != nil {
-		if explicitBinary {
-			t.Fatalf("ACKWRAP_SINGBOX_114_BIN is unavailable: %v", err)
-		}
-		t.Skipf("installed sing-box verification binary unavailable: %v", err)
-	}
-	version, err := exec.Command(binaryPath, "version").CombinedOutput()
-	if err != nil {
-		t.Fatalf("read sing-box verification version: %v", err)
-	}
-	if !strings.Contains(string(version), "sing-box version 1.14.") {
-		t.Fatal("WireGuard integration check requires sing-box 1.14.x")
-	}
-	if !strings.Contains(string(version), "with_wireguard") {
-		t.Fatal("sing-box 1.14 verification binary does not include with_wireguard")
-	}
-
+func TestGeneratedWireGuardEndpointPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
 	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
 	if err != nil {
@@ -1206,7 +1177,7 @@ func TestGeneratedWireGuardEndpointPassesAvailableSingBoxCheck(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir, BinaryPath: binaryPath}).generateLockedTo(&model.ConfigGenerateRequest{
+	result, err := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir}).generateLockedTo(&model.ConfigGenerateRequest{
 		DefaultOutbound: "proxy", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}, filepath.Join(dataDir, "wireguard.json"))
@@ -2684,22 +2655,7 @@ func TestDNSGlobalEnablementControlsConfigAndHijackTogether(t *testing.T) {
 	assertState(generate("dns-enabled"), true)
 }
 
-func TestGeneratedDNSConfigurationPassesAvailableSingBoxCheck(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("workspace sing-box verification binary is Windows-only")
-	}
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot locate installed sing-box: %v", err)
-	}
-	binaryPath := filepath.Join(homeDir, "ackwrap", "bin", "sing-box.exe")
-	if _, err := os.Stat(binaryPath); err != nil {
-		t.Skipf("installed sing-box verification binary unavailable: %v", err)
-	}
-	version, err := exec.Command(binaryPath, "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(version), "with_clash_api") {
-		t.Skip("installed sing-box binary does not include the required Clash API build tag")
-	}
+func TestGeneratedDNSConfigurationPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
 	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
 	if err != nil {
@@ -2763,7 +2719,7 @@ func TestGeneratedDNSConfigurationPassesAvailableSingBoxCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir, BinaryPath: binaryPath})
+	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir})
 	for _, mode := range []string{"rule", "global", "direct"} {
 		t.Run(mode, func(t *testing.T) {
 			if err := db.SetProxyMode(mode); err != nil {
@@ -2967,7 +2923,8 @@ func TestPreviewRejectsUnvalidatedConfiguration(t *testing.T) {
 	}
 
 	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir})
-	if _, err := service.Preview("direct"); err == nil || !strings.Contains(err.Error(), "sing-box 未安装") {
+	service.checkCoreConfig = func(string) error { return errors.New("synthetic invalid config") }
+	if _, err := service.Preview("direct"); err == nil || !strings.Contains(err.Error(), "synthetic invalid config") {
 		t.Fatalf("unvalidated preview error = %v", err)
 	}
 }
@@ -2994,7 +2951,7 @@ func TestPreviewWaitsForConfigUpdates(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	releaseConfigUpdate()
-	if err := <-done; err == nil || !strings.Contains(err.Error(), "sing-box 未安装") {
+	if err := <-done; err != nil {
 		t.Fatalf("preview error after config update = %v", err)
 	}
 }

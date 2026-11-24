@@ -109,19 +109,3 @@ func directHTTPTransport() *http.Transport {
 	transport.DialContext = dialer.DialContext
 	return transport
 }
-
-func fetchLatestSingboxReleaseWithSettings(settings *model.UpdateSettingsResponse, apiURL string) (*singboxRelease, error) {
-	attempts, err := buildUpdateRequestAttempts(settings, apiURL)
-	if err != nil {
-		return nil, err
-	}
-	var lastErr error
-	for _, attempt := range attempts {
-		release, err := fetchLatestSingboxRelease(attempt.client, attempt.url)
-		if err == nil {
-			return release, nil
-		}
-		lastErr = err
-	}
-	return nil, lastErr
-}

@@ -123,7 +123,7 @@ flowchart LR
     D --> E[Strategy groups]
     E --> F[Routes, DNS, and TUN]
     F --> G[Config generator]
-    G --> H{sing-box check}
+    G --> H{Embedded core validation}
     H -->|pass| I[Active config]
     H -->|fail| J[Keep previous config]
     I --> K[Custom sing-box runtime]
@@ -166,9 +166,9 @@ Go service (Gin)
                   |
           config generator
                   |
-           sing-box check
+          library validation
                   |
-      custom sing-box runtime
+   in-process patched sing-box
 ```
 
 | Layer | Technology |
@@ -183,22 +183,25 @@ Go service (Gin)
 
 ### Validate
 
-```bash
-cd backend
-go build ./...
-go test ./...
-go vet ./...
+Builds require Go 1.26.3+, Python 3.10+, and recursively initialized submodules.
+See the [embedded-core migration and acceptance plan](backend/EMBEDDED-CORE.md).
 
-cd ../frontend
+```bash
+# From the repository root
+git submodule update --init --recursive
+python backend/scripts/embedded-core.py build ./...
+python backend/scripts/embedded-core.py test ./...
+python backend/scripts/embedded-core.py vet ./...
+
+cd frontend
 npm run build
 ```
 
 ### Run Locally
 
 ```bash
-# Terminal 1
-cd backend
-ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 go run ./cmd/server
+# Terminal 1 (repository root)
+ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 python backend/scripts/embedded-core.py run ./cmd/server
 
 # Terminal 2
 cd frontend
@@ -262,4 +265,4 @@ sing-box-wrap/    Ackwrap-maintained sing-box submodule
 
 ## License
 
-Ackwrap is released under the [MIT License](./LICENSE). Third-party code and assets remain under their original licenses.
+Ackwrap's own code is under the [MIT License](./LICENSE). Third-party code and assets retain their licenses. Builds that link sing-box are subject to its GPLv3 distribution requirements; see the [embedded-core notes](backend/EMBEDDED-CORE.md) before distributing them.

@@ -42,7 +42,7 @@ wails dev
 ```powershell
 $env:ACKWRAP_LISTEN_ADDR = "127.0.0.1:18080"
 Set-Location ..\backend
-go run ./cmd/server
+python scripts/embedded-core.py run ./cmd/server
 ```
 
 也可以为本地测试覆盖 GUI 目标地址，但只允许 loopback HTTP URL：

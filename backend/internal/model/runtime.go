@@ -18,6 +18,7 @@ type RuntimeResponse struct {
 	ProxyPort         int           `json:"proxy_port,omitempty"`
 	UptimeSeconds     *int64        `json:"uptime_seconds,omitempty"`
 	CoreUptimeSeconds *int64        `json:"core_uptime_seconds,omitempty"`
+	CoreMode          string        `json:"core_mode,omitempty"`
 }
 
 type MaintenanceCheck struct {

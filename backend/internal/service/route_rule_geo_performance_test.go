@@ -192,14 +192,9 @@ func TestGeoDomainsCachePreservesPaginationAndRefresh(t *testing.T) {
 	}
 }
 
-func TestGeoValidationCacheTracksBytesAndCoreReplacement(t *testing.T) {
+func TestGeoValidationCacheTracksBytesWithLinkedValidator(t *testing.T) {
 	svc, _ := geoSourceTestService(t)
 	dir := t.TempDir()
-	core := filepath.Join(dir, "core.exe")
-	if err := os.WriteFile(core, []byte("version1"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	svc.paths.BinaryPath = core
 	validations := 0
 	fail := false
 	svc.ruleSetValidator = func(context.Context, string) error {
@@ -233,25 +228,6 @@ func TestGeoValidationCacheTracksBytesAndCoreReplacement(t *testing.T) {
 	if validations != 2 {
 		t.Fatal("new content was not validated")
 	}
-	info, err := os.Stat(core)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(core+".next", []byte("version2"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(core+".next", info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if err := atomicReplaceFile(core+".next", core); err != nil {
-		t.Fatal(err)
-	}
-	if err := check(data); err != nil {
-		t.Fatal(err)
-	}
-	if validations != 3 {
-		t.Fatal("replacement core reused prior validation")
-	}
 	corrupt := bytes.Clone(data)
 	corrupt[len(corrupt)-1] ^= 1
 	if err := check(corrupt); err == nil {
@@ -263,7 +239,7 @@ func TestGeoValidationCacheTracksBytesAndCoreReplacement(t *testing.T) {
 			t.Fatal("rejection cached as success")
 		}
 	}
-	if validations != 5 {
+	if validations != 4 {
 		t.Fatal("failed validation was cached")
 	}
 	fail = false
@@ -274,12 +250,6 @@ func TestGeoValidationCacheTracksBytesAndCoreReplacement(t *testing.T) {
 	cancel()
 	if err := svc.validateCachedGeoRuleSet(ctx, data, path); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled cache hit: %v", err)
-	}
-	if err := os.Remove(core); err != nil {
-		t.Fatal(err)
-	}
-	if err := check(data); err == nil {
-		t.Fatal("missing core reused prior validation")
 	}
 }
 

@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,7 +27,7 @@ func testTrafficRecorder(t *testing.T, server *httptest.Server) *TrafficUsageSer
 	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIEnabled: true, ClashAPIPort: address.Port(), ClashAPISecret: "synthetic-secret"}); err != nil {
 		t.Fatal(err)
 	}
-	core := &SingboxService{pid: 123, cmd: &exec.Cmd{Process: &os.Process{}}, coreStartedAt: time.Now().Add(-time.Minute)}
+	core := &SingboxService{embeddedRun: &embeddedRun{}, coreStartedAt: time.Now().Add(-time.Minute)}
 	return NewTrafficUsageService(db, core)
 }
 

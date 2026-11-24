@@ -2,8 +2,6 @@ package service
 
 import (
 	"errors"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -433,7 +431,7 @@ func TestSetProxyModeRejectsRunningCore(t *testing.T) {
 	}
 	defer db.Close()
 
-	runningCore := &SingboxService{pid: 1, cmd: &exec.Cmd{Process: &os.Process{}}}
+	runningCore := &SingboxService{embeddedRun: &embeddedRun{}}
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(runningCore, nil)
 	if err := svc.SetProxyMode("direct"); !errors.Is(err, ErrModeChangeWhileRunning) {
@@ -451,7 +449,7 @@ func TestSetGeneralSettingsRejectsDNSMasqChangeWhileCoreRuns(t *testing.T) {
 	}
 	defer db.Close()
 
-	runningCore := &SingboxService{pid: 1, cmd: &exec.Cmd{Process: &os.Process{}}}
+	runningCore := &SingboxService{embeddedRun: &embeddedRun{}}
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(runningCore, nil)
 	disabled := false

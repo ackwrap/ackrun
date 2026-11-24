@@ -15,26 +15,20 @@ var upgrader = websocket.Upgrader{
 }
 
 type RealtimeHandler struct {
-	svc       *service.RealtimeService
-	runtime   *service.RuntimeService
-	installer *service.InstallerService
-	config    *service.ConfigService
-	singbox   *service.SingboxService
+	svc     *service.RealtimeService
+	runtime *service.RuntimeService
+	config  *service.ConfigService
 }
 
 func NewRealtimeHandler(
 	svc *service.RealtimeService,
 	rt *service.RuntimeService,
-	inst *service.InstallerService,
 	cfg *service.ConfigService,
-	sb *service.SingboxService,
 ) *RealtimeHandler {
 	return &RealtimeHandler{
-		svc:       svc,
-		runtime:   rt,
-		installer: inst,
-		config:    cfg,
-		singbox:   sb,
+		svc:     svc,
+		runtime: rt,
+		config:  cfg,
 	}
 }
 
@@ -65,32 +59,14 @@ func (h *RealtimeHandler) initialState() []model.WSEvent {
 		runtimeStatus = string(rt.Status)
 		events = append(events, model.WSEvent{Type: "runtime.status", Time: 0, Data: rt})
 	}
-	if inst, err := h.installer.GetStatus(); err == nil {
-		events = append(events, model.WSEvent{Type: "installer.status", Time: 0, Data: inst})
+	events = append(events, model.WSEvent{Type: "installer.status", Time: 0, Data: service.EmbeddedInstallStatus()})
+	if status, err := h.config.GetConfigStatus(); err == nil {
+		events = append(events, model.WSEvent{Type: "config.status", Time: 0, Data: status})
 	}
-	if runtimeStatus != "not_installed" {
-		if status, err := h.config.GetConfigStatus(); err == nil {
-			events = append(events, model.WSEvent{Type: "config.status", Time: 0, Data: status})
-		}
-	}
-	pid := h.singbox.GetPID()
-	if pid > 0 {
+	switch model.RuntimeStatus(runtimeStatus) {
+	case model.RuntimeRunning, model.RuntimeStopped, model.RuntimeError:
 		events = append(events, model.WSEvent{
-			Type: "core.status",
-			Time: 0,
-			Data: map[string]any{
-				"status": "running",
-				"pid":    pid,
-			},
-		})
-	} else if runtimeStatus != "not_installed" && runtimeStatus != "no_config" {
-		events = append(events, model.WSEvent{
-			Type: "core.status",
-			Time: 0,
-			Data: map[string]any{
-				"status": "stopped",
-				"pid":    0,
-			},
+			Type: "core.status", Time: 0, Data: map[string]any{"status": runtimeStatus, "pid": 0},
 		})
 	}
 	return events

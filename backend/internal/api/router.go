@@ -10,7 +10,6 @@ import (
 func RegisterRoutes(
 	r *gin.Engine,
 	runtimeSvc *service.RuntimeService,
-	installerSvc *service.InstallerService,
 	singboxSvc *service.SingboxService,
 	configSvc *service.ConfigService,
 	settingsSvc *service.SettingsService,
@@ -31,7 +30,7 @@ func RegisterRoutes(
 	sshHostSvc *service.SSHHostService,
 ) {
 	runtimeH := handler.NewRuntimeHandler(runtimeSvc)
-	installerH := handler.NewInstallerHandler(installerSvc)
+	installerH := &handler.InstallerHandler{}
 	coreH := handler.NewCoreHandler(singboxSvc)
 	configH := handler.NewConfigHandler(configSvc)
 	settingsH := handler.NewSettingsHandler(settingsSvc)
@@ -41,7 +40,7 @@ func RegisterRoutes(
 	routeRuleH := handler.NewRouteRuleHandler(routeRuleSvc)
 	proxyCollectionH := handler.NewProxyCollectionHandler(proxyCollectionSvc)
 	configGenH := handler.NewConfigGeneratorHandler(configGenSvc)
-	realtimeH := handler.NewRealtimeHandler(realtimeSvc, runtimeSvc, installerSvc, configSvc, singboxSvc)
+	realtimeH := handler.NewRealtimeHandler(realtimeSvc, runtimeSvc, configSvc)
 	logH := handler.NewLogHandler(coreLogSvc)
 	dnsH := handler.NewDNSHandler(dnsSvc)
 	nodeGroupH := handler.NewNodeGroupHandler(nodeGroupSvc)

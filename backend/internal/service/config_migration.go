@@ -775,13 +775,13 @@ func hasACMEDomain(value interface{}) bool {
 	return false
 }
 
-// MigrateCompatibility upgrades deprecated fields supported by the installed core.
+// MigrateCompatibility upgrades deprecated fields for the linked core.
 func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
 
 	if version == "" {
-		version = readSingboxVersion(svc.paths.BinaryPath)
+		version = linkedCoreVersion()
 	}
 	configPath, exists, err := svc.paths.ActiveConfigPath()
 	if err != nil {
@@ -825,11 +825,7 @@ func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 	if err := stagedFile.Close(); err != nil {
 		return false, fmt.Errorf("关闭配置迁移暂存文件失败: %w", err)
 	}
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(stagedPath); err != nil {
+	if err := svc.validateFile(stagedPath); err != nil {
 		return false, fmt.Errorf("迁移配置校验失败: %w", err)
 	}
 

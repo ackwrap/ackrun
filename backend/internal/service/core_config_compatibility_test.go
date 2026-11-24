@@ -3,13 +3,10 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/paths"
 )
 
 func TestDevelopmentConfigMigrationRemovesOnlyInactiveOptions(t *testing.T) {
@@ -107,33 +104,5 @@ func TestWireGuardOnDemandGenerationFollowsCoreVersion(t *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-func TestConfigValidationCacheTracksCoreReplacement(t *testing.T) {
-	root := t.TempDir()
-	config, binary := filepath.Join(root, "config.json"), filepath.Join(root, "core")
-	if err := os.WriteFile(config, []byte(`{}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(binary, []byte("old"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	svc := &ConfigService{paths: &paths.Paths{BinaryPath: binary}, configValidator: func(string) error { calls++; return nil }}
-	info, _ := os.Stat(config)
-	for range 2 {
-		if err := svc.validateFileCached(config, info); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("unchanged validation calls=%d", calls)
-	}
-	if err := os.WriteFile(binary, []byte("new core"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.validateFileCached(config, info); err != nil || calls != 2 {
-		t.Fatalf("core replacement did not invalidate cache: calls=%d error=%v", calls, err)
 	}
 }

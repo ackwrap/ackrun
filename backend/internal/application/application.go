@@ -43,6 +43,7 @@ type Application struct {
 	lifecycleMu sync.Mutex
 	started     bool
 	closed      bool
+	shutdownErr error
 	closeOnce   sync.Once
 	closeErr    error
 }
@@ -90,7 +91,6 @@ func New(options Options) (*Application, error) {
 	}
 	runtimeSvc := service.NewRuntimeService(options.Paths, db, singboxSvc)
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
-	installerSvc := service.NewInstallerService(db, options.Paths, realtimeSvc)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
 	dnsSvc := service.NewDNSService(db, options.Paths)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
@@ -104,7 +104,6 @@ func New(options Options) (*Application, error) {
 	if _, backupErr := configSvc.ListBackups(); backupErr != nil {
 		logging.Error("config.backup", "启动时整理配置备份失败: %v", backupErr)
 	}
-	installerSvc.SetCoreUpdateService(singboxSvc)
 
 	settingsSvc := service.NewSettingsService(db)
 	settingsSvc.SetDashboardsDir(options.Paths.DashboardsDir)
@@ -156,7 +155,7 @@ func New(options Options) (*Application, error) {
 	)
 	router.Use(api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
-	api.RegisterRoutes(router, runtimeSvc, installerSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
+	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
 	if err := registerWebUI(router); err != nil {
 		reconcileSvc.Close()
@@ -252,10 +251,9 @@ func (app *Application) PrepareShutdown() {
 		app.subscription.StopScheduler()
 		app.started = false
 	}
-	if app.singbox.IsRunning() {
-		if _, err := app.singbox.Shutdown(); err != nil {
-			logging.Error("application.shutdown", "stop sing-box during shutdown: %v", err)
-		}
+	if _, err := app.singbox.Shutdown(); err != nil {
+		app.shutdownErr = err
+		logging.Error("application.shutdown", "stop sing-box during shutdown: %v", err)
 	}
 	app.runtime.StopTrafficRecording()
 	logging.Info("application.shutdown", "backend background work stopped")
@@ -267,9 +265,9 @@ func (app *Application) Close() error {
 		app.reconcile.Close()
 		app.stopToolLogEvents()
 		<-app.toolLogEventsCompleted
-		app.closeErr = app.store.Close()
+		app.closeErr = errors.Join(app.shutdownErr, app.store.Close())
 		if app.closeErr != nil {
-			logging.Error("application.shutdown", "close store failed: %v", app.closeErr)
+			logging.Error("application.shutdown", "close application failed: %v", app.closeErr)
 		}
 	})
 	return app.closeErr
