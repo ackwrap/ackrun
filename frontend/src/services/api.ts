@@ -1,7 +1,6 @@
 import type {
   RuntimeResponse,
   ControlSummary,
-  InstallStateResponse,
   ConfigStatus,
   ConfigFileItem,
   ConfigBackup,
@@ -120,11 +119,6 @@ export const api = {
   getRuntime: () => request<RuntimeResponse>("/runtime"),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
-
-  getInstallerStatus: () =>
-    request<InstallStateResponse>("/installer/sing-box"),
-  install: () =>
-    request<ActionResponse>("/installer/sing-box/install", { method: "POST" }),
 
   getConfigStatus: (validate = true) =>
     request<ConfigStatus>(`/config/status${validate ? "" : "?validate=false"}`),

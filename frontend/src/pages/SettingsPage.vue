@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import { api } from "@/services/api";
 import Button from "@/components/ui/Button.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
-import { useHashTab } from "@/composables/useHashTab";
 import ConnectivityResourcesPanel from "./settings/ConnectivityResourcesPanel.vue";
 import GeoIPProvidersPanel from "./settings/GeoIPProvidersPanel.vue";
-import OtherSettingsPanel from "./settings/OtherSettingsPanel.vue";
+import CoreAndGeoSettingsPanel from "./settings/CoreAndGeoSettingsPanel.vue";
+import OpenWrtNetworkPanel from "./settings/OpenWrtNetworkPanel.vue";
 import TrafficBypassPanel from "./settings/TrafficBypassPanel.vue";
 import AppUpdatePanel from "./settings/AppUpdatePanel.vue";
 import ExperimentalSettingsPanel from "./settings/ExperimentalSettingsPanel.vue";
@@ -18,19 +19,24 @@ import {
   Plug,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShieldOff,
 } from "lucide-vue-next";
-type SettingsTab = "general" | "bypass" | "experimental" | "update" | "mcp";
-const settingsTabs = [
-  "general",
-  "bypass",
-  "experimental",
-  "update",
-  "mcp",
-] as const satisfies readonly SettingsTab[];
+const settingsLinks = [
+  { id: "general", label: "常规设置", icon: Settings },
+  { id: "network", label: "网络与防火墙", icon: ShieldCheck },
+  { id: "bypass", label: "流量排除", icon: ShieldOff },
+  { id: "experimental", label: "实验性功能", icon: FlaskConical },
+  { id: "update", label: "检查更新", icon: RefreshCw },
+  { id: "mcp", label: "MCP", icon: Plug },
+] as const;
 const message = ref(""),
   messageType = ref<"success" | "error" | "info">("success");
-const { activeTab, selectTab } = useHashTab(settingsTabs, "general");
+const route = useRoute();
+const activeTab = computed(
+  () =>
+    settingsLinks.find(({ id }) => route.hash === `#${id}`)?.id ?? "general",
+);
 const ntpEnabled = ref(true),
   ntpServer = ref("time.apple.com"),
   ntpServerPort = ref(123),
@@ -75,82 +81,37 @@ const input =
   <Toast :message="message" :type="messageType" @dismiss="message = ''" />
   <div class="space-y-4">
     <PageHeader title="设置" />
-    <div
-      class="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border-default)] [&>button]:shrink-0"
-      role="tablist"
+    <nav
+      class="flex flex-wrap gap-1 border-b border-[var(--border-default)]"
       aria-label="设置分类"
     >
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'general'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'general'"
-        @click="selectTab('general')"
+      <RouterLink
+        v-for="link in settingsLinks"
+        :key="link.id"
+        :to="`/settings#${link.id}`"
+        custom
+        v-slot="{ href, navigate }"
       >
-        <Settings :size="16" />常规设置
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'bypass'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'bypass'"
-        @click="selectTab('bypass')"
-      >
-        <ShieldOff :size="16" />流量排除
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'experimental'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'experimental'"
-        @click="selectTab('experimental')"
-      >
-        <FlaskConical :size="16" />实验性功能
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'update'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'update'"
-        @click="selectTab('update')"
-      >
-        <RefreshCw :size="16" />检查更新
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'mcp'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'mcp'"
-        @click="selectTab('mcp')"
-      >
-        <Plug :size="16" />MCP
-      </button>
-    </div>
+        <a
+          :href="href"
+          :aria-current="activeTab === link.id ? 'location' : undefined"
+          class="focus-ring flex items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium"
+          :class="
+            activeTab === link.id
+              ? 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
+          "
+          @click="navigate"
+        >
+          <component :is="link.icon" :size="16" aria-hidden="true" />
+          {{ link.label }}
+        </a>
+      </RouterLink>
+    </nav>
 
     <div
       v-if="activeTab === 'general'"
       class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2"
-      role="tabpanel"
     >
       <ConnectivityResourcesPanel @notify="notify" />
 
@@ -204,8 +165,10 @@ const input =
         </div>
       </section>
 
-      <OtherSettingsPanel @notify="notify" />
+      <CoreAndGeoSettingsPanel @notify="notify" />
     </div>
+
+    <OpenWrtNetworkPanel v-else-if="activeTab === 'network'" @notify="notify" />
 
     <TrafficBypassPanel v-else-if="activeTab === 'bypass'" @notify="notify" />
 

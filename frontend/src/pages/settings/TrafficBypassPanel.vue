@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { Plus, ShieldOff, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -14,7 +14,11 @@ const emit = defineEmits<{
 }>();
 const rules = ref<TrafficBypassRule[]>([]);
 const loading = ref(true);
+const loadError = ref("");
 const saving = ref(false);
+const canEdit = computed(
+  () => !loading.value && !saving.value && !loadError.value,
+);
 const addOpen = ref(false);
 const draft = ref<TrafficBypassRule>({
   type: "process_name",
@@ -51,22 +55,27 @@ function typeLabel(type: TrafficBypassRuleType) {
 
 async function load() {
   loading.value = true;
+  loadError.value = "";
   try {
     const result = await api.getTrafficBypassSettings();
     rules.value = result.rules.map((rule) => ({ ...rule }));
+    return true;
   } catch (error: any) {
-    emit("notify", `加载流量排除设置失败: ${error.message}`, "error");
+    loadError.value = `无法读取已保存的流量排除：${error.message}`;
+    return false;
   } finally {
     loading.value = false;
   }
 }
 
 function openAdd() {
+  if (!canEdit.value) return;
   draft.value = { type: "process_name", value: "", remark: "" };
   addOpen.value = true;
 }
 
 function addRule() {
+  if (!canEdit.value) return;
   const rule = {
     type: draft.value.type,
     value: draft.value.value.trim(),
@@ -89,15 +98,20 @@ function addRule() {
 }
 
 function removeRule(index: number) {
+  if (!canEdit.value) return;
   rules.value.splice(index, 1);
 }
 
 async function save() {
+  if (!canEdit.value) return;
   saving.value = true;
   try {
     await api.setTrafficBypassSettings({ rules: rules.value });
-    await load();
-    emit("notify", "流量排除设置已保存，配置将自动更新");
+    if (await load()) {
+      emit("notify", "流量排除设置已保存，配置将自动更新");
+    } else {
+      emit("notify", "保存请求已完成，但无法核实结果，请重新读取", "info");
+    }
   } catch (error: any) {
     emit("notify", `保存流量排除设置失败: ${error.message}`, "error");
   } finally {
@@ -111,7 +125,6 @@ onMounted(load);
 <template>
   <section
     class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
-    role="tabpanel"
   >
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -120,23 +133,35 @@ onMounted(load);
           <h2 class="font-semibold">流量排除</h2>
         </div>
         <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          匹配项优先直连并绕过透明代理；接口和目标 CIDR 同时从 TUN
-          自动路由中排除。
+          指定哪些流量绕过透明代理；它不为设备选择代理节点，也不等同于系统防火墙放行。
         </p>
         <p class="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
-          网络接口是明确的直连例外：从这些接口进入的流量优先排除，
-          不受设备绑定、设备 DNS 接管和防泄漏阻断影响，可保留 easytier-tun
-          等接口。 修改接口排除前请先停止核心。设备绑定仍允许本地网络直连；
-          本地目标 CIDR 中与 FakeIP 地址池重叠的部分会自动扣除。 外网目标
-          IP、域名排除及重叠的来源排除仍会与设备绑定冲突。
+          接口排除也会绕开 IP/CIDR 设备绑定、设备 DNS 接管及常驻阻断； MAC
+          设备规则不能与接口或来源排除并用。修改接口排除前请停止核心。
+          设备绑定允许本地网络直连（FakeIP
+          除外），但不允许外网目标、域名或重叠的来源排除。
         </p>
+        <RouterLink
+          to="/settings#network"
+          aria-current-value="false"
+          class="focus-ring mt-1 inline-block text-xs text-[var(--color-primary)] underline"
+          >查看网络与防火墙</RouterLink
+        >
       </div>
-      <Button size="sm" variant="secondary" @click="openAdd">
+      <Button size="sm" :disabled="!canEdit" @click="openAdd">
         <Plus :size="14" />添加排除项
       </Button>
     </div>
 
+    <div v-if="loadError" class="space-y-2">
+      <p role="alert" class="break-words text-xs text-[var(--color-error)]">
+        {{ loadError }}
+      </p>
+      <Button size="sm" :disabled="saving" @click="load">重新读取</Button>
+    </div>
+
     <div
+      v-else
       class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-default)]"
     >
       <div
@@ -181,6 +206,7 @@ onMounted(load);
           type="button"
           class="aw-action-button aw-action-danger justify-self-end"
           title="删除排除项"
+          :disabled="!canEdit"
           @click="removeRule(index)"
         >
           <Trash2 :size="14" />
@@ -189,7 +215,7 @@ onMounted(load);
     </div>
 
     <div class="mt-4 flex justify-end">
-      <Button size="sm" :loading="saving" @click="save"
+      <Button size="sm" :loading="saving" :disabled="!canEdit" @click="save"
         >保存流量排除设置</Button
       >
     </div>

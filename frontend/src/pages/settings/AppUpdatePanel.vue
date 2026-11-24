@@ -45,8 +45,7 @@ const statusTone = computed(() => {
   if (checkError.value || status.value?.update_error) return "error";
   if (!status.value) return "neutral";
   if (installing.value || status.value.updating) return "warning";
-  if (!checked.value) return "neutral";
-  return status.value.update_available ? "warning" : "success";
+  return checked.value && status.value.update_available ? "warning" : "neutral";
 });
 
 const statusLabel = computed(() => {
@@ -56,7 +55,7 @@ const statusLabel = computed(() => {
   if (!status.value) return "尚未检查";
   if (installing.value || status.value.updating) return "正在安装";
   if (!checked.value) return "尚未检查";
-  return status.value.update_available ? "发现新版本" : "已是最新版本";
+  return status.value.update_available ? "发现新版本" : "检查完成";
 });
 const busy = computed(() => installing.value || !!status.value?.updating);
 watch(busy, (value) => emit("busy", value), { immediate: true });
@@ -112,6 +111,7 @@ async function installUpdate() {
   if (
     busy.value ||
     props.disabled ||
+    checkError.value ||
     !status.value?.update_available ||
     !status.value.can_install
   )
@@ -133,7 +133,7 @@ async function installUpdate() {
     const result = await api.installAppUpdate();
     if (generation !== installPollGeneration) return;
     stopInstallPolling();
-    emit("notify", result.message, "success");
+    emit("notify", result.message, "info");
     await waitForInstalledVersion(result.version, generation);
   } catch (cause: any) {
     if (generation !== installPollGeneration) return;
@@ -145,8 +145,16 @@ async function installUpdate() {
     } catch {
       // Keep the original install error when the API is unavailable.
     }
-    emit("notify", `安装更新失败: ${cause.message}`, "error");
     installing.value = false;
+    if (status.value?.updating) {
+      startInstallPolling(generation);
+      emit("notify", "后端仍在安装更新，请等待结果", "info");
+    } else {
+      const detail = status.value?.update_error || cause.message;
+      if (status.value)
+        status.value = { ...status.value, update_error: detail };
+      emit("notify", `安装更新失败: ${detail}`, "error");
+    }
   }
 }
 
@@ -211,7 +219,7 @@ async function waitForInstalledVersion(version: string, generation: number) {
         emit("notify", `安装更新失败: ${current.update_error}`, "error");
         return;
       }
-      if (current.current_version === version) {
+      if (!current.updating && current.current_version === version) {
         window.location.reload();
         return;
       }
@@ -220,7 +228,8 @@ async function waitForInstalledVersion(version: string, generation: number) {
     }
   }
   installing.value = false;
-  emit("notify", "更新安装仍在进行，请稍后手动刷新页面查看版本", "info");
+  if (status.value?.updating) startInstallPolling(generation);
+  emit("notify", "尚未确认新版本已启动，请稍后手动刷新页面查看版本", "info");
 }
 
 onMounted(async () => {
@@ -262,19 +271,16 @@ onUnmounted(() => {
               <Rocket :size="22" />
             </div>
             <div>
-              <h2 class="text-base font-semibold">
-                {{ compact ? "Ackrun" : "Ackwrap WebUI 更新" }}
-              </h2>
+              <h2 class="text-base font-semibold">Ackwrap 更新</h2>
               <p class="mt-1 text-xs text-[var(--text-secondary)]">
-                WebUI 与后端打包为同一个 OpenWrt IPK，更新后自动重启管理服务。
+                WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。
               </p>
             </div>
           </div>
           <span
+            role="status"
             class="rounded-full px-3 py-1 text-xs font-medium"
             :class="{
-              'bg-[var(--color-success-bg)] text-[var(--color-success)]':
-                statusTone === 'success',
               'bg-[var(--color-warning-bg)] text-[var(--color-warning)]':
                 statusTone === 'warning',
               'bg-[var(--color-error-bg)] text-[var(--color-error)]':
@@ -318,16 +324,6 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <p
-          v-if="compact && checked && !checking && !checkError && !busy"
-          class="mt-4 text-sm text-[var(--text-secondary)]"
-        >
-          {{
-            status?.update_available
-              ? "发现 Ackrun 新版本，是否安装更新？"
-              : "Ackrun 已是最新版本。"
-          }}
-        </p>
         <div
           v-if="checkError || status?.update_error || status?.message"
           class="mt-4 rounded-[var(--radius-md)] p-3 text-xs"
@@ -364,7 +360,7 @@ onUnmounted(() => {
             {{ checked ? "重新检查" : "检查更新" }}
           </Button>
           <Button
-            v-if="status?.update_available && !status?.updating"
+            v-if="!checkError && status?.update_available && !status?.updating"
             variant="primary"
             :disabled="disabled || checking || busy || !status.can_install"
             :loading="installing"
@@ -426,8 +422,8 @@ onUnmounted(() => {
 
   <ConfirmDialog
     :open="confirmOpen"
-    :title="compact ? '安装 Ackrun 更新' : '安装 Ackwrap 更新'"
-    :message="`将下载并安装 v${status?.latest_version || ''}。管理服务会短暂重启；如果核心当前正在运行，更新后会自动恢复。`"
+    title="安装 Ackwrap 更新"
+    :message="`将下载并安装 Ackwrap v${status?.latest_version || ''}。管理服务会短暂重启；如果核心当前正在运行，更新后会尝试恢复。`"
     confirm-text="开始更新"
     :above-modal="compact"
     @confirm="installUpdate"

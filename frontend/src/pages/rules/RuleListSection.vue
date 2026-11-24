@@ -117,7 +117,7 @@ function actionLabel(rule: RouteRule) {
   >
     <AdaptiveActionBar id="rule-list-actions" label="规则操作">
       <template #title>
-        <h3 class="font-semibold">规则列表</h3>
+        <h2 class="font-semibold">代理路由与设备规则</h2>
       </template>
       <button
         class="aw-action-button aw-action-neutral"
@@ -159,6 +159,15 @@ function actionLabel(rule: RouteRule) {
         <RefreshCw :size="13" />刷新
       </button>
     </AdaptiveActionBar>
+    <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
+      代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR
+      绑定固定节点。两者都不替代 OpenWrt 系统防火墙。
+      <RouterLink
+        to="/settings#network"
+        class="focus-ring text-[var(--color-primary)] underline"
+        >查看网络与防火墙</RouterLink
+      >
+    </p>
     <p
       v-if="sorting"
       role="status"

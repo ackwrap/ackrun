@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section :class="panel" class="flex flex-col" role="tabpanel">
+  <section :class="panel" class="flex flex-col">
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
         <div class="flex items-center gap-2">

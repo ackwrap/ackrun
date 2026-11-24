@@ -478,7 +478,7 @@ onBeforeUnmount(() => {
               v-if="!isFinalStrategy && outbound === 'bypass'"
               class="mt-1.5 block text-[11px] font-normal text-[var(--text-tertiary)]"
             >
-              Linux TUN auto_redirect 下仅在目标仍为 IP
+              OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP
               且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS
               映射，其他模式不提供同等保证。
             </span>
@@ -604,6 +604,14 @@ onBeforeUnmount(() => {
           </span>
         </label>
 
+        <p
+          v-if="isDevice"
+          class="rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs leading-5 text-[var(--text-secondary)]"
+        >
+          设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC
+          绑定须开启设备常驻防泄漏才能启动核心。防护开启时，请停止核心后再修改设备地址或启停规则。
+        </p>
+
         <label v-if="isDevice" class="block text-xs font-medium">
           直连域名白名单（可选）
           <textarea
@@ -627,8 +635,7 @@ onBeforeUnmount(() => {
             使用全局默认的远程上游（默认项非远程 DNS 时使用代理 DNS Final
             上游），经直连查询。域名通过受管 DNS
             或连接嗅探识别；无法识别域名时仍走绑定节点。
-            流量防泄漏保护开启时（MAC
-            规则必需），核心停止后白名单外网流量也会阻断。
+            常驻防泄漏开启时，核心停止后也会阻断白名单中的外网流量。
           </span>
         </label>
 

@@ -11,7 +11,12 @@ import {
 } from "lucide-vue-next";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
-import type { ConfigStatus, RuntimeResponse, WSEvent } from "@/services/types";
+import type {
+  ConfigStatus,
+  RuntimeResponse,
+  RuntimeStatus,
+  WSEvent,
+} from "@/services/types";
 import Button from "@/components/ui/Button.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
@@ -36,7 +41,7 @@ const loading = ref(false);
 const loadError = ref("");
 const runtimeAction = ref("");
 const modeChanging = ref(false);
-const installing = ref(false);
+const appUpdating = ref(false);
 const mixedSaving = ref(false);
 const panelSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
@@ -52,18 +57,16 @@ const message = ref("");
 const messageType = ref<"success" | "error" | "info">("success");
 let cancelled = false;
 
-const labels: Record<string, string> = {
+const labels: Record<RuntimeStatus, string> = {
   running: "运行中",
   starting: "启动中",
   stopping: "停止中",
   stopped: "已停止",
   error: "异常",
-  not_installed: "未安装",
   no_config: "无配置",
 };
 const isRunning = computed(() => runtime.value?.status === "running");
 const activity = useControlActivity(isRunning);
-const notInstalled = computed(() => runtime.value?.status === "not_installed");
 const noConfig = computed(
   () =>
     runtime.value?.status === "no_config" ||
@@ -74,16 +77,13 @@ const busy = computed(
     loading.value ||
     !!runtimeAction.value ||
     modeChanging.value ||
-    installing.value ||
+    appUpdating.value ||
     mixedSaving.value ||
     panelSaving.value ||
     ["starting", "stopping"].includes(runtime.value?.status || ""),
 );
 const configReady = computed(
-  () =>
-    !!runtime.value &&
-    !notInstalled.value &&
-    configStatus.value?.has_config === true,
+  () => !!runtime.value && configStatus.value?.has_config === true,
 );
 const modeGroups = [
   {
@@ -97,7 +97,7 @@ const modeGroups = [
   },
   {
     key: "inbound",
-    label: "运行模式",
+    label: "入站模式",
     options: [
       ["tun_mixed", "TUN + Mixed"],
       ["tun", "TUN"],
@@ -119,7 +119,6 @@ async function refresh() {
     const status = await api.getRuntime();
     if (cancelled) return;
     runtime.value = status;
-    if (status.status === "not_installed") return;
     const results = await Promise.allSettled([
       api.getConfigStatus(false).then((value) => {
         if (!cancelled) configStatus.value = value;
@@ -132,7 +131,7 @@ async function refresh() {
       }),
     ]);
     if (cancelled) return;
-    const names = ["配置状态", "运行模式", "代理模式"];
+    const names = ["配置状态", "入站模式", "代理模式"];
     loadError.value = results
       .map((result, index) =>
         result.status === "rejected"
@@ -160,20 +159,35 @@ async function action(fn: () => Promise<unknown>, label: string) {
     runtimeAction.value = "";
   }
 }
-async function changeMode(kind: "inbound" | "proxy", mode: string) {
+async function changeMode(
+  kind: "inbound" | "proxy",
+  mode: string,
+  event: Event,
+) {
+  const currentMode = kind === "inbound" ? inboundMode : proxyMode;
+  const fieldset = (event.currentTarget as HTMLInputElement).closest(
+    "fieldset",
+  );
+  // The native radio group changes before the request. Keep it on the last
+  // confirmed choice until the server accepts the new mode.
+  fieldset
+    ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+    .forEach((input) => {
+      input.checked = input.value === currentMode.value;
+    });
   if (isRunning.value || busy.value || !configReady.value) return;
   modeChanging.value = true;
   try {
     if (kind === "inbound") {
       await api.setInboundMode(mode);
-      inboundMode.value = mode;
     } else {
       await api.setProxyMode(mode);
-      proxyMode.value = mode;
     }
-    notify("模式已切换，配置已自动生成并应用");
+    currentMode.value = mode;
+    notify("模式已保存，下次启动核心时使用");
   } catch (error: any) {
     notify(`切换模式失败: ${error.message}`, "error");
+    await refresh();
   } finally {
     modeChanging.value = false;
   }
@@ -229,7 +243,7 @@ onBeforeUnmount(() => {
           class="aw-core-status flex min-w-0 flex-wrap items-center gap-2 sm:gap-3"
         >
           <Power :size="20" class="text-[var(--color-primary)]" />
-          <h2 class="font-semibold">sing-box</h2>
+          <h2 class="font-semibold">内嵌 sing-box</h2>
           <span
             role="status"
             class="text-sm"
@@ -310,19 +324,14 @@ onBeforeUnmount(() => {
             ><RefreshCw :size="14" />重载配置</Button
           >
           <ControlUpdateDialog
-            :current-version="runtime?.version"
-            :is-running="isRunning"
-            :disabled="busy && !installing"
+            :disabled="busy && !appUpdating"
             @notify="notify"
-            @busy="installing = $event"
-            @installed="refresh"
+            @busy="appUpdating = $event"
           />
           <ControlMixedProxyDialog
             :proxy-port="runtime?.proxy_port || 0"
             :inbound-mode="inboundMode"
-            :disabled="
-              (busy && !mixedSaving) || !runtime || notInstalled || !inboundMode
-            "
+            :disabled="(busy && !mixedSaving) || !runtime || !inboundMode"
             @message="notify"
             @busy="mixedSaving = $event"
           />
@@ -335,16 +344,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div
-        v-if="notInstalled || noConfig"
+        v-if="noConfig"
         class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning)]"
       >
-        <span>{{
-          notInstalled
-            ? "sing-box 未安装，请点击检查更新安装核心。"
-            : "当前没有配置文件，请生成配置后启动。"
-        }}</span>
+        <span>当前没有配置文件，请生成配置后启动。</span>
         <Button
-          v-if="!notInstalled"
           :disabled="busy"
           @click="action(api.generateDefaultConfig, '生成默认配置')"
           >生成默认配置</Button
@@ -384,23 +388,31 @@ onBeforeUnmount(() => {
               <input
                 type="radio"
                 :name="group.key"
+                :value="value"
                 class="sr-only"
                 :checked="
                   (group.key === 'proxy' ? proxyMode : inboundMode) === value
                 "
-                @change="changeMode(group.key, value)"
+                @change="changeMode(group.key, value, $event)"
               />{{ label }}
             </label>
           </div>
         </fieldset>
       </div>
-      <p class="mt-3 text-xs text-[var(--text-tertiary)]">
-        {{
-          isRunning
-            ? "停止核心后可修改模式。"
-            : "TUN 接管系统流量；Mixed 供客户端设置 HTTP / SOCKS 代理。"
-        }}
-      </p>
+      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <p class="text-[var(--text-tertiary)]">
+          {{
+            isRunning
+              ? "停止核心后可修改模式。"
+              : "TUN 用于透明代理；Mixed 供客户端设置 HTTP / SOCKS 代理。"
+          }}
+        </p>
+        <RouterLink
+          to="/settings#network"
+          class="focus-ring text-[var(--color-primary)] underline"
+          >网络与防火墙</RouterLink
+        >
+      </div>
     </section>
 
     <div class="grid items-stretch gap-4 lg:grid-cols-3">

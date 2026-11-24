@@ -1,33 +1,19 @@
 export type RuntimeStatus =
-  "not_installed" | "no_config" | "stopped" | "running" | "error";
+  | "no_config"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "error";
 
 export interface RuntimeResponse {
   status: RuntimeStatus;
-  pid?: number;
   version?: string;
+  core_mode?: "embedded";
   platform?: string;
   proxy_port?: number;
   uptime_seconds?: number;
   core_uptime_seconds?: number;
-}
-
-export type InstallStatusType =
-  "idle" | "downloading" | "extracting" | "done" | "failed";
-
-export interface InstallStateResponse {
-  status: InstallStatusType;
-  version?: string;
-  latest_version?: string;
-  progress?: number;
-  message?: string;
-  error?: string;
-}
-
-export interface InstallerProgressData {
-  percent: number;
-  downloaded_bytes: number;
-  total_bytes: number;
-  speed_bps: number;
 }
 
 export interface ConfigStatus {
@@ -58,12 +44,6 @@ export interface ConfigBackup {
   backup_date: string;
   size_bytes: number;
   created_at: number;
-}
-
-export interface CoreStatus {
-  status: "starting" | "running" | "stopping" | "stopped" | "error";
-  pid: number;
-  error?: string;
 }
 
 export interface CoreLogEntry {
