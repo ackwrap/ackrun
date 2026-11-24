@@ -18,11 +18,11 @@ Read only the relevant entrypoints:
 
 ## Local build
 
-- `python build.py` is the release entrypoint. It builds the frontend, runs
-  backend tests/vet and produces Windows, Linux and OpenWrt amd64 outputs.
-- For a selected target use, for example,
-  `python build.py --target openwrt --arch amd64 --version <version>`.
-  OpenWrt also supports `arm64`. Verify CLI choices in `build.py` before use.
+- `python build.py` builds the OpenWrt binary and IPK on an x86_64 Linux build
+  host. See [build prerequisites](../../../openwrt/README.md#build-locally).
+- Select `--arch amd64` (default) or `--arch arm64`. Checks execute the
+  OpenWrt-tagged backend build, tests and vet on the x86_64 build host;
+  the requested target is then linked and checked for a static ELF.
 - The frontend uses `npm ci` if dependencies are absent and `npm run build`
   embeds fresh assets into the backend. In a reused checkout, synchronize
   dependencies when the lockfile changed; do not rely on stale `node_modules`.

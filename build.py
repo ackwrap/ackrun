@@ -2,7 +2,6 @@
 import argparse
 import gzip
 import io
-import os
 import shutil
 import subprocess
 import sys
@@ -10,12 +9,14 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from openwrt import toolchain
+
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 BACKEND = ROOT / "backend"
 OPENWRT = ROOT / "openwrt"
-BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py")]
+BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py"), "--openwrt"]
 
 
 def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -24,8 +25,8 @@ def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> Non
 
 
 def npm_command() -> str:
-    command = "npm.cmd" if os.name == "nt" else "npm"
-    if shutil.which(command) is None:
+    command = shutil.which("npm")
+    if command is None:
         raise RuntimeError("npm was not found in PATH")
     return command
 
@@ -37,21 +38,13 @@ def build_frontend() -> None:
     run([npm, "run", "build"], FRONTEND)
 
 
-def run_checks() -> None:
-    run([*BACKEND_GO, "test", "./..."], BACKEND)
-    run([*BACKEND_GO, "vet", "./..."], BACKEND)
+def run_checks(env: dict[str, str]) -> None:
+    for command in ("build", "test", "vet"):
+        run([*BACKEND_GO, command, "./..."], BACKEND, env)
 
 
-def build_binary(target: str, arch: str, version: str, output_dir: Path) -> Path:
-    goos = "windows" if target == "windows" else "linux"
-    extension = ".exe" if target == "windows" else ""
-    output = output_dir / f"ackwrap-{target}-{arch}{extension}"
-    env = os.environ.copy()
-    env.update({"GOOS": goos, "GOARCH": arch, "CGO_ENABLED": "0"})
-    if arch == "amd64":
-        env["GOAMD64"] = "v1"
-    elif arch == "arm64":
-        env["GOARM64"] = "v8.0"
+def build_binary(arch: str, version: str, output_dir: Path, env: dict[str, str]) -> Path:
+    output = output_dir / f"ackwrap-openwrt-{arch}"
     run(
         [
             *BACKEND_GO,
@@ -66,6 +59,7 @@ def build_binary(target: str, arch: str, version: str, output_dir: Path) -> Path
         BACKEND,
         env,
     )
+    toolchain.verify_binary(output, arch)
     return output
 
 
@@ -172,7 +166,7 @@ def build_ipk(
 def build_openwrt_packages(
     binary: Path, arch: str, version: str, output_dir: Path
 ) -> list[Path]:
-    package_arch = {"amd64": "x86_64", "arm64": "aarch64_generic"}[arch]
+    package_arch = toolchain.TARGETS[arch].package_arch
     package_version = f"{version}-1"
     for pattern in ("luci-app-ackwrap_*.ipk", "app-meta-ackwrap_*.ipk"):
         for stale_package in output_dir.glob(pattern):
@@ -228,14 +222,14 @@ def build_openwrt_packages(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build Ackwrap with the embedded frontend for Windows, Linux, and OpenWrt."
+        description="Build the Ackwrap binary and IPK for OpenWrt."
     )
     parser.add_argument(
         "--target",
-        choices=("all", "windows", "linux", "openwrt"),
-        default="all",
+        choices=("openwrt",),
+        default="openwrt",
     )
-    parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64")
+    parser.add_argument("--arch", choices=tuple(toolchain.TARGETS), default="amd64")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--version", default="1.0.10")
     parser.add_argument("--skip-checks", action="store_true")
@@ -246,22 +240,20 @@ def main() -> None:
     args = parse_args()
     if shutil.which("go") is None:
         raise RuntimeError("go was not found in PATH")
-    build_frontend()
-    if not args.skip_checks:
-        run_checks()
     output_dir = args.output_dir.resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    targets = ("windows", "linux", "openwrt") if args.target == "all" else (args.target,)
-    built: dict[str, Path] = {}
-    for target in targets:
-        output = build_binary(target, args.arch, args.version, output_dir)
-        built[target] = output
-        print(f"Built {output}")
-    if "openwrt" in built:
-        for package in build_openwrt_packages(
-            built["openwrt"], args.arch, args.version, output_dir
-        ):
-            print(f"Built {package}")
+    with tempfile.TemporaryDirectory(prefix="ackwrap-openwrt-toolchain-") as directory:
+        work = Path(directory)
+        env = toolchain.go_environment(work, args.arch)
+        build_frontend()
+        if not args.skip_checks:
+            # The test binaries execute on the Linux x86_64 build host.
+            check_env = env if args.arch == "amd64" else toolchain.go_environment(work, "amd64")
+            run_checks(check_env)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        binary = build_binary(args.arch, args.version, output_dir, env)
+    print(f"Built {binary}")
+    for package in build_openwrt_packages(binary, args.arch, args.version, output_dir):
+        print(f"Built {package}")
 
 
 if __name__ == "__main__":

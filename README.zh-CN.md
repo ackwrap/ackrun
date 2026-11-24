@@ -173,12 +173,14 @@ npm run dev
 
 ### 构建发布产物
 
+发布目标仅为 OpenWrt，详见 [OpenWrt 构建环境](openwrt/README.md#build-locally)。
+
 ```bash
-# Windows、Linux 和 OpenWrt amd64
+# OpenWrt x86_64 二进制与 IPK（默认）
 python build.py
 
-# OpenWrt arm64 二进制和整合 IPK
-python build.py --target openwrt --arch arm64
+# OpenWrt aarch64_generic 二进制与 IPK
+python build.py --arch arm64
 ```
 
 前端构建结果会嵌入 Go 二进制。OpenWrt 源模板位于 `openwrt/`，生成的发布产物位于 `dist/`。

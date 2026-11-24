@@ -41,6 +41,19 @@ func TestEmbeddedRejectsUnsupportedTUNStackDuringValidation(t *testing.T) {
 	}
 }
 
+func TestEmbeddedRejectsNaiveCertificatePins(t *testing.T) {
+	for _, pin := range []string{
+		`"certificate_sha256":["dd9dd03d942400ad4c1400879bda98f4fa097183aa9a91a1423cdd42a3e183d7"]`,
+		`"certificate_public_key_sha256":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]`,
+	} {
+		config := fmt.Appendf(nil, `{"outbounds":[{"type":"naive","server":"127.0.0.1","server_port":443,
+			"tls":{"enabled":true,%s}}]}`, pin)
+		if err := checkEmbeddedConfig(NewEmbeddedCore(), config); err == nil || !strings.Contains(err.Error(), "NaiveProxy 出站不支持证书固定") {
+			t.Fatalf("NaiveProxy certificate pin must be rejected during validation: %v", err)
+		}
+	}
+}
+
 func TestEmbeddedWireGuardInactiveOnDemand(t *testing.T) {
 	svc := &ConfigGeneratorService{}
 	endpoint, err := svc.generateWireGuardEndpoint(&model.Node{Type: "wireguard", RawJSON: `{"type":"wireguard","on_demand":false,"address":["10.0.0.2/32"],"private_key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","peers":[{"address":"192.0.2.1","port":51820,"public_key":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","allowed_ips":["0.0.0.0/0"]}]}`}, "synthetic-wg", nil)

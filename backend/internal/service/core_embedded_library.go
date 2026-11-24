@@ -73,6 +73,12 @@ func checkEmbeddedOptions(options option.Options) error {
 		}
 	}
 	for _, item := range options.Outbounds {
+		// NaiveProxy constructs TLS inside Cronet, bypassing the core's pin
+		// verifier. Don't accept a configuration whose pins would be ignored.
+		if naive, ok := item.Options.(*option.NaiveOutboundOptions); ok && naive.TLS != nil &&
+			(len(naive.TLS.CertificateSHA256) > 0 || len(naive.TLS.CertificatePublicKeySHA256) > 0) {
+			return errors.New("NaiveProxy 出站不支持证书固定（tls.certificate_sha256 / tls.certificate_public_key_sha256）")
+		}
 		if dialer, ok := item.Options.(option.DialerOptionsWrapper); ok {
 			dialOptions := dialer.TakeDialerOptions()
 			if dialOptions.NetNs != "" || dialOptions.ProtectPath != "" {

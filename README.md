@@ -212,12 +212,14 @@ The frontend development server runs on `http://127.0.0.1:5173` and proxies API 
 
 ### Build Release Artifacts
 
+OpenWrt is the release target. See the [OpenWrt build prerequisites](openwrt/README.md#build-locally).
+
 ```bash
-# Windows, Linux, and OpenWrt amd64
+# OpenWrt x86_64 binary and IPK (default)
 python build.py
 
-# OpenWrt arm64 binary and combined IPK
-python build.py --target openwrt --arch arm64
+# OpenWrt aarch64_generic binary and IPK
+python build.py --arch arm64
 ```
 
 The frontend is embedded into the Go binary. OpenWrt source templates live under `openwrt/`, and generated artifacts are written to `dist/`.

@@ -1,10 +1,26 @@
 # Ackwrap OpenWrt packages
 
-`python build.py --target openwrt --arch amd64` creates one package:
+## Build locally
 
-- `ackwrap_<version>_<arch>.ipk`
+Use an x86_64 Linux build host (WSL is fine) with Go 1.26.3+, Python 3.10+,
+Node.js 22, Git, Clang 20 and LLD 20 (`clang-20`, `lld-20`), `curl`, `tar` with
+xz support, `sha256sum`, and `readelf` (binutils). Initialize the recursive
+submodules before building.
 
-The package installs one Ackwrap binary with the UI and patched sing-box linked in, UCI defaults, procd service, LuCI Services page, and iStoreOS metadata and icon. It does not install or launch a separate core. See the [embedded-core acceptance checklist](../backend/EMBEDDED-CORE.md) for upgrade prerequisites and test limits.
+```sh
+python build.py --arch amd64
+python build.py --arch arm64 --skip-checks # after checks pass on the same source
+```
+
+The build verifies the SHA-256 of the pinned OpenWrt musl toolchain before
+extracting it. Both architectures include NaiveProxy outbound via statically
+linked Cronet. The package `ackwrap_<version>-1_<arch>.ipk` installs one Ackwrap
+binary with the UI and patched sing-box linked in, UCI defaults, procd, LuCI
+and iStoreOS metadata. It does not need a separate `sing-box` or `libcronet.so`.
+See the [embedded-core acceptance checklist](../backend/EMBEDDED-CORE.md) for
+upgrade prerequisites and test limits.
+
+## Network and service management
 
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and

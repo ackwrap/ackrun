@@ -74,6 +74,12 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
+      - name: Install Clang and LLD
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang-20 lld-20
+
       - name: Build OpenWrt ${{ matrix.goarch }}
         env:
           VERSION: ${{ inputs.version }}

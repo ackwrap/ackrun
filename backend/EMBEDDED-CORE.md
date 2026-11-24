@@ -5,7 +5,9 @@
 `embedded` 分支的正式 Ackwrap Server 只运行进程内核心，不启动
 `sing-box run`，不提供外置模式或静默回退。Mixed、TUN、TUN + Mixed 仍是
 入站模式，不是三种核心运行方式。回滚使用迁移前的 Ackwrap 版本和数据备份。
-本分支尚未部署，本文不把编译、配置校验或 Docker 验收当作真机通过。
+发布目标仅为 OpenWrt `x86_64` / `aarch64_generic`（opkg/IPK）。
+Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标。本文不把本地构建、
+配置校验、回环转发或 Docker 验收当作真机通过。
 
 ## 已迁移的边界
 
@@ -18,14 +20,25 @@
 | 5 | 生成配置、活动配置与保护配置使用库校验；Geo SRS 的编译、验证与 `geoip-private` 反编译使用库，不再需要 CLI。 | 加载候选不启动监听或配置 TUN；SRS 缓存仍先校验再替换。 |
 | 6 | 接入原 TUN 路由所有权、DNS 接管和防泄漏流程。Linux / Windows 对同一数据目录持有实例文件锁；`network-repair`（包括 `--force`）在实例存活且持锁时拒绝清理。 | TUN 启动失败时，上游可能已清理但不返回清理错误；此时拒绝重新启动或强制修复，退出 Ackwrap 后再检查网络。不得用另一个数据目录绕过锁。 |
 
-构建启用 `with_acme`、`with_clash_api`、`with_dhcp`、`with_gvisor`、
+基础构建标签为 `with_acme`、`with_clash_api`、`with_dhcp`、`with_gvisor`、
 `with_quic`、`with_utls`、`with_wireguard`。生成器的 TUN 仍使用 `stack: system`；
-用户态 WireGuard 端点依赖 gVisor。五个 Ackwrap 补丁全部链接，不代表旧发行版所有
-可选能力都已迁移。默认构建未包含 NaiveProxy 出站（[需要 Cronet](https://github.com/SagerNet/sing-box/blob/v1.14.4/docs/configuration/outbound/naive.md)）
-和 Tailscale/OpenVPN/OpenConnect 等额外标签；依赖它们的旧配置须在升级前单独核对，
-不能把配置导入或协议解析成功当成运行支持。`experimental.debug`、自定义网络命名空间、
-系统代理接管和 NTP 写系统时钟等影响 Ackwrap 进程或主机的配置会被拒绝。
-对外分发前必须完成 GPLv3 组合产物及对应源码、第三方告示审查。
+用户态 WireGuard 端点依赖 gVisor。
+
+正式 OpenWrt 构建固定追加 `with_musl,with_naive_outbound,netgo,osusergo`，
+使用 Clang 20 / LLD 20 和与 Cronet 匹配的 OpenWrt 23.05.5 musl sysroot；
+Go 依赖仍由 `go.mod` / `go.sum` 固定。两个架构都将 Cronet 静态链接进 Ackwrap，
+不打包 `libcronet.so` 或外置 `sing-box`，构建失败不降级为缺少 NaiveProxy 的包。
+旧版 LLD 18 会漏处理 Cronet 的部分 ELF 重定位，文件虽能链接，运行时仍会失败；
+不能用静态 ELF 检查替代回环测试。普通开发构建不包含 Cronet。
+
+[NaiveProxy 出站](https://github.com/SagerNet/sing-box/blob/v1.14.4/docs/configuration/outbound/naive.md)
+遵循固定核心的 TLS 限制：不支持明文、跳过证书校验、自定义 ALPN 或 uTLS。
+Cronet 不使用 sing-box 的证书固定校验；这类出站若配置证书或公钥 SHA-256 固定，
+Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
+五个 Ackwrap 补丁全部链接，但 Tailscale/OpenVPN/OpenConnect 等旧版可选能力未迁移；
+依赖它们的旧配置须在升级前核对。`experimental.debug`、自定义网络命名空间、
+系统代理接管和 NTP 写系统时钟等影响 Ackwrap 进程或主机的配置仍会被拒绝。
+对外分发前须审查 GPLv3 组合产物、对应源码和第三方告示（含 Cronet）。
 
 ## 本地复现
 
@@ -53,14 +66,20 @@ python backend/scripts/embedded-core.py test ./internal/application ./internal/s
 `TestEmbeddedGeoRuleSetRoundTrip` 不依赖已安装核心或联网规则库。
 旧的 `ACKWRAP_SINGBOX_114_BIN` 仅用于选跑独立的旧版对照测试，不是服务启动依赖。
 
-本地打包（不上传、不安装）：
+本地打包（不上传、不安装）：在 x86_64 Linux 构建机上按
+[OpenWrt 构建说明](../openwrt/README.md#build-locally)准备工具链；先跑
+amd64 的 OpenWrt 标签构建、测试和 vet，再打 arm64 包。
 
 ```sh
-python build.py --target openwrt --arch amd64 --version 0.0.0-embedded --output-dir ./dist/embedded
-python build.py --target openwrt --arch arm64 --version 0.0.0-embedded --output-dir ./dist/embedded
+python build.py --arch amd64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive
+python build.py --arch arm64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive --skip-checks
 ```
 
-### 本轮结果（2026-11-25）
+`TestEmbeddedNaiveOpenWrt` 只在实际的 OpenWrt musl/NaiveProxy 构建标签下运行。
+它导入合成节点、生成并校验三种入站配置、只启动 Mixed，用本地 TLS/HTTP/2 对端
+转发，之后通过重载测试错误认证未触达回环目标。不会创建 TUN 或使用真实节点。
+
+### 迁移基线（2026-11-25，尚未链接 Cronet）
 
 - Windows amd64，Go 1.26.5：后端 `build / test / vet` 通过；内嵌相关测试以
   `-race -count=10` 连续通过。WireGuard 与 DNS 生成配置现在直接用内嵌核心校验。
@@ -74,6 +93,29 @@ python build.py --target openwrt --arch arm64 --version 0.0.0-embedded --output-
   65.2 / 60.9 MiB，测试容器和设备还需为回滚预留空间。
 - 未安装或运行 IPK，未启动 OpenWrt Docker，未触发 GitHub 发布工作流。
 
+### NaiveProxy 本地验收（2026-11-25）
+
+合成 TLS/HTTP/2 对端测试在 WSL 上执行 OpenWrt 静态测试二进制：
+`x86_64` 原生执行，`aarch64_generic` 通过 QEMU 用户态模拟（Cortex-A53）。
+用独立测试数据验证配置生成、Mixed 转发、重载后错误认证被拒绝且目标未收到直连。
+
+| 入站模式 | 含 NaiveProxy 的配置校验 | 本地回环转发 | OpenWrt 真机 |
+| --- | --- | --- | --- |
+| Mixed | 两架构通过 | 两架构通过 IPv4，错误凭证不直连 | 待验收 |
+| TUN | 两架构通过，未启动 TUN | 未测 | 待验收 |
+| TUN + Mixed | 两架构通过，未启动 TUN | 未测 | 待验收 |
+
+OpenWrt 标签下的后端 `build / test / vet`、前端构建、网络修复脚本 13 项测试、
+发布工作流的静态检查均通过。本地生成两份 IPK，核对架构、版本、归档权限和静态 ELF；
+解包后只在本地回环启动二进制，确认管理 API 报告内嵌 sing-box `1.14.4`、
+Cronet `150.0.7871.63` 可正常启动和停止。未执行 IPK 安装脚本。
+`x86_64` / `aarch64_generic` 样包分别约 27.8 / 25.5 MiB，
+解包后二进制约 75.6 / 71.0 MiB。
+
+NaiveProxy 的 QUIC、ECH、UDP over TCP 和真实对端尚未实测。WireGuard 隧道流量、
+FakeIP / Redir-Host 实际切换，以及出口 IP、节点测速、证书固定和 VLESS 加密的
+端到端用例仍待验收；本地构建与配置校验不代表已通过。
+
 ## 待统一提供环境后的验收
 
 提供环境时请确认目标系统、架构和内核版本、允许的测试范围（是否可启停服务、
@@ -86,10 +128,8 @@ python build.py --target openwrt --arch arm64 --version 0.0.0-embedded --output-
 
 | 环境 | 准备 | 用例与通过标准 |
 | --- | --- | --- |
-| Windows amd64 / arm64 | 管理员权限、可用且架构匹配的 Wintun、临时数据目录、合成回环代理目标。 | Mixed、TUN、TUN + Mixed 逐个启动、转发、重载和停止；检查 TUN 适配器、系统路由与 WFP 过滤器无残留。错误权限/驱动的启动能明确报错，不假报就绪。 |
-| Linux amd64 / arm64 | 隔离网络命名空间、`/dev/net/tun`、`ip`、`nft`、命名空间内的 `CAP_NET_ADMIN`；准备 IPv4/IPv6 合成客户端及 DNS。 | 双栈路由与 DNS 实际转发；接管前后比较规则和路由；强杀 Ackwrap 后重新启动或离线修复只恢复自有状态。活动实例期间 `network-repair --force` 必须拒绝，不改任何规则。 |
-| OpenWrt Docker | 仅在授权测试机的独立容器；匹配目标 IPK 架构，支持 `/dev/net/tun`、nftables 的宿主内核；容器以 procd 启动，并有 `opkg`、fw4、dnsmasq。不给容器宿主网络或全特权，不挂载宿主配置。 | 验证 IPK 安装、启动、停止和升级路径；容器内 TUN / auto_redirect / DNS 接管、节点暴露、管理端口鉴权、崩溃后恢复。主机网络保持不变。容器缺少内核能力的用例记未验证。 |
-| OpenWrt 测试路由器 | 独立测试设备、串口或管理旁路、双栈 LAN、备份、上一版已验证 IPK 和核心。使用 x86_64 / aarch64_generic 对应包。 | 在 LAN 客户端验证设备防泄漏、FakeIP、DNS/dnsmasq、fw4、软件/硬件 offload、进程退出及断电恢复。用真实数据路径的合成流量验证无直连泄漏、管理访问未中断。Docker 不能替代这一项。 |
+| OpenWrt Docker | 仅在授权测试机的独立容器；匹配目标 IPK 架构，支持 `/dev/net/tun`、nftables 的宿主内核；容器以 procd 启动，并有 `opkg`、fw4、dnsmasq。不给容器宿主网络或全特权，不挂载宿主配置。 | 验证 IPK 安装、启动、停止和升级路径；分别跑 Mixed、TUN、TUN + Mixed 和 NaiveProxy 合成对端。检查 auto_redirect、DNS 接管、节点暴露、鉴权和崩溃后恢复；运行中的 `network-repair --force` 应拒绝。容器缺少内核能力的用例标为未验证。 |
+| OpenWrt 测试路由器 | 独立测试设备、串口或管理旁路、双栈 LAN、备份、上一版已验证 IPK 和核心。使用 x86_64 / aarch64_generic 对应包。 | 分别记录三种入站模式的实际 LAN 转发；检查 FakeIP / Redir-Host、DNS/dnsmasq、fw4、防泄漏、软件/硬件 offload、进程退出及断电恢复。合成流量须无直连泄漏，管理访问不中断。Docker 不能替代这一项。 |
 | 补丁和性能 | 合成 SSR、VLESS 加密、证书固定、指定出站、测速与出口 IP 测试端；准备脱敏 Geo 样本与可回滚配置。 | 核对五个补丁的成功和拒绝路径；对比冷启动、重载中断、内存、CPU、包体积；重复启停监测端口、文件句柄和 goroutine 不持续增长。 |
 
 异常恢复顺序：停止 procd/服务的自动拉起，确认 Ackwrap 进程和内嵌实例都退出，

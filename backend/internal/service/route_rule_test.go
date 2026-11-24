@@ -272,7 +272,9 @@ func TestRouteRuleServicePreviewRuleSubscriptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule subscription: %v", err)
 	}
-	defer waitForTestRuleSubscriptionSync(t, db, created.ID)
+	// The background sync writes to SQLite. Let it finish before creating
+	// the route rule so this preview test doesn't race a second writer.
+	waitForTestRuleSubscriptionSync(t, db, created.ID)
 	if created.Tag == "" {
 		t.Fatalf("expected generated tag: %+v", created)
 	}
