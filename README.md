@@ -38,7 +38,7 @@ sing-box is powerful, but a production-sized JSON configuration is not pleasant 
 |---|---|
 | **One node pipeline** | Parse remote subscriptions and local imports, apply filters, preserve node identity, and manage availability in one place. |
 | **Policy without JSON wrestling** | Build selector, URLTest, and fallback strategies from dynamic node groups and route rules. |
-| **Safer configuration changes** | Generate into a temporary file and run `sing-box check` before replacing the active configuration. |
+| **Safer configuration changes** | Validate candidates with the embedded core. Save a candidate and explicitly reload it before changing the running configuration. |
 | **Runtime visibility** | Inspect core state, logs, connections, traffic, synchronization progress, and failures from the browser. |
 | **OpenWrt-native packaging** | A single IPK includes the service, procd integration, LuCI entry, and iStoreOS metadata. |
 | **Local by design** | SQLite and cache files stay on your device. No cloud account or external database is required. |
