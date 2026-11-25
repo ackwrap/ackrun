@@ -91,7 +91,7 @@ func TestDNSMasqReadinessAcceptsSlowLocalReply(t *testing.T) {
 }
 
 func TestDNSMasqReadinessRejectsMissingLifecycle(t *testing.T) {
-	err := (&SingboxService{}).activateDNSMasq(context.Background())
+	err := (&SingboxService{}).syncDNSMasq(context.Background(), false)
 	if err == nil || !strings.Contains(err.Error(), "生命周期服务不可用") {
 		t.Fatalf("error = %v, want unavailable lifecycle", err)
 	}
@@ -109,7 +109,7 @@ func TestDNSMasqActivationHoldsNetworkLifecycleLock(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		result <- svc.activateDNSMasq(context.Background())
+		result <- svc.syncDNSMasq(context.Background(), false)
 	}()
 	defer func() {
 		close(release)
@@ -135,7 +135,7 @@ func TestDNSMasqActivationChecksCancellationAfterNetworkLock(t *testing.T) {
 	defer cancel()
 	svc.networkLifecycleMu.Lock()
 	result := make(chan error, 1)
-	go func() { result <- svc.activateDNSMasq(ctx) }()
+	go func() { result <- svc.syncDNSMasq(ctx, false) }()
 	cancel()
 	svc.networkLifecycleMu.Unlock()
 	select {

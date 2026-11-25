@@ -139,6 +139,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	if err != nil {
 		return nil, err
 	}
+	retainedDNSMasq := plan.retainDNSMasq && dnsmasqTakeover
 	run, err := newEmbeddedRun(svc.embeddedCore, plan.snapshot.Data, func(level, line string) {
 		entry := svc.coreLogs.Append(level, time.Now().UnixMilli(), line)
 		svc.realtime.Broadcast("core.log", entry)
@@ -148,7 +149,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	}
 	// Do not kill another daemon to switch runtime backends. Stop the
 	// previous external core first, then use the same stale-state recovery.
-	if err := svc.recoverBeforeStart(tunState, verifyPlatformSingboxStopped); err != nil {
+	if err := svc.recoverBeforeStart(tunState, retainedDNSMasq, verifyPlatformSingboxStopped); err != nil {
 		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
 	}
 	pending, err := svc.prepareNetworkOwnership(tunState)
@@ -216,6 +217,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		instanceClosed:  run.exited,
 		ownership:       run.ownership,
 		dnsmasqTakeover: dnsmasqTakeover,
+		retainedDNSMasq: retainedDNSMasq,
 		deviceDNSCIDRs:  tunState.DeviceDNSCIDRs,
 	}, nil
 }
@@ -234,7 +236,7 @@ func (svc *SingboxService) reportEmbeddedFailureLocked(err error) error {
 	return err
 }
 
-func (svc *SingboxService) stopEmbedded(reason string) error {
+func (svc *SingboxService) stopEmbedded(reason string, retainDNSMasq bool) error {
 	svc.mu.Lock()
 	run := svc.embeddedRun
 	if run == nil {
@@ -275,7 +277,9 @@ func (svc *SingboxService) stopEmbedded(reason string) error {
 	if releaseNetworkLock != nil {
 		defer releaseNetworkLock()
 	}
-	cleanupErr := svc.cleanupStoppedCore(lockErr, run.tun)
+	cleanupErr := svc.cleanupStoppedCore(lockErr, stoppedStateRecoveryOptions{
+		flushDNS: run.tun, retainDNSMasq: retainDNSMasq,
+	})
 	run.releaseLease()
 	svc.mu.Lock()
 	svc.embeddedRun = nil
@@ -297,11 +301,11 @@ func (svc *SingboxService) closeEmbeddedRun(run *embeddedRun) error {
 	return run.close()
 }
 
-func (svc *SingboxService) cleanupStoppedCore(lockErr error, flushDNS bool) error {
+func (svc *SingboxService) cleanupStoppedCore(lockErr error, options stoppedStateRecoveryOptions) error {
 	if lockErr != nil {
 		return fmt.Errorf("acquire network lifecycle lock before core cleanup: %w", lockErr)
 	}
-	return svc.recoverStoppedState(flushDNS, false)
+	return svc.recoverStoppedState(options)
 }
 
 func (svc *SingboxService) restoreEmbeddedConfig(previous *coreConfigSnapshot, reloadErr error) (*model.ActionResponse, error) {

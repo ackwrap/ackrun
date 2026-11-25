@@ -35,7 +35,7 @@ func TestStartupRecoveryKeepsProtectionOnStopFailure(t *testing.T) {
 			if err := os.WriteFile(svc.routeTableStatePath(), marker, 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := svc.recoverBeforeStart(activeTUNState{}, func() error {
+			err := svc.recoverBeforeStart(activeTUNState{}, false, func() error {
 				if !blocked {
 					t.Fatal("stopped the existing core before enabling protection")
 				}

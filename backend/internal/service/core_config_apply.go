@@ -17,6 +17,7 @@ type coreLaunchConfig struct {
 	// rollback) can authorize narrowing it after readiness.
 	switchProtection bool
 	published        bool
+	retainDNSMasq    bool // explicit reload with a verified, unchanged dnsmasq target
 }
 
 // Preserve the selected legacy file before serving write APIs. On upgrades

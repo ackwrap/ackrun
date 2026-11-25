@@ -88,10 +88,8 @@ func (manager *openWrtDNSMasqLifecycle) Activate() error {
 	if output, err := manager.run("", manager.initPath, "enabled"); err != nil {
 		return fmt.Errorf("dnsmasq 服务未启用: %w", commandFailure(err, output))
 	}
-	if output, err := manager.run("", manager.uciPath, "-q", "changes", "dhcp"); err != nil {
-		return fmt.Errorf("检查 DHCP 待提交修改失败: %w", commandFailure(err, output))
-	} else if strings.TrimSpace(string(output)) != "" {
-		return fmt.Errorf("DHCP 存在未提交的 UCI 修改，请先提交或撤销后再启动核心")
+	if err := manager.checkPendingChanges(); err != nil {
+		return err
 	}
 
 	current, err := manager.currentSnapshot()
@@ -223,12 +221,27 @@ func (manager *openWrtDNSMasqLifecycle) verifyTakeover() error {
 	if err != nil || !exists || state.Phase != "active" {
 		return errors.New("缺少就绪的 dnsmasq 接管记录")
 	}
+	if !dnsmasqSnapshotsEqual(state.Managed, managedDNSMasqSnapshot(state.Managed.Section)) {
+		return errors.New("dnsmasq 接管记录未指向受管的本地 DNS")
+	}
+	if err := manager.checkPendingChanges(); err != nil {
+		return err
+	}
 	current, err := manager.currentSnapshot()
 	if err != nil || !dnsmasqSnapshotsEqual(current, state.Managed) {
 		return errors.New("当前 dnsmasq 转发配置与接管记录不一致")
 	}
 	_, err = manager.run("", manager.initPath, "running")
 	return err
+}
+
+func (manager *openWrtDNSMasqLifecycle) checkPendingChanges() error {
+	if output, err := manager.run("", manager.uciPath, "-q", "changes", "dhcp"); err != nil {
+		return fmt.Errorf("检查 DHCP 待提交修改失败: %w", commandFailure(err, output))
+	} else if strings.TrimSpace(string(output)) != "" {
+		return errors.New("DHCP 存在未提交的 UCI 修改，请先提交或撤销后再启动核心")
+	}
+	return nil
 }
 
 func (manager *openWrtDNSMasqLifecycle) rollbackActivation(state dnsmasqTakeoverState, cause error) error {

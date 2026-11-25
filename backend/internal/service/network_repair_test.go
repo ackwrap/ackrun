@@ -20,7 +20,7 @@ func (lifecycle *recordingDNSMasqLifecycle) Restore() (bool, error) {
 func TestClosedCoreSkipsNetworkCleanupWithoutLock(t *testing.T) {
 	dnsmasq := &recordingDNSMasqLifecycle{}
 	svc := &SingboxService{dnsmasq: dnsmasq}
-	err := svc.cleanupStoppedCore(errors.New("lock failed"), true)
+	err := svc.cleanupStoppedCore(errors.New("lock failed"), stoppedStateRecoveryOptions{flushDNS: true})
 	if err == nil || !strings.Contains(err.Error(), "network lifecycle lock") {
 		t.Fatalf("cleanupStoppedCore() error = %v", err)
 	}

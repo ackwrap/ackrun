@@ -62,6 +62,7 @@ type coreStartResult struct {
 	instanceClosed  <-chan struct{}
 	ownership       *embeddedOwnership
 	dnsmasqTakeover bool
+	retainedDNSMasq bool
 	deviceDNSCIDRs  []string
 }
 
@@ -159,7 +160,9 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 		}
 	}
 	if started.dnsmasqTakeover {
-		if err := activateDNSMasqAfterReady(ctx, func() error { return svc.activateDNSMasq(ctx) }, probeDNSInbound); err != nil {
+		if err := activateDNSMasqAfterReady(ctx, func() error {
+			return svc.syncDNSMasq(ctx, started.retainedDNSMasq)
+		}, probeDNSInbound); err != nil {
 			startErr := fmt.Errorf("OpenWrt DNS 接管失败: %w", err)
 			logging.Error("dnsmasq.takeover", "%v", startErr)
 			return svc.failStartup(startErr, "DNS takeover failed")
@@ -206,7 +209,7 @@ func (svc *SingboxService) activateDeviceDNS(ctx context.Context, cidrs []string
 	return svc.deviceDNS.Activate(cidrs, excluded...)
 }
 
-func (svc *SingboxService) activateDNSMasq(ctx context.Context) error {
+func (svc *SingboxService) syncDNSMasq(ctx context.Context, retained bool) error {
 	if svc.dnsmasq == nil {
 		return errors.New("dnsmasq 生命周期服务不可用")
 	}
@@ -221,6 +224,18 @@ func (svc *SingboxService) activateDNSMasq(ctx context.Context) error {
 	defer releaseNetworkLock()
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
+	}
+	if retained {
+		if err := svc.verifyDNSMasqTakeover(); err != nil {
+			return fmt.Errorf("无法确认保留的 dnsmasq 接管: %w", err)
+		}
+		// The new core may answer differently (including a different FakeIP
+		// mapping). Clear old answers without rewriting UCI or restarting DHCP.
+		if err := flushSystemDNS(); err != nil {
+			return err
+		}
+		logging.Info("dnsmasq.takeover", "重载已保留 dnsmasq 转发，未修改 UCI 或重启服务")
+		return nil
 	}
 	return svc.dnsmasq.Activate()
 }
@@ -428,6 +443,10 @@ func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 }
 
 func (svc *SingboxService) stop(reason string) (*model.ActionResponse, error) {
+	return svc.stopCore(reason, false)
+}
+
+func (svc *SingboxService) stopCore(reason string, retainDNSMasq bool) (*model.ActionResponse, error) {
 	// Capture the last counters before graceful shutdown resets the core session.
 	svc.mu.Lock()
 	beforeStop := svc.beforeStop
@@ -435,7 +454,7 @@ func (svc *SingboxService) stop(reason string) (*model.ActionResponse, error) {
 	if beforeStop != nil {
 		beforeStop()
 	}
-	if err := svc.stopEmbedded(reason); err != nil {
+	if err := svc.stopEmbedded(reason, retainDNSMasq); err != nil {
 		return nil, err
 	}
 	return &model.ActionResponse{Success: true, Message: "service stopped"}, nil
@@ -469,15 +488,22 @@ func (svc *SingboxService) RecoverStaleState() error {
 		return err
 	}
 	defer releaseEmbedded()
-	return svc.recoverStoppedState(false, false)
+	return svc.recoverStoppedState(stoppedStateRecoveryOptions{})
 }
 
-func (svc *SingboxService) recoverStoppedState(forceDNS, rejectRunning bool) error {
-	recovery, err := svc.recoverStoppedStateDetailed(forceDNS, false)
+type stoppedStateRecoveryOptions struct {
+	flushDNS      bool
+	forceCleanup  bool
+	rejectRunning bool
+	retainDNSMasq bool
+}
+
+func (svc *SingboxService) recoverStoppedState(options stoppedStateRecoveryOptions) error {
+	recovery, err := svc.recoverStoppedStateDetailed(options)
 	if err != nil {
 		return err
 	}
-	if recovery.ProcessRunning && rejectRunning {
+	if recovery.ProcessRunning && options.rejectRunning {
 		return fmt.Errorf("an unmanaged sing-box process is already running")
 	}
 	return nil
@@ -489,14 +515,14 @@ type stoppedStateRecovery struct {
 	DNSMasqRestored bool
 }
 
-func (svc *SingboxService) recoverStoppedStateDetailed(forceDNS, forceCleanup bool) (stoppedStateRecovery, error) {
+func (svc *SingboxService) recoverStoppedStateDetailed(options stoppedStateRecoveryOptions) (stoppedStateRecovery, error) {
 	// Reinstall persistent device policy BEFORE clearing stale TUN/DNS state.
 	// Never undo this table in exit, shutdown, or routine network repair.
 	if err := svc.restoreDeviceProtection(); err != nil {
 		return stoppedStateRecovery{}, fmt.Errorf("恢复设备防泄漏失败，保留网络接管残留: %w", err)
 	}
 	cleanup := cleanupPlatformSingboxState
-	if forceCleanup {
+	if options.forceCleanup {
 		cleanup = forceCleanupPlatformSingboxState
 	}
 	result, cleanupErr := cleanup(svc.routeTableStatePath())
@@ -517,14 +543,14 @@ func (svc *SingboxService) recoverStoppedStateDetailed(forceDNS, forceCleanup bo
 		}
 	}
 	dnsmasqRestored := false
-	if svc.dnsmasq != nil {
+	if svc.dnsmasq != nil && !options.retainDNSMasq {
 		var restoreErr error
 		dnsmasqRestored, restoreErr = svc.dnsmasq.Restore()
 		if restoreErr != nil {
 			failures = append(failures, fmt.Errorf("restore OpenWrt dnsmasq: %w", restoreErr))
 		}
 	}
-	if forceDNS || result.Cleaned || dnsmasqRestored {
+	if !options.retainDNSMasq && (options.flushDNS || result.Cleaned || dnsmasqRestored) {
 		if err := flushSystemDNS(); err != nil {
 			failures = append(failures, err)
 		}
@@ -564,7 +590,7 @@ func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error)
 	return svc.restartCoreLaunch(plan, reason, nil)
 }
 
-func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason string, prior []string) (*model.ActionResponse, error) {
+func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason string, prior []string) (_ *model.ActionResponse, resultErr error) {
 	if err := svc.withNetworkLifecycleLock(func() error {
 		if err := svc.restoreDeviceProtection(plan.network.FakeIPCIDRs...); err != nil {
 			return err
@@ -582,7 +608,14 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 		previous = svc.embeddedRun.snapshot
 	}
 	svc.mu.Unlock()
-	if _, err := svc.stop(reason); err != nil {
+	if plan.retainDNSMasq {
+		defer func() {
+			if resultErr != nil && !svc.IsRunning() {
+				resultErr = errors.Join(resultErr, svc.restoreDNSMasqAfterFailedReload())
+			}
+		}()
+	}
+	if _, err := svc.stopCore(reason, plan.retainDNSMasq); err != nil {
 		return nil, err
 	}
 
@@ -634,6 +667,20 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 	plan, err := svc.prepareCoreLaunch(true)
 	if err != nil {
 		return nil, err
+	}
+	if running {
+		unchanged, err := svc.coreReloadUnchanged(plan)
+		if err != nil {
+			return nil, err
+		}
+		if unchanged {
+			logging.Info("core.reload_config", "配置与运行中的核心一致，跳过重载")
+			return &model.ActionResponse{Success: true, Message: "configuration unchanged; core left running"}, nil
+		}
+		plan.retainDNSMasq, err = svc.canRetainDNSMasq(plan.network)
+		if err != nil {
+			return nil, err
+		}
 	}
 	prior, err := svc.stageCorePublication(plan)
 	if err != nil {

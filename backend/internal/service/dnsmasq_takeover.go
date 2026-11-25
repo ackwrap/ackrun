@@ -26,6 +26,10 @@ type dnsmasqLifecycle interface {
 	Restore() (bool, error)
 }
 
+type dnsmasqTakeoverVerifier interface {
+	verifyTakeover() error
+}
+
 type noopDNSMasqLifecycle struct{}
 
 func (noopDNSMasqLifecycle) Activate() error        { return nil }

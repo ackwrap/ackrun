@@ -29,7 +29,7 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 	}
 	if run.dnsmasqTakeover {
 		status.DNSMasq = model.RuntimeNetworkCheck{Status: "unknown", Message: "当前平台不能核验 dnsmasq 转发设置"}
-		if manager, ok := core.dnsmasq.(interface{ verifyTakeover() error }); ok {
+		if manager, ok := core.dnsmasq.(dnsmasqTakeoverVerifier); ok {
 			if err := manager.verifyTakeover(); err != nil {
 				status.DNSMasq = model.RuntimeNetworkCheck{Status: "error", Message: "dnsmasq 未运行或转发设置已变更，无法确认接管"}
 			} else {

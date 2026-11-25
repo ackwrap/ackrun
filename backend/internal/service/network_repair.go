@@ -56,7 +56,7 @@ func repairNetwork(p *paths.Paths, force, resetProtection bool) (string, error) 
 		// files). Other repair steps still run if protection release failed.
 		svc.deviceProtection = nil
 	}
-	recovery, err := svc.recoverStoppedStateDetailed(force, force)
+	recovery, err := svc.recoverStoppedStateDetailed(stoppedStateRecoveryOptions{flushDNS: force, forceCleanup: force})
 	if recovery.ProcessRunning {
 		return "", errors.Join(ErrNetworkRepairCoreRunning, resetErr, err)
 	}
