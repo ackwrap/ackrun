@@ -18,7 +18,9 @@ import type {
   RuntimeStatus,
 } from "@/services/types";
 
-const emit = defineEmits<{ notify: [message: string] }>();
+const emit = defineEmits<{
+  notify: [message: string, type?: "success" | "error"];
+}>();
 type NetworkSetting =
   | "dnsmasq_takeover_enabled"
   | "real_ip_ping_bypass_enabled"
@@ -33,7 +35,6 @@ const takeover = ref<RuntimeNetworkStatus | null>(null);
 const refreshing = ref(false);
 const saving = ref(false);
 const readError = ref("");
-const saveError = ref("");
 const confirmation = ref<HTMLDialogElement | null>(null);
 const confirmationID = useId();
 const protectionChange = ref<{ enabled: boolean; title: string } | null>(null);
@@ -178,11 +179,6 @@ async function refresh() {
   }
 }
 
-function refreshStatus() {
-  saveError.value = "";
-  void refresh();
-}
-
 function canSetProtection(enable: boolean) {
   return (
     canEdit.value &&
@@ -195,18 +191,21 @@ function canSetProtection(enable: boolean) {
 async function save(key: NetworkSetting, enabled: boolean, label: string) {
   if (!canEdit.value) return;
   saving.value = true;
-  saveError.value = "";
   try {
     await api.setGeneralSettings({ [key]: enabled });
     if (disposed) return;
     const confirmed = await readNetwork();
     if (disposed) return;
     if (!confirmed) {
-      saveError.value = `${label}已提交，但无法核实结果，请刷新状态。`;
+      emit("notify", `${label}已提交，但无法核实结果，请刷新状态。`, "error");
       return;
     }
     if (confirmed[key] !== enabled) {
-      saveError.value = `${label}回读结果与提交值不一致，请检查当前状态。`;
+      emit(
+        "notify",
+        `${label}回读结果与提交值不一致，请检查当前状态。`,
+        "error",
+      );
     } else if (key === "device_protection_enabled") {
       const status = confirmed.device_protection_status;
       if (
@@ -216,7 +215,7 @@ async function save(key: NetworkSetting, enabled: boolean, label: string) {
       ) {
         emit("notify", `${label}：${protectionLabels[status]}`);
       } else if (!confirmed.device_protection_error) {
-        saveError.value = `${label}已提交，但防火墙状态未通过核验。`;
+        emit("notify", `${label}已提交，但防火墙状态未通过核验。`, "error");
       }
     } else {
       emit("notify", `${label}设置已保存`);
@@ -224,7 +223,7 @@ async function save(key: NetworkSetting, enabled: boolean, label: string) {
   } catch (cause) {
     if (!disposed) {
       const detail = cause instanceof Error ? cause.message : "请求失败";
-      saveError.value = `${label}失败：${detail}`;
+      emit("notify", `${label}失败：${detail}`, "error");
       await readNetwork();
     }
   } finally {
@@ -270,7 +269,7 @@ function confirmProtection(event: Event) {
   protectionChange.value = null;
   if (!confirmed || !change) return;
   if (!canSetProtection(change.enabled)) {
-    saveError.value = "网络状态已变化，请重新确认后再试。";
+    emit("notify", "网络状态已变化，请重新确认后再试。", "error");
     return;
   }
   void save("device_protection_enabled", change.enabled, change.title);
@@ -311,19 +310,18 @@ onBeforeUnmount(() => {
         size="sm"
         :loading="refreshing"
         :disabled="saving"
-        @click="refreshStatus"
+        @click="refresh"
       >
         <RefreshCw :size="14" />刷新网络状态
       </Button>
     </div>
     <div role="alert">
-      <div
-        v-if="saveError || readError"
-        class="space-y-1 break-words rounded-[var(--radius-lg)] bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error)]"
+      <p
+        v-if="readError"
+        class="break-words rounded-[var(--radius-lg)] bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error)]"
       >
-        <p v-if="saveError">{{ saveError }}</p>
-        <p v-if="readError">{{ readError }}</p>
-      </div>
+        {{ readError }}
+      </p>
     </div>
 
     <div class="grid items-start gap-4 lg:grid-cols-2">
