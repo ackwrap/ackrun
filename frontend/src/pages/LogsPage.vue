@@ -342,7 +342,7 @@ onMounted(() => void loadLogs());
             :id="`logs-tab-${tab}`"
             :key="tab"
             type="button"
-            class="aw-filter-chip focus-ring log-source-tab"
+            class="aw-filter-chip focus-ring"
             :class="{ active: activeTab === tab }"
             role="tab"
             :aria-selected="activeTab === tab"
@@ -445,16 +445,3 @@ onMounted(() => void loadLogs());
     </section>
   </div>
 </template>
-
-<style scoped>
-.log-source-tab {
-  position: relative;
-}
-
-.log-source-tab[aria-selected="true"]::after {
-  position: absolute;
-  inset: auto 0.625rem 0;
-  border-block-end: 2px solid currentColor;
-  content: "";
-}
-</style>

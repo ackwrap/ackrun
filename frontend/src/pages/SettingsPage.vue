@@ -81,10 +81,7 @@ const input =
   <Toast :message="message" :type="messageType" @dismiss="message = ''" />
   <div class="space-y-4">
     <PageHeader title="设置" />
-    <nav
-      class="flex flex-wrap gap-1 border-b border-[var(--border-default)]"
-      aria-label="设置分类"
-    >
+    <nav class="flex flex-wrap gap-1.5 pb-2" aria-label="设置分类">
       <RouterLink
         v-for="link in settingsLinks"
         :key="link.id"
@@ -95,12 +92,7 @@ const input =
         <a
           :href="href"
           :aria-current="activeTab === link.id ? 'location' : undefined"
-          class="focus-ring flex items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium"
-          :class="
-            activeTab === link.id
-              ? 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-          "
+          class="aw-settings-link focus-ring flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-transparent px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]"
           @click="navigate"
         >
           <component :is="link.icon" :size="16" aria-hidden="true" />
