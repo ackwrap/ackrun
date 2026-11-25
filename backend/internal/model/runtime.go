@@ -32,3 +32,13 @@ type MaintenanceCheckResponse struct {
 	Success bool               `json:"success"`
 	Checks  []MaintenanceCheck `json:"checks"`
 }
+
+type RuntimeNetworkCheck struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+type RuntimeNetworkStatus struct {
+	TUN     RuntimeNetworkCheck `json:"tun"`
+	DNSMasq RuntimeNetworkCheck `json:"dnsmasq"`
+}

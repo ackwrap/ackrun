@@ -39,6 +39,7 @@ type Application struct {
 	sshHost                *service.SSHHostService
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
+	stopProcdWatchdog      func()
 
 	lifecycleMu sync.Mutex
 	started     bool
@@ -210,18 +211,20 @@ func (app *Application) Start() error {
 	app.routeRule.StartScheduler()
 	app.proxyCollection.StartScheduler()
 	app.runtime.StartTrafficRecording()
+	app.stopProcdWatchdog = app.singbox.StartProcdWatchdog()
 	app.started = true
 	logging.Info("application.start", "backend schedulers started")
 	return nil
 }
 
+// RestoreCoreAfterUpdate clears the obsolete update hint before normal core startup.
 func (app *Application) RestoreCoreAfterUpdate() {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
 	if app.closed {
 		return
 	}
-	app.appUpdate.RestoreCoreAfterUpdate()
+	app.appUpdate.DiscardLegacyCoreRestoreMarker()
 }
 
 func (app *Application) StartCoreIfConfigured() error {
@@ -234,11 +237,7 @@ func (app *Application) StartCoreIfConfigured() error {
 	if err != nil {
 		return fmt.Errorf("load general settings: %w", err)
 	}
-	if !settings.AutoStartCore {
-		logging.Info("core.autostart", "核心自动启动已关闭，跳过启动")
-		return nil
-	}
-	return app.singbox.StartIfConfigured()
+	return app.singbox.StartIfConfigured(settings.AutoStartCore)
 }
 
 // PrepareShutdown stops background work and the managed core without closing the store.
@@ -252,6 +251,7 @@ func (app *Application) PrepareShutdown() {
 	app.closed = true
 	app.sshHost.Close()
 	if app.started {
+		app.stopProcdWatchdog()
 		app.coreRestart.StopScheduler()
 		app.proxyCollection.StopScheduler()
 		app.routeRule.StopScheduler()

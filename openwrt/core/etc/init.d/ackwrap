@@ -47,13 +47,18 @@ start_service() {
 		return 1
 	fi
 
-	procd_open_instance
+	procd_open_instance instance1
 	procd_set_param command /usr/bin/ackwrap
 	procd_set_param env ACKWRAP_LISTEN_ADDR="0.0.0.0:$port"
 	procd_append_param env ACKWRAP_API_TOKEN="$api_token"
 	procd_append_param env ACKWRAP_DATA_DIR="$data_dir"
+	procd_append_param env ACKWRAP_PROCD_WATCHDOG=1
 	[ -n "$timezone" ] && procd_append_param env TZ="$timezone"
-	procd_set_param respawn 3600 5 5
+	# Delay process restarts, but never abandon recovery after a crash burst.
+	procd_set_param respawn 3600 5 0
+	# The daemon feeds this passive watchdog via ubus; no external probes.
+	procd_set_param watchdog 1 120
+	procd_set_param term_timeout 15
 	procd_set_param limits nofile="1048576 1048576"
 	if [ "$logger" -eq 1 ]; then
 		procd_set_param stdout 1

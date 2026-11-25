@@ -67,7 +67,7 @@ const items = computed(() => [
     feedback: true,
   },
   {
-    label: "内存占用",
+    label: "Ackwrap Go 内存",
     value: totals.value?.memory ?? null,
     format: formatBytes,
   },

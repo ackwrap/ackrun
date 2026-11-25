@@ -69,7 +69,7 @@ func TestFetchLatestAppRelease(t *testing.T) {
 			t.Errorf("accept = %q", request.Header.Get("Accept"))
 		}
 		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`)
+		fmt.Fprintf(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","label":%q,"digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`, embeddedUpdateProfile)
 	}))
 	defer server.Close()
 
@@ -77,12 +77,13 @@ func TestFetchLatestAppRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release.Version != "1.2.3" || release.PublishedAt == "" || len(release.Assets) != 1 {
+	if release.Version != "1.2.3" || release.PublishedAt == "" || len(release.Assets) != 1 ||
+		release.Assets[0].Label != embeddedUpdateProfile {
 		t.Fatalf("release = %+v", release)
 	}
 }
 
-func TestAppUpdateStatusSupportsOpenWrtAMD64(t *testing.T) {
+func TestAppUpdateStatusRequiresCompatiblePackage(t *testing.T) {
 	originalVersion := buildinfo.Version
 	buildinfo.Version = "1.0.0"
 	t.Cleanup(func() { buildinfo.Version = originalVersion })
@@ -99,10 +100,25 @@ func TestAppUpdateStatusSupportsOpenWrtAMD64(t *testing.T) {
 			return "/bin/" + name, nil
 		},
 	}
-	release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{Name: "ackwrap_1.1.0-1_x86_64.ipk"}}}
-	status := service.statusForRelease(release)
-	if !status.UpdateAvailable || !status.CanInstall || status.AssetName != "ackwrap_1.1.0-1_x86_64.ipk" {
-		t.Fatalf("status = %+v", status)
+	for goarch, pkgarch := range map[string]string{"amd64": "x86_64", "arm64": "aarch64_generic"} {
+		service.goarch = goarch
+		name := "ackwrap_1.1.0-1_" + pkgarch + ".ipk"
+		for _, test := range []struct {
+			label, digest, message string
+			canInstall             bool
+		}{
+			{"", strings.Repeat("a", 64), "未标记为内嵌核心整包", false},
+			{embeddedUpdateProfile, strings.Repeat("x", 64), "缺少有效的 SHA-256", false},
+			{embeddedUpdateProfile, strings.Repeat("a", 64), "可以自动更新", true},
+		} {
+			release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{
+				Name: name, Label: test.label, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
+			}}}
+			status := service.statusForRelease(release)
+			if !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
+				t.Fatalf("%s status = %+v", pkgarch, status)
+			}
+		}
 	}
 }
 
@@ -129,12 +145,8 @@ func TestDownloadAppUpdateAssetVerifiesDigest(t *testing.T) {
 }
 
 type appUpdateCoreStub struct {
-	running    bool
-	startCalls int
-	protect    func() error
+	protect func() error
 }
-
-func (core *appUpdateCoreStub) IsRunning() bool { return core.running }
 
 func (core *appUpdateCoreStub) ProtectForAppUpdate() error {
 	if core.protect != nil {
@@ -170,24 +182,14 @@ func TestAppUpdateProtectsNetworkBeforeDetachedInstaller(t *testing.T) {
 	}
 }
 
-func (core *appUpdateCoreStub) Start() (*model.ActionResponse, error) {
-	core.running = true
-	core.startCalls++
-	return &model.ActionResponse{Success: true}, nil
-}
-
-func TestRestoreCoreAfterUpdateConsumesMarker(t *testing.T) {
+func TestDiscardLegacyCoreRestoreMarker(t *testing.T) {
 	dataDir := t.TempDir()
 	p := &paths.Paths{DataDir: dataDir}
 	if err := os.WriteFile(p.AppUpdateRestoreMarkerPath(), []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	core := &appUpdateCoreStub{}
-	service := &AppUpdateService{paths: p, core: core}
-	service.RestoreCoreAfterUpdate()
-	if core.startCalls != 1 || !core.running {
-		t.Fatalf("core = %+v", core)
-	}
+	service := &AppUpdateService{paths: p}
+	service.DiscardLegacyCoreRestoreMarker()
 	if _, err := os.Stat(p.AppUpdateRestoreMarkerPath()); !os.IsNotExist(err) {
 		t.Fatalf("restore marker still exists: %v", err)
 	}

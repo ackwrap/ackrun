@@ -46,6 +46,7 @@ type SingboxService struct {
 	networkLifecycleMu sync.Mutex
 	stopping           bool
 	closing            atomic.Bool
+	embeddedCallUntil  atomic.Pointer[time.Time]
 	lastError          string
 	beforeStart        func() error
 	afterStart         func(context.Context) error
@@ -101,6 +102,11 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	return svc.startAppliedCore()
+}
+
+// Caller holds lifecycleMu.
+func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 	if svc.IsRunning() {
 		return nil, errors.New("内嵌核心已运行或尚未确认关闭")
 	}
@@ -230,6 +236,10 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 	if !svc.isRunning() || svc.stopping {
 		return nil, errors.New("sing-box exited before startup completed")
 	}
+	// finishCoreLaunch has already recorded the applied snapshot.
+	if err := svc.writeCoreRecoveryIntent(recoverRunning); err != nil {
+		return nil, err
+	}
 	if err := svc.releaseCoreTransition(); err != nil {
 		return nil, err
 	}
@@ -243,16 +253,57 @@ func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.A
 	return response, nil
 }
 
-// StartIfConfigured starts the embedded core when it has an active configuration.
-func (svc *SingboxService) StartIfConfigured() error {
-	return startIfConfigured(
+// StartIfConfigured is a daemon-start action, not a command from a client.
+// Serialize it with manual stop/start so a stale read cannot undo a stop.
+func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	if svc.IsRunning() {
+		return nil
+	}
+	intent, err := svc.readCoreRecoveryIntent()
+	if err != nil {
+		return svc.reportEmbeddedFailure(err)
+	}
+	switch intent {
+	case recoverStopped:
+		logging.Info("core.recovery", "内嵌核心上次已明确停止，跳过恢复")
+		return nil
+	case recoverRunning:
+		logging.Info("core.recovery", "Ackwrap 重启后恢复已应用的内嵌核心")
+		if err := svc.prepareStartConfig(); err != nil {
+			return svc.reportEmbeddedFailure(err)
+		}
+		if _, err := svc.startAppliedCore(); err != nil {
+			return svc.reportEmbeddedFailure(fmt.Errorf("恢复内嵌核心失败: %w", err))
+		}
+		return nil
+	}
+	if !autoStart {
+		logging.Info("core.autostart", "核心自动启动已关闭，跳过启动")
+		return nil
+	}
+	err = startIfConfigured(
 		svc.IsRunning,
-		svc.paths.ActiveConfigPath,
+		func() (string, bool, error) {
+			applied, err := readAppliedCoreConfig(svc.paths)
+			if err != nil || applied != nil {
+				return svc.paths.AppliedCoreConfigPath(), applied != nil, err
+			}
+			return svc.paths.ActiveConfigPath()
+		},
 		func() error {
-			_, err := svc.Start()
+			if err := svc.prepareStartConfig(); err != nil {
+				return err
+			}
+			_, err := svc.startAppliedCore()
 			return err
 		},
 	)
+	if err != nil {
+		return svc.reportEmbeddedFailure(err)
+	}
+	return nil
 }
 
 func startIfConfigured(isRunning func() bool, activeConfig func() (string, bool, error), start func() error) error {
@@ -343,6 +394,22 @@ func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState
 func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if !svc.IsRunning() {
+		// A failed restore can leave no live instance but still have a running
+		// intent. A manual stop must cancel that intent as well.
+		release, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
+			return nil, err
+		}
+		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
+	}
+	if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
+		return nil, err
+	}
 	return svc.stop("manual stop request")
 }
 
@@ -356,6 +423,7 @@ func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 	if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
 		return nil, err
 	}
+	// Stopping the management service is not a command to change core intent.
 	return svc.stop("Ackwrap backend shutdown")
 }
 
@@ -728,6 +796,7 @@ func (svc *SingboxService) NetworkCheck() (*model.MaintenanceCheckResponse, erro
 
 type activeTUNState struct {
 	Enabled                  bool
+	InterfaceName            string
 	IPv4                     bool
 	IPv6                     bool
 	ManagesRoutes            bool
@@ -760,6 +829,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 			Type                          string          `json:"type"`
 			Listen                        string          `json:"listen"`
 			ListenPort                    int             `json:"listen_port"`
+			InterfaceName                 string          `json:"interface_name"`
 			Address                       []string        `json:"address"`
 			AutoRoute                     bool            `json:"auto_route"`
 			AutoRedirect                  bool            `json:"auto_redirect"`
@@ -806,6 +876,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 		managesRoutes := inbound.AutoRoute || inbound.AutoRedirect
 		if managesRoutes {
 			state.ManagesRoutes = true
+			state.InterfaceName = inbound.InterfaceName
 			state.RouteManagingInbounds++
 			state.AutoRedirect = state.AutoRedirect || inbound.AutoRedirect
 			state.AutoRouteWithoutRedirect = state.AutoRouteWithoutRedirect || inbound.AutoRoute && !inbound.AutoRedirect

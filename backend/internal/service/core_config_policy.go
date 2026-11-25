@@ -30,6 +30,7 @@ type coreConfigManifest struct {
 	Policy  *coreRoutingPolicy          `json:"policy"`
 	Request model.ConfigGenerateRequest `json:"request"`
 	Sources []string                    `json:"sources"`
+	Legacy  bool                        `json:"legacy,omitempty"`
 }
 
 // The saved file is a candidate, not the source of truth for boot/recovery.
@@ -151,7 +152,9 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 		logging.Info("config_generator.reconcile", "没有已应用的受管配置，保留原文件；可生成、保存并重载配置")
 		return &model.ConfigGenerateResponse{Valid: true}, nil
 	}
-	if applied.NarrowAfterStart {
+	if applied.Manifest.Legacy || applied.NarrowAfterStart {
+		// Recognizing an old protected config proves its scope, not that
+		// regenerating it would preserve its exact rules and references.
 		return &model.ConfigGenerateResponse{Valid: true}, nil
 	}
 	tmp, err := os.CreateTemp(s.paths.DataDir, ".ackwrap-reconcile-*.tmp")

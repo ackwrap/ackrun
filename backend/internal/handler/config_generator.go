@@ -77,5 +77,5 @@ func (h *ConfigGeneratorHandler) Apply(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "配置已应用"})
+	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "候选配置已保存；替换已应用配置需要显式重载"})
 }

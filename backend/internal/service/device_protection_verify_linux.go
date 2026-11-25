@@ -163,7 +163,7 @@ func (g *nftDeviceProtection) recordKernelPolicy(echo []byte, owner string) erro
 	return writeProtectionFile(g.verificationPath(), data)
 }
 
-func (g *nftDeviceProtection) verifyKernelPolicy(owner string) error {
+func (g *nftDeviceProtection) verifyKernelPolicy(owner string, expectedCount int) error {
 	data, err := os.ReadFile(g.verificationPath())
 	if err != nil {
 		return fmt.Errorf("设备防泄漏缺少内核规则校验记录，请停止核心后重新启用保护")
@@ -179,6 +179,15 @@ func (g *nftDeviceProtection) verifyKernelPolicy(owner string) error {
 	actual, err := parseProtectionKernelPolicy(data, false)
 	if err != nil {
 		return err
+	}
+	if expectedCount > 0 {
+		count := 0
+		for _, rules := range actual.Rules {
+			count += len(rules)
+		}
+		if count != expectedCount {
+			return fmt.Errorf("设备防泄漏内核规则缺失或不完整，请停止核心后重新启用保护")
+		}
 	}
 	if !reflect.DeepEqual(actual, record.Policy) {
 		return fmt.Errorf("设备防泄漏内核规则内容或链配置已改变，请停止核心后重新启用保护")

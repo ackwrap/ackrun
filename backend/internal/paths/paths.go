@@ -159,6 +159,10 @@ func (p *Paths) AppliedCoreConfigPath() string {
 	return filepath.Join(p.DataDir, ".applied-core-config")
 }
 
+func (p *Paths) CoreRecoveryIntentPath() string {
+	return filepath.Join(p.DataDir, ".core-recovery-intent")
+}
+
 func (p *Paths) AppUpdateRestoreMarkerPath() string {
 	return filepath.Join(p.DataDir, ".restore-core-after-update")
 }

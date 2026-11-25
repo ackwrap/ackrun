@@ -39,14 +39,8 @@ func newCoreTransitionGuard(p *paths.Paths) coreTransitionGuard {
 	return g
 }
 
-func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, rulesetData []byte, err error) {
-	// Release only needs to identify our table. Dumping every rule and set
-	// can time out on slow routers with the new TUN rules already loaded.
-	scope := "tables"
-	if checkOffload {
-		scope = "ruleset"
-	}
-	output, err := g.run("", "-j", "list", scope)
+func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, flows []byte, err error) {
+	output, err := g.run("", "-j", "list", "tables")
 	if err != nil {
 		// Enable classifies a missing nft only when no recovery state is pending.
 		return false, nil, err
@@ -60,8 +54,8 @@ func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, rulesetDa
 			} `json:"table"`
 		} `json:"nftables"`
 	}
-	if err := json.Unmarshal(output, &ruleset); err != nil {
-		return false, nil, fmt.Errorf("解析 nftables 状态失败: %w", err)
+	if err := json.Unmarshal(output, &ruleset); err != nil || ruleset.NFTables == nil {
+		return false, nil, errors.New("解析 nftables 表清单失败")
 	}
 	for _, object := range ruleset.NFTables {
 		if table := object.Table; table != nil && table.Family == "inet" && table.Name == transitionGuardTable {
@@ -71,7 +65,10 @@ func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, rulesetDa
 			present = true
 		}
 	}
-	return present, output, nil
+	if checkOffload {
+		flows, err = readNFTFlowtables(g.run)
+	}
+	return present, flows, err
 }
 
 func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...string) error {

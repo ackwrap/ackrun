@@ -55,7 +55,8 @@ const statusLabel = computed(() => {
   if (!status.value) return "尚未检查";
   if (installing.value || status.value.updating) return "正在安装";
   if (!checked.value) return "尚未检查";
-  return status.value.update_available ? "发现新版本" : "检查完成";
+  if (!status.value.update_available) return "检查完成";
+  return status.value.can_install ? "发现新版本" : "不可在线安装";
 });
 const busy = computed(() => installing.value || !!status.value?.updating);
 watch(busy, (value) => emit("busy", value), { immediate: true });

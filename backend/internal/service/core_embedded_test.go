@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -90,6 +91,9 @@ func assertEmbeddedOwnershipRetained(t *testing.T, svc *SingboxService) {
 	if status, _, _ := svc.embeddedRuntimeStatus(); status != model.RuntimeError {
 		t.Fatalf("status after failure = %s", status)
 	}
+	if !svc.canFeedWatchdog(time.Now().Add(time.Hour)) {
+		t.Fatal("a returned error was mistaken for a hung lifecycle call")
+	}
 	if _, err := svc.Stop(); err == nil || !svc.IsRunning() {
 		t.Fatal("a second Close falsely proved the instance stopped")
 	}
@@ -100,6 +104,22 @@ func assertEmbeddedOwnershipRetained(t *testing.T, svc *SingboxService) {
 		if _, err := RepairNetwork(svc.paths, true); !errors.Is(err, ErrNetworkRepairCoreRunning) {
 			t.Fatalf("network repair ignored the ownership lock: %v", err)
 		}
+	}
+}
+
+func TestEmbeddedWatchdogStopsFeedingForStuckCall(t *testing.T) {
+	core := &SingboxService{}
+	finish := core.trackEmbeddedCall(embeddedCloseTimeout)
+	if !core.canFeedWatchdog(time.Now()) {
+		t.Fatal("ordinary in-progress close stopped the heartbeat")
+	}
+	late := time.Now().Add(time.Minute)
+	if core.canFeedWatchdog(late) {
+		t.Fatal("a stuck close kept the process heartbeat alive")
+	}
+	finish()
+	if !core.canFeedWatchdog(late) {
+		t.Fatal("the heartbeat did not recover after lifecycle progress")
 	}
 }
 

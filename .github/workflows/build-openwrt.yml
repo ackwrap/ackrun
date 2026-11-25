@@ -135,9 +135,9 @@ jobs:
           fi
           assets=(
             "dist/ackwrap-openwrt-amd64"
-            "dist/ackwrap_${VERSION}-1_x86_64.ipk"
+            "dist/ackwrap_${VERSION}-1_x86_64.ipk#ackwrap-embedded-v1"
             "dist/ackwrap-openwrt-arm64"
-            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk"
+            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk#ackwrap-embedded-v1"
           )
           resolve_remote_commit() {
             local commit

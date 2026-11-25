@@ -129,6 +129,7 @@ def package_control(
             "Maintainer: Ackwrap",
             "Section: net",
             "Priority: optional",
+            "X-Ackwrap-Runtime: ackwrap-embedded-v1",
             f"Description: {description}",
             "",
         ]

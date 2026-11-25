@@ -109,6 +109,8 @@ func TestEmbeddedRuntimeOperationsUseCurrentInstanceWithoutClashHTTP(t *testing.
 	}
 
 	request(http.MethodPost, "/core/start", "", true, http.StatusOK)
+	request(http.MethodGet, "/runtime/network", "", false, http.StatusUnauthorized)
+	request(http.MethodGet, "/runtime/network", "", true, http.StatusOK)
 	if delay, err := app.singbox.ProbeOutboundDelay("probe-out", probe.URL); err != nil || delay <= 0 {
 		t.Fatalf("library probe = %d, err = %v, want positive delay", delay, err)
 	}

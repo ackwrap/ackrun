@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +55,38 @@ func TestDNSMasqReadinessDoesNotSwallowFailures(t *testing.T) {
 				t.Fatalf("DNS timeout lost its cause: %v", err)
 			}
 		})
+	}
+}
+
+func TestDNSMasqReadinessAcceptsSlowLocalReply(t *testing.T) {
+	resolver, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resolver.Close()
+	replied := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 512)
+		n, addr, err := resolver.ReadFrom(buf)
+		if err == nil {
+			// Keep the client's transaction ID and question in the NOERROR reply.
+			time.Sleep(750 * time.Millisecond)
+			buf[2] |= 0x80
+			_, err = resolver.WriteTo(buf[:n], addr)
+		}
+		replied <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stub := &readinessDNSMasqStub{}
+	err = activateDNSMasqAfterReady(ctx, stub.Activate, func(ctx context.Context) error {
+		return probeLocalDNS(ctx, resolver.LocalAddr().String())
+	})
+	if err != nil || stub.activations != 1 {
+		t.Fatalf("error = %v, activations = %d; want successful takeover", err, stub.activations)
+	}
+	if err := <-replied; err != nil {
+		t.Fatal(err)
 	}
 }
 

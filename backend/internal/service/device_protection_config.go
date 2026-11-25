@@ -3,9 +3,15 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/sagernet/sing-box/option"
 )
 
 var protectedConfigKeys = []string{"route", "dns", "outbounds", "endpoints"}
@@ -80,9 +86,19 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 		return err
 	}
 	for _, key := range protectedConfigKeys {
-		if !reflect.DeepEqual(actual[key], expected[key]) {
-			return fmt.Errorf("旧配置的 %s 与受管策略不一致，已保留原配置及防护；请重新生成并重载", key)
+		if reflect.DeepEqual(actual[key], expected[key]) {
+			continue
 		}
+		if key == "route" {
+			match, err := g.matchesLegacyProtectedRoute(actual[key], expected[key])
+			if err != nil {
+				return err
+			}
+			if match {
+				continue
+			}
+		}
+		return fmt.Errorf("旧配置的 %s 与受管策略不一致，已保留原配置及防护；请重新生成并重载", key)
 	}
 	devices, err := g.deviceRules()
 	if err != nil {
@@ -113,7 +129,96 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 	}
 	snapshot.Manifest = &coreConfigManifest{
 		Digest: coreConfigDigest(snapshot.Data), Policy: policy, Request: *request, Sources: sources,
+		Legacy: true,
 	}
 	logging.Info("device_protection.config", "已核验旧配置含现有 %d 个受管设备范围", len(sources))
 	return nil
+}
+
+// Compare against the former generator without rewriting the file or the
+// snapshot. Only the default process names and equivalent managed URLs can
+// differ; rule order, device/DNS actions, custom rules and outbounds still
+// need to match exactly. Never infer a policy from a different draft.
+func (g *ConfigGeneratorService) matchesLegacyProtectedRoute(actual, expected any) (bool, error) {
+	old, ok := actual.(map[string]any)
+	want, wantOK := expected.(map[string]any)
+	if !ok || !wantOK || old["default_http_client"] != defaultRuleSetHTTPClientTag {
+		return false, nil
+	}
+	settings, err := g.store.GetTrafficBypassSettings()
+	if err != nil {
+		return false, fmt.Errorf("读取旧配置的流量排除设置: %w", err)
+	}
+	custom, _, _, _, _ := trafficBypassValues(settings)
+	executable, _ := os.Executable()
+	defaults := defaultBypassProcessNames(executable)
+	currentNames := appendUniqueStrings(slices.Clone(defaults), custom...)
+	oldNames := slices.Clone(defaults)
+	if binary := strings.TrimSpace(g.paths.BinaryPath); binary != "" {
+		oldNames = appendUniqueStrings(oldNames, filepath.Base(binary))
+	}
+	oldNames = appendUniqueStrings(oldNames, custom...)
+
+	normalized := maps.Clone(old)
+	normalized["rules"] = normalizeLegacyManagedRules(old["rules"], want["rules"], oldNames, currentNames)
+	normalized["rule_set"] = normalizeLegacyManagedRuleSets(old["rule_set"], want["rule_set"])
+	return reflect.DeepEqual(normalized, want), nil
+}
+
+func normalizeLegacyManagedRules(actual, expected any, oldNames, currentNames []string) any {
+	old, ok := actual.([]any)
+	want, wantOK := expected.([]any)
+	if !ok || !wantOK || len(old) != len(want) {
+		return actual
+	}
+	matchesNames := func(value any, names []string) bool {
+		list, ok := value.([]any)
+		return ok && slices.EqualFunc(list, names, func(a any, b string) bool { return a == b })
+	}
+	normalized := slices.Clone(old)
+	for i, raw := range want {
+		rule, _ := raw.(map[string]any)
+		if rule["action"] == "sniff" {
+			break // Only the generator's pre-sniff self-bypass pair.
+		}
+		if rule["action"] != "bypass" || !isPlainProcessBypass(rule) || !stringListEquals(rule["inbound"], "tun-in") ||
+			!matchesNames(rule["process_name"], currentNames) {
+			continue
+		}
+		if observed, ok := old[i].(map[string]any); ok && matchesNames(observed["process_name"], oldNames) {
+			withNames := maps.Clone(observed)
+			withNames["process_name"] = rule["process_name"]
+			normalized[i] = withNames
+		}
+	}
+	return normalized
+}
+
+func normalizeLegacyManagedRuleSets(actual, expected any) any {
+	old, ok := actual.([]any)
+	want, wantOK := expected.([]any)
+	if !ok || !wantOK || len(old) != len(want) {
+		return actual
+	}
+	normalized := slices.Clone(old)
+	for i, raw := range want {
+		next, _ := raw.(map[string]any)
+		prev, _ := old[i].(map[string]any)
+		tag, _ := next["tag"].(string)
+		newURL, newOK := next["url"].(string)
+		oldURL, oldOK := prev["url"].(string)
+		if !oldOK || !newOK || oldURL == newURL || next["type"] != "remote" {
+			continue
+		}
+		newRef, newManaged, newErr := parseEmbeddedRuleSetRef(tag, newURL, option.RemoteRuleSet{}, false)
+		oldRef, oldManaged, oldErr := parseEmbeddedRuleSetRef(tag, oldURL, option.RemoteRuleSet{}, true)
+		if newErr == nil && oldErr == nil && newManaged && oldManaged && oldRef == newRef {
+			// All non-URL fields (including any detour/client options) still
+			// have to match. Keep the original URL for the core's cache key.
+			withURL := maps.Clone(prev)
+			withURL["url"] = newURL
+			normalized[i] = withURL
+		}
+	}
+	return normalized
 }

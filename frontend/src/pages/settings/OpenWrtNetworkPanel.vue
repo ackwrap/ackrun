@@ -12,7 +12,11 @@ import { RefreshCw, Route, ShieldCheck, Wrench } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
-import type { GeneralSettings, RuntimeStatus } from "@/services/types";
+import type {
+  GeneralSettings,
+  RuntimeNetworkStatus,
+  RuntimeStatus,
+} from "@/services/types";
 
 const emit = defineEmits<{ notify: [message: string] }>();
 type NetworkSetting =
@@ -25,6 +29,7 @@ const network = ref<{
   proxy: string;
 } | null>(null);
 const coreStatus = ref<RuntimeStatus | null>(null);
+const takeover = ref<RuntimeNetworkStatus | null>(null);
 const refreshing = ref(false);
 const saving = ref(false);
 const readError = ref("");
@@ -112,6 +117,10 @@ const switchRows = [
       "在 TUN 下绕过真实 IP 的 IPv4/IPv6 Ping；设备规则优先，FakeIP 除外。",
   },
 ] as const;
+const takeoverRows = [
+  { key: "tun", label: "TUN" },
+  { key: "dnsmasq", label: "dnsmasq" },
+] as const;
 
 async function readNetwork() {
   const revision = runtimeRevision;
@@ -122,21 +131,27 @@ async function readNetwork() {
       api.getProxyMode(),
     ]);
     if (disposed) return null;
-    const runtime = await api.getRuntime();
+    const [runtime, observed] = await Promise.all([
+      api.getRuntime(),
+      api.getRuntimeNetwork().catch(() => null),
+    ]);
     if (disposed) return null;
     // A newer realtime event beats a REST snapshot. The REST endpoint also
     // does not report the intermediate starting/stopping states.
     if (
       revision === runtimeRevision &&
       (!coreTransitioning.value || !connected.value)
-    )
+    ) {
       coreStatus.value = runtime.status;
+      takeover.value = observed;
+    }
     network.value = { settings, inbound: inbound.mode, proxy: proxy.mode };
     readError.value = "";
     return settings;
   } catch (cause) {
     if (!disposed) {
       network.value = null;
+      takeover.value = null;
       if (revision === runtimeRevision && !coreTransitioning.value)
         coreStatus.value = null;
       const detail = cause instanceof Error ? `：${cause.message}` : "";
@@ -267,12 +282,14 @@ const { connected } = useRealtimeSocket((event) => {
   if (!status || !(status in coreLabels) || status === coreStatus.value) return;
   runtimeRevision++;
   coreStatus.value = status;
+  takeover.value = null;
   if (!coreTransitioning.value) void refresh();
 });
 
 watch(connected, (value) => {
   // Recheck after reconnection, when a lifecycle change may have been missed.
   if (value) void refresh();
+  else takeover.value = null;
 });
 onMounted(refresh);
 onBeforeUnmount(() => {
@@ -349,9 +366,25 @@ onBeforeUnmount(() => {
             </dd>
           </div>
         </dl>
+        <div role="status">
+          <dl class="grid gap-2 text-xs sm:grid-cols-2">
+            <div v-for="{ key, label } in takeoverRows" :key="key">
+              <dt class="font-medium">{{ label }} 本机核验</dt>
+              <dd
+                :class="
+                  takeover?.[key].status === 'error'
+                    ? 'text-[var(--color-error)]'
+                    : 'text-[var(--text-secondary)]'
+                "
+              >
+                {{ takeover?.[key].message || "未核验，可刷新网络状态" }}
+              </dd>
+            </div>
+          </dl>
+        </div>
         <p class="text-xs text-[var(--text-tertiary)]">
-          TUN 和 dnsmasq 的实际接管状态未核验；配置已开启或核心正在运行不代表
-          LAN 已被接管。
+          核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN
+          实际转发仍需从客户端验证。
           <RouterLink
             to="/control"
             class="focus-ring whitespace-nowrap text-[var(--color-primary)] underline"

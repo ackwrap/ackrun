@@ -112,6 +112,11 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	}
 	request(http.MethodPost, "/core/start", http.StatusOK)
 	assertRunning() // startup still requires the patched node-exposure API to sync
+	var takeover model.RuntimeNetworkStatus
+	if body := request(http.MethodGet, "/runtime/network", http.StatusOK); json.Unmarshal([]byte(body), &takeover) != nil ||
+		takeover.TUN.Status != "inactive" || takeover.DNSMasq.Status != "inactive" {
+		t.Fatal("Mixed was incorrectly reported as using TUN or dnsmasq takeover")
+	}
 	assertEmbeddedWebSocketStatus(t, app.Handler())
 	checkDynamicEmbeddedInbound(t, coreSecret, origin.URL)
 	request(http.MethodGet, "/clash/proxies", http.StatusOK)
@@ -161,6 +166,12 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	assertListenerReleased(t, "127.0.0.1:9097")
 	if err := app.StartCoreIfConfigured(); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "linux" {
+		if body := request(http.MethodGet, "/runtime", http.StatusOK); !strings.Contains(body, `"status":"stopped"`) {
+			t.Fatal("launch-time recovery overrode an explicit stop")
+		}
+		request(http.MethodPost, "/core/start", http.StatusOK)
 	}
 	assertRunning()
 	if err := app.Close(); err != nil {

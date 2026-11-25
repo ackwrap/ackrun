@@ -38,13 +38,12 @@ var (
 )
 
 type appUpdateCore interface {
-	IsRunning() bool
-	Start() (*model.ActionResponse, error)
 	ProtectForAppUpdate() error
 }
 
 type appReleaseAsset struct {
 	Name        string `json:"name"`
+	Label       string `json:"label"`
 	Digest      string `json:"digest"`
 	Size        int64  `json:"size"`
 	DownloadURL string `json:"browser_download_url"`
@@ -159,9 +158,6 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 		return nil, fmt.Errorf("%w: release asset %s not found", ErrAppUpdateUnsupported, status.AssetName)
 	}
 	svc.appendInstallLog(fmt.Sprintf("准备更新到 v%s", release.Version))
-	if err := svc.ensureNohup(ctx); err != nil {
-		return nil, err
-	}
 
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
@@ -192,25 +188,20 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if err := downloadAppUpdateAsset(ctx, attempts, stagedPath, *asset); err != nil {
 		return nil, err
 	}
-	svc.appendInstallLog("更新包下载完成，大小与 SHA-256 校验通过")
-
-	restoreMarker := svc.paths.AppUpdateRestoreMarkerPath()
-	if svc.core != nil && svc.core.IsRunning() {
-		if err := os.WriteFile(restoreMarker, []byte("1\n"), 0600); err != nil {
-			return nil, fmt.Errorf("记录更新后核心恢复状态失败: %w", err)
-		}
-	} else if err := os.Remove(restoreMarker); err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("清理更新恢复状态失败: %w", err)
+	if err := verifyEmbeddedUpdatePackage(stagedPath, release.Version, appUpdateArchitecture(svc.goos, svc.goarch)); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAppUpdateUnsupported, err)
+	}
+	svc.appendInstallLog("更新包下载完成，大小、SHA-256 和内嵌核心包标记校验通过")
+	if err := svc.ensureNohup(ctx); err != nil {
+		return nil, err
 	}
 
 	scriptPath, err := svc.writeOpenWrtInstallerScript(stagedPath)
 	if err != nil {
-		os.Remove(restoreMarker)
 		return nil, err
 	}
 	if err := svc.launchProtectedInstaller(scriptPath); err != nil {
 		os.Remove(scriptPath)
-		os.Remove(restoreMarker)
 		return nil, fmt.Errorf("启动 OpenWrt 更新安装失败: %w", err)
 	}
 	launched = true
@@ -283,33 +274,20 @@ func (svc *AppUpdateService) applyInstallState(status *model.AppUpdateStatus) {
 		status.Message = installStatus.Message
 		return
 	}
-	if installStatus.UpdateError != "" {
+	if installStatus.UpdateError != "" && status.CanInstall {
 		status.Message = installStatus.Message
 	}
 }
 
-func (svc *AppUpdateService) RestoreCoreAfterUpdate() {
-	markerPath := svc.paths.AppUpdateRestoreMarkerPath()
-	if _, err := os.Stat(markerPath); err != nil {
-		if !os.IsNotExist(err) {
-			logging.Error("app_update.restore", "read core restore marker failed: %v", err)
-		}
-		return
-	}
-	if svc.core == nil {
-		return
-	}
-	if !svc.core.IsRunning() {
-		if _, err := svc.core.Start(); err != nil {
-			logging.Error("app_update.restore", "restore core after update failed: %v", err)
-			return
-		}
-	}
-	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
+func (svc *AppUpdateService) DiscardLegacyCoreRestoreMarker() {
+	// The old marker has no boot ID. It cannot override a manual stop or
+	// turn on a core at cold boot. Daemon startup uses the durable intent.
+	err := os.Remove(svc.paths.AppUpdateRestoreMarkerPath())
+	if err != nil && !os.IsNotExist(err) {
 		logging.Error("app_update.restore", "remove core restore marker failed: %v", err)
-		return
+	} else if err == nil {
+		logging.Info("app_update.restore", "已清除旧版更新恢复标记，由核心恢复意图和开机设置决定是否启动")
 	}
-	logging.Info("app_update.restore", "core state restored after Ackwrap update")
 }
 
 func (svc *AppUpdateService) check(ctx context.Context) (*model.AppUpdateStatus, *appRelease, error) {
@@ -348,12 +326,13 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 		status.Message = "当前已是最新版本"
 		return status
 	}
-	assetName, supported := appUpdateAssetName(release.Version, svc.goos, svc.goarch)
-	status.AssetName = assetName
-	if !supported {
+	arch := appUpdateArchitecture(svc.goos, svc.goarch)
+	if arch == "" {
 		status.Message = "当前系统或架构暂无自动更新包"
 		return status
 	}
+	assetName := fmt.Sprintf("ackwrap_%s-1_%s.ipk", release.Version, arch)
+	status.AssetName = assetName
 	if _, err := os.Stat(svc.openWrtReleasePath); err != nil {
 		status.Message = "自动安装目前仅支持 OpenWrt"
 		return status
@@ -362,8 +341,21 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 		status.Message = "未找到 opkg，无法自动安装"
 		return status
 	}
-	if findAppUpdateAsset(release, assetName) == nil {
+	asset := findAppUpdateAsset(release, assetName)
+	if asset == nil {
 		status.Message = "最新版本缺少当前架构的 OpenWrt IPK"
+		return status
+	}
+	if asset.Label != embeddedUpdateProfile {
+		status.Message = "最新发布未标记为内嵌核心整包，禁止在线安装"
+		return status
+	}
+	if _, err := appUpdateSHA256(asset.Digest); err != nil {
+		status.Message = "最新整包缺少有效的 SHA-256，禁止在线安装"
+		return status
+	}
+	if asset.Size <= 0 || asset.Size > appUpdateMaxSize || asset.DownloadURL == "" {
+		status.Message = "最新整包的大小或下载地址无效，禁止在线安装"
 		return status
 	}
 	status.CanInstall = true
@@ -371,20 +363,18 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 	return status
 }
 
-func appUpdateAssetName(version, goos, goarch string) (string, bool) {
+func appUpdateArchitecture(goos, goarch string) string {
 	if goos != "linux" {
-		return "", false
+		return ""
 	}
-	arch := ""
 	switch goarch {
 	case "amd64":
-		arch = "x86_64"
+		return "x86_64"
 	case "arm64":
-		arch = "aarch64_generic"
+		return "aarch64_generic"
 	default:
-		return "", false
+		return ""
 	}
-	return fmt.Sprintf("ackwrap_%s-1_%s.ipk", version, arch), true
 }
 
 func findAppUpdateAsset(release *appRelease, name string) *appReleaseAsset {
@@ -481,10 +471,18 @@ func fetchAppRelease(ctx context.Context, client *http.Client, rawURL string) (*
 	return &appRelease{Version: version, ReleaseURL: payload.HTMLURL, PublishedAt: payload.PublishedAt, Assets: payload.Assets}, nil
 }
 
+func appUpdateSHA256(value string) (string, error) {
+	digest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "sha256:")
+	if raw, err := hex.DecodeString(digest); err != nil || len(raw) != sha256.Size {
+		return "", errors.New("Release 资产缺少有效 SHA-256 摘要")
+	}
+	return digest, nil
+}
+
 func downloadAppUpdateAsset(ctx context.Context, attempts []updateRequestAttempt, destination string, asset appReleaseAsset) error {
-	expectedDigest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(asset.Digest)), "sha256:")
-	if len(expectedDigest) != sha256.Size*2 {
-		return fmt.Errorf("Release 资产缺少有效 SHA-256 摘要")
+	expectedDigest, err := appUpdateSHA256(asset.Digest)
+	if err != nil {
+		return err
 	}
 	var lastErr error
 	for _, attempt := range attempts {

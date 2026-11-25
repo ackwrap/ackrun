@@ -1,5 +1,6 @@
 import type {
   RuntimeResponse,
+  RuntimeNetworkStatus,
   ControlSummary,
   ConfigStatus,
   ConfigFileItem,
@@ -117,6 +118,7 @@ export async function request<T>(
 
 export const api = {
   getRuntime: () => request<RuntimeResponse>("/runtime"),
+  getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
 

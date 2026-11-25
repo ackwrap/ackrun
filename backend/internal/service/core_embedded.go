@@ -28,16 +28,18 @@ type EmbeddedCoreInstance interface {
 }
 
 type embeddedRun struct {
-	instance     EmbeddedCoreInstance
-	config       []byte
-	snapshot     *coreConfigSnapshot
-	logValues    any
-	cancel       context.CancelFunc
-	exited       chan struct{}
-	closeErr     error // published by closing exited
-	releaseLease func()
-	ownership    *embeddedOwnership
-	tun          bool
+	instance        EmbeddedCoreInstance
+	config          []byte
+	snapshot        *coreConfigSnapshot
+	logValues       any
+	cancel          context.CancelFunc
+	exited          chan struct{}
+	closeErr        error // published by closing exited
+	releaseLease    func()
+	ownership       *embeddedOwnership
+	tun             bool
+	tunInterface    string
+	dnsmasqTakeover bool
 }
 
 type embeddedOwnership struct {
@@ -147,17 +149,17 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	// Do not kill another daemon to switch runtime backends. Stop the
 	// previous external core first, then use the same stale-state recovery.
 	if err := svc.recoverBeforeStart(tunState, verifyPlatformSingboxStopped); err != nil {
-		return nil, errors.Join(err, run.close())
+		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
 	}
 	pending, err := svc.prepareNetworkOwnership(tunState)
 	if err != nil {
-		return nil, errors.Join(err, run.close())
+		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
 	}
 	if err := verifyPlatformSingboxStopped(); err != nil {
 		if pending {
 			err = errors.Join(err, discardPendingSingboxRouteTableState(svc.routeTableStatePath()))
 		}
-		return nil, errors.Join(err, run.close())
+		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
 	}
 
 	svc.realtime.Broadcast("core.status", map[string]any{"status": "starting", "pid": 0})
@@ -165,6 +167,8 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	run.releaseLease = releaseLease
 	run.snapshot = plan.snapshot
 	run.tun = tunState.Enabled
+	run.tunInterface = tunState.InterfaceName
+	run.dnsmasqTakeover = dnsmasqTakeover
 	svc.embeddedRun = run
 	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
 	startErr := func() (err error) {
@@ -172,6 +176,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		// reads available during library startup.
 		svc.mu.Unlock()
 		defer svc.mu.Lock()
+		defer svc.trackEmbeddedCall(coreStartupReadinessTimeout)()
 		deadline := time.AfterFunc(coreStartupReadinessTimeout, run.cancel)
 		defer func() {
 			if !deadline.Stop() {
@@ -182,7 +187,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	}()
 	if startErr != nil {
 		startErr = fmt.Errorf("内嵌核心启动失败: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
-		closeErr := run.close()
+		closeErr := svc.closeEmbeddedRun(run)
 		if tunState.Enabled {
 			// Box.Start has already called Close, but does not return the
 			// cleanup error. A second Close cannot prove that TUN is gone.
@@ -240,7 +245,7 @@ func (svc *SingboxService) stopEmbedded(reason string) error {
 		svc.stopping = true
 		svc.realtime.Broadcast("core.status", map[string]any{"status": "stopping", "pid": 0})
 		go func() {
-			run.closeErr = run.close()
+			run.closeErr = svc.closeEmbeddedRun(run)
 			close(run.exited)
 		}()
 	}
@@ -285,6 +290,11 @@ func (svc *SingboxService) stopEmbedded(reason string) error {
 	svc.realtime.Broadcast("core.status", map[string]any{"status": "stopped", "pid": 0})
 	svc.broadcastRuntimeStatus(model.RuntimeStopped)
 	return nil
+}
+
+func (svc *SingboxService) closeEmbeddedRun(run *embeddedRun) error {
+	defer svc.trackEmbeddedCall(embeddedCloseTimeout)()
+	return run.close()
 }
 
 func (svc *SingboxService) cleanupStoppedCore(lockErr error, flushDNS bool) error {

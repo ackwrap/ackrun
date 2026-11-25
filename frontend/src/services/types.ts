@@ -16,6 +16,16 @@ export interface RuntimeResponse {
   core_uptime_seconds?: number;
 }
 
+export interface RuntimeNetworkCheck {
+  status: "unknown" | "inactive" | "verified" | "error";
+  message: string;
+}
+
+export interface RuntimeNetworkStatus {
+  tun: RuntimeNetworkCheck;
+  dnsmasq: RuntimeNetworkCheck;
+}
+
 export interface ConfigStatus {
   has_config: boolean;
   validated: boolean;

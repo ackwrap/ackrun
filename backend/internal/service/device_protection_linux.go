@@ -250,51 +250,35 @@ func (g *nftDeviceProtection) readPolicy() ([]string, []string, []string, error)
 	return values, fakeIPs, excluded, err
 }
 
-func (g *nftDeviceProtection) inspect(activating bool, sources ...string) (string, int, error) {
-	// Checking absence or ownership alone must not need an unrelated TUN
-	// ruleset dump. Enabled policy still checks rule counts and offload.
-	scope := "tables"
-	if activating {
-		scope = "ruleset"
-	}
-	data, err := g.run("", "-j", "list", scope)
+func (g *nftDeviceProtection) inspectOwner() (string, error) {
+	data, err := g.run("", "-j", "list", "tables")
 	if err != nil {
-		return "", 0, fmt.Errorf("无法读取设备防泄漏规则，请检查 nftables 和权限: %w", err)
+		return "", fmt.Errorf("无法读取设备防泄漏规则，请检查 nftables 和权限: %w", err)
 	}
 	var state struct {
 		NFTables []struct {
 			Table *struct{ Family, Name, Comment string } `json:"table"`
-			Rule  *struct{ Family, Table string }         `json:"rule"`
 		} `json:"nftables"`
 	}
-	if err := json.Unmarshal(data, &state); err != nil {
-		return "", 0, fmt.Errorf("无法解析设备防泄漏规则")
+	if err := json.Unmarshal(data, &state); err != nil || state.NFTables == nil {
+		return "", fmt.Errorf("无法解析设备防泄漏规则")
 	}
-	if activating {
-		if err := checkNFTFlowtables(data, sources); err != nil {
-			return "", 0, err
-		}
-	}
-	owner, count := "", 0
 	for _, entry := range state.NFTables {
 		if table := entry.Table; table != nil && table.Family == "inet" && table.Name == deviceProtectionTable {
 			if !strings.HasPrefix(table.Comment, deviceProtectionOwner+" ") && !strings.HasPrefix(table.Comment, localDeviceProtectionOwner+" ") && !strings.HasPrefix(table.Comment, legacyDeviceProtectionOwner+" ") {
-				return "", 0, fmt.Errorf("设备防泄漏表被其他程序占用")
+				return "", fmt.Errorf("设备防泄漏表被其他程序占用")
 			}
-			owner = table.Comment
-		}
-		if rule := entry.Rule; rule != nil && rule.Family == "inet" && rule.Table == deviceProtectionTable {
-			count++
+			return table.Comment, nil
 		}
 	}
-	return owner, count, nil
+	return "", nil
 }
 
 func (g *nftDeviceProtection) VerifyDisabled() error {
 	if !g.Supported() {
 		return nil
 	}
-	owner, _, err := g.inspect(false)
+	owner, err := g.inspectOwner()
 	if err != nil {
 		return err
 	}
@@ -338,20 +322,18 @@ func (g *nftDeviceProtection) Verify(values, excluded []string, fakeIPs ...strin
 }
 
 func (g *nftDeviceProtection) verifyInstalled(values, excluded []string, expected string) error {
-	owner, count, err := g.inspect(true, values...)
-	if err != nil {
+	if err := verifyNFTFlowtables(g.run, values); err != nil {
 		return err
 	}
 	_, macs := splitDeviceSources(values)
-	if owner != expected || (len(macs) == 0 && count != len(values)*8+len(excluded)*4) {
-		return fmt.Errorf("设备防泄漏内核规则缺失或不完整，请停止核心后重新启用保护")
-	}
+	expectedCount := len(values)*8 + len(excluded)*4
 	if len(macs) > 0 {
+		expectedCount = 0 // MAC policies are verified below against the full recorded table.
 		if err := g.macRoutes("verify"); err != nil {
 			return err
 		}
 	}
-	return g.verifyKernelPolicy(expected)
+	return g.verifyKernelPolicy(expected, expectedCount)
 }
 
 func (g *nftDeviceProtection) Apply(values, excluded []string, fakeIPs ...string) error {
@@ -398,7 +380,10 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 			return err
 		}
 	}
-	if _, _, err := g.inspect(true, values...); err != nil {
+	if _, err := g.inspectOwner(); err != nil {
+		return err
+	}
+	if err := verifyNFTFlowtables(g.run, values); err != nil {
 		return err
 	}
 	previous, err := g.FakeIPCIDRs()
@@ -459,7 +444,7 @@ func (g *nftDeviceProtection) Disable() error {
 // Explicit recovery can remove a damaged policy file, but still checks the
 // kernel table's ownership before touching any firewall state.
 func (g *nftDeviceProtection) ForceDisable() error {
-	owner, _, err := g.inspect(false)
+	owner, err := g.inspectOwner()
 	if err != nil {
 		return err
 	}

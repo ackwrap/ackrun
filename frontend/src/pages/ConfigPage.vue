@@ -305,7 +305,7 @@ onMounted(async () => {
           <h3 class="text-sm font-semibold">模块化配置预览</h3>
           <p class="mt-1 text-xs text-[var(--text-tertiary)]">
             每块对应最终 sing-box JSON
-            的一个顶层字段；生成结果仍会先写入临时文件并执行 sing-box check。
+            的一个顶层字段；生成结果会写入临时文件，由内嵌核心校验。
           </p>
         </div>
         <div v-if="generated" class="flex gap-2">

@@ -16,7 +16,6 @@ import (
 
 type protectionNFTStub struct {
 	owner      string
-	count      int
 	offload    bool
 	flowtables []map[string]any
 	failApply  bool
@@ -32,14 +31,8 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 			entries = append(entries, map[string]any{"table": map[string]string{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}})
 		}
 		return json.Marshal(map[string]any{"nftables": entries})
-	case "-j list ruleset":
+	case "-j list flowtables":
 		entries := []map[string]interface{}{}
-		if n.owner != "" {
-			entries = append(entries, map[string]interface{}{"table": map[string]string{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}})
-			for i := 0; i < n.count; i++ {
-				entries = append(entries, map[string]interface{}{"rule": map[string]string{"family": "inet", "table": deviceProtectionTable}})
-			}
-		}
 		if n.offload {
 			entries = append(entries, map[string]interface{}{"flowtable": map[string]string{"name": "ft"}})
 		}
@@ -50,6 +43,9 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 	case "-c -f -":
 		return nil, nil
 	case "-j list table inet " + deviceProtectionTable:
+		if n.owner == "" {
+			return nil, errors.New("missing table")
+		}
 		return json.Marshal(map[string]any{"nftables": n.objects})
 	case "-j -e -f -":
 		if n.failApply {
@@ -60,7 +56,6 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 				_ = json.Unmarshal([]byte(strings.TrimPrefix(line, " comment ")), &n.owner)
 			}
 		}
-		n.count = strings.Count(input, "counter drop") + strings.Count(input, "counter return") + strings.Count(input, "redirect to")
 		n.objects = []map[string]any{{"table": map[string]any{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}}}
 		chain := ""
 		for _, line := range strings.Split(input, "\n") {
@@ -83,7 +78,7 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 		if n.failDelete {
 			return nil, errors.New("delete rejected")
 		}
-		n.owner, n.count = "", 0
+		n.owner, n.objects = "", nil
 		return nil, nil
 	default:
 		return nil, errors.New("unexpected nft call")
@@ -133,7 +128,7 @@ func TestDeviceProtectionDurablePolicyAndExplicitRelease(t *testing.T) {
 	if err := recovered.Verify(sources, nil); err != nil {
 		t.Fatal(err)
 	}
-	n.count--
+	n.objects = n.objects[:len(n.objects)-1]
 	if err := recovered.Verify(sources, nil); err == nil {
 		t.Fatal("missing kernel rule reported protected")
 	}
@@ -170,7 +165,7 @@ func TestDeviceProtectionUpgradesLegacyPolicyWithoutReleasingSources(t *testing.
 	if err := os.WriteFile(g.path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	n.owner, n.count = owner, len(sources)*5
+	n.owner = owner
 	if got, err := g.Sources(); err != nil || !reflect.DeepEqual(got, sources) {
 		t.Fatalf("cannot recover v0.3.0 sources: %v %v", got, err)
 	}

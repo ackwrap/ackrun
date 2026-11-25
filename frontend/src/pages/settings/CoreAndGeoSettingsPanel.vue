@@ -104,7 +104,8 @@ onBeforeUnmount(() => {
       <span class="min-w-0">
         <span class="block text-sm font-medium">启动时运行内嵌核心</span>
         <span class="mt-1 block text-xs leading-5 text-[var(--text-secondary)]">
-          Ackwrap 启动时生效，需要有效配置。
+          设备开机或无恢复记录时生效，需要有效配置。同一次开机内，Ackwrap
+          重启会恢复之前的核心启停状态。
         </span>
       </span>
       <input

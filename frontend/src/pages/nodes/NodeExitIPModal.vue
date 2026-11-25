@@ -38,8 +38,8 @@ let geoRequestID = 0;
 
 const failureStageLabels: Record<string, string> = {
   node_resolution: "节点地址解析",
-  core_api: "连接 sing-box API",
-  core_response: "读取 sing-box 响应",
+  core_api: "获取内嵌核心实例",
+  core_response: "处理核心探测结果",
   active_outbound: "匹配活动节点",
   outbound_connect: "节点连接出口服务",
   http_status: "出口服务响应",
@@ -71,7 +71,7 @@ const failureReasonLabels: Record<string, string> = {
   core_authentication: "核心 API 鉴权失败",
   core_access_denied: "核心 API 拒绝访问",
   core_http_status: "核心 API 状态异常",
-  core_unavailable: "核心 API 不可用",
+  core_unavailable: "内嵌核心未就绪或已重载",
   unsupported_api: "核心不支持此接口",
   multiple_matches: "活动节点匹配冲突",
   node_not_loaded: "节点未载入活动配置",
@@ -96,13 +96,18 @@ function readExitIPErrorDetails(cause: unknown) {
   const details = cause.details;
   if (!details || typeof details !== "object") return null;
   const candidate = details as Partial<NodeExitIPErrorDetails>;
-  if (typeof candidate.stage !== "string" || typeof candidate.reason !== "string")
+  if (
+    typeof candidate.stage !== "string" ||
+    typeof candidate.reason !== "string"
+  )
     return null;
   return {
     stage: candidate.stage,
     reason: candidate.reason,
     core_status:
-      typeof candidate.core_status === "number" ? candidate.core_status : undefined,
+      typeof candidate.core_status === "number"
+        ? candidate.core_status
+        : undefined,
     upstream_status:
       typeof candidate.upstream_status === "number"
         ? candidate.upstream_status
@@ -291,7 +296,9 @@ watch(
               class="grid grid-cols-[5rem_minmax(0,1fr)] gap-2"
             >
               <dt class="text-[var(--text-muted)]">{{ label }}</dt>
-              <dd class="break-words text-[var(--text-secondary)]">{{ value }}</dd>
+              <dd class="break-words text-[var(--text-secondary)]">
+                {{ value }}
+              </dd>
             </div>
           </dl>
         </div>

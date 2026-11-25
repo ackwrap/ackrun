@@ -218,6 +218,19 @@ func (manager *openWrtDNSMasqLifecycle) Restore() (bool, error) {
 	return true, nil
 }
 
+func (manager *openWrtDNSMasqLifecycle) verifyTakeover() error {
+	state, exists, err := readDNSMasqTakeoverState(manager.statePath)
+	if err != nil || !exists || state.Phase != "active" {
+		return errors.New("缺少就绪的 dnsmasq 接管记录")
+	}
+	current, err := manager.currentSnapshot()
+	if err != nil || !dnsmasqSnapshotsEqual(current, state.Managed) {
+		return errors.New("当前 dnsmasq 转发配置与接管记录不一致")
+	}
+	_, err = manager.run("", manager.initPath, "running")
+	return err
+}
+
 func (manager *openWrtDNSMasqLifecycle) rollbackActivation(state dnsmasqTakeoverState, cause error) error {
 	current, err := manager.currentSnapshot()
 	if err != nil {

@@ -269,11 +269,7 @@ func (m *fw4OffloadPause) pause(ruleset []byte) error {
 	if _, err := m.run("", fw4CommandPath, "-q", "reload"); err != nil {
 		return fmt.Errorf("暂停卸载后重载 fw4 失败，已保留恢复记录: %w", err)
 	}
-	data, err := m.nft("", "-j", "list", "ruleset")
-	if err != nil {
-		return err
-	}
-	if err := checkNFTFlowtables(data, nil); err != nil {
+	if err := verifyNFTFlowtables(m.nft, nil); err != nil {
 		return fmt.Errorf("暂停卸载后仍有快速转发路径: %w", err)
 	}
 	if err := m.drained(); err != nil {
@@ -296,7 +292,7 @@ func (m *fw4OffloadPause) restore() error {
 	if !reflect.DeepEqual(current, managed) && !reflect.DeepEqual(current, record.Original) {
 		return errors.New("暂停期间流量卸载配置被外部修改，保留恢复记录且不覆盖用户设置")
 	}
-	data, err := m.nft("", "-j", "list", "ruleset")
+	data, err := m.nft("", "-j", "list", "tables")
 	if err != nil {
 		return err
 	}
@@ -310,10 +306,14 @@ func (m *fw4OffloadPause) restore() error {
 	}
 	for _, entry := range state.NFTables {
 		if table := entry.Table; table != nil && table.Family == "inet" && (table.Name == deviceProtectionTable || table.Name == deviceDNSTable || table.Name == transitionGuardTable) {
-			if !reflect.DeepEqual(current, managed) {
-				return m.pause(data)
+			flows, err := readNFTFlowtables(m.nft)
+			if err != nil {
+				return err
 			}
-			if err := checkNFTFlowtables(data, nil); err != nil {
+			if !reflect.DeepEqual(current, managed) {
+				return m.pause(flows)
+			}
+			if err := checkNFTFlowtables(flows, nil); err != nil {
 				return fmt.Errorf("设备保护仍需暂停卸载，但快速路径已重新出现: %w", err)
 			}
 			logging.Info("core.flow_offload", "仍有设备或切换保护，保持暂停卸载并保留恢复记录")

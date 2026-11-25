@@ -29,6 +29,9 @@ func (svc *SingboxService) PreserveSelectedCoreConfig() error {
 	if err != nil || applied != nil {
 		return err
 	}
+	if err := svc.recoverySnapshotRequired(); err != nil {
+		return err
+	}
 	selected, err := svc.readSelectedCoreConfig()
 	if errors.Is(err, ErrConfigFileNotFound) {
 		return nil
@@ -42,6 +45,9 @@ func (svc *SingboxService) PreserveSelectedCoreConfig() error {
 func (svc *SingboxService) prepareCoreLaunch(explicit bool) (*coreLaunchConfig, error) {
 	configFileMu.Lock()
 	applied, err := readAppliedCoreConfig(svc.paths)
+	if !explicit && err == nil && applied == nil {
+		err = svc.recoverySnapshotRequired()
+	}
 	if explicit || (err == nil && applied == nil) {
 		var selected *coreConfigSnapshot
 		selected, err = svc.readSelectedCoreConfig()

@@ -34,7 +34,7 @@ func newDeviceDNSLifecycle(p *paths.Paths) deviceDNSLifecycle {
 }
 
 func (d *nftDeviceDNS) inspect(activating bool, sources ...string) (bool, error) {
-	output, err := d.run("", "-j", "list", "ruleset")
+	output, err := d.run("", "-j", "list", "tables")
 	if err != nil {
 		return false, fmt.Errorf("读取设备 DNS 接管状态失败，请确认 nftables 可用: %w", err)
 	}
@@ -43,11 +43,11 @@ func (d *nftDeviceDNS) inspect(activating bool, sources ...string) (bool, error)
 			Table *struct{ Family, Name, Comment string } `json:"table"`
 		} `json:"nftables"`
 	}
-	if err := json.Unmarshal(output, &state); err != nil {
+	if err := json.Unmarshal(output, &state); err != nil || state.NFTables == nil {
 		return false, fmt.Errorf("解析设备 DNS 接管状态失败")
 	}
 	if activating {
-		if err := checkNFTFlowtables(output, sources); err != nil {
+		if err := verifyNFTFlowtables(d.run, sources); err != nil {
 			return false, err
 		}
 	}

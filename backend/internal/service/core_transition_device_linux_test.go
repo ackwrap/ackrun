@@ -19,8 +19,12 @@ func TestTransitionDeviceScopeRecoveryAndOffload(t *testing.T) {
 			family := "ip6"
 			var script string
 			g.run = func(input string, args ...string) ([]byte, error) {
-				if strings.Join(args, " ") == "-j list ruleset" {
+				if strings.Join(args, " ") == "-j list flowtables" {
 					entries := []any{map[string]any{"flowtable": map[string]any{"family": family, "table": "other", "name": "ft"}}}
+					return json.Marshal(map[string]any{"nftables": entries})
+				}
+				if strings.Join(args, " ") == "-j list tables" {
+					entries := []any{}
 					if present {
 						entries = append(entries, map[string]any{"table": map[string]any{"family": "inet", "name": transitionGuardTable, "comment": transitionGuardOwner}})
 					}
@@ -66,7 +70,7 @@ func TestTransitionDeviceScopeRecoveryAndOffload(t *testing.T) {
 			family = "ip6"
 			oldRun := g.run
 			g.run = func(input string, args ...string) ([]byte, error) {
-				if strings.Join(args, " ") == "-j list ruleset" {
+				if strings.Join(args, " ") == "-j list flowtables" {
 					return []byte(`{"nftables":[]}`), nil
 				}
 				return oldRun(input, args...)

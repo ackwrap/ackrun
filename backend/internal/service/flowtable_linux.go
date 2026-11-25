@@ -13,7 +13,25 @@ import (
 
 var errFlowtableConflict = errors.New("检测到 flowtable 流量卸载")
 
-// A ruleset dump describes flow admission, not the connections already cached
+// Inventory every flowtable without reading unrelated TUN rules or set
+// elements. An empty but valid inventory is different from a failed query.
+func readNFTFlowtables(run func(string, ...string) ([]byte, error)) ([]byte, error) {
+	data, err := run("", "-j", "list", "flowtables")
+	if err != nil {
+		return nil, fmt.Errorf("无法读取 nftables 流量卸载清单: %w", err)
+	}
+	return data, nil
+}
+
+func verifyNFTFlowtables(run func(string, ...string) ([]byte, error), sources []string) error {
+	data, err := readNFTFlowtables(run)
+	if err != nil {
+		return err
+	}
+	return checkNFTFlowtables(data, sources)
+}
+
+// A flowtable inventory describes flow admission, not the connections already cached
 // in a flowtable. In particular, removing a flow-add rule, excluding a source,
 // or seeing zero rule counters does not establish that the fast path is empty.
 // Only a disjoint address family is a sufficient proof here. MAC identities

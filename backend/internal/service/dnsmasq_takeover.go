@@ -17,6 +17,7 @@ import (
 const (
 	dnsInboundTag         = "ackwrap-dns-in"
 	defaultDNSInboundPort = 1053
+	dnsInboundProbeWait   = 5 * time.Second
 	dnsmasqStateVersion   = 1
 )
 
@@ -263,18 +264,23 @@ func activateDNSMasqAfterReady(ctx context.Context, activate func() error, probe
 }
 
 func probeDNSInbound(ctx context.Context) error {
-	dialer := &net.Dialer{Timeout: 500 * time.Millisecond}
-	connection, err := dialer.DialContext(ctx, "udp", fmt.Sprintf("127.0.0.1:%d", defaultDNSInboundPort))
+	return probeLocalDNS(ctx, fmt.Sprintf("127.0.0.1:%d", defaultDNSInboundPort))
+}
+
+func probeLocalDNS(ctx context.Context, address string) error {
+	// A slow router can take longer than the retry interval to answer an
+	// otherwise valid query. Wait for that reply within the startup deadline
+	// rather than accumulating more queries at the listener.
+	ctx, cancel := context.WithTimeout(ctx, dnsInboundProbeWait)
+	defer cancel()
+	connection, err := (&net.Dialer{}).DialContext(ctx, "udp", address)
 	if err != nil {
 		return err
 	}
 	defer connection.Close()
 	stopCancellation := context.AfterFunc(ctx, func() { _ = connection.Close() })
 	defer stopCancellation()
-	deadline := time.Now().Add(500 * time.Millisecond)
-	if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
-		deadline = contextDeadline
-	}
+	deadline, _ := ctx.Deadline()
 	if err := connection.SetDeadline(deadline); err != nil {
 		return err
 	}

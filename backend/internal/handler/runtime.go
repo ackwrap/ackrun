@@ -38,3 +38,7 @@ func (h *RuntimeHandler) GetSummary(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, resp)
 }
+
+func (h *RuntimeHandler) GetNetworkStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, h.svc.NetworkStatus())
+}
