@@ -52,7 +52,7 @@ sing-box 很强大，但大型 JSON 配置并不适合长期手工维护。Ackwr
 - **DNS 与 TUN**：DNS Server、真实 IP 规则、FakeIP、防泄漏、入站模式和流量排除规则。
 - **配置管理**：模块预览、完整 JSON 预览、校验、备份、恢复、应用、重载和进程/节点防回环。
 - **运行维护**：核心生命周期、WebSocket 事件、日志、连接、流量、诊断和更新检查。
-- **定制核心**：集成 [ackwrap/sing-box-wrap](https://github.com/ackwrap/sing-box-wrap)，支持 Ackwrap 特定改动，例如 VLESS encryption。
+- **内嵌核心**：[固定的官方 sing-box 源码与 Ackwrap 补丁](core/README.md)，保留 VLESS 加密等定制能力。
 
 ## MCP 接入
 
@@ -145,17 +145,16 @@ Go 服务（Gin）
 
 ### 验证
 
-构建需要 Go 1.26.3+、Python 3.10+ 和已初始化的递归子模块，详见[核心迁移与验收记录](backend/EMBEDDED-CORE.md)。
+构建需要 Go 1.26.3+、Python 3.10+ 和已初始化的官方 `sing-box` 子模块，详见[核心迁移与验收记录](backend/EMBEDDED-CORE.md)。
 
 ```bash
 # 在仓库根目录执行
-git submodule update --init --recursive
+git submodule update --init sing-box
+npm --prefix frontend ci
+npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...
 python backend/scripts/embedded-core.py test ./...
 python backend/scripts/embedded-core.py vet ./...
-
-cd frontend
-npm run build
 ```
 
 ### 本地运行
@@ -191,7 +190,8 @@ python build.py --arch arm64
 backend/          Go API、业务服务、持久化、解析器和嵌入式前端
 frontend/         Vue Web 控制台
 openwrt/          UCI、procd、LuCI、iStoreOS 和软件包控制文件
-sing-box-wrap/    Ackwrap 维护的 sing-box 子模块
+core/             Ackwrap 的有序补丁栈
+sing-box/         官方 sing-box 源码子模块
 ```
 
 <details>

@@ -16,7 +16,7 @@ Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标
 | 顺序 | 改动 | 验证边界 |
 | --- | --- | --- |
 | 1 | SSR 原型先验证注册和 UDP 域名；正式构建改为链接完整补丁栈，SSR 包适配接入正式核心。 | 原型 (`60829f6`) 仅作记录，正式构建不依赖 `experiments/`。 |
-| 2 | [构建入口](scripts/embedded-core.py) 从父仓库的 Git 指针读取 wrapper `e678aac7` 及 upstream `c005f353`（`v1.14.4`），在临时目录按 `patches/series` 应用补丁。Go workspace 继承补丁的 `sing-vmess` 替换，版本写入构建产物。 | 不改 `sing-box-wrap`、官方子模块以及两级 gitlink；不提交临时源码。 |
+| 2 | [构建入口](scripts/embedded-core.py) 直接归档官方子模块固定的 `c005f353`（`v1.14.4`），在临时目录按 [`core/patches/series`](../core/patches/series) 应用补丁。Go workspace 继承补丁的 `sing-vmess` 替换，版本写入构建产物。 | 不依赖 wrapper 仓库、不修改官方源码、不提交临时源码；本地、CI 和 OpenWrt 走同一入口。 |
 | 3 | [核心生命周期](internal/service/singbox.go) 使用 `Box.Start/Close`，保留已加载配置快照。预校验与启动使用同一份候选字节；启动失败且允许安全重试时，恢复旧实例，不覆盖磁盘上的活动文件。就绪仍依赖网络所有权、启用的 DNS 接管与节点暴露同步；不再单独轮询 `/health`。 | 进程内崩溃没有独立核心进程可强杀，现有连接不保证跨重载保留。 |
 | 4 | REST 和 WebSocket 继续使用现有路径。`/runtime` 返回 `core_mode: embedded` 和实例运行时间，不用 Ackwrap PID 冒充核心 PID。流量采样直接读取实例计数；核心日志回调进入原日志缓存和实时通道。 | 兼容安装 GET 返回随应用固定的版本，POST 返回 HTTP 409。移除核心下载/解包/替换事务，不删除旧版本数据和二进制。 |
 | 5 | 生成配置、活动配置与保护配置使用库校验；Geo SRS 的编译、验证与 `geoip-private` 反编译使用库，不再需要 CLI。 | 加载候选不启动监听或配置 TUN；SRS 缓存仍先校验再替换。 |
@@ -45,10 +45,11 @@ Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
 ## 本地复现
 
 在仓库根目录用 Go 1.26.3+、Python 3.10+、Git、Node.js 22。
-先初始化递归子模块，将前端构建产物嵌入；不要使用现存的真实节点或数据目录。
+先初始化官方 `sing-box` 子模块（不需要上游的客户端子模块），将前端构建产物嵌入；
+不要使用现存的真实节点或数据目录。
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init sing-box
 npm --prefix frontend ci
 npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...
@@ -131,6 +132,19 @@ FakeIP / Redir-Host 实际切换，以及出口 IP、节点测速、证书固定
   防护确认与取消、常驻阻断、残留解除、断线恢复、写入失败和回读未知；
   流量排除读取失败时禁止覆盖、规则编辑和状态切换、自启和 Geo 设置、页面跳转及浏览器返回。
   该验证未安装 IPK、未操作本机或设备防火墙。前述 IPK 不含本轮 WebUI。
+
+### 移除 wrapper 与第 3 步验收
+
+- 从干净检出取官方 `c005f353`，重放五份 Ackwrap 补丁，无需 wrapper 或预配置
+  `go.work`。补丁顺序和内容与已验证的 `956d2f87` 一致；核心 `go.mod` / `go.sum`
+  不变，归档的补丁源码通过 `make build` 和 CLI `go build`。
+- Windows 后端构建、vet 和内嵌核心相关 `-race -count=5` 通过。WSL 的
+  OpenWrt `x86_64` 标签后端 `build / test / vet`、前端构建及发布工作流
+  静态检查通过，未触发 GitHub 工作流。
+- 本地 `0.0.0-in-tree-core` 的 `x86_64`、`aarch64_generic` IPK 分别约
+  27.8、25.6 MiB；已核对架构、静态链接、权限和归档内容，仍只含 Ackwrap
+  二进制，未打包独立 `sing-box` 或 `libcronet.so`。未安装、未启动真实 TUN，
+  不代表设备验收通过。
 
 ## 待统一提供环境后的验收
 

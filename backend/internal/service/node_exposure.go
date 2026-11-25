@@ -33,6 +33,7 @@ type NodeExposureService struct {
 
 type nodeExposureCore interface {
 	IsRunning() bool
+	lockNodeExposureLifecycle() func()
 }
 
 func NewNodeExposureService(store *store.Store) *NodeExposureService {
@@ -50,8 +51,7 @@ func (s *NodeExposureService) List() ([]model.NodeExposureWithNode, error) {
 }
 
 func (s *NodeExposureService) Create(req model.NodeExposureRequest) (*model.NodeExposureWithNode, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockMutation()()
 	item, err := s.normalize(req, nil)
 	if err != nil {
 		return nil, err
@@ -60,12 +60,12 @@ func (s *NodeExposureService) Create(req model.NodeExposureRequest) (*model.Node
 		return nil, err
 	}
 	logging.Info("node_exposure.create", "创建节点暴露: %s, %s://%s:%d", item.Name, item.InboundType, item.Listen, item.ListenPort)
-	if err := s.mutate(func() error { return s.store.CreateNodeExposure(item) }); err != nil {
+	if err := s.store.CreateNodeExposure(item); err != nil {
 		return nil, normalizeNodeExposureStoreError(err)
 	}
 	created, err := s.store.GetNodeExposure(item.ID)
 	if err != nil {
-		if rollbackErr := s.mutate(func() error { return s.store.DeleteNodeExposure(item.ID) }); rollbackErr != nil {
+		if rollbackErr := s.store.DeleteNodeExposure(item.ID); rollbackErr != nil {
 			return nil, fmt.Errorf("读取新建节点暴露失败: %v；回滚数据库也失败: %w", err, rollbackErr)
 		}
 		return nil, normalizeNodeExposureStoreError(err)
@@ -73,7 +73,7 @@ func (s *NodeExposureService) Create(req model.NodeExposureRequest) (*model.Node
 	if err := s.applyRuntimeMutation(func() error {
 		return s.applyRuntimeItem(*created)
 	}, func() error {
-		return s.mutate(func() error { return s.store.DeleteNodeExposure(item.ID) })
+		return s.store.DeleteNodeExposure(item.ID)
 	}, func() error {
 		return s.runtime.Delete(item.ID)
 	}, item.Password); err != nil {
@@ -84,8 +84,7 @@ func (s *NodeExposureService) Create(req model.NodeExposureRequest) (*model.Node
 }
 
 func (s *NodeExposureService) Update(id int64, req model.NodeExposureRequest) (*model.NodeExposureWithNode, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockMutation()()
 	existing, err := s.store.GetNodeExposure(id)
 	if err != nil {
 		return nil, normalizeNodeExposureStoreError(err)
@@ -98,12 +97,12 @@ func (s *NodeExposureService) Update(id int64, req model.NodeExposureRequest) (*
 		return nil, err
 	}
 	logging.Info("node_exposure.update", "更新节点暴露: %d, %s://%s:%d", id, item.InboundType, item.Listen, item.ListenPort)
-	if err := s.mutate(func() error { return s.store.UpdateNodeExposure(id, item) }); err != nil {
+	if err := s.store.UpdateNodeExposure(id, item); err != nil {
 		return nil, normalizeNodeExposureStoreError(err)
 	}
 	updated, err := s.store.GetNodeExposure(id)
 	if err != nil {
-		if rollbackErr := s.mutate(func() error { return s.store.RestoreNodeExposure(&existing.NodeExposure) }); rollbackErr != nil {
+		if rollbackErr := s.store.RestoreNodeExposure(&existing.NodeExposure); rollbackErr != nil {
 			return nil, fmt.Errorf("读取更新后的节点暴露失败: %v；回滚数据库也失败: %w", err, rollbackErr)
 		}
 		return nil, normalizeNodeExposureStoreError(err)
@@ -111,7 +110,7 @@ func (s *NodeExposureService) Update(id int64, req model.NodeExposureRequest) (*
 	if err := s.applyRuntimeMutation(func() error {
 		return s.applyRuntimeItem(*updated)
 	}, func() error {
-		return s.mutate(func() error { return s.store.RestoreNodeExposure(&existing.NodeExposure) })
+		return s.store.RestoreNodeExposure(&existing.NodeExposure)
 	}, func() error {
 		return s.applyRuntimeItem(*existing)
 	}, item.Password, existing.Password); err != nil {
@@ -122,8 +121,7 @@ func (s *NodeExposureService) Update(id int64, req model.NodeExposureRequest) (*
 }
 
 func (s *NodeExposureService) Delete(id int64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockMutation()()
 	existing, err := s.store.GetNodeExposure(id)
 	if err != nil {
 		return normalizeNodeExposureStoreError(err)
@@ -136,13 +134,13 @@ func (s *NodeExposureService) Delete(id int64) error {
 		return fmt.Errorf("%w: 节点入口仍被 %d 个 SSH 主机引用", ErrNodeExposureConflict, sshHostCount)
 	}
 	logging.Info("node_exposure.delete", "删除节点暴露: %d", id)
-	if err := s.mutate(func() error { return s.store.DeleteNodeExposure(id) }); err != nil {
+	if err := s.store.DeleteNodeExposure(id); err != nil {
 		return normalizeNodeExposureStoreError(err)
 	}
 	if err := s.applyRuntimeMutation(func() error {
 		return s.runtime.Delete(id)
 	}, func() error {
-		return s.mutate(func() error { return s.store.RestoreNodeExposure(&existing.NodeExposure) })
+		return s.store.RestoreNodeExposure(&existing.NodeExposure)
 	}, func() error {
 		return s.applyRuntimeItem(*existing)
 	}, existing.Password); err != nil {
@@ -277,10 +275,27 @@ func (s *NodeExposureService) SyncRuntime(ctx context.Context) error {
 	return nil
 }
 
-func (s *NodeExposureService) mutate(operation func() error) error {
-	release := s.store.HoldConfigUpdate()
-	defer release()
-	return operation()
+func (s *NodeExposureService) lockMutation() func() {
+	// Scheduled config applies hold the snapshot lock before entering the
+	// core lifecycle. Startup then takes the exposure lock for its sync.
+	releaseConfig := s.store.HoldConfigUpdate()
+	var releaseCore func()
+	if s.core != nil {
+		releaseCore = s.core.lockNodeExposureLifecycle()
+	}
+	s.mu.Lock()
+	return func() {
+		s.mu.Unlock()
+		if releaseCore != nil {
+			releaseCore()
+		}
+		releaseConfig()
+	}
+}
+
+func (svc *SingboxService) lockNodeExposureLifecycle() func() {
+	svc.lifecycleMu.Lock()
+	return svc.lifecycleMu.Unlock
 }
 
 func (s *NodeExposureService) redactError(err error, secrets ...string) error {
@@ -300,6 +315,9 @@ func (s *NodeExposureService) redactError(err error, secrets ...string) error {
 				message = strings.ReplaceAll(message, item.Password, "[REDACTED]")
 			}
 		}
+	}
+	if message == err.Error() {
+		return err
 	}
 	return errors.New(message)
 }

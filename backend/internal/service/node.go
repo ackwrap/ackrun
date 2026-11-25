@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net"
-	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,9 +31,8 @@ type nodeTracerouteTask struct {
 
 type NodeService struct {
 	store          *store.Store
-	clashBaseURL   string
-	httpClient     *http.Client
 	probeDelay     coreDelayProbe
+	probeExitIP    nodeExitIPProbe
 	realtime       *RealtimeService
 	localGeoLookup func(net.IP) (traceroute.GeoData, error)
 	resolveTCPing  func(context.Context, string) ([]net.IP, error)
@@ -468,29 +465,6 @@ func (svc *NodeService) urlTestNode(node model.Node, outboundTag string) model.N
 		return model.NodeTCPingResult{UID: node.UID, Error: err.Error()}
 	}
 	return model.NodeTCPingResult{UID: node.UID, Success: true, LatencyMS: delay}
-}
-
-func (svc *NodeService) nodeClashAPI() (string, string, error) {
-	if svc.clashBaseURL != "" {
-		return strings.TrimRight(svc.clashBaseURL, "/"), "", nil
-	}
-	settings, err := svc.store.GetExperimentalSettings()
-	if err != nil {
-		return "", "", fmt.Errorf("读取 Clash API 设置失败: %w", err)
-	}
-	port := "9090"
-	secret := ""
-	if settings != nil {
-		if settings.ClashAPIPort != "" {
-			port = settings.ClashAPIPort
-		}
-		secret = settings.ClashAPISecret
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return "", "", fmt.Errorf("Clash API 端口无效")
-	}
-	return "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber)), secret, nil
 }
 
 func (svc *NodeService) tcpingNode(node model.Node) model.NodeTCPingResult {

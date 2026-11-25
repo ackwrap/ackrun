@@ -4,10 +4,11 @@
 
 Use an x86_64 Linux build host (WSL is fine) with Go 1.26.3+, Python 3.10+,
 Node.js 22, Git, Clang 20 and LLD 20 (`clang-20`, `lld-20`), `curl`, `tar` with
-xz support, `sha256sum`, and `readelf` (binutils). Initialize the recursive
-submodules before building.
+xz support, `sha256sum`, and `readelf` (binutils). Only the official
+`sing-box` source submodule is needed.
 
 ```sh
+git submodule update --init sing-box
 python build.py --arch amd64
 python build.py --arch arm64 --skip-checks # after checks pass on the same source
 ```

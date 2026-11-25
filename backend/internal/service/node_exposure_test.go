@@ -373,3 +373,5 @@ type nodeExposureCoreStub struct {
 func (stub *nodeExposureCoreStub) IsRunning() bool {
 	return stub.running
 }
+
+func (stub *nodeExposureCoreStub) lockNodeExposureLifecycle() func() { return func() {} }

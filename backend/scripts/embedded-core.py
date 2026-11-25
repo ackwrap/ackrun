@@ -13,8 +13,8 @@ import zipfile
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
-WRAPPER = ROOT / "sing-box-wrap"
-UPSTREAM = WRAPPER / "sing-box"
+UPSTREAM = ROOT / "sing-box"
+PATCH_DIR = ROOT / "core" / "patches"
 MODULE = "github.com/sagernet/sing-box"
 TAGS = "with_acme,with_clash_api,with_dhcp,with_gvisor,with_quic,with_utls,with_wireguard"
 OPENWRT_TAGS = "with_musl,with_naive_outbound,netgo,osusergo"
@@ -24,30 +24,39 @@ def git(repo: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "-C", str(repo), *args])
 
 
+def upstream_commit() -> str:
+    # Read the gitlink from the index so a staged upstream update can be
+    # validated before it is committed. Never archive local source edits.
+    entries = git(ROOT, "ls-files", "--stage", "--", UPSTREAM.name).decode().splitlines()
+    fields = entries[0].split() if len(entries) == 1 else []
+    if len(fields) != 4 or fields[0] != "160000" or fields[2:] != ["0", UPSTREAM.name]:
+        raise ValueError("expected a single staged sing-box submodule commit")
+    pin = fields[1]
+    update = "git submodule update --init sing-box"
+    if not (UPSTREAM / ".git").exists():
+        raise ValueError(f"sing-box submodule is not initialized; run `{update}`")
+    if git(UPSTREAM, "rev-parse", "HEAD").decode().strip() != pin:
+        raise ValueError(f"sing-box submodule is not at the pinned commit {pin}; run `{update}`")
+    return pin
+
+
 def prepare(work: Path) -> Path:
-    wrapper = git(ROOT, "rev-parse", "HEAD:sing-box-wrap").decode().strip()
-    upstream = git(WRAPPER, "rev-parse", f"{wrapper}:sing-box").decode().strip()
-    metadata = dict(
-        line.split("=", 1)
-        for line in git(WRAPPER, "show", f"{wrapper}:patches/upstream.txt").decode().splitlines()
-        if "=" in line
-    )
-    if metadata.get("commit") != upstream:
-        raise ValueError("core upstream metadata does not match the gitlink")
+    upstream = upstream_commit()
 
     archive = work / "source.zip"
     git(UPSTREAM, "archive", "--format=zip", f"--output={archive}", upstream)
     source = work / "source"
     with zipfile.ZipFile(archive) as files:
         files.extractall(source)
-    series = git(WRAPPER, "show", f"{wrapper}:patches/series").decode().splitlines()
-    for name in map(str.strip, series):
-        if name and not name.startswith("#"):
-            subprocess.run(
-                ["git", "apply", "-"], cwd=source, check=True,
-                input=git(WRAPPER, "show", f"{wrapper}:patches/{name}"),
-            )
-    print(f"Embedded core: wrapper {wrapper}, upstream {upstream}", flush=True)
+    series = (PATCH_DIR / "series").read_text(encoding="utf-8").splitlines()
+    patches = [name for name in map(str.strip, series) if name and not name.startswith("#")]
+    if not patches:
+        raise ValueError("core/patches/series is empty")
+    for name in patches:
+        if Path(name).name != name or not name.endswith(".patch"):
+            raise ValueError(f"invalid core patch filename: {name}")
+        subprocess.run(["git", "apply", "--", str(PATCH_DIR / name)], cwd=source, check=True)
+    print(f"Embedded core: upstream {upstream}, applied {len(patches)} Ackwrap patches", flush=True)
     return source
 
 

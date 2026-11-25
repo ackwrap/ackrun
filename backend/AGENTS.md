@@ -84,7 +84,7 @@ are defined by the source. Read only the implementation relevant to the task.
   DNS and ICMP. While device policies are active, do not add node IPs to global
   TUN destination exclusions; ordinary sources use the pre-match bypass instead.
 - Diagnose `unknown outbound type` against the actual binary version/build tags,
-  wrapper patch stack, upstream `constant/`, `option/`, `include/` registration
+  [linked patch stack](../core/patches/series), upstream `constant/`, `option/`, `include/` registration
   and Ackwrap's generator/tests. Core support and standalone node support differ.
   Do not invent an unsupported-protocol list or silently skip a protocol merely
   because it is called third-party; use version-matched official documentation

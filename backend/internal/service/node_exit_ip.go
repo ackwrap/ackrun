@@ -2,30 +2,27 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/geoquery"
-	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/traceroute"
 )
 
-const (
-	nodeExitIPMaxResponse          = 64 << 10
-	nodeExitIPProxyListMaxResponse = 4 << 20
-)
-
 var ErrNodeExitIPInvalid = errors.New("invalid node exit IP request")
+
+type nodeExitIPProbe func(ctx context.Context, expectedTag, uid string, ipv6 bool) (net.IP, error)
+
+func (svc *NodeService) SetCoreExitIPProbe(probe nodeExitIPProbe) {
+	svc.probeExitIP = probe
+}
 
 type nodeExitIPFailure struct {
 	details model.NodeExitIPErrorDetails
@@ -119,12 +116,11 @@ func (svc *NodeService) ExitIP(ctx context.Context, uid string, geoProvider stri
 	if selectedTag == "" {
 		return nil, errors.New("节点未载入活动配置")
 	}
-	selectedTag, err = svc.resolveActiveNodeOutboundTag(lookupCtx, node, selectedTag)
-	if err != nil {
-		return nil, err
+	if svc.probeExitIP == nil {
+		return nil, nodeExitIPCoreUnavailable(errCoreRuntimeUnavailable)
 	}
 
-	exitIP, err := svc.lookupNodeExitIP(lookupCtx, selectedTag, nodeIP.To4() == nil)
+	exitIP, err := svc.probeExitIP(lookupCtx, selectedTag, node.UID, nodeIP.To4() == nil)
 	if err != nil {
 		return nil, fmt.Errorf("通过节点查询出口 IP 失败: %w", err)
 	}
@@ -200,134 +196,10 @@ func onlineGeoErrorMessage(err error) string {
 	return "在线 Geo 查询失败"
 }
 
-func (svc *NodeService) resolveActiveNodeOutboundTag(ctx context.Context, node model.Node, expectedTag string) (string, error) {
-	baseURL, secret, err := svc.nodeClashAPI()
-	if err != nil {
-		return "", err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/proxies", nil)
-	if err != nil {
-		return "", err
-	}
-	httpclient.SetBrowserUserAgent(request)
-	if secret != "" {
-		request.Header.Set("Authorization", "Bearer "+secret)
-	}
-	response, err := svc.nodeHTTPClient().Do(request)
-	if err != nil {
-		return "", describeCoreAPITransportFailure(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusUnauthorized {
-		return "", newNodeExitIPFailure("core_api", "core_authentication", "sing-box Clash API 鉴权失败，请检查 API Secret", response.StatusCode, 0, nil)
-	}
-	if response.StatusCode == http.StatusForbidden {
-		return "", newNodeExitIPFailure("core_api", "core_access_denied", "sing-box Clash API 拒绝访问，请检查鉴权和本机访问限制", response.StatusCode, 0, nil)
-	}
-	if response.StatusCode != http.StatusOK {
-		return "", newNodeExitIPFailure("core_api", "core_http_status", fmt.Sprintf("读取 sing-box 活动 outbound 返回 HTTP %d", response.StatusCode), response.StatusCode, 0, nil)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, nodeExitIPProxyListMaxResponse+1))
-	if err != nil {
-		return "", newNodeExitIPFailure("core_response", "read_response", "读取 sing-box 活动 outbound 失败", response.StatusCode, 0, err)
-	}
-	if len(body) > nodeExitIPProxyListMaxResponse {
-		return "", newNodeExitIPFailure("core_response", "response_too_large", "sing-box 活动 outbound 响应超过 4 MiB", response.StatusCode, 0, nil)
-	}
-	var payload struct {
-		Proxies map[string]json.RawMessage `json:"proxies"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return "", newNodeExitIPFailure("core_response", "invalid_response", "无法解析 sing-box 活动 outbound", response.StatusCode, 0, err)
-	}
-	if _, loaded := payload.Proxies[expectedTag]; loaded {
-		return expectedTag, nil
-	}
-
-	candidates := make([]string, 0, 1)
-	for tag := range payload.Proxies {
-		if strings.HasSuffix(tag, "-"+node.UID) {
-			candidates = append(candidates, tag)
-		}
-	}
-	if len(candidates) == 1 {
-		return candidates[0], nil
-	}
-	if len(candidates) > 1 {
-		return "", newNodeExitIPFailure("active_outbound", "multiple_matches", "活动配置中存在多个匹配节点 UID 的 outbound，请重新生成并应用配置", response.StatusCode, 0, nil)
-	}
-	return "", newNodeExitIPFailure("active_outbound", "node_not_loaded", "目标节点未载入活动配置，请重新生成并应用配置", response.StatusCode, 0, nil)
-}
-
-func (svc *NodeService) lookupNodeExitIP(ctx context.Context, outboundTag string, ipv6 bool) (net.IP, error) {
-	baseURL, secret, err := svc.nodeClashAPI()
-	if err != nil {
-		return nil, err
-	}
-	ipVersion := 4
-	if ipv6 {
-		ipVersion = 6
-	}
-	endpoint := fmt.Sprintf("%s/proxies/%s/exit-ip?ip_version=%d", baseURL, url.PathEscape(outboundTag), ipVersion)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	httpclient.SetBrowserUserAgent(request)
-	if secret != "" {
-		request.Header.Set("Authorization", "Bearer "+secret)
-	}
-	response, err := svc.nodeHTTPClient().Do(request)
-	if err != nil {
-		return nil, describeCoreAPITransportFailure(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		var payload struct {
-			Stage          string `json:"stage"`
-			Reason         string `json:"reason"`
-			UpstreamStatus int    `json:"upstream_status"`
-		}
-		body, _ := io.ReadAll(io.LimitReader(response.Body, nodeExitIPMaxResponse+1))
-		if len(body) <= nodeExitIPMaxResponse {
-			_ = json.Unmarshal(body, &payload)
-		}
-		switch response.StatusCode {
-		case http.StatusUnauthorized:
-			return nil, newNodeExitIPFailure("core_api", "core_authentication", "sing-box Clash API 鉴权失败，请检查 API Secret", response.StatusCode, 0, nil)
-		case http.StatusForbidden:
-			return nil, newNodeExitIPFailure("core_api", "core_access_denied", "sing-box Clash API 拒绝访问，请检查鉴权和本机访问限制", response.StatusCode, 0, nil)
-		case http.StatusNotFound:
-			return nil, newNodeExitIPFailure("core_api", "unsupported_api", "当前核心不支持出口 IP 检测接口，或目标节点未载入活动配置，请更新核心并重新生成配置", response.StatusCode, 0, nil)
-		case http.StatusBadGateway, http.StatusServiceUnavailable:
-			return nil, describeCoreExitIPFailure(payload.Stage, payload.Reason, response.StatusCode, payload.UpstreamStatus)
-		case http.StatusGatewayTimeout:
-			return nil, newNodeExitIPFailure("timeout", "timeout", "sing-box 出口 IP 检测超时", response.StatusCode, 0, nil)
-		default:
-			return nil, newNodeExitIPFailure("core_api", "core_http_status", fmt.Sprintf("sing-box 出口 IP 检测返回 HTTP %d", response.StatusCode), response.StatusCode, 0, nil)
-		}
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, nodeExitIPMaxResponse+1))
-	if err != nil {
-		return nil, newNodeExitIPFailure("core_response", "read_response", "读取 sing-box 出口 IP 检测响应失败", response.StatusCode, 0, err)
-	}
-	if len(body) > nodeExitIPMaxResponse {
-		return nil, newNodeExitIPFailure("core_response", "response_too_large", "sing-box 出口 IP 检测响应超过 64 KiB", response.StatusCode, 0, nil)
-	}
-	var payload struct {
-		IP string `json:"ip"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, newNodeExitIPFailure("core_response", "invalid_response", "无法解析 sing-box 出口 IP 检测响应", response.StatusCode, 0, err)
-	}
-	exitIP := net.ParseIP(strings.TrimSpace(payload.IP))
-	if exitIP == nil || ipv6 == (exitIP.To4() != nil) {
-		return nil, newNodeExitIPFailure("core_response", "invalid_response", "sing-box 出口 IP 检测未返回有效地址", response.StatusCode, 0, nil)
-	}
-	return exitIP, nil
-}
-
 func describeCoreExitIPFailure(stage string, reason string, coreStatus int, upstreamStatus int) error {
+	if coreStatus == http.StatusGatewayTimeout {
+		return newNodeExitIPFailure("timeout", "timeout", "sing-box 出口 IP 检测超时", coreStatus, 0, nil)
+	}
 	stage = normalizeNodeExitIPStage(stage)
 	reason, message := describeNodeExitIPReason(stage, reason, upstreamStatus)
 	return newNodeExitIPFailure(stage, reason, message, coreStatus, upstreamStatus, nil)
@@ -392,17 +264,8 @@ func describeNodeExitIPReason(stage string, reason string, upstreamStatus int) (
 	}
 }
 
-func describeCoreAPITransportFailure(err error) error {
-	if isNodeExitIPTimeout(err) {
-		return newNodeExitIPFailure("core_api", "timeout", "连接 sing-box Clash API 超时，请确认核心状态和 API 端口", 0, 0, err)
-	}
-	message := "无法连接 sing-box Clash API，请确认核心正在运行且 API 端口配置正确"
-	reason := "core_unavailable"
-	if strings.Contains(strings.ToLower(err.Error()), "connection refused") {
-		reason = "connection_refused"
-		message = "sing-box Clash API 拒绝连接，请确认核心正在运行且 API 端口一致"
-	}
-	return newNodeExitIPFailure("core_api", reason, message, 0, 0, err)
+func nodeExitIPCoreUnavailable(cause error) error {
+	return newNodeExitIPFailure("core_api", "core_unavailable", cause.Error(), 0, 0, cause)
 }
 
 func isNodeExitIPTimeout(err error) bool {
@@ -411,11 +274,4 @@ func isNodeExitIPTimeout(err error) bool {
 	}
 	var networkError net.Error
 	return errors.As(err, &networkError) && networkError.Timeout()
-}
-
-func (svc *NodeService) nodeHTTPClient() *http.Client {
-	if svc.httpClient != nil {
-		return svc.httpClient
-	}
-	return &http.Client{Timeout: 15 * time.Second}
 }

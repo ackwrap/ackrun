@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
-PINNED_PATCH = HERE.parents[2] / "sing-box-wrap/patches/0004-shadowsocksr-outbound.patch"
+PINNED_PATCH = HERE.parents[2] / "core/patches/0004-shadowsocksr-outbound.patch"
 OUTPUT = HERE / "internal/patchssr"
 UPSTREAM_IMPORT = b'"github.com/sagernet/sing-box/transport/clashssr/'
 LOCAL_IMPORT = b'"github.com/ackwrap/ackrun/experiments/embedded-ssr/internal/patchssr/transport/clashssr/'

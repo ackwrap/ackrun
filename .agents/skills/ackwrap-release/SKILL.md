@@ -53,4 +53,4 @@ Read only the relevant entrypoints:
   do not overwrite published assets or move a tag as a routine retry.
 - Check final artifact paths and report build/check results. Keep `dist/` and
   generated embedded assets out of commits. Parent releases do not authorize
-  modification or publication of the separate sing-box-wrap core.
+  modification of the core patch stack or its upstream source pin.

@@ -52,7 +52,7 @@ sing-box is powerful, but a production-sized JSON configuration is not pleasant 
 - **DNS and TUN**: DNS servers, real-IP rules, FakeIP, leak protection, inbound modes, and traffic bypass rules.
 - **Configuration**: modular preview, complete JSON preview, validation, backup, restore, apply, reload, and process/direct-loop protection.
 - **Operations**: core lifecycle control, WebSocket events, logs, connections, traffic, diagnostics, and update checks.
-- **Custom runtime**: integration with [ackwrap/sing-box-wrap](https://github.com/ackwrap/sing-box-wrap), including Ackwrap-specific VLESS encryption support.
+- **Embedded runtime**: [pinned upstream sing-box and Ackwrap patches](core/README.md), including Ackwrap-specific VLESS encryption support.
 
 ## Ackrun MCP
 
@@ -183,18 +183,17 @@ Go service (Gin)
 
 ### Validate
 
-Builds require Go 1.26.3+, Python 3.10+, and recursively initialized submodules.
+Builds require Go 1.26.3+, Python 3.10+, and the initialized official `sing-box` submodule.
 See the [embedded-core migration and acceptance plan](backend/EMBEDDED-CORE.md).
 
 ```bash
 # From the repository root
-git submodule update --init --recursive
+git submodule update --init sing-box
+npm --prefix frontend ci
+npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...
 python backend/scripts/embedded-core.py test ./...
 python backend/scripts/embedded-core.py vet ./...
-
-cd frontend
-npm run build
 ```
 
 ### Run Locally
@@ -230,7 +229,8 @@ The frontend is embedded into the Go binary. OpenWrt source templates live under
 backend/          Go API, business services, persistence, parsers, and embedded UI
 frontend/         Vue web console
 openwrt/          UCI, procd, LuCI, iStoreOS, and package control files
-sing-box-wrap/    Ackwrap-maintained sing-box submodule
+core/             Ackwrap's ordered patches
+sing-box/         Official sing-box source submodule
 ```
 
 <details>

@@ -12,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/route"
+	boxapi "github.com/sagernet/sing-box/service/api"
 	"github.com/sagernet/sing/common/json"
 )
 
@@ -23,7 +24,8 @@ type embeddedLibrary struct{}
 
 type embeddedLibraryInstance struct {
 	*box.Box
-	ctx context.Context
+	ctx           context.Context
+	nodeExposures *boxapi.Service
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -62,7 +64,9 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(sourc
 		factory := instance.LogFactory()
 		factory.AttachPlatformWriter(embeddedLogWriter{level: factory.Level(), emit: emit})
 	}
-	return &embeddedLibraryInstance{Box: instance, ctx: ctx}, nil
+	return &embeddedLibraryInstance{
+		Box: instance, ctx: ctx, nodeExposures: embeddedNodeExposureController(ctx, options.Services),
+	}, nil
 }
 
 func checkEmbeddedOptions(options option.Options) error {

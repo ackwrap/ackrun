@@ -37,7 +37,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          # Only the pinned sing-box source is built; its client submodules are not needed.
+          submodules: true
           persist-credentials: false
 
       - name: Validate version
