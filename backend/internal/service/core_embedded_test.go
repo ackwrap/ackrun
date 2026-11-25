@@ -103,7 +103,7 @@ func assertEmbeddedOwnershipRetained(t *testing.T, svc *SingboxService) {
 	}
 }
 
-func TestEmbeddedRestartUsesPreflightSnapshot(t *testing.T) {
+func TestEmbeddedReloadUsesPreflightSnapshot(t *testing.T) {
 	config := func(port string) string {
 		return `{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":` + port + `}]}`
 	}
@@ -125,7 +125,7 @@ func TestEmbeddedRestartUsesPreflightSnapshot(t *testing.T) {
 	}
 	write(config("17891"))
 	svc.SetBeforeStopHook(func() { write(config("17892")) })
-	if _, err := svc.Restart(); err != nil {
+	if _, err := svc.ReloadConfig(); err != nil {
 		t.Fatal(err)
 	}
 	if status, _, port := svc.embeddedRuntimeStatus(); status != model.RuntimeRunning || port != 17891 {
@@ -137,5 +137,25 @@ func TestEmbeddedRestartUsesPreflightSnapshot(t *testing.T) {
 	svc.SetBeforeStopHook(nil)
 	if _, err := svc.Shutdown(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStoppedReloadRequiresEmbeddedOwnership(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("platform has no interprocess core lease")
+	}
+	svc := newEmbeddedServiceFixture(t, `{}`, embeddedCoreFixture{
+		newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+			t.Fatal("read candidate while another daemon owned the core lease")
+			return nil, nil
+		},
+	})
+	release, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := svc.ReloadConfig(); !errors.Is(err, ErrNetworkRepairCoreRunning) {
+		t.Fatalf("stopped reload ignored the core lease: %v", err)
 	}
 }

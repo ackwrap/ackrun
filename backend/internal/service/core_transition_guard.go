@@ -35,6 +35,7 @@ func (svc *SingboxService) protectCoreTransition(candidate activeTUNState) error
 		return nil
 	}
 	sources := appendUniqueStrings(append([]string(nil), svc.runningDeviceIPs...), candidate.DeviceDNSCIDRs...)
+	sources = appendUniqueStrings(sources, candidate.DeviceSources...)
 	sources, err := svc.transitionDeviceSources(sources)
 	if err != nil {
 		return err
@@ -84,13 +85,6 @@ func (svc *SingboxService) requiresDeviceProtection() (bool, error) {
 }
 
 func (svc *SingboxService) transitionDeviceSources(sources []string) ([]string, error) {
-	if svc.store != nil {
-		rules, err := enabledDeviceRules(svc.store)
-		if err != nil {
-			return nil, err
-		}
-		sources = appendUniqueStrings(sources, deviceRuleCIDRs(rules)...)
-	}
 	if svc.deviceProtection != nil {
 		previous, err := svc.deviceProtection.Sources()
 		if err != nil {

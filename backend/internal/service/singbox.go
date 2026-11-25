@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type SingboxService struct {
 	deviceProtection   deviceProtectionFirewall
 	dnsmasqSupported   func() bool
 	embeddedCore       EmbeddedCore
+	runtimeAPISecret   string
 	embeddedRun        *embeddedRun // mu; retained until library close is confirmed
 	coreStartedAt      time.Time
 	mu                 sync.Mutex
@@ -50,7 +52,7 @@ type SingboxService struct {
 	beforeStop         func()
 	transitionGuard    coreTransitionGuard
 	runningTUN         bool                     // lifecycleMu: capture old mode before config regeneration
-	runningDeviceIPs   []string                 // lifecycleMu: retain IPs when rules/config change; MACs are persisted
+	runningDeviceIPs   []string                 // lifecycleMu: identities from the loaded config
 	runningFakeIPCIDRs atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
 }
 
@@ -76,6 +78,10 @@ func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
 	svc.embeddedCore = embeddedLibrary{ruleContent: content}
 }
 
+func (svc *SingboxService) SetRuntimeAPISecret(secret string) {
+	svc.runtimeAPISecret = secret
+}
+
 func (svc *SingboxService) SetStartHooks(beforeStart func() error, afterStart func(context.Context) error) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
@@ -95,7 +101,14 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	return svc.startAndSync(svc.validateActiveConfig)
+	if svc.IsRunning() {
+		return nil, errors.New("内嵌核心已运行或尚未确认关闭")
+	}
+	plan, err := svc.prepareCoreLaunch(false)
+	if err != nil {
+		return nil, err
+	}
+	return svc.startAndSync(plan)
 }
 
 func (svc *SingboxService) prepareStartConfig() error {
@@ -114,15 +127,15 @@ func (svc *SingboxService) prepareStartConfig() error {
 	return nil
 }
 
-func (svc *SingboxService) startAndSync(loadConfig func() ([]byte, error)) (*model.ActionResponse, error) {
-	started, err := svc.start(loadConfig)
+func (svc *SingboxService) startAndSync(plan *coreLaunchConfig) (*model.ActionResponse, error) {
+	started, err := svc.start(plan)
 	if err != nil {
 		return nil, err
 	}
-	return svc.syncStartedCore(started)
+	return svc.syncStartedCore(started, plan)
 }
 
-func (svc *SingboxService) syncStartedCore(started *coreStartResult) (*model.ActionResponse, error) {
+func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreLaunchConfig) (*model.ActionResponse, error) {
 	ctx, cancel := coreStartupContext(started.instanceClosed)
 	defer cancel()
 	svc.mu.Lock()
@@ -155,6 +168,9 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult) (*model.Act
 		if err := svc.activateDeviceDNS(ctx, started.deviceDNSCIDRs); err != nil {
 			return svc.failStartup(fmt.Errorf("设备 DNS 接管失败: %w", err), "device DNS takeover failed")
 		}
+	}
+	if err := svc.finishCoreLaunch(plan); err != nil {
+		return svc.failStartup(err, "configuration publication failed")
 	}
 	response, err := svc.markStarted(started.response)
 	if err != nil {
@@ -257,7 +273,7 @@ func startIfConfigured(isRunning func() bool, activeConfig func() (string, bool,
 	return start()
 }
 
-func (svc *SingboxService) start(loadConfig func() ([]byte, error)) (*coreStartResult, error) {
+func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, error) {
 	if svc.closing.Load() {
 		return nil, errors.New("Ackwrap 正在关闭")
 	}
@@ -287,16 +303,13 @@ func (svc *SingboxService) start(loadConfig func() ([]byte, error)) (*coreStartR
 			releaseEmbeddedLease()
 		}
 	}()
-	// Restore protection before validating a candidate.
-	if err := svc.restoreDeviceProtection(); err != nil {
-		return nil, fmt.Errorf("恢复设备防泄漏失败，核心未停止: %w", err)
+	if err := svc.restoreDeviceProtection(plan.network.FakeIPCIDRs...); err != nil {
+		return nil, fmt.Errorf("恢复设备防泄漏失败，核心未启动: %w", err)
 	}
-
-	data, err := loadConfig()
-	if err != nil {
-		return nil, svc.reportEmbeddedFailureLocked(err)
+	if err := svc.verifyCoreProtection(plan); err != nil {
+		return nil, svc.reportEmbeddedFailureLocked(fmt.Errorf("设备防泄漏启动校验失败: %w", err))
 	}
-	started, err := svc.startEmbeddedLocked(data, releaseEmbeddedLease)
+	started, err := svc.startEmbeddedLocked(plan, releaseEmbeddedLease)
 	if err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
@@ -476,21 +489,29 @@ func (svc *SingboxService) restartWithReason(reason string) (*model.ActionRespon
 }
 
 func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error) {
-	candidate, err := svc.validateActiveConfig()
+	plan, err := svc.prepareCoreLaunch(false)
 	if err != nil {
 		return nil, err
 	}
-	tunState, err := parseActiveTUNState(candidate)
-	if err != nil {
-		return nil, err
-	}
-	if err := svc.protectCoreTransition(tunState); err != nil {
+	return svc.restartCoreLaunch(plan, reason, nil)
+}
+
+func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason string, prior []string) (*model.ActionResponse, error) {
+	if err := svc.withNetworkLifecycleLock(func() error {
+		if err := svc.restoreDeviceProtection(plan.network.FakeIPCIDRs...); err != nil {
+			return err
+		}
+		if err := svc.verifyCoreProtection(plan); err != nil {
+			return err
+		}
+		return svc.protectCoreTransition(plan.network)
+	}); err != nil {
 		return nil, err
 	}
 	svc.mu.Lock()
-	var previous []byte
+	var previous *coreConfigSnapshot
 	if svc.embeddedRun != nil {
-		previous = svc.embeddedRun.config
+		previous = svc.embeddedRun.snapshot
 	}
 	svc.mu.Unlock()
 	if _, err := svc.stop(reason); err != nil {
@@ -499,43 +520,26 @@ func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error)
 
 	// The active file can change while the old instance is closing. Only
 	// start the exact bytes that passed preflight.
-	response, err := svc.startAndSync(func() ([]byte, error) { return candidate, nil })
-	if err == nil || previous == nil || svc.IsRunning() {
+	response, err := svc.startAndSync(plan)
+	if err == nil || plan.published || previous == nil || svc.IsRunning() {
 		return response, err
 	}
-	return svc.restoreEmbeddedConfig(previous, err)
+	rollback := *previous
+	rollback.NarrowAfterStart = false
+	if plan.switchProtection && rollback.Manifest != nil && slices.Equal(prior, rollback.Manifest.Sources) {
+		// Roll back only our widening. Do not remove protection left by
+		// an unrelated interrupted transition.
+		rollback.NarrowAfterStart = true
+	}
+	return svc.restoreEmbeddedConfig(&rollback, err)
 }
 
 func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
-	configFileMu.Lock()
-	defer configFileMu.Unlock()
-	return svc.validateActiveConfigLocked()
-}
-
-func (svc *SingboxService) validateActiveConfigLocked() ([]byte, error) {
-	configPath, ok, err := svc.paths.ActiveConfigPath()
+	plan, err := svc.prepareCoreLaunch(false)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		return nil, fmt.Errorf("config file not found")
-	}
-	// Repair stale managed sections before checking the active file. In a
-	// restart this preflight completes before the running core is stopped.
-	if err := svc.reconcileProtectedConfig(configPath); err != nil {
-		return nil, fmt.Errorf("同步设备防泄漏配置失败: %w", err)
-	}
-	if err := os.Chmod(configPath, 0600); err != nil {
-		return nil, fmt.Errorf("protect active config: %w", err)
-	}
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkEmbeddedConfig(svc.embeddedCore, data); err != nil {
-		return nil, err
-	}
-	return data, nil
+	return plan.snapshot.Data, nil
 }
 
 func (svc *SingboxService) checkConfig(path string) error {
@@ -549,14 +553,38 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	logging.Info("core.reload_config", "reloading sing-box config")
-	if !svc.IsRunning() {
+	running := svc.IsRunning()
+	if !running {
+		// Approving a stopped configuration can still change nftables.
+		// Do not do so if another daemon owns this data directory's core.
+		release, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	plan, err := svc.prepareCoreLaunch(true)
+	if err != nil {
+		return nil, err
+	}
+	prior, err := svc.stageCorePublication(plan)
+	if err != nil {
+		return nil, err
+	}
+	if !running {
+		plan.snapshot.NarrowAfterStart = plan.switchProtection
+		configFileMu.Lock()
+		defer configFileMu.Unlock()
+		if err := writeAppliedCoreConfig(svc.paths, plan.snapshot); err != nil {
+			return nil, err
+		}
 		return &model.ActionResponse{Success: true, Message: "core is stopped; config will be used on next start"}, nil
 	}
-	return svc.restart("config reload")
+	return svc.restartCoreLaunch(plan, "config reload", prior)
 }
 
 // ApplyConfigRuntime atomically observes the core lifecycle and loads the
-// current active configuration. Rollback callers can request restoring a core
+// applied configuration. Rollback callers can request restoring a core
 // that was running before a failed reload.
 func (svc *SingboxService) ApplyConfigRuntime(startIfStopped bool) (bool, error) {
 	if err := svc.prepareStartConfig(); err != nil {
@@ -570,7 +598,11 @@ func (svc *SingboxService) ApplyConfigRuntime(startIfStopped bool) (bool, error)
 		return true, err
 	}
 	if startIfStopped {
-		_, err := svc.startAndSync(svc.validateActiveConfig)
+		plan, err := svc.prepareCoreLaunch(false)
+		if err != nil {
+			return false, err
+		}
+		_, err = svc.startAndSync(plan)
 		return false, err
 	}
 	return false, nil
@@ -707,6 +739,8 @@ type activeTUNState struct {
 	CleanupIdentityError     string
 	DNSMasqTakeover          bool
 	DeviceDNSCIDRs           []string
+	DeviceSources            []string
+	DeviceMAC                bool
 	FakeIPCIDRs              []string
 }
 
@@ -750,6 +784,9 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 	dnsInboundPresent := false
 	deviceDNSPresent := false
 	for index, inbound := range config.Inbounds {
+		if inbound.Tag == deviceMACInboundTag || inbound.Tag == deviceMACDNSInboundTag {
+			state.DeviceMAC = true
+		}
 		if inbound.Tag == deviceDNSInboundTag {
 			if inbound.Type != "direct" || inbound.Listen != "::" || inbound.ListenPort != deviceDNSPort {
 				return activeTUNState{}, fmt.Errorf("设备 DNS 入站配置无效")

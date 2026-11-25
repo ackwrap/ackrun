@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -81,4 +82,52 @@ func singboxRuntimeAPIServiceConfig(secret string) map[string]interface{} {
 		"listen_port": singboxRuntimeAPIPort,
 		"secret":      secret,
 	}
+}
+
+// Install only the managed service. Regenerating a file to add this listener
+// would replace the applied routing policy with whatever is in the editor.
+func configureCoreRuntimeAPI(data []byte, secret string) ([]byte, error) {
+	if secret == "" {
+		return data, nil
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil || config == nil {
+		return nil, errors.New("核心配置必须是 JSON 对象")
+	}
+	var services []json.RawMessage
+	if raw := config["services"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &services); err != nil {
+			return nil, errors.New("核心运行时 API 服务配置无效")
+		}
+	}
+	var retained []json.RawMessage
+	for _, service := range services {
+		var options struct {
+			Type   string `json:"type"`
+			Tag    string `json:"tag"`
+			Listen string `json:"listen"`
+			Port   int    `json:"listen_port"`
+			Secret string `json:"secret"`
+		}
+		if err := json.Unmarshal(service, &options); err != nil {
+			return nil, errors.New("核心运行时 API 服务配置无效")
+		}
+		if options.Type == "api" && (options.Tag == "ackwrap-runtime-api" ||
+			(options.Listen == singboxRuntimeAPIHost && options.Port == singboxRuntimeAPIPort)) {
+			if options.Listen == singboxRuntimeAPIHost && options.Port == singboxRuntimeAPIPort && options.Secret == secret {
+				return data, nil
+			}
+			continue
+		}
+		retained = append(retained, service)
+	}
+	managed, err := json.Marshal(singboxRuntimeAPIServiceConfig(secret))
+	if err != nil {
+		return nil, err
+	}
+	config["services"], err = json.Marshal(append(retained, managed))
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(config)
 }

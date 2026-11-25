@@ -50,6 +50,12 @@ func transitionDeviceGuardRules(replace bool, sources, excluded []string, fakeIP
   %s return
   counter drop
  }
+ chain ingress {
+   type filter hook prerouting priority -199; policy accept;
+   ip daddr 255.255.255.255 udp sport 68 udp dport 67 return
+   ip6 daddr ff02::1:2 udp sport 546 udp dport 547 return
+   ip6 daddr { fe80::/10, ff02::/16 } icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } return
+ %s%s }
  chain forward {
   type filter hook forward priority -1; policy accept;
 %s%s%s }
@@ -58,6 +64,6 @@ func transitionDeviceGuardRules(replace bool, sources, excluded []string, fakeIP
 %s%s }
 }
 `, transitionGuardTable, transitionGuardOwner, deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...),
-		bypass.String(), reverseBypass.String(), matches.String(), bypass.String(), input)
+		bypass.String(), matches.String(), bypass.String(), reverseBypass.String(), matches.String(), bypass.String(), input)
 	return b.String()
 }

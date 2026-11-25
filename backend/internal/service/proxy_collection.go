@@ -58,6 +58,7 @@ func (s *ProxyCollectionService) SetCoreDelayProbe(probe func(string, string) (i
 
 // Create 创建代理集合
 func (s *ProxyCollectionService) Create(req model.ProxyCollectionRequest) (*model.ProxyCollectionWithNodes, error) {
+	defer s.store.HoldConfigUpdate()()
 	if err := s.bindCollectionRequestToProxyRule(&req, 0); err != nil {
 		return nil, err
 	}
@@ -128,6 +129,7 @@ func (s *ProxyCollectionService) List() ([]*model.ProxyCollectionWithNodes, erro
 }
 
 func (s *ProxyCollectionService) Reorder(ids []int) error {
+	defer s.store.HoldConfigUpdate()()
 	if len(ids) == 0 {
 		return fmt.Errorf("策略组 ID 不能为空")
 	}
@@ -144,6 +146,7 @@ func (s *ProxyCollectionService) Reorder(ids []int) error {
 
 // Update 更新代理集合
 func (s *ProxyCollectionService) Update(id int, req model.ProxyCollectionRequest) error {
+	defer s.store.HoldConfigUpdate()()
 	logging.Info("proxy_collection.update", "更新代理集合: %d", id)
 	existing, err := s.store.GetProxyCollection(id)
 	if err != nil {
@@ -329,6 +332,7 @@ func validateCollectionMembers(req *model.ProxyCollectionRequest, sourceType str
 
 // Delete 删除代理集合
 func (s *ProxyCollectionService) Delete(id int) error {
+	defer s.store.HoldConfigUpdate()()
 	logging.Info("proxy_collection.delete", "删除代理集合: %d", id)
 	existing, err := s.store.GetProxyCollection(id)
 	if err != nil {
@@ -352,6 +356,7 @@ func (s *ProxyCollectionService) Delete(id int) error {
 
 // ToggleEnabled 切换启用状态
 func (s *ProxyCollectionService) ToggleEnabled(id int) error {
+	defer s.store.HoldConfigUpdate()()
 	pc, err := s.store.GetProxyCollection(id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

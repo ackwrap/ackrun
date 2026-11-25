@@ -74,20 +74,19 @@ func IsSystemRouteRuleName(name string) bool {
 }
 
 type RouteRuleService struct {
-	store                *store.Store
-	paths                *paths.Paths
-	realtime             *RealtimeService
-	cron                 *cron.Cron
-	ruleEntries          map[int64]cron.EntryID
-	geoEntries           map[int64]cron.EntryID
-	mu                   sync.Mutex
-	cacheMu              sync.Mutex
-	cacheLocks           map[string]*sync.RWMutex
-	geoValidations       geoRuleSetValidationCache
-	ruleSetValidator     func(context.Context, string) error
-	ruleSetCompiler      func(context.Context, []byte, string) error
-	deviceProtectionCore *SingboxService
-	proxyCollectionSvc   *ProxyCollectionService
+	store              *store.Store
+	paths              *paths.Paths
+	realtime           *RealtimeService
+	cron               *cron.Cron
+	ruleEntries        map[int64]cron.EntryID
+	geoEntries         map[int64]cron.EntryID
+	mu                 sync.Mutex
+	cacheMu            sync.Mutex
+	cacheLocks         map[string]*sync.RWMutex
+	geoValidations     geoRuleSetValidationCache
+	ruleSetValidator   func(context.Context, string) error
+	ruleSetCompiler    func(context.Context, []byte, string) error
+	proxyCollectionSvc *ProxyCollectionService
 }
 
 func NewRouteRuleService(s *store.Store, p *paths.Paths, rt *RealtimeService) *RouteRuleService {
@@ -313,6 +312,7 @@ func (svc *RouteRuleService) Strategies() ([]model.RouteStrategyItem, error) {
 }
 
 func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRule, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if IsSystemRouteRuleName(req.Name) {
 		return nil, ErrSystemRouteRuleProtected
 	}
@@ -327,12 +327,7 @@ func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRu
 		return nil, err
 	}
 	logging.Info("route_rule.create", "creating route rule: %s", req.Name)
-	var item *model.RouteRule
-	err = svc.mutateProtectedDevice(nil, req, func() error {
-		var err error
-		item, err = svc.store.CreateRouteRuleWithCollection(req, collection)
-		return err
-	})
+	item, err := svc.store.CreateRouteRuleWithCollection(req, collection)
 	if err != nil {
 		return nil, normalizeRouteRuleNameConflict(err)
 	}
@@ -344,6 +339,7 @@ func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRu
 }
 
 func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*model.RouteRule, error) {
+	defer svc.store.HoldConfigUpdate()()
 	existing, err := svc.store.GetRouteRule(id)
 	if err != nil {
 		return nil, err
@@ -380,12 +376,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 		return nil, err
 	}
 	logging.Info("route_rule.update", "updating route rule: %d", id)
-	var item *model.RouteRule
-	err = svc.mutateProtectedDevice(existing, req, func() error {
-		var err error
-		item, err = svc.store.UpdateRouteRule(id, req)
-		return err
-	})
+	item, err := svc.store.UpdateRouteRule(id, req)
 	if err != nil {
 		return nil, normalizeRouteRuleNameConflict(err)
 	}
@@ -396,6 +387,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 }
 
 func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	logging.Info("route_rule.delete", "deleting route rule: %d", id)
 	existing, err := svc.store.GetRouteRule(id)
 	if err != nil {
@@ -407,7 +399,7 @@ func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
 	if existing == nil {
 		return nil, ErrRouteRuleNotFound
 	}
-	if err := svc.mutateProtectedDevice(existing, nil, func() error { return svc.store.DeleteRouteRule(id) }); err != nil {
+	if err := svc.store.DeleteRouteRule(id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRouteRuleNotFound
 		}
@@ -418,6 +410,7 @@ func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
 }
 
 func (svc *RouteRuleService) Reorder(req *model.RouteRuleReorderRequest) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if len(req.IDs) == 0 {
 		return nil, fmt.Errorf("rule ids are required")
 	}
@@ -551,6 +544,7 @@ func (svc *RouteRuleService) ListSubscriptions() ([]model.RouteRuleSubscription,
 }
 
 func (svc *RouteRuleService) CreateSubscription(req *model.RouteRuleSubscriptionRequest) (*model.RouteRuleSubscription, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if err := validateRouteRuleSubscription(req); err != nil {
 		return nil, err
 	}
@@ -568,6 +562,7 @@ func (svc *RouteRuleService) CreateSubscription(req *model.RouteRuleSubscription
 }
 
 func (svc *RouteRuleService) UpdateSubscription(id int64, req *model.RouteRuleSubscriptionRequest) (*model.RouteRuleSubscription, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if err := validateRouteRuleSubscription(req); err != nil {
 		return nil, err
 	}
@@ -588,6 +583,7 @@ func (svc *RouteRuleService) UpdateSubscription(id int64, req *model.RouteRuleSu
 }
 
 func (svc *RouteRuleService) DeleteSubscription(id int64) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	logging.Info("route_rule_subscription.delete", "deleting route rule subscription: %d", id)
 	svc.removeRuleSubscriptionJob(id)
 	if err := svc.store.DeleteRouteRuleSubscription(id); err != nil {

@@ -161,7 +161,7 @@ async function apply() {
     });
     applyDialog.value = false;
     await loadActiveConfigName();
-    showMessage("已保存为活动配置，未重载核心", "success");
+    showMessage("配置已保存，请到控制面板点击「重载配置」应用", "success");
   } catch (e: any) {
     showMessage(`保存失败: ${e.message}`);
   } finally {
@@ -401,7 +401,7 @@ onMounted(async () => {
       </label>
       <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
         未填写扩展名时自动补充
-        .json。保存不会重载核心。若核心正在运行，请在控制面板点击「重载配置」使其生效。
+        .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。
       </p>
       <template #footer>
         <Button :disabled="applying" @click="applyDialog = false">取消</Button>

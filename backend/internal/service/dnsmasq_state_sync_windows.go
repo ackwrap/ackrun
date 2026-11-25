@@ -2,4 +2,4 @@
 
 package service
 
-func syncDNSMasqStateDirectory(string) error { return nil }
+func syncStateFileDirectory(string) error { return nil }

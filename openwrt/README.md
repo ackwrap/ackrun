@@ -40,9 +40,12 @@ it on boot/reload without the daemon. Enabling verifies both the live nftables
 table and the fw4 include. Removing firewall rules manually or stopping/flushing
 the system firewall is outside this protection; the UI reports missing rules.
 Routine and forced network repair preserve device protection; explicitly disable
-the switch or use **Force Reset** to release it. Updating/disabling a device rule while the core is
-stopped updates its protected address set; removing the last device requires
-disabling protection first.
+the switch or use **Force Reset** to release it. Device edits, including disabling
+and deleting rules, only change drafts. Generate and save a configuration, then
+choose **Reload Configuration** to apply it. Saving and ordinary restarts do not
+activate drafts. Ackwrap protects both source sets during a switch and removes
+obsolete sources only after readiness. An empty device policy cannot be applied
+while protection is enabled.
 
 When sing-box is stopped, `/etc/init.d/ackwrap network_repair` safely restores Ackwrap-owned DNS, route, and firewall state without starting the backend or core.
 

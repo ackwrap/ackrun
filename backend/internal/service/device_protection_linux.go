@@ -328,6 +328,10 @@ func (g *nftDeviceProtection) Verify(values, excluded []string, fakeIPs ...strin
 	if err != nil || !bytes.Equal(data, []byte(rules)) {
 		return fmt.Errorf("设备防泄漏持久规则尚未同步")
 	}
+	return g.verifyInstalled(values, excluded, expected)
+}
+
+func (g *nftDeviceProtection) verifyInstalled(values, excluded []string, expected string) error {
 	owner, count, err := g.inspect(true, values...)
 	if err != nil {
 		return err
@@ -345,6 +349,37 @@ func (g *nftDeviceProtection) Verify(values, excluded []string, fakeIPs ...strin
 }
 
 func (g *nftDeviceProtection) Apply(values, excluded []string, fakeIPs ...string) error {
+	return g.apply(values, excluded, true, fakeIPs...)
+}
+
+// The transition guard must still be in place. Keep the wider durable
+// policy until the smaller kernel policy and its MAC routes are verified.
+func (g *nftDeviceProtection) Narrow(values, excluded []string, fakeIPs ...string) error {
+	bootPolicy, err := os.ReadFile(g.path)
+	if err != nil {
+		return err
+	}
+	previous, err := g.Sources()
+	if err != nil {
+		return err
+	}
+	for _, value := range values {
+		if !slices.Contains(previous, value) {
+			return errors.New("收窄防泄漏不能引入未保护的来源")
+		}
+	}
+	if err := g.apply(values, excluded, false, fakeIPs...); err != nil {
+		// A late error (directory sync or concurrent fw4 reload) can happen
+		// after replacing the file. Keep the broader policy for recovery.
+		if current, readErr := os.ReadFile(g.path); readErr != nil || !bytes.Equal(current, bootPolicy) {
+			err = errors.Join(err, writeProtectionFile(g.path, bootPolicy))
+		}
+		return err
+	}
+	return nil
+}
+
+func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool, fakeIPs ...string) error {
 	values, err := protectionSources(values)
 	if err != nil {
 		return err
@@ -377,8 +412,10 @@ func (g *nftDeviceProtection) Apply(values, excluded []string, fakeIPs ...string
 	}
 	// Durable intent precedes activation. A failed apply retains the intended
 	// boot policy, and must never be reported as an enabled/healthy switch.
-	if err := writeProtectionFile(g.path, []byte(rules)); err != nil {
-		return err
+	if durableFirst {
+		if err := writeProtectionFile(g.path, []byte(rules)); err != nil {
+			return err
+		}
 	}
 	echo, err := g.run(rules, "-j", "-e", "-f", "-")
 	if err != nil {
@@ -394,6 +431,14 @@ func (g *nftDeviceProtection) Apply(values, excluded []string, fakeIPs ...string
 		logging.Info("device_protection.mac", "已安装 %d 个 MAC 的独立流量与 DNS 入口，未识别身份保持拒绝", len(macs))
 	} else if err := g.macRoutes("remove"); err != nil {
 		return err
+	}
+	if !durableFirst {
+		if err := g.verifyInstalled(values, excluded, owner); err != nil {
+			return err
+		}
+		if err := writeProtectionFile(g.path, []byte(rules)); err != nil {
+			return err
+		}
 	}
 	return g.Verify(values, excluded, fakeIPs...)
 }

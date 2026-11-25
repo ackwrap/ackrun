@@ -3,25 +3,20 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
-	"strings"
-	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
 var protectedConfigKeys = []string{"route", "dns", "outbounds", "endpoints"}
 
-// Use the same desired sections for startup reconciliation and the final
-// protection check. These sections are managed by the database while protection
-// is enabled; runtime API, logging and listener options remain independent.
-func (g *ConfigGeneratorService) protectedConfigSections() (map[string]interface{}, error) {
+// Used only to prove that a legacy file already contains the managed policy.
+// A mismatch is never repaired from the mutable rule editor at startup.
+func (g *ConfigGeneratorService) protectedConfigSections(defaultOutbound string) (map[string]interface{}, error) {
 	if err := g.validateDevicePolicies(); err != nil {
 		return nil, err
 	}
-	route, err := g.generateRoute("direct")
+	route, err := g.generateRoute(defaultOutbound)
 	if err != nil {
 		return nil, err
 	}
@@ -54,10 +49,8 @@ func (g *ConfigGeneratorService) protectedConfigSections() (map[string]interface
 	return normalized, nil
 }
 
-// Caller holds configFileMu. Do not acquire lifecycle/snapshot locks or call
-// ReconcileCurrent here: callers may already hold those locks.
-func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr error) {
-	if svc.store == nil || svc.deviceProtection == nil {
+func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapshot) error {
+	if snapshot.Manifest != nil || svc.store == nil || svc.deviceProtection == nil {
 		return nil
 	}
 	settings, err := svc.store.GetGeneralSettings()
@@ -67,94 +60,60 @@ func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr erro
 	if !settings.DeviceProtectionEnabled {
 		return nil
 	}
-	defer func() {
-		if resultErr != nil {
-			logging.Error("device_protection.reconcile", "启动前同步受管配置失败，保留原配置: %v", resultErr)
-		}
-	}()
-	g := NewConfigGeneratorService(svc.store, svc.paths, svc)
-	expected, err := g.protectedConfigSections()
+	release := svc.store.HoldConfigSnapshot()
+	defer release()
+	policy, err := captureCoreRoutingPolicy(svc.store)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
+	g := NewConfigGeneratorService(svc.store, svc.paths, svc).withRoutingPolicy(policy)
+	request, err := g.currentGenerateRequest()
 	if err != nil {
 		return err
 	}
-	updated, changed, err := reconcileProtectedConfigData(data, expected)
-	if err != nil || len(changed) == 0 {
+	expected, err := g.protectedConfigSections(request.DefaultOutbound)
+	if err != nil {
+		return fmt.Errorf("旧配置无法核验设备策略，请重新生成并重载: %w", err)
+	}
+	var actual map[string]interface{}
+	if err := json.Unmarshal(snapshot.Data, &actual); err != nil {
 		return err
 	}
-	logging.Info("device_protection.reconcile", "检测到受管配置差异，正在同步: %s", strings.Join(changed, ", "))
-	staged, err := os.CreateTemp(filepath.Dir(path), ".ackwrap-protection-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建受管配置暂存文件失败: %w", err)
-	}
-	stagedPath := staged.Name()
-	defer os.Remove(stagedPath)
-	if _, err := staged.Write(updated); err != nil {
-		staged.Close()
-		return fmt.Errorf("写入受管配置暂存文件失败: %w", err)
-	}
-	if err := staged.Close(); err != nil {
-		return fmt.Errorf("关闭受管配置暂存文件失败: %w", err)
-	}
-	if valid, message := g.validateConfig(stagedPath); !valid {
-		message = redactCoreCheckValues(message, expected)
-		message = redactConfigFileValuesFromMessage(message, stagedPath)
-		return fmt.Errorf("同步受管配置校验失败: %s", redactAccessToken(g.redactConfigSecrets(message)))
-	}
-	// A syntactically valid config can still violate the installed firewall or
-	// device listener contract. Reject it before touching the active file, and
-	// before restart stops the running core. Startup verifies protection again.
-	if err := svc.validateProtectedConfig(stagedPath); err != nil {
-		return fmt.Errorf("同步受管配置保护校验失败: %w", err)
-	}
-	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, path, time.Now()); err != nil {
-		return fmt.Errorf("备份同步前配置失败: %w", err)
-	}
-	if err := atomicReplaceFile(stagedPath, path); err != nil {
-		return fmt.Errorf("应用受管配置失败: %w", err)
-	}
-	logging.Info("device_protection.reconcile", "启动前已同步受管配置: %s", strings.Join(changed, ", "))
-	return nil
-}
-
-func reconcileProtectedConfigData(data []byte, expected map[string]interface{}) ([]byte, []string, error) {
-	// Keep unrelated values as raw JSON, including large integers and custom
-	// runtime/API options that must not be rewritten through float64.
-	var actual map[string]json.RawMessage
-	if err := json.Unmarshal(data, &actual); err != nil {
-		return nil, nil, err
-	}
-	if actual == nil {
-		return nil, nil, fmt.Errorf("活动配置必须是 JSON 对象")
-	}
-	var changed []string
 	for _, key := range protectedConfigKeys {
-		var current interface{}
-		if raw := actual[key]; len(raw) > 0 {
-			if err := json.Unmarshal(raw, &current); err != nil {
-				return nil, nil, err
-			}
-		}
-		if reflect.DeepEqual(current, expected[key]) {
-			continue
-		}
-		changed = append(changed, key)
-		if value, exists := expected[key]; exists {
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				return nil, nil, err
-			}
-			actual[key] = encoded
-		} else {
-			delete(actual, key)
+		if !reflect.DeepEqual(actual[key], expected[key]) {
+			return fmt.Errorf("旧配置的 %s 与受管策略不一致，已保留原配置及防护；请重新生成并重载", key)
 		}
 	}
-	if len(changed) == 0 {
-		return data, nil, nil
+	devices, err := g.deviceRules()
+	if err != nil {
+		return err
 	}
-	updated, err := json.MarshalIndent(actual, "", "  ")
-	return updated, changed, err
+	sources, err := protectedDeviceSources(devices)
+	if err != nil {
+		return err
+	}
+	persisted, err := svc.deviceProtection.Sources()
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(persisted, sources) {
+		return fmt.Errorf("旧配置与持久防泄漏范围不一致，请重新生成并重载")
+	}
+	if _, macs := splitDeviceSources(sources); len(macs) > 0 {
+		inbounds, err := g.generateInbounds(request.InboundListen, request.InboundPort, request.TUNIPv4Address, request.TUNIPv6Address)
+		if err != nil {
+			return err
+		}
+		want, _ := json.Marshal(inbounds)
+		got, _ := json.Marshal(actual["inbounds"])
+		var expected, actual interface{}
+		if json.Unmarshal(want, &expected) != nil || json.Unmarshal(got, &actual) != nil || !reflect.DeepEqual(actual, expected) {
+			return fmt.Errorf("旧 MAC 设备配置的入口无法核验，请重新生成并重载")
+		}
+	}
+	snapshot.Manifest = &coreConfigManifest{
+		Digest: coreConfigDigest(snapshot.Data), Policy: policy, Request: *request, Sources: sources,
+	}
+	logging.Info("device_protection.config", "已核验旧配置含现有 %d 个受管设备范围", len(sources))
+	return nil
 }

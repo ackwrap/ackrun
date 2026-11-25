@@ -63,17 +63,21 @@ func validateDeviceCollection(req *model.ProxyCollectionRequest) error {
 }
 
 func (s *ConfigGeneratorService) deviceRules() ([]model.RouteRule, error) {
-	return enabledDeviceRules(s.store)
-}
-
-func enabledDeviceRules(db *store.Store) ([]model.RouteRule, error) {
-	if db.GetProxyMode() != "rule" {
+	if s.store.GetProxyMode() != "rule" {
 		return nil, nil
 	}
-	rules, err := db.ListRouteRules()
+	rules, err := s.routeRules()
 	if err != nil {
 		return nil, err
 	}
+	return enabledDeviceRulesFrom(rules)
+}
+
+func enabledDeviceRules(db *store.Store) ([]model.RouteRule, error) {
+	return (&ConfigGeneratorService{store: db}).deviceRules()
+}
+
+func enabledDeviceRulesFrom(rules []model.RouteRule) ([]model.RouteRule, error) {
 	var devices []model.RouteRule
 	for _, rule := range rules {
 		if !rule.Enabled || rule.RuleType != "source_ip_cidr" {
@@ -110,7 +114,7 @@ func (s *ConfigGeneratorService) validateDevicePolicies() error {
 	if len(deviceRuleCIDRs(rules)) > 128 {
 		return fmt.Errorf("所有启用设备规则合计最多支持 128 个地址范围")
 	}
-	collections, err := s.store.ListProxyCollectionsWithNodes()
+	collections, err := s.routeCollections()
 	if err != nil {
 		return err
 	}

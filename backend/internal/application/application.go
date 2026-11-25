@@ -103,6 +103,9 @@ func New(options Options) (*Application, error) {
 	if _, migrateErr := dnsSvc.MigrateIndependentCache(""); migrateErr != nil {
 		logging.Error("dns.global.migrate", "启动时 DNS 缓存配置迁移失败: %v", migrateErr)
 	}
+	if err := singboxSvc.PreserveSelectedCoreConfig(); err != nil {
+		logging.Error("core.config", "保留原有配置快照失败: %v", err)
+	}
 	if _, backupErr := configSvc.ListBackups(); backupErr != nil {
 		logging.Error("config.backup", "启动时整理配置备份失败: %v", backupErr)
 	}
@@ -128,7 +131,6 @@ func New(options Options) (*Application, error) {
 	nodeSvc.SetRealtimeService(realtimeSvc)
 	nodeSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
 	nodeSvc.SetCoreExitIPProbe(singboxSvc.ProbeNodeExitIP)
-	routeRuleSvc.SetDeviceProtectionCore(singboxSvc)
 	settingsSvc.SetGeoSourcePreparer(routeRuleSvc)
 	proxyCollectionSvc := service.NewProxyCollectionService(db, realtimeSvc)
 	proxyCollectionSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
@@ -138,7 +140,8 @@ func New(options Options) (*Application, error) {
 	nodeExposureSvc := service.NewNodeExposureService(db)
 	nodeExposureRuntime := service.NewEmbeddedNodeExposureRuntime(singboxSvc)
 	nodeExposureSvc.SetRuntimeDependencies(nodeExposureRuntime, singboxSvc)
-	singboxSvc.SetStartHooks(configGenSvc.EnsureRuntimeAPIConfig, nodeExposureSvc.SyncRuntime)
+	singboxSvc.SetRuntimeAPISecret(coreAPIToken)
+	singboxSvc.SetStartHooks(nil, nodeExposureSvc.SyncRuntime)
 	settingsSvc.SetModeDependencies(singboxSvc, configGenSvc)
 	settingsSvc.SetConnectivitySettingsHook(proxyCollectionSvc.RefreshHealthCheckJobs)
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)

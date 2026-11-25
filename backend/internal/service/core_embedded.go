@@ -30,6 +30,7 @@ type EmbeddedCoreInstance interface {
 type embeddedRun struct {
 	instance     EmbeddedCoreInstance
 	config       []byte
+	snapshot     *coreConfigSnapshot
 	logValues    any
 	cancel       context.CancelFunc
 	exited       chan struct{}
@@ -130,19 +131,13 @@ func redactCoreCheckValues(message string, value any) string {
 
 // Callers hold the normal network lifecycle locks and mu. The lease stays
 // open as long as this library may own listeners or TUN resources.
-func (svc *SingboxService) startEmbeddedLocked(data []byte, releaseLease func()) (*coreStartResult, error) {
-	if err := svc.validateProtectedConfigFrom(func() ([]byte, error) { return data, nil }); err != nil {
-		return nil, fmt.Errorf("设备防泄漏启动校验失败: %w", err)
-	}
-	tunState, err := parseActiveTUNState(data)
-	if err != nil {
-		return nil, err
-	}
+func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLease func()) (*coreStartResult, error) {
+	tunState := plan.network
 	dnsmasqTakeover, err := svc.shouldActivateDNSMasqTakeover(tunState)
 	if err != nil {
 		return nil, err
 	}
-	run, err := newEmbeddedRun(svc.embeddedCore, data, func(source, line string) {
+	run, err := newEmbeddedRun(svc.embeddedCore, plan.snapshot.Data, func(source, line string) {
 		entry := svc.coreLogs.Append(source, time.Now().UnixMilli(), line)
 		svc.realtime.Broadcast("core.log", entry)
 	})
@@ -168,6 +163,7 @@ func (svc *SingboxService) startEmbeddedLocked(data []byte, releaseLease func())
 	svc.realtime.Broadcast("core.status", map[string]any{"status": "starting", "pid": 0})
 	svc.lastError = ""
 	run.releaseLease = releaseLease
+	run.snapshot = plan.snapshot
 	run.tun = tunState.Enabled
 	svc.embeddedRun = run
 	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
@@ -298,8 +294,11 @@ func (svc *SingboxService) cleanupStoppedCore(lockErr error, flushDNS bool) erro
 	return svc.recoverStoppedState(flushDNS, false)
 }
 
-func (svc *SingboxService) restoreEmbeddedConfig(previous []byte, reloadErr error) (*model.ActionResponse, error) {
-	_, restoreErr := svc.startAndSync(func() ([]byte, error) { return previous, nil })
+func (svc *SingboxService) restoreEmbeddedConfig(previous *coreConfigSnapshot, reloadErr error) (*model.ActionResponse, error) {
+	plan, restoreErr := svc.checkCoreLaunch(previous)
+	if restoreErr == nil {
+		_, restoreErr = svc.startAndSync(plan)
+	}
 	if restoreErr != nil {
 		return nil, svc.reportEmbeddedFailure(fmt.Errorf("重载失败: %v；恢复旧实例失败: %w", reloadErr, restoreErr))
 	}

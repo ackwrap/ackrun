@@ -155,6 +155,10 @@ func (p *Paths) ActiveConfigMarkerPath() string {
 	return filepath.Join(p.ConfigDir, activeConfigMarkerName)
 }
 
+func (p *Paths) AppliedCoreConfigPath() string {
+	return filepath.Join(p.DataDir, ".applied-core-config")
+}
+
 func (p *Paths) AppUpdateRestoreMarkerPath() string {
 	return filepath.Join(p.DataDir, ".restore-core-after-update")
 }

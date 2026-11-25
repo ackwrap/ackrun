@@ -29,6 +29,6 @@ func (svc *SingboxService) prepareNetworkOwnership(state activeTUNState) (bool, 
 // including edits that remove TUN just before a restart.
 func (svc *SingboxService) rememberRunningNetwork(state activeTUNState) {
 	svc.runningTUN = state.ManagesRoutes
-	svc.runningDeviceIPs = append([]string(nil), state.DeviceDNSCIDRs...)
+	svc.runningDeviceIPs = appendUniqueStrings(append([]string(nil), state.DeviceSources...), state.DeviceDNSCIDRs...)
 	svc.runningFakeIPCIDRs.Store(&state.FakeIPCIDRs)
 }

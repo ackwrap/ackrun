@@ -212,16 +212,16 @@ async function saveRule() {
       : await api.createRouteRule(body);
     show(
       isFinalStrategyRule(editing.value)
-        ? "最终策略已更新"
+        ? "最终策略草稿已更新，尚未生效"
         : editing.value
-          ? "规则已更新"
-          : "规则已添加",
+          ? "规则草稿已更新，尚未生效"
+          : "规则草稿已添加，尚未生效",
     );
     formOpen.value = false;
     resetRule();
     await load();
     if (isDevice) {
-      show("设备规则已保存，请完成固定节点绑定；新规则在绑定后启用");
+      show("设备规则草稿已保存，请完成固定节点绑定；当前核心不受影响");
       await openRuleStrategy(saved, requestedEnabled);
     }
   } catch (e: any) {
@@ -249,7 +249,7 @@ function cancelNewRuleStrategy() {
 async function finishNewRule() {
   newRuleDraft.value = null;
   resetRule();
-  show("规则与代理策略已添加");
+  show("规则与代理策略已保存为草稿，尚未生效");
   await load();
 }
 async function openRuleStrategy(
@@ -307,7 +307,7 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
       });
     }
     closeRuleStrategy();
-    show("代理策略已保存");
+    show("代理策略已保存为草稿，尚未生效");
     await load();
   } catch (e) {
     strategyError.value = `策略保存失败：${e instanceof Error ? e.message : "请求失败"}`;
@@ -330,6 +330,7 @@ async function toggleRule(r: RouteRule) {
       priority: r.priority,
       rule_type: r.rule_type,
       values: r.values,
+      direct_domains: r.direct_domains,
       outbound: r.outbound,
       invert: r.invert,
     });
@@ -342,7 +343,7 @@ async function removeRule() {
   if (!pending.value) return;
   try {
     await api.deleteRouteRule(pending.value.id);
-    show("规则已删除");
+    show("规则已从草稿中删除，当前核心不受影响");
     pending.value = null;
     await load();
   } catch (e: any) {
@@ -636,11 +637,10 @@ onBeforeUnmount(() => clearInterval(poll));
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader title="规则管理" /><Toast
-      :message="message"
-      :type="messageType"
-      @dismiss="message = ''"
-    />
+    <PageHeader
+      title="规则管理"
+      description="修改仅保存为草稿，不改变当前流量和防泄漏范围。在「配置生成」中生成并保存后，到控制面板点击「重载配置」才会应用。"
+    /><Toast :message="message" :type="messageType" @dismiss="message = ''" />
     <div v-if="loading" class="py-20 text-center">加载中...</div>
     <template v-else
       ><GeoDatabaseSection

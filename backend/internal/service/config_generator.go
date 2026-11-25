@@ -53,45 +53,14 @@ type ConfigGeneratorService struct {
 	dnsmasqSupported      func() bool
 	nodeBypassLookup      func(context.Context, string) ([]net.IP, error)
 	runtimeAPISecret      string
+	routingPolicy         *coreRoutingPolicy
+	generatedManifest     *coreConfigManifest // configMu, paired with the validated temp file
 	configMu              sync.Mutex
 	coreRestartGeneration atomic.Uint64
 }
 
 func (s *ConfigGeneratorService) SetRuntimeAPISecret(secret string) {
 	s.runtimeAPISecret = strings.TrimSpace(secret)
-}
-
-func (s *ConfigGeneratorService) EnsureRuntimeAPIConfig() error {
-	if s.runtimeAPISecret == "" {
-		return errors.New("核心运行时 API 密钥未初始化")
-	}
-	configPath, exists, err := s.paths.ActiveConfigPath()
-	if err != nil {
-		return fmt.Errorf("读取活动配置路径: %w", err)
-	}
-	if !exists {
-		return errors.New("活动配置不存在")
-	}
-	content, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("读取活动配置: %w", err)
-	}
-	var config map[string]interface{}
-	if err := json.Unmarshal(content, &config); err != nil {
-		return fmt.Errorf("解析活动配置: %w", err)
-	}
-	if runtimeAPIServiceMatches(config["services"], s.runtimeAPISecret) {
-		return nil
-	}
-	logging.Info("config_generator.reconcile", "活动配置缺少核心运行时 API，重新生成配置")
-	result, err := s.ReconcileCurrent()
-	if err != nil {
-		return err
-	}
-	if result != nil && !result.Valid {
-		return fmt.Errorf("配置校验失败: %s", result.Error)
-	}
-	return nil
 }
 
 func runtimeAPIServiceMatches(rawServices interface{}, secret string) bool {
@@ -140,7 +109,7 @@ func (s *ConfigGeneratorService) Generate(req *model.ConfigGenerateRequest) (*mo
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	result, err := s.generateLocked(req)
+	result, err := s.generateCandidateLocked(req)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +134,11 @@ func (s *ConfigGeneratorService) GenerateCurrent() (*model.ConfigGenerateRespons
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	return s.generateCurrentLocked()
+	req, err := s.currentGenerateRequest()
+	if err != nil {
+		return nil, err
+	}
+	return s.generateCandidateLocked(req)
 }
 
 // GetGenerateRequest 返回最近一次校验通过的生成参数。
@@ -183,6 +156,13 @@ func (s *ConfigGeneratorService) ReconcileCurrent() (*model.ConfigGenerateRespon
 // ReconcileCurrentWithCallback keeps configuration-visible updates blocked until
 // the caller has loaded the applied configuration into the running core.
 func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() error) (*model.ConfigGenerateResponse, error) {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
+		result, err := s.reconcileAppliedCoreConfig()
+		if err == nil && result.Valid && afterApply != nil {
+			err = afterApply()
+		}
+		return result, err
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
@@ -222,6 +202,17 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 // ReconcileCurrentForScheduledRestart regenerates and applies the latest
 // database state before performing exactly one scheduled core restart.
 func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRestartGeneration uint64) (*model.ConfigGenerateResponse, error) {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
+		result, err := s.reconcileAppliedCoreConfig()
+		if err != nil || !result.Valid {
+			return result, err
+		}
+		if _, err := core.ScheduledRestart(); err != nil {
+			return result, fmt.Errorf("定时重启核心失败: %w", err)
+		}
+		s.coreRestartGeneration.Add(1)
+		return result, nil
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
@@ -264,6 +255,7 @@ func (s *ConfigGeneratorService) CoreRestartGeneration() uint64 {
 }
 
 func (s *ConfigGeneratorService) discardGeneratedConfig() {
+	s.generatedManifest = nil
 	tmpPath := filepath.Join(s.paths.DataDir, "config.tmp.json")
 	if err := os.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
 		logging.Info("config_generator.reconcile", "删除未变更的生成配置失败: %v", err)
@@ -290,6 +282,14 @@ func (s *ConfigGeneratorService) generatedConfigMatchesActive() (bool, error) {
 }
 
 func (s *ConfigGeneratorService) generateCurrentLocked() (*model.ConfigGenerateResponse, error) {
+	req, err := s.currentGenerateRequest()
+	if err != nil {
+		return nil, err
+	}
+	return s.generateLocked(req)
+}
+
+func (s *ConfigGeneratorService) currentGenerateRequest() (*model.ConfigGenerateRequest, error) {
 	req, err := s.loadConfigGenerateRequest()
 	if err != nil {
 		return nil, err
@@ -304,7 +304,7 @@ func (s *ConfigGeneratorService) generateCurrentLocked() (*model.ConfigGenerateR
 			LogLevel:        s.store.GetLogLevel(),
 		}
 	}
-	return s.generateLocked(req)
+	return req, nil
 }
 
 func (s *ConfigGeneratorService) loadConfigGenerateRequest() (*model.ConfigGenerateRequest, error) {
@@ -672,11 +672,11 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 	outbounds = append(outbounds, directOutbound)
 
 	// 2. 获取所有启用的代理集合
-	collections, err := s.store.ListProxyCollectionsWithNodes()
+	collections, err := s.routeCollections()
 	if err != nil {
 		return nil, nil, err
 	}
-	routeRules, err := s.store.ListRouteRules()
+	routeRules, err := s.routeRules()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -938,7 +938,7 @@ func (s *ConfigGeneratorService) appendDirectStrategyOutbounds(outbounds, endpoi
 			tags[tag] = true
 		}
 	}
-	rules, err := s.store.ListRouteRules()
+	rules, err := s.routeRules()
 	if err != nil {
 		return nil, err
 	}
@@ -992,7 +992,7 @@ func (s *ConfigGeneratorService) dnsNeedsProxyFinal(_ string) (bool, error) {
 	case "direct":
 		return false, nil
 	case "rule":
-		rules, err := s.store.ListRouteRules()
+		rules, err := s.routeRules()
 		if err != nil {
 			return false, fmt.Errorf("读取 DNS 防泄漏关联路由规则失败: %w", err)
 		}
@@ -2389,11 +2389,11 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 
 	if proxyMode == "rule" {
 		// 规则模式：加载所有启用的规则
-		rules, err := s.store.ListRouteRules()
+		rules, err := s.routeRules()
 		if err != nil {
 			return nil, err
 		}
-		subscriptions, err := s.store.ListRouteRuleSubscriptions()
+		subscriptions, err := s.routeSubscriptions()
 		if err != nil {
 			return nil, err
 		}
@@ -3313,7 +3313,7 @@ func selectDefaultDomainResolver(settings *model.DNSGlobalSettings, servers []mo
 
 func (s *ConfigGeneratorService) enabledRouteRuleSubscriptionTags() map[string]bool {
 	tags := map[string]bool{}
-	subscriptions, err := s.store.ListRouteRuleSubscriptions()
+	subscriptions, err := s.routeSubscriptions()
 	if err != nil {
 		return tags
 	}
@@ -3327,11 +3327,11 @@ func (s *ConfigGeneratorService) enabledRouteRuleSubscriptionTags() map[string]b
 
 func (s *ConfigGeneratorService) routeRuleOutboundOverrides() (map[int64]string, error) {
 	overrides := make(map[int64]string)
-	collections, err := s.store.ListProxyCollectionsWithNodes()
+	collections, err := s.routeCollections()
 	if err != nil {
 		return nil, fmt.Errorf("读取策略组规则绑定失败: %w", err)
 	}
-	rules, err := s.store.ListRouteRules()
+	rules, err := s.routeRules()
 	if err != nil {
 		return nil, fmt.Errorf("读取策略组关联规则失败: %w", err)
 	}
@@ -3436,6 +3436,22 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 		validationError = redactConfigFileValuesFromMessage(validationError, stagedPath)
 		return fmt.Errorf("应用配置前验证失败: %s", redactAccessToken(s.redactConfigSecrets(validationError)))
 	}
+	if manifest := s.generatedManifest; manifest != nil {
+		data, err := os.ReadFile(stagedPath)
+		if err != nil {
+			return fmt.Errorf("读取已校验的候选配置: %w", err)
+		}
+		if coreConfigDigest(data) != manifest.Digest {
+			return errors.New("候选配置已变化，请重新生成")
+		}
+		record, err := json.Marshal(manifest)
+		if err != nil {
+			return err
+		}
+		if err := s.store.SetSavedCoreConfigManifest(filepath.Base(targetPath), record); err != nil {
+			return fmt.Errorf("保存候选配置策略: %w", err)
+		}
+	}
 
 	// 3. 先复制旧配置作为备份，再原子替换正式配置。
 	// 替换失败时原配置仍位于正式路径，不需要二次回滚。
@@ -3464,6 +3480,7 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 	if err := os.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
 		logging.Info("config_generator.apply", "删除临时配置失败: %v", err)
 	}
+	s.generatedManifest = nil
 
 	return nil
 }

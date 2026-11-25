@@ -213,7 +213,11 @@ func writeDNSMasqTakeoverState(path string, state dnsmasqTakeoverState) error {
 	if err != nil {
 		return err
 	}
-	staged, err := os.CreateTemp(filepath.Dir(path), ".dnsmasq-state-*.tmp")
+	return writePrivateStateFile(path, data)
+}
+
+func writePrivateStateFile(path string, data []byte) error {
+	staged, err := os.CreateTemp(filepath.Dir(path), ".ackwrap-state-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -237,14 +241,14 @@ func writeDNSMasqTakeoverState(path string, state dnsmasqTakeoverState) error {
 	if err := atomicReplaceFile(stagedPath, path); err != nil {
 		return err
 	}
-	return syncDNSMasqStateDirectory(path)
+	return syncStateFileDirectory(path)
 }
 
 func removeDNSMasqTakeoverState(path string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return syncDNSMasqStateDirectory(path)
+	return syncStateFileDirectory(path)
 }
 
 func newDNSMasqLifecycle(p *paths.Paths) dnsmasqLifecycle {

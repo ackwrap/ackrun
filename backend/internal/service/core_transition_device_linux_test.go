@@ -158,8 +158,8 @@ func TestTransitionScopeIncludesRunningAndPersistedDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range deviceRuleCIDRs(devices) {
-		if !slices.Contains(sources, want) {
-			t.Fatal("lost configured source", want)
+		if slices.Contains(sources, want) {
+			t.Fatal("transition used an unapplied device", want)
 		}
 	}
 }

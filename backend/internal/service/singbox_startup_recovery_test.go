@@ -67,8 +67,8 @@ func TestStartupValidatesReplacementBeforeRecovery(t *testing.T) {
 			block: func() error { t.Fatal("invalid replacement entered recovery"); return nil },
 		},
 	}
-	_, err := svc.start(func() ([]byte, error) { return nil, errors.New("synthetic invalid config") })
-	if err == nil || !strings.Contains(err.Error(), "synthetic invalid config") {
+	_, err := svc.checkCoreLaunch(&coreConfigSnapshot{Data: []byte("synthetic invalid config")})
+	if err == nil {
 		t.Fatalf("replacement validation failure lost: %v", err)
 	}
 }

@@ -191,7 +191,12 @@ func (s *Store) ListProxyCollectionsWithNodes() ([]*model.ProxyCollectionWithNod
 	if err != nil {
 		return nil, err
 	}
+	return s.ResolveProxyCollections(collections)
+}
 
+// ResolveProxyCollections resolves the node groups referenced by a set of
+// collection definitions, which may be from a previously applied config.
+func (s *Store) ResolveProxyCollections(collections []*model.ProxyCollection) ([]*model.ProxyCollectionWithNodes, error) {
 	result := []*model.ProxyCollectionWithNodes{}
 	for _, pc := range collections {
 		var nodeUIDs []string

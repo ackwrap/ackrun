@@ -71,6 +71,7 @@ func (svc *RouteRuleService) Share() (*model.RouteRuleShareResponse, error) {
 }
 
 func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*model.RouteRuleImportResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if len(req.Code) > model.MaxRouteRuleShareCodeSize {
 		return nil, fmt.Errorf("规则分享码超过 %d 字节限制", model.MaxRouteRuleShareCodeSize)
 	}

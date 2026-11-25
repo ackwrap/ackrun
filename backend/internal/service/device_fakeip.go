@@ -103,7 +103,20 @@ func (s *ConfigGeneratorService) deviceFakeIPCIDRs() ([]string, error) {
 }
 
 func (svc *SingboxService) deviceFakeIPCIDRs() ([]string, error) {
-	return svc.deviceFakeIPCIDRsFrom(svc.paths, nil)
+	applied, err := readAppliedCoreConfig(svc.paths)
+	if err != nil {
+		return nil, err
+	}
+	if applied == nil {
+		// First generation on older data still reserves pools from its
+		// selected file. Runtime recovery never reads a pending file.
+		return svc.deviceFakeIPCIDRsFrom(svc.paths, nil)
+	}
+	pools, err := configDeviceFakeIPCIDRs(applied.Data)
+	if err != nil {
+		return nil, err
+	}
+	return svc.deviceFakeIPCIDRsFrom(nil, pools)
 }
 
 func (svc *SingboxService) deviceFakeIPCIDRsFrom(p *paths.Paths, extra []string) ([]string, error) {

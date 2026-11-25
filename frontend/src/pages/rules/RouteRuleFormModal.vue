@@ -609,7 +609,7 @@ onBeforeUnmount(() => {
           class="rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs leading-5 text-[var(--text-secondary)]"
         >
           设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC
-          绑定须开启设备常驻防泄漏才能启动核心。防护开启时，请停止核心后再修改设备地址或启停规则。
+          绑定须开启设备常驻防泄漏才能启动核心。修改设备地址或启停规则时无需停止核心，保存仅更新草稿。
         </p>
 
         <label v-if="isDevice" class="block text-xs font-medium">

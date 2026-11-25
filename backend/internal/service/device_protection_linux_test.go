@@ -201,8 +201,8 @@ func TestDeviceProtectionRejectsIncompatibleOrFailedActivation(t *testing.T) {
 	}
 }
 
-func TestDeviceProtectionSettingsModesAndMutationLifecycle(t *testing.T) {
-	db, g, rules := devicePolicyFixture(t)
+func TestDeviceProtectionSettingsModesAndOptOut(t *testing.T) {
+	db, g, _ := devicePolicyFixture(t)
 	firewall, n := testDeviceProtection(t)
 	core := NewSingboxService(g.paths, nil, nil, db)
 	core.deviceProtection = firewall
@@ -238,26 +238,15 @@ func TestDeviceProtectionSettingsModesAndMutationLifecycle(t *testing.T) {
 	if err := core.restoreDeviceProtection(); err != nil {
 		t.Fatal(err)
 	}
-	routes := NewRouteRuleService(db, g.paths, nil)
-	routes.SetDeviceProtectionCore(core)
-	// Running-core checks must reject both settings and device-set mutations.
+	// Disabling the guard itself is still a separate explicit operation.
 	core.embeddedRun = &embeddedRun{}
 	if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}); err == nil {
 		t.Fatal("protection disabled while core was running")
 	}
-	if _, err := routes.Delete(rules[1].ID); err == nil {
-		t.Fatal("device removed while core was running")
-	}
 	core.embeddedRun = nil
-	if _, err := routes.Delete(rules[1].ID); err != nil {
-		t.Fatal(err)
-	}
 	sources, err := firewall.Sources()
-	if err != nil || len(sources) != 2 {
-		t.Fatalf("device set not synchronized: %v %v", sources, err)
-	}
-	if _, err := routes.Delete(rules[0].ID); err == nil {
-		t.Fatal("last protected rule removed without opt-out")
+	if err != nil || len(sources) != 3 {
+		t.Fatalf("initial device set not preserved: %v %v", sources, err)
 	}
 	if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}); err != nil {
 		t.Fatal(err)
@@ -342,33 +331,37 @@ func TestDeviceProtectionValidatesManagedConfigBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := map[string]interface{}{"route": route, "dns": dns, "outbounds": outbounds, "inbounds": inbounds}
-	path := filepath.Join(t.TempDir(), "active.json")
-	write := func() {
+	validate := func() error {
 		t.Helper()
-		data, _ := json.Marshal(config)
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		data, err := json.Marshal(config)
+		if err != nil {
 			t.Fatal(err)
 		}
+		plan, err := core.checkCoreLaunch(&coreConfigSnapshot{Data: data})
+		if err != nil {
+			return err
+		}
+		return core.verifyCoreProtection(plan)
 	}
-	write()
-	if err := core.validateProtectedConfig(path); err != nil {
+	core.embeddedCore = embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return embeddedInstanceFixture{}, nil
+	}}
+	if err := validate(); err != nil {
 		t.Fatal(err)
 	}
 	tun := inbounds[0].(map[string]interface{})
 	tun["exclude_interface"] = []string{"easytier-tun"}
-	write()
-	if err := core.validateProtectedConfig(path); err == nil || !strings.Contains(err.Error(), "接口排除") {
+	if err := validate(); err == nil || !strings.Contains(err.Error(), "接口排除") {
 		t.Fatalf("unapproved config exemption accepted: %v", err)
 	}
 	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{Rules: []model.TrafficBypassRule{{Type: "interface", Value: "easytier-tun"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.validateProtectedConfig(path); err != nil {
+	if err := validate(); err != nil {
 		t.Fatalf("explicit interface exemption rejected: %v", err)
 	}
 	route["rules"] = []interface{}{}
-	write()
-	if err := core.validateProtectedConfig(path); err == nil {
+	if err := validate(); err == nil {
 		t.Fatal("old config without device bindings was accepted")
 	}
 }
