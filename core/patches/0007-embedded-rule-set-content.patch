@@ -1,0 +1,179 @@
+diff --git a/route/rule/rule_set_remote.go b/route/rule/rule_set_remote.go
+index 10b1f13c184ae6ffc95a6c75fe5e1076d7c2cdf8..71b6ad9ef00f8256afe680e10084ae85cd2cb841 100644
+--- a/route/rule/rule_set_remote.go
++++ b/route/rule/rule_set_remote.go
+@@ -32,6 +32,13 @@ import (
+ 
+ var _ adapter.RuleSet = (*RemoteRuleSet)(nil)
+ 
++// RemoteRuleSetLoader provides encoded rule-set content to an embedded core.
++type RemoteRuleSetLoader func(context.Context) ([]byte, error)
++
++// RemoteRuleSetResolver is registered by the embedding application. A nil
++// loader leaves the rule set on the normal HTTP path.
++type RemoteRuleSetResolver func(tag, url string, options option.RemoteRuleSet) (RemoteRuleSetLoader, error)
++
+ type RemoteRuleSet struct {
+ 	ctx            context.Context
+ 	cancel         context.CancelFunc
+@@ -44,6 +51,7 @@ type RemoteRuleSet struct {
+ 	options        option.RuleSet
+ 	updateInterval time.Duration
+ 	httpClient     *http.Client
++	loadContent    RemoteRuleSetLoader
+ 	access         sync.RWMutex
+ 	rules          []adapter.HeadlessRule
+ 	metadata       adapter.RuleSetMetadata
+@@ -56,6 +64,15 @@ type RemoteRuleSet struct {
+ }
+ 
+ func NewRemoteRuleSet(ctx context.Context, logger logger.ContextLogger, tag string, options option.RuleSet) (*RemoteRuleSet, error) {
++	url := strings.ReplaceAll(options.RemoteOptions.URL, C.RuleSetTagPlaceholder, tag)
++	var loadContent RemoteRuleSetLoader
++	if resolver := service.FromContext[RemoteRuleSetResolver](ctx); resolver != nil {
++		var err error
++		loadContent, err = resolver(tag, url, options.RemoteOptions)
++		if err != nil {
++			return nil, err
++		}
++	}
+ 	ctx, cancel := context.WithCancel(ctx)
+ 	var updateInterval time.Duration
+ 	if options.RemoteOptions.UpdateInterval > 0 {
+@@ -68,7 +85,6 @@ func NewRemoteRuleSet(ctx context.Context, logger logger.ContextLogger, tag stri
+ 		initialPath = filemanager.BasePath(ctx, strings.ReplaceAll(options.RemoteOptions.InitialPath, C.RuleSetTagPlaceholder, tag))
+ 		initialPath, _ = filepath.Abs(initialPath)
+ 	}
+-	url := strings.ReplaceAll(options.RemoteOptions.URL, C.RuleSetTagPlaceholder, tag)
+ 	return &RemoteRuleSet{
+ 		ctx:            ctx,
+ 		cancel:         cancel,
+@@ -80,6 +96,7 @@ func NewRemoteRuleSet(ctx context.Context, logger logger.ContextLogger, tag stri
+ 		initialPath:    initialPath,
+ 		options:        options,
+ 		updateInterval: updateInterval,
++		loadContent:    loadContent,
+ 		pauseManager:   service.FromContext[pause.Manager](ctx),
+ 	}, nil
+ }
+@@ -89,17 +106,21 @@ func (s *RemoteRuleSet) Name() string {
+ }
+ 
+ func (s *RemoteRuleSet) String() string {
+-	return strings.Join(F.MapToString(s.rules), " ")
++	return strings.Join(F.MapToString(s.snapshotRules()), " ")
+ }
+ 
+ func (s *RemoteRuleSet) StartContext(ctx context.Context, startContext *adapter.HTTPStartContext) error {
+ 	s.cacheFile = service.FromContext[adapter.CacheFile](s.ctx)
+-	transport, err := s.resolveTransport()
+-	if err != nil {
+-		return E.Cause(err, "create rule-set http client")
++	var err error
++	if s.loadContent == nil {
++		var transport adapter.HTTPTransport
++		transport, err = s.resolveTransport()
++		if err != nil {
++			return E.Cause(err, "create rule-set http client")
++		}
++		startContext.Register(transport)
++		s.httpClient = &http.Client{Transport: transport}
+ 	}
+-	startContext.Register(transport)
+-	s.httpClient = &http.Client{Transport: transport}
+ 	if s.cacheFile != nil {
+ 		savedSet := s.cacheFile.LoadRuleSet(s.tag)
+ 		if savedSet != nil {
+@@ -161,6 +182,8 @@ func (s *RemoteRuleSet) DecRef() {
+ }
+ 
+ func (s *RemoteRuleSet) Cleanup() {
++	s.access.Lock()
++	defer s.access.Unlock()
+ 	if s.refs.Load() == 0 {
+ 		s.rules = nil
+ 	}
+@@ -214,6 +237,10 @@ func (s *RemoteRuleSet) loadBytes(content []byte) error {
+ 		return err
+ 	}
+ 	s.access.Lock()
++	if err := s.ctx.Err(); err != nil {
++		s.access.Unlock()
++		return err
++	}
+ 	s.metadata = metadata
+ 	s.rules = rules
+ 	callbacks := s.callbacks.Array()
+@@ -228,12 +255,22 @@ func (s *RemoteRuleSet) updateOnce() {
+ 	err := s.fetch(s.ctx, false)
+ 	if err != nil {
+ 		s.logger.Error("fetch rule-set ", s.tag, ": ", err)
+-	} else if s.refs.Load() == 0 {
+-		s.rules = nil
++	} else {
++		s.Cleanup()
+ 	}
+ }
+ 
+ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
++	if s.loadContent != nil {
++		content, err := s.loadContent(ctx)
++		if err != nil {
++			return err
++		}
++		if err := ctx.Err(); err != nil {
++			return err
++		}
++		return s.applyContent(content, "")
++	}
+ 	s.logger.Debug("updating rule-set ", s.tag, " from URL: ", s.url)
+ 	request, err := http.NewRequest("GET", s.url, nil)
+ 	if err != nil {
+@@ -275,13 +312,16 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	err = s.loadBytes(content)
++	return s.applyContent(content, response.Header.Get("Etag"))
++}
++
++func (s *RemoteRuleSet) applyContent(content []byte, etag string) error {
++	err := s.loadBytes(content)
+ 	if err != nil {
+ 		return err
+ 	}
+-	eTagHeader := response.Header.Get("Etag")
+-	if eTagHeader != "" {
+-		s.lastEtag = eTagHeader
++	if etag != "" {
++		s.lastEtag = etag
+ 	}
+ 	s.lastUpdated = time.Now()
+ 	if s.cacheFile != nil {
+@@ -324,15 +364,23 @@ func (s *RemoteRuleSet) resolveTransport() (adapter.HTTPTransport, error) {
+ }
+ 
+ func (s *RemoteRuleSet) Close() error {
+-	s.rules = nil
+ 	s.cancel()
++	s.access.Lock()
++	s.rules = nil
++	s.access.Unlock()
+ 	return nil
+ }
+ 
++func (s *RemoteRuleSet) snapshotRules() []adapter.HeadlessRule {
++	s.access.RLock()
++	defer s.access.RUnlock()
++	return s.rules
++}
++
+ func (s *RemoteRuleSet) Match(metadata *adapter.InboundContext) bool {
+-	return matchAnyHeadlessRule(s.rules, metadata)
++	return matchAnyHeadlessRule(s.snapshotRules(), metadata)
+ }
+ 
+ func (s *RemoteRuleSet) mergeableRule() *DefaultHeadlessRule {
+-	return mergeableRuleIn(s.rules)
++	return mergeableRuleIn(s.snapshotRules())
+ }

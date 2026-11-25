@@ -49,7 +49,7 @@ func RegisterRoutes(
 	dashboardH := handler.NewDashboardHandler(dashboardSvc)
 	sshHostH := handler.NewSSHHostHandler(sshHostSvc)
 
-	clashProxyH := handler.NewClashProxyHandler(settingsSvc, singboxSvc)
+	clashProxyH := handler.NewClashProxyHandler(singboxSvc)
 
 	v1 := r.Group("/api/v1")
 	v1.Use(configMutationMiddleware(reconcileSvc))
@@ -225,9 +225,9 @@ func RegisterRoutes(
 		v1.GET("/realtime/ws", realtimeH.HandleWS)
 
 		// 控制面板统计使用的 Clash API。
-		v1.GET("/clash/traffic", clashProxyH.Proxy)
-		v1.GET("/clash/connections", clashProxyH.Proxy)
-		v1.GET("/clash/proxies", clashProxyH.Proxy)
+		v1.GET("/clash/traffic", clashProxyH.Read)
+		v1.GET("/clash/connections", clashProxyH.Read)
+		v1.GET("/clash/proxies", clashProxyH.Read)
 		v1.PUT("/clash/proxies/*name", clashProxyH.SelectProxy)
 	}
 }

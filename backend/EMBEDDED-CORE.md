@@ -9,7 +9,7 @@
 Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标。本文不把本地构建、
 配置校验、回环转发或 Docker 验收当作真机通过。
 
-内嵌后仍存在的本机调用及处理顺序见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
+内嵌前的本机调用和各项迁移结果见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
 
 ## 已迁移的边界
 
@@ -37,7 +37,7 @@ Go 依赖仍由 `go.mod` / `go.sum` 固定。两个架构都将 Cronet 静态链
 遵循固定核心的 TLS 限制：不支持明文、跳过证书校验、自定义 ALPN 或 uTLS。
 Cronet 不使用 sing-box 的证书固定校验；这类出站若配置证书或公钥 SHA-256 固定，
 Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
-五个 Ackwrap 补丁全部链接，但 Tailscale/OpenVPN/OpenConnect 等旧版可选能力未迁移；
+Ackwrap 补丁随应用链接，但 Tailscale/OpenVPN/OpenConnect 等旧版可选能力未迁移；
 依赖它们的旧配置须在升级前核对。`experimental.debug`、自定义网络命名空间、
 系统代理接管和 NTP 写系统时钟等影响 Ackwrap 进程或主机的配置仍会被拒绝。
 对外分发前须审查 GPLv3 组合产物、对应源码和第三方告示（含 Cronet）。
@@ -160,7 +160,7 @@ FakeIP / Redir-Host 实际切换，以及出口 IP、节点测速、证书固定
 | --- | --- | --- |
 | OpenWrt Docker | 仅在授权测试机的独立容器；匹配目标 IPK 架构，支持 `/dev/net/tun`、nftables 的宿主内核；容器以 procd 启动，并有 `opkg`、fw4、dnsmasq。不给容器宿主网络或全特权，不挂载宿主配置。 | 验证 IPK 安装、启动、停止和升级路径；分别跑 Mixed、TUN、TUN + Mixed 和 NaiveProxy 合成对端。检查 auto_redirect、DNS 接管、节点暴露、鉴权和崩溃后恢复；运行中的 `network-repair --force` 应拒绝。容器缺少内核能力的用例标为未验证。 |
 | OpenWrt 测试路由器 | 独立测试设备、串口或管理旁路、双栈 LAN、备份、上一版已验证 IPK 和核心。使用 x86_64 / aarch64_generic 对应包。 | 分别记录三种入站模式的实际 LAN 转发；检查 FakeIP / Redir-Host、DNS/dnsmasq、fw4、防泄漏、软件/硬件 offload、进程退出及断电恢复。合成流量须无直连泄漏，管理访问不中断。Docker 不能替代这一项。 |
-| 补丁和性能 | 合成 SSR、VLESS 加密、证书固定、指定出站、测速与出口 IP 测试端；准备脱敏 Geo 样本与可回滚配置。 | 核对五个补丁的成功和拒绝路径；对比冷启动、重载中断、内存、CPU、包体积；重复启停监测端口、文件句柄和 goroutine 不持续增长。 |
+| 补丁和性能 | 合成 SSR、VLESS 加密、证书固定、指定出站、测速与出口 IP 测试端；准备脱敏 Geo 样本与可回滚配置。 | 核对补丁栈的成功和拒绝路径；对比冷启动、重载中断、内存、CPU、包体积；重复启停监测端口、文件句柄和 goroutine 不持续增长。 |
 
 异常恢复顺序：停止 procd/服务的自动拉起，确认 Ackwrap 进程和内嵌实例都退出，
 从管理旁路检查所有权记录与系统状态；需要时使用离线 `network-repair`，

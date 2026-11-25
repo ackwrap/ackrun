@@ -172,8 +172,8 @@ func (svc *SingboxService) startEmbeddedLocked(data []byte, releaseLease func())
 	svc.embeddedRun = run
 	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
 	startErr := func() (err error) {
-		// Some rule sets are fetched from Ackwrap's own HTTP server. Keep
-		// status reads available during library startup.
+		// Rule-set initialization can download from upstream. Keep status
+		// reads available during library startup.
 		svc.mu.Unlock()
 		defer svc.mu.Lock()
 		deadline := time.AfterFunc(coreStartupReadinessTimeout, run.cancel)

@@ -16,6 +16,10 @@ type proxySelectorFunc func(string, string) error
 
 func (f proxySelectorFunc) SelectProxy(group, member string) error { return f(group, member) }
 
+func (f proxySelectorFunc) ClashReadHandler() (http.Handler, error) {
+	return nil, service.ErrCoreNotReady
+}
+
 func TestClashProxySelection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, test := range []struct {
@@ -33,7 +37,7 @@ func TestClashProxySelection(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			const group = "香港 / Proxy?#%"
 			calls := 0
-			h := NewClashProxyHandler(nil, proxySelectorFunc(func(tag, member string) error {
+			h := NewClashProxyHandler(proxySelectorFunc(func(tag, member string) error {
 				calls++
 				if tag != group || member != "synthetic-node" {
 					t.Fatalf("unexpected selection: group=%q member=%q", tag, member)
@@ -66,7 +70,7 @@ func TestClashProxySelection(t *testing.T) {
 
 func TestClashProxySelectionRejectsInvalidRequest(t *testing.T) {
 	router := gin.New()
-	handler := NewClashProxyHandler(nil, proxySelectorFunc(func(string, string) error {
+	handler := NewClashProxyHandler(proxySelectorFunc(func(string, string) error {
 		t.Fatal("invalid request reached selector")
 		return nil
 	}))

@@ -1,0 +1,173 @@
+diff --git a/experimental/clashapi/connections.go b/experimental/clashapi/connections.go
+index 2cf0a714ba8f0ff32ec44ff975267ec5ac8bb00e..65bbd203c4d96209001a58ea7c27870086d8db74 100644
+--- a/experimental/clashapi/connections.go
++++ b/experimental/clashapi/connections.go
+@@ -3,6 +3,7 @@ package clashapi
+ import (
+ 	"bytes"
+ 	"context"
++	"math"
+ 	"net/http"
+ 	"strconv"
+ 	"time"
+@@ -13,7 +14,6 @@ import (
+ 	"github.com/sagernet/sing/common"
+ 	F "github.com/sagernet/sing/common/format"
+ 	"github.com/sagernet/sing/common/json"
+-	"github.com/sagernet/ws"
+ 	"github.com/sagernet/ws/wsutil"
+ 
+ 	"github.com/go-chi/chi/v5"
+@@ -111,24 +111,22 @@ func getConnections(ctx context.Context, trafficManager *trafficcontrol.Manager)
+ 			return
+ 		}
+ 
+-		conn, _, _, err := ws.UpgradeHTTP(r, w)
+-		if err != nil {
+-			return
+-		}
+-		defer conn.Close()
+-
+ 		intervalStr := r.URL.Query().Get("interval")
+-		interval := 1000
++		interval := time.Second
+ 		if intervalStr != "" {
+-			t, err := strconv.Atoi(intervalStr)
+-			if err != nil {
++			value, err := strconv.ParseInt(intervalStr, 10, 64)
++			if err != nil || value <= 0 || value > math.MaxInt64/int64(time.Millisecond) {
+ 				render.Status(r, http.StatusBadRequest)
+ 				render.JSON(w, r, ErrBadRequest)
+ 				return
+ 			}
+-
+-			interval = t
++			interval = time.Duration(value) * time.Millisecond
+ 		}
++		conn, peerDone, closeStream, err := upgradeReadStream(ctx, w, r)
++		if err != nil {
++			return
++		}
++		defer closeStream()
+ 
+ 		buf := &bytes.Buffer{}
+ 		sendSnapshot := func() error {
+@@ -144,12 +142,16 @@ func getConnections(ctx context.Context, trafficManager *trafficcontrol.Manager)
+ 			return
+ 		}
+ 
+-		tick := time.NewTicker(time.Millisecond * time.Duration(interval))
++		tick := time.NewTicker(interval)
+ 		defer tick.Stop()
+ 		for {
+ 			select {
+ 			case <-ctx.Done():
+ 				return
++			case <-r.Context().Done():
++				return
++			case <-peerDone:
++				return
+ 			case <-tick.C:
+ 			}
+ 			if err = sendSnapshot(); err != nil {
+diff --git a/experimental/clashapi/server.go b/experimental/clashapi/server.go
+index a8c99af36e4d3dcafe2e8c5fcf37d37e38ac8fa9..51061beb74f463562cae8c04259b33cab5cd353e 100644
+--- a/experimental/clashapi/server.go
++++ b/experimental/clashapi/server.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"errors"
++	"io"
+ 	"net"
+ 	"net/http"
+ 	"os"
+@@ -141,9 +142,32 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
+ 			r.Handle("/ui/*", http.StripPrefix("/ui/", http.FileServer(Dir(s.externalUI))))
+ 		})
+ 	}
++	// Expose only read routes to the embedding process. It authenticates
++	// its own callers; the external listener keeps its existing middleware.
++	reads := chi.NewRouter()
++	reads.Use(cors.Handler)
++	reads.Get("/proxies", getProxies(s))
++	reads.Get("/connections", getConnections(ctx, trafficManager))
++	reads.Get("/traffic", traffic(ctx, trafficManager))
++	service.MustRegisterPtr(ctx, &embeddedReadAPI{handler: reads})
+ 	return s, nil
+ }
+ 
++type embeddedReadAPI struct {
++	handler http.Handler
++}
++
++// EmbeddedReadHandler returns the read-only Clash handler for this instance,
++// even if it has no external listener. The embedding caller must authenticate
++// requests before dispatch.
++func EmbeddedReadHandler(ctx context.Context) http.Handler {
++	api := service.PtrFromContext[embeddedReadAPI](ctx)
++	if api == nil {
++		return nil
++	}
++	return api.handler
++}
++
+ func (s *Server) Name() string {
+ 	return "clash server"
+ }
+@@ -233,16 +257,42 @@ type Traffic struct {
+ 	Down int64 `json:"down"`
+ }
+ 
++func upgradeReadStream(ctx context.Context, w http.ResponseWriter, r *http.Request) (net.Conn, <-chan struct{}, func(), error) {
++	upgrader := ws.HTTPUpgrader{Timeout: 10 * time.Second, Header: w.Header()}
++	conn, rw, _, err := upgrader.Upgrade(r, w)
++	if err != nil {
++		if conn != nil {
++			_ = conn.Close()
++		}
++		return nil, nil, nil, err
++	}
++	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
++	peerDone := make(chan struct{})
++	go func() {
++		// These are read-only streams. Detect a disconnected client even
++		// when it requested a long interval or a write is blocked.
++		_, _ = io.Copy(io.Discard, rw.Reader)
++		close(peerDone)
++		_ = conn.Close()
++	}()
++	return conn, peerDone, func() {
++		stopClose()
++		_ = conn.Close()
++	}, nil
++}
++
+ func traffic(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w http.ResponseWriter, r *http.Request) {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		var conn net.Conn
++		var peerDone <-chan struct{}
+ 		if r.Header.Get("Upgrade") == "websocket" {
++			var closeStream func()
+ 			var err error
+-			conn, _, _, err = ws.UpgradeHTTP(r, w)
++			conn, peerDone, closeStream, err = upgradeReadStream(ctx, w, r)
+ 			if err != nil {
+ 				return
+ 			}
+-			defer conn.Close()
++			defer closeStream()
+ 		}
+ 
+ 		if conn == nil {
+@@ -258,6 +308,10 @@ func traffic(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w
+ 			select {
+ 			case <-ctx.Done():
+ 				return
++			case <-r.Context().Done():
++				return
++			case <-peerDone:
++				return
+ 			case <-tick.C:
+ 			}
+ 			buf.Reset()

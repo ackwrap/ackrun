@@ -70,6 +70,12 @@ func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService
 	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, embeddedCore: NewEmbeddedCore(), dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
 }
 
+// SetRuleSetContentService wires the shared content service during application
+// construction, before any requests or core lifecycle actions.
+func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
+	svc.embeddedCore = embeddedLibrary{ruleContent: content}
+}
+
 func (svc *SingboxService) SetStartHooks(beforeStart func() error, afterStart func(context.Context) error) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
@@ -519,8 +525,8 @@ func (svc *SingboxService) validateActiveConfigLocked() ([]byte, error) {
 	if err := svc.reconcileProtectedConfig(configPath); err != nil {
 		return nil, fmt.Errorf("同步设备防泄漏配置失败: %w", err)
 	}
-	if err := svc.migrateRuleSetAccessToken(configPath); err != nil {
-		return nil, err
+	if err := os.Chmod(configPath, 0600); err != nil {
+		return nil, fmt.Errorf("protect active config: %w", err)
 	}
 	data, err := os.ReadFile(configPath)
 	if err != nil {
@@ -534,52 +540,6 @@ func (svc *SingboxService) validateActiveConfigLocked() ([]byte, error) {
 
 func (svc *SingboxService) checkConfig(path string) error {
 	return checkEmbeddedFile(svc.embeddedCore, path)
-}
-
-func (svc *SingboxService) migrateRuleSetAccessToken(configPath string) error {
-	if err := os.Chmod(configPath, 0600); err != nil {
-		return fmt.Errorf("protect config before rule-set authentication migration: %w", err)
-	}
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("read config for rule-set authentication migration: %w", err)
-	}
-	migratedData, migrated, err := migrateInternalRuleSetAccessTokenData(
-		data,
-		internalAPIBaseURL(),
-		os.Getenv("ACKWRAP_API_TOKEN"),
-	)
-	if err != nil || migrated == 0 {
-		return err
-	}
-	stagedFile, err := os.CreateTemp(filepath.Dir(configPath), ".ackwrap-rule-set-auth-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create rule-set authentication migration file: %w", err)
-	}
-	stagedPath := stagedFile.Name()
-	defer os.Remove(stagedPath)
-	if err := stagedFile.Chmod(0600); err != nil {
-		stagedFile.Close()
-		return fmt.Errorf("protect rule-set authentication migration file: %w", err)
-	}
-	if _, err := stagedFile.Write(migratedData); err != nil {
-		stagedFile.Close()
-		return fmt.Errorf("write rule-set authentication migration file: %w", err)
-	}
-	if err := stagedFile.Close(); err != nil {
-		return fmt.Errorf("close rule-set authentication migration file: %w", err)
-	}
-	if err := svc.checkConfig(stagedPath); err != nil {
-		return fmt.Errorf("rule-set authentication migration validation failed: %w", err)
-	}
-	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, configPath, time.Now()); err != nil {
-		return fmt.Errorf("backup config before rule-set authentication migration: %w", err)
-	}
-	if err := atomicReplaceFile(stagedPath, configPath); err != nil {
-		return fmt.Errorf("apply rule-set authentication migration: %w", err)
-	}
-	logging.Info("config.migrate", "已更新 %d 个本机规则集认证 URL", migrated)
-	return nil
 }
 
 func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {

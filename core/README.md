@@ -2,9 +2,10 @@
 
 `sing-box/` points directly to the official SagerNet repository. The Ackwrap
 gitlink is the upstream pin; do not edit the submodule. This directory holds
-the ordered [Ackwrap patches](patches/series), initially migrated unchanged
-from the verified wrapper revision `956d2f87`. No separate wrapper repository
-or installed sing-box binary is required to build or run Ackwrap.
+the ordered [Ackwrap patches](patches/series). Patches 0001–0005 initially
+came from the verified wrapper revision `956d2f87`; later patches bridge the
+[embedded runtime](../backend/EMBEDDED-RUNTIME-MIGRATION.md). No separate
+wrapper repository or installed sing-box binary is required.
 
 From the repository root:
 

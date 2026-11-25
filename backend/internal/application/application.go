@@ -77,7 +77,9 @@ func New(options Options) (*Application, error) {
 	}()
 
 	coreLogSvc := service.NewCoreLogService()
+	routeRuleSvc := service.NewRouteRuleService(db, options.Paths, realtimeSvc)
 	singboxSvc := service.NewSingboxService(options.Paths, realtimeSvc, coreLogSvc, db)
+	singboxSvc.SetRuleSetContentService(routeRuleSvc)
 	sshHostSvc, err := service.NewSSHHostService(db, options.Paths, singboxSvc)
 	if err != nil {
 		stopToolLogEvents()
@@ -126,7 +128,6 @@ func New(options Options) (*Application, error) {
 	nodeSvc.SetRealtimeService(realtimeSvc)
 	nodeSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
 	nodeSvc.SetCoreExitIPProbe(singboxSvc.ProbeNodeExitIP)
-	routeRuleSvc := service.NewRouteRuleService(db, options.Paths, realtimeSvc)
 	routeRuleSvc.SetDeviceProtectionCore(singboxSvc)
 	settingsSvc.SetGeoSourcePreparer(routeRuleSvc)
 	proxyCollectionSvc := service.NewProxyCollectionService(db, realtimeSvc)

@@ -3,8 +3,6 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,80 +60,6 @@ func migrateManagedConfigData(data []byte) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("序列化 Ackwrap 配置迁移失败: %w", err)
 	}
 	return result, migrated, nil
-}
-
-func migrateInternalRuleSetAccessTokenData(data []byte, baseURL, token string) ([]byte, int, error) {
-	var config map[string]interface{}
-	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
-	}
-	route, ok := config["route"].(map[string]interface{})
-	if !ok {
-		return data, 0, nil
-	}
-	ruleSets, ok := route["rule_set"].([]interface{})
-	if !ok {
-		return data, 0, nil
-	}
-	base, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, 0, fmt.Errorf("解析 Ackwrap API 地址失败: %w", err)
-	}
-	token = strings.TrimSpace(token)
-	migrated := 0
-	for _, rawRuleSet := range ruleSets {
-		ruleSet, ok := rawRuleSet.(map[string]interface{})
-		if !ok || ruleSet["type"] != "remote" {
-			continue
-		}
-		rawURL, ok := ruleSet["url"].(string)
-		if !ok {
-			continue
-		}
-		parsed, err := url.Parse(rawURL)
-		if err != nil || !isInternalRuleSetContentPath(parsed.Path) {
-			continue
-		}
-		host := net.ParseIP(parsed.Hostname())
-		if host == nil || !host.IsLoopback() {
-			continue
-		}
-		parsed.Scheme = base.Scheme
-		parsed.Host = base.Host
-		query := parsed.Query()
-		if token == "" {
-			query.Del("access_token")
-		} else {
-			query.Set("access_token", token)
-		}
-		parsed.RawQuery = query.Encode()
-		if nextURL := parsed.String(); nextURL != rawURL {
-			ruleSet["url"] = nextURL
-			migrated++
-		}
-	}
-	if migrated == 0 {
-		return data, 0, nil
-	}
-	result, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return nil, 0, fmt.Errorf("序列化规则集认证迁移配置失败: %w", err)
-	}
-	return result, migrated, nil
-}
-
-func isInternalRuleSetContentPath(path string) bool {
-	for _, prefix := range []string{
-		"/api/v1/rules/subscriptions/",
-		"/api/v1/rules/geo/rule-sets/",
-	} {
-		if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, "/content") {
-			continue
-		}
-		value := strings.TrimSuffix(strings.TrimPrefix(path, prefix), "/content")
-		return value != "" && !strings.Contains(value, "/")
-	}
-	return false
 }
 
 func migrateManagedConfig(config map[string]interface{}) (int, error) {

@@ -2386,8 +2386,6 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 
 	// 获取代理模式
 	proxyMode := s.store.GetProxyMode()
-	apiToken := strings.TrimSpace(os.Getenv("ACKWRAP_API_TOKEN"))
-	apiBaseURL := internalAPIBaseURL()
 
 	if proxyMode == "rule" {
 		// 规则模式：加载所有启用的规则
@@ -2449,10 +2447,10 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				}
 			}
 			if rule.RuleType == "geoip" || rule.RuleType == "geosite" {
-				ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, rule.RuleType, rule.Values, apiBaseURL, apiToken)
+				ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, rule.RuleType, rule.Values, embeddedRuleSetBaseURL)
 			}
 			if rule.RuleType == "mixed" {
-				ruleSets = addMixedGeneratedRuleSets(ruleSets, ruleSetTags, rule.Values, apiBaseURL, apiToken)
+				ruleSets = addMixedGeneratedRuleSets(ruleSets, ruleSetTags, rule.Values, embeddedRuleSetBaseURL)
 			}
 		}
 		if len(userBypassRules) > 0 {
@@ -2480,7 +2478,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				"type":   "remote",
 				"tag":    sub.Tag,
 				"format": format,
-				"url":    routeRuleSubscriptionContentURL(apiBaseURL, sub.ID, apiToken),
+				"url":    routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID),
 			}
 			ruleSets = append(ruleSets, ruleSet)
 		}
@@ -2501,7 +2499,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 			}
 			conditions := decodeDNSRuleConditions(rule.ConditionsJSON)
 			geositeValues := dnsRuleStringConditions(conditions, "geosite")
-			ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, "geosite", geositeValues, apiBaseURL, apiToken)
+			ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, "geosite", geositeValues, embeddedRuleSetBaseURL)
 		}
 	}
 

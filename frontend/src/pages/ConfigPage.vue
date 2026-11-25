@@ -161,9 +161,9 @@ async function apply() {
     });
     applyDialog.value = false;
     await loadActiveConfigName();
-    showMessage("配置已应用", "success");
+    showMessage("已保存为活动配置，未重载核心", "success");
   } catch (e: any) {
-    showMessage(`应用失败: ${e.message}`);
+    showMessage(`保存失败: ${e.message}`);
   } finally {
     applying.value = false;
   }
@@ -222,7 +222,7 @@ onMounted(async () => {
           :disabled="!generated?.valid || applying"
           @click="openApplyDialog"
         >
-          <Save :size="15" />应用当前生成结果
+          <Save :size="15" />保存当前生成结果
         </Button>
       </div>
     </div>
@@ -232,7 +232,7 @@ onMounted(async () => {
     >
       <h3 class="text-sm font-semibold">生成参数</h3>
       <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-        生成结果先写入临时文件并通过 sing-box check，应用时再命名保存。
+        生成时由内嵌核心校验候选配置，不会修改活动配置。
       </p>
       <div v-if="request" class="mt-4 grid gap-3 sm:grid-cols-2">
         <label
@@ -289,7 +289,7 @@ onMounted(async () => {
             class="aw-input mt-1 w-full"
             placeholder="fdfe:dcba:9875::1/126"
           /><small class="mt-1 block text-[var(--text-tertiary)]"
-            >使用 IPv6 CIDR；修改后需重新生成并应用配置。</small
+            >使用 IPv6 CIDR；修改后需重新生成、保存并重载配置。</small
           ></label
         >
       </div>
@@ -383,7 +383,7 @@ onMounted(async () => {
     </section>
     <Modal
       :open="applyDialog"
-      title="保存并应用配置"
+      title="保存为活动配置"
       size="sm"
       :closable="!applying"
       @close="applyDialog = false"
@@ -401,12 +401,12 @@ onMounted(async () => {
       </label>
       <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
         未填写扩展名时自动补充
-        .json。文件将保存到本地配置目录并设为当前使用配置，然后重载核心。
+        .json。保存不会重载核心。若核心正在运行，请在控制面板点击「重载配置」使其生效。
       </p>
       <template #footer>
         <Button :disabled="applying" @click="applyDialog = false">取消</Button>
         <Button variant="primary" :loading="applying" @click="apply"
-          >保存并应用</Button
+          >保存</Button
         >
       </template>
     </Modal>

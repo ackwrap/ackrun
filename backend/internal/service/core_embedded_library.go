@@ -3,29 +3,36 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/experimental/clashapi"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/route"
+	"github.com/sagernet/sing-box/route/rule"
 	boxapi "github.com/sagernet/sing-box/service/api"
 	"github.com/sagernet/sing/common/json"
+	singservice "github.com/sagernet/sing/service"
 )
 
 // Keep the management API contract: a stock sing-box build must not compile
 // as the Ackwrap library because it does not serve the patched runtime APIs.
 var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
 
-type embeddedLibrary struct{}
+type embeddedLibrary struct {
+	ruleContent *RouteRuleService
+}
 
 type embeddedLibraryInstance struct {
 	*box.Box
 	ctx           context.Context
 	nodeExposures *boxapi.Service
+	clashReads    http.Handler
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -46,6 +53,18 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(sourc
 	if err := checkEmbeddedOptions(options); err != nil {
 		return nil, err
 	}
+	if options.Route != nil {
+		ctx = singservice.ContextWith[rule.RemoteRuleSetResolver](ctx,
+			embeddedRuleSetResolver(lib.ruleContent, hasLegacyManagedRuleSets(options.Route)))
+	}
+	// The management read routes do not need an external controller. Keep
+	// their tracker and handler available for configurations with none.
+	if options.Experimental == nil {
+		options.Experimental = new(option.ExperimentalOptions)
+	}
+	if options.Experimental.ClashAPI == nil {
+		options.Experimental.ClashAPI = new(option.ClashAPIOptions)
+	}
 	if options.Log == nil {
 		options.Log = &option.LogOptions{Level: "info"}
 	}
@@ -65,7 +84,10 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(sourc
 		factory.AttachPlatformWriter(embeddedLogWriter{level: factory.Level(), emit: emit})
 	}
 	return &embeddedLibraryInstance{
-		Box: instance, ctx: ctx, nodeExposures: embeddedNodeExposureController(ctx, options.Services),
+		Box:           instance,
+		ctx:           ctx,
+		nodeExposures: embeddedNodeExposureController(ctx, options.Services),
+		clashReads:    clashapi.EmbeddedReadHandler(ctx),
 	}, nil
 }
 

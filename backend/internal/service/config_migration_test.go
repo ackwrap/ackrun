@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -785,25 +784,6 @@ func TestMigrateCompatibilityProtectsUnchangedConfig(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0600 {
 		t.Fatalf("config mode = %o, want 600", mode)
-	}
-}
-
-func TestMigrateInternalRuleSetAccessTokenData(t *testing.T) {
-	data := []byte(`{"route":{"rule_set":[
-		{"type":"remote","url":"http://127.0.0.1:8080/api/v1/rules/subscriptions/1/content"},
-		{"type":"remote","url":"http://127.0.0.1:8080/api/v1/rules/geo/rule-sets/geosite-google/content?access_token=old"},
-		{"type":"remote","url":"https://example.com/rules.srs"}
-	]}}`)
-	migrated, count, err := migrateInternalRuleSetAccessTokenData(data, "http://127.0.0.1:9090", "new token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("migrated count = %d, want 2", count)
-	}
-	text := string(migrated)
-	if strings.Count(text, "access_token=new+token") != 2 || !strings.Contains(text, "127.0.0.1:9090") || !strings.Contains(text, "https://example.com/rules.srs") {
-		t.Fatalf("unexpected migrated config: %s", text)
 	}
 }
 

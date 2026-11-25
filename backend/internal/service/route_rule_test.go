@@ -395,7 +395,7 @@ func TestRouteRuleSubscriptionContentConvertsClashYAML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule subscription: %v", err)
 	}
-	body, contentType, err := svc.SubscriptionContent(created.ID)
+	body, contentType, err := svc.SubscriptionContent(t.Context(), created.ID)
 	if err != nil {
 		t.Fatalf("subscription content: %v", err)
 	}
@@ -445,7 +445,7 @@ func TestRouteRuleSubscriptionContentRejectsUnsupportedClashRules(t *testing.T) 
 			if err != nil {
 				t.Fatalf("create rule subscription: %v", err)
 			}
-			if _, _, err := svc.SubscriptionContent(created.ID); err == nil || !strings.Contains(err.Error(), testCase.message) {
+			if _, _, err := svc.SubscriptionContent(t.Context(), created.ID); err == nil || !strings.Contains(err.Error(), testCase.message) {
 				t.Fatalf("conversion error = %v, want message containing %q", err, testCase.message)
 			}
 			stored, err := db.GetRouteRuleSubscription(created.ID)
@@ -765,7 +765,7 @@ func TestRouteRuleSubscriptionContentRejectsOversizedResponse(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &http.Client{Timeout: 5 * time.Second}
-	if _, err := fetchRouteRuleSubscriptionContentWithClient(client, server.URL); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	if _, err := fetchRouteRuleSubscriptionContentWithClient(t.Context(), client, server.URL); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("expected oversized response error, got %v", err)
 	}
 }
@@ -801,7 +801,7 @@ func TestRouteRuleSubscriptionContentRetriesUnexpectedEOFWithBrowserUserAgent(t 
 		}, nil
 	})}
 
-	data, err := fetchRouteRuleSubscriptionContentWithClient(client, "https://example.com/rules.yml")
+	data, err := fetchRouteRuleSubscriptionContentWithClient(t.Context(), client, "https://example.com/rules.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1086,23 +1086,6 @@ func TestPreviewUsesGeneratedGeoRuleSetCacheEndpoint(t *testing.T) {
 	stripSystemAdBlockPreview(preview)
 	if len(preview.RuleSets) != 1 || preview.RuleSets[0]["url"] != "http://127.0.0.1:8080/api/v1/rules/geo/rule-sets/geoip-cn/content" || preview.RuleSets[0]["update_interval"] != "24h" {
 		t.Fatalf("unexpected generated geo rule set: %+v", preview.RuleSets)
-	}
-}
-
-func TestInternalRuleSetContentURLsIncludeEscapedAccessToken(t *testing.T) {
-	const token = "token with+symbols"
-	if got := routeRuleSubscriptionContentURL("http://127.0.0.1:8080", 12, token); got != "http://127.0.0.1:8080/api/v1/rules/subscriptions/12/content?access_token=token+with%2Bsymbols" {
-		t.Fatalf("subscription URL = %q", got)
-	}
-	if got := generatedGeoRuleSetContentURL("http://127.0.0.1:8080", "geosite-google", token); got != "http://127.0.0.1:8080/api/v1/rules/geo/rule-sets/geosite-google/content?access_token=token+with%2Bsymbols" {
-		t.Fatalf("Geo URL = %q", got)
-	}
-}
-
-func TestInternalAPIBaseURLUsesConfiguredListenPort(t *testing.T) {
-	t.Setenv("ACKWRAP_LISTEN_ADDR", "0.0.0.0:9090")
-	if got := internalAPIBaseURL(); got != "http://127.0.0.1:9090" {
-		t.Fatalf("internal API base URL = %q", got)
 	}
 }
 

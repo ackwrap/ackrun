@@ -1315,7 +1315,10 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 	return localPath, nil
 }
 
-func (svc *RouteRuleService) SubscriptionContent(id int64) ([]byte, string, error) {
+func (svc *RouteRuleService) SubscriptionContent(ctx context.Context, id int64) ([]byte, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	item, err := svc.store.GetRouteRuleSubscription(id)
 	if err != nil {
 		return nil, "", err
@@ -1330,8 +1333,12 @@ func (svc *RouteRuleService) SubscriptionContent(id int64) ([]byte, string, erro
 	}
 
 	logging.Info("route_rule_subscription.convert", "loading route rule subscription content: %d", id)
-	data, contentType, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(item)
+	data, contentType, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(ctx, item)
 	if err != nil {
+		return nil, "", err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = os.Remove(cachedPath)
 		return nil, "", err
 	}
 	updated, applied, err := svc.store.UpdateRouteRuleSubscriptionSyncResultIfCurrent(id, item.UpdatedAt, cachedPath)
@@ -1379,7 +1386,7 @@ func (svc *RouteRuleService) prepareRuleSubscriptionSync(id int64) (*model.Route
 
 func (svc *RouteRuleService) executeRuleSubscriptionSync(item *model.RouteRuleSubscription) {
 	id := item.ID
-	_, _, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(item)
+	_, _, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(context.Background(), item)
 	if err != nil {
 		logging.Error("route_rule_subscription.sync", "sync rule subscription %d failed: %v", id, err)
 		applied, stateErr := svc.store.SetRouteRuleSubscriptionSyncStateIfCurrent(id, item.UpdatedAt, "failed", 0, err.Error())
@@ -1419,11 +1426,11 @@ func (svc *RouteRuleService) broadcastRuleSubscriptionSync(id int64, status stri
 	})
 }
 
-func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(item *model.RouteRuleSubscription) ([]byte, string, string, error) {
-	if svc.paths == nil {
+func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(ctx context.Context, item *model.RouteRuleSubscription) ([]byte, string, string, error) {
+	if svc.paths == nil || svc.paths.RulesDir == "" {
 		return nil, "", "", fmt.Errorf("rules directory is not configured")
 	}
-	body, err := fetchRouteRuleSubscriptionContent(item.URL, item.UseProxy)
+	body, err := fetchRouteRuleSubscriptionContent(ctx, item.URL, item.UseProxy)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -1442,32 +1449,37 @@ func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(item *model.Rout
 			return nil, "", "", fmt.Errorf("marshal converted rule set: %w", err)
 		}
 	}
-	cachedPath := svc.routeRuleSubscriptionCachePath(item)
-	if item.UpdatedAt > 0 {
-		ext := filepath.Ext(cachedPath)
-		cachedPath = strings.TrimSuffix(cachedPath, ext) + fmt.Sprintf("-%d%s", item.UpdatedAt, ext)
+	if err := ctx.Err(); err != nil {
+		return nil, "", "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(cachedPath), 0755); err != nil {
+	cacheDir := svc.paths.RulesDir
+	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		return nil, "", "", fmt.Errorf("create rules cache dir: %w", err)
 	}
-	if err := os.WriteFile(cachedPath, data, 0644); err != nil {
+	// Content reads and a sync can fetch the same revision concurrently.
+	// Only the winner publishes its file; canceling a read must not delete it.
+	file, err := os.CreateTemp(cacheDir, ruleSubscriptionCachePattern(item))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("create rule subscription cache: %w", err)
+	}
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
 		return nil, "", "", fmt.Errorf("write rule subscription cache: %w", err)
 	}
-	return data, routeRuleSubscriptionContentType(item.Format), cachedPath, nil
+	return data, routeRuleSubscriptionContentType(item.Format), file.Name(), nil
 }
 
-func (svc *RouteRuleService) routeRuleSubscriptionCachePath(item *model.RouteRuleSubscription) string {
+func ruleSubscriptionCachePattern(item *model.RouteRuleSubscription) string {
 	ext := ".srs"
-	if item.Format == "source" {
-		ext = ".json"
-	} else if item.Format == "clash" {
+	if item.Format == "source" || item.Format == "clash" {
 		ext = ".json"
 	}
 	name := slugRouteRuleSubscriptionTag(item.Tag)
 	if name == "" {
 		name = fmt.Sprintf("rule-%d", item.ID)
 	}
-	return filepath.Join(svc.paths.RulesDir, fmt.Sprintf("%d-%s%s", item.ID, name, ext))
+	return fmt.Sprintf("%d-%s-*%s", item.ID, name, ext)
 }
 
 func (svc *RouteRuleService) GeneratedGeoRuleSetContent(tag string) ([]byte, string, error) {
@@ -1875,17 +1887,17 @@ func validateGeoAssetRequest(req *model.GeoAssetRequest) error {
 	return nil
 }
 
-func fetchRouteRuleSubscriptionContent(rawURL string, useProxy bool) ([]byte, error) {
+func fetchRouteRuleSubscriptionContent(ctx context.Context, rawURL string, useProxy bool) ([]byte, error) {
 	transport := directHTTPTransport()
 	if useProxy {
 		transport.Proxy = http.ProxyFromEnvironment
 	}
 	client := &http.Client{Timeout: 60 * time.Second, Transport: transport}
-	return fetchRouteRuleSubscriptionContentWithClient(client, rawURL)
+	defer client.CloseIdleConnections()
+	return fetchRouteRuleSubscriptionContentWithClient(ctx, client, rawURL)
 }
 
-func fetchRouteRuleSubscriptionContentWithClient(client *http.Client, rawURL string) ([]byte, error) {
-	ctx := context.Background()
+func fetchRouteRuleSubscriptionContentWithClient(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= routeRuleSubscriptionFetchAttempts; attempt++ {
 		data, retry, err := fetchRouteRuleSubscriptionContentOnce(ctx, client, rawURL, nil)
@@ -1983,36 +1995,9 @@ func detectRouteRuleSubscriptionFormat(rawURL string) string {
 	}
 }
 
-func routeRuleSubscriptionContentURL(baseURL string, id int64, accessToken ...string) string {
-	path := fmt.Sprintf("/api/v1/rules/subscriptions/%d/content", id)
-	rawURL := path
-	if strings.TrimSpace(baseURL) == "" {
-		return appendAccessToken(rawURL, accessToken)
-	}
-	rawURL = strings.TrimRight(baseURL, "/") + path
-	return appendAccessToken(rawURL, accessToken)
-}
-
-func appendAccessToken(rawURL string, accessToken []string) string {
-	if len(accessToken) == 0 || strings.TrimSpace(accessToken[0]) == "" {
-		return rawURL
-	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return rawURL
-	}
-	query := parsed.Query()
-	query.Set("access_token", strings.TrimSpace(accessToken[0]))
-	parsed.RawQuery = query.Encode()
-	return parsed.String()
-}
-
-func internalAPIBaseURL() string {
-	port := "8080"
-	if _, configuredPort, err := net.SplitHostPort(strings.TrimSpace(os.Getenv("ACKWRAP_LISTEN_ADDR"))); err == nil && configuredPort != "" {
-		port = configuredPort
-	}
-	return "http://" + net.JoinHostPort("127.0.0.1", port)
+func routeRuleSubscriptionContentURL(baseURL string, id int64) string {
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/") +
+		fmt.Sprintf("%s%d%s", subscriptionContentPath, id, ruleSetContentSuffix)
 }
 
 func (svc *RouteRuleService) ensureRouteRuleSubscriptionTagUnique(id int64, tag string) error {

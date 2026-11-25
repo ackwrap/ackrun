@@ -234,7 +234,7 @@ func (h *RouteRuleHandler) SubscriptionContent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, contentType, err := h.svc.SubscriptionContent(id)
+	data, contentType, err := h.svc.SubscriptionContent(c.Request.Context(), id)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_CONTENT_FAILED", Message: err.Error()}})
 		return

@@ -68,9 +68,10 @@ are defined by the source. Read only the implementation relevant to the task.
   cache first and fetches upstream when absent; upstream requests honor `use_proxy`.
   Infer auto format from URL suffix and convert Clash YAML `payload`/`rules`,
   classical lines, plain domains and CIDRs through the existing converter.
-- Generated remote rule sets use the local cache/conversion endpoint. Keep its
-  direct HTTP client routing and version-specific schema handling; consult current
-  code before adding removed fields such as `download_detour`.
+- Generated subscription and remote Geo rule sets read the same content service
+  as the authenticated download endpoints, without HTTP inside Ackwrap. Preserve
+  caching, refresh and legacy managed config support; third-party remote rule sets
+  keep their own HTTP client and version-specific schema.
 - Rule subscription creation and URL/format/proxy changes trigger async sync.
   Maintain manual and daily/weekly sync for rule subscriptions and Geo assets,
   including observable failures. Geo assets use `Paths.GeoDir`.
