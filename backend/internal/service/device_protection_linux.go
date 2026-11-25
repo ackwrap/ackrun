@@ -251,7 +251,13 @@ func (g *nftDeviceProtection) readPolicy() ([]string, []string, []string, error)
 }
 
 func (g *nftDeviceProtection) inspect(activating bool, sources ...string) (string, int, error) {
-	data, err := g.run("", "-j", "list", "ruleset")
+	// Checking absence or ownership alone must not need an unrelated TUN
+	// ruleset dump. Enabled policy still checks rule counts and offload.
+	scope := "tables"
+	if activating {
+		scope = "ruleset"
+	}
+	data, err := g.run("", "-j", "list", scope)
 	if err != nil {
 		return "", 0, fmt.Errorf("无法读取设备防泄漏规则，请检查 nftables 和权限: %w", err)
 	}

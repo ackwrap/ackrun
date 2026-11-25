@@ -17,7 +17,10 @@ UPSTREAM = ROOT / "sing-box"
 PATCH_DIR = ROOT / "core" / "patches"
 MODULE = "github.com/sagernet/sing-box"
 TAGS = "with_acme,with_clash_api,with_dhcp,with_gvisor,with_quic,with_utls,with_wireguard"
-OPENWRT_TAGS = "with_musl,with_naive_outbound,netgo,osusergo"
+OPENWRT_TAGS = (
+    "with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_tailscale,"
+    "netgo,osusergo"
+)
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -113,7 +116,7 @@ def append_link_flags(args: list[str], flags: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--openwrt", action="store_true", help="use the static NaiveProxy build profile")
+    parser.add_argument("--openwrt", action="store_true", help="use the static OpenWrt build profile")
     parser.add_argument("command", choices=("build", "test", "vet", "run"))
     parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments passed to Go (relative to backend/)")
     args = parser.parse_args()

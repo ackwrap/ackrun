@@ -118,9 +118,9 @@ func newFW4OffloadFixture(t *testing.T) *fw4OffloadFixture {
 
 func (f *fw4OffloadFixture) nft(input string, args ...string) ([]byte, error) {
 	switch strings.Join(args, " ") {
-	case "-j list ruleset":
+	case "-j list ruleset", "-j list tables":
 		objects := []any{}
-		if f.flow {
+		if f.flow && args[2] == "ruleset" {
 			table := "fw4"
 			if f.foreign {
 				table = "foreign"

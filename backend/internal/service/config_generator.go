@@ -563,7 +563,9 @@ func redactConfigAccessTokens(value interface{}) interface{} {
 func isSensitiveConfigField(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "-", "_"))
 	switch normalized {
-	case "password", "secret", "private_key", "private_key_path", "private_key_passphrase", "client_key", "client_key_path", "pre_shared_key", "preshared_key", "psk":
+	case "password", "secret", "private_key", "private_key_path", "private_key_passphrase",
+		"client_key", "client_key_path", "client_key_password", "pre_shared_key", "preshared_key", "psk",
+		"auth_key", "cookie", "static_key", "static_key_path", "mca_key", "mca_key_path", "mca_key_password", "pin", "key", "key_path":
 		return true
 	default:
 		return false

@@ -34,7 +34,7 @@ Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标
 `with_quic`、`with_utls`、`with_wireguard`。生成器的 TUN 仍使用 `stack: system`；
 用户态 WireGuard 端点依赖 gVisor。
 
-正式 OpenWrt 构建固定追加 `with_musl,with_naive_outbound,netgo,osusergo`，
+正式 OpenWrt 构建追加 `with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_tailscale,netgo,osusergo`，
 使用 Clang 20 / LLD 20 和与 Cronet 匹配的 OpenWrt 23.05.5 musl sysroot；
 Go 依赖仍由 `go.mod` / `go.sum` 固定。两个架构都将 Cronet 静态链接进 Ackwrap，
 不打包 `libcronet.so` 或外置 `sing-box`，构建失败不降级为缺少 NaiveProxy 的包。
@@ -45,9 +45,12 @@ Go 依赖仍由 `go.mod` / `go.sum` 固定。两个架构都将 Cronet 静态链
 遵循固定核心的 TLS 限制：不支持明文、跳过证书校验、自定义 ALPN 或 uTLS。
 Cronet 不使用 sing-box 的证书固定校验；这类出站若配置证书或公钥 SHA-256 固定，
 Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
-Ackwrap 补丁随应用链接，但 Tailscale/OpenVPN/OpenConnect 等旧版可选能力未迁移；
-依赖它们的旧配置须在升级前核对。`experimental.debug`、自定义网络命名空间、
-系统代理接管和 NTP 写系统时钟等影响 Ackwrap 进程或主机的配置仍会被拒绝。
+旧配置可继续使用 sing-box 原生的 OpenVPN 客户端和服务端、OpenConnect 客户端
+及 Tailscale 端点；这不增加 Ackwrap 的节点导入格式，也不要求安装独立 VPN 程序。
+进程内不支持 Tailscale 的 `ssh_server`、OpenConnect 的 `wrapper_path` 或端点的
+`netns` / `protect_path`。`experimental.debug`、自定义网络命名空间、系统代理接管
+和 NTP 写系统时钟仍会被拒绝。CCM、OCM、Cloudflared 和 USB/IP 不在本次 VPN
+兼容范围内，未随 IPK 开启；使用旧版其他可选功能的自定义文件仍应在升级前校验。
 对外分发前须审查 GPLv3 组合产物、对应源码和第三方告示（含 Cronet）。
 
 ## 本地复现
@@ -123,9 +126,8 @@ Cronet `150.0.7871.63` 可正常启动和停止。未执行 IPK 安装脚本。
 `x86_64` / `aarch64_generic` 样包分别约 27.8 / 25.5 MiB，
 解包后二进制约 75.6 / 71.0 MiB。
 
-NaiveProxy 的 QUIC、ECH、UDP over TCP 和真实对端尚未实测。WireGuard 隧道流量、
-FakeIP / Redir-Host 实际切换，以及出口 IP、节点测速、证书固定和 VLESS 加密的
-端到端用例仍待验收；本地构建与配置校验不代表已通过。
+这一步未实测 QUIC、ECH、UDP over TCP、WireGuard、FakeIP / Redir-Host 切换，
+也未测出口 IP、测速、证书固定和 VLESS 加密。后续隔离 Docker 验收见下文。
 
 ### 内嵌 WebUI 本地验收（2026-11-25）
 
@@ -173,6 +175,31 @@ FakeIP / Redir-Host 实际切换，以及出口 IP、节点测速、证书固定
   移动端草稿交互通过；两个架构的 IPK 已核对内容和静态 ELF。`aarch64_generic`
   此轮只验证了构建和归档，未安装。Docker 不代替真机的 offload、断电恢复
   或真实远端协议验收。
+
+### OpenWrt Docker：VPN 兼容与协议验收
+
+- 两种架构均实际安装 IPK 并由 procd 启动，无需独立 `sing-box` 或 `libcronet.so`。
+  `x86_64` 运行在原生 OpenWrt 24.10.5 容器；`aarch64_generic` 在隔离 Docker
+  内用 QEMU TCG 启动官方 OpenWrt 24.10.5 固件，来宾使用自己的 ARM64 内核。
+  ARM64 从实验网内的缓存镜像验证 7 个官方源签名后正常安装依赖，无强制选项。
+- 两架构的已安装包均转发到独立 OpenVPN 2.6 和 ocserv 1.3；使用独立
+  Headscale 与 tailscaled 实测 Tailscale IPv4 / IPv6，以及独立 `wireguard-go`
+  的双栈 WireGuard、NaiveProxy HTTP/3、Xray 的 VLESS 加密。显式重载保持
+  Ackwrap PID。`x86_64` 另通过了内嵌 OpenVPN 服务端与官方客户端互通、
+  Tailscale 从本地状态重启、OpenConnect 错误密码拒绝、NaiveProxy ECH 与
+  UDP over TCP v2、证书及公钥 SHA-256 固定的成功和失败路径。
+- 没有 Clash 监听时，Ackwrap 出口 IP 请求仍走指定出站；外部 Clash 的
+  鉴权、IPv6 出口 IP 和延时接口也独立实测。固定探测地址在实验对端映射到
+  内部 fixture，不访问公网，结果不代表公网出口 IP 验收。
+- ARM64 慢速仿真中，TUN 启动后的完整 `nft list ruleset` 超时，核心未被标为就绪，
+  临时防护保留。最终 `0.0.0-stage6.vpn.2-1` 在仅核对防护表归属时读取表清单，
+  启用防护时仍检查规则和 offload。该包通过 ARM64 的 TUN 与 TUN + Mixed
+  切换、双栈路由和 nftables 检查、运行时拒绝离线修复、停核清理和离线修复；
+  `x86_64` 实测仍拒绝同名的非 Ackwrap 防护表，未删除该表。
+- 测试使用临时密钥与模拟目标，不给容器宿主网络、全特权或宿主配置挂载，
+  未注册宿主 binfmt。两架构 IPK 均通过静态 ELF 和归档核对，Windows 和
+  OpenWrt 标签后端 `build / test / vet`、前端构建通过。实验容器均已停止；
+  未合并、推送、发布或部署生产。不把模拟性能当作路由器性能。
 
 ## 待统一提供环境后的验收
 

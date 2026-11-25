@@ -54,6 +54,24 @@ func TestEmbeddedRejectsNaiveCertificatePins(t *testing.T) {
 	}
 }
 
+func TestEmbeddedRejectsVPNHostHelpers(t *testing.T) {
+	for _, test := range []struct {
+		endpoint, message string
+	}{
+		{`"type":"tailscale","ssh_server":true`, "Tailscale ssh_server"},
+		{`"type":"openconnect","csd":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
+		{`"type":"openconnect","hip":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
+		{`"type":"openconnect","tncc":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
+		{`"type":"openvpn-client","netns":"test-namespace"`, "端点 netns 或 protect_path"},
+		{`"type":"tailscale","protect_path":"/test-socket"`, "端点 netns 或 protect_path"},
+	} {
+		config := fmt.Appendf(nil, `{"endpoints":[{%s}]}`, test.endpoint)
+		if err := checkEmbeddedConfig(NewEmbeddedCore(), config); err == nil || !strings.Contains(err.Error(), test.message) {
+			t.Errorf("preflight did not reject %s: %v", test.message, err)
+		}
+	}
+}
+
 func TestEmbeddedWireGuardInactiveOnDemand(t *testing.T) {
 	svc := &ConfigGeneratorService{}
 	endpoint, err := svc.generateWireGuardEndpoint(&model.Node{Type: "wireguard", RawJSON: `{"type":"wireguard","on_demand":false,"address":["10.0.0.2/32"],"private_key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","peers":[{"address":"192.0.2.1","port":51820,"public_key":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","allowed_ips":["0.0.0.0/0"]}]}`}, "synthetic-wg", nil)
@@ -74,6 +92,21 @@ func TestEmbeddedDiagnosticRedactsConnectionValues(t *testing.T) {
 	message := embeddedDiagnostic("192.0.2.1 synthetic-uuid synthetic.example.test 192.0.2.2 synthetic-private", value)
 	if strings.Contains(message, "synthetic") || strings.Contains(message, "192.0.2.") {
 		t.Fatal("diagnostic contained connection values")
+	}
+}
+
+func TestEmbeddedDiagnosticRedactsVPNCredentials(t *testing.T) {
+	var value any
+	if err := json.Unmarshal([]byte(`{"endpoints":[
+		{"type":"tailscale","auth_key":"synthetic-auth-key","control_url":"https://synthetic.invalid"},
+		{"type":"openconnect","cookie":"synthetic-cookie","token":{"pin":"synthetic-pin"}},
+		{"type":"openvpn-client","static_key":["synthetic-static-key"],"tls":{"control_wrap":{"key":["synthetic-wrap-key"]}}}
+	]}`), &value); err != nil {
+		t.Fatal(err)
+	}
+	message := embeddedDiagnostic("synthetic-auth-key https://synthetic.invalid synthetic-cookie synthetic-pin synthetic-static-key synthetic-wrap-key", value)
+	if strings.Contains(message, "synthetic") {
+		t.Fatal("diagnostic exposed a VPN connection value")
 	}
 }
 

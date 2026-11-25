@@ -15,7 +15,8 @@ python build.py --arch arm64 --skip-checks # after checks pass on the same sourc
 
 The build verifies the SHA-256 of the pinned OpenWrt musl toolchain before
 extracting it. Both architectures include NaiveProxy outbound via statically
-linked Cronet. The package `ackwrap_<version>-1_<arch>.ipk` installs one Ackwrap
+linked Cronet, plus OpenVPN, OpenConnect and Tailscale endpoints for native
+sing-box configuration files. The package `ackwrap_<version>-1_<arch>.ipk` installs one Ackwrap
 binary with the UI and patched sing-box linked in, UCI defaults, procd, LuCI
 and iStoreOS metadata. It does not need a separate `sing-box` or `libcronet.so`.
 See the [embedded-core acceptance checklist](../backend/EMBEDDED-CORE.md) for
@@ -26,7 +27,7 @@ upgrade prerequisites and test limits.
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and
 disabled flow offload. Existing installations default to off. Stop the core
-before toggling protection or changing the protected device address set.
+before toggling protection itself; device rule drafts can be edited while it runs.
 The independent `ackwrap_device_protection` nftables table blocks protected
 IPv4/IPv6 sources from forwarding outside `tun0` and keeps their DNS redirected
 to the device resolver even when the daemon/core stops. Router-local management

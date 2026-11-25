@@ -25,7 +25,7 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 			g.run = func(input string, args ...string) ([]byte, error) {
 				call := strings.Join(args, " ")
 				calls = append(calls, call)
-				if call == "-j list ruleset" {
+				if call == "-j list ruleset" || call == "-j list tables" {
 					owner := transitionGuardOwner
 					if scenario == "foreign" {
 						owner = "someone else"
@@ -83,7 +83,11 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 			}
 			// Simulate a fresh backend: protection must be removable after readiness.
 			restarted := &nftTransitionGuard{run: g.run, statePath: g.statePath}
+			releaseStart := len(calls)
 			err = restarted.Disable()
+			if len(calls) <= releaseStart || calls[releaseStart] != "-j list tables" {
+				t.Fatalf("release did not use the table inventory: %v", calls[releaseStart:])
+			}
 			if scenario == "remove-failure" {
 				if err == nil || !present {
 					t.Fatal("removal failure did not retain guard")

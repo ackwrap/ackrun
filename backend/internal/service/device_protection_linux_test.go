@@ -26,6 +26,12 @@ type protectionNFTStub struct {
 
 func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 	switch strings.Join(args, " ") {
+	case "-j list tables":
+		entries := []map[string]any{}
+		if n.owner != "" {
+			entries = append(entries, map[string]any{"table": map[string]string{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}})
+		}
+		return json.Marshal(map[string]any{"nftables": entries})
 	case "-j list ruleset":
 		entries := []map[string]interface{}{}
 		if n.owner != "" {
@@ -88,6 +94,28 @@ func testDeviceProtection(t *testing.T) (*nftDeviceProtection, *protectionNFTStu
 	t.Helper()
 	n := &protectionNFTStub{}
 	return &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: n.run}, n
+}
+
+func TestDeviceProtectionVerifyDisabledUsesTableInventory(t *testing.T) {
+	g, n := testDeviceProtection(t)
+	run := g.run
+	g.run = func(input string, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") != "-j list tables" {
+			t.Fatalf("absence check queried %v", args)
+		}
+		return run(input, args...)
+	}
+	if err := g.VerifyDisabled(); err != nil {
+		t.Fatal(err)
+	}
+	n.owner = deviceProtectionOwner + " synthetic-digest"
+	if err := g.VerifyDisabled(); err == nil {
+		t.Fatal("ignored residual device protection")
+	}
+	n.owner = "foreign"
+	if err := g.VerifyDisabled(); err == nil {
+		t.Fatal("ignored foreign table with the protection name")
+	}
 }
 
 func TestDeviceProtectionDurablePolicyAndExplicitRelease(t *testing.T) {

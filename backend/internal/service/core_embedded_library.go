@@ -103,6 +103,26 @@ func checkEmbeddedOptions(options option.Options) error {
 			return errors.New("内嵌核心不接管系统代理设置")
 		}
 	}
+	for _, item := range options.Endpoints {
+		switch endpoint := item.Options.(type) {
+		case *option.TailscaleEndpointOptions:
+			if endpoint.SSHServer != nil && endpoint.SSHServer.Enabled {
+				return errors.New("内嵌核心不支持 Tailscale ssh_server")
+			}
+		case *option.OpenConnectEndpointOptions:
+			if endpoint.CSD != nil && endpoint.CSD.WrapperPath != "" ||
+				endpoint.HIP != nil && endpoint.HIP.WrapperPath != "" ||
+				endpoint.TNCC != nil && endpoint.TNCC.WrapperPath != "" {
+				return errors.New("内嵌核心不支持 OpenConnect 外部校验脚本（wrapper_path）")
+			}
+		}
+		if dialer, ok := item.Options.(option.DialerOptionsWrapper); ok {
+			dialOptions := dialer.TakeDialerOptions()
+			if dialOptions.NetNs != "" || dialOptions.ProtectPath != "" {
+				return errors.New("内嵌核心不支持端点 netns 或 protect_path")
+			}
+		}
+	}
 	for _, item := range options.Outbounds {
 		// NaiveProxy constructs TLS inside Cronet, bypassing the core's pin
 		// verifier. Don't accept a configuration whose pins would be ignored.

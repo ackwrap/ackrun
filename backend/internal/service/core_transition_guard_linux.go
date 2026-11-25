@@ -39,8 +39,14 @@ func newCoreTransitionGuard(p *paths.Paths) coreTransitionGuard {
 	return g
 }
 
-func (g *nftTransitionGuard) inspect() (present bool, rulesetData []byte, err error) {
-	output, err := g.run("", "-j", "list", "ruleset")
+func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, rulesetData []byte, err error) {
+	// Release only needs to identify our table. Dumping every rule and set
+	// can time out on slow routers with the new TUN rules already loaded.
+	scope := "tables"
+	if checkOffload {
+		scope = "ruleset"
+	}
+	output, err := g.run("", "-j", "list", scope)
 	if err != nil {
 		// Enable classifies a missing nft only when no recovery state is pending.
 		return false, nil, err
@@ -82,7 +88,7 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 	}
 	_, markerErr := os.Stat(g.statePath)
 	canSkip := os.IsNotExist(markerErr) && !pendingOffload
-	present, rulesetData, err := g.inspect()
+	present, rulesetData, err := g.inspect(true)
 	if err != nil {
 		if canSkip && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist)) {
 			return fmt.Errorf("%w: nft 不可用", errTransitionProtectionUnsupported)
@@ -156,7 +162,7 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 		}
 		// Reloads can change tables and handles. Re-check ownership and fast
 		// paths before writing intent or stopping the still-running core.
-		present, rulesetData, err = g.inspect()
+		present, rulesetData, err = g.inspect(true)
 		if err != nil {
 			return err
 		}
@@ -247,7 +253,7 @@ func (g *nftTransitionGuard) disable(force bool) error {
 			return err
 		}
 	}
-	present, _, err := g.inspect()
+	present, _, err := g.inspect(false)
 	if err != nil {
 		return err
 	}

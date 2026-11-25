@@ -111,7 +111,7 @@ func redactCoreCheckValues(message string, value any) string {
 	case map[string]any:
 		for key, item := range typed {
 			switch strings.ToLower(key) {
-			case "server", "server_name", "address", "host", "url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
+			case "server", "server_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
 				message = redactConfigSecretValue(message, item)
 			default:
 				if isSensitiveConfigField(key) {
