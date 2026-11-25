@@ -11,12 +11,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/log"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/protocol/socks"
 
 	"github.com/ackwrap/ackrun/internal/model"
 )
+
+func TestEmbeddedLogWriterKeepsSeverityAndLegacySource(t *testing.T) {
+	logs := NewCoreLogService()
+	writer := embeddedLogWriter{level: log.LevelInfo, emit: func(level, line string) {
+		logs.Append(level, 1, line)
+	}}
+	writer.WriteMessage(log.LevelDebug, "below configured level")
+	writer.WriteMessage(log.LevelInfo, "started")
+	writer.WriteMessage(log.LevelWarn, "recoverable")
+	writer.WriteMessage(log.LevelError, "failed")
+
+	entries := logs.List(0)
+	if len(entries) != 3 {
+		t.Fatalf("got %d entries at info level, want 3", len(entries))
+	}
+	for i, want := range []struct{ level, source, line string }{
+		{"info", "stdout", "started"},
+		{"warn", "stderr", "recoverable"},
+		{"error", "stderr", "failed"},
+	} {
+		if got := entries[i]; got.Level != want.level || got.Source != want.source || got.Line != want.line {
+			t.Errorf("entry %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
 
 func TestEmbeddedLibraryConstructsTUNWithoutStartingIt(t *testing.T) {
 	tun := `{"type":"tun","tag":"fixture-tun","address":["172.19.0.1/30"],"auto_route":false,"stack":"system"}`

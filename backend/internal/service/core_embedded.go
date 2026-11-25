@@ -19,7 +19,7 @@ const embeddedCloseTimeout = 10 * time.Second
 // New must validate and construct without starting listeners.
 type EmbeddedCore interface {
 	Version() string
-	New(ctx context.Context, data []byte, emit func(source, line string)) (EmbeddedCoreInstance, error)
+	New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error)
 }
 
 type EmbeddedCoreInstance interface {
@@ -68,7 +68,7 @@ func checkEmbeddedConfig(core EmbeddedCore, data []byte) error {
 	return run.close()
 }
 
-func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(string, string)) (*embeddedRun, error) {
+func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(level, line string)) (*embeddedRun, error) {
 	var logValues any
 	if err := json.Unmarshal(data, &logValues); err != nil {
 		return nil, errors.New("内嵌核心配置不是有效 JSON")
@@ -76,12 +76,12 @@ func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(string, string
 	ctx, cancel := context.WithCancel(context.Background())
 	var emit func(string, string)
 	if observer != nil {
-		emit = func(source, line string) {
+		emit = func(level, line string) {
 			if ctx.Err() != nil {
 				return
 			}
 			if line = embeddedDiagnostic(line, logValues); line != "" {
-				observer(source, line)
+				observer(level, line)
 			}
 		}
 	}
@@ -137,8 +137,8 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	if err != nil {
 		return nil, err
 	}
-	run, err := newEmbeddedRun(svc.embeddedCore, plan.snapshot.Data, func(source, line string) {
-		entry := svc.coreLogs.Append(source, time.Now().UnixMilli(), line)
+	run, err := newEmbeddedRun(svc.embeddedCore, plan.snapshot.Data, func(level, line string) {
+		entry := svc.coreLogs.Append(level, time.Now().UnixMilli(), line)
 		svc.realtime.Broadcast("core.log", entry)
 	})
 	if err != nil {

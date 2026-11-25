@@ -41,7 +41,7 @@ func (embeddedLibrary) Version() string { return linkedCoreVersion() }
 
 func linkedCoreVersion() string { return C.Version }
 
-func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(source, line string)) (EmbeddedCoreInstance, error) {
+func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error) {
 	// Use the same registry for decoding types and constructing outbounds.
 	outbounds := embeddedOutboundRegistry{include.OutboundRegistry()}
 	ctx = box.Context(ctx, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
@@ -142,16 +142,12 @@ func checkEmbeddedOptions(options option.Options) error {
 
 type embeddedLogWriter struct {
 	level log.Level
-	emit  func(string, string)
+	emit  func(level, line string)
 }
 
 func (writer embeddedLogWriter) WriteMessage(level log.Level, message string) {
 	if level > writer.level {
 		return
 	}
-	source := "stdout"
-	if level <= log.LevelWarn {
-		source = "stderr"
-	}
-	writer.emit(source, message)
+	writer.emit(log.FormatLevel(level), message)
 }

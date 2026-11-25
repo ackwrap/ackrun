@@ -50,6 +50,7 @@ export interface CoreLogEntry {
   id: number;
   time: number;
   source: "stdout" | "stderr" | string;
+  level: string;
   line: string;
 }
 
