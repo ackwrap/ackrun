@@ -30,6 +30,11 @@ Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标
 升级时保留原配置内容。如果开启了防护而旧文件无法与持久防护及受管策略核验，
 保留阻断并要求重新生成、保存、重载；启动不会用编辑器草稿修补旧配置。
 
+新生成的 TUN 防回环规则匹配 Ackwrap 及当前可执行文件名，不再默认排除
+独立 `sing-box` 进程。设备与 DNS 规则仍优先，用户手工添加的进程排除保留。
+沿用旧配置时，可生成、保存并显式重载来应用新默认值；不会全局改写已有
+的进程匹配。`inet sing-box` 是上游 TUN 防火墙表名，不是进程名，保留不变。
+
 基础构建标签为 `with_acme`、`with_clash_api`、`with_dhcp`、`with_gvisor`、
 `with_quic`、`with_utls`、`with_wireguard`。生成器的 TUN 仍使用 `stack: system`；
 用户态 WireGuard 端点依赖 gVisor。
@@ -200,6 +205,16 @@ Cronet `150.0.7871.63` 可正常启动和停止。未执行 IPK 安装脚本。
   未注册宿主 binfmt。两架构 IPK 均通过静态 ELF 和归档核对，Windows 和
   OpenWrt 标签后端 `build / test / vet`、前端构建通过。实验容器均已停止；
   未合并、推送、发布或部署生产。不把模拟性能当作路由器性能。
+
+### OpenWrt Docker：单进程防回环规则
+
+`0.0.0-stage7.process-rules-1` 在 `x86_64` 实验网关从旧包正常升级。
+新配置只默认排除 Ackwrap；显式添加的 `sing-box` 排除也仍会生成。
+通过独立双栈 LAN 客户端验证 TUN + Mixed 下设备策略和 DNS 优先；
+停核后 IPv4、IPv6、DNS 均未到达实验源站，管理与非 Ackwrap nftables 表
+均保留。procd 重启未改写生成配置的规则顺序，再启核心恢复转发。
+两架构 IPK 均完成打包和静态检查，本轮运行回归只在 `x86_64` 执行；
+实验容器已停止。
 
 ## 待统一提供环境后的验收
 

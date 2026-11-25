@@ -22,7 +22,7 @@ func IsConfigFileName(name string) bool {
 
 type Paths struct {
 	DataDir       string
-	BinaryDir     string // legacy path for process-name bypass only
+	BinaryDir     string // legacy standalone-core path, not used by the embedded runtime
 	BinaryPath    string
 	ConfigDir     string
 	ConfigPath    string

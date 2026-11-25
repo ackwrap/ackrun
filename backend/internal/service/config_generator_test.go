@@ -351,22 +351,10 @@ func TestRouteRuleBypassUsesBypassAction(t *testing.T) {
 	}
 }
 
-func TestDefaultBypassProcessNamesIncludesAckwrapAndCore(t *testing.T) {
-	names := defaultBypassProcessNames(
-		filepath.Join("custom", "ackwrap-windows-amd64.exe"),
-		filepath.Join("bin", "sing-box.exe"),
-	)
-	for _, expected := range []string{"ackwrap", "ackwrap.exe", "ackwrap-windows-amd64.exe", "sing-box.exe"} {
-		found := false
-		for _, name := range names {
-			if name == expected {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("process whitelist %v does not contain %q", names, expected)
-		}
+func TestDefaultBypassProcessNamesForEmbeddedCore(t *testing.T) {
+	names := defaultBypassProcessNames(filepath.Join("custom", "ackwrap-windows-amd64.exe"))
+	if want := []string{"ackwrap", "ackwrap.exe", "ackwrap-windows-amd64.exe"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("process whitelist = %v, want %v", names, want)
 	}
 }
 
@@ -406,7 +394,7 @@ func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := NewConfigGeneratorService(db, nil)
+	service := NewConfigGeneratorService(db, &paths.Paths{BinaryPath: filepath.Join("bin", "sing-box")})
 	route, err := service.generateRoute("")
 	if err != nil {
 		t.Fatal(err)
@@ -454,6 +442,10 @@ func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 			firstBypassIndex = index
 		}
 		if rule["process_name"] != nil {
+			if !stringListContains(rule["process_name"], "ackwrap") ||
+				stringListContains(rule["process_name"], "sing-box") || stringListContains(rule["process_name"], "sing-box.exe") {
+				t.Fatalf("generated self-bypass still includes the standalone core: %+v", rule)
+			}
 			if _, exists := rule["outbound"]; !exists {
 				if processRule {
 					t.Fatalf("kernel process bypass must precede the direct fallback: %+v", rules)

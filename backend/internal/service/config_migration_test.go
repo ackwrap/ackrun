@@ -111,12 +111,17 @@ func TestMigrateManagedConfigRemovesLegacyUpdateProxy(t *testing.T) {
 		t.Fatalf("custom mixed port changed to %d", port)
 	}
 	rules := config["route"].(map[string]interface{})["rules"].([]interface{})
-	if len(rules) != 1 {
+	if len(rules) != 2 {
 		t.Fatalf("legacy update proxy route remains: %+v", rules)
 	}
 	processRule := rules[0].(map[string]interface{})
-	if !stringListContains(processRule["inbound"], "tun-in") {
+	if !stringListContains(processRule["inbound"], "tun-in") ||
+		stringListContains(processRule["process_name"], "sing-box") {
 		t.Fatalf("process bypass rule is not limited to tun-in: %+v", processRule)
+	}
+	other := rules[1].(map[string]interface{})
+	if !stringListContains(other["process_name"], "sing-box") || other["inbound"] != nil {
+		t.Fatalf("standalone process was reclassified as Ackwrap: %+v", other)
 	}
 
 	secondResult, secondMigrated, err := migrateManagedConfigData(result)
@@ -520,6 +525,36 @@ func TestMigrateAckwrapProcessBypassPreservesKernelBypassPriority(t *testing.T) 
 		if secondMigrated != 0 || !reflect.DeepEqual(secondPass, want) {
 			t.Fatalf("migration is not idempotent: migrated=%d rules=%+v", secondMigrated, secondPass)
 		}
+	}
+}
+
+func TestMigrateAckwrapProcessBypassKeepsDevicePolicyFirst(t *testing.T) {
+	deviceDNS := map[string]interface{}{
+		"inbound": deviceDNSInboundTag, "source_ip_cidr": []interface{}{"192.0.2.20/32"}, "action": "hijack-dns",
+	}
+	deviceRoute := map[string]interface{}{
+		"source_ip_cidr": []interface{}{"192.0.2.20/32"}, "action": "route", "outbound": "device-policy",
+	}
+	bypass := map[string]interface{}{
+		"process_name": []interface{}{"ackwrap"}, "inbound": []interface{}{"tun-in"}, "action": "bypass",
+	}
+	dns := map[string]interface{}{"port": float64(53), "action": "hijack-dns"}
+	sniff := map[string]interface{}{"action": "sniff"}
+	custom := map[string]interface{}{
+		"process_name": []interface{}{"sing-box"}, "inbound": []interface{}{"tun-in"}, "action": "route", "outbound": "direct",
+	}
+	conditional := map[string]interface{}{
+		"process_name": []interface{}{"ackwrap"}, "inbound": []interface{}{"tun-in"},
+		"source_ip_cidr": []interface{}{"192.0.2.30/32"}, "action": "route", "outbound": "direct",
+	}
+	want := []interface{}{deviceDNS, deviceRoute, dns, bypass, sniff, custom, conditional}
+	got, migrated := migrateAckwrapProcessBypassRules([]interface{}{deviceDNS, deviceRoute, sniff, dns, bypass, custom, conditional})
+	if migrated != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrated=%d; protected or custom process rules moved: %+v", migrated, got)
+	}
+	got, migrated = migrateAckwrapProcessBypassRules(got)
+	if migrated != 0 || !reflect.DeepEqual(got, want) {
+		t.Fatal("compatibility check modified rules already in a safe order")
 	}
 }
 

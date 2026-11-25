@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -165,7 +166,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 	processRulesChanged := false
 	for _, rawRule := range rules {
 		rule, ok := rawRule.(map[string]interface{})
-		if !ok || rule["outbound"] != "direct" || rule["inbound"] != nil {
+		if !ok || !isPlainProcessBypass(rule) || rule["outbound"] != "direct" || rule["inbound"] != nil {
 			scopedRules = append(scopedRules, rawRule)
 			continue
 		}
@@ -289,48 +290,74 @@ func migrateFakeIPICMPResolveRule(rules []interface{}) ([]interface{}, int) {
 }
 
 func migrateAckwrapProcessBypassRules(rules []interface{}) ([]interface{}, int) {
-	dnsHijackRules := make([]interface{}, 0, 1)
-	bypassRules := make([]interface{}, 0, 1)
-	remainingRules := make([]interface{}, 0, len(rules))
+	var lateDNS, lateBypass []interface{}
+	ordered := make([]interface{}, 0, len(rules))
+	firstSniff, firstInterception := -1, -1
 	migrated := 0
-	lastCategory := 0
-	needsReorder := false
 	for _, rawRule := range rules {
-		rule, ok := rawRule.(map[string]interface{})
-		managedDNSHijack := ok && rule["action"] == "hijack-dns" && (rule["inbound"] == dnsInboundTag || stringListContains(rule["inbound"], dnsInboundTag) || configNumber(rule["port"]) == 53)
-		if managedDNSHijack {
-			if lastCategory > 0 {
-				needsReorder = true
-			}
-			dnsHijackRules = append(dnsHijackRules, rawRule)
+		rule, _ := rawRule.(map[string]interface{})
+		isGlobalDNS := len(rule) == 2 && rule["action"] == "hijack-dns" &&
+			(configNumber(rule["port"]) == 53 || rule["inbound"] == dnsInboundTag || stringListEquals(rule["inbound"], dnsInboundTag))
+		if isGlobalDNS && firstInterception >= 0 {
+			lateDNS = append(lateDNS, rawRule)
 			continue
+		}
+		if rule["action"] == "sniff" && firstSniff < 0 {
+			firstSniff = len(ordered)
+			if firstInterception < 0 {
+				firstInterception = firstSniff
+			}
 		}
 		ackwrapNames, _ := splitAckwrapProcessNames(rule["process_name"])
-		kernelBypass := rule["action"] == "bypass" && (rule["outbound"] == nil || rule["outbound"] == "")
-		managedBypass := ok && (rule["outbound"] == "direct" || kernelBypass) && stringListContains(rule["inbound"], "tun-in") && len(ackwrapNames) > 0
-		if !managedBypass {
-			lastCategory = 2
-			remainingRules = append(remainingRules, rawRule)
-			continue
+		if len(ackwrapNames) > 0 && isPlainProcessBypass(rule) && stringListEquals(rule["inbound"], "tun-in") {
+			if rule["action"] != "bypass" {
+				rule["action"] = "bypass"
+				migrated++
+			}
+			if firstInterception < 0 {
+				firstInterception = len(ordered)
+			}
+			if firstSniff >= 0 {
+				lateBypass = append(lateBypass, rawRule)
+				continue
+			}
 		}
-		if rule["action"] != "bypass" {
-			rule["action"] = "bypass"
-			migrated++
-		}
-		if lastCategory > 1 {
-			needsReorder = true
-		}
-		if lastCategory < 1 {
-			lastCategory = 1
-		}
-		bypassRules = append(bypassRules, rawRule)
+		ordered = append(ordered, rawRule)
 	}
-	if !needsReorder {
+	if len(lateDNS) == 0 && len(lateBypass) == 0 {
 		return rules, migrated
 	}
-	orderedRules := append(dnsHijackRules, bypassRules...)
-	orderedRules = append(orderedRules, remainingRules...)
-	return orderedRules, migrated + 1
+	// Correct legacy bypasses after sniff, not the relative order of valid
+	// rules before it (in particular device routing and device DNS).
+	if len(lateBypass) > 0 {
+		ordered = slices.Insert(ordered, firstSniff, lateBypass...)
+	}
+	if len(lateDNS) > 0 {
+		ordered = slices.Insert(ordered, firstInterception, lateDNS...)
+	}
+	return ordered, migrated + 1
+}
+
+func isPlainProcessBypass(rule map[string]interface{}) bool {
+	if rule["process_name"] == nil {
+		return false
+	}
+	for key := range rule {
+		switch key {
+		case "process_name", "action", "inbound", "outbound":
+		default:
+			return false
+		}
+	}
+	action, outbound := rule["action"], rule["outbound"]
+	switch action {
+	case nil, "", "route":
+		return outbound == "direct"
+	case "bypass":
+		return outbound == nil || outbound == "" || outbound == "direct"
+	default:
+		return false
+	}
 }
 
 func hasTUNInbound(inbounds []interface{}) bool {
@@ -531,7 +558,7 @@ func splitAckwrapProcessNames(value interface{}) ([]interface{}, []interface{}) 
 	otherNames := make([]interface{}, 0, len(values))
 	for _, value := range values {
 		name, ok := value.(string)
-		if ok && (strings.EqualFold(name, "ackwrap") || strings.EqualFold(name, "ackwrap.exe") || strings.EqualFold(name, "sing-box") || strings.EqualFold(name, "sing-box.exe")) {
+		if ok && (strings.EqualFold(name, "ackwrap") || strings.EqualFold(name, "ackwrap.exe")) {
 			ackwrapNames = append(ackwrapNames, value)
 			continue
 		}

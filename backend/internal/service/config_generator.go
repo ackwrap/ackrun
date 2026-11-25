@@ -2535,11 +2535,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 
 func (s *ConfigGeneratorService) defaultBypassRules(autoRedirect bool, nodeTargets ...*nodeServerBypass) ([]map[string]interface{}, error) {
 	currentExecutable, _ := os.Executable()
-	coreBinaryPath := ""
-	if s.paths != nil {
-		coreBinaryPath = s.paths.BinaryPath
-	}
-	processNames := defaultBypassProcessNames(currentExecutable, coreBinaryPath)
+	processNames := defaultBypassProcessNames(currentExecutable)
 	bypassSettings, err := s.store.GetTrafficBypassSettings()
 	if err != nil {
 		return nil, fmt.Errorf("加载流量排除设置失败: %w", err)
@@ -2657,25 +2653,12 @@ func appendUniqueStrings(values []string, additions ...string) []string {
 	return values
 }
 
-func defaultBypassProcessNames(currentExecutable, coreBinaryPath string) []string {
-	processNames := make([]string, 0, 4)
-	seenProcesses := make(map[string]bool)
-	appendProcess := func(name string) {
-		name = strings.TrimSpace(name)
-		if name != "" && !seenProcesses[name] {
-			seenProcesses[name] = true
-			processNames = append(processNames, name)
-		}
+func defaultBypassProcessNames(currentExecutable string) []string {
+	names := []string{"ackwrap", "ackwrap.exe"}
+	if currentExecutable = strings.TrimSpace(currentExecutable); currentExecutable != "" {
+		names = appendUniqueStrings(names, filepath.Base(currentExecutable))
 	}
-	appendProcess("ackwrap")
-	appendProcess("ackwrap.exe")
-	if strings.TrimSpace(currentExecutable) != "" {
-		appendProcess(filepath.Base(currentExecutable))
-	}
-	if strings.TrimSpace(coreBinaryPath) != "" {
-		appendProcess(filepath.Base(coreBinaryPath))
-	}
-	return processNames
+	return names
 }
 
 func nodeServerBypassTargets(nodes []model.Node) ([]string, []string) {
