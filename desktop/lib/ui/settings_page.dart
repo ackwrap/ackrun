@@ -28,6 +28,8 @@ part 'settings_experimental_controls.dart';
 part 'settings_update.dart';
 part 'settings_update_status.dart';
 part 'settings_update_preferences.dart';
+part 'settings_mcp.dart';
+part 'settings_mcp_fields.dart';
 
 enum _Category {
   general('常规设置', Icons.settings_outlined, 114),
@@ -115,12 +117,7 @@ class _SettingsPageState extends State<SettingsPage> {
             inset,
             narrow ? 16 : 20,
             inset + (_overflow ? 15 : 0),
-            _category == _Category.network ||
-                    _category == _Category.bypass ||
-                    _category == _Category.experimental ||
-                    _category == _Category.update
-                ? 0
-                : 28,
+            _category == _Category.general ? 28 : 0,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,19 +221,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 _ExperimentalPane(key: ObjectKey(widget.api), api: widget.api)
               else if (_category == _Category.update)
                 _AppUpdatePane(key: ObjectKey(widget.api), api: widget.api)
-              else if (_category != _Category.general)
-                _SettingsCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
-                    children: [
-                      _SettingsHeading(
-                        title: _category.label,
-                        icon: _category.icon,
-                      ),
-                      const Text('此分类尚未迁移，仍在 WebUI 管理。'),
-                    ],
-                  ),
+              else if (_category == _Category.mcp)
+                _McpPane(
+                  key: ValueKey((widget.api, endpoint)),
+                  api: widget.api,
+                  endpoint: endpoint,
                 ),
             ],
           ),

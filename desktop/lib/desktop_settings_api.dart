@@ -9,6 +9,7 @@ part 'network_settings_api.dart';
 part 'traffic_bypass_api.dart';
 part 'experimental_settings_api.dart';
 part 'app_update_api.dart';
+part 'mcp_settings_api.dart';
 
 enum RestartMode { off, daily, weekly }
 

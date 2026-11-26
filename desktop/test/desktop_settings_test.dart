@@ -186,7 +186,8 @@ void main() {
       );
 
       await _tap(tester, _key('settings-mcp'));
-      expect(find.text('此分类尚未迁移，仍在 WebUI 管理。'), findsOneWidget);
+      expect(find.text('Ackrun MCP'), findsOneWidget);
+      expect(find.text('已关闭'), findsOneWidget);
       await _tap(tester, _key('settings-general'));
       expect(
         tester.widget<TextFormField>(host).controller!.text,
@@ -441,6 +442,11 @@ class _SettingsFixture {
           ],
         },
         'settings/general' => general,
+        'mcp/settings' => {
+          'enabled': false,
+          'token_configured': false,
+          'endpoint_path': '/mcp',
+        },
         _ => throw StateError('Unexpected fixture GET'),
       };
     }

@@ -162,6 +162,8 @@ class AckwrapCheckbox extends StatelessWidget {
     this.caption,
     this.inline = false,
     this.labelFirst = false,
+    this.labelStyle,
+    this.inlineGap,
   }) : assert(!inline || caption == null);
 
   final String label;
@@ -170,11 +172,13 @@ class AckwrapCheckbox extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final bool inline;
   final bool labelFirst;
+  final TextStyle? labelStyle;
+  final double? inlineGap;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final style = Theme.of(context).textTheme.bodySmall;
+    final style = labelStyle ?? Theme.of(context).textTheme.bodySmall;
     final change = onChanged;
     void setValue(bool? value) {
       if (value != null) change?.call(value);
@@ -226,7 +230,7 @@ class AckwrapCheckbox extends StatelessWidget {
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: t.compact ? 6 : 0,
+      spacing: inlineGap ?? (t.compact ? 6 : 0),
       children: labelFirst ? children.reversed.toList() : children,
     );
   }
