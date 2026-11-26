@@ -5,19 +5,15 @@ class _CoreControlPanel extends StatelessWidget {
     super.key,
     required this.session,
     required this.settings,
-    this.onOpenNetwork,
   });
 
   final DesktopSession session;
   final DesktopSettingsApi? settings;
-  final VoidCallback? onOpenNetwork;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final info = session.runtime;
-    final running = info?.isRunning == true;
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
     final status = switch (info?.status) {
@@ -90,38 +86,6 @@ class _CoreControlPanel extends StatelessWidget {
                   children: children,
                 );
               },
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Text(
-                  running
-                      ? '停止核心后可修改模式。'
-                      : 'TUN 用于透明代理；Mixed 供客户端设置 HTTP / SOCKS 代理。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.outline,
-                    height: 4 / 3,
-                  ),
-                ),
-                if (onOpenNetwork != null)
-                  TextButton(
-                    onPressed: onOpenNetwork,
-                    style: TextButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: Size.zero,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                    ),
-                    child: Text(
-                      '网络与防火墙',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.primary,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-              ],
             ),
           ],
         ),

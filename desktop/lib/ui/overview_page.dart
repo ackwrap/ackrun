@@ -29,13 +29,11 @@ class OverviewPage extends StatelessWidget {
     super.key,
     required this.session,
     this.settings,
-    this.onOpenNetwork,
     this.probe,
   });
 
   final DesktopSession session;
   final DesktopSettingsApi? settings;
-  final VoidCallback? onOpenNetwork;
   final DashboardProbe? probe;
 
   @override
@@ -63,7 +61,6 @@ class OverviewPage extends StatelessWidget {
             key: ObjectKey(session.connectionIdentity),
             session: session,
             settings: settings,
-            onOpenNetwork: onOpenNetwork,
           ),
           const SizedBox(height: _gap),
           _DashboardSections(

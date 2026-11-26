@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/dashboard_probe_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
@@ -358,6 +359,7 @@ void main() {
     await tester.pumpWidget(
       AckwrapDesktopApp(
         initialEndpoint: 'http://127.0.0.1',
+        probe: _offlineProbe,
         apiFactory: (uri, token) {
           connections.add((uri: uri, token: token));
           return token == null ? allowed : denied;
@@ -416,6 +418,7 @@ void main() {
         AckwrapDesktopApp(
           initialEndpoint: '127.0.0.1:8080',
           apiFactory: (uri, _) => uri.port == 8080 ? old : fresh,
+          probe: _offlineProbe,
         ),
       );
       expect(find.text('连接中'), findsOneWidget);
@@ -963,7 +966,11 @@ void main() {
 Widget _app(_FakeApi api) => AckwrapDesktopApp(
   initialEndpoint: 'http://127.0.0.1:8080',
   apiFactory: (_, _) => api,
+  probe: _offlineProbe,
 );
+
+Future<DashboardProbeReading> _offlineProbe(DashboardProbeTarget _) async =>
+    (address: null, milliseconds: null);
 
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('连接设置'));

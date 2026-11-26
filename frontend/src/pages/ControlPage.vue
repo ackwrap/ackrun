@@ -399,20 +399,6 @@ onBeforeUnmount(() => {
           </div>
         </fieldset>
       </div>
-      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        <p class="text-[var(--text-tertiary)]">
-          {{
-            isRunning
-              ? "停止核心后可修改模式。"
-              : "TUN 用于透明代理；Mixed 供客户端设置 HTTP / SOCKS 代理。"
-          }}
-        </p>
-        <RouterLink
-          to="/settings#network"
-          class="focus-ring text-[var(--color-primary)] underline"
-          >网络与防火墙</RouterLink
-        >
-      </div>
     </section>
 
     <div class="grid items-stretch gap-4 lg:grid-cols-3">

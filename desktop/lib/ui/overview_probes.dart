@@ -13,19 +13,49 @@ class _ProbeCard extends StatefulWidget {
 typedef _ProbeResult = ({String text, bool error, String? address});
 
 class _ProbeCardState extends State<_ProbeCard> {
+  static const _initialDelay = Duration(milliseconds: 1200);
+  static const _refreshInterval = Duration(minutes: 1);
+
   final _results = <DashboardProbeTarget, _ProbeResult>{};
+  late final AppLifecycleListener _lifecycle;
+  Timer? _refreshTimer;
   var _loading = false;
   late final _targets = DashboardProbeTarget.values
       .where((target) => target.isAddress == widget.addresses)
       .toList(growable: false);
 
+  bool get _visible => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _scheduleRefresh());
+    _scheduleRefresh();
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _scheduleRefresh([Duration delay = _initialDelay]) {
+    if (!_visible) {
+      _refreshTimer?.cancel();
+    } else if (!_loading && _refreshTimer?.isActive != true) {
+      _refreshTimer = Timer(delay, _refresh);
+    }
+  }
+
   Future<void> _refresh() async {
-    if (_loading) return;
+    if (_loading || !_visible) return;
+    _refreshTimer?.cancel();
     final probe = widget.probe;
-    setState(() {
-      _loading = true;
-      _results.clear();
-    });
+    setState(() => _loading = true);
     await Future.wait(
       _targets.map((target) async {
         late final _ProbeResult result;
@@ -47,7 +77,9 @@ class _ProbeCardState extends State<_ProbeCard> {
         if (mounted) setState(() => _results[target] = result);
       }),
     );
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    _scheduleRefresh(_refreshInterval);
   }
 
   _ProbeResult _failed(DashboardProbeTarget target) =>
@@ -108,7 +140,7 @@ class _ProbeCardState extends State<_ProbeCard> {
               ),
               const SizedBox(height: 12),
               Text(
-                addresses ? '点击刷新，从本机获取出口 IP。' : '从本机测量 HTTP 响应耗时。',
+                addresses ? '自动刷新本机出口 IP。' : '自动测量本机 HTTP 响应耗时。',
                 maxLines: MediaQuery.textScalerOf(context).scale(12) > 12
                     ? null
                     : 1,

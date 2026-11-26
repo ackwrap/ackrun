@@ -108,32 +108,71 @@ void main() {
     });
   });
 
-  testWidgets('IP and access buttons send only the selected probes', (
+  testWidgets('IP and access probes refresh automatically while visible', (
     tester,
   ) async {
     await _withDashboard(tester, (fixture) async {
+      const ipTargets = ['ipv4', 'ipv6', 'ipSb', 'ident'];
+      const accessTargets = ['baidu', 'chatgpt', 'github', 'youtube'];
+      final actions = find.byWidgetPredicate(
+        (widget) =>
+            widget is AckwrapIconAction &&
+            (widget.label == '刷新 IP 地址' || widget.label == '执行访问检查'),
+      );
+      Future<void> finishProbes(int count) => _waitFor(
+        tester,
+        () =>
+            fixture.probes.length >= count &&
+            tester
+                .widgetList<AckwrapIconAction>(actions)
+                .every((action) => action.onPressed != null),
+        '$count probes finished',
+      );
+
       await _until(tester, '已停止');
       expect(fixture.probes, isEmpty);
-      await _tap(tester, find.byTooltip('刷新 IP 地址'));
-      await _until(tester, '2001:db8::24');
-      await _until(tester, '获取失败');
-      expect(find.text('203.0.113.24'), findsWidgets);
+      await tester.pump(const Duration(milliseconds: 1200));
+      await finishProbes(8);
+      expect(fixture.probes, unorderedEquals([...ipTargets, ...accessTargets]));
+      expect(find.text('2001:db8::24'), findsOneWidget);
       expect(find.text('获取失败'), findsOneWidget);
-      expect(
-        fixture.probes,
-        unorderedEquals(['ipv4', 'ipv6', 'ipSb', 'ident']),
-      );
-      expect(fixture.writes, isEmpty);
+      expect(find.text('不可达'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\d+ ms$')), findsNWidgets(3));
 
       tester.view.physicalSize = const Size(440, 840);
       await tester.pumpAndSettle();
-      expect(fixture.probes, hasLength(4));
+      expect(fixture.probes, hasLength(8));
+      fixture.ipv4 = '203.0.113.25';
+      await _tap(tester, find.byTooltip('刷新 IP 地址'));
+      await finishProbes(12);
+      expect(fixture.probes.skip(8), unorderedEquals(ipTargets));
+      expect(find.text('203.0.113.25'), findsOneWidget);
+
       await _tap(tester, find.byTooltip('执行访问检查'));
-      await _until(tester, '不可达');
-      expect(find.textContaining(RegExp(r'^\d+ ms$')), findsNWidgets(3));
+      await finishProbes(16);
+      expect(fixture.probes.skip(12), unorderedEquals(accessTargets));
+
+      fixture.ipv4 = '203.0.113.26';
+      await tester.pump(const Duration(minutes: 1));
+      await finishProbes(24);
       expect(
-        fixture.probes.skip(4),
-        unorderedEquals(['baidu', 'chatgpt', 'github', 'youtube']),
+        fixture.probes.skip(16),
+        unorderedEquals([...ipTargets, ...accessTargets]),
+      );
+      expect(find.text('203.0.113.26'), findsOneWidget);
+
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(minutes: 2));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(fixture.probes, hasLength(24));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await finishProbes(32);
+      expect(
+        fixture.probes.skip(24),
+        unorderedEquals([...ipTargets, ...accessTargets]),
       );
       expect(fixture.writes, isEmpty);
     });
@@ -246,6 +285,7 @@ class _DashboardFixture {
   _DashboardFixture(this.active);
 
   String? active;
+  var ipv4 = '203.0.113.24';
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
   final calls = <String>[], writes = <String>[], probes = <String>[];
@@ -352,7 +392,7 @@ class _DashboardFixture {
     }
     switch (target) {
       case 'ipv4':
-        await _json(request, {'ip': '203.0.113.24'});
+        await _json(request, {'ip': ipv4});
       case 'ipv6':
         await _json(request, {'ip': '2001:db8::24'});
       case 'ipSb':

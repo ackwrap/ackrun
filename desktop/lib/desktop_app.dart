@@ -179,7 +179,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   DnsApi? _dns;
   LibraryOptionsApi? _libraryOptions;
   DesktopSettingsApi? _settings;
-  SettingsCategory _settingsEntry = SettingsCategory.general;
 
   void _bindWorkspace() {
     final request = session.workspaceRequest;
@@ -208,23 +207,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     session.refresh();
   }
 
-  void _navigateTo(DesktopPage page) {
-    if (page == DesktopPage.settings && session.page != page) {
-      _settingsEntry = SettingsCategory.general;
-    }
-    session.goTo(page);
-  }
-
-  void _openNetworkSettings() {
-    _settingsEntry = SettingsCategory.network;
-    session.goTo(DesktopPage.settings);
-  }
-
   Widget _page() => switch (session.page) {
     DesktopPage.overview => OverviewPage(
       session: session,
       settings: _settings,
-      onOpenNetwork: _openNetworkSettings,
       probe: widget.probe,
     ),
     DesktopPage.groups => ProxyGroupsPage(
@@ -296,7 +282,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       key: ValueKey(session.connectionIdentity),
       api: _settings,
       endpoint: session.endpoint,
-      initialCategory: _settingsEntry,
       refreshRevision: _refreshRevision,
       onConnection: _editConnection,
       networkEvents: session.workspaceUpdates,
@@ -338,7 +323,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                         expanded: true,
                         onSelect: (destination) {
                           Scaffold.of(context).closeDrawer();
-                          _navigateTo(destination);
+                          session.goTo(destination);
                         },
                       ),
                     ),
@@ -352,7 +337,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     _WorkspaceRail(
                       selected: page,
                       expanded: expanded,
-                      onSelect: _navigateTo,
+                      onSelect: session.goTo,
                       onToggle: () => setState(() => _railExpanded = !expanded),
                     ),
                   Expanded(
