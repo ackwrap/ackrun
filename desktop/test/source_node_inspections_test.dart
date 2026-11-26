@@ -113,6 +113,11 @@ void main() {
   testWidgets(
     'route trace isolates UID and task, handles live hops and cancels on Escape',
     (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       final events = StreamController<RealtimeEvent>.broadcast();
       addTearDown(events.close);
       final begins = <String>[];
@@ -156,6 +161,8 @@ void main() {
         String uid,
         String phase, {
         String? ip,
+        String? hostname,
+        Map<String, Object?>? geo,
         int ttl = 1,
       }) {
         final trace = NodeTraceEvent.decode({
@@ -169,7 +176,13 @@ void main() {
             'hop': {
               'ttl': ttl,
               'attempts': [
-                {'success': true, 'ip': ip, 'rtt_ms': 3.0},
+                {
+                  'success': true,
+                  'ip': ip,
+                  'rtt_ms': 3.0,
+                  'hostname': ?hostname,
+                  'geo': ?geo,
+                },
               ],
             },
         });
@@ -178,14 +191,51 @@ void main() {
 
       send('different-id', _uid, 'hop', ip: '192.0.2.9');
       send(begins.first, _otherUid, 'hop', ip: '192.0.2.8');
-      send(begins.first, _uid, 'hop', ip: '192.0.2.10');
-      send(begins.first, _uid, 'hop', ip: '192.0.2.1', ttl: 2);
+      send(
+        begins.first,
+        _uid,
+        'hop',
+        ip: '192.0.2.10',
+        geo: {'whois': 'CN2-BackBone', 'isp': '合成运营商'},
+      );
+      send(
+        begins.first,
+        _uid,
+        'hop',
+        ip: '192.0.2.1',
+        hostname: 'target.example.test',
+        ttl: 2,
+        geo: {'asnumber': 'AS4812', 'whois': 'CHINANET-SH'},
+      );
+      send(
+        begins.first,
+        _uid,
+        'hop',
+        ip: '10.0.0.1',
+        ttl: 3,
+        geo: {'whois': 'RFC1918'},
+      );
       await tester.pumpAndSettle();
       expect(find.text('192.0.2.10'), findsOneWidget);
       expect(find.text('192.0.2.9'), findsNothing);
       expect(find.text('192.0.2.8'), findsNothing);
-      expect(find.text('192.0.2.1'), findsNothing);
-      expect(find.text('目标地址已隐藏'), findsOneWidget);
+
+      void expectTraceLabels() {
+        expect(find.text('* [CN2-BackBone]'), findsOneWidget);
+        expect(find.text('合成运营商'), findsOneWidget);
+        expect(find.text('AS4812 [CHINANET-SH]'), findsOneWidget);
+        expect(find.text('* [RFC1918]'), findsOneWidget);
+        expect(find.text('192.0.2.1'), findsNothing);
+        expect(find.text('target.example.test'), findsNothing);
+        expect(find.text('目标地址已隐藏'), findsOneWidget);
+      }
+
+      expect(find.text('第 1 跳'), findsNothing);
+      expectTraceLabels();
+      tester.view.physicalSize = const Size(440, 900);
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 跳'), findsOneWidget);
+      expectTraceLabels();
       send(begins.first, _uid, 'completed');
       await tester.pumpAndSettle();
       expect(find.text('追踪完成，已到达目标'), findsOneWidget);

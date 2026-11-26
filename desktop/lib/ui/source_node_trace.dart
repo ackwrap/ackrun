@@ -211,26 +211,33 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final hops = _hops.values.toList()..sort((a, b) => a.ttl.compareTo(b.ttl));
-    List<(String, String)> fields(NodeTraceHop hop) => [
-      (
-        'IP',
-        hop.ip.isEmpty
-            ? '*'
-            : hop.ip == _target
-            ? '目标地址已隐藏'
-            : hop.ip,
-      ),
-      (
-        'ASN / 线路',
-        [
-          hop.geo?.asn ?? '',
-          hop.geo?.owner ?? '',
-        ].where((s) => s.isNotEmpty).join(' '),
-      ),
-      ('地区', hop.geo?.location ?? ''),
-      ('反向 DNS', hop.ip == _target ? '' : hop.hostname),
-      ('RTT', hop.rtt == null ? '' : '${hop.rtt!.toStringAsFixed(2)} ms'),
-    ];
+    List<(String, Widget)> fields(NodeTraceHop hop, {bool compact = false}) {
+      Widget cell(String value) {
+        final text = value.isEmpty ? '--' : value;
+        return compact ? Text(text) : AckwrapTableText(text);
+      }
+
+      return [
+        (
+          'IP',
+          cell(
+            hop.ip.isEmpty
+                ? '*'
+                : hop.ip == _target
+                ? '目标地址已隐藏'
+                : hop.ip,
+          ),
+        ),
+        ('ASN / 线路', _TraceLine(geo: hop.geo, compact: compact)),
+        ('地区', cell(hop.geo?.location ?? '')),
+        ('反向 DNS', cell(hop.ip == _target ? '' : hop.hostname)),
+        (
+          'RTT',
+          cell(hop.rtt == null ? '' : '${hop.rtt!.toStringAsFixed(2)} ms'),
+        ),
+      ];
+    }
+
     return AckwrapDialog(
       panelKey: const ValueKey('node-trace-dialog'),
       width: 1540,
@@ -340,8 +347,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                 rowCount: hops.length,
                 cells: (_, index) => [
                   Text('${hops[index].ttl}'),
-                  for (final (_, value) in fields(hops[index]))
-                    AckwrapTableText(value.isEmpty ? '--' : value),
+                  for (final (_, value) in fields(hops[index])) value,
                 ],
                 compactRow: (_, index) => AckwrapTableCard(
                   title: '第 ${hops[index].ttl} 跳',
@@ -351,11 +357,11 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                       minViewportWidth: 0,
                       minColumnWidth: 84,
                       children: [
-                        for (final (label, value) in fields(hops[index]))
-                          AckwrapTableField(
-                            label,
-                            Text(value.isEmpty ? '--' : value),
-                          ),
+                        for (final (label, value) in fields(
+                          hops[index],
+                          compact: true,
+                        ))
+                          AckwrapTableField(label, value),
                       ],
                     ),
                   ],
@@ -376,6 +382,43 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TraceLine extends StatelessWidget {
+  const _TraceLine({required this.geo, required this.compact});
+
+  final NodeGeo? geo;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final asn = geo?.asn ?? '';
+    final whois = geo?.whois ?? '';
+    final owner = geo?.owner ?? '';
+    if (asn.isEmpty && whois.isEmpty && owner.isEmpty) return const Text('--');
+
+    final asnLabel = asn.isEmpty
+        ? '*'
+        : asn.toUpperCase().startsWith('AS')
+        ? asn
+        : 'AS$asn';
+    Widget line(String text, TextStyle style) => compact
+        ? Text(text, style: style)
+        : DefaultTextStyle.merge(style: style, child: AckwrapTableText(text));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        line(
+          whois.isEmpty ? asnLabel : '$asnLabel [$whois]',
+          TextStyle(color: t.success, fontWeight: FontWeight.w600),
+        ),
+        if (owner.isNotEmpty) line(owner, TextStyle(color: t.tertiary)),
+      ],
     );
   }
 }

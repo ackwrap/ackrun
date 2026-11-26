@@ -7,6 +7,7 @@ import 'workspace_request.dart';
 typedef NodeGeoOption = ({String key, String label, bool preferred});
 typedef NodeGeo = ({
   String asn,
+  String whois,
   String owner,
   String location,
   String prefix,
@@ -248,6 +249,7 @@ NodeGeo? _geo(Object? data) {
     text('isp'),
   ].firstWhere((v) => v.isNotEmpty, orElse: () => '');
   final asn = text('asnumber');
+  final whois = text('whois');
   final location = [
     'country',
     'prov',
@@ -261,11 +263,12 @@ NodeGeo? _geo(Object? data) {
           RegExp(r'^[0-9a-fA-F.:]+/[0-9]{1,3}$').hasMatch(rawPrefix)
       ? rawPrefix
       : '';
-  if ([owner, asn, location, source, prefix].every((v) => v.isEmpty)) {
+  if ([owner, asn, whois, location, source, prefix].every((v) => v.isEmpty)) {
     return null;
   }
   return (
     asn: asn,
+    whois: whois,
     location: location,
     owner: owner,
     prefix: prefix,
