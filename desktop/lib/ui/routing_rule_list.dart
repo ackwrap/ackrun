@@ -92,24 +92,24 @@ class _RoutingNote extends StatelessWidget {
   }
 }
 
-class _RuleActionBar extends StatefulWidget {
-  const _RuleActionBar({
-    required this.filtersOpen,
-    required this.filtered,
-    required this.onFilters,
-    this.onCreate,
-    this.onRefresh,
+class _RoutingActionBar extends StatefulWidget {
+  const _RoutingActionBar({
+    required this.title,
+    required this.menuLabel,
+    required this.compactWidth,
+    required this.actions,
   });
 
-  final bool filtersOpen, filtered;
-  final VoidCallback onFilters;
-  final VoidCallback? onCreate, onRefresh;
+  final Widget title;
+  final String menuLabel;
+  final double compactWidth;
+  final List<(String, IconData, VoidCallback?)> actions;
 
   @override
-  State<_RuleActionBar> createState() => _RuleActionBarState();
+  State<_RoutingActionBar> createState() => _RoutingActionBarState();
 }
 
-class _RuleActionBarState extends State<_RuleActionBar> {
+class _RoutingActionBarState extends State<_RoutingActionBar> {
   final _menuFocus = FocusNode(debugLabel: '规则操作');
 
   @override
@@ -121,34 +121,15 @@ class _RuleActionBarState extends State<_RuleActionBar> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final type = Theme.of(context).textTheme;
     final scale = MediaQuery.textScalerOf(context);
     final menuWidth = scale.scale(128).clamp(128.0, 280.0);
-    final actions = [
-      (
-        widget.filtersOpen
-            ? '收起筛选'
-            : widget.filtered
-            ? '筛选（已启用）'
-            : '筛选',
-        Icons.filter_alt_outlined,
-        widget.onFilters,
-      ),
-      ('自定义规则', Icons.add, widget.onCreate),
-      ('刷新', Icons.refresh, widget.onRefresh),
-    ];
+    final actions = widget.actions;
     return LayoutBuilder(
       builder: (context, constraints) => Row(
         spacing: 12,
         children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text('代理路由与设备规则', style: type.titleSmall),
-            ),
-          ),
-          // The deployed bar is already in its menu at a 718 px content width.
-          if (constraints.maxWidth >= scale.scale(780))
+          Expanded(child: Semantics(header: true, child: widget.title)),
+          if (constraints.maxWidth >= scale.scale(widget.compactWidth))
             for (final (label, icon, run) in actions)
               AckwrapActionButton(label: label, icon: icon, onPressed: run)
           else
@@ -211,7 +192,7 @@ class _RuleActionBarState extends State<_RuleActionBar> {
               builder: (_, menu, _) => Semantics(
                 expanded: menu.isOpen,
                 child: AckwrapIconAction(
-                  label: widget.filtered ? '展开规则操作（筛选中）' : '展开规则操作',
+                  label: '${menu.isOpen ? '收起' : '展开'}${widget.menuLabel}',
                   icon: menu.isOpen
                       ? Icons.keyboard_arrow_down
                       : Icons.more_horiz,

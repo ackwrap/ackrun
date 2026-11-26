@@ -335,7 +335,7 @@ void main() {
       expect(find.text('GeoSite'), findsWidgets);
       expect(backend.geoReads, 1);
       await _tap(tester, _key('routing-geo-disclosure'));
-      expect(find.text('服务端同步中 30%'), findsOneWidget);
+      expect(find.text('同步中 30%'), findsOneWidget);
       expect(find.text('同步失败'), findsOneWidget);
       expect(find.text('Sample providers'), findsOneWidget);
       expect(find.text('规则订阅 #2'), findsOneWidget);
@@ -343,13 +343,13 @@ void main() {
       expect(find.textContaining(rawError), findsNothing);
 
       backend.ruleSubscriptions.first['sync_status'] = 'updated';
-      await _tap(tester, find.text('刷新状态'));
+      await _tap(tester, find.text('刷新'));
       expect(backend.subscriptionReads, 2);
       expect(find.text('已更新'), findsOneWidget);
-      expect(find.text('服务端同步中 30%'), findsNothing);
+      expect(find.text('同步中 30%'), findsNothing);
 
       backend.subscriptionError = const ApiException(rawError);
-      await _tap(tester, find.text('刷新状态'));
+      await _tap(tester, find.text('刷新'));
       expect(backend.subscriptionReads, 3);
       expect(find.text('无法读取规则订阅，请刷新状态。'), findsOneWidget);
       expect(find.textContaining(rawError), findsNothing);
@@ -372,12 +372,10 @@ void main() {
       Future<void> open() async {
         if (menu) {
           final anchor = find.byTooltip('展开规则操作');
+          final anchorRight = tester.getTopRight(anchor).dx;
           await _tap(tester, anchor);
           final item = find.widgetWithText(MenuItemButton, '自定义规则');
-          expect(
-            tester.getTopRight(item).dx,
-            lessThan(tester.getTopRight(anchor).dx),
-          );
+          expect(tester.getTopRight(item).dx, lessThan(anchorRight));
         }
         await _tap(tester, find.text('自定义规则'));
       }

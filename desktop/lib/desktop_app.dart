@@ -225,6 +225,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         key: ValueKey(session.connectionIdentity),
         api: api,
         refreshRevision: _refreshRevision,
+        realtimeEvents: session.workspaceUpdates,
         onOpenConfiguration: () => session.goTo(DesktopPage.configuration),
       ),
       null => const AckwrapEmptyState(

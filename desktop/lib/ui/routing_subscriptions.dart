@@ -1,213 +1,389 @@
 part of 'routing_page.dart';
 
-typedef _RuleRead<T> = ({List<T> items, String? error});
-
-Future<_RuleRead<T>> _readRuleMetadata<T>(
-  Future<List<T>> Function() read,
-  String fallback,
-) async {
-  try {
-    return (items: await read(), error: null);
-  } catch (error) {
-    return (items: <T>[], error: _safeRoutingError(error, fallback));
-  }
-}
-
-class _RoutingGeoSection extends StatefulWidget {
-  const _RoutingGeoSection({required this.read});
-
-  final Future<_RuleRead<DesktopGeoAsset>> read;
-
-  @override
-  State<_RoutingGeoSection> createState() => _RoutingGeoSectionState();
-}
-
-class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = AckwrapTokens.of(context);
-    return _RoutingSection(
-      key: const ValueKey('routing-geo-section'),
-      child: FutureBuilder<_RuleRead<DesktopGeoAsset>>(
-        future: widget.read,
-        builder: (context, snapshot) {
-          final loading = snapshot.connectionState != ConnectionState.done;
-          final error = loading ? null : snapshot.data?.error;
-          final assets = loading
-              ? const <DesktopGeoAsset>[]
-              : snapshot.data!.items;
-          final available = assets.where((item) => item.available).length;
-          final failed = assets
-              .where((item) => item.syncStatus == 'failed')
-              .length;
-          final syncing = assets.any((item) => item.syncStatus == 'syncing');
-          final status = loading
-              ? '读取中…'
-              : error != null
-              ? '暂不可用'
-              : syncing
-              ? '更新中'
-              : failed != 0
-              ? '$failed 项更新失败'
-              : '$available / ${assets.length} 可用';
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                expanded: _expanded,
-                child: TextButton(
-                  key: const ValueKey('routing-geo-disclosure'),
-                  style:
-                      ackwrapButtonStyle(
-                        context,
-                        variant: AckwrapButtonVariant.ghost,
-                      ).copyWith(
-                        minimumSize: WidgetStatePropertyAll(
-                          Size(0, t.controlHeight(20)),
-                        ),
-                        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                      ),
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      Icon(Icons.storage_outlined, size: 17, color: t.text),
-                      Expanded(
-                        child: Text(
-                          'Geo 数据库',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ),
-                      Text(
-                        status,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: error != null || failed != 0
-                              ? t.error
-                              : t.secondary,
-                        ),
-                      ),
-                      Icon(
-                        _expanded
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                        size: 16,
-                        color: t.secondary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_expanded) ...[
-                const SizedBox(height: 16),
-                if (error != null)
-                  AckwrapNotice(message: error, isError: true)
-                else ...[
-                  Text(
-                    '这里只显示本机缓存状态；更新与查询请使用 WebUI。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.secondary,
-                    ),
-                  ),
-                  if (assets.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    AckwrapFormColumns(
-                      columns: 2,
-                      minViewportWidth: 1024,
-                      children: [
-                        for (final item in assets)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: t.base,
-                              border: Border.all(color: t.border),
-                              borderRadius: BorderRadius.circular(
-                                t.radiusLarge,
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Wrap(
-                                spacing: 8,
-                                children: [
-                                  Text(
-                                    item.name,
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  Text(item.type),
-                                  Text(switch (item.syncStatus) {
-                                    'syncing' => '更新中',
-                                    'failed' => '更新失败',
-                                    _ => item.available ? '可用' : '未缓存',
-                                  }, style: TextStyle(color: t.secondary)),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _RoutingSubscriptionsSection extends StatelessWidget {
+class _RoutingSubscriptionsSection extends StatefulWidget {
   const _RoutingSubscriptionsSection({
-    required this.read,
-    required this.onRefresh,
+    super.key,
+    required this.api,
+    required this.refreshRevision,
+    required this.events,
+    required this.onRulesChanged,
   });
 
-  final Future<_RuleRead<DesktopRouteSubscription>> read;
-  final VoidCallback onRefresh;
+  final RoutingApi api;
+  final int refreshRevision;
+  final Stream<RealtimeEvent>? events;
+  final VoidCallback onRulesChanged;
 
+  @override
+  State<_RoutingSubscriptionsSection> createState() =>
+      _RoutingSubscriptionsSectionState();
+}
+
+class _RoutingSubscriptionsSectionState
+    extends State<_RoutingSubscriptionsSection> {
   static const _columns = [
-    ('名称 / 地址', 225),
-    ('规则集 Tag', 170),
-    ('格式 / 下载', 110),
-    ('自动同步', 125),
-    ('状态', 90),
-    ('操作', 120),
+    ('名称 / 地址', 248),
+    ('规则集 Tag', 169),
+    ('格式 / 下载', 107),
+    ('自动同步', 132),
+    ('状态', 77),
+    ('操作', 108),
   ];
+  final _dialogs = SourceDialogScope();
+  final _expected = <int, (int?, String)>{};
+  List<DesktopRouteSubscription>? _items;
+  StreamSubscription<RealtimeEvent>? _events;
+  Timer? _poll, _eventRefresh;
+  bool _reading = false, _readQueued = false, _writing = false;
+  bool _formats = false, _delayed = false;
+  int _idleReads = 0, _writeRevision = 0;
+  String? _readError;
 
-  String _schedule(DesktopRouteSubscription item) => switch (item.syncMode) {
-    'off' => '关闭',
-    'daily' => '每天 / ${item.syncTime}',
-    'weekly' when item.syncDay != null =>
-      '每周 ${item.syncDay} / ${item.syncTime}',
-    'monthly' when item.syncDay != null =>
-      '每月 ${item.syncDay} 日 / ${item.syncTime}',
-    _ => '—',
-  };
+  bool get _canWrite => _items != null && _readError == null && !_writing;
+  bool _syncing(DesktopRouteSubscription item) =>
+      item.syncing || _expected.containsKey(item.id);
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+    _requestRead();
+  }
+
+  @override
+  void didUpdateWidget(_RoutingSubscriptionsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.events != widget.events) _listen();
+    if (oldWidget.refreshRevision != widget.refreshRevision) _requestRead();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_events?.cancel());
+    _eventRefresh?.cancel();
+    _poll?.cancel();
+    _dialogs.dispose();
+    super.dispose();
+  }
+
+  void _listen() {
+    unawaited(_events?.cancel());
+    _events = widget.events?.listen((event) {
+      if (event.type == 'route_rule_subscription.sync' ||
+          event.type == 'route_rule_subscription.sync_all' ||
+          event.type == 'local.realtime.connected') {
+        // Only the event kind crosses the session boundary. Fetch current
+        // metadata rather than showing raw event errors or trusting stale data.
+        _eventRefresh ??= Timer(const Duration(milliseconds: 200), () {
+          _eventRefresh = null;
+          _requestRead();
+        });
+      }
+    });
+  }
+
+  void _requestRead() {
+    _readQueued = true;
+    _flushRead();
+  }
+
+  void _flushRead() {
+    if (!mounted || !_readQueued || _reading || _writing) return;
+    _readQueued = false;
+    _poll?.cancel();
+    setState(() => _reading = true);
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final revision = _writeRevision;
+    List<DesktopRouteSubscription>? items;
+    String? error;
+    try {
+      items = await widget.api.listRuleSubscriptions();
+    } catch (failure) {
+      error = _ruleSubscriptionError(failure, '无法读取规则订阅，请刷新状态。');
+    }
+    if (!mounted) return;
+    setState(() {
+      _reading = false;
+      if (_writing || revision != _writeRevision) {
+        _readQueued = true;
+        return;
+      }
+      _readError = error;
+      if (items != null) {
+        _items = items;
+        _observeSync(items);
+      }
+    });
+    if (_readQueued) {
+      _flushRead();
+    } else if (error == null && (_items?.any(_syncing) ?? false)) {
+      // Fallback for disconnected WebSockets and the queueing gap before the
+      // server claims the next subscription in a batch.
+      _poll = Timer(const Duration(seconds: 2), _requestRead);
+    }
+  }
+
+  void _observeSync(List<DesktopRouteSubscription> items) {
+    if (_expected.isEmpty) return;
+    final byId = {for (final item in items) item.id: item};
+    _expected.removeWhere((id, baseline) {
+      final item = byId[id];
+      return item == null ||
+          ((item.syncStatus == 'updated' || item.syncStatus == 'failed') &&
+              (item.updatedAt, item.syncStatus) != baseline);
+    });
+    if (_expected.isEmpty) return;
+    if (items.any((item) => item.syncing)) {
+      _idleReads = 0;
+    } else if (++_idleReads >= 4) {
+      _expected.clear();
+      _delayed = true;
+    }
+  }
+
+  void _watchSync(Iterable<DesktopRouteSubscription> items) {
+    if (!mounted) return;
+    for (final item in items) {
+      _expected[item.id] = (item.updatedAt, item.syncStatus);
+    }
+    _idleReads = 0;
+    _delayed = false;
+  }
+
+  Future<T> _write<T>(Future<T> Function() action) async {
+    if (!mounted || !_canWrite) {
+      throw const RuleSubscriptionChanged();
+    }
+    setState(() {
+      _writing = true;
+      _writeRevision++;
+    });
+    try {
+      return await action();
+    } finally {
+      if (mounted) {
+        setState(() => _writing = false);
+        // A timeout or transport failure doesn't tell us if the write landed.
+        // Read back instead of automatically sending it again.
+        _requestRead();
+      }
+    }
+  }
+
+  void _toast(String text, {bool error = false}) {
+    if (!mounted) return;
+    AckwrapToastHost.show(
+      context,
+      text,
+      kind: error ? AckwrapToastKind.error : AckwrapToastKind.success,
+    );
+  }
+
+  Future<void> _act(
+    Future<void> Function() action,
+    String success,
+    String failure,
+  ) async {
+    try {
+      await _write(action);
+      _toast(success);
+    } catch (error) {
+      _toast(_ruleSubscriptionError(error, failure), error: true);
+    }
+  }
+
+  Future<void> _edit([DesktopRouteSubscription? item]) async {
+    if (!_canWrite || (item != null && !item.canEdit)) return;
+    final api = widget.api;
+    final result = await _dialogs.show<_SubscriptionSaved>(
+      context,
+      (_) => _RuleSubscriptionEditor(
+        existing: item,
+        onSave: (draft) => _write(() async {
+          final saved = item == null
+              ? await api.createRuleSubscription(draft)
+              : await api.updateRuleSubscription(item, draft);
+          _watchSync([saved]);
+          return saved;
+        }),
+      ),
+      dismissible: true,
+    );
+    if (!mounted || result == null) return;
+    _toast(item == null ? '规则订阅已添加' : '规则订阅已更新');
+    if (result.reference case final action?) {
+      await _reference(result.item, action, subscriptionAlreadySaved: true);
+    }
+  }
+
+  Future<void> _manage(DesktopRouteSubscription item) async {
+    if (!_canWrite) return;
+    final result = await _dialogs.show<_SubscriptionCommand>(
+      context,
+      (_) => _RuleSubscriptionActions(item: item, syncing: _syncing(item)),
+      dismissible: true,
+    );
+    if (!mounted || result == null) return;
+    final api = widget.api;
+    switch (result) {
+      case _SubscriptionEdit():
+        await _edit(item);
+      case _SubscriptionDelete():
+        final confirm = await _dialogs.show<bool>(
+          context,
+          (_) => _DeleteRuleSubscription(item: item),
+          dismissible: true,
+        );
+        if (mounted && confirm == true) {
+          await _act(
+            () => api.deleteRuleSubscription(item),
+            '规则订阅已删除',
+            '未能确认规则订阅已删除，请刷新核对。',
+          );
+        }
+      case _SubscriptionSync():
+        final current = _items?.where((row) => row.id == item.id).firstOrNull;
+        if (current == null || _syncing(current)) return;
+        await _act(
+          () async {
+            await api.syncRuleSubscription(current);
+            _watchSync([current]);
+          },
+          '${item.name} 已开始更新',
+          '未能确认同步已开始，请刷新状态。',
+        );
+      case _SubscriptionToggle():
+        await _act(
+          () async {
+            final saved = await api.toggleRuleSubscription(item);
+            _watchSync([saved]);
+          },
+          item.enabled ? '规则订阅已停用' : '规则订阅已启用',
+          '未能确认订阅状态已更新，请刷新核对。',
+        );
+      case _SubscriptionPreview():
+        await _dialogs.show<void>(
+          context,
+          (_) => _RuleSubscriptionContent(
+            item: item,
+            read: () => api.previewRuleSubscription(item),
+          ),
+          dismissible: true,
+        );
+      case _SubscriptionReference(:final action):
+        await _reference(item, action);
+    }
+  }
+
+  Future<void> _syncAll() async {
+    final items = _items;
+    if (!_canWrite || items == null || items.isEmpty || items.any(_syncing)) {
+      return;
+    }
+    await _act(
+      () async {
+        await widget.api.syncAllRuleSubscriptions();
+        _watchSync(items);
+      },
+      '规则订阅已开始全部更新',
+      '未能确认批量同步已开始，请刷新状态。',
+    );
+  }
+
+  Future<void> _reference(
+    DesktopRouteSubscription item,
+    RuleReferenceAction action, {
+    bool subscriptionAlreadySaved = false,
+  }) async {
+    final api = widget.api;
+    Future<void> save({
+      RuleReferenceStrategy? strategy,
+      RuleReferenceOptions? options,
+    }) async {
+      try {
+        await _write(
+          () => api.createRuleSubscriptionReference(
+            item,
+            action,
+            strategy: strategy,
+            options: options,
+          ),
+        );
+      } finally {
+        if (mounted) widget.onRulesChanged();
+      }
+    }
+
+    if (action == RuleReferenceAction.proxy) {
+      final saved = await _dialogs.show<bool>(
+        context,
+        (_) => _RuleSubscriptionStrategy(
+          name: item.name,
+          load: api.loadRuleReferenceOptions,
+          onSave: (strategy, options) =>
+              save(strategy: strategy, options: options),
+          pick: (selected, onChanged) => _dialogs.show<void>(
+            context,
+            (_) => SourceGroupPicker(
+              options: api.referenceNodes,
+              selected: selected,
+              onChanged: onChanged,
+            ),
+            nested: true,
+            dismissible: true,
+          ),
+        ),
+        dismissible: true,
+      );
+      if (saved == true) _toast('引用规则与代理策略已保存为草稿，尚未生效。');
+      return;
+    }
+    try {
+      await save();
+      _toast('引用规则已生成，尚未生效。');
+    } catch (error) {
+      final text = _ruleSubscriptionError(error, '未能确认引用规则已生成，请刷新核对。');
+      _toast(subscriptionAlreadySaved ? '订阅已保存。$text' : text, error: true);
+    }
+  }
 
   List<Widget> _cells(BuildContext context, DesktopRouteSubscription item) {
     final t = AckwrapTokens.of(context);
     final type = Theme.of(context).textTheme;
-    final hint = type.bodySmall?.copyWith(color: t.tertiary);
-    final sync = switch (item.syncStatus) {
-      'syncing' => '服务端同步中 ${item.syncProgress.round()}%',
-      'updated' => '已更新',
-      'failed' => '同步失败',
-      'idle' || '' => '待同步',
-      _ => '未知同步状态',
-    };
-    Widget pair(Widget first, Widget second) => Column(
+    final body = type.bodySmall?.copyWith(height: 4 / 3);
+    final hint = body?.copyWith(color: t.tertiary);
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    Widget pair(Widget primary, Widget detail) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
-      children: [first, second],
+      children: [primary, detail],
     );
     return [
       pair(
         AckwrapTableText(item.name, strong: true),
         Text('地址已隐藏', style: hint),
       ),
-      AckwrapTableText(item.tag),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.buttonFill,
+            borderRadius: BorderRadius.circular(t.radiusSmall),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(
+              item.tag,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: body?.copyWith(fontFamily: 'monospace'),
+            ),
+          ),
+        ),
+      ),
       pair(
         Text(item.format),
         Text(switch (item.useProxy) {
@@ -216,101 +392,210 @@ class _RoutingSubscriptionsSection extends StatelessWidget {
           null => '—',
         }, style: hint),
       ),
-      Text(_schedule(item)),
+      Text(switch (item.syncMode) {
+        'off' => '关闭',
+        'daily' => '每天 / ${item.syncTime}',
+        'weekly' when item.syncDay != null =>
+          '每周 ${item.syncDay} / ${item.syncTime}',
+        'monthly' when item.syncDay != null =>
+          '每月 ${item.syncDay} 日 / ${item.syncTime}',
+        _ => '—',
+      }),
       pair(
         Text(
           item.enabled ? '启用' : '停用',
-          style: TextStyle(color: item.enabled ? t.success : t.tertiary),
+          style: body?.copyWith(color: item.enabled ? t.success : t.tertiary),
         ),
         Text(
-          sync,
-          style: TextStyle(
-            color: item.syncStatus == 'failed' ? t.error : t.secondary,
+          _ruleSubscriptionSyncLabel(
+            item,
+            waiting: _expected.containsKey(item.id),
+          ),
+          style: body?.copyWith(
+            color: _syncing(item)
+                ? t.accent
+                : item.syncStatus == 'failed'
+                ? t.error
+                : t.secondary,
           ),
         ),
       ),
-      Text('只读', style: hint),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: t.controlHeight(narrow ? 32 : 28),
+          ),
+          child: AckwrapActionButton(
+            key: ValueKey('rule-subscription-manage:${item.id}'),
+            label: '管理',
+            icon: Icons.tune_rounded,
+            size: AckwrapButtonSize.row,
+            onPressed: _canWrite ? () => _manage(item) : null,
+          ),
+        ),
+      ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final type = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final hint = theme.textTheme.bodySmall?.copyWith(color: t.secondary);
+    final items = _items ?? const <DesktopRouteSubscription>[];
     return _RoutingSection(
       key: const ValueKey('routing-subscriptions-section'),
-      child: FutureBuilder<_RuleRead<DesktopRouteSubscription>>(
-        future: read,
-        builder: (context, snapshot) {
-          final loading = snapshot.connectionState != ConnectionState.done;
-          final data = snapshot.data;
-          final items = loading
-              ? const <DesktopRouteSubscription>[]
-              : data!.items;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                spacing: 8,
-                children: [
-                  Icon(Icons.cloud_outlined, size: 17, color: t.text),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text('规则订阅', style: type.titleSmall),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RoutingActionBar(
+            title: Row(
+              spacing: 8,
+              children: [
+                const Icon(Icons.cloud_outlined, size: 17),
+                Flexible(
+                  child: Text('规则订阅', style: theme.textTheme.titleSmall),
+                ),
+              ],
+            ),
+            menuLabel: '规则订阅操作',
+            compactWidth: 310,
+            actions: [
+              ('新增订阅', Icons.add, _canWrite ? _edit : null),
+              (
+                '同步全部',
+                Icons.refresh,
+                _canWrite && items.isNotEmpty && !items.any(_syncing)
+                    ? _syncAll
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Semantics(
+              expanded: _formats,
+              child: TextButton(
+                style:
+                    ackwrapButtonStyle(
+                      context,
+                      variant: AckwrapButtonVariant.ghost,
+                    ).copyWith(
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                      minimumSize: WidgetStatePropertyAll(
+                        Size(0, t.controlHeight(16)),
+                      ),
                     ),
-                  ),
-                  AckwrapActionButton(
-                    label: '刷新状态',
-                    icon: Icons.refresh,
-                    onPressed: loading ? null : onRefresh,
-                  ),
-                ],
+                onPressed: () => setState(() => _formats = !_formats),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _formats ? Icons.arrow_drop_down : Icons.arrow_right,
+                      size: 14,
+                      color: t.secondary,
+                    ),
+                    Text('支持的格式', style: hint?.copyWith(height: 4 / 3)),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                '仅查看本机同步状态；编辑与下载请使用 WebUI。',
-                style: type.bodySmall?.copyWith(color: t.secondary),
-              ),
-              const SizedBox(height: 16),
-              if (loading)
-                const LinearProgressIndicator(semanticsLabel: '正在读取规则订阅')
-              else if (data?.error case final error?)
-                AckwrapNotice(message: error, isError: true)
-              else
-                AckwrapTable(
-                  columns: _columns,
-                  minimumWidth: 840,
-                  cardViewportWidth: 640,
-                  rowCount: items.length,
-                  rowKey: (index) => ValueKey(items[index].id),
-                  shrinkWrap: true,
-                  cellInset: 12,
-                  empty: const _RoutingEmptyRow('暂无规则订阅'),
-                  cells: (context, index) => _cells(context, items[index]),
-                  compactRow: (context, index) {
-                    final item = items[index];
-                    final cells = _cells(context, item);
-                    return AckwrapTableCard(
-                      title: item.name,
-                      key: ValueKey(item.id),
-                      fields: [
+            ),
+          ),
+          if (_formats) ...[
+            const SizedBox(height: 8),
+            Text(
+              '支持 sing-box binary / source 和 Clash Rule Provider YAML。'
+              ' auto 会按 .yml / .yaml 识别 Clash 格式并转换为规则集，不支持完整 Clash 节点订阅。',
+              style: hint?.copyWith(height: 5 / 3),
+            ),
+          ],
+          if (_reading && _items == null) ...[
+            const SizedBox(height: 16),
+            const LinearProgressIndicator(semanticsLabel: '正在读取规则订阅'),
+          ],
+          if (_readError case final error?) ...[
+            const SizedBox(height: 10),
+            AckwrapNotice(
+              message: error,
+              isError: true,
+              actionLabel: '刷新状态',
+              onAction: _reading ? null : _requestRead,
+            ),
+          ] else if (_delayed) ...[
+            const SizedBox(height: 10),
+            AckwrapNotice(
+              message: '暂未读到新的同步结果，请刷新状态核对。',
+              actionLabel: '刷新状态',
+              onAction: _reading
+                  ? null
+                  : () {
+                      setState(() => _delayed = false);
+                      _requestRead();
+                    },
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (_items != null)
+            AckwrapTable(
+              columns: _columns,
+              minimumWidth: 840,
+              cardViewportWidth: 640,
+              rowCount: items.length,
+              rowKey: (index) => ValueKey(items[index].id),
+              shrinkWrap: true,
+              cellInset: 12,
+              empty: const _RoutingEmptyRow('暂无规则订阅'),
+              cells: (context, index) => _cells(context, items[index]),
+              compactRow: (context, index) {
+                final item = items[index];
+                final cells = _cells(context, item);
+                return AckwrapTableCard(
+                  key: ValueKey(item.id),
+                  fields: [
+                    cells.first,
+                    AckwrapFormColumns(
+                      columns: 2,
+                      minColumnWidth: 102,
+                      minViewportWidth: 0,
+                      columnGap: 16,
+                      children: [
                         for (var i = 1; i < _columns.length - 1; i++)
                           AckwrapTableField(_columns[i].$1, cells[i]),
                       ],
-                      actions: [
-                        Text(
-                          '地址已隐藏 · 只读',
-                          style: type.bodySmall?.copyWith(color: t.tertiary),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-            ],
-          );
-        },
+                    ),
+                  ],
+                  actions: [cells.last],
+                );
+              },
+            ),
+        ],
       ),
     );
   }
 }
+
+String _ruleSubscriptionSyncLabel(
+  DesktopRouteSubscription item, {
+  bool waiting = false,
+}) => switch (item.syncStatus) {
+  'syncing' => '同步中 ${item.syncProgress.round()}%',
+  _ when waiting => '等待同步',
+  'updated' => '已更新',
+  'failed' => '同步失败',
+  _ => '待同步',
+};
+
+String _ruleSubscriptionError(Object error, String fallback) => switch (error) {
+  RuleSubscriptionChanged() => '规则订阅已变化或不可修改，请关闭弹窗并刷新。',
+  RuleSubscriptionReferenceExists() => '引用规则已存在。',
+  ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token 或权限。',
+  ApiException(statusCode: 404) => '本机服务未找到该订阅或接口，请刷新并检查后端版本。',
+  ApiException(statusCode: 409) => '名称或规则集 Tag 与已有条目冲突，请换一个名称或 Tag。',
+  _ => fallback,
+};
+
+bool _subscriptionWriteUncertain(Object error) =>
+    error is ApiException &&
+    (error.statusCode == null || error.statusCode! >= 500);

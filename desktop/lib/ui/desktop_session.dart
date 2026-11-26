@@ -739,6 +739,9 @@ class DesktopSession extends ChangeNotifier {
     switch (event.type) {
       case 'node.traceroute':
         _workspaceUpdates.add(event);
+      case 'route_rule_subscription.sync':
+      case 'route_rule_subscription.sync_all':
+        if (page == DesktopPage.routing) _workspaceUpdates.add(event);
       case 'node_group.updated':
         connection.nodeGroupRevision++;
         if (page == DesktopPage.nodes) notifyListeners();

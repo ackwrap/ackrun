@@ -4,13 +4,20 @@ import 'dart:convert';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../ackwrap_api.dart' show ApiException;
+import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
+import '../node_groups_api.dart' show NodeGroupKind;
 import '../routing_api.dart';
+import 'source_group_members.dart' show SourceGroupPicker;
+import 'source_group_widgets.dart' show SourceGroupChoice;
+import 'source_widgets.dart' show SourceDialogScope;
 
+part 'routing_geo.dart';
 part 'routing_rule_editor.dart';
 part 'routing_rule_list.dart';
 part 'routing_rule_rows.dart';
 part 'routing_subscriptions.dart';
+part 'routing_subscription_dialogs.dart';
+part 'routing_subscription_strategy.dart';
 
 class RoutingPage extends StatefulWidget {
   const RoutingPage({
@@ -18,11 +25,13 @@ class RoutingPage extends StatefulWidget {
     required this.api,
     this.refreshRevision = 0,
     this.onOpenConfiguration,
+    this.realtimeEvents,
   });
 
   final RoutingApi api;
   final int refreshRevision;
   final VoidCallback? onOpenConfiguration;
+  final Stream<RealtimeEvent>? realtimeEvents;
 
   @override
   State<RoutingPage> createState() => _RoutingPageState();
@@ -42,7 +51,7 @@ class _RoutingPageState extends State<RoutingPage> {
   final _search = TextEditingController();
   List<DesktopRouteRule>? _rules;
   late Future<_RuleRead<DesktopGeoAsset>> _geo;
-  late Future<_RuleRead<DesktopRouteSubscription>> _subscriptions;
+  int _metadataRevision = 0;
   String? _loadError;
   String _keyword = '';
   String _typeFilter = '';
@@ -66,7 +75,7 @@ class _RoutingPageState extends State<RoutingPage> {
   @override
   void initState() {
     super.initState();
-    _readMetadata();
+    _readGeo();
     _requestRefresh();
   }
 
@@ -80,7 +89,7 @@ class _RoutingPageState extends State<RoutingPage> {
       _reading = false;
       _writing = false;
       _dismissDialog();
-      _readMetadata();
+      _readGeo();
       _requestRefresh();
     } else if (oldWidget.refreshRevision != widget.refreshRevision) {
       _refreshPage();
@@ -97,20 +106,15 @@ class _RoutingPageState extends State<RoutingPage> {
 
   bool _isCurrent(int revision) => mounted && revision == _connectionRevision;
 
-  void _readMetadata() {
+  void _readGeo() {
     _geo = _readRuleMetadata(widget.api.listGeoAssets, '无法读取 Geo 数据库状态。');
-    _readSubscriptions();
-  }
-
-  void _readSubscriptions() {
-    _subscriptions = _readRuleMetadata(
-      widget.api.listRuleSubscriptions,
-      '无法读取规则订阅，请刷新状态。',
-    );
   }
 
   void _refreshPage() {
-    setState(_readMetadata);
+    setState(() {
+      _readGeo();
+      _metadataRevision++;
+    });
     _requestRefresh();
   }
 
@@ -323,12 +327,30 @@ class _RoutingPageState extends State<RoutingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _RuleActionBar(
-                  onCreate: _canWrite ? _edit : null,
-                  onRefresh: _reading || _writing ? null : _refreshPage,
-                  filtersOpen: _filtersOpen,
-                  filtered: _filtered,
-                  onFilters: () => setState(() => _filtersOpen = !_filtersOpen),
+                _RoutingActionBar(
+                  title: Text(
+                    '代理路由与设备规则',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  menuLabel: _filtered ? '规则操作（筛选中）' : '规则操作',
+                  compactWidth: 780,
+                  actions: [
+                    (
+                      _filtersOpen
+                          ? '收起筛选'
+                          : _filtered
+                          ? '筛选（已启用）'
+                          : '筛选',
+                      Icons.filter_alt_outlined,
+                      () => setState(() => _filtersOpen = !_filtersOpen),
+                    ),
+                    ('自定义规则', Icons.add, _canWrite ? _edit : null),
+                    (
+                      '刷新',
+                      Icons.refresh,
+                      _reading || _writing ? null : _refreshPage,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 _RoutingNote(
@@ -388,8 +410,11 @@ class _RoutingPageState extends State<RoutingPage> {
           ),
           const SizedBox(height: 16),
           _RoutingSubscriptionsSection(
-            read: _subscriptions,
-            onRefresh: () => setState(_readSubscriptions),
+            key: ObjectKey(widget.api),
+            api: widget.api,
+            refreshRevision: _metadataRevision,
+            events: widget.realtimeEvents,
+            onRulesChanged: _requestRefresh,
           ),
         ],
       ),
