@@ -364,7 +364,7 @@ void main() {
         socket.add(
           jsonEncode({
             'type': 'core.status',
-            'data': {'status': 'running'},
+            'data': {'status': 'stopping'},
           }),
         );
         socket.add(
@@ -441,6 +441,9 @@ void main() {
         'node.traceroute',
       ]);
       expect(first.first.log, isNull);
+      expect(first.first.runtimeStatus, 'running');
+      expect(first[1].runtimeStatus, 'stopping');
+      expect(first[2].runtimeStatus, isNull);
       expect(first[3].log?.message, 'connected');
       expect(first[4].log?.message, 'access_token=[REDACTED]');
       expect(first[4].log?.tag, 'runtime.check');

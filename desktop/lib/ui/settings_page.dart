@@ -3,18 +3,22 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../ackwrap_api.dart' show RealtimeEvent;
 import '../desktop_settings_api.dart';
 import '../library_label.dart';
-import 'desktop_session.dart' show describeEndpoint;
+import 'desktop_session.dart' show describeEndpoint, ManagedMode;
 import 'source_widgets.dart' show SourceDialogScope;
 
 part 'settings_connectivity.dart';
 part 'settings_forms.dart';
 part 'settings_geo_providers.dart';
+part 'settings_network.dart';
+part 'settings_network_panels.dart';
 part 'settings_ntp_core.dart';
 
 enum _Category {
@@ -38,12 +42,19 @@ class SettingsPage extends StatefulWidget {
     required this.endpoint,
     required this.onConnection,
     this.refreshRevision = 0,
+    this.networkEvents,
+    this.networkCoreOperationPending = false,
+    this.onOpenOverview,
+    this.onOpenRules,
   });
 
   final DesktopSettingsApi? api;
   final Uri? endpoint;
   final VoidCallback onConnection;
   final int refreshRevision;
+  final Stream<RealtimeEvent>? networkEvents;
+  final bool networkCoreOperationPending;
+  final VoidCallback? onOpenOverview, onOpenRules;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -54,6 +65,12 @@ class _SettingsPageState extends State<SettingsPage> {
   var _category = _Category.general;
   var _refresh = 0;
   var _overflow = false;
+
+  void _select(_Category category) {
+    if (_category == category) return;
+    setState(() => _category = category);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
 
   @override
   void dispose() {
@@ -88,7 +105,7 @@ class _SettingsPageState extends State<SettingsPage> {
             inset,
             narrow ? 16 : 20,
             inset + (_overflow ? 15 : 0),
-            28,
+            _category == _Category.network ? 0 : 28,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,7 +174,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           height: 20 / 14,
                           fontWeight: FontWeight.w500,
                         ),
-                        onPressed: () => setState(() => _category = category),
+                        onPressed: () => _select(category),
                       ),
                   ],
                 ),
@@ -171,7 +188,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   revision: widget.refreshRevision + _refresh,
                 ),
               ),
-              if (_category != _Category.general)
+              if (_category == _Category.network)
+                _NetworkSettings(
+                  key: ObjectKey(widget.api),
+                  api: widget.api,
+                  coreOperationPending: widget.networkCoreOperationPending,
+                  events: widget.networkEvents,
+                  onOpenOverview: widget.onOpenOverview,
+                  onOpenRules: widget.onOpenRules,
+                  onOpenBypass: () => _select(_Category.bypass),
+                )
+              else if (_category != _Category.general)
                 _SettingsCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

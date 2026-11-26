@@ -212,7 +212,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         showNodes: session.page == DesktopPage.nodes,
         refreshRevision: _refreshRevision,
         groupRevision: session.nodeGroupRevision,
-        realtimeEvents: session.libraryUpdates,
+        realtimeEvents: session.workspaceUpdates,
         realtimeReady: () => session.realtimeLive,
       ),
       null => const AckwrapEmptyState(
@@ -269,6 +269,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       endpoint: session.endpoint,
       refreshRevision: _refreshRevision,
       onConnection: _editConnection,
+      networkEvents: session.workspaceUpdates,
+      networkCoreOperationPending: session.pendingAction != null,
+      onOpenOverview: () => session.goTo(DesktopPage.overview),
+      onOpenRules: () => session.goTo(DesktopPage.routing),
     ),
   };
 

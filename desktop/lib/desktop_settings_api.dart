@@ -4,6 +4,7 @@ import 'ackwrap_api.dart' show ApiException;
 import 'workspace_request.dart';
 
 part 'settings_resources_api.dart';
+part 'network_settings_api.dart';
 
 enum RestartMode { off, daily, weekly }
 

@@ -78,12 +78,14 @@ class RealtimeEvent {
     this.log,
     this.trace,
     this.subscriptionStatus,
+    this.runtimeStatus,
   });
 
   final String type;
   final LogEntry? log;
   final NodeTraceEvent? trace;
   final String? subscriptionStatus;
+  final String? runtimeStatus;
 }
 
 abstract interface class DesktopApi {
@@ -1313,8 +1315,13 @@ class AckwrapApi
   RealtimeEvent? _parseEvent(Object? data) {
     if (data case {'type': final String type}) {
       return switch (type) {
-        'runtime.status' ||
-        'core.status' ||
+        'runtime.status' || 'core.status' => RealtimeEvent(
+          type: type,
+          runtimeStatus: switch (data['data']) {
+            {'status': final String value} => value,
+            _ => null,
+          },
+        ),
         'config.status' ||
         'node_group.updated' ||
         'subscription.sync_all' => RealtimeEvent(type: type),
