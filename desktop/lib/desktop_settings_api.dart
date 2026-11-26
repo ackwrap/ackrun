@@ -7,6 +7,7 @@ import 'workspace_request.dart';
 part 'settings_resources_api.dart';
 part 'network_settings_api.dart';
 part 'traffic_bypass_api.dart';
+part 'experimental_settings_api.dart';
 
 enum RestartMode { off, daily, weekly }
 

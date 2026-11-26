@@ -185,7 +185,7 @@ void main() {
         greaterThan(tester.getTopLeft(_key('settings-general')).dy),
       );
 
-      await _tap(tester, _key('settings-experimental'));
+      await _tap(tester, _key('settings-update'));
       expect(find.text('此分类尚未迁移，仍在 WebUI 管理。'), findsOneWidget);
       await _tap(tester, _key('settings-general'));
       expect(

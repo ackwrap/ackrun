@@ -23,6 +23,8 @@ part 'settings_network_panels.dart';
 part 'settings_ntp_core.dart';
 part 'settings_traffic_bypass.dart';
 part 'settings_bypass_list.dart';
+part 'settings_experimental.dart';
+part 'settings_experimental_controls.dart';
 
 enum _Category {
   general('常规设置', Icons.settings_outlined, 114),
@@ -110,7 +112,9 @@ class _SettingsPageState extends State<SettingsPage> {
             inset,
             narrow ? 16 : 20,
             inset + (_overflow ? 15 : 0),
-            _category == _Category.network || _category == _Category.bypass
+            _category == _Category.network ||
+                    _category == _Category.bypass ||
+                    _category == _Category.experimental
                 ? 0
                 : 28,
           ),
@@ -212,6 +216,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   coreStopped: widget.bypassCoreStopped,
                   onOpenNetwork: () => _select(_Category.network),
                 )
+              else if (_category == _Category.experimental)
+                _ExperimentalPane(key: ObjectKey(widget.api), api: widget.api)
               else if (_category != _Category.general)
                 _SettingsCard(
                   child: Column(
