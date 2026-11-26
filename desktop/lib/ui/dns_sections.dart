@@ -196,6 +196,7 @@ Widget _dnsTable({
   required Key Function(int) rowKey,
   required List<Widget> Function(BuildContext, int) cells,
   required IndexedWidgetBuilder cards,
+  Widget Function(BuildContext, int, Widget)? wrapRow,
 }) => AckwrapTable(
   key: key,
   columns: columns,
@@ -206,6 +207,7 @@ Widget _dnsTable({
   shrinkWrap: true,
   rowCount: count,
   rowKey: rowKey,
+  wrapRow: wrapRow,
   empty: Padding(
     padding: const EdgeInsets.symmetric(vertical: 40),
     child: Text(empty, textAlign: TextAlign.center),
@@ -263,38 +265,6 @@ Widget _dnsBadge(BuildContext context, String text, {bool highlight = false}) {
   );
 }
 
-Widget _dnsRank(BuildContext context, int number, {String? fixed}) {
-  final t = AckwrapTokens.of(context);
-  if (fixed == null) {
-    return Tooltip(
-      message: '当前顺序；可在 WebUI 调整',
-      child: SizedBox(
-        height: 28,
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Text('#$number', style: TextStyle(color: t.tertiary)),
-        ),
-      ),
-    );
-  }
-  return Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: Tooltip(
-      message: fixed,
-      child: Container(
-        width: 28,
-        height: 28,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: t.line),
-        ),
-        child: Icon(Icons.lock_outline, size: 13, color: t.tertiary),
-      ),
-    ),
-  );
-}
-
 Widget _dnsRowAction(
   BuildContext context,
   String id,
@@ -323,6 +293,7 @@ class _ServerList extends StatefulWidget {
     this.onEdit,
     this.onDelete,
     this.onToggle,
+    this.onReorder,
   });
 
   final List<DnsServer> servers;
@@ -331,6 +302,7 @@ class _ServerList extends StatefulWidget {
   final ValueChanged<_DnsPreset?>? onAdd;
   final void Function(DnsServer, String?)? onEdit;
   final ValueChanged<DnsServer>? onDelete, onToggle;
+  final ValueChanged<List<int>>? onReorder;
 
   @override
   State<_ServerList> createState() => _ServerListState();
@@ -352,6 +324,15 @@ class _ServerListState extends State<_ServerList> {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final servers = widget.servers;
+    final sort = TableRowReorder(
+      snapshot: servers,
+      ids: [for (final server in servers) server.id],
+      locked: {
+        for (final server in servers)
+          if (server.isFakeIp) server.id,
+      },
+      onSave: widget.onReorder,
+    );
     final settings = widget.settings;
     final showFakeIp = settings?.fakeIpEnabled == true;
     Key rowKey(int index) => ValueKey(
@@ -364,7 +345,10 @@ class _ServerListState extends State<_ServerList> {
       if (index == servers.length) {
         return (
           [
-            _dnsRank(context, index + 1, fixed: '系统 FakeIP 固定在末位'),
+            const Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TableOrderLock('系统 FakeIP 固定在末位'),
+            ),
             Wrap(
               spacing: 6,
               children: [
@@ -394,10 +378,16 @@ class _ServerListState extends State<_ServerList> {
           widget.onToggle != null;
       return (
         [
-          _dnsRank(
-            context,
-            index + 1,
-            fixed: server.isFakeIp ? '旧版 FakeIP 不参与排序' : null,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: server.isFakeIp
+                ? const TableOrderLock('旧版 FakeIP 不参与排序')
+                : TableOrderGrip(
+                    key: ValueKey('dns-server-order:${server.id}'),
+                    sort: sort,
+                    id: server.id,
+                    label: _label(server.tag),
+                  ),
           ),
           Wrap(
             spacing: 6,
@@ -480,6 +470,9 @@ class _ServerListState extends State<_ServerList> {
         columns: _columns,
         count: servers.length + (showFakeIp ? 1 : 0),
         rowKey: rowKey,
+        wrapRow: (_, index, row) => index == servers.length
+            ? row
+            : sort.dropTarget(servers[index].id, row),
         empty: '暂无 DNS 服务器',
         cells: (context, index) {
           final (fields, actions) = row(context, index);
@@ -640,6 +633,7 @@ class _RuleList extends StatelessWidget {
     this.onEdit,
     this.onDelete,
     this.onToggle,
+    this.onMove,
   });
 
   final List<DnsRule> rules;
@@ -648,6 +642,7 @@ class _RuleList extends StatelessWidget {
   final void Function(List<DnsServer>, [DnsRule?])? onEdit;
   final ValueChanged<DnsRule>? onDelete;
   final void Function(DnsRule, DnsServer)? onToggle;
+  final void Function(int id, int delta)? onMove;
   static const _columns = [
     ('排序', 122),
     ('匹配条件', 462),
@@ -664,11 +659,7 @@ class _RuleList extends StatelessWidget {
       for (final server in servers ?? const <DnsServer>[])
         if (server.enabled && !server.isFakeIp) server,
     ];
-    final fakeTags = {
-      'fakeip',
-      for (final server in servers ?? const <DnsServer>[])
-        if (server.isFakeIp) server.tag,
-    };
+    final fakeTags = dnsFakeIpTags(servers ?? const []);
     final visible = [
       for (final rule in rules)
         if (!rule.hasLegacyOutbound) rule,
@@ -704,10 +695,29 @@ class _RuleList extends StatelessWidget {
           .firstOrNull;
       return (
         [
-          _dnsRank(
-            context,
-            index + 1,
-            fixed: legacy ? '旧版 FakeIP 不参与生成' : null,
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final (delta, label, icon) in [
+                (-1, '上移', Icons.arrow_upward_rounded),
+                (1, '下移', Icons.arrow_downward_rounded),
+              ])
+                AckwrapIconAction(
+                  key: ValueKey('dns-rule-order:${rule.id}:$delta'),
+                  label: label,
+                  icon: icon,
+                  size: AckwrapButtonSize.row,
+                  onPressed:
+                      legacy ||
+                          onMove == null ||
+                          index + delta < 0 ||
+                          index + delta >= visible.length ||
+                          fakeTags.contains(visible[index + delta].server)
+                      ? null
+                      : () => onMove!(rule.id, delta),
+                ),
+            ],
           ),
           AckwrapTableText(rule.conditionsLabel),
           AckwrapTableText(_label(rule.server)),

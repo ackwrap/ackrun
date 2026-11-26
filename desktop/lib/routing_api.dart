@@ -5,9 +5,12 @@ import 'ackwrap_api.dart' show ApiException;
 import 'library_label.dart';
 import 'library_node_actions.dart';
 import 'library_options_api.dart';
+import 'management_routes.dart';
 import 'node_groups_api.dart';
+import 'reorder_ids.dart';
 import 'workspace_request.dart';
 
+part 'geo_database_api.dart';
 part 'rule_subscriptions_api.dart';
 part 'rule_subscription_reference_api.dart';
 
@@ -63,7 +66,8 @@ class DesktopRouteRule {
   bool get isFinal =>
       systemKey == 'global_direct' ||
       ruleType == 'fallback' ||
-      ruleType == 'final';
+      ruleType == 'final' ||
+      (isSystem && const {'全球直连', '最终策略'}.contains(name));
 
   bool get isSystemRule =>
       isSystem ||
@@ -72,6 +76,9 @@ class DesktopRouteRule {
       _systemNames.contains(name.trim());
 
   bool get isDeviceRule => ruleType == 'source_ip_cidr';
+
+  bool get fixedOrder =>
+      isFinal || systemKey == 'ad_block' || (isSystemRule && name == '广告拦截');
 
   ManualRouteType? get manualType => ManualRouteType.values
       .where((type) => type.wireName == ruleType)
@@ -180,18 +187,6 @@ class RouteRuleChanged implements Exception {
   const RouteRuleChanged();
 }
 
-class DesktopGeoAsset {
-  const DesktopGeoAsset._(
-    this.name,
-    this.type,
-    this.available,
-    this.syncStatus,
-  );
-
-  final String name, type, syncStatus;
-  final bool available;
-}
-
 class RoutingApi {
   RoutingApi(this._request);
 
@@ -210,33 +205,37 @@ class RoutingApi {
     return List.unmodifiable(rules);
   }
 
-  /// Reads status from the local store, without updating or querying Geo data.
-  Future<List<DesktopGeoAsset>> listGeoAssets() async {
-    final data = await _request('GET', ['rules', 'geo']);
-    if (data is! List) throw _invalidResponse;
-    return List.unmodifiable(
-      data.map((item) {
-        if (item case {
-          'id': final int id,
-          'name': final String name,
-          'type': final String type,
-          'available': final bool available,
-          'sync_status': final String status,
-        } when id > 0) {
-          return DesktopGeoAsset._(
-            libraryDisplayLabel(name, 'Geo 数据库 #$id'),
-            switch (type) {
-              'geoip' => 'GeoIP',
-              'geosite' => 'GeoSite',
-              _ => 'Geo',
-            },
-            available,
-            status,
-          );
-        }
-        throw _invalidResponse;
-      }),
-    );
+  Future<List<DesktopRouteRule>> reorderRules(
+    List<DesktopRouteRule> snapshot,
+    List<int> requested,
+  ) async {
+    final ids = snapshot.map((row) => row.id).toList();
+    final next = List<int>.of(requested);
+    if (!isReorderOf(ids, next, {
+      for (final row in snapshot)
+        if (row.fixedOrder) row.id,
+    })) {
+      throw const RouteRuleChanged();
+    }
+    if (sameIdOrder(ids, next)) return snapshot;
+    final latest = await listRules();
+    if (!sameIdOrder(ids, latest.map((row) => row.id).toList()) ||
+        !isReorderOf(ids, next, {
+          for (final row in latest)
+            if (row.fixedOrder) row.id,
+        })) {
+      throw const RouteRuleChanged();
+    }
+    const route = ManagementRoute.postRulesReorder;
+    if (await _request(route.method, route.bind(const {}), body: {'ids': next})
+        case {'success': true}) {
+      final result = await listRules();
+      if (sameIdOrder(next, result.map((row) => row.id).toList())) {
+        return result;
+      }
+      throw const RouteRuleChanged();
+    }
+    throw _invalidResponse;
   }
 
   Future<DesktopRouteRule> createRule(RouteRuleDraft draft) async {

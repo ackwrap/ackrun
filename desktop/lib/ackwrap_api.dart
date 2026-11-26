@@ -84,6 +84,8 @@ class RealtimeEvent {
     this.trace,
     this.subscriptionStatus,
     this.runtimeStatus,
+    this.geoSync,
+    this.geoSyncFailures,
   });
 
   final String type;
@@ -91,6 +93,8 @@ class RealtimeEvent {
   final NodeTraceEvent? trace;
   final String? subscriptionStatus;
   final String? runtimeStatus;
+  final ({int id, String status, double progress})? geoSync;
+  final int? geoSyncFailures;
 }
 
 abstract interface class DesktopApi {
@@ -905,7 +909,17 @@ class AckwrapApi
   Future<void> backupConfig() => _action('POST', ['config', 'backup']);
 
   @override
-  WorkspaceRequest get workspaceRequest => (method, path, {query, body}) async {
+  WorkspaceRequest get workspaceRequest => _workspaceRequest;
+
+  @override
+  WorkspaceManagementCall get managementCall => callManagement;
+
+  Future<Object?> _workspaceRequest(
+    String method,
+    List<String> path, {
+    Map<String, String>? query,
+    Map<String, Object?>? body,
+  }) async {
     if (path.isEmpty ||
         path.any(
           (segment) => segment.isEmpty || segment == '.' || segment == '..',
@@ -919,12 +933,12 @@ class AckwrapApi
       body: body,
       timeout: _workspaceTimeout(method, path, body),
     );
-  };
+  }
 
   static Duration _workspaceTimeout(
     String method,
     List<String> path,
-    Map<String, Object?>? body,
+    Object? body,
   ) => switch ((method, path)) {
     ('GET', ['app', 'update']) => _appReleaseCheckTimeout,
     // Content GET may prepare the cache; Geo lookups may resolve DNS.
@@ -936,7 +950,7 @@ class AckwrapApi
     ('GET', _) => _requestTimeout,
     ('POST', ['core', _]) => _coreActionTimeout,
     ('PUT', ['settings', 'general'])
-        when body?.containsKey('geo_source') == true =>
+        when body is Map && body.containsKey('geo_source') =>
       _geoSourceSwitchTimeout,
     (_, ['nodes', _, 'exit-ip']) => _nodeProbeTimeout,
     _ => _configValidationTimeout,
@@ -1047,7 +1061,7 @@ class AckwrapApi
     String method,
     List<String> path, {
     Map<String, String>? query,
-    Map<String, Object?>? body,
+    Object? body,
     Duration timeout = _requestTimeout,
     bool expectNoContent = false,
     String? sshSessionToken,
@@ -1399,6 +1413,32 @@ class AckwrapApi
         'route_rule_subscription.sync' ||
         'route_rule_subscription.sync_all' ||
         'subscription.sync_all' => RealtimeEvent(type: type),
+        'geo.sync_all' => switch (data['data']) {
+          {
+            'status': 'completed',
+            'total': final int total,
+            'failed': final int failed,
+          }
+              when failed >= 0 && failed <= total =>
+            RealtimeEvent(type: type, geoSyncFailures: failed),
+          _ => null,
+        },
+        'geo.sync' => switch (data['data']) {
+          {
+            'id': final int id,
+            'status': final String status,
+            'progress': final num progress,
+          }
+              when id > 0 &&
+                  const {'syncing', 'updated', 'failed'}.contains(status) &&
+                  progress >= 0 &&
+                  progress <= 100 =>
+            RealtimeEvent(
+              type: type,
+              geoSync: (id: id, status: status, progress: progress.toDouble()),
+            ),
+          _ => null,
+        },
         'subscription.sync' => RealtimeEvent(
           type: type,
           subscriptionStatus: switch (data['data']) {

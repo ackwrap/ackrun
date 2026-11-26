@@ -151,6 +151,32 @@ void main() {
     expect(reads, 3);
   });
 
+  test('reorder rejects fixed rows and a concurrently changed order', () async {
+    final ad = _rule(1, type: 'mixed', systemKey: 'ad_block');
+    final last = _rule(4, name: '最终策略', isSystem: true);
+    var rows = [ad, _rule(2), _rule(3), last];
+    var reads = 0;
+    final api = RoutingApi((method, path, {query, body}) async {
+      expect(method, 'GET');
+      expect(path, ['rules']);
+      reads++;
+      return rows;
+    });
+    final before = await api.listRules();
+    await expectLater(
+      api.reorderRules(before, [1, 4, 2, 3]),
+      throwsA(isA<RouteRuleChanged>()),
+    );
+    expect(reads, 1);
+
+    rows = [ad, _rule(3), _rule(2), last];
+    await expectLater(
+      api.reorderRules(before, [1, 3, 2, 4]),
+      throwsA(isA<RouteRuleChanged>()),
+    );
+    expect(reads, 2);
+  });
+
   test('invalid drafts are rejected without a request', () async {
     final api = RoutingApi((method, path, {query, body}) async {
       fail('Validation should happen before the request');

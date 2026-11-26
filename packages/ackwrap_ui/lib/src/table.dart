@@ -45,6 +45,7 @@ class AckwrapTable extends StatelessWidget {
     this.cardHeading,
     this.pinLastColumn = false,
     this.selected,
+    this.wrapRow,
   });
 
   final List<AckwrapTableColumn> columns;
@@ -73,6 +74,9 @@ class AckwrapTable extends StatelessWidget {
   final bool pinLastColumn;
   final bool Function(int index)? selected;
 
+  /// Optional interaction around the entire row in either layout.
+  final Widget Function(BuildContext context, int index, Widget row)? wrapRow;
+
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
@@ -96,18 +100,29 @@ class AckwrapTable extends StatelessWidget {
             : MediaQuery.sizeOf(context).width < breakpoint ||
                   (pinLastColumn && viewport < minReadableWidth);
         Widget buildTable(_PinnedColumn? pin) {
-          Widget row(BuildContext context, int index) => compact
-              ? compactRow(context, index)
-              : _TableHover(
-                  key: rowKey?.call(index),
-                  selected: selected?.call(index) ?? false,
-                  builder: (fill) => _line(
-                    context,
-                    cells(context, index),
-                    pin: pin,
-                    pinFill: Color.alphaBlend(fill, t.card),
-                  ),
-                );
+          Widget row(BuildContext context, int index) {
+            final key = rowKey?.call(index);
+            final child = compact
+                ? compactRow(context, index)
+                : _TableHover(
+                    key: key,
+                    selected: selected?.call(index) ?? false,
+                    builder: (fill) => _line(
+                      context,
+                      cells(context, index),
+                      pin: pin,
+                      pinFill: Color.alphaBlend(fill, t.card),
+                    ),
+                  );
+            final wrap = wrapRow;
+            return wrap == null
+                ? child
+                : KeyedSubtree(
+                    key: key == null ? null : ValueKey(key),
+                    child: wrap(context, index, child),
+                  );
+          }
+
           final separator = compact && shrinkWrap
               ? const SizedBox(height: 12)
               : Divider(height: 1, color: t.line);

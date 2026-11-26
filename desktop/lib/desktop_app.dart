@@ -176,7 +176,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     if (identical(request, _workspaceRequest)) return;
     _workspaceRequest = request;
     _routing = request == null ? null : RoutingApi(request);
-    _dns = request == null ? null : DnsApi(request);
+    _dns = request == null
+        ? null
+        : DnsApi(request, management: session.managementCall);
     _libraryOptions = request == null ? null : LibraryOptionsApi(request);
     _settings = request == null ? null : DesktopSettingsApi(request);
   }

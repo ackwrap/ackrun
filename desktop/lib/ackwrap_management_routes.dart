@@ -15,7 +15,7 @@ extension AckwrapManagementRoutes on AckwrapApi {
     ManagementRoute route, {
     Map<String, Object> path = const {},
     Map<String, String>? query,
-    Map<String, Object?>? body,
+    Object? body,
     String? sshSessionToken,
   }) async {
     if (route.wire != ManagementWire.json &&

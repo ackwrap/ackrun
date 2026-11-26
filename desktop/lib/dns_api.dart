@@ -1,12 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'management_routes.dart';
+import 'reorder_ids.dart';
 import 'workspace_request.dart';
 
 class DnsApi {
-  DnsApi(this._request);
+  DnsApi(this._request, {this._management});
 
   final WorkspaceRequest _request;
+  final WorkspaceManagementCall? _management;
+
+  bool get canReorder => _management != null;
 
   Future<List<DnsServer>> listServers() =>
       _list('servers', DnsServer._fromJson);
@@ -14,6 +19,70 @@ class DnsApi {
   Future<List<DnsHost>> listHosts() => _list('hosts', DnsHost._fromJson);
 
   Future<List<DnsRule>> listRules() => _list('rules', DnsRule._fromJson);
+
+  Future<List<DnsServer>> reorderServers(
+    List<DnsServer> snapshot,
+    List<int> requested,
+  ) => _reorder(
+    ManagementRoute.postDnsServersReorder,
+    snapshot.map((row) => row.id).toList(),
+    requested,
+    read: listServers,
+    idOf: (server) => server.id,
+    locked: (items) => {
+      for (final server in items)
+        if (server.isFakeIp) server.id,
+    },
+  );
+
+  Future<List<DnsRule>> reorderRules(
+    List<DnsRule> snapshot,
+    List<int> requested,
+  ) async {
+    // A legacy rule may reference a nonstandard tag for a FakeIP server.
+    final fakeTags = dnsFakeIpTags(await listServers());
+    return _reorder(
+      ManagementRoute.postDnsRulesReorder,
+      snapshot.map((row) => row.id).toList(),
+      requested,
+      read: listRules,
+      idOf: (rule) => rule.id,
+      locked: (items) => {
+        for (final rule in items)
+          if (rule.hasLegacyOutbound || fakeTags.contains(rule.server)) rule.id,
+      },
+    );
+  }
+
+  Future<List<T>> _reorder<T>(
+    ManagementRoute route,
+    List<int> snapshot,
+    List<int> requested, {
+    required Future<List<T>> Function() read,
+    required int Function(T) idOf,
+    required Set<int> Function(List<T>) locked,
+  }) async {
+    final next = List<int>.of(requested);
+    final request = _management;
+    if (request == null) throw const DnsException('当前连接不支持 DNS 排序。');
+    const changed = DnsException('DNS 顺序或固定项已变化，请刷新后重试。');
+    final current = await read();
+    final currentIds = current.map(idOf).toList();
+    if (!sameIdOrder(snapshot, currentIds) ||
+        !isReorderOf(currentIds, next, locked(current))) {
+      throw changed;
+    }
+    if (sameIdOrder(currentIds, next)) return current;
+    try {
+      // Unlike route rule ordering, both DNS handlers bind a bare JSON array.
+      _requireSuccess(await request(route, body: next));
+    } catch (_) {
+      throw const DnsException('未确认 DNS 排序结果，请刷新后核对。');
+    }
+    final result = await read();
+    if (!sameIdOrder(next, result.map(idOf).toList())) throw changed;
+    return result;
+  }
 
   Future<DnsGlobalSettings> getGlobal() async =>
       DnsGlobalSettings._fromJson(_object(await _call('GET', 'global')));
@@ -284,6 +353,12 @@ const dnsRemoteTypes = {'udp', 'tcp', 'tls', 'https', 'quic', 'h3'};
 const dnsEditableTypes = {...dnsRemoteTypes, 'local'};
 const dnsStrategies = ['prefer_ipv4', 'prefer_ipv6', 'ipv4_only', 'ipv6_only'];
 const dnsDomainConditions = {'domain': '精确域名', 'domain_suffix': '域名后缀'};
+
+Set<String> dnsFakeIpTags(Iterable<DnsServer> servers) => {
+  'fakeip',
+  for (final server in servers)
+    if (server.isFakeIp) server.tag,
+};
 
 class DnsServer {
   DnsServer._fromJson(Map<String, Object?> data)

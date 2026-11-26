@@ -6,12 +6,16 @@ import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../node_groups_api.dart' show NodeGroupKind;
+import '../reorder_ids.dart';
 import '../routing_api.dart';
 import 'source_group_members.dart' show SourceGroupPicker;
 import 'source_group_widgets.dart' show SourceGroupChoice;
 import 'source_widgets.dart' show SourceDialogScope;
+import 'table_row_reorder.dart';
 
 part 'routing_geo.dart';
+part 'routing_geo_queries.dart';
+part 'routing_geo_schedule.dart';
 part 'routing_rule_editor.dart';
 part 'routing_rule_list.dart';
 part 'routing_rule_rows.dart';
@@ -50,7 +54,6 @@ class _RoutingPageState extends State<RoutingPage> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
   List<DesktopRouteRule>? _rules;
-  late Future<_RuleRead<DesktopGeoAsset>> _geo;
   int _metadataRevision = 0;
   String? _loadError;
   String _keyword = '';
@@ -59,6 +62,7 @@ class _RoutingPageState extends State<RoutingPage> {
   bool _filtersOpen = false;
   bool _reading = false;
   bool _writing = false;
+  bool _sorting = false;
   bool _dialogOpen = false;
   bool _refreshQueued = false;
   int _connectionRevision = 0;
@@ -75,7 +79,6 @@ class _RoutingPageState extends State<RoutingPage> {
   @override
   void initState() {
     super.initState();
-    _readGeo();
     _requestRefresh();
   }
 
@@ -88,8 +91,8 @@ class _RoutingPageState extends State<RoutingPage> {
       _loadError = null;
       _reading = false;
       _writing = false;
+      _sorting = false;
       _dismissDialog();
-      _readGeo();
       _requestRefresh();
     } else if (oldWidget.refreshRevision != widget.refreshRevision) {
       _refreshPage();
@@ -106,15 +109,8 @@ class _RoutingPageState extends State<RoutingPage> {
 
   bool _isCurrent(int revision) => mounted && revision == _connectionRevision;
 
-  void _readGeo() {
-    _geo = _readRuleMetadata(widget.api.listGeoAssets, '无法读取 Geo 数据库状态。');
-  }
-
   void _refreshPage() {
-    setState(() {
-      _readGeo();
-      _metadataRevision++;
-    });
+    setState(() => _metadataRevision++);
     _requestRefresh();
   }
 
@@ -276,6 +272,50 @@ class _RoutingPageState extends State<RoutingPage> {
   Future<void> _details(DesktopRouteRule rule) =>
       _withDialog<void>((_, _) => _RuleDetails(rule: rule));
 
+  Future<void> _reorder(List<DesktopRouteRule> snapshot, List<int> ids) async {
+    if (!_canWrite ||
+        _dialogOpen ||
+        _filtered ||
+        !identical(snapshot, _rules)) {
+      return;
+    }
+    final revision = _connectionRevision;
+    final api = widget.api;
+    setState(() {
+      _writing = true;
+      _sorting = true;
+      _rules = rowsInIdOrder(snapshot, ids, (row) => row.id);
+    });
+    try {
+      final latest = await api.reorderRules(snapshot, ids);
+      if (!mounted || revision != _connectionRevision) return;
+      setState(() => _rules = latest);
+      AckwrapToastHost.show(
+        context,
+        '规则顺序已保存为草稿，尚未生效。',
+        kind: AckwrapToastKind.success,
+      );
+    } catch (error) {
+      if (!_isCurrent(revision)) return;
+      setState(() => _rules = snapshot);
+      _refreshQueued = true;
+      _showWriteError(
+        revision,
+        error is RouteRuleChanged
+            ? '规则顺序或固定项已变化，请核对列表。'
+            : _safeRoutingError(error, '未能确认规则排序结果，正在重新读取。'),
+      );
+    } finally {
+      if (_isCurrent(revision)) {
+        setState(() {
+          _writing = false;
+          _sorting = false;
+        });
+        _flushRefresh();
+      }
+    }
+  }
+
   bool _matches(DesktopRouteRule rule) {
     if (_statusFilter != _RuleStatus.all &&
         rule.enabled != (_statusFilter == _RuleStatus.enabled)) {
@@ -320,7 +360,12 @@ class _RoutingPageState extends State<RoutingPage> {
         children: [
           _RoutingHeading(narrow: narrow),
           const SizedBox(height: 24),
-          _RoutingGeoSection(read: _geo),
+          _RoutingGeoSection(
+            key: ValueKey(('geo', _connectionRevision)),
+            api: widget.api,
+            refreshRevision: _metadataRevision,
+            events: widget.realtimeEvents,
+          ),
           const SizedBox(height: 16),
           _RoutingSection(
             key: const ValueKey('routing-list-section'),
@@ -382,7 +427,11 @@ class _RoutingPageState extends State<RoutingPage> {
                 if (_reading || _writing) ...[
                   const SizedBox(height: 10),
                   LinearProgressIndicator(
-                    semanticsLabel: _writing ? '正在保存规则草稿' : '正在读取路由规则',
+                    semanticsLabel: _sorting
+                        ? '正在保存排序'
+                        : _writing
+                        ? '正在保存规则草稿'
+                        : '正在读取路由规则',
                   ),
                 ],
                 if (error != null) ...[
@@ -404,6 +453,19 @@ class _RoutingPageState extends State<RoutingPage> {
                   onEdit: _canWrite ? _edit : null,
                   onToggle: _canWrite ? _toggle : null,
                   onDelete: _canWrite ? _delete : null,
+                  sort: rules == null
+                      ? null
+                      : TableRowReorder(
+                          snapshot: rules,
+                          ids: [for (final rule in rules) rule.id],
+                          locked: {
+                            for (final rule in rules)
+                              if (rule.fixedOrder) rule.id,
+                          },
+                          onSave: _canWrite && !_filtered && !_dialogOpen
+                              ? (ids) => _reorder(rules, ids)
+                              : null,
+                        ),
                 ),
               ],
             ),

@@ -4,7 +4,9 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dns_api.dart';
+import '../reorder_ids.dart';
 import 'source_widgets.dart';
+import 'table_row_reorder.dart';
 
 part 'dns_dialogs.dart';
 part 'dns_sections.dart';
@@ -40,6 +42,7 @@ class _DnsPageState extends State<DnsPage> {
   DnsGlobalSettings? _global;
   bool _reading = false;
   bool _writing = false;
+  bool _sorting = false;
   int _readRevision = 0;
 
   bool get _canWrite => !_reading && !_writing;
@@ -61,6 +64,7 @@ class _DnsPageState extends State<DnsPage> {
       _rules = null;
       _global = null;
       _writing = false;
+      _sorting = false;
     }
     if (changedApi || widget.refreshRevision != oldWidget.refreshRevision) {
       _refresh();
@@ -168,6 +172,98 @@ class _DnsPageState extends State<DnsPage> {
         );
       }
     }
+  }
+
+  Future<void> _saveOrder<T>(
+    List<T> snapshot,
+    List<T> preview,
+    Future<List<T>> Function(DnsApi) write,
+    ValueChanged<List<T>> apply,
+    String resource,
+  ) async {
+    if (!_canWrite || _dialogs.isOpen) return;
+    final api = widget.api;
+    final revision = _readRevision;
+    setState(() {
+      _writing = true;
+      _sorting = true;
+      apply(preview);
+    });
+    try {
+      final latest = await write(api);
+      if (!mounted || !identical(api, widget.api)) return;
+      if (revision == _readRevision) {
+        setState(() => apply(latest));
+      } else {
+        _refresh();
+      }
+      AckwrapToastHost.show(
+        context,
+        '$resource顺序已保存。',
+        kind: AckwrapToastKind.success,
+      );
+    } catch (error) {
+      if (!mounted || !identical(api, widget.api)) return;
+      if (revision == _readRevision) setState(() => apply(snapshot));
+      AckwrapToastHost.show(
+        context,
+        _dnsWriteError(error),
+        kind: AckwrapToastKind.error,
+      );
+      _refresh();
+    } finally {
+      if (mounted && identical(api, widget.api)) {
+        setState(() {
+          _writing = false;
+          _sorting = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _reorderServers(List<DnsServer> snapshot, List<int> ids) async {
+    if (!identical(_servers, snapshot)) return;
+    await _saveOrder(
+      snapshot,
+      rowsInIdOrder(snapshot, ids, (row) => row.id),
+      (api) => api.reorderServers(snapshot, ids),
+      (items) => _servers = items,
+      'DNS 服务器',
+    );
+  }
+
+  Future<void> _moveRule(List<DnsRule> snapshot, int id, int delta) async {
+    final servers = _servers;
+    if (!_canWrite || !identical(_rules, snapshot) || servers == null) return;
+    final fakeTags = dnsFakeIpTags(servers);
+    final visible = [
+      for (final row in snapshot)
+        if (!row.hasLegacyOutbound) row,
+    ];
+    final index = visible.indexWhere((row) => row.id == id),
+        target = index + delta;
+    if (index < 0 || target < 0 || target >= visible.length) return;
+    final moving = visible[index], neighbor = visible[target];
+    if (fakeTags.contains(moving.server) ||
+        fakeTags.contains(neighbor.server)) {
+      return;
+    }
+    final reordered = [
+      for (final row in snapshot)
+        if (row.id == moving.id)
+          neighbor.id
+        else if (row.id == neighbor.id)
+          moving.id
+        else
+          row.id,
+    ];
+    await _saveOrder(
+      snapshot,
+      rowsInIdOrder(snapshot, reordered, (row) => row.id),
+      (api) => api.reorderRules(snapshot, reordered),
+      (items) => _rules = items,
+      'DNS 规则',
+    );
   }
 
   void _editServer({
@@ -355,6 +451,9 @@ class _DnsPageState extends State<DnsPage> {
                           _editServer(server: server, protectedBy: ref)
                     : null,
                 onDelete: _canWrite ? _deleteServer : null,
+                onReorder: _canWrite && widget.api.canReorder
+                    ? (ids) => _reorderServers(servers, ids)
+                    : null,
                 onToggle: _canWrite
                     ? (server) => _toggle(
                         (api) => api.saveServer(
@@ -403,6 +502,10 @@ class _DnsPageState extends State<DnsPage> {
                       settings: settings,
                       onEdit: _canWrite ? _editRule : null,
                       onDelete: _canWrite ? _deleteRule : null,
+                      onMove:
+                          _canWrite && widget.api.canReorder && servers != null
+                          ? (id, delta) => _moveRule(rules, id, delta)
+                          : null,
                       onToggle: _canWrite
                           ? (rule, server) => _toggle(
                               (api) => api.setRuleEnabled(
@@ -416,11 +519,11 @@ class _DnsPageState extends State<DnsPage> {
                           : null,
                     ),
             ),
-            if (_reading && servers != null)
+            if ((_reading || _sorting) && servers != null)
               LinearProgressIndicator(
                 minHeight: 2,
                 color: t.accent,
-                semanticsLabel: '正在刷新 DNS',
+                semanticsLabel: _sorting ? '正在保存 DNS 排序' : '正在刷新 DNS',
               ),
           ],
         ),

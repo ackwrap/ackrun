@@ -76,6 +76,7 @@ class _RoutingTable extends StatelessWidget {
     required this.rows,
     required this.message,
     required this.onDetails,
+    this.sort,
     this.onEdit,
     this.onToggle,
     this.onDelete,
@@ -85,6 +86,7 @@ class _RoutingTable extends StatelessWidget {
   final String message;
   final ValueChanged<DesktopRouteRule> onDetails;
   final ValueChanged<DesktopRouteRule>? onEdit, onToggle, onDelete;
+  final TableRowReorder? sort;
 
   // The deployed fixed-layout column widths sum to 1200 px; a narrower
   // desktop viewport scrolls instead of compressing cells or pinning actions.
@@ -107,10 +109,6 @@ class _RoutingTable extends StatelessWidget {
     bool card,
   ) {
     final t = AckwrapTokens.of(context);
-    final fixed =
-        rule.isFinal ||
-        rule.systemKey == 'ad_block' ||
-        (rule.isSystemRule && rule.name == '广告拦截');
     return Flex(
       direction: card ? Axis.vertical : Axis.horizontal,
       mainAxisSize: MainAxisSize.min,
@@ -120,19 +118,14 @@ class _RoutingTable extends StatelessWidget {
           width: card ? null : 24,
           child: Text('#${position + 1}', style: TextStyle(color: t.tertiary)),
         ),
-        if (fixed)
-          Tooltip(
-            message: rule.isFinal ? '固定在末位' : '固定在首位',
-            child: Container(
-              width: 28,
-              height: 28,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: t.line),
-              ),
-              child: Icon(Icons.lock_outline, size: 13, color: t.tertiary),
-            ),
+        if (rule.fixedOrder)
+          TableOrderLock(rule.isFinal ? '固定在末位' : '固定在首位')
+        else if (sort case final controller?)
+          TableOrderGrip(
+            key: ValueKey('routing-order:${rule.id}'),
+            sort: controller,
+            id: rule.id,
+            label: _ruleName(rule),
           ),
       ],
     );
@@ -269,6 +262,9 @@ class _RoutingTable extends StatelessWidget {
     shrinkWrap: true,
     rowCount: rows.length,
     rowKey: _rowKey,
+    wrapRow: sort == null
+        ? null
+        : (_, index, row) => sort!.dropTarget(rows[index].$2.id, row),
     empty: _RoutingEmptyRow(message),
     cells: (context, index) {
       final (position, rule) = rows[index];
@@ -354,7 +350,10 @@ class _RoutingRuleCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 12,
                 children: [
-                  SizedBox(width: scale.scale(32), child: rank),
+                  SizedBox(
+                    width: t.controlHeight(scale.scale(32)),
+                    child: rank,
+                  ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
