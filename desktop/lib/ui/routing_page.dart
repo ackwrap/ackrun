@@ -23,9 +23,9 @@ part 'routing_rule_list.dart';
 part 'routing_rule_mixed.dart';
 part 'routing_rule_rows.dart';
 part 'routing_rule_sharing.dart';
+part 'routing_strategy_editor.dart';
 part 'routing_subscriptions.dart';
 part 'routing_subscription_dialogs.dart';
-part 'routing_subscription_strategy.dart';
 
 class RoutingPage extends StatefulWidget {
   const RoutingPage({
@@ -267,7 +267,7 @@ class _RoutingPageState extends State<RoutingPage> {
     if (!_isCurrent(revision) || _strategyDialogs.isOpen) return false;
     final result = await _strategyDialogs.show<bool>(
       context,
-      (_) => _NewRuleStrategy(
+      (_) => _RuleStrategyDialog.forNewRule(
         name: draft.name,
         load: api.loadRuleReferenceOptions,
         onSave: (strategy, options) => _runWrite(
@@ -280,16 +280,8 @@ class _RoutingPageState extends State<RoutingPage> {
           ),
           refreshOnSuccess: false,
         ),
-        pick: (selected, onChanged) => _strategyDialogs.show<void>(
-          context,
-          (_) => SourceGroupPicker(
-            options: api.referenceNodes,
-            selected: selected,
-            onChanged: onChanged,
-          ),
-          nested: true,
-          dismissible: true,
-        ),
+        pick: (selected, onChanged) =>
+            _pickRuleStrategyNodes(api, selected, onChanged),
       ),
       dismissible: true,
     );
@@ -303,6 +295,52 @@ class _RoutingPageState extends State<RoutingPage> {
     );
     return true;
   }
+
+  Future<void> _editRuleStrategy(DesktopRouteRule rule) async {
+    if (!_canWrite || !rule.canEditStrategy) return;
+    final api = widget.api;
+    await _withDialog<bool>(
+      (_, revision) => _RuleStrategyDialog.forExistingRule(
+        load: () => api.loadRuleStrategy(rule),
+        onSave: (edit, draft) => _runWrite(
+          revision,
+          () => api.saveRuleStrategy(
+            edit,
+            draft,
+            isCurrent: () => _isCurrent(revision),
+          ),
+          refreshOnSuccess: true,
+        ),
+        pick: (selected, onChanged, {required single}) =>
+            _pickRuleStrategyNodes(api, selected, onChanged, single: single),
+      ),
+      onClose: (_, saved) async {
+        if (saved != true) return;
+        AckwrapToastHost.show(
+          context,
+          '代理策略已保存为草稿，尚未生效。',
+          kind: AckwrapToastKind.success,
+        );
+      },
+    );
+  }
+
+  Future<void> _pickRuleStrategyNodes(
+    RoutingApi api,
+    Set<String> selected,
+    ValueChanged<Set<String>> onChanged, {
+    bool single = false,
+  }) => _strategyDialogs.show<void>(
+    context,
+    (_) => SourceGroupPicker(
+      options: api.referenceNodes,
+      selected: selected,
+      onChanged: onChanged,
+      single: single,
+    ),
+    nested: true,
+    dismissible: true,
+  );
 
   Future<void> _addGeo() => _edit(null, true);
 
@@ -639,6 +677,7 @@ class _RoutingPageState extends State<RoutingPage> {
                       : '没有符合当前筛选条件的规则',
                   onDetails: _details,
                   onEdit: _canWrite ? _edit : null,
+                  onEditStrategy: _canWrite ? _editRuleStrategy : null,
                   onToggle: _canWrite ? _toggle : null,
                   onDelete: _canWrite ? _delete : null,
                   sort: rules == null

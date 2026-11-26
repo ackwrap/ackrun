@@ -80,6 +80,7 @@ class _RoutingTable extends StatelessWidget {
     required this.onDetails,
     this.sort,
     this.onEdit,
+    this.onEditStrategy,
     this.onToggle,
     this.onDelete,
   });
@@ -87,7 +88,10 @@ class _RoutingTable extends StatelessWidget {
   final List<(int, DesktopRouteRule)> rows;
   final String message;
   final ValueChanged<DesktopRouteRule> onDetails;
-  final ValueChanged<DesktopRouteRule>? onEdit, onToggle, onDelete;
+  final ValueChanged<DesktopRouteRule>? onEdit,
+      onEditStrategy,
+      onToggle,
+      onDelete;
   final TableRowReorder? sort;
 
   // The deployed fixed-layout column widths sum to 1200 px; a narrower
@@ -229,6 +233,16 @@ class _RoutingTable extends StatelessWidget {
           icon: Icons.edit_outlined,
           size: AckwrapButtonSize.row,
           onPressed: onEdit == null ? null : () => onEdit!(rule),
+        ),
+      if (rule.canEditStrategy)
+        AckwrapActionButton(
+          key: ValueKey('routing-edit-strategy:${rule.id}'),
+          label: '编辑策略',
+          icon: Icons.tune,
+          size: AckwrapButtonSize.row,
+          onPressed: onEditStrategy == null
+              ? null
+              : () => onEditStrategy!(rule),
         ),
       if (rule.canDelete)
         AckwrapActionButton(

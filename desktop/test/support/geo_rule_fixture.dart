@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+part 'rule_strategy_fixture.dart';
+
 // Used by native widget tests and by Chrome serving a local static WebUI copy.
 // There is no upstream, DNS lookup, asset update, or core in this fixture.
 class GeoRuleFixture {
-  GeoRuleFixture._(this._server, this._webui, this._sharing);
+  GeoRuleFixture._(this._server, this._webui, this._sharing, this.strategies);
 
   static const token = 'synthetic-geo-rule';
   static const siteTag = 'geolocation-!cn';
@@ -18,6 +20,7 @@ class GeoRuleFixture {
   final HttpServer _server;
   final Directory? _webui;
   final bool _sharing;
+  final RuleStrategyFixture? strategies;
   final calls = <Map<String, Object?>>[];
   final unexpected = <String>[];
   final rules = <int, Map<String, Object?>>{};
@@ -28,13 +31,15 @@ class GeoRuleFixture {
   bool failImportReadback = false, _failNextRules = false;
 
   Uri get base => Uri.parse('http://127.0.0.1:${_server.port}');
-  List<Map<String, Object?>> get writes =>
-      calls.where((row) => row['method'] != 'GET').toList();
+  List<Map<String, Object?>> get writes => calls
+      .where((row) => row['method'] != 'GET' && row['readOnly'] != true)
+      .toList();
 
   Map<String, Object?> get receipt => {
     'calls': calls,
     'rules': rules.values.toList(),
     if (mixedBindings.isNotEmpty) 'mixedBindings': mixedBindings,
+    if (strategies case final strategy?) 'collections': strategy.receipt,
     'unexpected': unexpected,
   };
 
@@ -46,10 +51,13 @@ class GeoRuleFixture {
   static Future<GeoRuleFixture> start({
     Directory? webui,
     bool sharing = false,
+    bool strategy = false,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final fixture = GeoRuleFixture._(server, webui, sharing);
+    final fixtures = strategy ? RuleStrategyFixture() : null;
+    final fixture = GeoRuleFixture._(server, webui, sharing, fixtures);
     if (sharing) fixture.rules.addAll(_sharingRules);
+    if (fixtures != null) fixture.rules.addAll(fixtures.rules);
     server.listen(fixture._handle);
     return fixture;
   }
@@ -93,11 +101,35 @@ class GeoRuleFixture {
       Object? body;
       if (method != 'GET') {
         body = jsonDecode(await utf8.decoder.bind(request).join());
-        if (path != '/api/v1/rules/import') call['body'] = body;
+        if (method == 'POST' &&
+            path == '/api/v1/nodes/flags' &&
+            strategies != null) {
+          // Vue resolves flags for picker labels; this is a synthetic read.
+          call['readOnly'] = true;
+        } else if (path != '/api/v1/rules/import') {
+          call['body'] = body;
+        }
       }
       final itemPath = RegExp(r'^/api/v1/rules/(\d+)$').firstMatch(path);
+      final collectionPath = RegExp(
+        r'^/api/v1/collections/(\d+)$',
+      ).firstMatch(path);
+      final strategy = strategies;
       final result = switch ((method, path)) {
+        ('GET', final path)
+            when strategy != null && _strategyPreviewReads.containsKey(path) =>
+          _strategyPreviewReads[path],
         ('GET', '/api/v1/rules') => _listRules(),
+        ('GET', '/api/v1/rules/strategies') when strategy != null =>
+          strategy.read(),
+        ('POST', '/api/v1/collections') when strategy != null => strategy.save(
+          null,
+          body,
+        ),
+        ('PUT', _) when strategy != null && collectionPath != null =>
+          strategy.save(int.parse(collectionPath[1]!), body),
+        ('GET', '/api/v1/nodes') when strategy != null => strategy.nodes(query),
+        ('POST', '/api/v1/nodes/flags') when strategy != null => {'items': []},
         ('GET', '/api/v1/rules/share') when _sharing => {
           'code': sharedRuleCode,
           'rule_count': rules.values
@@ -111,7 +143,7 @@ class GeoRuleFixture {
         ('GET', '/api/v1/rules/subscriptions') ||
         ('GET', '/api/v1/rules/geo') => [],
         ('GET', '/api/v1/rules/geo/tags') => await _tags(query),
-        ('GET', '/api/v1/node-groups') => [_group],
+        ('GET', '/api/v1/node-groups') => strategy?.groups ?? [_group],
         ('GET', '/api/v1/settings/connectivity') => {
           'test_url': 'http://127.0.0.1:1/fixture-ignored',
           'interval_seconds': 300,
@@ -427,10 +459,11 @@ final _sharingRules = {
 
 Future<void> main(List<String> args) async {
   final sharing = args.length == 2 && args[1] == '--sharing';
-  if ((!sharing && args.length != 1) ||
+  final strategy = args.length == 2 && args[1] == '--strategy';
+  if ((!sharing && !strategy && args.length != 1) ||
       !File('${args.first}/index.html').existsSync()) {
     stderr.writeln(
-      'Usage: dart test/support/geo_rule_fixture.dart <static WebUI directory> [--sharing]',
+      'Usage: dart test/support/geo_rule_fixture.dart <static WebUI directory> [--sharing|--strategy]',
     );
     exitCode = 2;
     return;
@@ -438,6 +471,7 @@ Future<void> main(List<String> args) async {
   final fixture = await GeoRuleFixture.start(
     webui: Directory(args.first),
     sharing: sharing,
+    strategy: strategy,
   );
   stdout.writeln(fixture.base);
 }

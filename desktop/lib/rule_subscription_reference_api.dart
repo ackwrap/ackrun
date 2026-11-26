@@ -32,9 +32,17 @@ class RuleReferenceOptions {
 extension RuleSubscriptionReferenceApi on RoutingApi {
   LibraryOptionsApi get referenceNodes => LibraryOptionsApi(_request);
 
-  Future<RuleReferenceOptions> loadRuleReferenceOptions() async {
+  Future<RuleReferenceOptions> loadRuleReferenceOptions() =>
+      _loadRuleReferenceOptions();
+
+  Future<RuleReferenceOptions> _loadRuleReferenceOptions({
+    bool devicePolicy = false,
+    bool includeEmpty = false,
+  }) async {
     final (groups, settings) = await (
-      NodeGroupsApi(_request).list(),
+      devicePolicy
+          ? Future.value(const <NodeGroup>[])
+          : NodeGroupsApi(_request).list(),
       _request('GET', ['settings', 'connectivity']),
     ).wait;
     if (settings case {
@@ -43,7 +51,10 @@ extension RuleSubscriptionReferenceApi on RoutingApi {
     } when interval >= 60 && interval <= 3600) {
       return RuleReferenceOptions._(
         List.unmodifiable(
-          groups.where((group) => group.values.enabled && group.count > 0),
+          groups.where(
+            (group) =>
+                group.values.enabled && (includeEmpty || group.count > 0),
+          ),
         ),
         url,
         interval,
@@ -87,24 +98,39 @@ extension RuleSubscriptionReferenceApi on RoutingApi {
           'outbound': action.name,
           'invert': false,
           if (strategy != null && options != null)
-            'strategy': _newRuleStrategyBody(existing.name, strategy, options),
+            'strategy': _ruleStrategyBody(existing.name, strategy, options),
         },
       ),
     );
   }
 }
 
-Map<String, Object?> _newRuleStrategyBody(
+Map<String, Object?> _ruleStrategyBody(
   String name,
   RuleReferenceStrategy strategy,
-  RuleReferenceOptions options,
-) {
+  RuleReferenceOptions options, {
+  int ruleId = 0,
+  bool devicePolicy = false,
+  Set<int> currentGroupIds = const {},
+}) {
   final manual = strategy.source == RuleStrategySource.manual;
   final direct =
       strategy.kind == NodeGroupKind.selector && strategy.includeDirect;
   final groupIds = manual ? const <int>{} : strategy.groupIds;
   final nodes = manual ? strategy.nodeUids : const <String>{};
-  final availableIds = options.groups.map((group) => group.id).toSet();
+  final availableIds = {
+    ...currentGroupIds,
+    for (final group in options.groups)
+      if (group.count > 0) group.id,
+  };
+  if (devicePolicy &&
+      (strategy.kind != NodeGroupKind.selector ||
+          !manual ||
+          strategy.includeDirect ||
+          !strategy.enabled ||
+          nodes.length != 1)) {
+    throw ArgumentError('设备策略必须固定一个启用的代理节点。');
+  }
   if ((!direct && groupIds.isEmpty && nodes.isEmpty) ||
       !availableIds.containsAll(groupIds) ||
       !nodes.every(LibraryNodeActions.supportsUid) ||
@@ -117,8 +143,8 @@ Map<String, Object?> _newRuleStrategyBody(
     'type': strategy.kind.name,
     'source_type': strategy.source.wireName,
     'referenced_group_ids': groupIds.toList(growable: false),
-    'route_rule_id': 0,
-    'route_rule_ids': [0],
+    'route_rule_id': ruleId,
+    'route_rule_ids': [ruleId],
     'node_uids': [...nodes, if (direct) 'direct'],
     'enabled': strategy.enabled,
     'tolerance': strategy.tolerance,

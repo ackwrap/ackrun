@@ -1,4 +1,4 @@
-// Chrome check for GEO rules, mixed rules, or rule sharing. Uses an offline WebUI copy
+// Chrome check for the routing workflows. Uses an offline WebUI copy
 // and the same loopback fixture as the Flutter tests.
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -6,10 +6,12 @@ const { mkdir, mkdtemp, readFile, writeFile } = require("node:fs/promises");
 const { dirname, join } = require("node:path");
 const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
+const exerciseStrategy = require("./rule_strategy_chrome.cjs");
 
 const [chrome, dart, staticDir, out, mode] = process.argv.slice(2);
 const sharing = mode === "--sharing";
 const mixed = mode === "--mixed";
+const strategy = mode === "--strategy";
 const dialog = '[role="dialog"]';
 const rulePath = "/api/v1/rules";
 const token = "synthetic-geo-rule";
@@ -70,7 +72,7 @@ async function devTools(endpoint, allowed) {
 }
 
 async function fixture() {
-  const proc = spawn(dart, ["test/support/geo_rule_fixture.dart", staticDir, ...(sharing ? ["--sharing"] : [])], {
+  const proc = spawn(dart, ["test/support/geo_rule_fixture.dart", staticDir, ...(sharing || strategy ? [mode] : [])], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   let buffer = "";
@@ -336,6 +338,13 @@ async function exercise(cdp, base, width, version) {
     await exerciseMixed({ width, version, run, receipt, row, ruleAction, click, fill, current, check, snapshot, writes });
     return;
   }
+  if (strategy) {
+    await exerciseStrategy({
+      width, version, out, dialog, run, until, receipt, row, click, fill,
+      current, check, snapshot,
+    });
+    return;
+  }
   await open();
   assert.equal(await current(nameField), "GeoSite 规则");
   assert.equal(await current('select:has(option[value="proxy"])'), "proxy");
@@ -412,7 +421,7 @@ async function exercise(cdp, base, width, version) {
 }
 
 async function main() {
-  if (!out || (mode && !sharing && !mixed)) throw new Error("Usage from desktop/: node test/support/geo_rule_chrome.cjs <chrome.exe> <dart.exe> <static-dir> <evidence-dir> [--sharing|--mixed]");
+  if (!out || (mode && !sharing && !mixed && !strategy)) throw new Error("Usage from desktop/: node test/support/geo_rule_chrome.cjs <chrome.exe> <dart.exe> <static-dir> <evidence-dir> [--sharing|--mixed|--strategy]");
   await mkdir(out, { recursive: true });
   const profile = await mkdtemp(join(dirname(staticDir), "ackwrap-geo-chrome-"));
   const proc = spawn(chrome, [

@@ -13,6 +13,7 @@ import 'workspace_request.dart';
 part 'geo_database_api.dart';
 part 'mixed_route_rule.dart';
 part 'rule_sharing_api.dart';
+part 'rule_strategy_api.dart';
 part 'rule_subscriptions_api.dart';
 part 'rule_subscription_reference_api.dart';
 
@@ -92,6 +93,8 @@ class DesktopRouteRule {
       _systemNames.contains(name.trim());
 
   bool get isDeviceRule => ruleType == 'source_ip_cidr';
+
+  bool get canEditStrategy => !isSystemRule && outbound == 'proxy';
 
   bool get fixedOrder =>
       isFinal || systemKey == 'ad_block' || (isSystemRule && name == '广告拦截');
@@ -307,7 +310,7 @@ class RoutingApi {
       if (strategy == null || options == null) {
         throw ArgumentError('请先配置代理策略。');
       }
-      body['strategy'] = _newRuleStrategyBody(draft.name, strategy, options);
+      body['strategy'] = _ruleStrategyBody(draft.name, strategy, options);
     }
     return _parseRule(await _request('POST', _rulesPath, body: body));
   }

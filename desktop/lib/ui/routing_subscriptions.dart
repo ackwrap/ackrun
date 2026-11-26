@@ -320,7 +320,7 @@ class _RoutingSubscriptionsSectionState
     if (action == RuleReferenceAction.proxy) {
       final saved = await _dialogs.show<bool>(
         context,
-        (_) => _NewRuleStrategy(
+        (_) => _RuleStrategyDialog.forNewRule(
           name: item.name,
           load: api.loadRuleReferenceOptions,
           onSave: (strategy, options) =>
