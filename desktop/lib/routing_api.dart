@@ -11,6 +11,7 @@ import 'reorder_ids.dart';
 import 'workspace_request.dart';
 
 part 'geo_database_api.dart';
+part 'rule_sharing_api.dart';
 part 'rule_subscriptions_api.dart';
 part 'rule_subscription_reference_api.dart';
 

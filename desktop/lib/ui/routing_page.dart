@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../node_groups_api.dart' show NodeGroupKind;
@@ -20,6 +21,7 @@ part 'routing_rule_editor.dart';
 part 'routing_rule_geo_tags.dart';
 part 'routing_rule_list.dart';
 part 'routing_rule_rows.dart';
+part 'routing_rule_sharing.dart';
 part 'routing_subscriptions.dart';
 part 'routing_subscription_dialogs.dart';
 part 'routing_subscription_strategy.dart';
@@ -65,6 +67,7 @@ class _RoutingPageState extends State<RoutingPage> {
   bool _reading = false;
   bool _writing = false;
   bool _sorting = false;
+  bool _sharing = false;
   bool _dialogOpen = false;
   bool _refreshQueued = false;
   int _connectionRevision = 0;
@@ -94,6 +97,7 @@ class _RoutingPageState extends State<RoutingPage> {
       _reading = false;
       _writing = false;
       _sorting = false;
+      _sharing = false;
       _dismissDialog();
       _requestRefresh();
     } else if (oldWidget.refreshRevision != widget.refreshRevision) {
@@ -369,6 +373,79 @@ class _RoutingPageState extends State<RoutingPage> {
   Future<void> _details(DesktopRouteRule rule) =>
       _withDialog<void>((_, _) => _RuleDetails(rule: rule));
 
+  bool get _canShareOrImport => _canWrite && !_dialogOpen && !_sharing;
+
+  Future<void> _shareRules() async {
+    if (!_canShareOrImport) return;
+    final revision = _connectionRevision;
+    final api = widget.api;
+    setState(() => _sharing = true);
+    try {
+      final share = await api.shareRules();
+      if (!_isCurrent(revision)) return;
+      try {
+        await Clipboard.setData(ClipboardData(text: share.code));
+      } catch (_) {
+        _showWriteError(revision, '无法复制规则分享码，请检查剪贴板后重试。');
+        return;
+      }
+      if (!mounted || revision != _connectionRevision) return;
+      AckwrapToastHost.show(
+        context,
+        '规则分享码已复制，共 ${share.ruleCount} 条自定义规则',
+        kind: AckwrapToastKind.success,
+      );
+    } catch (error) {
+      _showWriteError(revision, _safeRoutingError(error, '规则分享失败，请重试。'));
+    } finally {
+      if (_isCurrent(revision)) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _openRuleImport() async {
+    if (!_canShareOrImport) return;
+    final api = widget.api;
+    await _withDialog<RuleImportResult>(
+      (_, revision) => _RuleImportDialog(
+        commit: (code) => _importRules(api, revision, code),
+      ),
+      onClose: (revision, result) async {
+        if (result == null || !mounted || revision != _connectionRevision) {
+          return;
+        }
+        AckwrapToastHost.show(
+          context,
+          '规则导入完成：新增 ${result.created}，更新 ${result.updated}',
+          kind: AckwrapToastKind.success,
+        );
+      },
+    );
+  }
+
+  Future<RuleImportResult> _importRules(
+    RoutingApi api,
+    int revision,
+    String code,
+  ) async {
+    late RuleImportResult result;
+    await _runWrite(revision, () async {
+      result = await api.importRules(code);
+      if (!_isCurrent(revision)) throw const RouteRuleChanged();
+      List<DesktopRouteRule> rules;
+      try {
+        rules = await api.listRules();
+      } catch (_) {
+        throw const _RuleImportReadbackFailed();
+      }
+      if (!_isCurrent(revision)) throw const RouteRuleChanged();
+      setState(() {
+        _rules = rules;
+        _loadError = null;
+      });
+    }, refreshOnSuccess: false);
+    return result;
+  }
+
   Future<void> _reorder(List<DesktopRouteRule> snapshot, List<int> ids) async {
     if (!_canWrite ||
         _dialogOpen ||
@@ -485,6 +562,16 @@ class _RoutingPageState extends State<RoutingPage> {
                           : '筛选',
                       Icons.filter_alt_outlined,
                       () => setState(() => _filtersOpen = !_filtersOpen),
+                    ),
+                    (
+                      _sharing ? '分享中…' : '分享',
+                      Icons.share_outlined,
+                      _canShareOrImport ? _shareRules : null,
+                    ),
+                    (
+                      '导入',
+                      Icons.file_upload_outlined,
+                      _canShareOrImport ? _openRuleImport : null,
                     ),
                     ('GEO 规则', Icons.add, _canWrite ? _addGeo : null),
                     ('自定义规则', Icons.add, _canWrite ? _edit : null),

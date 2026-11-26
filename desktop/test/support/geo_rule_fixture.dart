@@ -5,21 +5,26 @@ import 'dart:io';
 // Used by native widget tests and by Chrome serving a local static WebUI copy.
 // There is no upstream, DNS lookup, asset update, or core in this fixture.
 class GeoRuleFixture {
-  GeoRuleFixture._(this._server, this._webui);
+  GeoRuleFixture._(this._server, this._webui, this._sharing);
 
   static const token = 'synthetic-geo-rule';
   static const siteTag = 'geolocation-!cn';
   static const customTag = 'fixture-video@cn';
   static const groupName = '合成节点组';
   static const privateError = 'https://example.invalid/?token=synthetic-only';
+  static const invalidRuleCode = 'not-a-base64-fixture!';
+  static final importRuleCode = _wrappedCode(_encodeShare(_incoming, 'proxy'));
 
   final HttpServer _server;
   final Directory? _webui;
+  final bool _sharing;
   final calls = <Map<String, Object?>>[];
   final unexpected = <String>[];
   final rules = <int, Map<String, Object?>>{};
   final _sockets = <WebSocket>{};
   final slowTagRelease = Completer<void>();
+  Completer<void>? holdImport;
+  bool failImportReadback = false, _failNextRules = false;
 
   Uri get base => Uri.parse('http://127.0.0.1:${_server.port}');
   List<Map<String, Object?>> get writes =>
@@ -31,15 +36,25 @@ class GeoRuleFixture {
     'unexpected': unexpected,
   };
 
-  static Future<GeoRuleFixture> start({Directory? webui}) async {
+  String get sharedRuleCode => _encodeShare(
+    rules.values.where((row) => row['is_system'] != true).map(_shareItem),
+    rules[4]!['outbound'] as String,
+  );
+
+  static Future<GeoRuleFixture> start({
+    Directory? webui,
+    bool sharing = false,
+  }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final fixture = GeoRuleFixture._(server, webui);
+    final fixture = GeoRuleFixture._(server, webui, sharing);
+    if (sharing) fixture.rules.addAll(_sharingRules);
     server.listen(fixture._handle);
     return fixture;
   }
 
   Future<void> close() async {
     if (!slowTagRelease.isCompleted) slowTagRelease.complete();
+    if (holdImport case final gate? when !gate.isCompleted) gate.complete();
     for (final socket in _sockets.toList()) {
       unawaited(socket.close());
     }
@@ -76,11 +91,21 @@ class GeoRuleFixture {
       Object? body;
       if (method != 'GET') {
         body = jsonDecode(await utf8.decoder.bind(request).join());
-        call['body'] = body;
+        if (path != '/api/v1/rules/import') call['body'] = body;
       }
       final itemPath = RegExp(r'^/api/v1/rules/(\d+)$').firstMatch(path);
       final result = switch ((method, path)) {
-        ('GET', '/api/v1/rules') => rules.values.toList(),
+        ('GET', '/api/v1/rules') => _listRules(),
+        ('GET', '/api/v1/rules/share') when _sharing => {
+          'code': sharedRuleCode,
+          'rule_count': rules.values
+              .where((row) => row['is_system'] != true)
+              .length,
+        },
+        ('POST', '/api/v1/rules/import') when _sharing => await _importRules(
+          body,
+          call,
+        ),
         ('GET', '/api/v1/rules/subscriptions') ||
         ('GET', '/api/v1/rules/geo') => [],
         ('GET', '/api/v1/rules/geo/tags') => await _tags(query),
@@ -112,6 +137,52 @@ class GeoRuleFixture {
       call['status'] = response.statusCode;
       await response.close();
     }
+  }
+
+  Object _listRules() {
+    if (_failNextRules) {
+      _failNextRules = false;
+      throw const _FixtureError(500, privateError);
+    }
+    return rules.values.toList();
+  }
+
+  Future<Object> _importRules(Object? body, Map<String, Object?> call) async {
+    if (body is! Map<String, Object?> ||
+        body.length != 1 ||
+        body['code'] is! String) {
+      throw StateError('Import request body did not match {code}');
+    }
+    final code = body['code'] as String;
+    call['body'] = {'code': '[redacted]'};
+    call['fixtureCode'] = switch (code) {
+      invalidRuleCode => 'invalid',
+      _ when code == importRuleCode => 'valid',
+      _ => 'unexpected',
+    };
+    call['codeBytes'] = utf8.encode(code).length;
+    if (code == invalidRuleCode) {
+      throw const _FixtureError(400, '规则分享码不是有效 Base64；$privateError');
+    }
+    if (code != importRuleCode) {
+      throw StateError('Import must send exact fixture text');
+    }
+    await holdImport?.future;
+    final updated = _sharingRule(3, 20, _incoming[0]);
+    final created = _sharingRule(5, 30, _incoming[1]);
+    final retained = {...rules[2]!, 'priority': 40};
+    final last = {...rules[4]!, 'priority': 50, 'outbound': 'proxy'};
+    rules
+      ..removeWhere((id, _) => id != 1)
+      ..addAll({3: updated, 5: created, 2: retained, 4: last});
+    _failNextRules = failImportReadback;
+    return {
+      'success': true,
+      'message': '规则分享码已导入',
+      'created': 1,
+      'updated': 1,
+      'rule_count': 2,
+    };
   }
 
   Future<Object> _tags(Map<String, String> query) async {
@@ -172,6 +243,18 @@ class GeoRuleFixture {
     final response = request.response;
     final root = _webui, path = request.uri.path;
     if (root != null && request.method == 'GET') {
+      if (_sharing && path == '/_fixture/import-input') {
+        response.headers.contentType = ContentType.json;
+        response.write(
+          jsonEncode({
+            'share': sharedRuleCode,
+            'import': importRuleCode,
+            'invalid': invalidRuleCode,
+          }),
+        );
+        await response.close();
+        return;
+      }
       if (path == '/_fixture/receipt') {
         response.headers.contentType = ContentType.json;
         response.write(jsonEncode(receipt));
@@ -247,14 +330,94 @@ const _group = {
   'tolerance': 100,
 };
 
+Map<String, Object?> _shareItem(Map<String, Object?> rule) => {
+  for (final field in [
+    'name',
+    'enabled',
+    'rule_type',
+    'values',
+    'outbound',
+    'invert',
+  ])
+    field: rule[field],
+};
+
+String _encodeShare(
+  Iterable<Map<String, Object?>> items,
+  String finalOutbound,
+) => base64Encode(
+  utf8.encode(
+    jsonEncode({
+      'format': 'ackwrap-route-rules',
+      'version': 1,
+      'final_outbound': finalOutbound,
+      'rules': items.toList(),
+    }),
+  ),
+);
+
+String _wrappedCode(String code) =>
+    ' ${code.substring(0, 40)}\n${code.substring(40)} ';
+
+Map<String, Object?> _sharingRule(
+  int id,
+  int priority,
+  Map<String, Object?> item, {
+  String? systemKey,
+}) => {
+  ...item,
+  'id': id,
+  'priority': priority,
+  'is_system': systemKey != null,
+  'system_key': ?systemKey,
+};
+
+Map<String, Object?> _domainRule(
+  String name,
+  String value, {
+  String outbound = 'direct',
+}) => {
+  'name': name,
+  'enabled': true,
+  'rule_type': 'domain_suffix',
+  'values': [value],
+  'outbound': outbound,
+  'invert': false,
+};
+
+final _incoming = [
+  _domainRule('合成更新规则', 'after.example.invalid'),
+  _domainRule('合成新增规则', 'new.example.invalid', outbound: 'block'),
+];
+
+final _sharingRules = {
+  1: _sharingRule(1, 10, {
+    ..._domainRule('广告拦截', 'ad.example.invalid', outbound: 'block'),
+    'rule_type': 'mixed',
+    'values': ['domain_suffix:ad.example.invalid'],
+  }, systemKey: 'ad_block'),
+  2: _sharingRule(2, 20, _domainRule('合成保留规则', 'keep.example.invalid')),
+  3: _sharingRule(3, 30, _domainRule('合成更新规则', 'before.example.invalid')),
+  4: _sharingRule(4, 40, {
+    ..._domainRule('最终策略', ''),
+    'rule_type': 'fallback',
+    'values': <String>[],
+  }, systemKey: 'global_direct'),
+};
+
 Future<void> main(List<String> args) async {
-  if (args.length != 1 || !File('${args.single}/index.html').existsSync()) {
+  final sharing = args.length == 2 && args[1] == '--sharing';
+  if ((!sharing && args.length != 1) ||
+      !File('${args.first}/index.html').existsSync()) {
     stderr.writeln(
-      'Usage: dart test/support/geo_rule_fixture.dart <static WebUI directory>',
+      'Usage: dart test/support/geo_rule_fixture.dart <static WebUI directory> [--sharing]',
     );
     exitCode = 2;
     return;
   }
-  final fixture = await GeoRuleFixture.start(webui: Directory(args.single));
+  final fixture = await GeoRuleFixture.start(
+    webui: Directory(args.first),
+    sharing: sharing,
+  );
   stdout.writeln(fixture.base);
 }
