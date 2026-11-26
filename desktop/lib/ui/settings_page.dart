@@ -25,6 +25,9 @@ part 'settings_traffic_bypass.dart';
 part 'settings_bypass_list.dart';
 part 'settings_experimental.dart';
 part 'settings_experimental_controls.dart';
+part 'settings_update.dart';
+part 'settings_update_status.dart';
+part 'settings_update_preferences.dart';
 
 enum _Category {
   general('常规设置', Icons.settings_outlined, 114),
@@ -114,7 +117,8 @@ class _SettingsPageState extends State<SettingsPage> {
             inset + (_overflow ? 15 : 0),
             _category == _Category.network ||
                     _category == _Category.bypass ||
-                    _category == _Category.experimental
+                    _category == _Category.experimental ||
+                    _category == _Category.update
                 ? 0
                 : 28,
           ),
@@ -218,6 +222,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 )
               else if (_category == _Category.experimental)
                 _ExperimentalPane(key: ObjectKey(widget.api), api: widget.api)
+              else if (_category == _Category.update)
+                _AppUpdatePane(key: ObjectKey(widget.api), api: widget.api)
               else if (_category != _Category.general)
                 _SettingsCard(
                   child: Column(

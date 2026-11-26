@@ -1,8 +1,9 @@
 part of 'settings_page.dart';
 
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({super.key, required this.child});
+  const _SettingsCard({super.key, required this.child, this.gradient});
   final Widget child;
+  final Gradient? gradient;
 
   @override
   Widget build(BuildContext context) {
@@ -10,6 +11,7 @@ class _SettingsCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: t.card,
+        gradient: gradient,
         border: Border.all(color: t.cardBorder),
         borderRadius: BorderRadius.circular(t.radiusCard),
         boxShadow: t.cardShadows,

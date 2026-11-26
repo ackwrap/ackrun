@@ -144,6 +144,8 @@ class AckwrapApi
   static const _coreActionTimeout = Duration(seconds: 150);
   static const _configValidationTimeout = Duration(seconds: 60);
   static const _nodeProbeTimeout = Duration(seconds: 30);
+  // The backend's explicit release check has a 60-second GitHub budget.
+  static const _appReleaseCheckTimeout = Duration(seconds: 65);
   static const _maxRequestBytes = 2 * 1024 * 1024;
   static const _maxResponseBytes = 2 * 1024 * 1024;
   static const _maxRealtimeChars = 1024 * 1024;
@@ -907,7 +909,13 @@ class AckwrapApi
       path,
       query: query,
       body: body,
-      timeout: method == 'GET'
+      timeout:
+          method == 'GET' &&
+              path.length == 2 &&
+              path.first == 'app' &&
+              path.last == 'update'
+          ? _appReleaseCheckTimeout
+          : method == 'GET'
           ? _requestTimeout
           : path.length == 3 && path.first == 'nodes' && path.last == 'exit-ip'
           ? _nodeProbeTimeout
