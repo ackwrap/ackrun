@@ -267,7 +267,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         key: ValueKey(session.connectionIdentity),
         api: api,
         refreshRevision: _refreshRevision,
-        onOpenRouting: () => session.goTo(DesktopPage.routing),
       ),
       null => const AckwrapEmptyState(
         message: '连接本机服务后可管理 DNS。',

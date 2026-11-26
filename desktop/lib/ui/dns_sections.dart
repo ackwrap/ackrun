@@ -68,54 +68,6 @@ class _DnsCard extends StatelessWidget {
   }
 }
 
-class _DnsPageDescription extends StatelessWidget {
-  const _DnsPageDescription({this.onOpenRouting});
-  final VoidCallback? onOpenRouting;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final style = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(color: t.secondary);
-    return Text.rich(
-      style: style,
-      TextSpan(
-        children: [
-          if (onOpenRouting case final open?)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: TextButton(
-                style:
-                    ackwrapButtonStyle(
-                      context,
-                      variant: AckwrapButtonVariant.ghost,
-                    ).copyWith(
-                      minimumSize: WidgetStatePropertyAll(
-                        Size(0, t.controlHeight(19)),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                      foregroundColor: WidgetStatePropertyAll(t.secondary),
-                    ),
-                onPressed: open,
-                child: Text(
-                  '设备规则',
-                  style: style?.copyWith(decoration: TextDecoration.underline),
-                ),
-              ),
-            )
-          else
-            const TextSpan(text: '设备规则'),
-          const TextSpan(
-            text:
-                ' 的 DNS 会自动跟随固定节点，优先于本页规则和 FakeIP；上游沿用代理 DNS Final 的服务器设置。 设备 DNS 跟随仅在规则模式下生效。',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DnsTableSection extends StatelessWidget {
   const _DnsTableSection({
     super.key,

@@ -10,6 +10,7 @@ class _DnsSettingsCards extends StatefulWidget {
     required this.rules,
     required this.busy,
     required this.onSave,
+    required this.onRefresh,
     this.onExceptions,
   });
 
@@ -18,7 +19,7 @@ class _DnsSettingsCards extends StatefulWidget {
   final List<DnsRule>? rules;
   final bool busy;
   final _DnsPageWrite onSave;
-  final VoidCallback? onExceptions;
+  final VoidCallback? onExceptions, onRefresh;
 
   @override
   State<_DnsSettingsCards> createState() => _DnsSettingsCardsState();
@@ -189,7 +190,20 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                     Text('全局设置', style: theme.textTheme.titleLarge),
                   ],
                 ),
-                _flag('启用 DNS 管理', _enabled, (value) => _enabled = value),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _flag('启用 DNS 管理', _enabled, (value) => _enabled = value),
+                    AckwrapIconAction(
+                      label: '刷新 DNS',
+                      icon: Icons.refresh_rounded,
+                      size: AckwrapButtonSize.small,
+                      variant: AckwrapButtonVariant.ghost,
+                      onPressed: widget.onRefresh,
+                    ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 16),

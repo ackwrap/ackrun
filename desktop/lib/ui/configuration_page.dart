@@ -511,7 +511,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
           children: [
-            _GenerationHeader(
+            _GenerationActions(
               generating: _generating,
               onGenerate: _busy || _generationDefaults?.value == null
                   ? null

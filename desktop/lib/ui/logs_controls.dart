@@ -25,47 +25,6 @@ const _logChipText = TextStyle(
   letterSpacing: 0,
 );
 
-class _LogsToolbar extends StatelessWidget {
-  const _LogsToolbar({
-    required this.searchOpen,
-    required this.searchFocus,
-    required this.onSearch,
-  });
-
-  final bool searchOpen;
-  final FocusNode searchFocus;
-  final VoidCallback onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Row(
-      spacing: 8,
-      children: [
-        Expanded(
-          child: Text(
-            '按来源查看 sing-box 核心与 Ackwrap 应用的日志。',
-            style: text.bodySmall?.copyWith(
-              height: 4 / 3,
-              letterSpacing: 0,
-              color: AckwrapTokens.of(context).secondary,
-            ),
-          ),
-        ),
-        AckwrapIconAction(
-          key: const ValueKey('logs-search-toggle'),
-          label: searchOpen ? '收起日志搜索' : '搜索日志（Ctrl+F）',
-          icon: searchOpen ? Icons.close_rounded : Icons.search_rounded,
-          size: AckwrapButtonSize.small,
-          variant: AckwrapButtonVariant.ghost,
-          focusNode: searchFocus,
-          onPressed: onSearch,
-        ),
-      ],
-    );
-  }
-}
-
 class _LogControls extends StatelessWidget {
   const _LogControls({
     required this.source,
@@ -74,6 +33,9 @@ class _LogControls extends StatelessWidget {
     required this.onFilter,
     required this.following,
     required this.onFollow,
+    required this.searchOpen,
+    required this.searchOpener,
+    required this.onSearch,
     required this.onRefresh,
     required this.clearing,
     required this.onClear,
@@ -83,8 +45,9 @@ class _LogControls extends StatelessWidget {
   final ValueChanged<LogSource> onSelectSource;
   final _LogFilter filter;
   final ValueChanged<_LogFilter> onFilter;
-  final bool following, clearing;
-  final VoidCallback onFollow;
+  final bool following, clearing, searchOpen;
+  final FocusNode searchOpener;
+  final VoidCallback onFollow, onSearch;
   final VoidCallback? onRefresh, onClear;
 
   @override
@@ -153,6 +116,14 @@ class _LogControls extends StatelessWidget {
                     : AckwrapButtonVariant.secondary,
                 onPressed: onFollow,
               ),
+            ),
+            AckwrapIconAction(
+              key: const ValueKey('logs-search-toggle'),
+              label: searchOpen ? '收起日志搜索' : '搜索日志（Ctrl+F）',
+              icon: searchOpen ? Icons.close_rounded : Icons.search_rounded,
+              size: AckwrapButtonSize.toolbar,
+              focusNode: searchOpener,
+              onPressed: onSearch,
             ),
             action(id: 'refresh', label: '刷新', width: 52, onPressed: onRefresh),
             Semantics(

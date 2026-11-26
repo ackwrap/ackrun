@@ -148,11 +148,6 @@ class _LogsPageState extends State<LogsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 16,
                     children: [
-                      _LogsToolbar(
-                        searchOpen: _searchOpen,
-                        searchFocus: _searchOpener,
-                        onSearch: _searchOpen ? _closeSearch : _openSearch,
-                      ),
                       Container(
                         key: const ValueKey('logs-card'),
                         decoration: BoxDecoration(
@@ -174,6 +169,11 @@ class _LogsPageState extends State<LogsPage> {
                               following: _following,
                               onFollow: () =>
                                   setState(() => _following = !_following),
+                              searchOpen: _searchOpen,
+                              searchOpener: _searchOpener,
+                              onSearch: _searchOpen
+                                  ? _closeSearch
+                                  : _openSearch,
                               onRefresh: session.endpoint == null
                                   ? null
                                   : session.refresh,

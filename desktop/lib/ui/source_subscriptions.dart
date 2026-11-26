@@ -607,6 +607,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       minimumWidth: _subscriptionTableWidth,
       cardViewportWidth: 640,
       outlined: true,
+      outlineRadius: BorderRadius.circular(
+        AckwrapTokens.of(context).radiusMedium,
+      ),
       shrinkWrap: true,
       cellInset: 12,
       rowKey: key,

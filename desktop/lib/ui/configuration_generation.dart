@@ -1,7 +1,7 @@
 part of 'configuration_page.dart';
 
-class _GenerationHeader extends StatelessWidget {
-  const _GenerationHeader({
+class _GenerationActions extends StatelessWidget {
+  const _GenerationActions({
     required this.generating,
     required this.onGenerate,
     required this.onSave,
@@ -11,65 +11,35 @@ class _GenerationHeader extends StatelessWidget {
   final VoidCallback? onGenerate, onSave;
 
   @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final description = Text(
-      '从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置',
-      style: text.bodySmall?.copyWith(
-        height: 5 / 3,
-        letterSpacing: 0,
-        color: t.secondary,
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.end,
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 133),
+        child: AckwrapActionButton(
+          key: const ValueKey('config-generate'),
+          label: generating ? '生成中…' : '生成完整配置',
+          icon: Icons.play_arrow_outlined,
+          size: AckwrapButtonSize.large,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: onGenerate,
+        ),
       ),
-    );
-    final actions = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 133),
-          child: AckwrapActionButton(
-            key: const ValueKey('config-generate'),
-            label: generating ? '生成中…' : '生成完整配置',
-            icon: Icons.play_arrow_outlined,
-            size: AckwrapButtonSize.large,
-            variant: AckwrapButtonVariant.primary,
-            onPressed: onGenerate,
-          ),
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 159),
+        child: AckwrapActionButton(
+          key: const ValueKey('config-save'),
+          label: '保存当前生成结果',
+          icon: Icons.save_outlined,
+          size: AckwrapButtonSize.large,
+          variant: AckwrapButtonVariant.primary,
+          onPressed: onSave,
         ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 159),
-          child: AckwrapActionButton(
-            key: const ValueKey('config-save'),
-            label: '保存当前生成结果',
-            icon: Icons.save_outlined,
-            size: AckwrapButtonSize.large,
-            variant: AckwrapButtonVariant.primary,
-            onPressed: onSave,
-          ),
-        ),
-      ],
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context);
-        if (constraints.maxWidth < scale.scale(776)) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
-            children: [description, actions],
-          );
-        }
-        return Row(
-          spacing: 12,
-          children: [
-            Expanded(child: description),
-            actions,
-          ],
-        );
-      },
-    );
-  }
+      ),
+    ],
+  );
 }
 
 class _GeneratePanel extends StatelessWidget {

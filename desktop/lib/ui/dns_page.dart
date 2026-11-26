@@ -13,16 +13,10 @@ part 'dns_sections.dart';
 part 'dns_settings_cards.dart';
 
 class DnsPage extends StatefulWidget {
-  const DnsPage({
-    super.key,
-    required this.api,
-    this.refreshRevision = 0,
-    this.onOpenRouting,
-  });
+  const DnsPage({super.key, required this.api, this.refreshRevision = 0});
 
   final DnsApi api;
   final int refreshRevision;
-  final VoidCallback? onOpenRouting;
 
   @override
   State<DnsPage> createState() => _DnsPageState();
@@ -402,22 +396,6 @@ class _DnsPageState extends State<DnsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
           children: [
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: _DnsPageDescription(
-                    onOpenRouting: widget.onOpenRouting,
-                  ),
-                ),
-                AckwrapIconAction(
-                  label: '刷新 DNS',
-                  icon: Icons.refresh,
-                  variant: AckwrapButtonVariant.ghost,
-                  onPressed: _canWrite ? _refresh : null,
-                ),
-              ],
-            ),
             if (settings != null && servers != null)
               _DnsSettingsCards(
                 settings: settings,
@@ -425,6 +403,7 @@ class _DnsPageState extends State<DnsPage> {
                 rules: rules,
                 busy: !_canWrite,
                 onSave: _write,
+                onRefresh: _canWrite ? _refresh : null,
                 onExceptions: rules == null ? null : _showExceptions,
               )
             else

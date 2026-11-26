@@ -41,6 +41,7 @@ class AckwrapTable extends StatelessWidget {
     this.cellInset,
     this.cardViewportWidth,
     this.outlined = false,
+    this.outlineRadius,
     this.firstHeading,
     this.cardHeading,
     this.pinLastColumn = false,
@@ -68,6 +69,7 @@ class AckwrapTable extends StatelessWidget {
   /// horizontally above it. Otherwise cards follow the available table width.
   final double? cardViewportWidth;
   final bool outlined;
+  final BorderRadius? outlineRadius;
   final Widget? firstHeading, cardHeading;
 
   /// Keep the last column visible while a [cardViewportWidth] table scrolls.
@@ -99,6 +101,7 @@ class AckwrapTable extends StatelessWidget {
             ? constraints.maxWidth < minWidth
             : MediaQuery.sizeOf(context).width < breakpoint ||
                   (pinLastColumn && viewport < minReadableWidth);
+        final radius = outlined && breakpoint != null ? outlineRadius : null;
         Widget buildTable(_PinnedColumn? pin) {
           Widget row(BuildContext context, int index) {
             final key = rowKey?.call(index);
@@ -157,8 +160,10 @@ class AckwrapTable extends StatelessWidget {
               ],
               if (!compact)
                 ClipRRect(
-                  borderRadius: const BorderRadius.all(Radius.circular(12)),
-                  clipper: pin == null || pin.overflow == 0
+                  borderRadius: radius == null
+                      ? const BorderRadius.all(Radius.circular(12))
+                      : BorderRadius.zero,
+                  clipper: radius != null || pin == null || pin.overflow == 0
                       ? null
                       : _PinnedHeaderClipper(pin, Directionality.of(context)),
                   child: ColoredBox(
@@ -206,9 +211,13 @@ class AckwrapTable extends StatelessWidget {
           ),
         );
         return outlined
-            ? DecoratedBox(
-                decoration: BoxDecoration(border: Border.all(color: t.border)),
-                child: Padding(padding: const EdgeInsets.all(1), child: scroll),
+            ? Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: t.border),
+                  borderRadius: radius,
+                ),
+                clipBehavior: radius == null ? Clip.none : Clip.antiAlias,
+                child: scroll,
               )
             : scroll;
       },

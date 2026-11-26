@@ -350,6 +350,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
           shrinkWrap: true,
           cellInset: 12,
           outlined: true,
+          outlineRadius: BorderRadius.circular(t.radiusMedium),
           firstHeading: selectPage(),
           cardHeading: selectPage(caption: true),
           selected: (index) =>
