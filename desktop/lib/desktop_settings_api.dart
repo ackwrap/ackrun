@@ -3,6 +3,8 @@ import 'dart:io';
 import 'ackwrap_api.dart' show ApiException;
 import 'workspace_request.dart';
 
+part 'settings_resources_api.dart';
+
 enum RestartMode { off, daily, weekly }
 
 typedef CoreRestartSchedule = ({RestartMode mode, String time, int weekday});

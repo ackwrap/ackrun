@@ -286,7 +286,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             page == DesktopPage.routing ||
             page == DesktopPage.dns ||
             page == DesktopPage.configuration ||
-            page == DesktopPage.logs;
+            page == DesktopPage.logs ||
+            page == DesktopPage.settings;
         final hasRail = constraints.maxWidth >= (isWebLayout ? 1024 : 650);
         final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
@@ -330,7 +331,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                             (page == DesktopPage.dns && _dns != null) ||
                             (page == DesktopPage.configuration &&
                                 session.configApi != null) ||
-                            page == DesktopPage.logs)
+                            page == DesktopPage.logs ||
+                            inSettings)
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,

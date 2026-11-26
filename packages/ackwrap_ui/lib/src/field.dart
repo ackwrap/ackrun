@@ -161,6 +161,7 @@ class AckwrapCheckbox extends StatelessWidget {
     required this.onChanged,
     this.caption,
     this.inline = false,
+    this.labelFirst = false,
   }) : assert(!inline || caption == null);
 
   final String label;
@@ -168,6 +169,7 @@ class AckwrapCheckbox extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool inline;
+  final bool labelFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -192,39 +194,40 @@ class AckwrapCheckbox extends StatelessWidget {
         onChanged: change == null ? null : setValue,
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: t.compact ? 6 : 0,
-      children: [
-        SizedBox.square(
-          dimension: t.controlHeight(14),
-          child: Transform.scale(
-            scale: t.compact ? 13 / Checkbox.width : 1,
-            transformHitTests: false,
-            child: Checkbox(
-              value: value,
-              onChanged: change == null ? null : setValue,
-              visualDensity: t.compact
-                  ? VisualDensity.compact
-                  : VisualDensity.standard,
-              semanticLabel: label,
-            ),
+    final children = <Widget>[
+      SizedBox.square(
+        dimension: t.controlHeight(14),
+        child: Transform.scale(
+          scale: t.compact ? 13 / Checkbox.width : 1,
+          transformHitTests: false,
+          child: Checkbox(
+            value: value,
+            onChanged: change == null ? null : setValue,
+            visualDensity: t.compact
+                ? VisualDensity.compact
+                : VisualDensity.standard,
+            semanticLabel: label,
           ),
         ),
-        Flexible(
-          child: ExcludeSemantics(
-            child: GestureDetector(
-              onTap: change == null ? null : () => change(!value),
-              child: Text(
-                label,
-                style: style?.copyWith(
-                  color: change == null ? t.disabled : t.text,
-                ),
+      ),
+      Flexible(
+        child: ExcludeSemantics(
+          child: GestureDetector(
+            onTap: change == null ? null : () => change(!value),
+            child: Text(
+              label,
+              style: style?.copyWith(
+                color: change == null ? t.disabled : t.text,
               ),
             ),
           ),
         ),
-      ],
+      ),
+    ];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: t.compact ? 6 : 0,
+      children: labelFirst ? children.reversed.toList() : children,
     );
   }
 }

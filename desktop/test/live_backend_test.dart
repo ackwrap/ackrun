@@ -129,6 +129,52 @@ void main() {
         expect(usage.monthlyBytes, 0);
         expect(usage.subscriptionBytes, 0);
         final settings = DesktopSettingsApi(api.workspaceRequest);
+        final connectivity = await settings.getConnectivitySettings();
+        expect(
+          connectivity.targets.where((row) => row.url == connectivity.url),
+          isNotEmpty,
+        );
+        // Disabled metadata only: never save an active URLTest or run a probe.
+        await settings.putConnectivityTarget(
+          name: 'Disabled desktop fixture',
+          url: 'https://connectivity.example.test',
+          enabled: false,
+        );
+        final target = (await settings.getConnectivitySettings()).targets
+            .singleWhere((row) => row.name == 'Disabled desktop fixture');
+        expect(target.enabled, isFalse);
+        await settings.deleteConnectivityTarget(target.id);
+        expect(
+          (await settings.getConnectivitySettings()).targets.map(
+            (row) => row.id,
+          ),
+          isNot(contains(target.id)),
+        );
+        final geoCatalog = await settings.getGeoProviders();
+        expect(geoCatalog.providers.any((row) => row.builtin), isTrue);
+        await settings.putGeoProvider((
+          name: 'Disabled Geo fixture',
+          template: 'custom',
+          url: 'https://geo.example.test/{ip}',
+          ipParameter: '',
+          mapping: const {'country': 'data.country'},
+          enabled: false,
+          isDefault: false,
+        ));
+        final provider = (await settings.getGeoProviders()).providers
+            .singleWhere((row) => row.settings.name == 'Disabled Geo fixture');
+        expect(provider.settings.enabled, isFalse);
+        await settings.deleteGeoProvider(provider.id);
+        expect(
+          (await settings.getGeoProviders()).providers.map((row) => row.id),
+          isNot(contains(provider.id)),
+        );
+        final general = await settings.getCoreAndGeoSettings();
+        await settings.setAutoStartCore(!general.autoStart);
+        expect(await settings.getCoreAndGeoSettings(), (
+          autoStart: !general.autoStart,
+          source: general.source,
+        ));
         final schedule = await settings.getRestartSchedule();
         final off = (
           mode: RestartMode.off,

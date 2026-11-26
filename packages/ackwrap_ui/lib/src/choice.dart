@@ -13,16 +13,20 @@ class AckwrapChoice extends StatelessWidget {
     this.tab = false,
     this.icon,
     this.minimumWidth = 0,
+    this.minimumHeight,
     this.focusNode,
     this.textStyle,
+    this.selectionSurface,
   });
 
   final String label;
   final bool selected, tab;
   final IconData? icon;
   final double minimumWidth;
+  final double? minimumHeight;
   final FocusNode? focusNode;
   final TextStyle? textStyle;
+  final Color? selectionSurface;
   final VoidCallback? onPressed;
 
   @override
@@ -31,7 +35,10 @@ class AckwrapChoice extends StatelessWidget {
     final lightTab = tab && !t.dark;
     final (fill, ink) = selected
         ? lightTab
-              ? (Color.alphaBlend(t.accentWash, t.card), t.accentHover)
+              ? (
+                  Color.alphaBlend(t.accentWash, selectionSurface ?? t.card),
+                  t.accentHover,
+                )
               : (t.buttonPrimary, t.buttonText)
         : (
             tab && icon != null ? Colors.transparent : t.buttonFill,
@@ -51,11 +58,12 @@ class AckwrapChoice extends StatelessWidget {
                 Size(
                   minimumWidth,
                   t.controlHeight(
-                    tab && icon != null
-                        ? 38
-                        : icon == null
-                        ? 28
-                        : 36,
+                    minimumHeight ??
+                        (tab && icon != null
+                            ? 38
+                            : icon == null
+                            ? 28
+                            : 36),
                   ),
                 ),
               ),
