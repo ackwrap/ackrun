@@ -1,3 +1,5 @@
+//go:build windows || darwin
+
 package acktier
 
 import (
@@ -28,7 +30,7 @@ type Manager struct {
 }
 
 func NewManager(statePath string) *Manager {
-	return &Manager{statePath: statePath, openCore: openWindowsTUN, startSession: launchSession}
+	return &Manager{statePath: statePath, openCore: openPlatformTUN, startSession: launchSession}
 }
 
 func (m *Manager) Status() Status {
@@ -149,5 +151,5 @@ func (m *Manager) closeShared(device *sharedTUN) error {
 		err = m.stopLocked()
 		m.shared = nil
 	}
-	return errors.Join(err, device.WinTun.Close())
+	return errors.Join(err, device.Tun.Close())
 }

@@ -564,7 +564,7 @@ func TestMigrateAckwrapTUNInboundsAddsMissingDefaultsAndPreservesExplicitSetting
 		map[string]interface{}{"type": "tun", "tag": "tun-in", "address": []string{"10.0.0.1/30"}, "auto_route": false, "strict_route": false, "auto_redirect": false},
 		map[string]interface{}{"type": "mixed"},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, true); migrated != 7 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "linux"); migrated != 7 {
 		t.Fatalf("migrated = %d, want 7", migrated)
 	}
 	first := inbounds[0].(map[string]interface{})
@@ -593,7 +593,7 @@ func TestMigrateAckwrapTUNInboundsAddsOutputMarkForExplicitAutoRedirect(t *testi
 			"auto_redirect": true,
 		},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, true); migrated != 1 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "linux"); migrated != 1 {
 		t.Fatalf("migrated = %d, want output mark only", migrated)
 	}
 	inbound := inbounds[0].(map[string]interface{})
@@ -616,7 +616,7 @@ func TestMigrateAckwrapTUNInboundsRecognizesLegacyDefaultAddress(t *testing.T) {
 	if !isAckwrapManagedConfig(map[string]interface{}{}, inbounds, map[string]interface{}{}) {
 		t.Fatal("legacy default TUN address was not recognized as Ackwrap-managed")
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 3 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 3 {
 		t.Fatalf("legacy TUN migrated fields = %d, want IPv6 address and link-local exclusions", migrated)
 	}
 	if !stringListContains(inbounds[0].(map[string]interface{})["address"], defaultTUNIPv6Address) {
@@ -641,7 +641,7 @@ func TestMigrateAckwrapTUNInboundsReplacesPreviousDefaults(t *testing.T) {
 	if !isAckwrapManagedConfig(map[string]interface{}{}, inbounds, map[string]interface{}{}) {
 		t.Fatal("previous default TUN address was not recognized as Ackwrap-managed")
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 3 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 3 {
 		t.Fatalf("previous TUN migrated fields = %d, want address replacement and link-local exclusions", migrated)
 	}
 	addresses := inbounds[0].(map[string]interface{})["address"]
@@ -666,7 +666,7 @@ func TestMigrateAckwrapTUNInboundsPreservesCustomAddresses(t *testing.T) {
 			"strict_route":   true,
 		},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 2 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 2 {
 		t.Fatalf("custom TUN migrated fields = %d, want link-local exclusions only", migrated)
 	}
 	addresses := inbounds[0].(map[string]interface{})["address"]
@@ -689,7 +689,7 @@ func TestMigrateAckwrapTUNInboundsDeduplicatesRouteExclusions(t *testing.T) {
 		"route_exclude_address": []interface{}{"10.0.0.0/8", "10.0.0.0/8", defaultTUNIPv6LinkLocal, defaultTUNIPv6LinkLocal},
 	}
 	inbounds := []interface{}{inbound}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 2 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 2 {
 		t.Fatalf("migrated = %d, want deduplication and missing IPv4 link-local exclusion", migrated)
 	}
 	for _, address := range []string{"10.0.0.0/8", defaultTUNIPv4LinkLocal, defaultTUNIPv6LinkLocal} {
@@ -697,7 +697,7 @@ func TestMigrateAckwrapTUNInboundsDeduplicatesRouteExclusions(t *testing.T) {
 			t.Fatalf("route exclusion %s was not normalized: %+v", address, inbound["route_exclude_address"])
 		}
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 0 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 0 {
 		t.Fatalf("second migration changed normalized exclusions: %d", migrated)
 	}
 }

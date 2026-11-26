@@ -123,7 +123,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 			route["auto_detect_interface"] = true
 			migrated++
 		}
-		migrated += migrateAckwrapTUNInbounds(inbounds, runtime.GOOS == "linux")
+		migrated += migrateAckwrapTUNInbounds(inbounds, runtime.GOOS)
 	}
 
 	filteredInbounds := make([]interface{}, 0, len(inbounds))
@@ -385,7 +385,7 @@ func isAckwrapManagedConfig(config map[string]interface{}, inbounds []interface{
 	return false
 }
 
-func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
+func migrateAckwrapTUNInbounds(inbounds []interface{}, platform string) int {
 	migrated := 0
 	for _, rawInbound := range inbounds {
 		inbound, ok := rawInbound.(map[string]interface{})
@@ -396,7 +396,20 @@ func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
 			inbound["auto_route"] = true
 			migrated++
 		}
-		if _, exists := inbound["strict_route"]; !exists {
+		if inbound["interface_name"] == "tun0" {
+			if (platform == "darwin" || platform == "windows") && inbound["stack"] == "system" && inbound["auto_route"] == true {
+				if _, exists := inbound["exclude_interface"]; exists {
+					delete(inbound, "exclude_interface")
+					migrated++
+				}
+			}
+			if platform == "darwin" {
+				delete(inbound, "interface_name")
+				delete(inbound, "strict_route") // Old generated macOS configs carried an ineffective default.
+				migrated++
+			}
+		}
+		if _, exists := inbound["strict_route"]; !exists && (platform == "linux" || platform == "windows") {
 			inbound["strict_route"] = true
 			migrated++
 		}
@@ -420,7 +433,7 @@ func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
 				}
 			}
 		}
-		if linux {
+		if platform == "linux" {
 			if inbound["auto_route"] == true {
 				if _, exists := inbound["auto_redirect"]; !exists {
 					inbound["auto_redirect"] = true

@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin || windows
 
 package service
 
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestNetworkLifecycleFileLockSerializesProcesses(t *testing.T) {
+func TestNetworkLifecycleFileLockSerializesHandles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".network-lifecycle.lock")
 	releaseFirst, err := acquireNetworkLifecycleFileLock(path)
 	if err != nil {

@@ -776,7 +776,7 @@ while True:
 			t.Helper()
 			known := deviceSourceRule(identity, map[string]interface{}{})
 			known["invert"] = true
-			tun := generatedTUNInbound(true, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
+			tun := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
 			tun["exclude_mac_address"] = macSources
 			config := map[string]interface{}{
 				"inbounds":  []map[string]interface{}{tun, {"type": "tproxy", "tag": deviceMACInboundTag, "listen": "::", "listen_port": deviceMACPort}, {"type": "direct", "tag": deviceMACDNSInboundTag, "listen": "::", "listen_port": deviceMACDNSPort}},

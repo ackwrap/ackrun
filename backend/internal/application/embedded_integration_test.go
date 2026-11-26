@@ -133,7 +133,7 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("Clash API /version = %d", response.StatusCode)
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		if _, err := service.RepairNetwork(p, true); !errors.Is(err, service.ErrNetworkRepairCoreRunning) {
 			t.Fatalf("forced repair should reject the live library instance: %v", err)
 		}

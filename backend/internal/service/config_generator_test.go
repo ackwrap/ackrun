@@ -527,7 +527,7 @@ func TestGenerateRoutePlacesUserBypassBeforeSniff(t *testing.T) {
 }
 
 func TestGeneratedTUNInboundUsesAutoRedirectOnLinux(t *testing.T) {
-	inbound := generatedTUNInbound(true, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
+	inbound := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
 	if inbound["auto_route"] != true || inbound["strict_route"] != true || inbound["auto_redirect"] != true {
 		t.Fatalf("OpenWrt TUN inbound = %+v", inbound)
 	}
@@ -543,24 +543,34 @@ func TestGeneratedTUNInboundUsesAutoRedirectOnLinux(t *testing.T) {
 	if !stringListContains(inbound["route_exclude_address"], defaultTUNIPv4LinkLocal) || !stringListContains(inbound["route_exclude_address"], defaultTUNIPv6LinkLocal) {
 		t.Fatalf("OpenWrt TUN inbound does not exclude link-local routes: %+v", inbound)
 	}
-	customExclusions := generatedTUNInbound(true, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, []string{defaultTUNIPv6LinkLocal, "10.0.0.0/8"})["route_exclude_address"].([]string)
+	customExclusions := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, []string{defaultTUNIPv6LinkLocal, "10.0.0.0/8"})["route_exclude_address"].([]string)
 	if len(customExclusions) != 3 || !stringListContains(customExclusions, "10.0.0.0/8") {
 		t.Fatalf("OpenWrt TUN custom exclusions were not preserved or deduplicated: %v", customExclusions)
 	}
-	withoutRedirect := generatedTUNInbound(false, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
-	if _, exists := withoutRedirect["auto_redirect"]; exists {
-		t.Fatalf("non-Linux TUN inbound contains auto_redirect: %+v", withoutRedirect)
-	}
-	if _, exists := withoutRedirect["auto_redirect_output_mark"]; exists {
-		t.Fatalf("non-Linux TUN inbound contains auto_redirect output mark: %+v", withoutRedirect)
-	}
-	for _, field := range []string{"iproute2_table_index", "iproute2_rule_index", "auto_redirect_iproute2_fallback_rule_index"} {
-		if _, exists := withoutRedirect[field]; exists {
-			t.Fatalf("non-auto-redirect TUN inbound contains %s: %+v", field, withoutRedirect)
-		}
-	}
 }
 
+func TestGeneratedTUNInboundUsesNativeDesktopDefaults(t *testing.T) {
+	for _, platform := range []string{"windows", "darwin"} {
+		t.Run(platform, func(t *testing.T) {
+			inbound := generatedTUNInbound(platform, defaultTUNIPv4Address, defaultTUNIPv6Address, []string{"easytier-tun"}, []string{"10.0.0.0/8"})
+			if inbound["auto_route"] != true || !stringListContains(inbound["route_exclude_address"], "10.0.0.0/8") {
+				t.Fatalf("desktop TUN lost auto routing or destination exclusions: %+v", inbound)
+			}
+			for _, field := range []string{"exclude_interface", "auto_redirect", "auto_redirect_output_mark", "iproute2_table_index", "iproute2_rule_index", "auto_redirect_iproute2_fallback_rule_index"} {
+				if _, exists := inbound[field]; exists {
+					t.Errorf("desktop TUN includes Linux-only %s: %+v", field, inbound)
+				}
+			}
+			if platform == "windows" {
+				if inbound["interface_name"] != "tun0" || inbound["strict_route"] != true {
+					t.Errorf("Windows TUN must keep its name and WFP strict routing: %+v", inbound)
+				}
+			} else if inbound["interface_name"] != nil || inbound["strict_route"] != nil {
+				t.Errorf("macOS TUN must use automatic utun naming: %+v", inbound)
+			}
+		})
+	}
+}
 func TestNormalizeTUNAddresses(t *testing.T) {
 	ipv4, ipv6, err := normalizeTUNAddresses("10.254.0.1/30", "fd12:3456:789a::1/126")
 	if err != nil {
@@ -1863,8 +1873,11 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 			break
 		}
 	}
-	if tun == nil || !stringListContains(tun["exclude_interface"], "mesh-tun") || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") {
+	if tun == nil || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") {
 		t.Fatalf("TUN bypass settings missing: %+v", tun)
+	}
+	if hasInterface := stringListContains(tun["exclude_interface"], "mesh-tun"); hasInterface != (runtime.GOOS == "linux") {
+		t.Fatalf("unexpected interface exclusion on %s: %+v", runtime.GOOS, tun)
 	}
 	for _, autoRedirect := range []bool{false, true} {
 		t.Run(fmt.Sprintf("auto_redirect=%t", autoRedirect), func(t *testing.T) {

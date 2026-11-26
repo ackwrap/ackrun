@@ -214,14 +214,18 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 			close(ownership.done)
 		}()
 	}
-	return &coreStartResult{
+	started := &coreStartResult{
 		response:        &model.ActionResponse{Success: true, Message: "service started"},
 		instanceClosed:  run.exited,
 		ownership:       run.ownership,
 		dnsmasqTakeover: dnsmasqTakeover,
 		retainedDNSMasq: retainedDNSMasq,
 		deviceDNSCIDRs:  tunState.DeviceDNSCIDRs,
-	}, nil
+	}
+	if instance, ok := run.instance.(*embeddedLibraryInstance); ok {
+		started.systemDNS = instance.systemDNS
+	}
+	return started, nil
 }
 
 func (svc *SingboxService) reportEmbeddedFailure(err error) error {

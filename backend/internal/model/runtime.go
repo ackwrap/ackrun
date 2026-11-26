@@ -39,6 +39,7 @@ type RuntimeNetworkCheck struct {
 }
 
 type RuntimeNetworkStatus struct {
-	TUN     RuntimeNetworkCheck `json:"tun"`
-	DNSMasq RuntimeNetworkCheck `json:"dnsmasq"`
+	TUN       RuntimeNetworkCheck  `json:"tun"`
+	DNSMasq   RuntimeNetworkCheck  `json:"dnsmasq"`
+	SystemDNS *RuntimeNetworkCheck `json:"system_dns,omitempty"`
 }

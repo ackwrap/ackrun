@@ -21,6 +21,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	singjson "github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/common/json/badoption"
+
 	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
@@ -63,6 +66,7 @@ type coreStartResult struct {
 	response        *model.ActionResponse
 	instanceClosed  <-chan struct{}
 	ownership       *embeddedOwnership
+	systemDNS       *desktopTUNDNS
 	dnsmasqTakeover bool
 	retainedDNSMasq bool
 	deviceDNSCIDRs  []string
@@ -174,6 +178,11 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	if afterStart != nil {
 		if err := afterStart(ctx); err != nil {
 			return svc.failStartup(fmt.Errorf("核心运行时同步失败: %w", err), "runtime synchronization failed")
+		}
+	}
+	if started.systemDNS != nil {
+		if err := started.systemDNS.start(ctx); err != nil {
+			return svc.failStartup(fmt.Errorf("本机 DNS 接管失败: %w", err), "system DNS takeover failed")
 		}
 	}
 	if len(started.deviceDNSCIDRs) > 0 {
@@ -883,25 +892,25 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 	var config struct {
 		DNS      *struct{} `json:"dns"`
 		Inbounds []struct {
-			Tag                           string          `json:"tag"`
-			Type                          string          `json:"type"`
-			Listen                        string          `json:"listen"`
-			ListenPort                    int             `json:"listen_port"`
-			InterfaceName                 string          `json:"interface_name"`
-			Address                       []string        `json:"address"`
-			AutoRoute                     bool            `json:"auto_route"`
-			AutoRedirect                  bool            `json:"auto_redirect"`
-			IPRoute2TableIndex            json.RawMessage `json:"iproute2_table_index"`
-			IPRoute2RuleIndex             json.RawMessage `json:"iproute2_rule_index"`
-			AutoRedirectFallbackRuleIndex json.RawMessage `json:"auto_redirect_iproute2_fallback_rule_index"`
-			AutoRedirectInputMark         json.RawMessage `json:"auto_redirect_input_mark"`
-			AutoRedirectOutputMark        json.RawMessage `json:"auto_redirect_output_mark"`
+			Tag                           string                     `json:"tag"`
+			Type                          string                     `json:"type"`
+			Listen                        string                     `json:"listen"`
+			ListenPort                    int                        `json:"listen_port"`
+			InterfaceName                 string                     `json:"interface_name"`
+			Address                       badoption.Listable[string] `json:"address"`
+			AutoRoute                     bool                       `json:"auto_route"`
+			AutoRedirect                  bool                       `json:"auto_redirect"`
+			IPRoute2TableIndex            json.RawMessage            `json:"iproute2_table_index"`
+			IPRoute2RuleIndex             json.RawMessage            `json:"iproute2_rule_index"`
+			AutoRedirectFallbackRuleIndex json.RawMessage            `json:"auto_redirect_iproute2_fallback_rule_index"`
+			AutoRedirectInputMark         json.RawMessage            `json:"auto_redirect_input_mark"`
+			AutoRedirectOutputMark        json.RawMessage            `json:"auto_redirect_output_mark"`
 		} `json:"inbounds"`
 		Route struct {
 			Rules []map[string]json.RawMessage `json:"rules"`
 		} `json:"route"`
 	}
-	if err := json.Unmarshal(data, &config); err != nil {
+	if err := singjson.Unmarshal(data, &config); err != nil {
 		return activeTUNState{}, err
 	}
 	fakeIPs, err := configDeviceFakeIPCIDRs(data)
@@ -1085,6 +1094,12 @@ func (svc *SingboxService) networkCheck() *model.MaintenanceCheckResponse {
 		} else {
 			add("administrator", "管理员权限", "pass", "当前进程具有管理员权限")
 		}
+	} else if goruntime.GOOS == "darwin" {
+		if os.Geteuid() != 0 {
+			add("tun_permission", "TUN 管理权限", "warn", "macOS utun 和组网路由需要以 root 权限运行")
+		} else {
+			add("tun_permission", "TUN 管理权限", "pass", "当前进程以 root 运行")
+		}
 	} else if goruntime.GOOS == "linux" && configPathErr == nil && configPresent {
 		tunState, err := readActiveTUNState(configPath)
 		if err != nil {
@@ -1137,6 +1152,9 @@ type systemDNSFlushCommand struct {
 func systemDNSFlushCommands(platform string, lookPath func(string) (string, error)) []systemDNSFlushCommand {
 	if platform == "windows" {
 		return []systemDNSFlushCommand{{name: "ipconfig", path: "ipconfig", args: []string{"/flushdns"}}}
+	}
+	if platform == "darwin" {
+		return []systemDNSFlushCommand{{name: "dscacheutil", path: "/usr/bin/dscacheutil", args: []string{"-flushcache"}}}
 	}
 	if platform != "linux" {
 		return nil

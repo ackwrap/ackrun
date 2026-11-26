@@ -3527,7 +3527,6 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 
 	// 获取运行模式设置
 	mode := s.store.GetInboundMode()
-	autoRedirect := runtime.GOOS == "linux"
 	bypassSettings, err := s.store.GetTrafficBypassSettings()
 	if err != nil {
 		return nil, fmt.Errorf("加载流量排除设置失败: %w", err)
@@ -3575,7 +3574,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	case "tun":
 		// 纯 TUN 模式
 		inbounds = []interface{}{
-			generatedTUNInbound(autoRedirect, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
+			generatedTUNInbound(runtime.GOOS, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
 		}
 	case "mixed":
 		// 纯 Mixed 模式
@@ -3587,7 +3586,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	default:
 		// TUN + Mixed 双模式（默认）
 		inbounds = []interface{}{
-			generatedTUNInbound(autoRedirect, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
+			generatedTUNInbound(runtime.GOOS, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
 			mixedInbound,
 		}
 	}
@@ -3602,7 +3601,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 			}
 		}
 	}
-	if autoRedirect && (mode == "tun" || mode == "tun_mixed") {
+	if runtime.GOOS == "linux" && (mode == "tun" || mode == "tun_mixed") {
 		logging.Info("config_generator.inbound", "Linux TUN 已启用 auto_redirect，由 sing-box 管理 nftables/OpenWrt fw4 兼容规则")
 	}
 	generalSettings, err := s.store.GetGeneralSettings()
@@ -3668,22 +3667,26 @@ func generatedDNSInbound() map[string]interface{} {
 	}
 }
 
-func generatedTUNInbound(autoRedirect bool, tunIPv4Address, tunIPv6Address string, excludedInterfaces, excludedCIDRs []string) map[string]interface{} {
+func generatedTUNInbound(platform string, tunIPv4Address, tunIPv6Address string, excludedInterfaces, excludedCIDRs []string) map[string]interface{} {
 	routeExcludeAddresses := appendUniqueStrings([]string{defaultTUNIPv4LinkLocal, defaultTUNIPv6LinkLocal}, excludedCIDRs...)
 	inbound := map[string]interface{}{
 		"type":                  "tun",
 		"tag":                   "tun-in",
-		"interface_name":        "tun0",
 		"address":               []string{tunIPv4Address, tunIPv6Address},
 		"auto_route":            true,
-		"strict_route":          true,
 		"stack":                 "system",
 		"route_exclude_address": routeExcludeAddresses,
 	}
-	if len(excludedInterfaces) > 0 {
-		inbound["exclude_interface"] = excludedInterfaces
+	if platform != "darwin" {
+		inbound["interface_name"] = "tun0"
 	}
-	if autoRedirect {
+	if platform == "linux" || platform == "windows" {
+		inbound["strict_route"] = true
+	}
+	if platform == "linux" {
+		if len(excludedInterfaces) > 0 {
+			inbound["exclude_interface"] = excludedInterfaces
+		}
 		inbound["auto_redirect"] = true
 		inbound["iproute2_table_index"] = defaultIPRoute2TableIndex
 		inbound["iproute2_rule_index"] = defaultIPRoute2RuleIndex

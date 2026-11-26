@@ -64,7 +64,7 @@ func (svc *SingboxService) reconcileAckTier(coreHasTUN bool) {
 }
 
 func withAckTierTUNFactory(ctx context.Context, m *acktier.Manager, inbounds []option.Inbound) context.Context {
-	if m == nil || runtime.GOOS != "windows" {
+	if m == nil || runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		return ctx
 	}
 	canShare := canShareAckTierTUN(inbounds)

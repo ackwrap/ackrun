@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 package acktier
 
@@ -18,14 +18,14 @@ import (
 )
 
 var (
-	_ tun.WinTun          = (*sharedTUN)(nil)
+	_ tun.Tun             = (*sharedTUN)(nil)
 	_ client.PacketDevice = (*meshDevice)(nil)
 )
 
-// sharedTUN owns the device and reads its receive queue through the sing-box
-// stack. AckTier reads its own queue and writes replies to the same device.
+// The sing-box stack reads the device. AckTier consumes packets from its own
+// queue and sends replies through the same device.
 type sharedTUN struct {
-	tun.WinTun
+	tun.Tun
 	options    tun.Options
 	manager    *Manager
 	addAliases func(meshAddresses) (func() error, error)
@@ -43,42 +43,21 @@ func newMeshDevice(name string, mtu int) *meshDevice {
 	}
 }
 
-// ReadPacket is the only reader of the shared device. The WinTun release
-// callback belongs to the caller on the sing-box path. On the AckTier path we
-// copy before returning the buffer to Wintun.
-func (s *sharedTUN) ReadPacket() ([]byte, func(), error) {
-	for {
-		packet, release, err := s.WinTun.ReadPacket()
-		if err != nil {
-			return nil, nil, err
-		}
-		mesh := s.mesh.Load()
-		if mesh == nil {
-			return packet, release, nil
-		}
-		src, dst := packetAddresses(packet)
-		if !types.IsOverlayAddr(dst) {
-			return packet, release, nil
-		}
-		mesh.enqueue(packet, src)
-		release()
+func (s *sharedTUN) routeToMesh(packet []byte) bool {
+	mesh := s.mesh.Load()
+	if mesh == nil {
+		return false
 	}
-}
-
-func (s *sharedTUN) Read(buffer []byte) (int, error) {
-	packet, release, err := s.ReadPacket()
-	if err != nil {
-		return 0, err
+	src, dst := packetAddresses(packet)
+	if !types.IsOverlayAddr(dst) {
+		return false
 	}
-	defer release()
-	if len(packet) > len(buffer) {
-		return 0, io.ErrShortBuffer
-	}
-	return copy(buffer, packet), nil
+	mesh.enqueue(packet, src)
+	return true
 }
 
 func (s *sharedTUN) Start() error {
-	if err := s.WinTun.Start(); err != nil {
+	if err := s.Tun.Start(); err != nil {
 		return err
 	}
 	if s.manager != nil {
@@ -90,7 +69,7 @@ func (s *sharedTUN) Start() error {
 func (s *sharedTUN) Close() error {
 	s.close.Do(func() {
 		if s.manager == nil {
-			s.closeErr = s.WinTun.Close()
+			s.closeErr = s.Tun.Close()
 		} else {
 			s.closeErr = s.manager.closeShared(s)
 		}
