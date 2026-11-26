@@ -24,20 +24,6 @@ class _RuleEditorState extends State<_RuleEditor> {
   late final TextEditingController _name;
   late final TextEditingController _values;
   final _mixed = <_MixedConditionDraft>[];
-  static const _emojis = [
-    '🌐',
-    '🤖',
-    '🎬',
-    '📺',
-    '🎮',
-    '💬',
-    '🛡️',
-    '🚫',
-    '⚡',
-    '🎯',
-    '🧩',
-    '🛠️',
-  ];
   String _emoji = '';
   late ManualRouteType _type;
   late ManualRouteAction _action;
@@ -71,11 +57,11 @@ class _RuleEditorState extends State<_RuleEditor> {
     super.initState();
     final rule = widget.existing;
     var name = rule?.name ?? (widget.newGeo ? 'GeoSite 规则' : '');
-    // Split the prefix we set ourselves. Names using another emoji or a
-    // joined emoji sequence stay intact in the normal editable field.
-    _emoji =
-        _emojis.where((item) => name.startsWith('$item ')).firstOrNull ?? '';
-    if (_emoji.isNotEmpty) name = name.substring(_emoji.length + 1).trimLeft();
+    final first = name.characters.firstOrNull;
+    if (first != null && name.startsWith('$first ') && _isRuleEmoji(first)) {
+      _emoji = first;
+      name = name.substring(first.length + 1).trimLeft();
+    }
     _name = TextEditingController(text: name);
     _values = TextEditingController(text: rule?.values.join('\n'));
     _type =
@@ -185,51 +171,11 @@ class _RuleEditorState extends State<_RuleEditor> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
             children: [
-              PopupMenuButton<String>(
-                tooltip: '选择名称图标',
-                requestFocus: true,
-                enabled: !_saving && !_boundProxy,
-                initialValue: _emoji,
-                padding: EdgeInsets.zero,
-                style: ackwrapButtonStyle(context).copyWith(
-                  shape: WidgetStatePropertyAll(
-                    RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(t.radiusMedium),
-                    ),
-                  ),
-                  minimumSize: WidgetStatePropertyAll(Size(48, t.fieldHeight)),
-                ),
-                child: SizedBox(
-                  width: 48,
-                  height: t.fieldHeight,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.buttonFill,
-                      borderRadius: BorderRadius.circular(t.radiusMedium),
-                      border: Border.all(color: t.border),
-                    ),
-                    child: Center(
-                      child: Text(
-                        _emoji.isEmpty ? '无' : _emoji,
-                        style: labelStyle,
-                      ),
-                    ),
-                  ),
-                ),
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: '',
-                    height: t.controlHeight(34),
-                    child: const Text('无'),
-                  ),
-                  for (final emoji in _emojis)
-                    PopupMenuItem(
-                      value: emoji,
-                      height: t.controlHeight(34),
-                      child: Text(emoji),
-                    ),
-                ],
-                onSelected: (value) => setState(() => _emoji = value),
+              _RuleEmojiPicker(
+                value: _emoji,
+                onChanged: _saving || _boundProxy
+                    ? null
+                    : (value) => setState(() => _emoji = value),
               ),
               Expanded(
                 child: TextFormField(

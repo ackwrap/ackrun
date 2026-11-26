@@ -124,7 +124,7 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
               spacing: 4,
               children: [
                 const Text('以下节点分享失败，可重试或仅复制成功的链接：'),
-                for (final name in _failures) Text(name),
+                for (final name in _failures) AckwrapFlagText(name),
               ],
             ),
           ),
@@ -265,7 +265,7 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       size: AckwrapDialogSize.large,
       focusClose: true,
       reserveScrollbarSpace: true,
-      title: Text(
+      title: AckwrapFlagText(
         '出口 IP · ${widget.name}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

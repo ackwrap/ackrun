@@ -3,6 +3,7 @@ export 'src/choice.dart';
 export 'src/dialog.dart';
 export 'src/field.dart';
 export 'src/feedback.dart';
+export 'src/flag_text.dart';
 export 'src/navigation_item.dart';
 export 'src/pagination.dart';
 export 'src/scrollbar.dart';

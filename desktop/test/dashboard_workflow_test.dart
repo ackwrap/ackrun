@@ -112,8 +112,10 @@ void main() {
     tester,
   ) async {
     await _withDashboard(tester, (fixture) async {
-      const ipTargets = ['ipv4', 'ipv6', 'ipSb', 'ident'];
+      const ipTargets = ['ipv4', 'ipv6', 'geoip', 'ident'];
       const accessTargets = ['baidu', 'chatgpt', 'github', 'youtube'];
+      final flags = find.byType(AckwrapCountryFlag);
+      final summary = find.text('合成国家 · 合成城市 · 合成运营商');
       final actions = find.byWidgetPredicate(
         (widget) =>
             widget is AckwrapIconAction &&
@@ -138,6 +140,19 @@ void main() {
       expect(find.text('获取失败'), findsOneWidget);
       expect(find.text('不可达'), findsOneWidget);
       expect(find.textContaining(RegExp(r'^\d+ ms$')), findsNWidgets(3));
+      expect(flags, findsNWidgets(2));
+      expect(summary, findsNWidgets(2));
+
+      void expectRightAlignment() {
+        final ipv4 = find.text(fixture.ipv4).first;
+        final failed = find.text('获取失败');
+        expect(
+          tester.getTopRight(ipv4).dx,
+          closeTo(tester.getTopRight(failed).dx, .5),
+        );
+      }
+
+      expectRightAlignment();
 
       tester.view.physicalSize = const Size(440, 840);
       await tester.pumpAndSettle();
@@ -147,6 +162,9 @@ void main() {
       await finishProbes(12);
       expect(fixture.probes.skip(8), unorderedEquals(ipTargets));
       expect(find.text('203.0.113.25'), findsOneWidget);
+      expect(flags, findsOneWidget);
+      expect(summary, findsOneWidget);
+      expectRightAlignment();
 
       await _tap(tester, find.byTooltip('执行访问检查'));
       await finishProbes(16);
@@ -168,12 +186,15 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(fixture.probes, hasLength(24));
+      fixture.geoUnavailable = true;
       await tester.pump(const Duration(milliseconds: 1200));
-      await finishProbes(32);
+      await finishProbes(33);
       expect(
         fixture.probes.skip(24),
-        unorderedEquals([...ipTargets, ...accessTargets]),
+        unorderedEquals([...ipTargets, ...accessTargets, 'ipSb']),
       );
+      expect(flags, findsNothing);
+      expect(find.text('203.0.113.24'), findsOneWidget);
       expect(fixture.writes, isEmpty);
     });
   });
@@ -286,6 +307,7 @@ class _DashboardFixture {
 
   String? active;
   var ipv4 = '203.0.113.24';
+  bool geoUnavailable = false;
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
   final calls = <String>[], writes = <String>[], probes = <String>[];
@@ -386,6 +408,7 @@ class _DashboardFixture {
   Future<void> _probe(HttpRequest request, String target) async {
     probes.add(target);
     if (request.method != 'GET' ||
+        request.uri.hasQuery ||
         request.headers.value(HttpHeaders.authorizationHeader) != null ||
         request.headers.value(HttpHeaders.cookieHeader) != null) {
       unexpected.add('Unexpected probe headers');
@@ -395,6 +418,18 @@ class _DashboardFixture {
         await _json(request, {'ip': ipv4});
       case 'ipv6':
         await _json(request, {'ip': '2001:db8::24'});
+      case 'geoip':
+        if (geoUnavailable) {
+          await _json(request, {}, status: 503);
+        } else {
+          await _json(request, {
+            'ip': '203.0.113.24',
+            'country_code': 'US',
+            'country': '合成国家',
+            'city': '合成城市',
+            'isp': '合成运营商',
+          });
+        }
       case 'ipSb':
         request.response.write('203.0.113.24\n');
         await request.response.close();

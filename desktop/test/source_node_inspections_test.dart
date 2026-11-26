@@ -140,7 +140,7 @@ void main() {
       await tester.pumpWidget(
         _dialog(
           SourceNodeTrace(
-            name: '合成节点',
+            name: '🇯🇵 合成节点',
             uid: _uid,
             api: api,
             events: events.stream,
@@ -221,6 +221,12 @@ void main() {
       expect(find.text('192.0.2.8'), findsNothing);
 
       void expectTraceLabels() {
+        expect(
+          tester
+              .widget<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
+              .countryCode,
+          'JP',
+        );
         expect(find.text('* [CN2-BackBone]'), findsOneWidget);
         expect(find.text('合成运营商'), findsOneWidget);
         expect(find.text('AS4812 [CHINANET-SH]'), findsOneWidget);

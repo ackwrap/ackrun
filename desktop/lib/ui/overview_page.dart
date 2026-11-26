@@ -18,6 +18,7 @@ import 'traffic_panel.dart';
 
 part 'overview_activity.dart';
 part 'overview_probes.dart';
+part 'overview_probe_texture.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';

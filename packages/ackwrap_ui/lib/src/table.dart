@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'flag_text.dart';
 import 'scrollbar.dart';
 import 'tokens.dart';
 
@@ -525,7 +526,7 @@ class AckwrapTableCard extends StatelessWidget {
                     Expanded(
                       child: title == null
                           ? const SizedBox.shrink()
-                          : Text(
+                          : AckwrapFlagText(
                               title!,
                               style: TextStyle(
                                 color: t.text,
@@ -588,7 +589,7 @@ class AckwrapTableText extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(
     message: text,
     excludeFromSemantics: true,
-    child: Text(
+    child: AckwrapFlagText(
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,

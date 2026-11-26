@@ -10,7 +10,12 @@ class _ProbeCard extends StatefulWidget {
   State<_ProbeCard> createState() => _ProbeCardState();
 }
 
-typedef _ProbeResult = ({String text, bool error, String? address});
+typedef _ProbeResult = ({
+  String text,
+  bool error,
+  String? address,
+  DashboardIPDetails? details,
+});
 
 class _ProbeCardState extends State<_ProbeCard> {
   static const _initialDelay = Duration(milliseconds: 1200);
@@ -62,15 +67,16 @@ class _ProbeCardState extends State<_ProbeCard> {
         try {
           final reading = await probe(target);
           result = switch (reading) {
-            (address: final value?, milliseconds: null) when target.isAddress =>
-              (text: value, error: false, address: value),
-            (address: null, milliseconds: final latency?)
+            (address: final value?, milliseconds: null, :final details)
+                when target.isAddress =>
+              (text: value, error: false, address: value, details: details),
+            (address: null, milliseconds: final latency?, details: null)
                 when !target.isAddress =>
-              (text: '$latency ms', error: false, address: null),
+              (text: '$latency ms', error: false, address: null, details: null),
             _ => _failed(target),
           };
         } on TimeoutException {
-          result = (text: '请求超时', error: true, address: null);
+          result = (text: '请求超时', error: true, address: null, details: null);
         } catch (_) {
           result = _failed(target);
         }
@@ -82,8 +88,12 @@ class _ProbeCardState extends State<_ProbeCard> {
     _scheduleRefresh(_refreshInterval);
   }
 
-  _ProbeResult _failed(DashboardProbeTarget target) =>
-      (text: target.isAddress ? '获取失败' : '不可达', error: true, address: null);
+  _ProbeResult _failed(DashboardProbeTarget target) => (
+    text: target.isAddress ? '获取失败' : '不可达',
+    error: true,
+    address: null,
+    details: null,
+  );
 
   Future<void> _copy(String address) async {
     try {
@@ -107,47 +117,50 @@ class _ProbeCardState extends State<_ProbeCard> {
     final addresses = widget.addresses;
     return Card(
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 259),
-        child: Padding(
-          padding: const EdgeInsets.all(21),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _PanelLabel(
-                      addresses ? Icons.public_rounded : Icons.wifi_rounded,
-                      addresses ? 'IP 地址' : '访问检查',
+        child: CustomPaint(
+          painter: _ProbeTexture(
+            addresses: addresses,
+            ink: t.secondary.withValues(alpha: t.dark ? .085 : .10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(21),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _PanelLabel(
+                        addresses ? Icons.public_rounded : Icons.wifi_rounded,
+                        addresses ? 'IP 地址' : '访问检查',
+                      ),
                     ),
-                  ),
-                  AckwrapIconAction(
-                    label: addresses ? '刷新 IP 地址' : '执行访问检查',
-                    icon: Icons.refresh_rounded,
-                    size: AckwrapButtonSize.small,
-                    variant: AckwrapButtonVariant.ghost,
-                    onPressed: _loading ? null : _refresh,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Column(
-                spacing: 6,
-                children: [
-                  for (final target in _targets) _row(context, target),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                addresses ? '自动刷新本机出口 IP。' : '自动测量本机 HTTP 响应耗时。',
-                maxLines: MediaQuery.textScalerOf(context).scale(12) > 12
-                    ? null
-                    : 1,
-                overflow: TextOverflow.ellipsis,
-                style: small?.copyWith(color: t.tertiary),
-              ),
-            ],
+                    AckwrapIconAction(
+                      label: addresses ? '刷新 IP 地址' : '执行访问检查',
+                      icon: Icons.refresh_rounded,
+                      size: AckwrapButtonSize.small,
+                      variant: AckwrapButtonVariant.ghost,
+                      onPressed: _loading ? null : _refresh,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Column(
+                  spacing: 6,
+                  children: [
+                    for (final target in _targets) _row(context, target),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '从桌面客户端探测，每分钟刷新。',
+                  style: small?.copyWith(color: t.tertiary),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -158,6 +171,13 @@ class _ProbeCardState extends State<_ProbeCard> {
     final t = AckwrapTokens.of(context);
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
+    final address = result?.address;
+    final ipSb = _results[DashboardProbeTarget.ipSb];
+    final details = address != null && ipSb?.address == address
+        ? ipSb?.details
+        : null;
+    final summary = details?.summary ?? '';
+    final country = details?.countryCode ?? '';
     final reading = Text(
       result?.text ?? (_loading ? '检测中…' : '未检测'),
       textAlign: TextAlign.end,
@@ -167,25 +187,36 @@ class _ProbeCardState extends State<_ProbeCard> {
         color: result == null
             ? t.tertiary
             : result.error
-            ? t.error
+            ? t.warning
+            : target.isAddress
+            ? t.text
             : t.success,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
+    final label = Text(
+      target.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: small?.copyWith(color: t.secondary),
+    );
     final radius = BorderRadius.circular(t.dark ? t.radiusSmall : 999);
-    return DecoratedBox(
-      decoration: BoxDecoration(color: t.inset, borderRadius: radius),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 32),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-          child: Row(
-            spacing: 6,
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: t.dark ? 10 : 12,
+          vertical: 3,
+        ),
+        child: LayoutBuilder(
+          builder: (_, size) => Row(
+            spacing: 8,
             children: [
               if (target.asset case final asset?)
                 DecoratedBox(
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(2),
@@ -197,35 +228,58 @@ class _ProbeCardState extends State<_ProbeCard> {
                     ),
                   ),
                 ),
-              Expanded(
-                child: Tooltip(
-                  message: target.label,
-                  excludeFromSemantics: true,
+              if (summary.isEmpty)
+                Expanded(child: label)
+              else ...[
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: size.maxWidth * .40),
+                  child: label,
+                ),
+                Expanded(
                   child: Text(
-                    target.label,
+                    summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: small?.copyWith(color: t.secondary),
+                    style: small?.copyWith(color: t.tertiary),
                   ),
                 ),
+              ],
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    if (AckwrapCountryFlag.supports(country))
+                      AckwrapCountryFlag(country),
+                    Flexible(child: reading),
+                  ],
+                ),
               ),
-              if (result?.address case final address?)
-                Flexible(
-                  child: Tooltip(
-                    message: '复制 ${target.label} 地址',
-                    child: InkWell(
-                      onTap: () => _copy(address),
-                      borderRadius: radius,
-                      child: reading,
-                    ),
-                  ),
-                )
-              else
-                reading,
             ],
           ),
         ),
       ),
+    );
+    return Material(
+      color: t.inset,
+      borderRadius: radius,
+      child: address == null
+          ? content
+          : Tooltip(
+              message: [
+                address,
+                if (summary.isNotEmpty) summary,
+                '点击复制 IP',
+              ].join('\n'),
+              excludeFromSemantics: true,
+              child: InkWell(
+                borderRadius: radius,
+                hoverColor: t.rowHover,
+                onTap: () => _copy(address),
+                child: content,
+              ),
+            ),
     );
   }
 }

@@ -243,7 +243,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       width: 1540,
       focusClose: true,
       reserveScrollbarSpace: true,
-      title: Text(
+      title: AckwrapFlagText(
         '路由追踪 · ${widget.name}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

@@ -113,6 +113,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('rule emoji picker selects flags and preserves the draft', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(440, 680));
+    final backend = _TestBackend([_rule(1, 'Fixture rule')]);
+    await tester.pumpWidget(_host(backend.api, dark: true, textScale: 1.2));
+    await tester.pumpAndSettle();
+    await _tap(tester, _key('routing-edit:1'));
+    final chooser = find.byTooltip('选择名称图标');
+    final panel = _key('routing-emoji-panel');
+    await _tap(tester, chooser);
+    expect(find.text('常用'), findsOneWidget);
+    await _tap(tester, find.text('地区'));
+    expect(_key('routing-emoji:🇯🇵'), findsOneWidget);
+    await tester.enterText(_key('routing-emoji-search'), 'us');
+    await tester.pumpAndSettle();
+    await _tap(tester, _key('routing-emoji:🇺🇸'));
+    expect(panel, findsNothing);
+    expect(find.byType(AckwrapCountryFlag), findsOneWidget);
+    expect(backend.writes, isEmpty);
+
+    await _tap(tester, chooser);
+    await _tap(tester, find.text('清除'));
+    expect(find.byType(AckwrapCountryFlag), findsNothing);
+    await _tap(tester, chooser);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(_key('routing-rule-name'), findsOneWidget);
+    await _tap(tester, chooser);
+    await tester.enterText(_key('routing-emoji-custom'), 'not emoji');
+    await tester.pumpAndSettle();
+    expect(find.text('请输入一个 emoji'), findsOneWidget);
+    await tester.enterText(_key('routing-emoji-custom'), '🇧🇪');
+    await _tap(tester, find.text('使用'));
+    expect(panel, findsNothing);
+    expect(backend.writes, isEmpty);
+    expect(
+      tester.widget<TextFormField>(_key('routing-rule-name')).controller!.text,
+      'Fixture rule',
+    );
+    await _tap(tester, find.text('保存规则'));
+    expect(backend.writes.single.body?['name'], '🇧🇪 Fixture rule');
+    expect(
+      tester
+          .widget<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
+          .countryCode,
+      'BE',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('filters and shows protected details in a narrow dark window', (
     tester,
   ) async {

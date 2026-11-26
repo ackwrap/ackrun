@@ -148,7 +148,7 @@ class _RoutingTable extends StatelessWidget {
         else
           Tooltip(
             message: _readOnlyLabel(rule),
-            child: Text(
+            child: AckwrapFlagText(
               _ruleName(rule),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -473,7 +473,7 @@ class _RuleDetails extends StatelessWidget {
     return AckwrapDialog(
       size: AckwrapDialogSize.large,
       panelKey: const ValueKey('routing-rule-detail-panel'),
-      title: Text(
+      title: AckwrapFlagText(
         '规则详情：${_ruleName(rule)}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

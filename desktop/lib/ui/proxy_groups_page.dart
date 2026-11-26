@@ -129,13 +129,13 @@ class DesktopProxyGroupRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AckwrapFlagText(
                       group.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall,
                     ),
-                    Text(
+                    AckwrapFlagText(
                       group.selected ?? '尚未选择节点',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -213,7 +213,11 @@ class _MemberDialogState extends State<_MemberDialog> {
         .toList(growable: false);
     return AckwrapDialog(
       size: AckwrapDialogSize.large,
-      title: Text(group.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: AckwrapFlagText(
+        group.name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       content: SizedBox(
         width: 390,
         height: 255,
@@ -257,7 +261,7 @@ class _MemberDialogState extends State<_MemberDialog> {
                                 : Icons.circle_outlined,
                             size: 16,
                           ),
-                          title: Text(
+                          title: AckwrapFlagText(
                             name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

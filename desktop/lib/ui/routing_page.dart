@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
+import '../library_label.dart' show hasLibraryControlCharacters;
 import '../node_groups_api.dart' show NodeGroupKind;
 import '../reorder_ids.dart';
 import '../routing_api.dart';
@@ -18,6 +19,7 @@ part 'routing_geo.dart';
 part 'routing_geo_queries.dart';
 part 'routing_geo_schedule.dart';
 part 'routing_rule_editor.dart';
+part 'routing_rule_emoji.dart';
 part 'routing_rule_geo_tags.dart';
 part 'routing_rule_list.dart';
 part 'routing_rule_mixed.dart';

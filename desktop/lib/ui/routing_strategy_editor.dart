@@ -305,7 +305,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
             spacing: 6,
             children: [
               Text('业务规则 / 策略组名称', style: _subscriptionLabel(context)),
-              _SubscriptionBox(child: Text(form.name)),
+              _SubscriptionBox(child: AckwrapFlagText(form.name)),
               Text('名称与规则绑定固定，保存时由后端再次校正', style: hint),
             ],
           ),

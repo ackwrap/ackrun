@@ -222,7 +222,11 @@ class SourceGroupChoice extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: AckwrapFlagText(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             if (count case final n?)
               Text(

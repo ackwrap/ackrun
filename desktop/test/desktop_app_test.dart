@@ -970,7 +970,7 @@ Widget _app(_FakeApi api) => AckwrapDesktopApp(
 );
 
 Future<DashboardProbeReading> _offlineProbe(DashboardProbeTarget _) async =>
-    (address: null, milliseconds: null);
+    (address: null, milliseconds: null, details: null);
 
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('连接设置'));

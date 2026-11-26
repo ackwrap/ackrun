@@ -83,7 +83,7 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('名称：${_nodeName(node)}'),
+            AckwrapFlagText('名称：${_nodeName(node)}'),
             const SizedBox(height: 12),
             AckwrapFormColumns(
               columns: 2,

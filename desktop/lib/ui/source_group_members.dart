@@ -55,7 +55,7 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
       size: AckwrapDialogSize.wide,
       focusClose: true,
       reserveScrollbarSpace: true,
-      title: Text(
+      title: AckwrapFlagText(
         '节点组详情：${group.name}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

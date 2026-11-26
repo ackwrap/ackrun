@@ -355,7 +355,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                         spacing: 8,
                         children: [
                           Expanded(
-                            child: Text(
+                            child: AckwrapFlagText(
                               sourceLabel(item.name, '未命名节点'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
