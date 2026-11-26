@@ -637,10 +637,8 @@ onBeforeUnmount(() => clearInterval(poll));
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader
-      title="规则管理"
-      description="修改仅保存为草稿，不改变当前流量和防泄漏范围。在「配置生成」中生成并保存后，到控制面板点击「重载配置」才会应用。"
-    /><Toast :message="message" :type="messageType" @dismiss="message = ''" />
+    <PageHeader title="规则管理" />
+    <Toast :message="message" :type="messageType" @dismiss="message = ''" />
     <div v-if="loading" class="py-20 text-center">加载中...</div>
     <template v-else
       ><GeoDatabaseSection

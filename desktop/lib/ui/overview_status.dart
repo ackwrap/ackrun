@@ -49,7 +49,11 @@ class _CoreControlPanel extends StatelessWidget {
               if (pending != null)
                 Text('正在$pending…', style: theme.textTheme.labelMedium),
             ],
-            if (session.isOnline && session.config?.hasConfig == false) ...[
+            if (session.configError case final error?) ...[
+              const SizedBox(height: 12),
+              AckwrapNotice(message: error, isError: true),
+            ] else if (session.isOnline &&
+                session.config?.hasConfig == false) ...[
               const SizedBox(height: 12),
               AckwrapNotice(
                 message: '当前没有配置文件，请生成配置后启动。',

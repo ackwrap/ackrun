@@ -846,14 +846,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 @media (max-width: 639px) {
-  .ssh-hosts-header :deep(.flex.items-center.justify-between) {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .ssh-hosts-header :deep(.aw-page-title) {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
   .ssh-hosts-header :deep(button) {
     white-space: nowrap;
   }

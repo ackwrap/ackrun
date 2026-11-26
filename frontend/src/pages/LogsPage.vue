@@ -324,10 +324,7 @@ onMounted(() => void loadLogs());
 
 <template>
   <div class="space-y-4">
-    <PageHeader
-      title="日志"
-      description="按来源查看 sing-box 核心与 Ackwrap 应用的日志。"
-    />
+    <PageHeader title="日志" />
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
     >

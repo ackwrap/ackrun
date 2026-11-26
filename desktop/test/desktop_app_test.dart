@@ -34,7 +34,6 @@ void main() {
     expect(find.text('已停止'), findsOneWidget);
     expect(find.text('test-core-1'), findsOneWidget);
     expect(find.text('7890'), findsWidgets);
-    expect(find.text('active.json'), findsOneWidget);
     expect(api.logReads, isEmpty);
 
     await _chooseCoreAction(tester, '启动核心');
@@ -342,7 +341,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(find.text('运行中'), findsOneWidget);
-    expect(find.text('changed.json'), findsOneWidget);
     expect(api.runtimeReads, runtimeReads + 1);
     expect(api.configReads, configReads + 1);
     expect(api.logReads, isEmpty);
@@ -433,7 +431,7 @@ void main() {
 
       expect(old.closed, isTrue);
       expect(find.text('new-core'), findsOneWidget);
-      expect(find.text('new.json'), findsOneWidget);
+      expect(fresh.configReads, greaterThan(0));
       delayed.complete(_runtime('stopped', version: 'old-core'));
       await tester.pumpAndSettle();
       expect(old.configReads, 0);

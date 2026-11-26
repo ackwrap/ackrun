@@ -19,11 +19,6 @@ void main() {
       _host(backend.api, onOpenConfiguration: () => configClicks++),
     );
     await tester.pumpAndSettle();
-    final draftNotice = find.textContaining('修改仅保存为草稿');
-    expect(draftNotice, findsOneWidget);
-    final notice = tester.widget<Text>(draftNotice).data!;
-    expect(notice, contains('配置生成'));
-    expect(notice, contains('重载配置'));
     await _tap(tester, find.text('前往配置生成'));
     expect(configClicks, 1);
     expect(backend.writes, isEmpty);

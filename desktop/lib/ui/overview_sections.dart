@@ -81,9 +81,6 @@ class _DashboardSections extends StatelessWidget {
               ),
             ],
           ),
-          // The desktop-specific connection details stay available below the
-          // main WebUI cards; they do not replace any of the measured panels.
-          _LocalConfigPanel(session: session),
         ],
       );
     },

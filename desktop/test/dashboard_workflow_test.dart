@@ -162,7 +162,7 @@ void main() {
         await _tap(tester, find.text('生成默认配置'));
         await _tap(tester, find.text('确认生成'));
         await _until(tester, '默认配置已生成并选用，未启动核心。');
-        expect(find.text('config.json'), findsOneWidget);
+        expect(fixture.active, 'config.json');
         expect(find.text('已停止'), findsOneWidget);
         expect(fixture.writes, ['POST config/default']);
         final write = fixture.calls.indexOf(fixture.writes.single);

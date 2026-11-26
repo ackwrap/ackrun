@@ -201,12 +201,8 @@ onMounted(async () => {
 </script>
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <PageHeader
-        title="配置生成"
-        description="从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置"
-      />
-      <div class="flex gap-2">
+    <PageHeader title="配置生成">
+      <template #actions>
         <Button
           variant="primary"
           size="lg"
@@ -224,8 +220,8 @@ onMounted(async () => {
         >
           <Save :size="15" />保存当前生成结果
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"

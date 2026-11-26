@@ -12,20 +12,6 @@ class _RoutingSection extends StatelessWidget {
   );
 }
 
-class _RoutingDescription extends StatelessWidget {
-  const _RoutingDescription();
-
-  @override
-  Widget build(BuildContext context) {
-    final type = Theme.of(context).textTheme;
-    final t = AckwrapTokens.of(context);
-    return Text(
-      '修改仅保存为草稿，不改变当前流量和防泄漏范围。在「配置生成」中生成并保存后，到控制面板点击「重载配置」才会应用。',
-      style: type.bodySmall?.copyWith(color: t.secondary, height: 4 / 3),
-    );
-  }
-}
-
 class _RoutingNote extends StatelessWidget {
   const _RoutingNote({this.onOpenConfiguration});
 
