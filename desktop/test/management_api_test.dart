@@ -1,0 +1,631 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/management_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _token = 'synthetic-management-token';
+const _privateDetail = 'synthetic-private-detail';
+const _subscriptionUrl = 'https://subscription.invalid/feed?key=Synthetic%2f+X';
+const _newUrl = 'http://subscription.invalid/path?key=Other%2B+Y';
+const _date = 1700000000123;
+const _uid = 'synthetic-node-1';
+const _share = 'vmess://synthetic-not-a-real-node';
+
+const _subscription = {
+  'id': 7,
+  'name': '合成订阅',
+  'url': _subscriptionUrl,
+  'user_agent': 'synthetic-agent/9.0',
+  'sync_interval_minutes': 17,
+  'sync_mode': 'monthly',
+  'sync_time': '12:34:56',
+  'sync_weekday': 19,
+  'sync_status': 'syncing',
+  'sync_progress': 35.5,
+  'sync_timeout_seconds': 37,
+  'node_count': 5,
+  'expire_at': _date + 100000,
+  'last_sync_at': _date,
+};
+final _manual = {
+  ..._subscription,
+  'id': 9,
+  'url': 'manual://local',
+  'name': '手动导入',
+  'user_agent': 'manual',
+  'sync_mode': 'off',
+  'sync_time': '',
+  'sync_weekday': 0,
+  'sync_status': 'updated',
+  'sync_progress': 100,
+  'last_sync_at': 0,
+};
+const _node = {
+  'uid': _uid,
+  'name': '合成节点',
+  'type': 'vmess',
+  'subscription_name': '合成订阅',
+  'enabled': true,
+  'preferred': false,
+  'latency_ms': 16,
+  'server': 'node.invalid',
+  'raw': _share,
+  'raw_json': '{"password":"$_privateDetail"}',
+};
+const _generateDefaults = {
+  'default_outbound': '合成策略',
+  'inbound_listen': '0.0.0.0',
+  'inbound_port': 7443,
+  'tun_ipv4_address': '198.18.0.1/30',
+  'tun_ipv6_address': 'fd00::1/126',
+  'log_level': 'warn',
+  'other_setting': {'enabled': true},
+};
+
+void main() {
+  test(
+    'traffic uses the authenticated Clash WebSocket without fake samples',
+    () async {
+      final peerClosed = Completer<void>();
+      var connections = 0;
+      final DashboardApi api = await _serve((request) async {
+        expect(request.method, 'GET');
+        expect(request.uri.toString(), '/api/v1/clash/traffic');
+        expect(
+          request.headers.value(HttpHeaders.acceptEncodingHeader),
+          'identity',
+        );
+        final socket = await WebSocketTransformer.upgrade(request);
+        addTearDown(socket.close);
+        socket.listen(
+          (_) {},
+          onDone: () {
+            if (!peerClosed.isCompleted) peerClosed.complete();
+          },
+        );
+        socket.add('{bad-json');
+        socket.add([0, 1]);
+        socket.add('{"up":"5","down":1}');
+        socket.add('{"up":-1,"down":1}');
+        socket.add('{"up":5,"down":1,"padding":"${'x' * 1024}"}');
+        if (connections++ == 0) {
+          socket.add('{"up":0,"down":0}');
+          socket.add('{"up":123,"down":4294967297}');
+        } else {
+          await socket.close();
+        }
+      });
+
+      final samples = await api.traffic().take(2).toList();
+      expect(samples.map((sample) => (sample.up, sample.down)), [
+        (0, 0),
+        (123, 4294967297),
+      ]);
+      await peerClosed.future.timeout(const Duration(seconds: 2));
+      expect(await api.traffic().toList(), isEmpty);
+      expect(connections, 2);
+    },
+  );
+
+  test('reads and writes backend modes and reports conflict safely', () async {
+    final calls = <String>[];
+    var status = HttpStatus.ok;
+    var proxyMode = 'rule';
+    final DesktopConfigApi api = await _serve((request) async {
+      calls.add('${request.method} ${request.uri}');
+      switch ((request.method, request.uri.pathSegments.last)) {
+        case ('GET', 'proxy-mode'):
+          await _json(request, {'mode': proxyMode});
+        case ('GET', 'inbound-mode'):
+          await _json(request, {'mode': 'tun_mixed'});
+        case ('PUT', 'proxy-mode'):
+          expect(await _body(request), {'mode': 'global'});
+          await _json(request, {'success': true});
+        case ('PUT', 'inbound-mode'):
+          expect(await _body(request), {'mode': 'mixed'});
+          await _json(request, {
+            'success': true,
+            'error': _privateDetail,
+          }, status: status);
+        default:
+          fail('Unexpected mode request.');
+      }
+    });
+
+    expect(await api.getProxyMode(), 'rule');
+    expect(await api.getInboundMode(), 'tun_mixed');
+    await api.setProxyMode('global');
+    await api.setInboundMode('mixed');
+    status = HttpStatus.conflict;
+    await expectLater(
+      api.setInboundMode('mixed'),
+      throwsA(_safeError(status: status, message: '停止核心')),
+    );
+    await expectLater(api.setProxyMode('invalid'), throwsA(_safeError()));
+    proxyMode = 'invalid';
+    await expectLater(api.getProxyMode(), throwsA(_safeError()));
+    expect(calls, [
+      'GET /api/v1/settings/proxy-mode',
+      'GET /api/v1/settings/inbound-mode',
+      'PUT /api/v1/settings/proxy-mode',
+      'PUT /api/v1/settings/inbound-mode',
+      'PUT /api/v1/settings/inbound-mode',
+      'GET /api/v1/settings/proxy-mode',
+    ]);
+  });
+
+  test('preserves subscription URL and current settings on update', () async {
+    final writes = <String>[];
+    var expiry = _date;
+    String? replacement;
+    final LibraryApi api = await _serve((request) async {
+      const route = '/api/v1/subscriptions';
+      if (request.method == 'GET' && request.uri.path == route) {
+        await _json(request, [
+          {..._subscription, 'expire_at': expiry},
+          _manual,
+        ]);
+        return;
+      }
+      writes.add('${request.method} ${request.uri}');
+      switch ((request.method, request.uri.path)) {
+        case ('PUT', '$route/7'):
+          final body = await _body(request);
+          expect(body, {
+            'name': '新的名称',
+            'url': replacement ?? _subscriptionUrl,
+            'user_agent': _subscription['user_agent'],
+            'sync_interval_minutes': _subscription['sync_interval_minutes'],
+            'sync_mode': _subscription['sync_mode'],
+            'sync_time': _subscription['sync_time'],
+            'sync_weekday': _subscription['sync_weekday'],
+            'sync_timeout_seconds': _subscription['sync_timeout_seconds'],
+            'expire_at': expiry,
+          });
+          await _json(request, {..._subscription, ...body});
+        case ('POST', route):
+          final body = await _body(request);
+          expect(body, {'name': '新订阅', 'url': _newUrl});
+          await _json(request, {..._subscription, ...body, 'id': 13});
+        case ('POST', '$route/7/sync'):
+        case ('POST', '$route/sync'):
+        case ('DELETE', '$route/7'):
+          expect(await utf8.decoder.bind(request).join(), isEmpty);
+          await _json(request, {'success': true});
+        default:
+          fail('Unexpected subscription request.');
+      }
+    });
+
+    final [remote, manual] = await api.listSubscriptions();
+    expect(remote.name, '合成订阅');
+    expect(remote.syncStatus, 'syncing');
+    expect(remote.syncProgress, 35.5);
+    expect(remote.nodeCount, 5);
+    expect(remote.lastSync?.millisecondsSinceEpoch, _date);
+    expect(remote.isManual, isFalse);
+    expect(remote.toString(), isNot(contains(_subscriptionUrl)));
+    expect(manual.isManual, isTrue);
+    expect(manual.lastSync, isNull);
+
+    expiry += 100000; // A sync has changed expiry since the UI loaded its list.
+    await api.saveSubscription(existing: remote, name: ' 新的名称 ', url: ' ');
+    replacement = _newUrl;
+    await api.saveSubscription(existing: remote, name: '新的名称', url: _newUrl);
+    await api.saveSubscription(
+      name: '新订阅',
+      url: _newUrl.replaceFirst('http', 'HTTP'),
+    );
+    await api.syncSubscriptions(id: remote.id);
+    await api.syncSubscriptions();
+    await api.deleteSubscription(remote.id);
+    expect(writes, [
+      'PUT /api/v1/subscriptions/7',
+      'PUT /api/v1/subscriptions/7',
+      'POST /api/v1/subscriptions',
+      'POST /api/v1/subscriptions/7/sync',
+      'POST /api/v1/subscriptions/sync',
+      'DELETE /api/v1/subscriptions/7',
+    ]);
+  });
+
+  test(
+    'rejects manual-source mutations and non-HTTP subscription URLs',
+    () async {
+      final calls = <String>[];
+      final LibraryApi api = await _serve((request) {
+        calls.add('${request.method} ${request.uri}');
+        return _json(request, [_manual]);
+      });
+      final manual = (await api.listSubscriptions()).single;
+      await expectLater(
+        api.saveSubscription(existing: manual, name: '新名称', url: _newUrl),
+        throwsA(_safeError(message: '手动导入')),
+      );
+      await expectLater(
+        api.saveSubscription(
+          existing: DesktopSubscription(id: manual.id, name: '未验证来源'),
+          name: '新名称',
+          url: _newUrl,
+        ),
+        throwsA(_safeError(message: '手动导入')),
+      );
+      await expectLater(
+        api.syncSubscriptions(id: manual.id),
+        throwsA(_safeError(message: '手动导入')),
+      );
+      await expectLater(
+        api.deleteSubscription(manual.id),
+        throwsA(_safeError(message: '手动导入')),
+      );
+      for (final url in [
+        '',
+        'manual://local',
+        'file:///synthetic',
+        'https:///no-host',
+        'http://$_privateDetail invalid',
+      ]) {
+        await expectLater(
+          api.saveSubscription(name: '合成订阅', url: url),
+          throwsA(_safeError()),
+        );
+      }
+      expect(calls, List.filled(4, 'GET /api/v1/subscriptions'));
+    },
+  );
+
+  test(
+    'maps node searches, boolean writes and Ackwrap probe results',
+    () async {
+      const filter = '合成 +#% &节点';
+      final calls = <String>[];
+      var probe = 0;
+      var listedNode = _node;
+      final LibraryApi api = await _serve((request) async {
+        calls.add('${request.method} ${request.uri.path}');
+        switch ((request.method, request.uri.path)) {
+          case ('GET', '/api/v1/nodes'):
+            expect(request.uri.queryParameters, {
+              'keyword': filter,
+              'offset': '50',
+              'limit': '25',
+            });
+            await _json(request, {
+              'items': [
+                listedNode,
+                {
+                  ..._node,
+                  'uid': 'node-2',
+                  'name': '节点 $_share',
+                  'latency_ms': 0,
+                },
+                {
+                  ..._node,
+                  'uid': 'node-3',
+                  'name': 'fixturehost',
+                  'server': 'fixturehost',
+                },
+              ],
+              'total': 67,
+            });
+          case ('PUT', '/api/v1/nodes/$_uid/enabled'):
+            expect(await _body(request), {'value': false});
+            await _json(request, {'success': true});
+          case ('PUT', '/api/v1/nodes/$_uid/preferred'):
+            expect(await _body(request), {'value': true});
+            await _json(request, {'success': true});
+          case ('POST', '/api/v1/nodes/tcping'):
+            expect(await _body(request), {
+              'uids': [_uid],
+            });
+            await _json(request, [
+              if (probe < 2)
+                {
+                  'uid': _uid,
+                  'success': false,
+                  'latency_ms': 0,
+                  'error': _privateDetail,
+                },
+              if (probe == 0) {'uid': _uid, 'success': true, 'latency_ms': 99},
+              if (probe++ == 2)
+                {'uid': 'different-uid', 'success': true, 'latency_ms': 15},
+            ]);
+          default:
+            fail('Unexpected node request.');
+        }
+      });
+
+      final page = await api.listNodes(
+        keyword: ' $filter ',
+        offset: 50,
+        limit: 25,
+      );
+      expect(page.total, 67);
+      final [first, second, third] = page.items;
+      expect(first.uid, _uid);
+      expect(first.name, '合成节点');
+      expect(first.protocol, 'vmess');
+      expect(first.source, '合成订阅');
+      expect(first.enabled, isTrue);
+      expect(first.preferred, isFalse);
+      expect(first.latencyMs, 16);
+      expect(second.name, '节点 [REDACTED]');
+      expect(second.latencyMs, isNull);
+      expect(third.name, '未命名节点');
+      await api.setNodeEnabled(_uid, false);
+      await api.setNodePreferred(_uid, true);
+      expect(await api.testNode(_uid), 99);
+      expect(await api.testNode(_uid), isNull);
+      await expectLater(api.testNode(_uid), throwsA(_safeError()));
+      await expectLater(api.listNodes(limit: 201), throwsA(_safeError()));
+      await expectLater(api.setNodeEnabled('..', false), throwsA(_safeError()));
+      listedNode = {..._node, 'enabled': 'true'};
+      await expectLater(
+        api.listNodes(keyword: filter, offset: 50, limit: 25),
+        throwsA(_safeError()),
+      );
+      expect(calls, [
+        'GET /api/v1/nodes',
+        'PUT /api/v1/nodes/$_uid/enabled',
+        'PUT /api/v1/nodes/$_uid/preferred',
+        'POST /api/v1/nodes/tcping',
+        'POST /api/v1/nodes/tcping',
+        'POST /api/v1/nodes/tcping',
+        'GET /api/v1/nodes',
+      ]);
+    },
+  );
+
+  test(
+    'only exposes import names and counts, and bounds the JSON request',
+    () async {
+      const content = '\n$_share\n合成示例\n';
+      final calls = <String>[];
+      var previewCount = 2;
+      final LibraryApi api = await _serve((request) async {
+        calls.add('${request.method} ${request.uri}');
+        expect(await _body(request), {'content': content});
+        if (request.uri.path.endsWith('/preview')) {
+          await _json(request, {
+            'count': previewCount,
+            'items': [
+              {..._node, 'name': '示例 $_share'},
+              {..._node, 'name': 'fixturehost', 'server': 'fixturehost'},
+            ],
+          });
+        } else {
+          await _json(request, {
+            'imported': 1,
+            'subscription_id': 9,
+            'warning': _privateDetail,
+          });
+        }
+      });
+
+      final preview = await api.previewNodeImport(content);
+      expect(preview.count, 2);
+      expect(preview.names, ['示例 [REDACTED]', '未命名节点']);
+      expect(await api.importNodes(content), 1);
+      previewCount = 3;
+      await expectLater(api.previewNodeImport(content), throwsA(_safeError()));
+      await expectLater(api.importNodes(' \n '), throwsA(_safeError()));
+      await expectLater(
+        api.importNodes('测' * 700000),
+        throwsA(_safeError(message: '过大')),
+      );
+      expect(calls, [
+        'POST /api/v1/nodes/import/preview',
+        'POST /api/v1/nodes/import',
+        'POST /api/v1/nodes/import/preview',
+      ]);
+    },
+  );
+
+  test(
+    'generates a loopback candidate without saving or reloading it',
+    () async {
+      final calls = <String>[];
+      final bodies = <Map<String, Object?>>[];
+      var valid = true;
+      var defaults = _generateDefaults;
+      final DesktopConfigApi api = await _serve((request) async {
+        calls.add('${request.method} ${request.uri}');
+        expect(request.uri.path, '/api/v1/config/generate');
+        if (request.method == 'GET') {
+          await _json(request, defaults);
+        } else {
+          expect(request.method, 'POST');
+          bodies.add(await _body(request));
+          await _json(request, {
+            'valid': valid,
+            'config': {'password': _privateDetail},
+            'error': _privateDetail,
+            'file_path': 'C:\\synthetic\\$_privateDetail',
+          });
+        }
+      });
+
+      await api.generateConfiguration();
+      await api.generateConfiguration(mixedPort: 16800);
+      valid = false;
+      await expectLater(
+        api.generateConfiguration(),
+        throwsA(_safeError(message: '未通过 sing-box 校验')),
+      );
+      // Unexpected values for known fields must not be sent back for generation.
+      defaults = {..._generateDefaults, 'inbound_port': '7443'};
+      await expectLater(api.generateConfiguration(), throwsA(_safeError()));
+      await expectLater(
+        api.generateConfiguration(mixedPort: 0),
+        throwsA(_safeError()),
+      );
+      await expectLater(
+        api.generateConfiguration(mixedPort: 65536),
+        throwsA(_safeError()),
+      );
+      expect(bodies, [
+        {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
+        {
+          ..._generateDefaults,
+          'inbound_listen': '127.0.0.1',
+          'inbound_port': 16800,
+        },
+        {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
+      ]);
+      expect(calls, [
+        for (var i = 0; i < 3; i++) ...[
+          'GET /api/v1/config/generate',
+          'POST /api/v1/config/generate',
+        ],
+        'GET /api/v1/config/generate',
+      ]);
+    },
+  );
+
+  test(
+    'selects, saves and backs up config with Go-compatible filenames',
+    () async {
+      final calls = <String>[];
+      var selectedValid = true;
+      var applyStatus = HttpStatus.ok;
+      var applied = true;
+      final DesktopConfigApi api = await _serve((request) async {
+        calls.add('${request.method} ${request.uri}');
+        switch (request.uri.path) {
+          case '/api/v1/config/files':
+            await _json(request, [
+              {
+                'name': '现有.JSON',
+                'path': 'C:\\synthetic\\$_privateDetail',
+                'active': true,
+                'size_bytes': 123,
+                'updated_at': _date,
+              },
+            ]);
+          case '/api/v1/config/active':
+            expect(await _body(request), {'file_name': '现有.JSON'});
+            await _json(request, {
+              'file_name': '现有.JSON',
+              'has_config': true,
+              'validated': true,
+              'valid': selectedValid,
+            });
+          case '/api/v1/config/apply':
+            expect(await _body(request), {'file_name': '候选.json'});
+            await _json(request, {
+              'success': applied,
+              'message': _privateDetail,
+            }, status: applyStatus);
+          case '/api/v1/config/backup':
+            expect(await utf8.decoder.bind(request).join(), isEmpty);
+            await _json(request, {'success': true});
+          default:
+            fail('Unexpected config request.');
+        }
+      });
+      final file = (await api.listConfigFiles()).single;
+      expect(file.name, '现有.JSON');
+      expect(file.active, isTrue);
+      expect(file.sizeBytes, 123);
+      expect(file.updatedAt?.millisecondsSinceEpoch, _date);
+
+      await api.selectConfig(' 现有.JSON ');
+      await api.saveGeneratedConfig('  候选  ');
+      await api.backupConfig();
+      selectedValid = false;
+      await expectLater(api.selectConfig('现有.JSON'), throwsA(_safeError()));
+      applied = false;
+      await expectLater(
+        api.saveGeneratedConfig('候选.JSON'),
+        throwsA(_safeError(message: '重新生成')),
+      );
+      applyStatus = HttpStatus.internalServerError;
+      await expectLater(
+        api.saveGeneratedConfig('候选'),
+        throwsA(_safeError(status: applyStatus, message: '重新生成')),
+      );
+      for (final name in [
+        '../path',
+        r'..\path.json',
+        'absolute/path.json',
+        r'C:\path.json',
+        'C:relative.json',
+        '.',
+        '..',
+        '.json',
+        'stem..json',
+        'stem .json',
+        'archive.bak.json',
+        'Config.Backup.12.JSON',
+        'CON',
+        'COM4.temp.json',
+        'LPT9.json',
+        'bad\u009f.json',
+        '${'汉' * 124}.json',
+      ]) {
+        await expectLater(api.selectConfig(name), throwsA(_safeError()));
+        await expectLater(api.saveGeneratedConfig(name), throwsA(_safeError()));
+      }
+      expect(calls, [
+        'GET /api/v1/config/files?validate=false',
+        'PUT /api/v1/config/active',
+        'POST /api/v1/config/apply',
+        'POST /api/v1/config/backup',
+        'PUT /api/v1/config/active',
+        'POST /api/v1/config/apply',
+        'POST /api/v1/config/apply',
+      ]);
+    },
+  );
+}
+
+Future<AckwrapApi> _serve(Future<void> Function(HttpRequest) handle) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((request) {
+    expect(
+      request.headers.value(HttpHeaders.authorizationHeader),
+      'Bearer $_token',
+    );
+    expect(request.headers.value(HttpHeaders.cookieHeader), isNull);
+    unawaited(handle(request));
+  });
+  final api = AckwrapApi(
+    baseUri: Uri(scheme: 'http', host: '127.0.0.1', port: server.port),
+    token: _token,
+  );
+  addTearDown(api.close);
+  return api;
+}
+
+Future<Map<String, Object?>> _body(HttpRequest request) async {
+  expect(request.headers.contentType?.mimeType, 'application/json');
+  return jsonDecode(await utf8.decoder.bind(request).join())
+      as Map<String, Object?>;
+}
+
+Future<void> _json(
+  HttpRequest request,
+  Object? data, {
+  int status = HttpStatus.ok,
+}) async {
+  request.response.statusCode = status;
+  request.response.headers.contentType = ContentType.json;
+  request.response.write(jsonEncode(data));
+  await request.response.close();
+}
+
+Matcher _safeError({int? status, String message = ''}) => isA<ApiException>()
+    .having((error) => error.statusCode, 'statusCode', status)
+    .having(
+      (error) => error.message,
+      'message',
+      allOf(
+        contains(message),
+        isNot(contains(_privateDetail)),
+        isNot(contains(_token)),
+      ),
+    );

@@ -1,0 +1,602 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../ackwrap_api.dart' show ApiException;
+import '../management_api.dart';
+import 'shared.dart' show InlineNotice;
+
+part 'configuration_files.dart';
+part 'configuration_modes.dart';
+
+class ConfigurationPage extends StatefulWidget {
+  const ConfigurationPage({
+    super.key,
+    required this.api,
+    required this.coreStopped,
+    required this.canReload,
+    required this.onReload,
+    required this.onChanged,
+    this.refreshRevision = 0,
+  });
+
+  final DesktopConfigApi api;
+  final bool coreStopped;
+  final bool canReload;
+  final VoidCallback onReload;
+  final VoidCallback onChanged;
+  final int refreshRevision;
+
+  @override
+  State<ConfigurationPage> createState() => _ConfigurationPageState();
+}
+
+typedef _ConfigRead<T> = ({T? value, String? error});
+typedef _Notice = ({String message, bool isError});
+
+class _ConfigurationPageState extends State<ConfigurationPage> {
+  final _generationForm = GlobalKey<FormState>();
+  final _port = TextEditingController();
+  _ConfigRead<List<DesktopConfigFile>>? _files;
+  _ConfigRead<String>? _proxyMode;
+  _ConfigRead<String>? _inboundMode;
+  _Notice? _notice;
+  bool _reading = false;
+  bool _refreshRequested = false;
+  String? _pending;
+  bool _awaitingInput = false;
+  bool _candidateReady = false;
+  String _lastSaveName = '';
+
+  bool get _busy => _reading || _pending != null;
+
+  DesktopConfigFile? get _selectedFile =>
+      _files?.value?.where((file) => file.active).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    _requestRefresh();
+  }
+
+  @override
+  void didUpdateWidget(ConfigurationPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshRevision != widget.refreshRevision) _requestRefresh();
+  }
+
+  @override
+  void dispose() {
+    _port.dispose();
+    super.dispose();
+  }
+
+  void _requestRefresh() {
+    if (_busy) {
+      _refreshRequested = true;
+      return;
+    }
+    _refreshRequested = false;
+    setState(() => _reading = true);
+    unawaited(_finishRefresh());
+  }
+
+  Future<void> _finishRefresh() async {
+    await _readSnapshot();
+    if (!mounted) return;
+    setState(() => _reading = false);
+    if (_refreshRequested) _requestRefresh();
+  }
+
+  Future<void> _readSnapshot() async {
+    final api = widget.api;
+    final (files, proxy, inbound) = await (
+      _read(api.listConfigFiles, '读取配置文件失败，请刷新重试。'),
+      _read(api.getProxyMode, '读取代理模式失败，请刷新重试。'),
+      _read(api.getInboundMode, '读取入站模式失败，请刷新重试。'),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      _files = files;
+      _proxyMode = proxy;
+      _inboundMode = inbound;
+    });
+  }
+
+  Future<_ConfigRead<T>> _read<T>(
+    Future<T> Function() read,
+    String fallback,
+  ) async {
+    try {
+      return (value: await read(), error: null);
+    } catch (error) {
+      return (value: null, error: _safeError(error, fallback));
+    }
+  }
+
+  Future<void> _perform({
+    required String pending,
+    required String failure,
+    required Future<String?> Function(DesktopConfigApi) action,
+    String? conflict,
+    bool readBack = false,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _pending = pending;
+      _notice = null;
+    });
+    var shouldRead = readBack;
+    var changed = false;
+    try {
+      final message = await action(widget.api);
+      if (!mounted) return;
+      if (message == null) {
+        shouldRead = false;
+      } else {
+        changed = readBack;
+        setState(() => _notice = (message: message, isError: false));
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _notice = (
+            message: _safeError(error, failure, conflict: conflict),
+            isError: true,
+          ),
+        );
+      }
+    } finally {
+      if (mounted && shouldRead) await _readSnapshot();
+      if (mounted) {
+        setState(() => _pending = null);
+        if (changed) widget.onChanged();
+        if (_refreshRequested) _requestRefresh();
+      }
+    }
+  }
+
+  Future<void> _select(DesktopConfigFile file) => _perform(
+    pending: '正在校验并选用配置…',
+    failure: '未能选用配置。文件可能已移除或未通过校验，请刷新后重试。',
+    readBack: true,
+    action: (api) async {
+      if (_files?.value?.any(
+            (item) => item.name == file.name && !item.active,
+          ) !=
+          true) {
+        return null;
+      }
+      await api.selectConfig(file.name);
+      return '已选用 ${file.name}，未重载核心。';
+    },
+  );
+
+  Future<void> _backup() => _perform(
+    pending: '正在备份所选配置…',
+    failure: '未能备份所选配置，请确认已有选中的文件并重试。',
+    action: (api) async {
+      if (_selectedFile == null) return null;
+      await api.backupConfig();
+      return '所选配置的今日备份已就绪，未重载核心。';
+    },
+  );
+
+  void _reload() {
+    if (!_busy && widget.canReload) widget.onReload();
+  }
+
+  void _invalidateCandidate() {
+    if (!_candidateReady) return;
+    setState(() {
+      _candidateReady = false;
+      _notice = null;
+    });
+  }
+
+  Future<T?> _prompt<T>(WidgetBuilder builder) async {
+    setState(() => _awaitingInput = true);
+    try {
+      return await showDialog<T>(context: context, builder: builder);
+    } finally {
+      if (mounted) setState(() => _awaitingInput = false);
+    }
+  }
+
+  Future<void> _generate() async {
+    if (_busy || !(_generationForm.currentState?.validate() ?? false)) return;
+    final mixedPort = int.tryParse(_port.text.trim());
+    await _perform(
+      pending: '正在生成并校验配置…',
+      failure: '未能生成并通过校验。请检查服务设置或查看日志后重试。',
+      action: (api) async {
+        _invalidateCandidate();
+        await api.generateConfiguration(mixedPort: mixedPort);
+        if (!mounted) return null;
+        setState(() => _candidateReady = true);
+        return '候选配置已校验，尚未保存或重载。';
+      },
+    );
+  }
+
+  Future<void> _save() async {
+    if (_busy || !_candidateReady) return;
+    await _perform(
+      pending: '正在准备或保存生成配置…',
+      failure: '未确认保存结果。请检查文件列表；如未保存，请重新生成校验后再试。',
+      readBack: true,
+      action: (api) async {
+        final knownNames = {
+          for (final file in _files?.value ?? const <DesktopConfigFile>[])
+            file.name.toLowerCase(),
+        };
+        final name = await _prompt<String>(
+          (_) => _SaveConfigurationDialog(
+            initialName: _lastSaveName,
+            existingNames: knownNames,
+          ),
+        );
+        if (!mounted || name == null) return null;
+        _lastSaveName = name;
+        // Recheck after filename entry in case another client added a file.
+        // The backend does not offer atomic create-only saving.
+        final files = await _read(api.listConfigFiles, '无法确认文件是否重名，请刷新后重试。');
+        if (!mounted) return null;
+        setState(() => _files = files);
+        final current = files.value;
+        if (current == null) {
+          setState(() => _notice = (message: files.error!, isError: true));
+          return null;
+        }
+        final lookupName = name.toLowerCase();
+        if (!knownNames.contains(lookupName) &&
+            current.any((file) => file.name.toLowerCase() == lookupName)) {
+          final confirmed = await _prompt<bool>(
+            (_) => _ConfirmConfigOverwrite(name: name),
+          );
+          if (!mounted || confirmed != true) return null;
+        }
+        // Even a failed or interrupted apply may have consumed the shared
+        // candidate. Recover with readback and a fresh generation.
+        _invalidateCandidate();
+        await api.saveGeneratedConfig(name);
+        return '已保存并选用 $name，未重载核心。';
+      },
+    );
+  }
+
+  Future<void> _changeMode(_ModeKind kind, String mode) async {
+    if (_busy || !widget.coreStopped || !kind.options.containsKey(mode)) return;
+    final current = kind == _ModeKind.proxy
+        ? _proxyMode?.value
+        : _inboundMode?.value;
+    if (!kind.options.containsKey(current) || current == mode) return;
+    await _perform(
+      pending: '正在保存${kind.label}…',
+      failure: '未确认${kind.label}已保存。可能与保护设置或配置校验冲突，请查看日志。',
+      conflict: '服务拒绝切换模式，请确认核心已停止后刷新重试。',
+      readBack: true,
+      action: (api) async {
+        if (kind == _ModeKind.inbound) {
+          final confirmed = await _prompt<bool>(
+            (_) => _ConfirmInboundMode(mode: kind.displayName(mode)),
+          );
+          if (!mounted || confirmed != true) return null;
+        }
+        if (!widget.coreStopped) {
+          setState(
+            () => _notice = (message: '核心状态已变化。请确认核心已停止后再切换模式。', isError: true),
+          );
+          return null;
+        }
+        _invalidateCandidate();
+        if (kind == _ModeKind.proxy) {
+          await api.setProxyMode(mode);
+        } else {
+          await api.setInboundMode(mode);
+        }
+        return '${kind.label}已保存，未启动核心。';
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final status = _awaitingInput
+        ? null
+        : _pending ?? (_reading ? '正在读取配置与模式…' : null);
+    return Column(
+      children: [
+        SizedBox(
+          height: 3,
+          child: status == null
+              ? null
+              : LinearProgressIndicator(semanticsLabel: status),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final inset = constraints.maxWidth >= 720 ? 24.0 : 12.0;
+              final wide = constraints.maxWidth - inset * 2 >= 740;
+              final generator = _GeneratePanel(
+                formKey: _generationForm,
+                port: _port,
+                busy: _busy,
+                candidateReady: _candidateReady,
+                onPortChanged: _invalidateCandidate,
+                onGenerate: _generate,
+                onSave: _save,
+              );
+              final modes = _ModesPanel(
+                coreStopped: widget.coreStopped,
+                enabled: !_busy && widget.coreStopped,
+                proxy: _proxyMode,
+                inbound: _inboundMode,
+                onModeChanged: _changeMode,
+              );
+              return ListView(
+                key: const ValueKey('configuration-scroll'),
+                padding: EdgeInsets.fromLTRB(inset, 13, inset, 20),
+                children: [
+                  _ConfigurationHeader(
+                    fileName: _selectedFile?.name,
+                    loadingFiles: _files == null,
+                    fileError: _files?.error != null,
+                    coreStopped: widget.coreStopped,
+                    onRefresh: _busy ? null : _requestRefresh,
+                    onReload: !_busy && widget.canReload ? _reload : null,
+                  ),
+                  const SizedBox(height: 14),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: generator),
+                        const SizedBox(width: 14),
+                        Expanded(child: modes),
+                      ],
+                    )
+                  else ...[
+                    generator,
+                    const SizedBox(height: 14),
+                    modes,
+                  ],
+                  const SizedBox(height: 14),
+                  _FilesPanel(
+                    files: _files,
+                    enabled: !_busy,
+                    onSelect: _select,
+                    onBackup: _selectedFile == null ? null : _backup,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        if (_notice case final notice?)
+          ColoredBox(
+            color: colors.surface,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+              child: InlineNotice(
+                message: notice.message,
+                isError: notice.isError,
+                onDismiss: () => setState(() => _notice = null),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+String _safeError(Object error, String fallback, {String? conflict}) =>
+    switch (error) {
+      ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token。',
+      ApiException(statusCode: 409) => conflict ?? '服务状态已变化，请刷新后重试。',
+      TimeoutException() => '本机服务响应超时。$fallback',
+      _ => fallback,
+    };
+
+class _ConfigurationHeader extends StatelessWidget {
+  const _ConfigurationHeader({
+    required this.fileName,
+    required this.loadingFiles,
+    required this.fileError,
+    required this.coreStopped,
+    required this.onRefresh,
+    required this.onReload,
+  });
+
+  final String? fileName;
+  final bool loadingFiles;
+  final bool fileError;
+  final bool coreStopped;
+  final VoidCallback? onRefresh;
+  final VoidCallback? onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final name =
+        fileName ??
+        (loadingFiles
+            ? '正在读取…'
+            : fileError
+            ? '未知'
+            : '未选用');
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      color: Color.alphaBlend(
+        colors.primary.withValues(alpha: 0.07),
+        colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _ConfigGlyph(Icons.tune_rounded, large: true),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '配置工作台',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Tooltip(
+                        message: '当前选用：$name',
+                        child: Text(
+                          '当前选用：$name',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              coreStopped
+                  ? '保存或选用文件不会重载。核心停止时，手动重载只确认配置，不会启动核心。'
+                  : '保存或选用文件不会重载核心。要应用当前选用的文件，请手动重载。',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onReload,
+                  icon: const Icon(Icons.restart_alt_rounded),
+                  label: const Text('重载当前配置'),
+                ),
+                TextButton.icon(
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('刷新配置与模式'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfigCard extends StatelessWidget {
+  const _ConfigCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card.outlined(
+      color: colors.surface,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ConfigGlyph(icon),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfigGlyph extends StatelessWidget {
+  const _ConfigGlyph(this.icon, {this.large = false, this.highlight = false});
+
+  final IconData icon;
+  final bool large;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: highlight ? colors.secondaryContainer : colors.primaryContainer,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: SizedBox.square(
+        dimension: large ? 44 : 36,
+        child: Icon(
+          icon,
+          size: large ? 24 : 19,
+          color: highlight
+              ? colors.onSecondaryContainer
+              : colors.onPrimaryContainer,
+        ),
+      ),
+    );
+  }
+}

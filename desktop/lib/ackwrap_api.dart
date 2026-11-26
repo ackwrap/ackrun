@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-enum CoreAction { start, stop, reload }
+import 'management_api.dart';
+
+enum CoreAction { start, stop, reload, restart }
 
 enum LogSource { core, app }
 
@@ -94,7 +96,8 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-class AckwrapApi implements DesktopApi {
+class AckwrapApi
+    implements DesktopApi, DashboardApi, LibraryApi, DesktopConfigApi {
   AckwrapApi({required Uri baseUri, String? token})
     : _baseUri = parseBaseUri(baseUri.toString()),
       _token = _parseToken(token);
@@ -103,9 +106,16 @@ class AckwrapApi implements DesktopApi {
   // Reload can use the 60-second readiness budget for both the new core and
   // a rollback, in addition to stopping the previous instance.
   static const _coreActionTimeout = Duration(seconds: 150);
+  static const _configValidationTimeout = Duration(seconds: 60);
+  static const _nodeProbeTimeout = Duration(seconds: 30);
+  static const _maxRequestBytes = 2 * 1024 * 1024;
   static const _maxResponseBytes = 2 * 1024 * 1024;
   static const _maxRealtimeChars = 1024 * 1024;
+  static const _maxTrafficChars = 1024;
   static const _maxLogEntries = 1000;
+  static const _maxDateMilliseconds = 8640000000000000;
+  static const _proxyModes = {'rule', 'global', 'direct'};
+  static const _inboundModes = {'tun', 'mixed', 'tun_mixed'};
   static const _runtimeStates = {
     'running',
     'stopped',
@@ -120,6 +130,9 @@ class AckwrapApi implements DesktopApi {
   static const _invalidResponse = ApiException('响应不符合 Ackwrap API 格式。');
   static const _transportError = ApiException('无法连接本地 Ackwrap API。');
   static const _closedClient = ApiException('Ackwrap API 客户端已关闭。');
+  static const _requestTooLarge = ApiException('Ackwrap API 请求内容过大。');
+  static const _manualSubscription = ApiException('不能修改、同步或删除手动导入来源。');
+  static const _manualSubscriptionUrl = 'manual://local';
 
   // Check the original string as Uri.parse normalizes away some forbidden
   // inputs, such as dot segments or empty user info.
@@ -144,6 +157,18 @@ class AckwrapApi implements DesktopApi {
     r'''secret|password|passwd|private[_-]?key|psk|uuid)["']?\s*[:=]\s*)'''
     r'''(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'\\]|\\[\s\S])*(?:'|$)|[^\s"'&,;<>]+)''',
     caseSensitive: false,
+  );
+  static final _subscriptionScheme = RegExp(
+    r'^https?://',
+    caseSensitive: false,
+  );
+  static final _urlWhitespace = RegExp(r'[\x00-\x20\x7f]');
+  static final _invalidNodeUidChars = RegExp(r'[/\\\x00-\x1f\x7f-\x9f]');
+  static final _invalidFileNameChars = RegExp(
+    r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]',
+  );
+  static final _reservedFileStem = RegExp(
+    r'^(CON|PRN|AUX|NUL|(COM|LPT)[1-9])$',
   );
 
   final Uri _baseUri;
@@ -236,6 +261,7 @@ class AckwrapApi implements DesktopApi {
       CoreAction.start => 'start',
       CoreAction.stop => 'stop',
       CoreAction.reload => 'reload-config',
+      CoreAction.restart => 'restart',
     };
     final data = await _request('POST', [
       'core',
@@ -307,8 +333,335 @@ class AckwrapApi implements DesktopApi {
   }
 
   @override
-  Stream<RealtimeEvent> events() {
-    late final StreamController<RealtimeEvent> stream;
+  Stream<RealtimeEvent> events() => _webSocketStream(
+    ['realtime', 'ws'],
+    _parseEvent,
+    pingInterval: const Duration(seconds: 20),
+  );
+
+  @override
+  // The embedded Clash read handler discards incoming frames, including Ping.
+  Stream<TrafficSample> traffic() => _webSocketStream(
+    ['clash', 'traffic'],
+    _parseTraffic,
+    maxFrameChars: _maxTrafficChars,
+  );
+
+  @override
+  Future<String> getProxyMode() => _getMode('proxy-mode', _proxyModes);
+
+  @override
+  Future<String> getInboundMode() => _getMode('inbound-mode', _inboundModes);
+
+  @override
+  Future<void> setProxyMode(String mode) =>
+      _setMode('proxy-mode', mode, _proxyModes);
+
+  @override
+  Future<void> setInboundMode(String mode) =>
+      _setMode('inbound-mode', mode, _inboundModes);
+
+  Future<String> _getMode(String setting, Set<String> modes) async {
+    final data = await _request('GET', ['settings', setting]);
+    if (data case {'mode': final String mode} when modes.contains(mode)) {
+      return mode;
+    }
+    throw _invalidResponse;
+  }
+
+  Future<void> _setMode(String setting, String mode, Set<String> modes) async {
+    if (!modes.contains(mode)) throw const ApiException('模式无效。');
+    try {
+      await _action(
+        'PUT',
+        ['settings', setting],
+        body: {'mode': mode},
+        timeout: _configValidationTimeout,
+      );
+    } on ApiException catch (error) {
+      if (error.statusCode != HttpStatus.conflict) rethrow;
+      throw const ApiException('请停止核心后再切换模式。', statusCode: HttpStatus.conflict);
+    }
+  }
+
+  @override
+  Future<List<DesktopSubscription>> listSubscriptions() => _readSubscriptions();
+
+  Future<List<_SavedSubscription>> _readSubscriptions() async {
+    final data = await _request('GET', ['subscriptions']);
+    if (data is! List<Object?>) throw _invalidResponse;
+    return List.unmodifiable(data.map(_parseSubscription));
+  }
+
+  @override
+  Future<void> saveSubscription({
+    DesktopSubscription? existing,
+    required String name,
+    String? url,
+  }) async {
+    if (existing?.isManual ?? false) throw _manualSubscription;
+    final label = name.trim();
+    if (label.isEmpty) throw const ApiException('请输入订阅名称。');
+    final inputUrl = url?.trim() ?? '';
+    final replacement = inputUrl.isEmpty
+        ? null
+        : _validateSubscriptionUrl(inputUrl);
+
+    if (existing == null) {
+      if (replacement == null) {
+        throw const ApiException('请输入 HTTP 或 HTTPS 订阅地址。');
+      }
+      final data = await _request(
+        'POST',
+        ['subscriptions'],
+        body: {'name': label, 'url': replacement},
+      );
+      if (_parseSubscription(data).isManual) throw _invalidResponse;
+    } else {
+      final current = await _writableSubscription(existing.id);
+      final data = await _request(
+        'PUT',
+        ['subscriptions', '${current.id}'],
+        body: {...current._settings, 'name': label, 'url': ?replacement},
+      );
+      final saved = _parseSubscription(data);
+      if (saved.isManual || saved.id != current.id) throw _invalidResponse;
+    }
+  }
+
+  @override
+  Future<void> syncSubscriptions({int? id}) async {
+    // The all-subscriptions operation already excludes manual imports.
+    if (id != null) await _writableSubscription(id);
+    await _action('POST', ['subscriptions', if (id != null) '$id', 'sync']);
+  }
+
+  @override
+  Future<void> deleteSubscription(int id) async {
+    await _writableSubscription(id);
+    await _action('DELETE', ['subscriptions', '$id']);
+  }
+
+  Future<_SavedSubscription> _writableSubscription(int id) async {
+    if (id <= 0) throw const ApiException('订阅编号无效。');
+    // There is no GET by ID. Re-read before mutation: a sync can change expiry,
+    // and DELETE of the manual source would otherwise clear its imported nodes.
+    for (final item in await _readSubscriptions()) {
+      if (item.id != id) continue;
+      if (item.isManual) throw _manualSubscription;
+      return item;
+    }
+    throw const ApiException('订阅不存在，请刷新列表后重试。');
+  }
+
+  @override
+  Future<DesktopNodePage> listNodes({
+    String keyword = '',
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    if (offset < 0 || limit < 1 || limit > 200) {
+      throw const ApiException('节点分页参数无效。');
+    }
+    final filter = keyword.trim();
+    final data = await _request(
+      'GET',
+      ['nodes'],
+      query: {
+        if (filter.isNotEmpty) 'keyword': filter,
+        'offset': '$offset',
+        'limit': '$limit',
+      },
+    );
+    if (data case {
+      'items': final List<Object?> items,
+      'total': final int total,
+    } when total >= 0 && items.length <= limit) {
+      return DesktopNodePage(
+        items: List.unmodifiable(items.map(_parseNode)),
+        total: total,
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<void> setNodeEnabled(String uid, bool value) =>
+      _setNodeFlag(uid, 'enabled', value);
+
+  @override
+  Future<void> setNodePreferred(String uid, bool value) =>
+      _setNodeFlag(uid, 'preferred', value);
+
+  Future<void> _setNodeFlag(String uid, String flag, bool value) async {
+    _checkNodeUid(uid);
+    await _action('PUT', ['nodes', uid, flag], body: {'value': value});
+  }
+
+  @override
+  Future<int?> testNode(String uid) async {
+    _checkNodeUid(uid);
+    final data = await _request(
+      'POST',
+      ['nodes', 'tcping'],
+      body: {
+        'uids': [uid],
+      },
+      timeout: _nodeProbeTimeout,
+    );
+    if (data is! List<Object?>) throw _invalidResponse;
+    if (data.isEmpty) throw const ApiException('节点不存在，请刷新列表后重试。');
+    int? measured;
+    // A stable UID may occur in multiple subscriptions. Accept a successful
+    // measurement for that UID even if another copy did not respond.
+    for (final result in data) {
+      if (result case {
+        'uid': final String resultUid,
+        'success': final bool success,
+        'latency_ms': final int latency,
+      } when resultUid == uid && latency >= 0) {
+        if (success) measured ??= latency;
+      } else {
+        throw _invalidResponse;
+      }
+    }
+    return measured;
+  }
+
+  @override
+  Future<NodeImportPreview> previewNodeImport(String content) async {
+    final data = await _request('POST', [
+      'nodes',
+      'import',
+      'preview',
+    ], body: _nodeImportBody(content));
+    if (data case {
+      'count': final int count,
+      'items': final List<Object?> items,
+    } when count == items.length) {
+      final names = <String>[];
+      for (final item in items) {
+        if (item case {'name': final String name}) {
+          names.add(_safeNodeName(name, item['server']));
+        } else {
+          throw _invalidResponse;
+        }
+      }
+      return NodeImportPreview(count: count, names: List.unmodifiable(names));
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<int> importNodes(String content) async {
+    final data = await _request('POST', [
+      'nodes',
+      'import',
+    ], body: _nodeImportBody(content));
+    if (data case {'imported': final int imported} when imported >= 0) {
+      return imported;
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<List<DesktopConfigFile>> listConfigFiles() async {
+    final data = await _request(
+      'GET',
+      ['config', 'files'],
+      query: {'validate': 'false'},
+    );
+    if (data is! List<Object?>) throw _invalidResponse;
+    return List.unmodifiable(data.map(_parseConfigFile));
+  }
+
+  @override
+  Future<void> selectConfig(String name) async {
+    final fileName = _configFileName(name, normalizeExtension: false);
+    final data = await _request(
+      'PUT',
+      ['config', 'active'],
+      body: {'file_name': fileName},
+      timeout: _configValidationTimeout,
+    );
+    if (data case {
+      'file_name': final String confirmed,
+      'has_config': true,
+      'validated': true,
+      'valid': true,
+    } when confirmed == fileName) {
+      return;
+    }
+    throw const ApiException('Ackwrap 未确认该配置通过校验并设为当前配置。');
+  }
+
+  @override
+  Future<void> generateConfiguration({int? mixedPort}) async {
+    if (mixedPort != null && (mixedPort < 1 || mixedPort > 65535)) {
+      throw const ApiException('Mixed 端口须介于 1 和 65535 之间。');
+    }
+    final defaults = await _request('GET', ['config', 'generate']);
+    if (defaults case {
+      'default_outbound': String(),
+      'inbound_listen': String(),
+      'inbound_port': final int defaultPort,
+      'tun_ipv4_address': String(),
+      'tun_ipv6_address': String(),
+      'log_level': String(),
+    } when defaultPort >= 0 && defaultPort <= 65535) {
+      final data = await _request(
+        'POST',
+        ['config', 'generate'],
+        body: {
+          ...defaults as Map<String, Object?>,
+          'inbound_listen': '127.0.0.1',
+          'inbound_port': ?mixedPort,
+        },
+        timeout: _configValidationTimeout,
+      );
+      // The response can contain the full config and its credentials. Only the
+      // validation result is needed; never expose config, error or file_path.
+      if (data case {'valid': final bool valid}) {
+        if (valid) return;
+        throw const ApiException('候选配置未通过 sing-box 校验，请检查入站与路由设置。');
+      }
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<void> saveGeneratedConfig(String name) async {
+    final fileName = _configFileName(name);
+    try {
+      // Apply validates the candidate again before saving. It does not reload.
+      await _action(
+        'POST',
+        ['config', 'apply'],
+        body: {'file_name': fileName},
+        timeout: _configValidationTimeout,
+      );
+    } on ApiException catch (error) {
+      if (error.statusCode != HttpStatus.internalServerError &&
+          !identical(error, _invalidResponse)) {
+        rethrow;
+      }
+      throw ApiException(
+        '未能保存候选配置，请重新生成并确认配置通过校验后重试。',
+        statusCode: error.statusCode,
+      );
+    }
+  }
+
+  @override
+  Future<void> backupConfig() => _action('POST', ['config', 'backup']);
+
+  Stream<T> _webSocketStream<T>(
+    List<String> path,
+    T? Function(Object?) parse, {
+    int maxFrameChars = _maxRealtimeChars,
+    Duration? pingInterval,
+  }) {
+    late final StreamController<T> stream;
     HttpClient? handshake;
     WebSocket? activeSocket;
     var canceled = false;
@@ -316,7 +669,7 @@ class AckwrapApi implements DesktopApi {
     Future<void> connect() async {
       try {
         if (_closed) return;
-        final uri = _endpoint(['realtime', 'ws']);
+        final uri = _endpoint(path);
         final socket = await _withClient(
           _requestTimeout,
           (client) {
@@ -333,21 +686,32 @@ class AckwrapApi implements DesktopApi {
           },
           discardLateResult: (socket) => unawaited(_closeSocket(socket)),
         );
+        handshake = null;
         if (_closed || canceled) {
           unawaited(_closeSocket(socket));
           return;
         }
         activeSocket = socket;
         _sockets.add(socket);
-        socket.pingInterval = const Duration(seconds: 20);
+        if (pingInterval != null) socket.pingInterval = pingInterval;
         await stream.addStream(
           socket.transform(
-            StreamTransformer<dynamic, RealtimeEvent>.fromHandlers(
+            StreamTransformer<dynamic, T>.fromHandlers(
               handleData: (frame, sink) {
-                final event = _parseFrame(frame);
-                if (event != null) sink.add(event);
+                // dart:io delivers complete messages; bound work before JSON decoding.
+                if (frame is! String || frame.length > maxFrameChars) return;
+                try {
+                  final value = parse(jsonDecode(frame));
+                  if (value != null) sink.add(value);
+                } on FormatException {
+                  // An invalid message does not invalidate the connection.
+                } on ApiException {
+                  // Ignore messages that do not match the expected schema.
+                }
               },
-              handleError: (_, _, sink) => sink.addError(_transportError),
+              handleError: (_, _, sink) {
+                if (!canceled && !_closed) sink.addError(_transportError);
+              },
             ),
           ),
           cancelOnError: true,
@@ -395,42 +759,58 @@ class AckwrapApi implements DesktopApi {
     String method,
     List<String> path, {
     Map<String, String>? query,
-    Map<String, String>? body,
+    Map<String, Object?>? body,
     Duration timeout = _requestTimeout,
     bool expectNoContent = false,
-  }) => _withClient(timeout, (client) async {
-    final request = await _openDirect(client, method, _endpoint(path, query));
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    if (_token case final token?) {
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+  }) async {
+    final encoded = body == null ? null : utf8.encode(jsonEncode(body));
+    if (encoded != null && encoded.length > _maxRequestBytes) {
+      throw _requestTooLarge;
     }
-    if (body != null) {
-      final bytes = utf8.encode(jsonEncode(body));
-      request.headers.contentType = ContentType.json;
-      request.contentLength = bytes.length;
-      request.add(bytes);
-    }
-    final response = await request.close();
-    final status = response.statusCode;
-    if (status < 200 || status >= 300) throw _httpError(status);
-    if (expectNoContent) {
-      if (status != HttpStatus.noContent) throw _invalidResponse;
-      return null;
-    }
+    return _withClient(timeout, (client) async {
+      final request = await _openDirect(client, method, _endpoint(path, query));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (_token case final token?) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      if (encoded != null) {
+        request.headers.contentType = ContentType.json;
+        request.contentLength = encoded.length;
+        request.add(encoded);
+      }
+      final response = await request.close();
+      final status = response.statusCode;
+      if (status < 200 || status >= 300) throw _httpError(status);
+      if (expectNoContent) {
+        if (status != HttpStatus.noContent) throw _invalidResponse;
+        return null;
+      }
 
-    const tooLarge = ApiException('Ackwrap API 响应过大。');
-    if (response.contentLength > _maxResponseBytes) throw tooLarge;
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in response) {
-      if (chunk.length > _maxResponseBytes - bytes.length) throw tooLarge;
-      bytes.add(chunk);
-    }
-    try {
-      return jsonDecode(utf8.decode(bytes.takeBytes()));
-    } on FormatException {
-      throw _invalidResponse;
-    }
-  });
+      const tooLarge = ApiException('Ackwrap API 响应过大。');
+      if (response.contentLength > _maxResponseBytes) throw tooLarge;
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        if (chunk.length > _maxResponseBytes - bytes.length) throw tooLarge;
+        bytes.add(chunk);
+      }
+      try {
+        return jsonDecode(utf8.decode(bytes.takeBytes()));
+      } on FormatException {
+        throw _invalidResponse;
+      }
+    });
+  }
+
+  Future<void> _action(
+    String method,
+    List<String> path, {
+    Map<String, Object?>? body,
+    Duration timeout = _requestTimeout,
+  }) async {
+    final data = await _request(method, path, body: body, timeout: timeout);
+    if (data case {'success': true}) return;
+    throw _invalidResponse;
+  }
 
   Future<T> _withClient<T>(
     Duration timeout,
@@ -476,57 +856,234 @@ class AckwrapApi implements DesktopApi {
     _ => 'Ackwrap API 请求失败（HTTP $status）。',
   }, statusCode: status);
 
-  LogEntry _parseLog(Object? data, LogSource source) {
-    final messageKey = source == LogSource.core ? 'line' : 'message';
+  _SavedSubscription _parseSubscription(Object? data) {
+    if (data
+        case {
+          'id': final int id,
+          'name': final String name,
+          'url': final String url,
+          'node_count': final int count,
+          'sync_status': final String status,
+          'sync_progress': final num progress,
+          'user_agent': final String userAgent,
+          'sync_mode': final String syncMode,
+          'sync_time': final String syncTime,
+          'sync_weekday': final int syncWeekday,
+          'sync_timeout_seconds': final int syncTimeout,
+          'sync_interval_minutes': final int syncInterval,
+          'expire_at': final int expiry,
+        }
+        when id > 0 &&
+            url.isNotEmpty &&
+            count >= 0 &&
+            progress >= 0 &&
+            progress <= 100) {
+      return _SavedSubscription(
+        {
+          'url': url,
+          'user_agent': userAgent,
+          'sync_mode': syncMode,
+          'sync_time': syncTime,
+          'sync_weekday': syncWeekday,
+          'sync_timeout_seconds': syncTimeout,
+          'sync_interval_minutes': syncInterval,
+          'expire_at': expiry,
+        },
+        id: id,
+        name: _redactText(name),
+        syncStatus: _redactText(status),
+        nodeCount: count,
+        syncProgress: progress.toDouble(),
+        lastSync: _parseOptionalTime(data['last_sync_at'], zeroIsNull: true),
+        isManual: url == _manualSubscriptionUrl,
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  static String _validateSubscriptionUrl(String input) {
+    if (input.length > _maxRequestBytes) throw _requestTooLarge;
+    final scheme = _subscriptionScheme.matchAsPrefix(input);
+    final uri = Uri.tryParse(input);
+    if (scheme == null ||
+        uri == null ||
+        uri.host.isEmpty ||
+        _urlWhitespace.hasMatch(input)) {
+      throw const ApiException('请输入有效的 HTTP 或 HTTPS 订阅地址。');
+    }
+    // The backend expects a lowercase scheme; do not reserialize signed URLs.
+    return '${input.substring(0, scheme.end).toLowerCase()}${input.substring(scheme.end)}';
+  }
+
+  DesktopNode _parseNode(Object? data) {
     if (data case {
-      'id': final int id,
-      'time': final int time,
-      'level': final String level,
-    } when time >= -8640000000000000 && time <= 8640000000000000) {
-      final message = data[messageKey];
-      final tag = source == LogSource.app ? data['tag'] : null;
-      if (message is String && (tag == null || tag is String)) {
-        return LogEntry(
-          id: id,
-          time: DateTime.fromMillisecondsSinceEpoch(time, isUtc: true),
-          level: _redactLog(level),
-          message: _redactLog(message),
-          tag: tag is String ? _redactLog(tag) : null,
+      'uid': final String uid,
+      'name': final String name,
+      'type': final String protocol,
+      'subscription_name': final String source,
+      'enabled': final bool enabled,
+      'preferred': final bool preferred,
+    } when _isNodeUid(uid)) {
+      final latency = data['latency_ms'];
+      if (latency == null || (latency is int && latency >= 0)) {
+        final milliseconds = latency as int?;
+        return DesktopNode(
+          uid: uid,
+          name: _safeNodeName(name, data['server']),
+          protocol: _redactText(protocol),
+          source: _redactText(source),
+          enabled: enabled,
+          preferred: preferred,
+          latencyMs: milliseconds == 0 ? null : milliseconds,
         );
       }
     }
     throw _invalidResponse;
   }
 
-  RealtimeEvent? _parseFrame(Object? frame) {
-    // dart:io delivers complete messages; cap work before decoding JSON.
-    if (frame is! String || frame.length > _maxRealtimeChars) return null;
-    try {
-      final data = jsonDecode(frame);
-      if (data case {'type': final String type}) {
-        return switch (type) {
-          'runtime.status' ||
-          'core.status' ||
-          'config.status' => RealtimeEvent(type: type),
-          'core.log' || 'tool.log' => RealtimeEvent(
-            type: type,
-            log: _parseLog(
-              data['data'],
-              type == 'core.log' ? LogSource.core : LogSource.app,
-            ),
-          ),
-          _ => null,
-        };
+  String _safeNodeName(String name, Object? server) {
+    // Several parsers fall back to the host for unnamed nodes, including
+    // single-label hosts that cannot be recognized by a URL pattern.
+    if (server is String &&
+        server.isNotEmpty &&
+        name.trim().toLowerCase() == server.trim().toLowerCase()) {
+      return '未命名节点';
+    }
+    return _redactText(name);
+  }
+
+  static bool _isNodeUid(String uid) =>
+      uid.isNotEmpty &&
+      uid == uid.trim() &&
+      uid != '.' &&
+      uid != '..' &&
+      !_invalidNodeUidChars.hasMatch(uid);
+
+  static void _checkNodeUid(String uid) {
+    if (!_isNodeUid(uid)) throw const ApiException('节点编号无效。');
+  }
+
+  static Map<String, Object?> _nodeImportBody(String content) {
+    if (content.length > _maxRequestBytes) throw _requestTooLarge;
+    if (content.trim().isEmpty) throw const ApiException('请输入要导入的节点内容。');
+    return {'content': content};
+  }
+
+  static DesktopConfigFile _parseConfigFile(Object? data) {
+    if (data case {
+      'name': final String name,
+      'active': final bool active,
+      'size_bytes': final int sizeBytes,
+    } when name.isNotEmpty && sizeBytes >= 0) {
+      return DesktopConfigFile(
+        name: name,
+        active: active,
+        sizeBytes: sizeBytes,
+        updatedAt: _parseOptionalTime(data['updated_at']),
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  // Keep in sync with the backend's normalizeConfigFileName. SetActiveConfig
+  // keeps the requested extension case when selecting an existing file.
+  static String _configFileName(
+    String input, {
+    bool normalizeExtension = true,
+  }) {
+    const invalidName = ApiException('请输入配置目录内的有效 .json 文件名，不能使用备份或系统保留名称。');
+    var name = input.trim();
+    if (name.isEmpty || _invalidFileNameChars.hasMatch(name)) throw invalidName;
+    var extensionIndex = name.lastIndexOf('.');
+    if (extensionIndex == -1) {
+      extensionIndex = name.length;
+      name += '.json';
+    }
+    final stem = name.substring(0, extensionIndex);
+    if (name.runes.length > 128 ||
+        name.substring(extensionIndex).toUpperCase() != '.JSON' ||
+        stem.isEmpty ||
+        stem.endsWith('.') ||
+        stem.endsWith(' ') ||
+        _reservedFileStem.hasMatch(stem.split('.').first.toUpperCase())) {
+      throw invalidName;
+    }
+    final normalized = '$stem.json';
+    final lower = normalized.toLowerCase();
+    if (lower.endsWith('.bak.json') || lower.startsWith('config.backup.')) {
+      throw invalidName;
+    }
+    return normalizeExtension ? normalized : name;
+  }
+
+  static DateTime? _parseOptionalTime(
+    Object? value, {
+    bool zeroIsNull = false,
+  }) {
+    if (value == null) return null;
+    if (value is! int ||
+        value < -_maxDateMilliseconds ||
+        value > _maxDateMilliseconds) {
+      throw _invalidResponse;
+    }
+    if (zeroIsNull && value == 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+  }
+
+  LogEntry _parseLog(Object? data, LogSource source) {
+    final messageKey = source == LogSource.core ? 'line' : 'message';
+    if (data case {
+      'id': final int id,
+      'time': final int time,
+      'level': final String level,
+    } when time >= -_maxDateMilliseconds && time <= _maxDateMilliseconds) {
+      final message = data[messageKey];
+      final tag = source == LogSource.app ? data['tag'] : null;
+      if (message is String && (tag == null || tag is String)) {
+        return LogEntry(
+          id: id,
+          time: DateTime.fromMillisecondsSinceEpoch(time, isUtc: true),
+          level: _redactText(level),
+          message: _redactText(message),
+          tag: tag is String ? _redactText(tag) : null,
+        );
       }
-    } on FormatException {
-      // Ignore a malformed frame without dropping the realtime connection.
-    } on ApiException {
-      // Ignore a malformed log entry, just as an unknown event is ignored.
+    }
+    throw _invalidResponse;
+  }
+
+  RealtimeEvent? _parseEvent(Object? data) {
+    if (data case {'type': final String type}) {
+      return switch (type) {
+        'runtime.status' ||
+        'core.status' ||
+        'config.status' ||
+        'subscription.sync' ||
+        'subscription.sync_all' => RealtimeEvent(type: type),
+        'core.log' || 'tool.log' => RealtimeEvent(
+          type: type,
+          log: _parseLog(
+            data['data'],
+            type == 'core.log' ? LogSource.core : LogSource.app,
+          ),
+        ),
+        _ => null,
+      };
     }
     return null;
   }
 
-  String _redactLog(String value) {
+  static TrafficSample? _parseTraffic(Object? data) {
+    if (data case {
+      'up': final int up,
+      'down': final int down,
+    } when up >= 0 && down >= 0) {
+      return TrafficSample(up: up, down: down);
+    }
+    return null;
+  }
+
+  String _redactText(String value) {
     final redacted = value
         .replaceAll(_logUrl, '[REDACTED]')
         .replaceAllMapped(_logAuth, (match) => '${match[1]}[REDACTED]')
@@ -550,6 +1107,21 @@ class AckwrapApi implements DesktopApi {
       // The socket may already have been disconnected by the peer.
     }
   }
+}
+
+final class _SavedSubscription extends DesktopSubscription {
+  const _SavedSubscription(
+    this._settings, {
+    required super.id,
+    required super.name,
+    required super.syncStatus,
+    required super.nodeCount,
+    required super.syncProgress,
+    required super.lastSync,
+    required super.isManual,
+  });
+
+  final Map<String, Object?> _settings;
 }
 
 Future<HttpClientRequest> _openDirect(

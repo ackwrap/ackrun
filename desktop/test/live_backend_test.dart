@@ -117,11 +117,20 @@ void main() {
         expect(runtime.coreMode, 'embedded');
         expect(runtime.platform, Platform.operatingSystem);
         expect(runtime.status, 'no_config');
+        await api.setInboundMode('mixed');
+        expect(await api.getInboundMode(), 'mixed');
+        await api.setProxyMode('direct');
+        expect(await api.getProxyMode(), 'direct');
         // Let startup check the empty data directory before adding a fixture.
         // It cannot race the explicit Start request by auto-starting this core.
         await configFile.writeAsString(configBody);
         final config = await api.getConfig();
         expect(config.fileName, configName);
+        expect(
+          (await api.listConfigFiles()).singleWhere((file) => file.active).name,
+          configName,
+        );
+        await api.backupConfig();
         verified = true;
 
         final unauthorized = AckwrapApi(baseUri: base);
@@ -148,6 +157,11 @@ void main() {
         final running = await api.getRuntime();
         expect(running.isRunning, isTrue);
         expect(running.proxyPort, mixedPort);
+        final rate = await api.traffic().first.timeout(
+          const Duration(seconds: 10),
+        );
+        expect(rate.up, greaterThanOrEqualTo(0));
+        expect(rate.down, greaterThanOrEqualTo(0));
 
         final group = (await api.getGroups()).singleWhere(
           (group) => group.name == groupName,
@@ -164,6 +178,8 @@ void main() {
 
         await api.runCoreAction(CoreAction.reload);
         expect((await api.getRuntime()).isRunning, isTrue);
+        await api.runCoreAction(CoreAction.restart);
+        expect((await api.getRuntime()).isRunning, isTrue);
         expect(await api.getLogs(LogSource.core), isNotEmpty);
         expect(await api.getLogs(LogSource.app), isNotEmpty);
         await api.runCoreAction(CoreAction.stop);
@@ -171,6 +187,71 @@ void main() {
         await api.runCoreAction(CoreAction.reload);
         expect((await api.getRuntime()).status, 'stopped');
         verified = false;
+
+        final secret = base64UrlEncode(utf8.encode('aes-128-gcm:fixture'));
+        final input = 'ss://$secret@127.0.0.1:61234#Desktop-Local-Fixture';
+        expect((await api.previewNodeImport(input)).count, 1);
+        expect(await api.importNodes(input), 1);
+        final nodes = await api.listNodes(keyword: 'Desktop-Local-Fixture');
+        expect(nodes.total, 1);
+        final node = nodes.items.single;
+        await api.setNodeEnabled(node.uid, false);
+        expect(
+          (await api.listNodes(
+            keyword: 'Desktop-Local-Fixture',
+          )).items.single.enabled,
+          isFalse,
+        );
+
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        try {
+          upstream.listen((request) {
+            request.response.write(
+              'ss://$secret@127.0.0.1:61235#Desktop-Subscription-Fixture\n',
+            );
+            unawaited(request.response.close());
+          });
+          await api.saveSubscription(
+            name: 'Desktop test subscription',
+            url: 'http://127.0.0.1:${upstream.port}/fixture',
+          );
+          final deadline = Stopwatch()..start();
+          while (true) {
+            final subscription = (await api.listSubscriptions()).singleWhere(
+              (item) => !item.isManual,
+            );
+            if (subscription.syncStatus == 'updated') {
+              expect(subscription.nodeCount, 1);
+              await api.saveSubscription(
+                existing: subscription,
+                name: 'Renamed test subscription',
+              );
+              expect(
+                (await api.listSubscriptions())
+                    .singleWhere((s) => !s.isManual)
+                    .name,
+                'Renamed test subscription',
+              );
+              await api.deleteSubscription(subscription.id);
+              expect((await api.listSubscriptions()).single.isManual, isTrue);
+              break;
+            }
+            if (subscription.syncStatus == 'failed' ||
+                deadline.elapsed > const Duration(seconds: 10)) {
+              fail('The loopback-only subscription did not finish syncing.');
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        } finally {
+          await upstream.close(force: true);
+        }
+
+        const generated = 'desktop-generated-fixture.json';
+        await api.generateConfiguration(mixedPort: mixedPort);
+        expect((await api.getConfig()).fileName, configName);
+        await api.saveGeneratedConfig(generated);
+        expect((await api.getConfig()).fileName, generated);
+        expect((await api.getRuntime()).status, 'stopped');
       } finally {
         try {
           if (verified) {

@@ -4,8 +4,9 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../ackwrap_api.dart';
+import '../management_api.dart';
 
-enum DesktopPage { overview, groups, logs }
+enum DesktopPage { overview, groups, sources, configuration, logs }
 
 enum ConnectionStatus { checking, online, offline }
 
@@ -74,11 +75,22 @@ class DesktopSession extends ChangeNotifier {
   ConnectionStatus get status =>
       _connection?.status ?? ConnectionStatus.offline;
   bool get isOnline => status == ConnectionStatus.online;
+  DashboardApi? get dashboardApi => _capability<DashboardApi>();
+  LibraryApi? get libraryApi => _capability<LibraryApi>();
+  DesktopConfigApi? get configApi => _capability<DesktopConfigApi>();
+
+  T? _capability<T>() {
+    final Object? api = _connection?.api;
+    return isOnline && api is T ? api : null;
+  }
+
   bool get realtimeLive => _connection?.realtimeLive ?? false;
   String? get connectionError => _connection?.error ?? _setupError;
   RuntimeInfo? get runtime => _connection?.runtime;
   ConfigInfo? get config => _connection?.config;
   String? get configError => _connection?.configError;
+  String? get proxyMode => _connection?.proxyMode;
+  String? get inboundMode => _connection?.inboundMode;
   List<ProxyGroup>? get groups => _connection?.groups;
   String? get groupsError => _connection?.groupsError;
   bool get logsLoaded => _connection?.logsLoaded ?? false;
@@ -86,6 +98,13 @@ class DesktopSession extends ChangeNotifier {
   List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
   String? get pendingAction => _connection?.write?.label;
   OperationResult? get lastOperation => _connection?.lastOperation;
+  bool get coreStopped =>
+      isOnline &&
+      pendingAction == null &&
+      switch (runtime?.status) {
+        'stopped' || 'no_config' || 'error' => true,
+        _ => false,
+      };
 
   void connectInitial(String address, String? token) {
     try {
@@ -129,13 +148,16 @@ class DesktopSession extends ChangeNotifier {
     _viewRevision++;
     final connection = _connection;
     if (connection != null) {
-      connection.pending.removeAll([_Read.groups, _Read.logs]);
-      connection.eventReads.removeAll([_Read.groups, _Read.logs]);
-      connection.groups = null;
-      connection.groupsError = null;
+      const pageReads = [_Read.modes, _Read.groups, _Read.logs];
+      connection.pending.removeAll(pageReads);
+      connection.eventReads.removeAll(pageReads);
+      if (!_showsGroups) {
+        connection.groups = null;
+        connection.groupsError = null;
+      }
       connection.clearLogs();
       if (isOnline) {
-        _request(connection, [_visibleRead]);
+        _request(connection, _visibleReads);
       }
     }
     notifyListeners();
@@ -147,17 +169,26 @@ class DesktopSession extends ChangeNotifier {
     }
   }
 
-  _Read get _visibleRead => switch (page) {
-    DesktopPage.overview => _Read.config,
-    DesktopPage.groups => _Read.groups,
-    DesktopPage.logs => _Read.logs,
+  Iterable<_Read> get _visibleReads => switch (page) {
+    DesktopPage.overview => [
+      _Read.config,
+      if (dashboardApi != null) ...[_Read.modes, _Read.groups],
+    ],
+    DesktopPage.groups => [_Read.groups],
+    DesktopPage.configuration => [_Read.config],
+    DesktopPage.sources => const [],
+    DesktopPage.logs => [_Read.logs],
   };
+
+  bool get _showsGroups =>
+      page == DesktopPage.groups ||
+      (page == DesktopPage.overview && dashboardApi != null);
 
   void _requestVisible(_Connection connection, {bool includeConfig = false}) {
     _request(connection, [
       _Read.runtime,
       if (includeConfig) _Read.config,
-      _visibleRead,
+      ..._visibleReads,
     ]);
   }
 
@@ -178,8 +209,11 @@ class DesktopSession extends ChangeNotifier {
         (runtime.status == 'stopped' || runtime.status == 'error') &&
             connection.config?.hasConfig == true,
       CoreAction.stop => runtime.isRunning,
+      CoreAction.restart => runtime.isRunning,
       CoreAction.reload =>
-        (runtime.isRunning || runtime.status == 'stopped') &&
+        (runtime.isRunning ||
+                runtime.status == 'stopped' ||
+                runtime.status == 'error') &&
             connection.config?.hasConfig == true,
     };
   }
@@ -265,6 +299,8 @@ class DesktopSession extends ChangeNotifier {
             await _readRuntime(connection);
           case _Read.config:
             await _readConfig(connection);
+          case _Read.modes:
+            await _readModes(connection);
           case _Read.groups:
             await _readGroups(connection);
           case _Read.logs:
@@ -287,12 +323,12 @@ class DesktopSession extends ChangeNotifier {
       connection.error = null;
       if (!wasOnline) {
         connection.pending.add(_Read.config);
-        connection.pending.add(_visibleRead);
+        connection.pending.addAll(_visibleReads);
       }
       if (!runtime.isRunning) {
         connection.groups = null;
         connection.groupsError = null;
-      } else if (coreChanged && page == DesktopPage.groups) {
+      } else if (coreChanged && _showsGroups) {
         connection.pending.add(_Read.groups);
       }
       _ensureEvents(connection);
@@ -306,6 +342,8 @@ class DesktopSession extends ChangeNotifier {
       connection.runtime = null;
       connection.config = null;
       connection.configError = null;
+      connection.proxyMode = null;
+      connection.inboundMode = null;
       connection.groups = null;
       connection.groupsError = null;
       connection.clearLogs();
@@ -329,8 +367,27 @@ class DesktopSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _readModes(_Connection connection) async {
+    final api = dashboardApi;
+    if (api == null || page != DesktopPage.overview) return;
+    try {
+      final [proxy, inbound] = await Future.wait([
+        api.getProxyMode(),
+        api.getInboundMode(),
+      ]);
+      if (!_current(connection)) return;
+      connection.proxyMode = proxy;
+      connection.inboundMode = inbound;
+    } catch (_) {
+      if (!_current(connection)) return;
+      connection.proxyMode = null;
+      connection.inboundMode = null;
+    }
+    notifyListeners();
+  }
+
   Future<void> _readGroups(_Connection connection) async {
-    if (page != DesktopPage.groups || runtime?.isRunning != true) return;
+    if (!_showsGroups || runtime?.isRunning != true) return;
     final revision = _viewRevision;
     bool currentView() => _current(connection) && revision == _viewRevision;
     try {
@@ -410,6 +467,9 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       connection.pending.remove(_Read.config);
       await _readConfig(connection);
+      if (_current(connection) && _showsGroups) {
+        connection.pending.add(_Read.groups);
+      }
     } else if (page == DesktopPage.groups) {
       connection.pending.remove(_Read.groups);
       await _readGroups(connection);
@@ -474,7 +534,8 @@ class DesktopSession extends ChangeNotifier {
         _debounceReads(connection, [
           _Read.runtime,
           _Read.config,
-          if (page == DesktopPage.groups) _Read.groups,
+          if (_showsGroups) _Read.groups,
+          if (page == DesktopPage.overview && dashboardApi != null) _Read.modes,
         ]);
       case 'core.log':
       case 'tool.log':
@@ -566,7 +627,7 @@ String _errorMessage(Object error, String fallback) {
   };
 }
 
-enum _Read { runtime, config, groups, logs }
+enum _Read { runtime, config, modes, groups, logs }
 
 sealed class _Write {
   String get label;
@@ -581,6 +642,7 @@ class _CoreWrite implements _Write {
   String get label => switch (action) {
     CoreAction.start => '启动核心',
     CoreAction.stop => '停止核心',
+    CoreAction.restart => '重启核心',
     CoreAction.reload => '重载配置',
   };
 }
@@ -647,6 +709,8 @@ class _Connection {
   RuntimeInfo? runtime;
   ConfigInfo? config;
   String? configError;
+  String? proxyMode;
+  String? inboundMode;
   List<ProxyGroup>? groups;
   String? groupsError;
 

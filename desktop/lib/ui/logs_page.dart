@@ -4,20 +4,49 @@ import '../ackwrap_api.dart';
 import 'desktop_session.dart';
 import 'shared.dart';
 
-class LogsPage extends StatelessWidget {
+class LogsPage extends StatefulWidget {
   const LogsPage({super.key, required this.session});
 
   final DesktopSession session;
 
   @override
+  State<LogsPage> createState() => _LogsPageState();
+}
+
+class _LogsPageState extends State<LogsPage> {
+  String _query = '';
+  _LogFilter _filter = _LogFilter.all;
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
     final logs = session.logs;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final query = _query.trim().toLowerCase();
+    final matching = logs
+        .where((entry) {
+          final level = entry.level.toLowerCase();
+          final matchesLevel = switch (_filter) {
+            _LogFilter.all => true,
+            _LogFilter.warning => const {'warning', 'warn'}.contains(level),
+            _LogFilter.error => const {
+              'error',
+              'fatal',
+              'panic',
+            }.contains(level),
+          };
+          return matchesLevel &&
+              (query.isEmpty ||
+                  entry.message.toLowerCase().contains(query) ||
+                  (entry.tag?.toLowerCase().contains(query) ?? false));
+        })
+        .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
@@ -39,10 +68,41 @@ class LogsPage extends StatelessWidget {
                   highlight: session.realtimeLive,
                 ),
               Text(
-                '最近 ${DesktopSession.logLimit} 条 · 最新在前',
+                '显示 ${matching.length} 条 · 最新在前',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 9),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: const InputDecoration(
+                    hintText: '搜索日志内容',
+                    prefixIcon: Icon(Icons.search_rounded, size: 20),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              PopupMenuButton<_LogFilter>(
+                iconColor: _filter == _LogFilter.all
+                    ? colors.onSurfaceVariant
+                    : colors.primary,
+                icon: const Icon(Icons.filter_list_rounded),
+                tooltip: '筛选日志级别',
+                initialValue: _filter,
+                onSelected: (value) => setState(() => _filter = value),
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: _LogFilter.all, child: Text('全部级别')),
+                  PopupMenuItem(value: _LogFilter.warning, child: Text('仅警告')),
+                  PopupMenuItem(value: _LogFilter.error, child: Text('仅错误')),
+                ],
               ),
             ],
           ),
@@ -53,12 +113,14 @@ class LogsPage extends StatelessWidget {
             child: InlineNotice(message: error, isError: true),
           ),
         Expanded(
-          child: logs.isEmpty
+          child: matching.isEmpty
               ? PagePlaceholder(
                   message: !session.isOnline
                       ? '连接本机服务后可查看日志。'
                       : session.logsError != null
                       ? '暂时无法显示日志。'
+                      : logs.isNotEmpty
+                      ? '没有匹配的日志。'
                       : session.logsLoaded
                       ? '没有日志记录。'
                       : '正在读取日志历史…',
@@ -69,15 +131,24 @@ class LogsPage extends StatelessWidget {
                           !session.logsLoaded &&
                           session.logsError == null),
                 )
-              : SelectionArea(
-                  child: ListView.separated(
-                    key: ValueKey(session.logSource),
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    itemCount: logs.length,
-                    separatorBuilder: (context, index) =>
-                        const Divider(height: 1),
-                    itemBuilder: (context, index) =>
-                        _LogRow(entry: logs[index]),
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: SelectionArea(
+                      child: ListView.separated(
+                        key: ValueKey(session.logSource),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        itemCount: matching.length,
+                        separatorBuilder: (context, index) =>
+                            const Divider(height: 1),
+                        itemBuilder: (context, index) =>
+                            _LogRow(entry: matching[index]),
+                      ),
+                    ),
                   ),
                 ),
         ),
@@ -85,6 +156,8 @@ class LogsPage extends StatelessWidget {
     );
   }
 }
+
+enum _LogFilter { all, warning, error }
 
 class _LogRow extends StatelessWidget {
   const _LogRow({required this.entry});

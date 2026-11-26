@@ -191,6 +191,7 @@ void main() {
       'POST /api/v1/core/start',
       'POST /api/v1/core/stop',
       'POST /api/v1/core/reload-config',
+      'POST /api/v1/core/restart',
       'GET /api/v1/clash/proxies',
       'PUT /api/v1/clash/proxies/${Uri.encodeComponent(group)}',
     ]);
@@ -212,6 +213,7 @@ void main() {
       }
       status = 401;
       await expectLater(api.events().toList(), throwsA(_httpFailure(401)));
+      await expectLater(api.traffic().toList(), throwsA(_httpFailure(401)));
     },
   );
 
@@ -248,6 +250,7 @@ void main() {
     final api = _api(base, token: _token);
     await expectLater(api.getRuntime(), throwsA(_httpFailure(307)));
     await expectLater(api.events().toList(), throwsA(_httpFailure(307)));
+    await expectLater(api.traffic().toList(), throwsA(_httpFailure(307)));
     expect(redirectHits, 0);
   });
 
@@ -391,20 +394,29 @@ void main() {
             },
           }),
         );
+        socket.add(
+          jsonEncode({
+            'type': 'subscription.sync',
+            'data': {'status': 'syncing', 'progress': 50},
+          }),
+        );
+        socket.add(jsonEncode({'type': 'subscription.sync_all'}));
       });
       final api = _api(base, token: _token);
-      final first = await api.events().take(5).toList();
+      final first = await api.events().take(7).toList();
       expect(first.map((event) => event.type), [
         'runtime.status',
         'core.status',
         'config.status',
         'core.log',
         'tool.log',
+        'subscription.sync',
+        'subscription.sync_all',
       ]);
       expect(first.first.log, isNull);
       expect(first[3].log?.message, 'connected');
-      expect(first.last.log?.message, 'access_token=[REDACTED]');
-      expect(first.last.log?.tag, 'runtime.check');
+      expect(first[4].log?.message, 'access_token=[REDACTED]');
+      expect(first[4].log?.tag, 'runtime.check');
       await firstClosed.future.timeout(const Duration(seconds: 2));
 
       final second = StreamIterator(api.events());

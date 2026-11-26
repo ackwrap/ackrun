@@ -54,9 +54,30 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return AlertDialog(
       scrollable: true,
-      title: const Text('本机服务连接'),
+      title: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(9),
+              child: Icon(
+                Icons.settings_ethernet_rounded,
+                size: 20,
+                color: colors.onPrimaryContainer,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Flexible(child: Text('本机服务连接')),
+        ],
+      ),
       content: SizedBox(
         width: 390,
         child: Form(
@@ -65,7 +86,12 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('仅连接本机 Ackwrap 管理服务。地址和 Token 只在当前会话内使用。'),
+              Text(
+                '填管理端口，不是 Mixed 代理端口。地址和 Token 只在当前会话使用。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 20),
               TextFormField(
                 controller: _endpoint,
@@ -77,7 +103,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                 validator: _validateAddress,
                 decoration: const InputDecoration(
                   labelText: '管理地址',
-                  hintText: 'http://127.0.0.1:8080',
+                  hintText: 'http://127.0.0.1:18080',
                   border: OutlineInputBorder(),
                   errorMaxLines: 3,
                 ),

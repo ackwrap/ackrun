@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,9 @@ void main() {
     await tester.tap(find.text('重载'));
     await tester.pumpAndSettle();
     expect(find.text('重载配置成功。'), findsOneWidget);
+    await tester.tap(find.text('重启'));
+    await tester.pumpAndSettle();
+    expect(find.text('重启核心成功。'), findsOneWidget);
     await tester.tap(find.text('停止'));
     await tester.pumpAndSettle();
     expect(find.text('已停止'), findsOneWidget);
@@ -76,10 +80,55 @@ void main() {
     expect(api.coreWrites, [
       CoreAction.start,
       CoreAction.reload,
+      CoreAction.restart,
       CoreAction.stop,
       CoreAction.reload,
     ]);
   });
+
+  testWidgets(
+    'dashboard uses live rates, resets gaps, and closes the stream off-page',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1180, 760);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _DashboardFakeApi()
+        ..runtime = _runtime('running')
+        ..groups = const [
+          ProxyGroup(
+            name: 'Fixture strategy',
+            type: 'Selector',
+            members: ['Synthetic direct'],
+            selected: 'Synthetic direct',
+          ),
+        ];
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(find.text('实时流量'), findsOneWidget);
+      expect(find.text('Fixture strategy'), findsOneWidget);
+      expect(find.textContaining('已保存模式 · 规则分流'), findsOneWidget);
+      expect(find.text('等待采样'), findsOneWidget);
+      api.streams.single.add(const TrafficSample(up: 250, down: 2048));
+      await tester.pumpAndSettle();
+      expect(find.text('250 B/s'), findsOneWidget);
+      expect(find.text('2.0 KiB/s'), findsOneWidget);
+
+      api.streams.single.addError(const ApiException('synthetic error'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('正在重连'), findsOneWidget);
+      expect(find.text('250 B/s'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(api.streams, hasLength(2));
+
+      await _navigate(tester, '日志');
+      expect(api.canceled, 2);
+      expect(find.text('实时流量'), findsNothing);
+    },
+  );
 
   testWidgets('coalesces related realtime status events into one refresh', (
     tester,
@@ -228,10 +277,20 @@ void main() {
     expect(find.textContaining('URLTest'), findsOneWidget);
     expect(api.proxyWrites, isEmpty);
 
+    await tester.enterText(find.byType(TextField), 'Beta');
+    await tester.pumpAndSettle();
+    expect(find.text('Auto'), findsNothing);
     await tester.tap(find.text('Hand pick'));
     await tester.pumpAndSettle();
     expect(find.text('当前'), findsOneWidget);
-    await tester.tap(find.text('Beta'));
+    final memberSearch = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.hintText == '搜索代理成员',
+    );
+    await tester.enterText(memberSearch, 'Beta');
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Beta'));
     await tester.pumpAndSettle();
     expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
@@ -291,6 +350,32 @@ void main() {
       );
     },
   );
+
+  testWidgets('filters logs by both content and severity', (tester) async {
+    final api = _FakeApi()
+      ..readLogs = (_) async => [
+        _log(1, 'listening on fixture loopback'),
+        LogEntry(
+          id: 2,
+          time: DateTime.utc(2026),
+          level: 'error',
+          message: 'fixture error on startup',
+        ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _navigate(tester, '日志');
+    expect(find.text('fixture error on startup'), findsOneWidget);
+    await tester.tap(find.byTooltip('筛选日志级别'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅错误'));
+    await tester.pumpAndSettle();
+    expect(find.text('listening on fixture loopback'), findsNothing);
+    expect(find.text('fixture error on startup'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'not found');
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的日志。'), findsOneWidget);
+  });
 
   testWidgets(
     'realtime disconnect polls only visible resources and reconnects',
@@ -515,5 +600,35 @@ class _FakeApi implements DesktopApi {
     for (final stream in _streams) {
       if (!stream.isClosed) unawaited(stream.close());
     }
+  }
+}
+
+class _DashboardFakeApi extends _FakeApi implements DashboardApi {
+  final streams = <StreamController<TrafficSample>>[];
+  int canceled = 0;
+
+  @override
+  Future<String> getInboundMode() async => 'mixed';
+
+  @override
+  Future<String> getProxyMode() async => 'rule';
+
+  @override
+  Stream<TrafficSample> traffic() {
+    final stream = StreamController<TrafficSample>(
+      onCancel: () {
+        canceled++;
+      },
+    );
+    streams.add(stream);
+    return stream.stream;
+  }
+
+  @override
+  void close() {
+    for (final stream in streams) {
+      if (!stream.isClosed) unawaited(stream.close());
+    }
+    super.close();
   }
 }
