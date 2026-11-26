@@ -184,6 +184,65 @@ void main() {
     final rule = (await api.listRules()).single;
     await expectLater(api.deleteRule(rule), throwsA(isA<ApiException>()));
   });
+
+  test(
+    'reads Geo availability and omits sensitive subscription metadata',
+    () async {
+      final paths = <List<String>>[];
+      const secret = 'https://example.invalid/rules?token=synthetic';
+      final api = RoutingApi((method, path, {query, body}) async {
+        expect(method, 'GET');
+        expect(query, isNull);
+        expect(body, isNull);
+        paths.add(path);
+        return switch (path.last) {
+          'geo' => [
+            {
+              'id': 1,
+              'name': secret,
+              'type': 'geoip',
+              'available': true,
+              'url': secret,
+              'sync_status': 'updated',
+            },
+          ],
+          'subscriptions' => [
+            {
+              'id': 2,
+              'name': secret,
+              'tag': 'fixture',
+              'enabled': true,
+              'format': secret,
+              'sync_mode': 'weekly',
+              'sync_weekday': 1,
+              'sync_time': secret,
+              'use_proxy': true,
+              'sync_status': 'failed',
+              'sync_progress': 0,
+              'sync_error': secret,
+              'url': secret,
+            },
+          ],
+          _ => throw StateError('Unexpected request'),
+        };
+      });
+      final geo = (await api.listGeoAssets()).single;
+      expect(geo.name, 'Geo 数据库 #1');
+      expect(geo.available, isTrue);
+      final sub = (await api.listRuleSubscriptions()).single;
+      expect(sub.name, '规则订阅 #2');
+      expect(sub.tag, 'fixture');
+      expect(sub.format, '—');
+      expect(sub.syncMode, 'weekly');
+      expect(sub.syncDay, 1);
+      expect(sub.syncTime, '—');
+      expect(sub.useProxy, isTrue);
+      expect(paths, [
+        ['rules', 'geo'],
+        ['rules', 'subscriptions'],
+      ]);
+    },
+  );
 }
 
 Map<String, Object?> _rule(

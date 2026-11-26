@@ -15,7 +15,14 @@ enum AckwrapButtonSize {
   final double height, inset, fontSize;
 }
 
-enum AckwrapButtonVariant { primary, secondary, ghost, danger, dangerAction }
+enum AckwrapButtonVariant {
+  primary,
+  secondary,
+  ghost,
+  successAction,
+  danger,
+  dangerAction,
+}
 
 ButtonStyle ackwrapButtonStyle(
   BuildContext context, {
@@ -40,6 +47,11 @@ ButtonStyle _buttonStyle(
       t.secondary,
       t.sidebarHover,
     ),
+    AckwrapButtonVariant.successAction => (
+      t.successWash,
+      t.success,
+      t.success.withValues(alpha: .20),
+    ),
     AckwrapButtonVariant.danger => (t.error, t.dangerText, t.error),
     AckwrapButtonVariant.dangerAction => (
       t.errorWash,
@@ -50,6 +62,7 @@ ButtonStyle _buttonStyle(
   final outlined = variant == AckwrapButtonVariant.secondary;
   final table = size == AckwrapButtonSize.table;
   final dangerAction = variant == AckwrapButtonVariant.dangerAction;
+  final successAction = variant == AckwrapButtonVariant.successAction;
   final ghost = variant == AckwrapButtonVariant.ghost;
   return ButtonStyle(
     minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(size.height))),
@@ -72,7 +85,7 @@ ButtonStyle _buttonStyle(
     ),
     foregroundColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) {
-        return t.dark
+        return t.dark || successAction
             ? foreground.withValues(alpha: .5)
             : const Color(0xff9ca3af);
       }
@@ -80,7 +93,7 @@ ButtonStyle _buttonStyle(
     }),
     backgroundColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) {
-        return t.dark || ghost
+        return t.dark || ghost || successAction
             ? background.withValues(alpha: background.a * .5)
             : const Color(0xffe5e7eb);
       }
@@ -92,7 +105,7 @@ ButtonStyle _buttonStyle(
     }),
     side: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) {
-        return !t.dark && !ghost
+        return !t.dark && !ghost && !successAction
             ? const BorderSide(color: Color(0xffd1d5db))
             : BorderSide(
                 color: outlined && !table ? t.line : Colors.transparent,

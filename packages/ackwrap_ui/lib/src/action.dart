@@ -3,6 +3,68 @@ import 'package:flutter/material.dart';
 import 'theme.dart';
 import 'tokens.dart';
 
+/// A labeled WebUI action. On desktop it keeps focus at the opener when an
+/// action presents a dialog, whether activated by mouse or keyboard.
+class AckwrapActionButton extends StatefulWidget {
+  const AckwrapActionButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.size = AckwrapButtonSize.action,
+    this.variant = AckwrapButtonVariant.secondary,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final AckwrapButtonSize size;
+  final AckwrapButtonVariant variant;
+
+  @override
+  State<AckwrapActionButton> createState() => _AckwrapActionButtonState();
+}
+
+class _AckwrapActionButtonState extends State<AckwrapActionButton> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = widget.icon;
+    final label = Text(widget.label);
+    return OutlinedButton(
+      focusNode: _focus,
+      style: ackwrapButtonStyle(
+        context,
+        size: widget.size,
+        variant: widget.variant,
+      ),
+      onPressed: widget.onPressed == null
+          ? null
+          : () {
+              _focus.requestFocus();
+              widget.onPressed!();
+            },
+      child: icon == null
+          ? label
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Icon(icon, size: 13),
+                Flexible(child: label),
+              ],
+            ),
+    );
+  }
+}
+
 /// Icon-only equivalent of a WebUI action button, with an accessible label.
 class AckwrapIconAction extends StatelessWidget {
   const AckwrapIconAction({

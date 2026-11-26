@@ -9,11 +9,13 @@ class AckwrapField extends StatelessWidget {
     required this.label,
     required this.child,
     this.showLabel = true,
+    this.labelStyle,
   });
 
   final String label;
   final Widget child;
   final bool showLabel;
+  final TextStyle? labelStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +26,9 @@ class AckwrapField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        ExcludeSemantics(child: Text(label, style: theme.textTheme.bodyMedium)),
+        ExcludeSemantics(
+          child: Text(label, style: labelStyle ?? theme.textTheme.bodyMedium),
+        ),
         field,
       ],
     );
@@ -156,28 +160,71 @@ class AckwrapCheckbox extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.caption,
-  });
+    this.inline = false,
+  }) : assert(!inline || caption == null);
 
   final String label;
   final String? caption;
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final bool inline;
 
   @override
-  Widget build(BuildContext context) => CheckboxListTile(
-    contentPadding: EdgeInsets.zero,
-    dense: AckwrapTokens.of(context).compact,
-    visualDensity: AckwrapTokens.of(context).compact
-        ? VisualDensity.compact
-        : VisualDensity.standard,
-    controlAffinity: ListTileControlAffinity.leading,
-    title: Text(label, style: Theme.of(context).textTheme.bodySmall),
-    subtitle: caption == null ? null : Text(caption!),
-    value: value,
-    onChanged: onChanged == null
-        ? null
-        : (value) {
-            if (value != null) onChanged!(value);
-          },
-  );
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final style = Theme.of(context).textTheme.bodySmall;
+    final change = onChanged;
+    void setValue(bool? value) {
+      if (value != null) change?.call(value);
+    }
+
+    if (!inline) {
+      return CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: t.compact,
+        visualDensity: t.compact
+            ? VisualDensity.compact
+            : VisualDensity.standard,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text(label, style: style),
+        subtitle: caption == null ? null : Text(caption!),
+        value: value,
+        onChanged: change == null ? null : setValue,
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: t.compact ? 6 : 0,
+      children: [
+        SizedBox.square(
+          dimension: t.controlHeight(14),
+          child: Transform.scale(
+            scale: t.compact ? 13 / Checkbox.width : 1,
+            transformHitTests: false,
+            child: Checkbox(
+              value: value,
+              onChanged: change == null ? null : setValue,
+              visualDensity: t.compact
+                  ? VisualDensity.compact
+                  : VisualDensity.standard,
+              semanticLabel: label,
+            ),
+          ),
+        ),
+        Flexible(
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              onTap: change == null ? null : () => change(!value),
+              child: Text(
+                label,
+                style: style?.copyWith(
+                  color: change == null ? t.disabled : t.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

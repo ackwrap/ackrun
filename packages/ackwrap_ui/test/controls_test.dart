@@ -105,6 +105,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     var selected = 'a';
+    var checked = false;
     await tester.pumpWidget(
       MaterialApp(
         theme: ackwrapTheme(
@@ -131,6 +132,18 @@ void main() {
                 icon: Icons.refresh,
                 onPressed: () {},
               ),
+              AckwrapActionButton(
+                label: '查看',
+                icon: Icons.visibility_outlined,
+                size: AckwrapButtonSize.row,
+                onPressed: () {},
+              ),
+              AckwrapCheckbox(
+                label: '启用规则',
+                inline: true,
+                value: false,
+                onChanged: (value) => checked = value,
+              ),
               AckwrapNavigationItem(
                 key: const ValueKey('touch-navigation'),
                 label: '节点管理',
@@ -150,11 +163,19 @@ void main() {
       find.byKey(const ValueKey('touch-select')),
       find.widgetWithText(TextButton, '筛选'),
       find.byTooltip('刷新'),
+      find.byType(AckwrapActionButton),
+      find.byType(Checkbox),
       find.byKey(const ValueKey('touch-navigation')),
       find.widgetWithText(FilledButton, '保存'),
     ]) {
       expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
     }
+    expect(
+      tester.getSize(find.byType(Checkbox)).width,
+      greaterThanOrEqualTo(48),
+    );
+    await tester.tap(find.byType(Checkbox));
+    expect(checked, isTrue);
     await tester.tap(find.byKey(const ValueKey('touch-select')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('第二项').hitTestable().last);

@@ -277,7 +277,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         final page = session.page;
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
-        final hasRail = constraints.maxWidth >= (isLibrary ? 1024 : 650);
+        final isWebLayout = isLibrary || page == DesktopPage.routing;
+        final hasRail = constraints.maxWidth >= (isWebLayout ? 1024 : 650);
         final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
         return Scaffold(
@@ -315,7 +316,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (page == DesktopPage.overview ||
-                            (isLibrary && session.libraryApi != null))
+                            (isLibrary && session.libraryApi != null) ||
+                            (page == DesktopPage.routing && _routing != null))
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,

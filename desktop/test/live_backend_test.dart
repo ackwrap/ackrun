@@ -394,6 +394,11 @@ void main() {
         }
 
         final routing = RoutingApi(api.workspaceRequest);
+        expect(
+          (await routing.listGeoAssets()).map((item) => item.type),
+          containsAll(['GeoIP', 'GeoSite']),
+        );
+        expect(await routing.listRuleSubscriptions(), isEmpty);
         final rule = await routing.createRule(
           RouteRuleDraft(
             name: 'Desktop manual rule fixture',

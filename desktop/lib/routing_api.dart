@@ -1,6 +1,7 @@
 import 'dart:io' show InternetAddress, InternetAddressType;
 
 import 'ackwrap_api.dart' show ApiException;
+import 'library_label.dart';
 import 'workspace_request.dart';
 
 enum ManualRouteType {
@@ -174,17 +175,37 @@ class RouteRuleChanged implements Exception {
 
 class DesktopRouteSubscription {
   const DesktopRouteSubscription._({
+    required this.id,
     required this.name,
     required this.tag,
     required this.enabled,
     required this.format,
     required this.syncStatus,
     required this.syncProgress,
+    required this.useProxy,
+    required this.syncMode,
+    required this.syncTime,
+    required this.syncDay,
   });
 
-  final String name, tag, format, syncStatus;
+  final int id;
+  final String name, tag, format, syncStatus, syncMode, syncTime;
+  final int? syncDay;
   final bool enabled;
+  final bool? useProxy;
   final double syncProgress;
+}
+
+class DesktopGeoAsset {
+  const DesktopGeoAsset._(
+    this.name,
+    this.type,
+    this.available,
+    this.syncStatus,
+  );
+
+  final String name, type, syncStatus;
+  final bool available;
 }
 
 class RoutingApi {
@@ -193,8 +214,9 @@ class RoutingApi {
   final WorkspaceRequest _request;
   static const _rulesPath = ['rules'];
   static const _invalidResponse = ApiException('响应不符合 Ackwrap 路由规则 API 格式。');
-  static final _unsafeSubscriptionName = RegExp(r'://|[@?=#/\\\x00-\x1f\x7f]');
+  static final _unsafeSubscriptionName = RegExp(r'[@?=#/\\]');
   static final _subscriptionTag = RegExp(r'^[a-zA-Z0-9_-]+$');
+  static final _syncTime = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
 
   Future<List<DesktopRouteRule>> listRules() async {
     final data = await _request('GET', _rulesPath);
@@ -212,6 +234,35 @@ class RoutingApi {
     final data = await _request('GET', ['rules', 'subscriptions']);
     if (data is! List) throw _invalidResponse;
     return List.unmodifiable(data.map(_parseSubscription));
+  }
+
+  /// Reads status from the local store, without updating or querying Geo data.
+  Future<List<DesktopGeoAsset>> listGeoAssets() async {
+    final data = await _request('GET', ['rules', 'geo']);
+    if (data is! List) throw _invalidResponse;
+    return List.unmodifiable(
+      data.map((item) {
+        if (item case {
+          'id': final int id,
+          'name': final String name,
+          'type': final String type,
+          'available': final bool available,
+          'sync_status': final String status,
+        } when id > 0) {
+          return DesktopGeoAsset._(
+            libraryDisplayLabel(name, 'Geo 数据库 #$id'),
+            switch (type) {
+              'geoip' => 'GeoIP',
+              'geosite' => 'GeoSite',
+              _ => 'Geo',
+            },
+            available,
+            status,
+          );
+        }
+        throw _invalidResponse;
+      }),
+    );
   }
 
   Future<DesktopRouteRule> createRule(RouteRuleDraft draft) async {
@@ -316,16 +367,34 @@ class RoutingApi {
       'sync_status': final String status,
       'sync_progress': final num progress,
     } when id > 0 && progress >= 0 && progress <= 100) {
-      final name = rawName.trim();
+      final time = data['sync_time'];
       return DesktopRouteSubscription._(
-        name: name.isEmpty || _unsafeSubscriptionName.hasMatch(name)
+        id: id,
+        name: _unsafeSubscriptionName.hasMatch(rawName)
             ? '规则订阅 #$id'
-            : name,
+            : libraryDisplayLabel(rawName, '规则订阅 #$id'),
         tag: _subscriptionTag.hasMatch(tag) ? tag : '—',
         enabled: enabled,
-        format: format,
+        format: const {'auto', 'source', 'binary', 'clash'}.contains(format)
+            ? format
+            : '—',
         syncStatus: status,
         syncProgress: progress.toDouble(),
+        useProxy: switch (data['use_proxy']) {
+          final bool value => value,
+          _ => null,
+        },
+        syncMode: switch (data['sync_mode']) {
+          final String mode
+              when const {'off', 'daily', 'weekly', 'monthly'}.contains(mode) =>
+            mode,
+          _ => '',
+        },
+        syncTime: time is String && _syncTime.hasMatch(time) ? time : '—',
+        syncDay: switch (data['sync_weekday']) {
+          final int day when day >= 0 && day <= 31 => day,
+          _ => null,
+        },
       );
     }
     throw _invalidResponse;

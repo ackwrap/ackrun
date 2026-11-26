@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../ackwrap_api.dart' show ApiException;
 import '../routing_api.dart';
 
 part 'routing_rule_editor.dart';
+part 'routing_rule_list.dart';
 part 'routing_rule_rows.dart';
 part 'routing_subscriptions.dart';
 
@@ -36,11 +38,16 @@ enum _RuleStatus {
 }
 
 class _RoutingPageState extends State<RoutingPage> {
+  final _scroll = ScrollController();
+  final _search = TextEditingController();
   List<DesktopRouteRule>? _rules;
+  late Future<_RuleRead<DesktopGeoAsset>> _geo;
+  late Future<_RuleRead<DesktopRouteSubscription>> _subscriptions;
   String? _loadError;
   String _keyword = '';
   String _typeFilter = '';
   _RuleStatus _statusFilter = _RuleStatus.all;
+  bool _filtersOpen = false;
   bool _reading = false;
   bool _writing = false;
   bool _dialogOpen = false;
@@ -49,11 +56,17 @@ class _RoutingPageState extends State<RoutingPage> {
   Route<Object?>? _dialogRoute;
 
   bool get _busy => _reading || _writing || _dialogOpen;
-  bool get _canWrite => !_busy && _rules != null && _loadError == null;
+  bool get _canWrite =>
+      !_reading && !_writing && _rules != null && _loadError == null;
+  bool get _filtered =>
+      _keyword.isNotEmpty ||
+      _typeFilter.isNotEmpty ||
+      _statusFilter != _RuleStatus.all;
 
   @override
   void initState() {
     super.initState();
+    _readMetadata();
     _requestRefresh();
   }
 
@@ -67,19 +80,39 @@ class _RoutingPageState extends State<RoutingPage> {
       _reading = false;
       _writing = false;
       _dismissDialog();
+      _readMetadata();
       _requestRefresh();
     } else if (oldWidget.refreshRevision != widget.refreshRevision) {
-      _requestRefresh();
+      _refreshPage();
     }
   }
 
   @override
   void dispose() {
     _dismissDialog();
+    _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   bool _isCurrent(int revision) => mounted && revision == _connectionRevision;
+
+  void _readMetadata() {
+    _geo = _readRuleMetadata(widget.api.listGeoAssets, '无法读取 Geo 数据库状态。');
+    _readSubscriptions();
+  }
+
+  void _readSubscriptions() {
+    _subscriptions = _readRuleMetadata(
+      widget.api.listRuleSubscriptions,
+      '无法读取规则订阅，请刷新状态。',
+    );
+  }
+
+  void _refreshPage() {
+    setState(_readMetadata);
+    _requestRefresh();
+  }
 
   void _requestRefresh() {
     _refreshQueued = true;
@@ -112,7 +145,6 @@ class _RoutingPageState extends State<RoutingPage> {
 
   Future<void> _withDialog<T>(
     Widget Function(BuildContext, int) builder, {
-    bool barrierDismissible = true,
     Future<void> Function(int, T?)? onClose,
   }) async {
     if (_dialogOpen) return;
@@ -121,7 +153,8 @@ class _RoutingPageState extends State<RoutingPage> {
     final route = DialogRoute<T>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
-      barrierDismissible: barrierDismissible,
+      barrierColor: AckwrapTokens.of(context).overlay,
+      traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
       builder: (context) => builder(context, revision),
     );
     _dialogRoute = route;
@@ -195,12 +228,11 @@ class _RoutingPageState extends State<RoutingPage> {
           failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
         ),
       ),
-      barrierDismissible: false,
     );
   }
 
   Future<void> _toggle(DesktopRouteRule rule) async {
-    if (!_canWrite || !rule.canEdit) return;
+    if (!_canWrite || _dialogOpen || !rule.canEdit) return;
     final api = widget.api;
     final revision = _connectionRevision;
     final enabled = !rule.enabled;
@@ -240,11 +272,6 @@ class _RoutingPageState extends State<RoutingPage> {
   Future<void> _details(DesktopRouteRule rule) =>
       _withDialog<void>((_, _) => _RuleDetails(rule: rule));
 
-  Future<void> _subscriptions() {
-    final api = widget.api;
-    return _withDialog<void>((_, _) => _RuleSubscriptionsDialog(api: api));
-  }
-
   bool _matches(DesktopRouteRule rule) {
     if (_statusFilter != _RuleStatus.all &&
         rule.enabled != (_statusFilter == _RuleStatus.enabled)) {
@@ -275,106 +302,99 @@ class _RoutingPageState extends State<RoutingPage> {
     final visible =
         rules?.indexed.where((entry) => _matches(entry.$2)).toList() ?? [];
     final error = _loadError;
-    return Column(
-      children: [
-        SizedBox(
-          height: 3,
-          child: _reading || _writing
-              ? LinearProgressIndicator(
-                  semanticsLabel: _writing ? '正在保存规则草稿' : '正在读取路由规则',
-                )
-              : null,
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final inset = constraints.maxWidth >= 720 ? 24.0 : 12.0;
-              return CustomScrollView(
-                key: const ValueKey('routing-scroll'),
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 13, inset, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: _RoutingHeader(
-                        onOpenConfiguration: widget.onOpenConfiguration,
-                        busy: _writing || _dialogOpen,
-                      ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: _RoutingToolbar(
-                        visibleCount: rules == null ? null : visible.length,
-                        totalCount: rules?.length,
-                        status: _statusFilter,
-                        type: _typeFilter,
-                        onSearch: (text) => setState(() {
-                          _keyword = text.trim().toLowerCase();
-                        }),
-                        onStatusChanged: (value) =>
-                            setState(() => _statusFilter = value),
-                        onTypeChanged: (value) =>
-                            setState(() => _typeFilter = value),
-                        onRefresh: _busy ? null : _requestRefresh,
-                        onCreate: _canWrite ? _edit : null,
-                        onSubscriptions: _writing || _dialogOpen
-                            ? null
-                            : _subscriptions,
-                      ),
-                    ),
-                  ),
-                  if (error != null)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
-                      sliver: SliverToBoxAdapter(
-                        child: AckwrapNotice(
-                          message: rules == null
-                              ? error
-                              : '$error 下方为上次结果，暂不可修改。',
-                          isError: true,
-                        ),
-                      ),
-                    ),
-                  if (rules == null && error == null)
-                    const SliverToBoxAdapter(
-                      child: AckwrapEmptyState(message: '正在读取路由规则…'),
-                    )
-                  else if (rules != null && visible.isEmpty)
-                    SliverToBoxAdapter(
-                      child: AckwrapEmptyState(
-                        icon: rules.isEmpty
-                            ? Icons.alt_route_rounded
-                            : Icons.search_off,
-                        message: rules.isEmpty ? '暂无路由规则' : '没有符合当前筛选条件的规则',
-                      ),
-                    ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
-                    sliver: SliverList.builder(
-                      itemCount: visible.length,
-                      itemBuilder: (_, index) {
-                        final (position, rule) = visible[index];
-                        final editable = _canWrite && rule.canEdit;
-                        return _RuleRow(
-                          key: ValueKey('routing-rule:${rule.id}'),
-                          position: position + 1,
-                          rule: rule,
-                          onDetails: _dialogOpen ? null : () => _details(rule),
-                          onEdit: editable ? () => _edit(rule) : null,
-                          onToggle: editable ? () => _toggle(rule) : null,
-                          onDelete: editable ? () => _delete(rule) : null,
-                        );
-                      },
-                    ),
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 640;
+    final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
+    // The deployed page reserves the vertical scroll gutter on these layouts.
+    final end = inset + (width < 1600 ? 15 : 0);
+    final view = SingleChildScrollView(
+      key: const ValueKey('routing-scroll'),
+      controller: _scroll,
+      padding: EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, end, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RoutingHeading(narrow: narrow),
+          const SizedBox(height: 24),
+          _RoutingGeoSection(read: _geo),
+          const SizedBox(height: 16),
+          _RoutingSection(
+            key: const ValueKey('routing-list-section'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _RuleActionBar(
+                  onCreate: _canWrite ? _edit : null,
+                  onRefresh: _reading || _writing ? null : _refreshPage,
+                  filtersOpen: _filtersOpen,
+                  filtered: _filtered,
+                  onFilters: () => setState(() => _filtersOpen = !_filtersOpen),
+                ),
+                const SizedBox(height: 8),
+                _RoutingNote(
+                  onOpenConfiguration: _writing
+                      ? null
+                      : widget.onOpenConfiguration,
+                ),
+                if (_filtersOpen) ...[
+                  const SizedBox(height: 12),
+                  _RuleFilters(
+                    search: _search,
+                    status: _statusFilter,
+                    type: _typeFilter,
+                    visibleCount: visible.length,
+                    totalCount: rules?.length,
+                    onSearch: (text) =>
+                        setState(() => _keyword = text.trim().toLowerCase()),
+                    onStatus: (value) => setState(() => _statusFilter = value),
+                    onType: (value) => setState(() => _typeFilter = value),
+                    onClear: _filtered
+                        ? () => setState(() {
+                            _search.clear();
+                            _keyword = _typeFilter = '';
+                            _statusFilter = _RuleStatus.all;
+                          })
+                        : null,
                   ),
                 ],
-              );
-            },
+                if (_reading || _writing) ...[
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(
+                    semanticsLabel: _writing ? '正在保存规则草稿' : '正在读取路由规则',
+                  ),
+                ],
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  AckwrapNotice(
+                    message: rules == null ? error : '$error 下方为上次结果，暂不可修改。',
+                    isError: true,
+                  ),
+                ],
+                const SizedBox(height: 16),
+                _RoutingTable(
+                  rows: visible,
+                  message: rules == null
+                      ? (_reading ? '正在读取路由规则…' : '暂无规则数据')
+                      : rules.isEmpty
+                      ? '暂无路由规则'
+                      : '没有符合当前筛选条件的规则',
+                  onDetails: _details,
+                  onEdit: _canWrite ? _edit : null,
+                  onToggle: _canWrite ? _toggle : null,
+                  onDelete: _canWrite ? _delete : null,
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 16),
+          _RoutingSubscriptionsSection(
+            read: _subscriptions,
+            onRefresh: () => setState(_readSubscriptions),
+          ),
+        ],
+      ),
     );
+    return AckwrapScrollbar(controller: _scroll, child: view);
   }
 }
 
@@ -387,220 +407,3 @@ String _safeRoutingError(Object error, String fallback) => switch (error) {
   TimeoutException() => '本机服务响应超时。$fallback',
   _ => fallback,
 };
-
-class _RoutingHeader extends StatelessWidget {
-  const _RoutingHeader({required this.busy, this.onOpenConfiguration});
-
-  final bool busy;
-  final VoidCallback? onOpenConfiguration;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: Color.alphaBlend(
-        colors.primary.withValues(alpha: 0.07),
-        colors.surface,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(9),
-                    child: Icon(
-                      Icons.alt_route_rounded,
-                      color: colors.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '草稿与生效',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '规则修改只保存为草稿，不改变当前流量和防泄漏范围。请在「配置生成」中生成并保存，再「重载配置」才会应用。',
-              style: TextStyle(color: colors.onSurfaceVariant),
-            ),
-            if (onOpenConfiguration case final open?) ...[
-              const SizedBox(height: 4),
-              TextButton.icon(
-                onPressed: busy ? null : open,
-                icon: const Icon(Icons.description_outlined),
-                label: const Text('前往配置生成'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RoutingToolbar extends StatelessWidget {
-  const _RoutingToolbar({
-    required this.visibleCount,
-    required this.totalCount,
-    required this.status,
-    required this.type,
-    required this.onSearch,
-    required this.onStatusChanged,
-    required this.onTypeChanged,
-    this.onRefresh,
-    this.onCreate,
-    this.onSubscriptions,
-  });
-
-  final int? visibleCount, totalCount;
-  final _RuleStatus status;
-  final String type;
-  final ValueChanged<String> onSearch, onTypeChanged;
-  final ValueChanged<_RuleStatus> onStatusChanged;
-  final VoidCallback? onRefresh, onCreate, onSubscriptions;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('代理路由与设备规则', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              '可编辑普通直连或阻断规则。系统、设备及高级规则仅供查看，可按需在 Ackwrap WebUI 管理。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilledButton.icon(
-                  onPressed: onCreate,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('自定义规则'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onRefresh,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('刷新规则'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onSubscriptions,
-                  icon: const Icon(Icons.cloud_outlined),
-                  label: const Text('规则订阅'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final filterWidth = width >= 308 ? 150.0 : width;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SizedBox(
-                      width: width >= 560
-                          ? width - 2 * (filterWidth + 8)
-                          : width,
-                      child: TextField(
-                        key: const ValueKey('routing-search'),
-                        onChanged: onSearch,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        enableIMEPersonalizedLearning: false,
-                        decoration: const InputDecoration(
-                          hintText: '搜索名称或匹配值',
-                          prefixIcon: Icon(Icons.search_rounded),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: filterWidth,
-                      child: AckwrapSelect<_RuleStatus>(
-                        fieldKey: const ValueKey('routing-status-filter'),
-                        value: status,
-                        label: '状态',
-                        showLabel: false,
-                        items: [
-                          for (final item in _RuleStatus.values)
-                            DropdownMenuItem(
-                              value: item,
-                              child: Text(item.label),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) onStatusChanged(value);
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      width: filterWidth,
-                      child: AckwrapSelect<String>(
-                        fieldKey: const ValueKey('routing-type-filter'),
-                        value: type,
-                        label: '匹配类型',
-                        showLabel: false,
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('全部类型'),
-                          ),
-                          for (final item in ManualRouteType.values)
-                            DropdownMenuItem(
-                              value: item.wireName,
-                              child: Text(_manualTypeLabel(item)),
-                            ),
-                          const DropdownMenuItem(
-                            value: 'other',
-                            child: Text('其他类型'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) onTypeChanged(value);
-                        },
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            if (visibleCount != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                '显示 $visibleCount / $totalCount 条',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
