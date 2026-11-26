@@ -183,12 +183,12 @@ Go service (Gin)
 
 ### Validate
 
-Builds require Go 1.26.3+, Python 3.10+, and the initialized official `sing-box` submodule.
+Builds require Go 1.26.3+, Python 3.10+, and the initialized `sing-box` and `acktier` submodules.
 See the [embedded-core migration and acceptance plan](backend/EMBEDDED-CORE.md).
 
 ```bash
 # From the repository root
-git submodule update --init sing-box
+git submodule update --init -- sing-box acktier
 npm --prefix frontend ci
 npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...

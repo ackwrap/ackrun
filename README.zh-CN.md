@@ -145,11 +145,11 @@ Go 服务（Gin）
 
 ### 验证
 
-构建需要 Go 1.26.3+、Python 3.10+ 和已初始化的官方 `sing-box` 子模块，详见[核心迁移与验收记录](backend/EMBEDDED-CORE.md)。
+构建需要 Go 1.26.3+、Python 3.10+ 和已初始化的 `sing-box` 与 `acktier` 子模块，详见[核心迁移与验收记录](backend/EMBEDDED-CORE.md)。
 
 ```bash
 # 在仓库根目录执行
-git submodule update --init sing-box
+git submodule update --init -- sing-box acktier
 npm --prefix frontend ci
 npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...

@@ -91,14 +91,40 @@ Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
 兼容范围内，未随 IPK 开启；使用旧版其他可选功能的自定义文件仍应在升级前校验。
 对外分发前须审查 GPLv3 组合产物、对应源码和第三方告示（含 Cronet）。
 
+## Windows 上的 AckTier 组网
+
+用管理员权限启动 Ackwrap，通过 `POST /api/v1/acktier/start` 单独开启组网。
+首次加入时提交控制服务地址和入网密钥。
+
+```json
+{
+  "server_url": "https://control.example.com",
+  "auth_key": "replace-with-your-join-key"
+}
+```
+
+用 `GET /api/v1/acktier` 查看状态和网卡名称，用 `POST /api/v1/acktier/stop`
+单独停掉组网。Ackwrap 在进程内保留组网启用状态，切换核心模式时沿用数据目录中
+`.acktier-state.json` 的节点身份重新连接。重启 Ackwrap 后可再次调用启动接口。
+
+- TUN 或 TUN + Mixed 模式复用 sing-box 的单个 `system` TUN 网卡，状态为
+  `shared`。通过组网 IPv4 和 IPv6 地址访问对端。sing-box 继续管理代理路由
+  和 DNS，共享接口上的组网子网路由和 MagicDNS 需要单独接入。
+- Mixed-only 或核心停止时，AckTier SDK 自己创建名为 `acktier` 的 Wintun
+  网卡，状态为 `standalone`。将匹配系统架构的 `wintun.dll` 放在 Ackwrap
+  可执行文件旁。
+
+需要指定节点名、UDP 地址和端口或所有者信任配置时，可在启动请求中填写
+`hostname`、`udp_listen` 和 `owner_trust_file`。
+
 ## 本地复现
 
 在仓库根目录用 Go 1.26.3+、Python 3.10+、Git、Node.js 22。
-先初始化官方 `sing-box` 子模块（不需要上游的客户端子模块），将前端构建产物嵌入；
+先初始化 `sing-box` 和 `acktier` 子模块，将前端构建产物嵌入；
 不要使用现存的真实节点或数据目录。
 
 ```sh
-git submodule update --init sing-box
+git submodule update --init -- sing-box acktier
 npm --prefix frontend ci
 npm --prefix frontend run build
 python backend/scripts/embedded-core.py build ./...

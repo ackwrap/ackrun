@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 )
@@ -187,9 +188,10 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		return run.instance.Start()
 	}()
 	if startErr != nil {
+		failedBeforeTUN := errors.Is(startErr, acktier.ErrBeforeDevice)
 		startErr = fmt.Errorf("内嵌核心启动失败: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
 		closeErr := svc.closeEmbeddedRun(run)
-		if tunState.Enabled {
+		if tunState.Enabled && !failedBeforeTUN {
 			// Box.Start has already called Close, but does not return the
 			// cleanup error. A second Close cannot prove that TUN is gone.
 			closeErr = errors.Join(closeErr, errors.New("无法确认内嵌 TUN 启动失败后已清理，需退出 Ackwrap 后检查网络"))

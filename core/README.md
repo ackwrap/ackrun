@@ -10,7 +10,7 @@ wrapper repository or installed sing-box binary is required.
 From the repository root:
 
 ```sh
-git submodule update --init sing-box
+git submodule update --init -- sing-box acktier
 python backend/scripts/embedded-core.py build ./...
 ```
 

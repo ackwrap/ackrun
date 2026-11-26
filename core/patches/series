@@ -5,3 +5,4 @@
 0005-vless-encryption.patch
 0006-embedded-clash-reads.patch
 0007-embedded-rule-set-content.patch
+0008-embedded-tun-factory.patch

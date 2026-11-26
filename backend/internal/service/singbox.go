@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -38,6 +39,7 @@ type SingboxService struct {
 	deviceProtection   deviceProtectionFirewall
 	dnsmasqSupported   func() bool
 	embeddedCore       EmbeddedCore
+	ackTier            *acktier.Manager
 	runtimeAPISecret   string
 	embeddedRun        *embeddedRun // mu; retained until library close is confirmed
 	coreStartedAt      time.Time
@@ -71,13 +73,14 @@ var (
 )
 
 func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService, s *store.Store) *SingboxService {
-	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, embeddedCore: NewEmbeddedCore(), dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
+	mesh := acktier.NewManager(p.AckTierStatePath())
+	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{ackTier: mesh}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
 }
 
 // SetRuleSetContentService wires the shared content service during application
 // construction, before any requests or core lifecycle actions.
 func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
-	svc.embeddedCore = embeddedLibrary{ruleContent: content}
+	svc.embeddedCore = embeddedLibrary{ruleContent: content, ackTier: svc.ackTier}
 }
 
 func (svc *SingboxService) SetRuntimeAPISecret(secret string) {
@@ -185,6 +188,7 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	if err != nil {
 		return svc.failStartup(err, "final readiness failed")
 	}
+	svc.reconcileAckTier(plan.network.Enabled)
 	return response, nil
 }
 
@@ -420,26 +424,33 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
 			return nil, err
 		}
+		svc.reconcileAckTier(false)
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
 	}
 	if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
 		return nil, err
 	}
-	return svc.stop("manual stop request")
+	response, err := svc.stop("manual stop request")
+	if err == nil {
+		svc.reconcileAckTier(false)
+	}
+	return response, err
 }
 
 func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 	svc.closing.Store(true)
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	meshErr := svc.stopAckTier()
 	if !svc.IsRunning() {
-		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
+		return &model.ActionResponse{Success: true, Message: "service already stopped"}, meshErr
 	}
 	if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
-		return nil, err
+		return nil, errors.Join(err, meshErr)
 	}
 	// Stopping the management service is not a command to change core intent.
-	return svc.stop("Ackwrap backend shutdown")
+	response, err := svc.stop("Ackwrap backend shutdown")
+	return response, errors.Join(err, meshErr)
 }
 
 func (svc *SingboxService) stop(reason string) (*model.ActionResponse, error) {

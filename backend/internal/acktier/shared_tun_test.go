@@ -1,65 +1,142 @@
-//go:build with_gvisor
+//go:build windows && with_gvisor
 
-package sharedtun
+package acktier
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/acktier/pkg/acknet"
-	"github.com/ackwrap/acktier/pkg/client"
 	"github.com/ackwrap/acktier/pkg/types"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing-tun/gtcpip/checksum"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 )
 
-func TestAckTierAndSingBoxSharePacketDevice(t *testing.T) {
-	const mtu = 1280
-	ctx := t.Context()
+func TestAckTierSwitchesDeviceWithCore(t *testing.T) {
+	manager := NewManager("node.json")
 	card := newMemoryCard()
-	shared := newSharedTUN(card, "shared-test", mtu)
-	t.Cleanup(func() { _ = shared.Close() })
-	transport, peerTransport := loopbackUDP(t), loopbackUDP(t)
-	control := testControl(t, transport, peerTransport)
-
-	node, err := client.NewNode(client.NodeConfig{
-		TUNMode: client.TUNCustom, CustomTUN: shared.mesh, MTU: mtu, CustomUDPConn: transport,
-	})
+	var events []string
+	manager.openCore = func(options tun.Options) (*sharedTUN, error) {
+		events = append(events, "open-core")
+		return &sharedTUN{WinTun: card, options: options}, nil
+	}
+	manager.startSession = func(_ context.Context, _ Config, statePath string, shared *sharedTUN) (*meshSession, error) {
+		if statePath != "node.json" {
+			t.Fatal("device switch changed the node identity path")
+		}
+		mode, name := "standalone", standaloneName
+		if shared != nil {
+			mode, name = "shared", shared.options.Name
+		} else if slices.Contains(events, "open-core") {
+			select {
+			case <-card.closed:
+			default:
+				t.Fatal("starting a standalone device while the core card is open")
+			}
+		}
+		events = append(events, "start-"+mode)
+		return &meshSession{
+			mode: mode, name: name,
+			close: func() error {
+				events = append(events, "close-"+mode)
+				return nil
+			},
+		}, nil
+	}
+	ctx := t.Context()
+	status, err := manager.Start(ctx, Config{}, false)
+	if err != nil || status.Mode != "standalone" || status.InterfaceName != standaloneName {
+		t.Fatalf("start with Mixed: %+v, %v", status, err)
+	}
+	if _, err := manager.OpenCoreTUN(tun.Options{}, false); !errors.Is(err, ErrBeforeDevice) {
+		t.Fatalf("incompatible TUN start should leave standalone mesh running: %v", err)
+	}
+	device, err := manager.OpenCoreTUN(tun.Options{Name: "shared-test"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = node.Close() })
+	if err := device.Start(); err != nil {
+		t.Fatal(err)
+	}
+	manager.Reconcile(ctx, true)
+	if status := manager.Status(); status.Mode != "shared" || status.InterfaceName != "shared-test" {
+		t.Fatalf("switch to TUN: %+v", status)
+	}
+	if err := device.Close(); err != nil {
+		t.Fatal(err)
+	}
+	manager.Reconcile(ctx, false)
+	if status := manager.Status(); status.Mode != "standalone" {
+		t.Fatalf("switch back to Mixed: %+v", status)
+	}
+	if err := manager.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	manager.Reconcile(ctx, false)
+	want := []string{"start-standalone", "close-standalone", "open-core", "start-shared", "close-shared", "start-standalone", "close-standalone"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("device lifecycle: %v, want %v", events, want)
+	}
+}
+
+func TestAckTierAndSingBoxSharePacketDevice(t *testing.T) {
+	ctx := t.Context()
+	card := newMemoryCard()
+	peerTransport := loopbackUDP(t)
+	control := testControl(t)
 	peer := &acknet.Server{
 		Hostname: "peer", ControlURL: control.URL, CustomUDPConn: peerTransport, DisableDefaultBind: true,
 	}
 	t.Cleanup(func() { _ = peer.Close() })
-	upCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	upCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	up := client.UpOptions{ServerURL: control.URL, Hostname: "desktop", RelayMode: types.RelayModeOff}
-	if _, err := node.Up(upCtx, up); err != nil {
-		t.Fatal(err)
-	}
 	peerMap, err := peer.Up(upCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The first registration assigns the desktop an address; the second
-	// includes the now-registered peer in its control map.
-	localMap, err := node.Up(upCtx, up)
+	cfg := Config{ServerURL: control.URL, Hostname: "desktop", UDPListen: "127.0.0.1:0"}
+	const name = "shared-test"
+	var aliases meshAddresses
+	manager := NewManager(filepath.Join(t.TempDir(), "node.json"))
+	manager.openCore = func(options tun.Options) (*sharedTUN, error) {
+		return &sharedTUN{
+			WinTun: card, options: options,
+			addAliases: func(addresses meshAddresses) (func() error, error) {
+				aliases = addresses
+				return func() error { aliases = meshAddresses{}; return nil }, nil
+			},
+		}, nil
+	}
+	startProxy(t, ctx, manager)
+	if status := manager.Status(); status.Status != "stopped" {
+		t.Fatalf("starting sing-box enabled AckTier: %+v", status)
+	}
+	status, err := manager.Start(upCtx, cfg, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	startProxy(t, ctx, shared)
+	if status.Mode != "shared" || status.InterfaceName != name {
+		t.Fatalf("unexpected shared interface: %+v", status)
+	}
+	if aliases.ipv4 != netip.MustParsePrefix("100.64.0.2/10") || aliases.ipv6 != netip.MustParsePrefix("fd7a:115c:a1e0::2/48") {
+		t.Fatalf("unexpected AckTier address aliases %+v", aliases)
+	}
+	if ip, err := peer.Resolve(upCtx, "desktop"); err != nil || ip != aliases.ipv4.Addr() {
+		t.Fatalf("peer did not receive updated map: IP %v, error %v", ip, err)
+	}
 	if card.starts != 1 {
 		t.Fatalf("started the shared NIC %d times", card.starts)
 	}
@@ -76,8 +153,8 @@ func TestAckTierAndSingBoxSharePacketDevice(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = peerEcho.Close() })
 	for _, addresses := range [][2]netip.Addr{
-		{localMap.Self.IPv4, peerMap.Self.IPv4},
-		{localMap.Self.IPv6, peerMap.Self.IPv6},
+		{aliases.ipv4.Addr(), peerMap.Self.IPv4},
+		{aliases.ipv6.Addr(), peerMap.Self.IPv6},
 	} {
 		local := netip.AddrPortFrom(addresses[0], 32001)
 		target := netip.AddrPortFrom(addresses[1], udpPort(peerEcho))
@@ -92,28 +169,40 @@ func TestAckTierAndSingBoxSharePacketDevice(t *testing.T) {
 	}
 	t.Log("AckTier carried IPv4 and IPv6 in both directions on the same device")
 
-	if err := node.Close(); err != nil {
+	if err := manager.Stop(); err != nil {
 		t.Fatal(err)
+	}
+	if aliases != (meshAddresses{}) || manager.Status().Status != "stopped" {
+		t.Fatal("stopping AckTier left the shared mesh active")
 	}
 	exchangeUDP(t, card, echo, regularSource, regularTarget, "after-acktier-close")
 	t.Log("closing the logical AckTier device left sing-box forwarding")
 }
 
-func testControl(t *testing.T, desktop, peer net.PacketConn) *httptest.Server {
+func testControl(t *testing.T) *httptest.Server {
 	t.Helper()
 	peers := map[string]types.PeerNode{
 		"desktop": {
 			ID: 1, Name: "desktop", Online: true,
 			IPv4: netip.MustParseAddr("100.64.0.2"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::2"),
-			Endpoints: []types.Endpoint{{Proto: types.ProtoUDP, Addr: desktop.LocalAddr().String()}},
 		},
 		"peer": {
 			ID: 2, Name: "peer", Online: true,
 			IPv4: netip.MustParseAddr("100.64.0.3"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::3"),
-			Endpoints: []types.Endpoint{{Proto: types.ProtoUDP, Addr: peer.LocalAddr().String()}},
 		},
 	}
 	var mu sync.Mutex
+	var notify sync.Once
+	registered := make(chan struct{})
+	getMap := func(name string, revision uint64) types.NetMap {
+		nm := types.NetMap{Revision: revision, Self: peers[name]}
+		for other, peer := range peers {
+			if other != name && peer.NodeKey != (types.PublicKey{}) {
+				nm.Peers = append(nm.Peers, peer)
+			}
+		}
+		return nm
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/node/register":
@@ -130,16 +219,33 @@ func testControl(t *testing.T, desktop, peer net.PacketConn) *httptest.Server {
 				return
 			}
 			self.NodeKey, self.MachineKey = req.NodeKey, req.MachineKey
+			self.Endpoints = []types.Endpoint{{
+				Proto: types.ProtoUDP,
+				Addr:  netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), req.TransportPorts[types.ProtoUDP]).String(),
+			}}
 			peers[req.Hostname] = self
-			nm := types.NetMap{Revision: 1, Self: self}
-			for name, peer := range peers {
-				if name != req.Hostname && peer.NodeKey != (types.PublicKey{}) {
-					nm.Peers = append(nm.Peers, peer)
-				}
+			nm := getMap(req.Hostname, 1)
+			if len(nm.Peers) == 1 {
+				notify.Do(func() { close(registered) })
 			}
 			_ = json.NewEncoder(w).Encode(types.RegisterResponse{NodeToken: "test-token", NetMap: nm})
 		case "/api/v1/node/map/stream":
 			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			select {
+			case <-registered:
+			case <-r.Context().Done():
+				return
+			}
+			mu.Lock()
+			for name, self := range peers {
+				if self.NodeKey.String() == r.URL.Query().Get("nodeKey") {
+					nm := getMap(name, 2)
+					_ = json.NewEncoder(w).Encode(types.MapStreamEvent{Type: "netmap", NetMap: &nm})
+					break
+				}
+			}
+			mu.Unlock()
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 		case "/api/v1/node/heartbeat":

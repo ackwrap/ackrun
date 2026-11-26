@@ -1,4 +1,6 @@
-package sharedtun
+//go:build windows
+
+package acktier
 
 import (
 	"bytes"
@@ -11,6 +13,8 @@ import (
 	"github.com/ackwrap/acktier/pkg/client"
 	"github.com/ackwrap/acktier/pkg/types"
 	tun "github.com/sagernet/sing-tun"
+
+	"github.com/ackwrap/ackrun/internal/logging"
 )
 
 var (
@@ -22,21 +26,20 @@ var (
 // stack. AckTier reads its own queue and writes replies to the same device.
 type sharedTUN struct {
 	tun.WinTun
-	mesh     *meshDevice
-	close    sync.Once
-	closeErr error
+	options    tun.Options
+	manager    *Manager
+	addAliases func(meshAddresses) (func() error, error)
+	mesh       atomic.Pointer[meshDevice]
+	close      sync.Once
+	closeErr   error
 }
 
-func newSharedTUN(device tun.WinTun, name string, mtu int) *sharedTUN {
-	return &sharedTUN{
-		WinTun: device,
-		mesh: &meshDevice{
-			name:     name,
-			mtu:      mtu,
-			output:   device,
-			incoming: make(chan []byte, 256),
-			closed:   make(chan struct{}),
-		},
+func newMeshDevice(name string, mtu int) *meshDevice {
+	return &meshDevice{
+		name:     name,
+		mtu:      mtu,
+		incoming: make(chan []byte, 256),
+		closed:   make(chan struct{}),
 	}
 }
 
@@ -49,11 +52,15 @@ func (s *sharedTUN) ReadPacket() ([]byte, func(), error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		mesh := s.mesh.Load()
+		if mesh == nil {
+			return packet, release, nil
+		}
 		src, dst := packetAddresses(packet)
 		if !types.IsOverlayAddr(dst) {
 			return packet, release, nil
 		}
-		s.mesh.enqueue(packet, src)
+		mesh.enqueue(packet, src)
 		release()
 	}
 }
@@ -70,24 +77,40 @@ func (s *sharedTUN) Read(buffer []byte) (int, error) {
 	return copy(buffer, packet), nil
 }
 
+func (s *sharedTUN) Start() error {
+	if err := s.WinTun.Start(); err != nil {
+		return err
+	}
+	if s.manager != nil {
+		s.manager.sharedStarted(s)
+	}
+	return nil
+}
+
 func (s *sharedTUN) Close() error {
 	s.close.Do(func() {
-		_ = s.mesh.Close()
-		s.closeErr = s.WinTun.Close()
+		if s.manager == nil {
+			s.closeErr = s.WinTun.Close()
+		} else {
+			s.closeErr = s.manager.closeShared(s)
+		}
 	})
 	return s.closeErr
 }
 
-// The experiment routes peer IPs. The eventual Windows owner will use these
-// assigned addresses when configuring the shared interface.
 type meshAddresses struct {
-	ipv4 netip.Addr
-	ipv6 netip.Addr
+	ipv4 netip.Prefix
+	ipv6 netip.Prefix
+}
+
+func (a *meshAddresses) containsLocal(ip netip.Addr) bool {
+	return a != nil && ip.IsValid() && (ip == a.ipv4.Addr() || ip == a.ipv6.Addr())
 }
 
 type meshDevice struct {
 	name      string
 	mtu       int
+	outputMu  sync.RWMutex
 	output    io.Writer
 	incoming  chan []byte
 	closed    chan struct{}
@@ -99,19 +122,23 @@ func (d *meshDevice) Name() string { return d.name }
 func (d *meshDevice) MTU() int     { return d.mtu }
 
 func (d *meshDevice) Configure(ipv4, ipv6 netip.Prefix, _ []netip.Prefix) error {
-	if !ipv4.Addr().Is4() || !types.IsOverlayAddr(ipv4.Addr()) {
+	if ipv4.Masked() != types.OverlayIPv4Prefix {
 		return errors.New("AckTier assigned an invalid overlay IPv4 address")
 	}
-	if ipv6.IsValid() && (!ipv6.Addr().Is6() || !types.IsOverlayAddr(ipv6.Addr())) {
+	if ipv6.IsValid() && ipv6.Masked() != types.OverlayIPv6Prefix {
 		return errors.New("AckTier assigned an invalid overlay IPv6 address")
 	}
-	d.addresses.Store(&meshAddresses{ipv4: ipv4.Addr(), ipv6: ipv6.Addr()})
+	next := meshAddresses{ipv4: ipv4, ipv6: ipv6}
+	if !d.addresses.CompareAndSwap(nil, &next) && *d.addresses.Load() != next {
+		_ = d.Close()
+		logging.Error("core.acktier", "AckTier 组网地址已改变，请重新启动组网")
+		return errors.New("AckTier assigned a different address to the running TUN")
+	}
 	return nil
 }
 
 func (d *meshDevice) enqueue(packet []byte, source netip.Addr) {
-	addresses := d.addresses.Load()
-	if addresses == nil || !source.IsValid() || (source != addresses.ipv4 && source != addresses.ipv6) {
+	if !d.addresses.Load().containsLocal(source) || len(d.incoming) == cap(d.incoming) {
 		return
 	}
 	select {
@@ -145,10 +172,19 @@ func (d *meshDevice) ReadPacket(buffer []byte) (int, error) {
 }
 
 func (d *meshDevice) WritePacket(packet []byte) error {
+	_, destination := packetAddresses(packet)
+	if !d.addresses.Load().containsLocal(destination) {
+		return nil
+	}
+	d.outputMu.RLock()
+	defer d.outputMu.RUnlock()
 	select {
 	case <-d.closed:
 		return io.ErrClosedPipe
 	default:
+	}
+	if d.output == nil {
+		return io.ErrClosedPipe
 	}
 	n, err := d.output.Write(packet)
 	if err == nil && n != len(packet) {
@@ -157,10 +193,31 @@ func (d *meshDevice) WritePacket(packet []byte) error {
 	return err
 }
 
+func (d *meshDevice) connect(output io.Writer) error {
+	d.outputMu.Lock()
+	defer d.outputMu.Unlock()
+	select {
+	case <-d.closed:
+		return io.ErrClosedPipe
+	default:
+		d.output = output
+		return nil
+	}
+}
+
+func (d *meshDevice) disconnect() {
+	d.outputMu.Lock()
+	defer d.outputMu.Unlock()
+	d.output = nil
+}
+
 // AckTier owns only its logical device. Closing it leaves the shared NIC
 // available to sing-box.
 func (d *meshDevice) Close() error {
-	d.close.Do(func() { close(d.closed) })
+	d.close.Do(func() {
+		close(d.closed)
+		d.disconnect()
+	})
 	return nil
 }
 

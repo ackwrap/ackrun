@@ -1,11 +1,10 @@
-//go:build with_gvisor
+//go:build windows && with_gvisor
 
-package sharedtun
+package acktier
 
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"testing"
 
 	"github.com/sagernet/gvisor/pkg/buffer"
@@ -14,47 +13,13 @@ import (
 	"github.com/sagernet/gvisor/pkg/tcpip/link/channel"
 	"github.com/sagernet/gvisor/pkg/tcpip/stack"
 	box "github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
+	tuninbound "github.com/sagernet/sing-box/protocol/tun"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service"
 )
-
-// Only the TUN factory is supplied by the test platform. The embedded
-// interface deliberately fails the test if this configuration calls an
-// unexpected platform capability.
-type memoryPlatform struct {
-	adapter.PlatformInterface
-	device *sharedTUN
-	opened bool
-}
-
-func (p *memoryPlatform) Initialize(adapter.NetworkManager) error                { return nil }
-func (p *memoryPlatform) UsePlatformAutoDetectInterfaceControl() bool            { return false }
-func (p *memoryPlatform) UsePlatformInterface() bool                             { return true }
-func (p *memoryPlatform) ProcessPlatformOptions(option.TunPlatformOptions) error { return nil }
-func (p *memoryPlatform) UsePlatformDefaultInterfaceMonitor() bool               { return false }
-func (p *memoryPlatform) UsePlatformNetworkInterfaces() bool                     { return false }
-func (p *memoryPlatform) UnderNetworkExtension() bool                            { return false }
-func (p *memoryPlatform) UsePlatformConnectionOwnerFinder() bool                 { return false }
-func (p *memoryPlatform) UsePlatformNeighborResolver() bool                      { return false }
-func (p *memoryPlatform) MyInterfaceAddress() []netip.Addr                       { return nil }
-
-func (p *memoryPlatform) UsePlatformWIFIMonitor() bool { return false }
-func (p *memoryPlatform) ClearDNSCache()               {}
-
-func (p *memoryPlatform) OpenInterface(options *tun.Options, _ option.TunPlatformOptions) (tun.Tun, error) {
-	if p.opened {
-		return nil, errors.New("sing-box opened the shared interface twice")
-	}
-	if options.Name != p.device.mesh.Name() || options.MTU != uint32(p.device.mesh.MTU()) {
-		return nil, errors.New("sing-box and AckTier disagree on the interface name or MTU")
-	}
-	p.opened = true
-	return &memoryStackDevice{sharedTUN: p.device}, nil
-}
 
 // The real Windows server uses the system stack. The memory adapter supplies
 // the gVisor link interface so the test exercises sing-box without installing
@@ -69,7 +34,7 @@ func (d *memoryStackDevice) WritePacket(packet *stack.PacketBuffer) (int, error)
 
 func (d *memoryStackDevice) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
 	endpoint := &memoryLink{
-		Endpoint: channel.New(0, uint32(d.mesh.MTU()), ""),
+		Endpoint: channel.New(0, d.options.MTU, ""),
 		device:   d,
 	}
 	go func() {
@@ -115,10 +80,21 @@ func (l *memoryLink) WritePackets(packets stack.PacketBufferList) (int, tcpip.Er
 	return packets.Len(), nil
 }
 
-func startProxy(t *testing.T, ctx context.Context, device *sharedTUN) {
+func startProxy(t *testing.T, ctx context.Context, manager *Manager) {
 	t.Helper()
 	ctx = include.Context(ctx)
-	ctx = service.ContextWith[adapter.PlatformInterface](ctx, &memoryPlatform{device: device})
+	opened := false
+	ctx = service.ContextWith[tuninbound.DeviceFactory](ctx, func(options tun.Options) (tun.Tun, error) {
+		if opened {
+			return nil, errors.New("sing-box opened the shared interface twice")
+		}
+		opened = true
+		device, err := manager.OpenCoreTUN(options, true)
+		if err != nil {
+			return nil, err
+		}
+		return &memoryStackDevice{sharedTUN: device.(*sharedTUN)}, nil
+	})
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(`{
 		"log": {"disabled": true},
 		"inbounds": [{
