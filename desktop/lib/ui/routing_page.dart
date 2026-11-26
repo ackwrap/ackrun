@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../node_groups_api.dart' show NodeGroupKind;
@@ -19,10 +20,12 @@ part 'routing_geo_schedule.dart';
 part 'routing_rule_editor.dart';
 part 'routing_rule_geo_tags.dart';
 part 'routing_rule_list.dart';
+part 'routing_rule_mixed.dart';
 part 'routing_rule_rows.dart';
+part 'routing_rule_sharing.dart';
+part 'routing_strategy_editor.dart';
 part 'routing_subscriptions.dart';
 part 'routing_subscription_dialogs.dart';
-part 'routing_subscription_strategy.dart';
 
 class RoutingPage extends StatefulWidget {
   const RoutingPage({
@@ -65,6 +68,7 @@ class _RoutingPageState extends State<RoutingPage> {
   bool _reading = false;
   bool _writing = false;
   bool _sorting = false;
+  bool _sharing = false;
   bool _dialogOpen = false;
   bool _refreshQueued = false;
   int _connectionRevision = 0;
@@ -94,6 +98,7 @@ class _RoutingPageState extends State<RoutingPage> {
       _reading = false;
       _writing = false;
       _sorting = false;
+      _sharing = false;
       _dismissDialog();
       _requestRefresh();
     } else if (oldWidget.refreshRevision != widget.refreshRevision) {
@@ -230,7 +235,7 @@ class _RoutingPageState extends State<RoutingPage> {
     }
   }
 
-  Future<void> _confirmGeoDraft(
+  Future<void> _confirmRuleDraft(
     RoutingApi api,
     int revision,
     RouteRuleDraft draft,
@@ -254,7 +259,7 @@ class _RoutingPageState extends State<RoutingPage> {
     });
   }
 
-  Future<bool> _configureGeoStrategy(
+  Future<bool> _configureRuleStrategy(
     RoutingApi api,
     int revision,
     RouteRuleDraft draft,
@@ -262,12 +267,12 @@ class _RoutingPageState extends State<RoutingPage> {
     if (!_isCurrent(revision) || _strategyDialogs.isOpen) return false;
     final result = await _strategyDialogs.show<bool>(
       context,
-      (_) => _NewRuleStrategy(
+      (_) => _RuleStrategyDialog.forNewRule(
         name: draft.name,
         load: api.loadRuleReferenceOptions,
         onSave: (strategy, options) => _runWrite(
           revision,
-          () => _confirmGeoDraft(
+          () => _confirmRuleDraft(
             api,
             revision,
             draft,
@@ -275,16 +280,8 @@ class _RoutingPageState extends State<RoutingPage> {
           ),
           refreshOnSuccess: false,
         ),
-        pick: (selected, onChanged) => _strategyDialogs.show<void>(
-          context,
-          (_) => SourceGroupPicker(
-            options: api.referenceNodes,
-            selected: selected,
-            onChanged: onChanged,
-          ),
-          nested: true,
-          dismissible: true,
-        ),
+        pick: (selected, onChanged) =>
+            _pickRuleStrategyNodes(api, selected, onChanged),
       ),
       dismissible: true,
     );
@@ -299,6 +296,52 @@ class _RoutingPageState extends State<RoutingPage> {
     return true;
   }
 
+  Future<void> _editRuleStrategy(DesktopRouteRule rule) async {
+    if (!_canWrite || !rule.canEditStrategy) return;
+    final api = widget.api;
+    await _withDialog<bool>(
+      (_, revision) => _RuleStrategyDialog.forExistingRule(
+        load: () => api.loadRuleStrategy(rule),
+        onSave: (edit, draft) => _runWrite(
+          revision,
+          () => api.saveRuleStrategy(
+            edit,
+            draft,
+            isCurrent: () => _isCurrent(revision),
+          ),
+          refreshOnSuccess: true,
+        ),
+        pick: (selected, onChanged, {required single}) =>
+            _pickRuleStrategyNodes(api, selected, onChanged, single: single),
+      ),
+      onClose: (_, saved) async {
+        if (saved != true) return;
+        AckwrapToastHost.show(
+          context,
+          '代理策略已保存为草稿，尚未生效。',
+          kind: AckwrapToastKind.success,
+        );
+      },
+    );
+  }
+
+  Future<void> _pickRuleStrategyNodes(
+    RoutingApi api,
+    Set<String> selected,
+    ValueChanged<Set<String>> onChanged, {
+    bool single = false,
+  }) => _strategyDialogs.show<void>(
+    context,
+    (_) => SourceGroupPicker(
+      options: api.referenceNodes,
+      selected: selected,
+      onChanged: onChanged,
+      single: single,
+    ),
+    nested: true,
+    dismissible: true,
+  );
+
   Future<void> _addGeo() => _edit(null, true);
 
   Future<void> _edit([DesktopRouteRule? rule, bool newGeo = false]) async {
@@ -309,19 +352,21 @@ class _RoutingPageState extends State<RoutingPage> {
         api: api,
         newGeo: newGeo,
         existing: rule,
-        configureProxy: (draft) => _configureGeoStrategy(api, revision, draft),
+        configureProxy: (draft) => _configureRuleStrategy(api, revision, draft),
         onSave: (draft) {
           Future<DesktopRouteRule> save() => rule == null
               ? api.createRule(draft)
               : api.updateRule(rule, draft);
+          final verify =
+              draft.type.supportsAdvancedActions ||
+              rule?.manualType?.supportsAdvancedActions == true;
           return _write(
             revision,
-            () => draft.type.isGeo
-                ? _confirmGeoDraft(api, revision, draft, save)
-                : save(),
+            () =>
+                verify ? _confirmRuleDraft(api, revision, draft, save) : save(),
             success: rule == null ? '规则草稿已添加，尚未生效。' : '规则草稿已更新，尚未生效。',
             failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
-            refreshOnSuccess: !draft.type.isGeo,
+            refreshOnSuccess: !verify,
           );
         },
       ),
@@ -368,6 +413,79 @@ class _RoutingPageState extends State<RoutingPage> {
 
   Future<void> _details(DesktopRouteRule rule) =>
       _withDialog<void>((_, _) => _RuleDetails(rule: rule));
+
+  bool get _canShareOrImport => _canWrite && !_dialogOpen && !_sharing;
+
+  Future<void> _shareRules() async {
+    if (!_canShareOrImport) return;
+    final revision = _connectionRevision;
+    final api = widget.api;
+    setState(() => _sharing = true);
+    try {
+      final share = await api.shareRules();
+      if (!_isCurrent(revision)) return;
+      try {
+        await Clipboard.setData(ClipboardData(text: share.code));
+      } catch (_) {
+        _showWriteError(revision, '无法复制规则分享码，请检查剪贴板后重试。');
+        return;
+      }
+      if (!mounted || revision != _connectionRevision) return;
+      AckwrapToastHost.show(
+        context,
+        '规则分享码已复制，共 ${share.ruleCount} 条自定义规则',
+        kind: AckwrapToastKind.success,
+      );
+    } catch (error) {
+      _showWriteError(revision, _safeRoutingError(error, '规则分享失败，请重试。'));
+    } finally {
+      if (_isCurrent(revision)) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _openRuleImport() async {
+    if (!_canShareOrImport) return;
+    final api = widget.api;
+    await _withDialog<RuleImportResult>(
+      (_, revision) => _RuleImportDialog(
+        commit: (code) => _importRules(api, revision, code),
+      ),
+      onClose: (revision, result) async {
+        if (result == null || !mounted || revision != _connectionRevision) {
+          return;
+        }
+        AckwrapToastHost.show(
+          context,
+          '规则导入完成：新增 ${result.created}，更新 ${result.updated}',
+          kind: AckwrapToastKind.success,
+        );
+      },
+    );
+  }
+
+  Future<RuleImportResult> _importRules(
+    RoutingApi api,
+    int revision,
+    String code,
+  ) async {
+    late RuleImportResult result;
+    await _runWrite(revision, () async {
+      result = await api.importRules(code);
+      if (!_isCurrent(revision)) throw const RouteRuleChanged();
+      List<DesktopRouteRule> rules;
+      try {
+        rules = await api.listRules();
+      } catch (_) {
+        throw const _RuleImportReadbackFailed();
+      }
+      if (!_isCurrent(revision)) throw const RouteRuleChanged();
+      setState(() {
+        _rules = rules;
+        _loadError = null;
+      });
+    }, refreshOnSuccess: false);
+    return result;
+  }
 
   Future<void> _reorder(List<DesktopRouteRule> snapshot, List<int> ids) async {
     if (!_canWrite ||
@@ -486,6 +604,16 @@ class _RoutingPageState extends State<RoutingPage> {
                       Icons.filter_alt_outlined,
                       () => setState(() => _filtersOpen = !_filtersOpen),
                     ),
+                    (
+                      _sharing ? '分享中…' : '分享',
+                      Icons.share_outlined,
+                      _canShareOrImport ? _shareRules : null,
+                    ),
+                    (
+                      '导入',
+                      Icons.file_upload_outlined,
+                      _canShareOrImport ? _openRuleImport : null,
+                    ),
                     ('GEO 规则', Icons.add, _canWrite ? _addGeo : null),
                     ('自定义规则', Icons.add, _canWrite ? _edit : null),
                     (
@@ -549,6 +677,7 @@ class _RoutingPageState extends State<RoutingPage> {
                       : '没有符合当前筛选条件的规则',
                   onDetails: _details,
                   onEdit: _canWrite ? _edit : null,
+                  onEditStrategy: _canWrite ? _editRuleStrategy : null,
                   onToggle: _canWrite ? _toggle : null,
                   onDelete: _canWrite ? _delete : null,
                   sort: rules == null

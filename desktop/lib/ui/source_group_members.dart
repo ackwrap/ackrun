@@ -165,11 +165,13 @@ class SourceGroupPicker extends StatefulWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
+    this.single = false,
   });
 
   final LibraryOptionsApi options;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
+  final bool single;
 
   @override
   State<SourceGroupPicker> createState() => _SourceGroupPickerState();
@@ -249,6 +251,19 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
     }
   }
 
+  void _select(NodeGroupMember node) {
+    setState(() {
+      if (widget.single) {
+        _selection
+          ..clear()
+          ..add(node.uid);
+      } else if (!_selection.remove(node.uid)) {
+        _selection.add(node.uid);
+      }
+    });
+    widget.onChanged({..._selection});
+  }
+
   @override
   Widget build(BuildContext context) => AckwrapDialog(
     panelKey: const ValueKey('node-group-picker'),
@@ -290,12 +305,13 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
             key: ValueKey((_keyword, _offset)),
             nodes: _nodes,
             selected: _selection,
-            onSelect: (node) {
-              setState(() {
-                if (!_selection.remove(node.uid)) _selection.add(node.uid);
-              });
-              widget.onChanged({..._selection});
-            },
+            onSelect: _select,
+            onSelectAndClose: widget.single
+                ? (node) {
+                    _select(node);
+                    Navigator.of(context).pop();
+                  }
+                : null,
           ),
         if (_total > _pageSize || _offset > 0)
           AckwrapPagination(
@@ -321,12 +337,14 @@ class _GroupMemberTable extends StatelessWidget {
     this.details = false,
     this.selected = const {},
     this.onSelect,
+    this.onSelectAndClose,
   });
 
   final List<NodeGroupMember>? nodes;
   final bool details;
   final Set<String> selected;
   final ValueChanged<NodeGroupMember>? onSelect;
+  final ValueChanged<NodeGroupMember>? onSelectAndClose;
 
   @override
   Widget build(BuildContext context) {
@@ -340,11 +358,29 @@ class _GroupMemberTable extends StatelessWidget {
         : 36 + textScale.scale(33) * items.length;
     final limit = viewport.height * (details ? .60 : .55);
     final bounded = items.isNotEmpty && estimatedHeight > limit;
-    Widget check(NodeGroupMember row, {bool card = false}) => SourceGroupCheck(
-      label: '选择 ${row.name}',
-      value: selected.contains(row.uid),
-      large: card,
-      onChanged: onSelect == null ? null : () => onSelect!(row),
+    final single = onSelectAndClose != null;
+    Widget check(NodeGroupMember row, {bool card = false}) => single
+        ? Semantics(
+            label: '选择 ${row.name}',
+            child: Radio<String>(
+              key: ValueKey('node-group-picker-choice:${row.uid}'),
+              value: row.uid,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+            ),
+          )
+        : SourceGroupCheck(
+            label: '选择 ${row.name}',
+            value: selected.contains(row.uid),
+            large: card,
+            onChanged: onSelect == null ? null : () => onSelect!(row),
+          );
+    Widget choose(NodeGroupMember row) => AckwrapActionButton(
+      key: ValueKey('node-group-picker-select:${row.uid}'),
+      label: '选择',
+      icon: Icons.check,
+      size: AckwrapButtonSize.row,
+      onPressed: () => onSelectAndClose!(row),
     );
     List<(String, String)> fields(NodeGroupMember n) => [
       ('协议', details ? n.protocol.toUpperCase() : n.protocol),
@@ -368,13 +404,14 @@ class _GroupMemberTable extends StatelessWidget {
               ('延迟', 164),
               ('状态', 214),
             ]
-          : const [
+          : [
               ('选择', 128),
               ('节点名称', 255),
               ('协议', 146),
               ('订阅来源', 191),
               ('延迟', 128),
               ('状态', 222),
+              if (single) ('操作', 84),
             ],
       cardViewportWidth: 640,
       minimumWidth: 820,
@@ -403,6 +440,7 @@ class _GroupMemberTable extends StatelessWidget {
           child: AckwrapTableText(items[index].name, strong: details),
         ),
         for (final (_, value) in fields(items[index])) AckwrapTableText(value),
+        if (single) choose(items[index]),
       ],
       compactRow: (_, index) => AckwrapTableCard(
         title: items[index].name,
@@ -420,10 +458,20 @@ class _GroupMemberTable extends StatelessWidget {
             ],
           ),
         ],
-        actions: const [],
+        actions: [if (single) choose(items[index])],
       ),
     );
-    if (!bounded) return table;
-    return SizedBox(height: math.max(100, limit), child: table);
+    final picker = single
+        ? RadioGroup<String>(
+            groupValue: selected.length == 1 ? selected.single : null,
+            onChanged: (uid) {
+              final row = items.where((node) => node.uid == uid).firstOrNull;
+              if (row != null) onSelect?.call(row);
+            },
+            child: table,
+          )
+        : table;
+    if (!bounded) return picker;
+    return SizedBox(height: math.max(100, limit), child: picker);
   }
 }

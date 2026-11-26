@@ -67,6 +67,7 @@ When tests fail, distinguish regressions introduced by the current changes from 
 
 ## Data and Runtime Boundaries
 
+- Exclude device rules (`source_ip_cidr`) from native desktop migration. Keep device-rule creation and MAC/IP/CIDR and direct-domain allowlist editing in the WebUI; do not count these controls as desktop parity gaps.
 - Do not expose real node connection data, subscription credentials, API tokens, SSH private keys, or other secrets in tool output, chat, logs, or remote systems. During investigation, output only names, protocols, and redacted sources. Do not print production databases, configurations, or complete sharing links. Use synthetic examples for reproduction.
 - The default development listener is `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080`. Remote listening must also set `ACKWRAP_API_TOKEN`. Operating production services or real nodes must stay within the user's current authorization.
 - New features require observable success and failure paths, key business logs, and an executable minimal verification. These are delivery requirements, not approval gates for every investigation or editing step.

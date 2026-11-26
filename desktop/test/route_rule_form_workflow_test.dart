@@ -217,6 +217,201 @@ void main() {
     });
   }
 
+  for (final width in [1440, 420]) {
+    testWidgets('mixed conditions add, remove, preview and save at $width px', (
+      tester,
+    ) async {
+      await _fixture(tester, width, (fixture) async {
+        final type = _key('routing-mixed-type:0');
+        final input = _key('routing-mixed-value:0');
+        final add = _key('routing-mixed-add');
+        final save = _key('routing-rule-save');
+        final panel = _key('routing-rule-editor-panel');
+        bool closed() => panel.evaluate().isEmpty;
+        const first = 'first.example.invalid';
+        const second = 'second.example.invalid';
+        const name = '合成混合规则';
+
+        await _open(tester, label: '自定义规则');
+        await _enter(tester, _key('routing-rule-values'), first);
+        await _choose(tester, 'routing-rule-type', '混合规则');
+        expect(_input(tester, 'routing-mixed-value:0'), first);
+        await _tap(tester, add);
+        await _enter(
+          tester,
+          _key('routing-mixed-value:1'),
+          'discard.example.invalid',
+        );
+        await _tap(tester, _key('routing-mixed-delete:1'));
+        await _choose(tester, 'routing-rule-type', '域名后缀');
+        expect(_input(tester, 'routing-rule-values'), first);
+        await _tap(tester, find.text('取消'));
+        await _until(tester, closed, 'mixed form cancellation');
+        expect(fixture.writes, isEmpty);
+
+        await _open(tester, label: '自定义规则');
+        await _enter(tester, _key('routing-rule-name'), name);
+        await _choose(tester, 'routing-rule-type', '混合规则');
+        final dialogWidth = tester.getSize(panel).width;
+        final typesInline =
+            tester.getRect(input).left > tester.getRect(type).right;
+        final previewBesideForm =
+            tester.getRect(_key('routing-draft-preview')).left >
+            tester.getRect(_key('routing-rule-name')).right;
+        expect(typesInline, width >= 640);
+        expect(previewBesideForm, width >= 1024);
+        expect(
+          tester
+              .widget<DropdownButtonFormField<ManualRouteType>>(type)
+              .initialValue,
+          ManualRouteType.domainSuffix,
+        );
+        expect(_preview(tester), []);
+        await _enter(tester, input, first);
+        var index = 1;
+        for (final (label, value) in [
+          ('IP CIDR', '2001:db8::/32'),
+          ('GeoSite', GeoRuleFixture.customTag),
+          ('域名后缀', second),
+          ('规则集', 'fixture-rule-set'),
+        ]) {
+          await _tap(tester, add);
+          if (label != '域名后缀') {
+            await _choose(tester, 'routing-mixed-type:$index', label);
+          }
+          await _enter(tester, _key('routing-mixed-value:$index'), value);
+          if (label == 'GeoSite') {
+            await tester.pump(const Duration(milliseconds: 220));
+            await _until(
+              tester,
+              () => _tagRequests(
+                fixture,
+              ).any((query) => query['q'] == GeoRuleFixture.customTag),
+              'inline GeoSite query',
+            );
+          }
+          index++;
+        }
+        await _choose(tester, 'routing-rule-action', '策略 proxy');
+        await _tap(tester, _key('routing-rule-invert'));
+        final preview = _preview(tester);
+        expect(preview, [
+          {
+            'domain_suffix': [first, second],
+            'action': 'route',
+            'outbound': 'proxy',
+            'invert': true,
+          },
+          {
+            'ip_cidr': ['2001:db8::/32'],
+            'action': 'route',
+            'outbound': 'proxy',
+            'invert': true,
+          },
+          {
+            'rule_set': [
+              'geosite-${GeoRuleFixture.customTag}',
+              'fixture-rule-set',
+            ],
+            'action': 'route',
+            'outbound': 'proxy',
+            'invert': true,
+          },
+        ]);
+        await _tap(tester, save);
+        await _wait(
+          tester,
+          find.text(GeoRuleFixture.groupName),
+          'mixed strategy options',
+        );
+        expect(fixture.writes, isEmpty); // Opening the strategy is not a save.
+        await _tap(tester, _key('reference-strategy-group:7'));
+        await _tap(tester, _key('reference-strategy-save'));
+        await _wait(tester, _key('routing-rule:100'), 'created mixed row');
+        await _until(tester, closed, 'mixed editor after create');
+        final createdValues = [
+          'domain_suffix:$first',
+          'ip_cidr:2001:db8::/32',
+          'geosite:${GeoRuleFixture.customTag}',
+          'domain_suffix:$second',
+          'rule_set:fixture-rule-set',
+        ];
+        expect(fixture.rules[100]!['values'], createdValues);
+        expect(_rowWith(100, createdValues.join(', ')), findsOneWidget);
+        final binding = fixture.mixedBindings['100'];
+        expect(binding, containsPair('referenced_group_ids', [7]));
+        expect(fixture.writes.single['body'], {
+          ..._mixedRuleBody(name, createdValues, 0),
+          'strategy': binding,
+        });
+
+        await _tap(tester, _key('routing-edit:100'));
+        expect(
+          tester.widget<TextFormField>(_key('routing-rule-name')).enabled,
+          isFalse,
+        );
+        expect(_input(tester, 'routing-mixed-value:1'), '2001:db8::/32');
+        await _tap(tester, _key('routing-mixed-delete:1'));
+        expect(
+          _input(tester, 'routing-mixed-value:1'),
+          GeoRuleFixture.customTag,
+        );
+        final geo = _key('routing-mixed-value:1');
+        await _enter(tester, geo, 'unknown-fixture');
+        await _tap(tester, save);
+        await _wait(
+          tester,
+          find.textContaining('未能确认规则已保存'),
+          'mixed save rejection',
+        );
+        expect(_input(tester, 'routing-mixed-value:1'), 'unknown-fixture');
+        expect(fixture.rules[100]!['values'], createdValues);
+        await _enter(tester, geo, GeoRuleFixture.siteTag);
+        await _tap(tester, save);
+        await _wait(tester, find.text('规则草稿已更新，尚未生效。'), 'verified mixed edit');
+        await _until(tester, closed, 'mixed editor after update');
+        final updatedValues = [
+          'domain_suffix:$first',
+          'geosite:${GeoRuleFixture.siteTag}',
+          'domain_suffix:$second',
+          'rule_set:fixture-rule-set',
+        ];
+        expect(_rowWith(100, updatedValues.join(', ')), findsOneWidget);
+        expect(fixture.rules[100]!['values'], updatedValues);
+        expect(fixture.mixedBindings['100'], binding);
+        expect(
+          fixture.writes.last['body'],
+          _mixedRuleBody(name, updatedValues, 10),
+        );
+        expect(fixture.writes.map((item) => item['status']), [200, 400, 200]);
+        for (final saved in [fixture.writes.first, fixture.writes.last]) {
+          expect(fixture.calls[fixture.calls.indexOf(saved) + 1], {
+            'method': 'GET',
+            'path': '/api/v1/rules',
+            'status': 200,
+          });
+        }
+        if (Platform.environment['ACKWRAP_MIXED_RULE_EVIDENCE']
+            case final dir?) {
+          await tester.runAsync(() async {
+            await File('$dir/flutter-$width.json').writeAsString(
+              const JsonEncoder.withIndent('  ').convert({
+                'width': width,
+                'height': 900,
+                'dialogWidth': dialogWidth,
+                'typesInline': typesInline,
+                'previewBesideForm': previewBesideForm,
+                'preview': preview,
+                'cancelWrites': 0,
+                ...fixture.receipt,
+              }),
+            );
+          });
+        }
+      });
+    });
+  }
+
   testWidgets('stale and failed GEO search leaves selected draft untouched', (
     tester,
   ) async {
@@ -271,7 +466,66 @@ void main() {
       expect(fixture.writes, isEmpty);
     });
   });
+
+  test('mixed legacy delimiter, validation, and outbound preview', () {
+    expect(parseMixedRouteCondition(' ip_cidr = 2001:db8::/32 '), (
+      type: ManualRouteType.ipCidr,
+      value: '2001:db8::/32',
+    ));
+    for (final wire in [
+      'source_ip_cidr:192.0.2.1',
+      'mixed:domain:example.invalid',
+      'domain_suffix:',
+      'ip_cidr:192.0.2.0/33',
+      'geoip:!cn',
+    ]) {
+      expect(
+        RouteRuleDraft.validateValues(ManualRouteType.mixed, [wire]),
+        isNotNull,
+      );
+    }
+    expect(
+      previewRouteRuleDraft(
+        RouteRuleDraft(
+          name: '合成绕过规则',
+          type: ManualRouteType.mixed,
+          values: ['process_name:fixture.exe', 'geoip:US', 'rule_set:fixture'],
+          action: ManualRouteAction.bypass,
+          enabled: true,
+          invert: false,
+        ),
+      ),
+      [
+        {
+          'process_name': ['fixture.exe'],
+          'action': 'bypass',
+        },
+        {
+          'rule_set': ['geoip-us', 'fixture'],
+          'action': 'bypass',
+        },
+      ],
+    );
+  });
 }
+
+Finder _rowWith(int id, String values) =>
+    find.descendant(of: _key('routing-rule:$id'), matching: find.text(values));
+
+Map<String, Object?> _mixedRuleBody(
+  String name,
+  List<String> values,
+  int priority,
+) => {
+  'name': name,
+  'enabled': true,
+  'priority': priority,
+  'rule_type': 'mixed',
+  'values': values,
+  'direct_domains': [],
+  'outbound': 'proxy',
+  'invert': true,
+};
 
 Iterable<Map<String, String>> _tagRequests(GeoRuleFixture fixture) => fixture
     .calls
@@ -324,7 +578,7 @@ Object? _preview(WidgetTester tester) {
   return jsonDecode(tester.widget<SelectableText>(output).data!);
 }
 
-Future<void> _open(WidgetTester tester) async {
+Future<void> _open(WidgetTester tester, {String label = 'GEO 规则'}) async {
   final editor = _key('routing-rule-editor-panel');
   await _until(
     tester,
@@ -334,7 +588,7 @@ Future<void> _open(WidgetTester tester) async {
   final menu = find.byTooltip('展开规则操作');
   if (menu.evaluate().isNotEmpty) {
     await _tap(tester, menu);
-    final geo = find.widgetWithText(MenuItemButton, 'GEO 规则');
+    final geo = find.widgetWithText(MenuItemButton, label);
     await _until(
       tester,
       () => tester.widget<MenuItemButton>(geo).onPressed != null,
@@ -342,7 +596,7 @@ Future<void> _open(WidgetTester tester) async {
     );
     await _tap(tester, geo);
   } else {
-    final geo = find.widgetWithText(AckwrapActionButton, 'GEO 规则');
+    final geo = find.widgetWithText(AckwrapActionButton, label);
     await _until(
       tester,
       () => tester.widget<AckwrapActionButton>(geo).onPressed != null,

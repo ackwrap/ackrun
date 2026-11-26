@@ -5,20 +5,22 @@ String _manualTypeLabel(ManualRouteType type) => switch (type) {
   ManualRouteType.domainSuffix => '域名后缀',
   ManualRouteType.domainKeyword => '域名关键词',
   ManualRouteType.ipCidr => 'IP CIDR',
+  ManualRouteType.processName => '进程名称',
   ManualRouteType.geoIp => 'GeoIP',
   ManualRouteType.geoSite => 'GeoSite',
+  ManualRouteType.ruleSet => '规则集',
+  ManualRouteType.mixed => '混合规则',
 };
 
 String _ruleName(DesktopRouteRule rule) => rule.isFinal ? '最终策略' : rule.name;
 
 String _ruleTypeLabel(DesktopRouteRule rule) {
   if (rule.isFinal) return '最终规则';
-  if (rule.manualType case final type?) return _manualTypeLabel(type);
+  if (ManualRouteType.fromWireName(rule.ruleType) case final type?) {
+    return _manualTypeLabel(type);
+  }
   return switch (rule.ruleType) {
     'source_ip_cidr' => '设备规则（DNS 跟随）',
-    'process_name' => '进程名称',
-    'rule_set' => '规则集',
-    'mixed' => '混合规则',
     '' => '未知类型',
     final type => type,
   };
@@ -78,6 +80,7 @@ class _RoutingTable extends StatelessWidget {
     required this.onDetails,
     this.sort,
     this.onEdit,
+    this.onEditStrategy,
     this.onToggle,
     this.onDelete,
   });
@@ -85,7 +88,10 @@ class _RoutingTable extends StatelessWidget {
   final List<(int, DesktopRouteRule)> rows;
   final String message;
   final ValueChanged<DesktopRouteRule> onDetails;
-  final ValueChanged<DesktopRouteRule>? onEdit, onToggle, onDelete;
+  final ValueChanged<DesktopRouteRule>? onEdit,
+      onEditStrategy,
+      onToggle,
+      onDelete;
   final TableRowReorder? sort;
 
   // The deployed fixed-layout column widths sum to 1200 px; a narrower
@@ -227,6 +233,16 @@ class _RoutingTable extends StatelessWidget {
           icon: Icons.edit_outlined,
           size: AckwrapButtonSize.row,
           onPressed: onEdit == null ? null : () => onEdit!(rule),
+        ),
+      if (rule.canEditStrategy)
+        AckwrapActionButton(
+          key: ValueKey('routing-edit-strategy:${rule.id}'),
+          label: '编辑策略',
+          icon: Icons.tune,
+          size: AckwrapButtonSize.row,
+          onPressed: onEditStrategy == null
+              ? null
+              : () => onEditStrategy!(rule),
         ),
       if (rule.canDelete)
         AckwrapActionButton(

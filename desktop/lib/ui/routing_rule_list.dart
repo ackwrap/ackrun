@@ -277,10 +277,11 @@ class _RuleFilters extends StatelessWidget {
       items: [
         const DropdownMenuItem(value: '', child: Text('全部类型')),
         for (final type in ManualRouteType.values)
-          DropdownMenuItem(
-            value: type.wireName,
-            child: Text(_manualTypeLabel(type)),
-          ),
+          if (type.supportsStandaloneEditor)
+            DropdownMenuItem(
+              value: type.wireName,
+              child: Text(_manualTypeLabel(type)),
+            ),
         const DropdownMenuItem(value: 'other', child: Text('其他类型')),
       ],
       onChanged: (value) {

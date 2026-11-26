@@ -18,50 +18,35 @@ class _GeoTagSearch extends StatefulWidget {
   State<_GeoTagSearch> createState() => _GeoTagSearchState();
 }
 
-class _GeoTagSearchState extends State<_GeoTagSearch> {
-  final _text = TextEditingController();
-  final _focus = FocusNode();
+mixin _GeoTagLookup<T extends StatefulWidget> on State<T> {
   Timer? _timer;
   List<String> _tags = const [];
   String? _notice, _error;
   int _request = 0;
   bool _loading = false;
 
-  bool get _site => widget.type == ManualRouteType.geoSite;
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_onFocus);
-  }
-
-  @override
-  void didUpdateWidget(_GeoTagSearch oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled && !widget.enabled) {
-      _timer?.cancel();
-      _request++;
-      _loading = false;
-    }
-  }
+  RoutingApi get _lookupApi;
+  ManualRouteType get _lookupType;
+  bool get _lookupEnabled;
+  String get _lookupFailure;
 
   @override
   void dispose() {
     _timer?.cancel();
-    _focus.dispose();
-    _text.dispose();
     super.dispose();
   }
 
-  void _onFocus() {
-    if (_focus.hasFocus && widget.enabled) _search(immediate: true);
+  void _cancelLookup() {
+    _timer?.cancel();
+    _request++;
+    _loading = false;
   }
 
-  void _search({bool immediate = false}) {
-    if (!widget.enabled) return;
+  void _searchGeoTags(String value, {bool immediate = false}) {
+    if (!_lookupEnabled) return;
     _timer?.cancel();
     final revision = ++_request;
-    final query = _text.text.trim();
+    final query = value.trim();
     final valid = validGeoTagQuery(query);
     setState(() {
       _loading = valid;
@@ -80,9 +65,9 @@ class _GeoTagSearchState extends State<_GeoTagSearch> {
   }
 
   Future<void> _load(String query, int revision) async {
-    if (!mounted || !widget.enabled || revision != _request) return;
+    if (!mounted || !_lookupEnabled || revision != _request) return;
     try {
-      final result = await widget.api.searchGeoRuleTags(widget.type, query);
+      final result = await _lookupApi.searchGeoRuleTags(_lookupType, query);
       if (!mounted || revision != _request) return;
       setState(() {
         _tags = result.tags;
@@ -92,10 +77,46 @@ class _GeoTagSearchState extends State<_GeoTagSearch> {
     } catch (error) {
       if (!mounted || revision != _request) return;
       setState(() {
-        _error = _geoError(error, '标签加载失败，请重新搜索或手动添加。');
+        _error = _geoError(error, _lookupFailure);
         _loading = false;
       });
     }
+  }
+}
+
+class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+
+  bool get _site => widget.type == ManualRouteType.geoSite;
+  @override
+  RoutingApi get _lookupApi => widget.api;
+  @override
+  ManualRouteType get _lookupType => widget.type;
+  @override
+  bool get _lookupEnabled => widget.enabled;
+  @override
+  String get _lookupFailure => '标签加载失败，请重新搜索或手动添加。';
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (_focus.hasFocus) _searchGeoTags(_text.text, immediate: true);
+    });
+  }
+
+  @override
+  void didUpdateWidget(_GeoTagSearch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled) _cancelLookup();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
   }
 
   void _add(String value) {
@@ -108,12 +129,10 @@ class _GeoTagSearchState extends State<_GeoTagSearch> {
       );
       return;
     }
-    _timer?.cancel();
-    _request++;
     _text.clear();
     setState(() {
+      _cancelLookup();
       _error = null;
-      _loading = false;
     });
     widget.onAdd(tag);
   }
@@ -135,7 +154,7 @@ class _GeoTagSearchState extends State<_GeoTagSearch> {
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
         textInputAction: TextInputAction.done,
-        onChanged: (_) => _search(),
+        onChanged: _searchGeoTags,
         onEditingComplete: () {},
         onSubmitted: _add,
         decoration: InputDecoration(

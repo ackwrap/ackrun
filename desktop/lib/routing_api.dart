@@ -11,6 +11,9 @@ import 'reorder_ids.dart';
 import 'workspace_request.dart';
 
 part 'geo_database_api.dart';
+part 'mixed_route_rule.dart';
+part 'rule_sharing_api.dart';
+part 'rule_strategy_api.dart';
 part 'rule_subscriptions_api.dart';
 part 'rule_subscription_reference_api.dart';
 
@@ -19,13 +22,21 @@ enum ManualRouteType {
   domainSuffix('domain_suffix'),
   domainKeyword('domain_keyword'),
   ipCidr('ip_cidr'),
+  processName('process_name'),
   geoIp('geoip'),
-  geoSite('geosite');
+  geoSite('geosite'),
+  ruleSet('rule_set'),
+  mixed('mixed');
 
   const ManualRouteType(this.wireName);
 
   final String wireName;
   bool get isGeo => this == geoIp || this == geoSite;
+  bool get supportsStandaloneEditor => this != processName && this != ruleSet;
+  bool get supportsAdvancedActions => isGeo || this == mixed;
+
+  static ManualRouteType? fromWireName(String name) =>
+      values.where((type) => type.wireName == name).firstOrNull;
 }
 
 enum ManualRouteAction {
@@ -83,25 +94,32 @@ class DesktopRouteRule {
 
   bool get isDeviceRule => ruleType == 'source_ip_cidr';
 
+  bool get canEditStrategy => !isSystemRule && outbound == 'proxy';
+
   bool get fixedOrder =>
       isFinal || systemKey == 'ad_block' || (isSystemRule && name == '广告拦截');
 
-  ManualRouteType? get manualType => ManualRouteType.values
-      .where((type) => type.wireName == ruleType)
-      .firstOrNull;
+  ManualRouteType? get manualType {
+    final type = ManualRouteType.fromWireName(ruleType);
+    return type?.supportsStandaloneEditor == true ? type : null;
+  }
 
   ManualRouteAction? get manualAction => ManualRouteAction.values
       .where((action) => action.wireName == outbound)
       .firstOrNull;
 
-  bool get canEdit =>
-      !isSystemRule &&
-      manualType != null &&
-      manualAction != null &&
-      (manualType!.isGeo || manualAction!.isSimple) &&
-      directDomains.isEmpty;
+  bool get canEdit {
+    final type = manualType, action = manualAction;
+    return !isSystemRule &&
+        type != null &&
+        action != null &&
+        (type.supportsAdvancedActions || action.isSimple) &&
+        directDomains.isEmpty &&
+        (type != ManualRouteType.mixed ||
+            values.every((value) => parseMixedRouteCondition(value) != null));
+  }
 
-  // GEO matching can be edited without changing its bound proxy strategy.
+  // Matching conditions can be edited without changing the proxy binding.
   bool get canDelete => canEdit && manualAction != ManualRouteAction.proxy;
 
   bool _sameEditableSnapshot(DesktopRouteRule other) =>
@@ -155,6 +173,17 @@ class RouteRuleDraft {
         .map((value) => value.trim())
         .where((value) => value.isNotEmpty);
     if (values.isEmpty) return '请输入至少一个匹配值。';
+    if (type == ManualRouteType.mixed) {
+      for (final (index, value) in values.indexed) {
+        final condition = parseMixedRouteCondition(value);
+        if (condition == null) return '第 ${index + 1} 条条件的匹配类型无效。';
+        final error = validateMixedRouteCondition(
+          condition.type,
+          condition.value,
+        );
+        if (error != null) return '第 ${index + 1} 条条件：$error';
+      }
+    }
     if (type == ManualRouteType.ipCidr && !values.every(_isIpOrPrefix)) {
       return '请每行输入一个有效的 IPv4 / IPv6 地址或 CIDR。';
     }
@@ -193,7 +222,8 @@ class RouteRuleDraft {
   Map<String, Object?> _body(int priority) {
     final error = validateName(name) ?? validateValues(type, values);
     if (error != null) throw ArgumentError(error);
-    if (!type.isGeo && !action.isSimple) {
+    if (!type.supportsStandaloneEditor ||
+        (!type.supportsAdvancedActions && !action.isSimple)) {
       throw UnsupportedError('此匹配类型不支持该出站动作。');
     }
     return {
@@ -202,7 +232,7 @@ class RouteRuleDraft {
       'priority': priority,
       'rule_type': type.wireName,
       'values': values,
-      if (type.isGeo) 'direct_domains': <String>[],
+      if (type.supportsAdvancedActions) 'direct_domains': <String>[],
       'outbound': action.wireName,
       'invert': invert,
     };
@@ -280,7 +310,7 @@ class RoutingApi {
       if (strategy == null || options == null) {
         throw ArgumentError('请先配置代理策略。');
       }
-      body['strategy'] = _newRuleStrategyBody(draft.name, strategy, options);
+      body['strategy'] = _ruleStrategyBody(draft.name, strategy, options);
     }
     return _parseRule(await _request('POST', _rulesPath, body: body));
   }
@@ -294,7 +324,7 @@ class RoutingApi {
             draft.action == ManualRouteAction.proxy) &&
         !(existing.outbound == 'proxy' &&
             draft.action == ManualRouteAction.proxy &&
-            draft.type.isGeo &&
+            draft.type.supportsAdvancedActions &&
             draft.name == existing.name)) {
       throw UnsupportedError('请在 WebUI 中修改代理策略绑定。');
     }

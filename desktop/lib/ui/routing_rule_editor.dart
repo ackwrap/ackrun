@@ -23,6 +23,7 @@ class _RuleEditorState extends State<_RuleEditor> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _values;
+  final _mixed = <_MixedConditionDraft>[];
   static const _emojis = [
     '🌐',
     '🤖',
@@ -46,6 +47,10 @@ class _RuleEditorState extends State<_RuleEditor> {
 
   bool get _boundProxy => widget.existing?.outbound == 'proxy';
 
+  Iterable<String> get _mixedValues => _mixed.map(
+    (row) => formatMixedRouteCondition(row.condition.type, row.condition.value),
+  );
+
   RouteRuleDraft get _draft => RouteRuleDraft(
     name: _boundProxy
         ? widget.existing!.name
@@ -53,7 +58,9 @@ class _RuleEditorState extends State<_RuleEditor> {
         ? _name.text
         : '$_emoji ${_name.text.trim()}',
     type: _type,
-    values: _values.text.split('\n'),
+    values: _type == ManualRouteType.mixed
+        ? _mixedValues
+        : _values.text.split('\n'),
     action: _action,
     enabled: _enabled,
     invert: _invert,
@@ -81,6 +88,14 @@ class _RuleEditorState extends State<_RuleEditor> {
         (widget.newGeo ? ManualRouteAction.proxy : ManualRouteAction.direct);
     _enabled = rule?.enabled ?? true;
     _invert = rule?.invert ?? false;
+    if (_type == ManualRouteType.mixed) {
+      _mixed.addAll(
+        rule!.values.map(
+          (value) => _MixedConditionDraft(parseMixedRouteCondition(value)!),
+        ),
+      );
+      if (_mixed.isEmpty) _mixed.add(_MixedConditionDraft.empty());
+    }
   }
 
   @override
@@ -121,6 +136,31 @@ class _RuleEditorState extends State<_RuleEditor> {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
+    });
+  }
+
+  void _changeType(ManualRouteType? value) {
+    if (value == null || value == _type) return;
+    setState(() {
+      if (value == ManualRouteType.mixed) {
+        for (final raw in _values.text.split('\n')) {
+          final text = raw.trim();
+          if (text.isNotEmpty) {
+            _mixed.add(_MixedConditionDraft((type: _type, value: text)));
+          }
+        }
+        if (_mixed.isEmpty) _mixed.add(_MixedConditionDraft.empty());
+      } else if (_type == ManualRouteType.mixed) {
+        _values.text = _mixed
+            .map((row) => row.condition.value.trim())
+            .where((text) => text.isNotEmpty)
+            .join('\n');
+        _mixed.clear();
+      }
+      _type = value;
+      if (!value.supportsAdvancedActions && !_action.isSimple) {
+        _action = ManualRouteAction.direct;
+      }
     });
   }
 
@@ -221,23 +261,14 @@ class _RuleEditorState extends State<_RuleEditor> {
                 value: _type,
                 items: [
                   for (final item in ManualRouteType.values)
-                    if (!_boundProxy || item.isGeo)
+                    if (item.supportsStandaloneEditor &&
+                        (!_boundProxy || item.supportsAdvancedActions))
                       DropdownMenuItem(
                         value: item,
                         child: Text(_manualTypeLabel(item)),
                       ),
                 ],
-                onChanged: _saving
-                    ? null
-                    : (value) {
-                        if (value == null) return;
-                        setState(() {
-                          _type = value;
-                          if (!value.isGeo && !_action.isSimple) {
-                            _action = ManualRouteAction.direct;
-                          }
-                        });
-                      },
+                onChanged: _saving ? null : _changeType,
               ),
             ),
             field(
@@ -248,8 +279,9 @@ class _RuleEditorState extends State<_RuleEditor> {
                 items: [
                   for (final item in ManualRouteAction.values)
                     if (item.isSimple ||
-                        (_type.isGeo && item == ManualRouteAction.bypass) ||
-                        (_type.isGeo &&
+                        (_type.supportsAdvancedActions &&
+                            item == ManualRouteAction.bypass) ||
+                        (_type.supportsAdvancedActions &&
                             item == ManualRouteAction.proxy &&
                             (widget.existing == null || _boundProxy)))
                       DropdownMenuItem(
@@ -276,64 +308,75 @@ class _RuleEditorState extends State<_RuleEditor> {
             'OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP 且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS 映射。',
             style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
           ),
-        field(
-          '匹配值',
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
-              SizedBox(
-                height: 210,
-                child: TextFormField(
-                  key: const ValueKey('routing-rule-values'),
-                  controller: _values,
-                  expands: true,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  enabled: !_saving,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  keyboardType: TextInputType.multiline,
-                  onChanged: (_) => setState(() {}),
-                  validator: (text) => RouteRuleDraft.validateValues(
-                    _type,
-                    (text ?? '').split('\n'),
-                  ),
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
-                  decoration: InputDecoration(
-                    hintText: switch (_type) {
-                      ManualRouteType.geoIp => 'cn\nprivate\nus',
-                      ManualRouteType.geoSite =>
-                        'geolocation-!cn\nyoutube\ngoogle',
-                      ManualRouteType.ipCidr => '192.0.2.0/24\n2001:db8::/32',
-                      _ => 'google.com\ntelegram.org\ngithub.com',
-                    },
-                    errorMaxLines: 3,
-                    enabledBorder: t.dark
-                        ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
-                        : null,
+        if (_type == ManualRouteType.mixed)
+          _MixedRuleConditions(
+            rows: _mixed,
+            api: widget.api,
+            enabled: !_saving,
+            onAdd: () =>
+                setState(() => _mixed.add(_MixedConditionDraft.empty())),
+            onDelete: (row) => setState(() => _mixed.remove(row)),
+            onChange: (row, value) => setState(() => row.condition = value),
+          )
+        else
+          field(
+            '匹配值',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                SizedBox(
+                  height: 210,
+                  child: TextFormField(
+                    key: const ValueKey('routing-rule-values'),
+                    controller: _values,
+                    expands: true,
+                    maxLines: null,
+                    textAlignVertical: TextAlignVertical.top,
+                    enabled: !_saving,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
+                    keyboardType: TextInputType.multiline,
+                    onChanged: (_) => setState(() {}),
+                    validator: (text) => RouteRuleDraft.validateValues(
+                      _type,
+                      (text ?? '').split('\n'),
+                    ),
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontFamily: 'monospace',
+                    ),
+                    decoration: InputDecoration(
+                      hintText: switch (_type) {
+                        ManualRouteType.geoIp => 'cn\nprivate\nus',
+                        ManualRouteType.geoSite =>
+                          'geolocation-!cn\nyoutube\ngoogle',
+                        ManualRouteType.ipCidr => '192.0.2.0/24\n2001:db8::/32',
+                        _ => 'google.com\ntelegram.org\ngithub.com',
+                      },
+                      errorMaxLines: 3,
+                      enabledBorder: t.dark
+                          ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
+                          : null,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                switch (_type) {
-                  ManualRouteType.geoSite =>
-                    '填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。',
-                  ManualRouteType.geoIp =>
-                    '填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。',
-                  _ => '每行一个值，保存时自动清理空行和重复项。',
-                },
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: t.tertiary,
-                  fontWeight: FontWeight.w400,
+                Text(
+                  switch (_type) {
+                    ManualRouteType.geoSite =>
+                      '填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。',
+                    ManualRouteType.geoIp =>
+                      '填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。',
+                    _ => '每行一个值，保存时自动清理空行和重复项。',
+                  },
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: t.tertiary,
+                    fontWeight: FontWeight.w400,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         if (_type.isGeo)
           _GeoTagSearch(
             key: ValueKey(_type),
@@ -382,6 +425,7 @@ class _RuleEditorState extends State<_RuleEditor> {
     );
     final preview = _RulePreview(
       draft: _draft,
+      mixedValues: _type == ManualRouteType.mixed ? _mixedValues : null,
       key: const ValueKey('routing-draft-preview'),
     );
     return PopScope<bool>(
@@ -453,38 +497,18 @@ class _RuleEditorState extends State<_RuleEditor> {
 /// Only previews the currently supported local draft, not the full config,
 /// and never calls the backend while the user types.
 class _RulePreview extends StatelessWidget {
-  const _RulePreview({super.key, required this.draft});
+  const _RulePreview({super.key, required this.draft, this.mixedValues});
 
   final RouteRuleDraft draft;
+  final Iterable<String>? mixedValues;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final type = Theme.of(context).textTheme;
-    final prefix = '${draft.type.wireName}-';
-    final json = const JsonEncoder.withIndent('  ').convert([
-      {
-        if (draft.type.isGeo)
-          'rule_set': [
-            for (final value in draft.values)
-              if (validGeoRuleTag(draft.type, value))
-                value.toLowerCase().startsWith(prefix)
-                    ? value.toLowerCase()
-                    : '$prefix${value.toLowerCase()}',
-          ]
-        else
-          draft.type.wireName: draft.values,
-        if (draft.action == ManualRouteAction.block)
-          'action': 'reject'
-        else if (draft.action == ManualRouteAction.bypass)
-          'action': 'bypass'
-        else ...{
-          'action': 'route',
-          'outbound': draft.action.wireName,
-        },
-        if (draft.invert) 'invert': true,
-      },
-    ]);
+    final json = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(previewRouteRuleDraft(draft, mixedValues: mixedValues));
     return Container(
       decoration: BoxDecoration(
         color: t.base,
