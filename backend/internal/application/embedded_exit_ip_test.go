@@ -2,6 +2,7 @@ package application
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -27,7 +28,7 @@ import (
 	singservice "github.com/sagernet/sing/service"
 )
 
-func TestEmbeddedExitIPUsesLoadedOutboundAndPreservesAPI(t *testing.T) {
+func TestEmbeddedExitIPLeavesRunningSelectorAndClashAPIAlone(t *testing.T) {
 	f := newEmbeddedBridgeFixture(t)
 	const clashSecret = "embedded-bridge-fixture-clash"
 	proxy := newSyntheticExitIPProxy(t)
@@ -96,11 +97,14 @@ func TestEmbeddedExitIPUsesLoadedOutboundAndPreservesAPI(t *testing.T) {
 	}
 }
 
-func TestEmbeddedExitIPDoesNotUseClashHTTP(t *testing.T) {
+func TestEmbeddedExitIPWithDisabledNodeAndStoppedCore(t *testing.T) {
 	f := newEmbeddedBridgeFixture(t)
 	proxy := newSyntheticExitIPProxy(t)
 	node := f.node(proxy.Listener.Addr().(*net.TCPAddr).Port)
-	tag := "Loaded name-" + node.UID
+	if err := f.app.store.SetNodeEnabled(node.UID, false); err != nil {
+		t.Fatal(err)
+	}
+	node.Enabled = false
 	var clashRequests atomic.Int32
 	trap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		clashRequests.Add(1)
@@ -112,14 +116,6 @@ func TestEmbeddedExitIPDoesNotUseClashHTTP(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.config(map[string]any{
-		"outbounds": []map[string]any{
-			{"type": "block", "tag": "reject"},
-			{"type": "http", "tag": tag, "server": node.Server, "server_port": node.ServerPort},
-		},
-		"route": map[string]any{"final": "reject"},
-	})
-	f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusOK)
 	// Give only this test request trust for the synthetic upstream, without
 	// changing the system trust store or the TLS policy of external Clash.
 	ctx := singservice.ContextWith[adapter.CertificateStore](t.Context(), fixtureExitIPRoots{pool: proxy.pool})
@@ -129,23 +125,33 @@ func TestEmbeddedExitIPDoesNotUseClashHTTP(t *testing.T) {
 	if err := json.Unmarshal(body, &result); err != nil || result.UID != node.UID || result.ExitIP != "203.0.113.42" || result.Matched {
 		t.Fatalf("unexpected exit IP result: %+v, %v", result, err)
 	}
-	ip, err := f.app.singbox.ProbeNodeExitIP(ctx, tag, node.UID, true)
+	proxy.expectResponseClosed(t)
+	ip, err := f.app.singbox.ProbeNodeExitIP(ctx, node, true)
 	if err != nil || ip.String() != "2001:db8::42" {
 		t.Fatalf("IPv6 exit IP = %v, error = %v", ip, err)
 	}
+	proxy.expectResponseClosed(t)
 
 	proxy.status.Store(http.StatusServiceUnavailable)
-	_, err = f.app.singbox.ProbeNodeExitIP(ctx, tag, node.UID, false)
+	_, err = f.app.singbox.ProbeNodeExitIP(ctx, node, false)
 	details := service.ExitIPFailureDetails(err)
 	if details == nil || details.Stage != "http_status" || details.Reason != "upstream_http_status" ||
 		details.CoreStatus != http.StatusBadGateway || details.UpstreamStatus != http.StatusServiceUnavailable {
 		t.Fatalf("unexpected probe failure: %+v, %v", details, err)
 	}
+	proxy.expectResponseClosed(t)
 
+	f.config(map[string]any{
+		"outbounds": []map[string]any{{"type": "block", "tag": "reject"}},
+		"route":     map[string]any{"final": "reject"},
+	})
+	f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusOK)
 	proxy.hold.Store(true)
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	pending := make(chan error, 1)
 	go func() {
-		_, err := f.app.singbox.ProbeNodeExitIP(ctx, tag, node.UID, false)
+		_, err := f.app.singbox.ProbeNodeExitIP(probeCtx, node, false)
 		pending <- err
 	}()
 	select {
@@ -156,18 +162,23 @@ func TestEmbeddedExitIPDoesNotUseClashHTTP(t *testing.T) {
 	f.api(http.MethodPost, "/core/stop", nil, bridgeAdminToken, http.StatusOK)
 	select {
 	case err := <-pending:
-		if !errors.Is(err, service.ErrCoreNotReady) {
-			t.Fatalf("probe after stop returned %v, want not ready", err)
+		t.Fatalf("stopping the managed core affected the isolated probe: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-pending:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled probe returned %v", err)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("core stop did not cancel the exit IP probe")
+		t.Fatal("exit IP probe did not return after cancellation")
 	}
 	select {
 	case <-proxy.dialClosed:
 	case <-time.After(3 * time.Second):
-		t.Fatal("core stop did not close the pending CONNECT socket")
+		t.Fatal("cancellation did not close the pending CONNECT socket")
 	}
-	f.api(http.MethodPost, endpoint, nil, bridgeAdminToken, http.StatusBadGateway)
 	if got := clashRequests.Load(); got != 0 {
 		t.Fatalf("exit IP triggered %d Clash HTTP requests", got)
 	}
@@ -182,12 +193,22 @@ func (r fixtureExitIPRoots) Pool() *x509.CertPool { return r.pool }
 
 type syntheticExitIPProxy struct {
 	*httptest.Server
-	pool        *x509.CertPool
-	probes      [2]atomic.Int32
-	status      atomic.Int32
-	hold        atomic.Bool
-	dialStarted chan struct{}
-	dialClosed  chan struct{}
+	pool           *x509.CertPool
+	probes         [2]atomic.Int32
+	status         atomic.Int32
+	hold           atomic.Bool
+	dialStarted    chan struct{}
+	dialClosed     chan struct{}
+	responseClosed chan struct{}
+}
+
+func (p *syntheticExitIPProxy) expectResponseClosed(t *testing.T) {
+	t.Helper()
+	select {
+	case <-p.responseClosed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("exit IP probe left a connection open after receiving the response")
+	}
 }
 
 // Terminate the fixed probe's CONNECT tunnel locally. No traffic goes to
@@ -216,6 +237,7 @@ func newSyntheticExitIPProxy(t *testing.T) *syntheticExitIPProxy {
 	tlsConfig := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 	proxy := &syntheticExitIPProxy{
 		pool: x509.NewCertPool(), dialStarted: make(chan struct{}, 1), dialClosed: make(chan struct{}, 1),
+		responseClosed: make(chan struct{}, 1),
 	}
 	proxy.pool.AddCert(leaf)
 	proxy.status.Store(http.StatusOK)
@@ -278,12 +300,18 @@ func newSyntheticExitIPProxy(t *testing.T) *syntheticExitIPProxy {
 		}
 		content := [...]string{"ip=203.0.113.42\n", "ip=2001:db8::42\n"}[family]
 		resp := &http.Response{
-			StatusCode: int(proxy.status.Load()), ProtoMajor: 1, ProtoMinor: 1, Close: true,
+			StatusCode: int(proxy.status.Load()), ProtoMajor: 1, ProtoMinor: 1,
 			Body: io.NopCloser(strings.NewReader(content)), ContentLength: int64(len(content)),
 		}
 		if err := resp.Write(tunnel); err != nil {
 			t.Error(err)
+			return
 		}
+		var next [1]byte
+		if _, err := tunnel.Read(next[:]); !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+			t.Errorf("probe response connection did not close cleanly: %v", err)
+		}
+		proxy.responseClosed <- struct{}{}
 	}))
 	t.Cleanup(func() {
 		proxy.Server.Close()

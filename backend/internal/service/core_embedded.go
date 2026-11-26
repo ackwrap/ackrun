@@ -148,6 +148,9 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	if err != nil {
 		return nil, err
 	}
+	if err := svc.closeConflictingWireGuardProbesLocked(run.config); err != nil {
+		return nil, errors.Join(err, svc.closeEmbeddedRun(run))
+	}
 	// Do not kill another daemon to switch runtime backends. Stop the
 	// previous external core first, then use the same stale-state recovery.
 	if err := svc.recoverBeforeStart(tunState, retainedDNSMasq, verifyPlatformSingboxStopped); err != nil {

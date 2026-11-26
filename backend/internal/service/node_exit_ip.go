@@ -18,7 +18,7 @@ import (
 
 var ErrNodeExitIPInvalid = errors.New("invalid node exit IP request")
 
-type nodeExitIPProbe func(ctx context.Context, expectedTag, uid string, ipv6 bool) (net.IP, error)
+type nodeExitIPProbe func(ctx context.Context, node model.Node, ipv6 bool) (net.IP, error)
 
 func (svc *NodeService) SetCoreExitIPProbe(probe nodeExitIPProbe) {
 	svc.probeExitIP = probe
@@ -88,9 +88,6 @@ func (svc *NodeService) ExitIP(ctx context.Context, uid string, geoProvider stri
 	node := nodes[0]
 	logUID = node.UID
 	logging.Info("node.exit_ip", "checking exit IP uid=%s", logUID)
-	if !node.Enabled {
-		return nil, errors.New("节点未启用，无法载入活动配置")
-	}
 	lookupCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	nodeIP, err := traceroute.ResolveTarget(lookupCtx, node.Server)
@@ -108,19 +105,11 @@ func (svc *NodeService) ExitIP(ctx context.Context, uid string, geoProvider stri
 		resolution = "alidns_doh"
 	}
 
-	enabledNodes, err := svc.store.ListEnabledNodes()
-	if err != nil {
-		return nil, err
-	}
-	selectedTag := buildNodeOutboundTags(enabledNodes)[node.UID]
-	if selectedTag == "" {
-		return nil, errors.New("节点未载入活动配置")
-	}
 	if svc.probeExitIP == nil {
 		return nil, nodeExitIPCoreUnavailable(errCoreRuntimeUnavailable)
 	}
 
-	exitIP, err := svc.probeExitIP(lookupCtx, selectedTag, node.UID, nodeIP.To4() == nil)
+	exitIP, err := svc.probeExitIP(lookupCtx, node, nodeIP.To4() == nil)
 	if err != nil {
 		return nil, fmt.Errorf("通过节点查询出口 IP 失败: %w", err)
 	}

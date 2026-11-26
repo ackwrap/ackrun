@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/store"
 	"github.com/ackwrap/ackrun/internal/traceroute"
+	"github.com/sagernet/sing-box/option"
 )
 
 func TestCoreExitIPFailureDetails(t *testing.T) {
@@ -59,7 +61,9 @@ func TestExitIPReturnsNodeMetadataAndGeoFallback(t *testing.T) {
 		t.Fatalf("enabled nodes: %d, %v", len(nodes), err)
 	}
 	node := nodes[0]
-	expectedTag := buildNodeOutboundTags(nodes)[node.UID]
+	if err := db.SetNodeEnabled(node.UID, false); err != nil {
+		t.Fatal(err)
+	}
 	var geoFails atomic.Bool
 	geoServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if geoFails.Load() {
@@ -78,8 +82,8 @@ func TestExitIPReturnsNodeMetadataAndGeoFallback(t *testing.T) {
 	t.Setenv("NEXTTRACE_MINI_IPAPIIS_BASE", geoServer.URL)
 
 	svc := NewNodeService(db)
-	svc.SetCoreExitIPProbe(func(_ context.Context, tag, uid string, ipv6 bool) (net.IP, error) {
-		if tag != expectedTag || uid != node.UID || ipv6 {
+	svc.SetCoreExitIPProbe(func(_ context.Context, target model.Node, ipv6 bool) (net.IP, error) {
+		if target.UID != node.UID || target.Enabled || target.RawJSON != node.RawJSON || ipv6 {
 			t.Fatal("unexpected outbound probe arguments")
 		}
 		return net.ParseIP("203.0.113.11"), nil
@@ -110,36 +114,84 @@ func TestExitIPReturnsNodeMetadataAndGeoFallback(t *testing.T) {
 	}
 }
 
-func TestLoadedNodeOutboundMatch(t *testing.T) {
-	instance, err := NewEmbeddedCore().New(t.Context(), []byte(`{
-		"outbounds":[
-			{"type":"direct","tag":"Original-1234567890abcdef"},
-			{"type":"direct","tag":"A-aaaaaaaaaaaaaaaa"},
-			{"type":"direct","tag":"B-aaaaaaaaaaaaaaaa"},
-			{"type":"direct","tag":"Other-87654321"}
-		]
-	}`), nil)
+func TestExitIPProbeConfigIncludesOnlyRequiredNodesAndDNS(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer instance.Close()
-	core := instance.(*embeddedLibraryInstance)
-	for _, tc := range []struct{ tag, uid, want, reason string }{
-		{"Renamed-1234567890abcdef", "1234567890abcdef", "Original-1234567890abcdef", ""},
-		{"A-aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", "A-aaaaaaaaaaaaaaaa", ""},
-		{"Renamed-aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", "", "multiple_matches"},
-		{"Renamed-8765432187654321", "8765432187654321", "", "node_not_loaded"},
-	} {
-		t.Run(tc.tag, func(t *testing.T) {
-			outbound, err := loadedNodeOutbound(core.Outbound(), core.Endpoint(), tc.tag, tc.uid)
-			if tc.reason != "" {
-				details := ExitIPFailureDetails(err)
-				if outbound != nil || details == nil || details.Stage != "active_outbound" || details.Reason != tc.reason {
-					t.Fatalf("active outbound = %v, details = %+v, want %s", outbound, details, tc.reason)
-				}
-			} else if err != nil || outbound == nil || outbound.Tag() != tc.want {
-				t.Fatalf("active outbound = %v, error = %v, want %q", outbound, err, tc.want)
-			}
-		})
+	defer db.Close()
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{Name: "probe-chain", URL: "https://example.invalid/probe-chain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := model.ParsedNode{
+		Name: "Upstream", Type: "wireguard", Server: "192.0.2.2", ServerPort: 51820,
+		RawJSON: `{"type":"wireguard","address":["10.0.0.2/32"],"system":true,"listen_port":1234,"private_key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","peers":[{"address":"192.0.2.2","port":51820,"public_key":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","allowed_ips":["0.0.0.0/0"]}]}`,
+	}
+	upstreamUID := store.StableNodeUID(upstream)
+	target := model.ParsedNode{
+		Name: "Target", Type: "http", Server: "target.example.invalid", ServerPort: 8443,
+		RawJSON: fmt.Sprintf(`{"type":"http","server":"target.example.invalid","server_port":8443,"domain_resolver":"probe-resolver","_ackwrap_chain":{"detour":"group:upstream","identity":"synthetic","groups":[{"id":"group:upstream","type":"selector","outbounds":["node:%s"],"default":"node:%s"}]}}`, upstreamUID, upstreamUID),
+	}
+	targetUID := store.StableNodeUID(target)
+	if err := db.ReplaceSubscriptionNodes(sub.ID, []model.ParsedNode{upstream, target, {
+		Name: "Unrelated", Type: "http", Server: "192.0.2.3", ServerPort: 80, RawJSON: "{}",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetNodeEnabled(upstreamUID, false); err != nil {
+		t.Fatal(err)
+	}
+	dns := NewDNSService(db, nil)
+	if _, err := dns.CreateDNSServer(&model.DNSServerRequest{
+		Tag: "probe-bootstrap", Enabled: true, ServerType: "udp", Address: "192.0.2.53",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dns.CreateDNSServer(&model.DNSServerRequest{
+		Tag: "probe-resolver", Enabled: true, ServerType: "https",
+		Address: "https://dns-probe.example.invalid/dns-query", AddressResolver: "probe-bootstrap",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dns.CreateDNSServer(&model.DNSServerRequest{
+		Tag: "unrelated", Enabled: true, ServerType: "https", Address: "https://other.example.invalid/dns-query",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := db.ListNodesByUIDs([]string{targetUID})
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("stored target: %d, %v", len(nodes), err)
+	}
+	gen := &ConfigGeneratorService{store: db}
+	data, probeTag, err := gen.exitIPProbeConfig(nodes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, config, err := decodeEmbeddedOptions(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Inbounds) != 0 || len(config.Services) != 0 || config.Experimental != nil {
+		t.Fatal("isolated probe config includes managed core listeners or services")
+	}
+	if len(config.Outbounds) != 4 || len(config.Endpoints) != 1 || config.Outbounds[2].Tag != probeTag {
+		t.Fatalf("unexpected probe config counts: outbounds %d, endpoints %d", len(config.Outbounds), len(config.Endpoints))
+	}
+	httpConfig := config.Outbounds[2].Options.(*option.HTTPOutboundOptions)
+	group := config.Outbounds[3].Options.(*option.SelectorOutboundOptions)
+	endpoint := config.Endpoints[0]
+	wg := endpoint.Options.(*option.WireGuardEndpointOptions)
+	if httpConfig.Detour != config.Outbounds[3].Tag || group.Default != endpoint.Tag ||
+		len(group.Outbounds) != 1 || group.Outbounds[0] != endpoint.Tag || wg.System || wg.ListenPort != 0 {
+		t.Fatal("probe did not isolate the disabled WireGuard detour")
+	}
+	resolverTags := map[string]bool{}
+	for _, server := range config.DNS.Servers {
+		resolverTags[server.Tag] = true
+	}
+	if httpConfig.DomainResolver.Server != "probe-resolver" || !resolverTags["probe-resolver"] ||
+		!resolverTags["probe-bootstrap"] || resolverTags["unrelated"] {
+		t.Fatal("probe did not preserve the named resolver and its bootstrap dependency")
 	}
 }

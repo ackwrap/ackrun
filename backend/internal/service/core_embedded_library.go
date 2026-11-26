@@ -46,12 +46,17 @@ func (embeddedLibrary) Version() string { return linkedCoreVersion() }
 
 func linkedCoreVersion() string { return C.Version }
 
-func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error) {
+func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, option.Options, error) {
 	// Use the same registry for decoding types and constructing outbounds.
 	outbounds := embeddedOutboundRegistry{include.OutboundRegistry()}
 	ctx = box.Context(ctx, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
 		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, data)
+	return ctx, options, err
+}
+
+func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error) {
+	ctx, options, err := decodeEmbeddedOptions(ctx, data)
 	if err != nil {
 		return nil, err
 	}

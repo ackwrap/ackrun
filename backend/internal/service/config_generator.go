@@ -2769,56 +2769,10 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		if !srv.Enabled || srv.ServerType == "fakeip" {
 			continue
 		}
-		server := map[string]interface{}{
-			"tag":  srv.Tag,
-			"type": srv.ServerType,
+		server, err := generateDNSServerConfig(srv, bootstrapTag, dnsServers)
+		if err != nil {
+			return nil, err
 		}
-		serverIsDomain := applyDNSServerAddress(server, srv.ServerType, srv.Address)
-		if serverIsDomain {
-			resolver := srv.AddressResolver
-			if resolver == srv.Tag || !isSafeDNSBootstrapTag(resolver, dnsServers) {
-				if resolver != "" {
-					logging.Info("config_generator.dns", "DNS server %s 跳过不安全的 address_resolver: %s", srv.Tag, resolver)
-				}
-				resolver = bootstrapTag
-			}
-			if resolver != "" && resolver != srv.Tag {
-				server["domain_resolver"] = resolver
-			}
-		}
-		if srv.AddressStrategy != "" && serverIsDomain {
-			server["domain_strategy"] = srv.AddressStrategy
-		}
-		if srv.Strategy != "" {
-			server["strategy"] = srv.Strategy
-		}
-		if err := validateDNSServerDetour(srv.Detour); err != nil {
-			return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
-		}
-		if srv.Detour != "" && srv.Detour != "direct" {
-			server["detour"] = srv.Detour
-		}
-		if srv.ClientSubnet != "" {
-			server["client_subnet"] = srv.ClientSubnet
-		}
-		// 合并 options_json 中的额外选项
-		if srv.OptionsJSON != "" && srv.OptionsJSON != "{}" {
-			var options map[string]interface{}
-			if err := json.Unmarshal([]byte(srv.OptionsJSON), &options); err != nil {
-				return nil, fmt.Errorf("DNS Server %s options_json 无效", srv.Tag)
-			}
-			if options == nil {
-				options = make(map[string]interface{})
-			}
-			if err := validateDNSServerOptions(options); err != nil {
-				return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
-			}
-			for k, v := range options {
-				server[k] = v
-			}
-		}
-		delete(server, "address_resolver")
-		delete(server, "address_strategy")
 		servers = append(servers, server)
 	}
 	if generatedBootstrapTag != "" {
@@ -3070,6 +3024,50 @@ func strategyDNSFallbackServerTag(preferred string, servers []map[string]interfa
 		}
 	}
 	return ""
+}
+
+func generateDNSServerConfig(srv model.DNSServer, bootstrapTag string, dnsServers []model.DNSServer) (map[string]interface{}, error) {
+	server := map[string]interface{}{"tag": srv.Tag, "type": srv.ServerType}
+	if applyDNSServerAddress(server, srv.ServerType, srv.Address) {
+		resolver := srv.AddressResolver
+		if resolver == srv.Tag || !isSafeDNSBootstrapTag(resolver, dnsServers) {
+			if resolver != "" {
+				logging.Info("config_generator.dns", "DNS server %s 跳过不安全的 address_resolver: %s", srv.Tag, resolver)
+			}
+			resolver = bootstrapTag
+		}
+		if resolver != "" && resolver != srv.Tag {
+			server["domain_resolver"] = resolver
+		}
+		if srv.AddressStrategy != "" {
+			server["domain_strategy"] = srv.AddressStrategy
+		}
+	}
+	if srv.Strategy != "" {
+		server["strategy"] = srv.Strategy
+	}
+	if err := validateDNSServerDetour(srv.Detour); err != nil {
+		return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
+	}
+	if srv.Detour != "" && srv.Detour != "direct" {
+		server["detour"] = srv.Detour
+	}
+	if srv.ClientSubnet != "" {
+		server["client_subnet"] = srv.ClientSubnet
+	}
+	if srv.OptionsJSON != "" && srv.OptionsJSON != "{}" {
+		var options map[string]interface{}
+		if err := json.Unmarshal([]byte(srv.OptionsJSON), &options); err != nil {
+			return nil, fmt.Errorf("DNS Server %s options_json 无效", srv.Tag)
+		}
+		if err := validateDNSServerOptions(options); err != nil {
+			return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
+		}
+		for key, value := range options {
+			server[key] = value
+		}
+	}
+	return server, nil
 }
 
 func applyDNSServerAddress(server map[string]interface{}, serverType, address string) bool {

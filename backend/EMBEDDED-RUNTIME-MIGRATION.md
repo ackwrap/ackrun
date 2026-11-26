@@ -14,7 +14,7 @@
 | 同上 | `GET /api/v1/clash/proxies`、`GET /api/v1/clash/connections`、`GET /api/v1/clash/traffic` 和对应的 WebSocket 流转发到 Clash；外部面板也使用 Clash 自己的监听。 | 第 4 步复用当前实例的原序列化和流处理，只接入这三个读路径；Ackwrap 和 Clash 各自的鉴权不变。 |
 | [流量采样](internal/service/traffic_usage.go) | 后台及核心停止前另行调用 Clash `GET /connections`，只取累计上下行计数。 | 首批直接读取该核心实例的流量管理器；计数与实例 ID 同时获取，避免跨重载串账。 |
 | [节点测速](internal/service/node.go)／[策略组健康检查](internal/service/proxy_collection_health.go) | 用 Clash `GET /proxies/{name}/delay` 测已加载的出站；普通 TCP 探测另走节点地址，不经过核心 API。 | 首批直接调用同一 `URLTest`，保留超时、历史/组重选和链式出站；节点不在当前实例时不能降级成直连 TCP。 |
-| [出口 IP](internal/service/core_exit_ip.go) | 先 `GET /proxies` 定位当前出站，再 `GET /proxies/{name}/exit-ip` 用 `0002` 的固定探测源，经指定出站请求。 | 第 3 步的联调实现从当前实例定位并探测出站；与原 Clash 入口共享探测和错误分类，不改变策略组。 |
+| [出口 IP](internal/service/core_exit_ip.go) | 先 `GET /proxies` 定位当前出站，再 `GET /proxies/{name}/exit-ip` 用 `0002` 的固定探测源，经指定出站请求。 | Ackwrap 按节点 UID 创建临时拨号实例，探测后关闭。原 Clash 接口继续使用当前实例，两者共享探测和错误分类。 |
 | [网络诊断](internal/service/singbox.go) | `NetworkCheck` 用 Clash `GET /version` 验证实际端口、鉴权。当前未注册为 WebUI 路由。 | 保留真实端口诊断；不能用内存中的版本号冒充对外端口可访问。 |
 
 Clash 对外监听仍由配置决定（默认 `9090`），它不是 `9097` 的固定 Runtime
@@ -79,10 +79,10 @@ SSH 远程部署和访客/WebUI 鉴权不是两个程序之间可删除的通信
   已占用端口时不就绪，释放后可重试；运行中的端口冲突会恢复数据库和旧监听。
   配置快照锁先于核心生命周期锁，防止重载夹在变更与回滚之间。
 - **出口 IP**：[回环用例](internal/application/embedded_exit_ip_test.go)
-  关闭实际 Clash 监听并将配置端口指向计数器（零请求）。固定探测通过已载入的指定出站，
-  验证合成的 IPv4/IPv6、HTTP 错误分类、不可信证书的 TLS 错误阶段及停止时关闭在途
-  CONNECT。原 Clash 入口保留鉴权、回环限制、探测参数和系统证书信任策略。
-  合成 CA 仅注入测试请求，不修改宿主信任库；未访问公网探测源。
+  覆盖停用节点与主核心停止时的 IPv4/IPv6 探测、HTTP 错误分类、不可信证书的 TLS
+  错误阶段，以及请求结束或取消后的连接关闭。主核心停止与探测实例各自管理生命周期。
+  WireGuard 复用同一已运行的对等端，主核心启动前会结束使用相同对等身份的临时探测。
+  原 Clash 入口保留鉴权、回环限制、探测参数和系统证书信任策略。合成 CA 仅注入测试请求。
 
 验证记录见 [内嵌核心验收](EMBEDDED-CORE.md)。不改变配置生成、保存、显式重载以及真实网络防护。
 
