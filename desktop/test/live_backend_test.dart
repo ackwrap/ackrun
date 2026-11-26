@@ -9,6 +9,7 @@ import 'package:ackwrap_desktop/dns_api.dart';
 import 'package:ackwrap_desktop/library_node_actions.dart';
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/node_groups_api.dart';
 import 'package:ackwrap_desktop/routing_api.dart';
 import 'package:ackwrap_desktop/source_filter_rules_api.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -237,6 +238,52 @@ void main() {
           isFalse,
         );
         final library = LibraryOptionsApi(api.workspaceRequest);
+        final listed = (await library.listNodes()).items.single as LibraryNode;
+        final share = await library.nodeInspections.share(listed.id!);
+        expect(share.startsWith('ss://'), isTrue);
+        await api.setNodeEnabled(node.uid, true);
+        final groupDraft = (
+          name: 'Desktop manual group',
+          kind: NodeGroupKind.selector,
+          enabled: true,
+          protocols: <String>{'trojan'},
+          subscriptions: <String>{},
+          include: '',
+          exclude: '',
+          fixedNodes: {node.uid},
+          tolerance: 100,
+        );
+        final nodeGroups = library.nodeGroups;
+        await nodeGroups.save(groupDraft);
+        var customGroup = (await nodeGroups.list()).singleWhere(
+          (item) => item.values.name == groupDraft.name,
+        );
+        expect(
+          customGroup.count,
+          1,
+        ); // Fixed UID overrides the non-matching protocol.
+        expect((await nodeGroups.preview(customGroup)).single.uid, node.uid);
+        await nodeGroups.save((
+          name: 'Renamed Desktop manual group',
+          kind: groupDraft.kind,
+          enabled: groupDraft.enabled,
+          protocols: groupDraft.protocols,
+          subscriptions: groupDraft.subscriptions,
+          include: groupDraft.include,
+          exclude: groupDraft.exclude,
+          fixedNodes: groupDraft.fixedNodes,
+          tolerance: groupDraft.tolerance,
+        ), original: customGroup);
+        customGroup = (await nodeGroups.list()).singleWhere(
+          (item) => item.id == customGroup.id,
+        );
+        expect(customGroup.values.name, 'Renamed Desktop manual group');
+        await nodeGroups.remove({customGroup.id});
+        expect(
+          (await nodeGroups.list()).any((item) => item.id == customGroup.id),
+          isFalse,
+        );
+        await api.setNodeEnabled(node.uid, false);
         expect((await library.getNodeFacets()).total, 1);
         expect(
           (await library.listNodes(enabled: false)).items.single.uid,

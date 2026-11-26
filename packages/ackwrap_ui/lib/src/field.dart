@@ -117,12 +117,14 @@ class AckwrapFormColumns extends StatelessWidget {
     this.minColumnWidth = 136,
     this.minViewportWidth = 640,
     this.columnGap = 12,
+    this.rowGap = 12,
   });
 
   final int columns;
   final double minColumnWidth;
   final double minViewportWidth;
   final double columnGap;
+  final double rowGap;
   final List<Widget> children;
 
   @override
@@ -137,7 +139,7 @@ class AckwrapFormColumns extends StatelessWidget {
       final width = (constraints.maxWidth - columnGap * (count - 1)) / count;
       return Wrap(
         spacing: columnGap,
-        runSpacing: 12,
+        runSpacing: rowGap,
         children: [
           for (final child in children)
             SizedBox(width: width - (count > 1 ? .01 : 0), child: child),

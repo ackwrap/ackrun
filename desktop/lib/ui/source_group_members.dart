@@ -1,0 +1,429 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/material.dart';
+
+import '../library_node_actions.dart';
+import '../library_options_api.dart';
+import '../node_groups_api.dart';
+import 'source_group_widgets.dart';
+
+class SourceGroupDetails extends StatefulWidget {
+  const SourceGroupDetails({
+    super.key,
+    required this.group,
+    required this.subscriptions,
+    required this.api,
+  });
+
+  final NodeGroup group;
+  final List<LibraryNodeFacet> subscriptions;
+  final NodeGroupsApi api;
+
+  @override
+  State<SourceGroupDetails> createState() => _SourceGroupDetailsState();
+}
+
+class _SourceGroupDetailsState extends State<SourceGroupDetails> {
+  List<NodeGroupMember>? _nodes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
+    try {
+      final nodes = await widget.api.preview(widget.group);
+      if (mounted) setState(() => _nodes = nodes);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final group = widget.group.values;
+    final fixed = group.fixedNodes.isNotEmpty;
+    return AckwrapDialog(
+      panelKey: const ValueKey('node-group-details'),
+      size: AckwrapDialogSize.wide,
+      focusClose: true,
+      reserveScrollbarSpace: true,
+      title: Text(
+        '节点组详情：${group.name}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      content: Column(
+        spacing: 16,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _nodes == null
+                ? _failed
+                      ? '没有读到最新匹配结果。'
+                      : '正在读取匹配节点…'
+                : '当前匹配 ${_nodes!.length} 个节点。${fixed ? '此组使用手动指定的启用节点，动态筛选条件不参与匹配。' : '排除关键词优先，随后包含关键词任意命中即加入。'}',
+            style: TextStyle(color: t.secondary),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.inset,
+              border: Border.all(color: t.border),
+              borderRadius: BorderRadius.circular(t.radiusMedium),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(13),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  Widget item(String label, String value) => Text.rich(
+                    TextSpan(
+                      text: '$label：',
+                      children: [
+                        TextSpan(
+                          text: value,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  );
+                  final protocol = item(
+                    '协议',
+                    group.protocols.isEmpty
+                        ? '全部'
+                        : group.protocols.join(',').toUpperCase(),
+                  );
+                  final subscription = item(
+                    '订阅',
+                    groupSubscriptionLabel(
+                      group.subscriptions,
+                      widget.subscriptions,
+                    ),
+                  );
+                  final include = item(
+                    '包含',
+                    group.include.isEmpty ? '无' : group.include,
+                  );
+                  final exclude = item(
+                    '排除',
+                    group.exclude.isEmpty ? '无' : group.exclude,
+                  );
+                  final wide =
+                      MediaQuery.sizeOf(context).width >= 768 &&
+                      size.maxWidth >=
+                          MediaQuery.textScalerOf(context).scale(610);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 12,
+                          children: [
+                            Expanded(child: protocol),
+                            Expanded(child: subscription),
+                            Expanded(flex: 2, child: include),
+                          ],
+                        )
+                      else ...[
+                        protocol,
+                        subscription,
+                        include,
+                      ],
+                      exclude,
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+          if (_failed)
+            AckwrapNotice(
+              message: '无法读取节点组详情。',
+              isError: true,
+              actionLabel: '重试',
+              onAction: _load,
+            )
+          else
+            _GroupMemberTable(nodes: _nodes, details: true),
+        ],
+      ),
+    );
+  }
+}
+
+class SourceGroupPicker extends StatefulWidget {
+  const SourceGroupPicker({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final LibraryOptionsApi options;
+  final Set<String> selected;
+  final ValueChanged<Set<String>> onChanged;
+
+  @override
+  State<SourceGroupPicker> createState() => _SourceGroupPickerState();
+}
+
+class _SourceGroupPickerState extends State<SourceGroupPicker> {
+  static const _pageSize = 200;
+  final _search = TextEditingController();
+  late final _selection = {...widget.selected};
+  List<NodeGroupMember>? _nodes;
+  String _keyword = '';
+  int _total = 0;
+  int _offset = 0;
+  int _version = 0;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({int offset = 0}) async {
+    final version = ++_version;
+    final word = _search.text.trim();
+    if (_keyword != word) offset = 0;
+    setState(() {
+      _failed = false;
+      _nodes = null;
+      _keyword = word;
+      _offset = offset;
+    });
+    try {
+      var page = await widget.options.listNodes(
+        keyword: word,
+        enabled: true,
+        offset: offset,
+        limit: _pageSize,
+      );
+      if (!mounted || version != _version) return;
+      if (offset >= page.total && offset > 0) {
+        offset = 0;
+        page = await widget.options.listNodes(
+          keyword: word,
+          enabled: true,
+          limit: _pageSize,
+        );
+        if (!mounted || version != _version) return;
+      }
+      final seen = <String>{};
+      setState(() {
+        _total = page.total;
+        _offset = offset;
+        _nodes = [
+          for (final node in page.items.whereType<LibraryNode>())
+            if (node.enabled &&
+                LibraryNodeActions.supportsUid(node.uid) &&
+                seen.add(node.uid))
+              (
+                uid: node.uid,
+                name: node.name.isEmpty ? '未命名节点' : node.name,
+                protocol: node.protocol,
+                source: node.source,
+                latency: node.latencyMs ?? 0,
+                status: node.status.name,
+              ),
+        ];
+      });
+    } catch (_) {
+      if (mounted && version == _version) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AckwrapDialog(
+    panelKey: const ValueKey('node-group-picker'),
+    size: AckwrapDialogSize.wide,
+    title: const Text('手动选择节点'),
+    focusClose: true,
+    reserveScrollbarSpace: true,
+    content: Column(
+      spacing: 12,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('node-group-picker-search'),
+                controller: _search,
+                onSubmitted: (_) => _load(),
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(hintText: '搜索节点名称'),
+              ),
+            ),
+            SourceGroupButton('搜索', onPressed: _load),
+          ],
+        ),
+        if (_failed)
+          AckwrapNotice(
+            message: '无法读取启用节点。',
+            isError: true,
+            actionLabel: '重试',
+            onAction: _load,
+          )
+        else
+          _GroupMemberTable(
+            key: ValueKey((_keyword, _offset)),
+            nodes: _nodes,
+            selected: _selection,
+            onSelect: (node) {
+              setState(() {
+                if (!_selection.remove(node.uid)) _selection.add(node.uid);
+              });
+              widget.onChanged({..._selection});
+            },
+          ),
+        if (_total > _pageSize || _offset > 0)
+          AckwrapPagination(
+            offset: _offset,
+            total: _total,
+            pageSize: _pageSize,
+            webSpacing: true,
+            onOffsetChanged: _nodes == null
+                ? null
+                : (offset) => _load(offset: offset),
+            onPageSizeChanged: null,
+            pageSizes: const [_pageSize],
+          ),
+      ],
+    ),
+  );
+}
+
+class _GroupMemberTable extends StatelessWidget {
+  const _GroupMemberTable({
+    super.key,
+    required this.nodes,
+    this.details = false,
+    this.selected = const {},
+    this.onSelect,
+  });
+
+  final List<NodeGroupMember>? nodes;
+  final bool details;
+  final Set<String> selected;
+  final ValueChanged<NodeGroupMember>? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final viewport = MediaQuery.sizeOf(context);
+    final items = nodes ?? const <NodeGroupMember>[];
+    final narrow = viewport.width < 640;
+    final textScale = MediaQuery.textScalerOf(context);
+    final estimatedHeight = narrow
+        ? textScale.scale(153) * items.length
+        : 36 + textScale.scale(33) * items.length;
+    final limit = viewport.height * (details ? .60 : .55);
+    final bounded = items.isNotEmpty && estimatedHeight > limit;
+    Widget check(NodeGroupMember row, {bool card = false}) => SourceGroupCheck(
+      label: '选择 ${row.name}',
+      value: selected.contains(row.uid),
+      large: card,
+      onChanged: onSelect == null ? null : () => onSelect!(row),
+    );
+    List<(String, String)> fields(NodeGroupMember n) => [
+      ('协议', details ? n.protocol.toUpperCase() : n.protocol),
+      ('订阅来源', n.source.isEmpty ? '—' : n.source),
+      (
+        '延迟',
+        n.latency <= 0
+            ? '-'
+            : details
+            ? '${n.latency} ms'
+            : '${n.latency}',
+      ),
+      ('状态', n.status),
+    ];
+    final table = AckwrapTable(
+      columns: details
+          ? const [
+              ('节点名称', 283),
+              ('协议', 197),
+              ('订阅来源', 212),
+              ('延迟', 164),
+              ('状态', 214),
+            ]
+          : const [
+              ('选择', 128),
+              ('节点名称', 255),
+              ('协议', 146),
+              ('订阅来源', 191),
+              ('延迟', 128),
+              ('状态', 222),
+            ],
+      cardViewportWidth: 640,
+      minimumWidth: 820,
+      minimumRowHeight: 0,
+      shrinkWrap: !bounded,
+      cellInset: 12,
+      rowCount: items.length,
+      selected: (index) => selected.contains(items[index].uid),
+      empty: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40),
+        child: Center(
+          child: Text(
+            nodes == null
+                ? '加载中…'
+                : details
+                ? '没有匹配到节点'
+                : '没有匹配的节点',
+            style: TextStyle(color: t.secondary),
+          ),
+        ),
+      ),
+      cells: (_, index) => [
+        if (!details) check(items[index]),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 24),
+          child: AckwrapTableText(items[index].name, strong: details),
+        ),
+        for (final (_, value) in fields(items[index])) AckwrapTableText(value),
+      ],
+      compactRow: (_, index) => AckwrapTableCard(
+        title: items[index].name,
+        selected: selected.contains(items[index].uid),
+        trailing: details ? null : check(items[index], card: true),
+        fields: [
+          AckwrapFormColumns(
+            columns: 2,
+            minViewportWidth: 0,
+            minColumnWidth: 85,
+            columnGap: 16,
+            children: [
+              for (final (label, value) in fields(items[index]))
+                AckwrapTableField(label, Text(value)),
+            ],
+          ),
+        ],
+        actions: const [],
+      ),
+    );
+    if (!bounded) return table;
+    return SizedBox(height: math.max(100, limit), child: table);
+  }
+}

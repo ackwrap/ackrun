@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'management_api.dart';
+import 'node_inspections_api.dart';
 import 'workspace_request.dart';
 
 enum CoreAction { start, stop, reload, restart }
@@ -72,10 +73,17 @@ class LogEntry {
 }
 
 class RealtimeEvent {
-  const RealtimeEvent({required this.type, this.log});
+  const RealtimeEvent({
+    required this.type,
+    this.log,
+    this.trace,
+    this.subscriptionStatus,
+  });
 
   final String type;
   final LogEntry? log;
+  final NodeTraceEvent? trace;
+  final String? subscriptionStatus;
 }
 
 abstract interface class DesktopApi {
@@ -883,7 +891,11 @@ class AckwrapApi
       path,
       query: query,
       body: body,
-      timeout: method == 'GET' ? _requestTimeout : _configValidationTimeout,
+      timeout: method == 'GET'
+          ? _requestTimeout
+          : path.length == 3 && path.first == 'nodes' && path.last == 'exit-ip'
+          ? _nodeProbeTimeout
+          : _configValidationTimeout,
     );
   };
 
@@ -1290,8 +1302,19 @@ class AckwrapApi
         'runtime.status' ||
         'core.status' ||
         'config.status' ||
-        'subscription.sync' ||
+        'node_group.updated' ||
         'subscription.sync_all' => RealtimeEvent(type: type),
+        'subscription.sync' => RealtimeEvent(
+          type: type,
+          subscriptionStatus: switch (data['data']) {
+            {'status': final String value} => value,
+            _ => null,
+          },
+        ),
+        'node.traceroute' => switch (NodeTraceEvent.decode(data['data'])) {
+          final trace? => RealtimeEvent(type: type, trace: trace),
+          _ => null,
+        },
         'core.log' || 'tool.log' => RealtimeEvent(
           type: type,
           log: _parseLog(

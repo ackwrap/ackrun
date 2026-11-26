@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../ackwrap_api.dart' show RealtimeEvent;
 import '../library_options_api.dart';
 import '../management_api.dart';
 import 'source_nodes.dart';
@@ -14,6 +15,9 @@ class SourcesPage extends StatefulWidget {
     this.optionsApi,
     this.onOpenNodes,
     this.refreshRevision = 0,
+    this.groupRevision = 0,
+    this.realtimeEvents,
+    this.realtimeReady,
   });
 
   final LibraryApi api;
@@ -21,6 +25,9 @@ class SourcesPage extends StatefulWidget {
   final LibraryOptionsApi? optionsApi;
   final VoidCallback? onOpenNodes;
   final int refreshRevision;
+  final int groupRevision;
+  final Stream<RealtimeEvent>? realtimeEvents;
+  final bool Function()? realtimeReady;
 
   @override
   State<SourcesPage> createState() => _SourcesPageState();
@@ -86,6 +93,9 @@ class _SourcesPageState extends State<SourcesPage> {
                 initialSubscriptionId: _nodeSubscription,
                 active: showNodes,
                 refreshRevision: widget.refreshRevision,
+                groupRevision: widget.groupRevision,
+                realtimeEvents: widget.realtimeEvents,
+                realtimeReady: widget.realtimeReady,
               ),
             ),
           )

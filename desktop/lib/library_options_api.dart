@@ -1,5 +1,8 @@
+import 'library_label.dart';
 import 'library_node_actions.dart';
 import 'management_api.dart';
+import 'node_groups_api.dart';
+import 'node_inspections_api.dart';
 import 'source_filter_rules_api.dart';
 import 'workspace_request.dart';
 
@@ -35,7 +38,7 @@ class LibrarySubscriptionOptions {
       value >= minTimeout && value <= maxTimeout;
 
   static bool isUserAgent(String value) =>
-      value.trim().isNotEmpty && !_controlCharacters.hasMatch(value);
+      value.trim().isNotEmpty && !hasLibraryControlCharacters(value);
 }
 
 class LibrarySubscription extends DesktopSubscription {
@@ -85,11 +88,13 @@ class LibraryNode extends DesktopNode {
     required super.enabled,
     required super.preferred,
     required this.status,
+    this.id,
     this.updatedAt,
     super.latencyMs,
   });
 
   final LibraryNodeStatus status;
+  final int? id;
   final DateTime? updatedAt;
 }
 
@@ -100,6 +105,8 @@ class LibraryOptionsApi {
   final WorkspaceRequest _request;
   late final nodeFilters = SourceFilterRulesApi(_request);
   late final nodeActions = LibraryNodeActions(_request);
+  late final nodeGroups = NodeGroupsApi(_request);
+  late final nodeInspections = NodeInspectionsApi(_request);
 
   static const _invalidResponse = FormatException('来源管理响应格式有误。');
   static const _manualSource = 'manual://local';
@@ -410,6 +417,10 @@ class LibraryOptionsApi {
           server is String &&
           name.trim().toLowerCase() == server.trim().toLowerCase();
       return LibraryNode(
+        id: switch (data['id']) {
+          final int id when id > 0 => id,
+          _ => null,
+        },
         uid: uid,
         name: nameIsServer ? '' : libraryDisplayLabel(name, ''),
         protocol: _protocol.hasMatch(protocol) ? protocol : '',
@@ -430,27 +441,4 @@ class LibraryOptionsApi {
     }
     throw _invalidResponse;
   }
-}
-
-final _controlCharacters = RegExp(r'[\x00-\x1f\x7f-\x9f]');
-final _connectionLabel = RegExp(
-  r'://|@|::|(?:[a-f0-9]{1,4}:){2,}|(?:\d{1,3}\.){3}\d{1,3}'
-  r'|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*\b|\b[a-z0-9-]+:\d+\b|\blocalhost\b'
-  r'|\b(?:Bearer|Basic)\s+\S+'
-  r'''\b(?:access[_-]?token|(?:ackwrap[_-]?)?api[_-]?(?:token|key)|token|'''
-  r'''password|passwd|secret|private[_-]?key|psk|uuid)["']?\s*[=:]''',
-  caseSensitive: false,
-);
-
-// Parser-generated names can themselves be addresses, credential fragments or
-// links. Keep display metadata separate from the connection payload.
-String libraryDisplayLabel(String value, String fallback) {
-  final label = value.trim();
-  return label.isEmpty ||
-          label.length > 256 ||
-          label.startsWith('{') ||
-          _controlCharacters.hasMatch(label) ||
-          _connectionLabel.hasMatch(label)
-      ? fallback
-      : label;
 }

@@ -403,9 +403,32 @@ void main() {
           }),
         );
         socket.add(jsonEncode({'type': 'subscription.sync_all'}));
+        socket.add(
+          jsonEncode({
+            'type': 'node_group.updated',
+            'data': {'created': 1},
+          }),
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'node.traceroute',
+            'data': {
+              'trace_id': 'fixture-trace',
+              'uid': '0000000000000001',
+              'status': 'hop',
+              'resolved_ip': '192.0.2.1',
+              'hop': {
+                'ttl': 1,
+                'attempts': [
+                  {'success': true, 'ip': '198.51.100.5', 'rtt_ms': 1.25},
+                ],
+              },
+            },
+          }),
+        );
       });
       final api = _api(base, token: _token);
-      final first = await api.events().take(7).toList();
+      final first = await api.events().take(9).toList();
       expect(first.map((event) => event.type), [
         'runtime.status',
         'core.status',
@@ -414,11 +437,15 @@ void main() {
         'tool.log',
         'subscription.sync',
         'subscription.sync_all',
+        'node_group.updated',
+        'node.traceroute',
       ]);
       expect(first.first.log, isNull);
       expect(first[3].log?.message, 'connected');
       expect(first[4].log?.message, 'access_token=[REDACTED]');
       expect(first[4].log?.tag, 'runtime.check');
+      expect(first[5].subscriptionStatus, 'syncing');
+      expect(first.last.trace?.hop?.rtt, 1.25);
       await firstClosed.future.timeout(const Duration(seconds: 2));
 
       final second = StreamIterator(api.events());

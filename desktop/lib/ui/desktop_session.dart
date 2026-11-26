@@ -84,6 +84,7 @@ class DesktopSession extends ChangeNotifier {
 
   final DesktopApiFactory _createApi;
   final ValueChanged<OperationResult>? onOperation;
+  final _libraryUpdates = StreamController<RealtimeEvent>.broadcast();
   _Connection? _connection;
   String? _setupError;
   int _viewRevision = 0;
@@ -110,6 +111,8 @@ class DesktopSession extends ChangeNotifier {
   }
 
   bool get realtimeLive => _connection?.realtimeLive ?? false;
+  Stream<RealtimeEvent> get libraryUpdates => _libraryUpdates.stream;
+  int get nodeGroupRevision => _connection?.nodeGroupRevision ?? 0;
   String? get connectionError => _connection?.error ?? _setupError;
   RuntimeInfo? get runtime => _connection?.runtime;
   ConfigInfo? get config => _connection?.config;
@@ -721,10 +724,18 @@ class DesktopSession extends ChangeNotifier {
         _debounceReads(connection, [_Read.logs]);
       }
       connection.hasSeenEvents = true;
+      _libraryUpdates.add(
+        const RealtimeEvent(type: 'local.realtime.connected'),
+      );
       notifyListeners();
     }
 
     switch (event.type) {
+      case 'node.traceroute':
+        _libraryUpdates.add(event);
+      case 'node_group.updated':
+        connection.nodeGroupRevision++;
+        if (page == DesktopPage.nodes) notifyListeners();
       case 'runtime.status':
         _debounceReads(connection, [_Read.runtime]);
       case 'core.status':
@@ -754,6 +765,10 @@ class DesktopSession extends ChangeNotifier {
         }
       case 'subscription.sync':
       case 'subscription.sync_all':
+        if (event.subscriptionStatus == 'updated') {
+          connection.nodeGroupRevision++;
+          if (page == DesktopPage.nodes) notifyListeners();
+        }
         if (page == DesktopPage.overview && dashboardApi != null) {
           _debounceReads(connection, [_Read.usage]);
         }
@@ -776,6 +791,11 @@ class DesktopSession extends ChangeNotifier {
     connection.eventRefresh?.cancel();
     connection.eventRefresh = null;
     connection.eventReads.clear();
+    if (connection.realtimeLive && _current(connection)) {
+      _libraryUpdates.add(
+        const RealtimeEvent(type: 'local.realtime.disconnected'),
+      );
+    }
     connection.realtimeLive = false;
     final subscription = connection.events;
     connection.events = null;
@@ -815,6 +835,7 @@ class DesktopSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_libraryUpdates.close());
     _detach();
     super.dispose();
   }
@@ -961,6 +982,7 @@ class _Connection {
   Object? eventAttempt;
   bool cancelingEvents = false;
   bool realtimeLive = false;
+  int nodeGroupRevision = 0;
   bool hasSeenEvents = false;
   Timer? fallback;
   Timer? dashboardPoll;

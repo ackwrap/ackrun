@@ -1,7 +1,7 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../library_options_api.dart';
+import '../library_label.dart';
 
 typedef SourceNotice = ({String message, bool isError});
 
@@ -11,16 +11,17 @@ String sourceLabel(String value, String fallback) =>
 /// Owns a single modal route so replacement of this connection also removes
 /// its dialog (including any unsaved secret input).
 class SourceDialogScope {
-  Route<dynamic>? _route;
+  final _routes = <Route<dynamic>>[];
 
-  bool get isOpen => _route != null;
+  bool get isOpen => _routes.isNotEmpty;
 
   Future<T?> show<T>(
     BuildContext context,
     WidgetBuilder builder, {
     bool dismissible = false,
+    bool nested = false,
   }) async {
-    if (isOpen) return null;
+    if (isOpen && !nested) return null;
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<T>(
       context: context,
@@ -29,22 +30,24 @@ class SourceDialogScope {
       barrierDismissible: dismissible,
       barrierColor: AckwrapTokens.of(context).overlay,
     );
-    _route = route;
+    _routes.add(route);
     try {
       return await navigator.push(route);
     } finally {
-      if (identical(_route, route)) _route = null;
+      _routes.remove(route);
     }
   }
 
   void dispose() {
-    final route = _route;
-    _route = null;
-    if (route == null) return;
+    if (!isOpen) return;
+    final routes = _routes.reversed.toList();
+    _routes.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final navigator = route.navigator;
-      if (navigator != null && navigator.mounted && route.isActive) {
-        navigator.removeRoute(route);
+      for (final route in routes) {
+        final navigator = route.navigator;
+        if (navigator != null && navigator.mounted && route.isActive) {
+          navigator.removeRoute(route);
+        }
       }
     });
   }

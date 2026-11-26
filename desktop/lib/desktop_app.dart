@@ -211,6 +211,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         onOpenNodes: () => session.goTo(DesktopPage.nodes),
         showNodes: session.page == DesktopPage.nodes,
         refreshRevision: _refreshRevision,
+        groupRevision: session.nodeGroupRevision,
+        realtimeEvents: session.libraryUpdates,
+        realtimeReady: () => session.realtimeLive,
       ),
       null => const AckwrapEmptyState(
         message: '连接本机服务后可管理订阅与节点。',

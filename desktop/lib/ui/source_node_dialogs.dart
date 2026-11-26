@@ -10,33 +10,65 @@ ButtonStyle _nodeDialogButton(BuildContext context, {double width = 52}) =>
       ),
     );
 
-class _NodeViewDialog extends StatelessWidget {
-  const _NodeViewDialog({required this.node, required this.view});
+class _NodeDetailsDialog extends StatefulWidget {
+  const _NodeDetailsDialog({required this.node, required this.api});
 
   final DesktopNode node;
-  final _NodeView view;
+  final NodeInspectionsApi? api;
 
   @override
-  Widget build(BuildContext context) => switch (view) {
-    _NodeView.details => _detail(context),
-    _NodeView.trace => _trace(context),
-    _NodeView.exit => _exit(context),
-  };
+  State<_NodeDetailsDialog> createState() => _NodeDetailsDialogState();
+}
 
-  Widget _detail(BuildContext context) {
+class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
+  bool _copying = false;
+
+  Future<void> _copy(NodeInspectionsApi api, int id) async {
+    if (_copying || ModalRoute.of(context)?.isCurrent != true) return;
+    setState(() => _copying = true);
+    try {
+      final link = await api.share(id);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      await Clipboard.setData(ClipboardData(text: link));
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      AckwrapToastHost.show(
+        context,
+        '分享链接已复制，请仅发送给可信任的人。',
+        kind: AckwrapToastKind.success,
+      );
+    } catch (_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        AckwrapToastHost.show(
+          context,
+          '无法复制节点分享链接。',
+          kind: AckwrapToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final node = widget.node;
+    final api = widget.api;
+    final id = node is LibraryNode ? node.id : null;
+    final canShare = id != null && api != null;
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     return AckwrapDialog(
       panelKey: const ValueKey('node-detail-dialog'),
       size: AckwrapDialogSize.large,
-      focusClose: true,
+      focusClose: !canShare,
       title: const Text('节点详情'),
       headerActions: [
         Tooltip(
-          message: '分享链接含连接凭据，请在 WebUI 使用。',
+          message: '复制含连接凭据的分享链接，请仅发送给可信任的人。',
           child: OutlinedButton(
             style: _nodeDialogButton(context, width: 97),
-            onPressed: null,
+            autofocus: canShare,
+            onPressed: canShare && !_copying ? () => _copy(api, id) : null,
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
@@ -96,205 +128,6 @@ class _NodeViewDialog extends StatelessWidget {
       ),
     );
   }
-
-  Widget _trace(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final scale = MediaQuery.textScalerOf(context);
-    return AckwrapDialog(
-      panelKey: const ValueKey('node-trace-dialog'),
-      width: 1540,
-      focusClose: true,
-      title: Text(
-        '路由追踪 · ${_nodeName(node)}',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      content: Column(
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) => AckwrapFormColumns(
-              columns: constraints.maxWidth >= scale.scale(780) ? 4 : 2,
-              minViewportWidth: 0,
-              minColumnWidth: 130,
-              children: [
-                for (final (label, value) in const [
-                  ('目标', '已隐藏'),
-                  ('协议', 'ICMP'),
-                  ('状态', '未启用'),
-                  ('耗时', '--'),
-                ])
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.base,
-                      borderRadius: BorderRadius.circular(t.radiusLarge),
-                      border: Border.all(color: t.line),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(13),
-                      child: AckwrapTableField(
-                        label,
-                        Text(
-                          value,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.base,
-              borderRadius: BorderRadius.circular(t.radiusLarge),
-              border: Border.all(color: t.line),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: OverflowBar(
-                alignment: MainAxisAlignment.spaceBetween,
-                spacing: 8,
-                overflowSpacing: 8,
-                children: [
-                  const Text('路由追踪未启用'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Geo API'),
-                      SizedBox(
-                        width: scale.scale(151).clamp(151.0, 220.0),
-                        child: const AckwrapSelect<String>(
-                          label: 'Geo API',
-                          showLabel: false,
-                          value: 'off',
-                          items: [
-                            DropdownMenuItem(
-                              value: 'off',
-                              child: Text('关闭 Geo 查询'),
-                            ),
-                          ],
-                          onChanged: null,
-                        ),
-                      ),
-                      OutlinedButton(
-                        style: _nodeDialogButton(context, width: 101),
-                        onPressed: null,
-                        child: const Text('开始追踪'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const AckwrapNotice(message: '桌面端不执行外部路由追踪。需要追踪时请使用 WebUI。'),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(t.radiusLarge),
-            child: ColoredBox(
-              color: t.card,
-              child: const AckwrapTable(
-                columns: [
-                  ('跳', 64),
-                  ('IP', 240),
-                  ('ASN / 线路', 360),
-                  ('地区', 240),
-                  ('反向 DNS', 330),
-                  ('RTT', 150),
-                ],
-                minimumWidth: 1384,
-                cardViewportWidth: 640,
-                cellInset: 12,
-                shrinkWrap: true,
-                rowCount: 0,
-                cells: _emptyCells,
-                compactRow: _emptyRow,
-                empty: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: Text('没有追踪结果')),
-                ),
-              ),
-            ),
-          ),
-          Text(
-            '路由追踪可用于查看 Ackwrap 主机到节点服务器的路径。\n'
-            '桌面端不会发送 ICMP 请求，也不会向第三方 Geo API 提交 IP。',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: t.tertiary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _exit(BuildContext context) => AckwrapDialog(
-    panelKey: const ValueKey('node-exit-dialog'),
-    size: AckwrapDialogSize.large,
-    focusClose: true,
-    title: Text(
-      '出口 IP · ${_nodeName(node)}',
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    ),
-    content: Container(
-      constraints: const BoxConstraints(minHeight: 126),
-      decoration: BoxDecoration(
-        color: AckwrapTokens.of(context).inset,
-        border: Border.all(color: AckwrapTokens.of(context).border),
-        borderRadius: BorderRadius.circular(
-          AckwrapTokens.of(context).radiusLarge,
-        ),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            spacing: 12,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.info_outline, size: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      '出口 IP 检测未启用',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const Text('桌面端不会通过节点向外部服务查询出口 IP。'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          OutlinedButton.icon(
-            style: _nodeDialogButton(context, width: 97),
-            onPressed: null,
-            icon: const Icon(Icons.refresh, size: 13),
-            label: const Text('重新检测'),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      OutlinedButton(
-        style: _nodeDialogButton(context),
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('关闭'),
-      ),
-    ],
-  );
-
-  static List<Widget> _emptyCells(BuildContext _, int _) => [];
-  static Widget _emptyRow(BuildContext _, int _) => const SizedBox.shrink();
 }
 
 typedef _RenameDraft = ({NodeRenameMode mode, String text, String replacement});

@@ -8,6 +8,21 @@ import 'tokens.dart';
 
 typedef AckwrapTableColumn = (String label, int flex);
 
+/// A cell that covers neighboring columns in an unpinned [AckwrapTable].
+class AckwrapTableSpan extends StatelessWidget {
+  const AckwrapTableSpan({
+    super.key,
+    required this.columns,
+    required this.child,
+  }) : assert(columns > 1);
+
+  final int columns;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 /// The WebUI's dense table header and unboxed rows. On a narrow viewport use
 /// the caller's mobile row (labels and actions stack rather than being clipped).
 class AckwrapTable extends StatelessWidget {
@@ -18,6 +33,7 @@ class AckwrapTable extends StatelessWidget {
     required this.cells,
     required this.compactRow,
     this.minimumWidth = 680,
+    this.minimumRowHeight = AckwrapTokens.tableHeaderHeight,
     this.listKey,
     this.rowKey,
     this.empty,
@@ -36,6 +52,7 @@ class AckwrapTable extends StatelessWidget {
   final List<Widget> Function(BuildContext context, int index) cells;
   final IndexedWidgetBuilder compactRow;
   final double minimumWidth;
+  final double minimumRowHeight;
   final Key? listKey;
   final Key Function(int)? rowKey;
   final Widget? empty;
@@ -190,7 +207,6 @@ class AckwrapTable extends StatelessWidget {
     _PinnedColumn? pin,
     Color? pinFill,
   }) {
-    assert(children.length == columns.length);
     final theme = Theme.of(context);
     final last = children.length - 1;
     final vertical = heading ? (cellInset == null ? 4.0 : 10.0) : 8.0;
@@ -209,6 +225,21 @@ class AckwrapTable extends StatelessWidget {
       );
     }
 
+    List<Widget> flexCells() {
+      var column = 0;
+      final result = <Widget>[];
+      for (final (index, child) in children.indexed) {
+        final span = child is AckwrapTableSpan ? child.columns : 1;
+        var flex = 0;
+        for (var i = 0; i < span; i++) {
+          flex += columns[column++].$2;
+        }
+        result.add(Expanded(flex: flex, child: cell(index)));
+      }
+      assert(column == columns.length);
+      return result;
+    }
+
     return DefaultTextStyle.merge(
       style: theme.textTheme.bodySmall?.copyWith(
         color: AckwrapTokens.of(context).secondary,
@@ -216,8 +247,10 @@ class AckwrapTable extends StatelessWidget {
         height: cellInset == null ? null : 4 / 3,
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: AckwrapTokens.tableHeaderHeight,
+        constraints: BoxConstraints(
+          minHeight: heading
+              ? AckwrapTokens.tableHeaderHeight
+              : minimumRowHeight,
         ),
         child: pin == null
             ? Padding(
@@ -227,10 +260,7 @@ class AckwrapTable extends StatelessWidget {
                 ),
                 child: Row(
                   spacing: cellInset == null ? 10 : 0,
-                  children: [
-                    for (var i = 0; i < children.length; i++)
-                      Expanded(flex: columns[i].$2, child: cell(i)),
-                  ],
+                  children: flexCells(),
                 ),
               )
             : Table(
@@ -431,6 +461,7 @@ class AckwrapTableCard extends StatelessWidget {
     required this.title,
     required this.fields,
     required this.actions,
+    this.leading,
     this.trailing,
     this.selected = false,
   });
@@ -438,6 +469,7 @@ class AckwrapTableCard extends StatelessWidget {
   final String title;
   final List<Widget> fields;
   final List<Widget> actions;
+  final Widget? leading;
   final Widget? trailing;
   final bool selected;
 
@@ -464,6 +496,7 @@ class AckwrapTableCard extends StatelessWidget {
               Row(
                 spacing: 12,
                 children: [
+                  ?leading,
                   Expanded(
                     child: Text(
                       title,

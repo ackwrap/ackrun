@@ -2,11 +2,16 @@ import 'dart:async';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../ackwrap_api.dart' show RealtimeEvent;
 import '../library_node_actions.dart';
 import '../library_options_api.dart';
 import '../management_api.dart';
+import '../node_inspections_api.dart';
 import 'source_node_filters.dart';
+import 'source_node_groups.dart';
+import 'source_node_inspections.dart';
 import 'source_widgets.dart';
 
 part 'source_node_commands.dart';
@@ -19,6 +24,9 @@ class SourceNodes extends StatefulWidget {
     required this.api,
     required this.active,
     required this.refreshRevision,
+    this.groupRevision = 0,
+    this.realtimeEvents,
+    this.realtimeReady,
     this.optionsApi,
     this.initialSubscriptionId,
   });
@@ -27,6 +35,9 @@ class SourceNodes extends StatefulWidget {
   final LibraryOptionsApi? optionsApi;
   final bool active;
   final int refreshRevision;
+  final int groupRevision;
+  final Stream<RealtimeEvent>? realtimeEvents;
+  final bool Function()? realtimeReady;
   final int? initialSubscriptionId;
 
   @override
@@ -37,6 +48,9 @@ class _SourceNodesState extends State<SourceNodes> {
   static const _probeLabel = '节点测速（由本机后端执行）';
   final _search = TextEditingController();
   final _scroll = ScrollController();
+  final _groupsScroll = ScrollController();
+  final _listTabFocus = FocusNode();
+  final _groupsTabFocus = FocusNode();
   final _selected = <String>{};
   final _filters = <SourceNodeFilter, String>{};
   final _dialogs = SourceDialogScope();
@@ -56,6 +70,11 @@ class _SourceNodesState extends State<SourceNodes> {
   bool _readFailed = false;
   bool _facetsFailed = false;
   String? _action;
+  bool _showGroups = false;
+  bool _visitedGroups = false;
+  int _manualGroupRefresh = 0;
+
+  bool get _listActive => widget.active && !_showGroups;
 
   @override
   void initState() {
@@ -63,7 +82,7 @@ class _SourceNodesState extends State<SourceNodes> {
     if (widget.initialSubscriptionId case final id?) {
       _filters[SourceNodeFilter.subscription] = '$id';
     }
-    if (widget.active) unawaited(_refresh());
+    if (_listActive) unawaited(_refresh());
   }
 
   @override
@@ -83,10 +102,11 @@ class _SourceNodesState extends State<SourceNodes> {
       _facetsFailed = false;
       _page = null;
       _selected.clear();
+      if (widget.optionsApi == null) _showGroups = false;
     }
     if (!widget.active) _searchDelay?.cancel();
     if (apiChanged || (oldWidget.active && !widget.active)) _dialogs.dispose();
-    if (widget.active &&
+    if (_listActive &&
         (!oldWidget.active ||
             oldWidget.refreshRevision != widget.refreshRevision ||
             apiChanged)) {
@@ -100,6 +120,9 @@ class _SourceNodesState extends State<SourceNodes> {
     _dialogs.dispose();
     _search.dispose();
     _scroll.dispose();
+    _groupsScroll.dispose();
+    _listTabFocus.dispose();
+    _groupsTabFocus.dispose();
     super.dispose();
   }
 
@@ -240,7 +263,7 @@ class _SourceNodesState extends State<SourceNodes> {
     unawaited(_load(keyword: keyword, offset: 0, filter: (key, value)));
   }
 
-  bool get _canFilter => widget.active && _action == null;
+  bool get _canFilter => _listActive && _action == null;
 
   bool get _canChange =>
       _canFilter &&
@@ -279,7 +302,7 @@ class _SourceNodesState extends State<SourceNodes> {
             ? AckwrapToastKind.error
             : AckwrapToastKind.success,
       );
-      if (widget.active) {
+      if (_listActive) {
         if (refreshFacets) {
           await _refresh();
         } else {
@@ -332,7 +355,7 @@ class _SourceNodesState extends State<SourceNodes> {
       var tested = 0;
       var reached = 0;
       for (final node in targets) {
-        if (!isCurrent() || !widget.active) break;
+        if (!isCurrent() || !_listActive) break;
         tested++;
         try {
           if (await widget.api.testNode(node.uid) != null) reached++;
@@ -362,6 +385,58 @@ class _SourceNodesState extends State<SourceNodes> {
 
   @override
   Widget build(BuildContext context) {
+    final options = widget.optionsApi;
+    final list = _pageView(context, groups: false, content: _buildListCard());
+    if (!_visitedGroups || options == null) return list;
+    return IndexedStack(
+      index: _showGroups ? 1 : 0,
+      sizing: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: _showGroups,
+          child: TickerMode(enabled: !_showGroups, child: list),
+        ),
+        ExcludeFocus(
+          excluding: !_showGroups,
+          child: TickerMode(
+            enabled: _showGroups,
+            child: _pageView(
+              context,
+              groups: true,
+              content: SourceNodeGroups(
+                options: options,
+                active: widget.active && _showGroups,
+                revision:
+                    widget.refreshRevision +
+                    widget.groupRevision +
+                    _manualGroupRefresh,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _selectGroups(bool selected) {
+    if (!widget.active || _showGroups == selected || _dialogs.isOpen) return;
+    _searchDelay?.cancel();
+    setState(() {
+      _showGroups = selected;
+      _visitedGroups |= selected;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.active || _showGroups != selected) return;
+      (selected ? _groupsTabFocus : _listTabFocus).requestFocus();
+    });
+    if (!selected) unawaited(_refresh());
+  }
+
+  Widget _pageView(
+    BuildContext context, {
+    required bool groups,
+    required Widget content,
+  }) {
     final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
@@ -370,14 +445,15 @@ class _SourceNodesState extends State<SourceNodes> {
         : narrow
         ? 16.0
         : 24.0;
+    final controller = groups ? _groupsScroll : _scroll;
     final view = SingleChildScrollView(
-      key: const PageStorageKey('nodes-scroll'),
-      controller: _scroll,
+      key: PageStorageKey(groups ? 'node-groups-scroll' : 'nodes-scroll'),
+      controller: controller,
       primary: false,
       padding: EdgeInsets.fromLTRB(
         inset,
         narrow ? 16 : 20,
-        inset + (width < 1200 ? 15 : 0),
+        inset + ((groups ? narrow : width < 1200) ? 15 : 0),
         24,
       ),
       child: Column(
@@ -397,13 +473,17 @@ class _SourceNodesState extends State<SourceNodes> {
                 ),
               ),
               AckwrapIconAction(
-                label: '刷新节点',
+                label: groups ? '刷新节点分组' : '刷新节点',
                 icon: Icons.refresh,
                 size: narrow
                     ? AckwrapButtonSize.row
                     : AckwrapButtonSize.regular,
                 variant: AckwrapButtonVariant.ghost,
-                onPressed: _loading || !_canFilter ? null : _refresh,
+                onPressed: groups
+                    ? (widget.active
+                          ? () => setState(() => _manualGroupRefresh++)
+                          : null)
+                    : (_loading || !_canFilter ? null : _refresh),
               ),
             ],
           ),
@@ -414,74 +494,77 @@ class _SourceNodesState extends State<SourceNodes> {
             children: [
               AckwrapChoice(
                 label: '节点列表',
-                selected: true,
+                selected: !groups,
                 tab: true,
                 minimumWidth: 108,
                 icon: Icons.list,
-                onPressed: widget.active ? () {} : null,
+                focusNode: groups ? null : _listTabFocus,
+                onPressed: widget.active ? () => _selectGroups(false) : null,
               ),
-              const Tooltip(
-                message: '节点分组请使用 WebUI。',
-                child: AckwrapChoice(
-                  label: '节点分组',
-                  selected: false,
-                  tab: true,
-                  minimumWidth: 108,
-                  icon: Icons.layers_outlined,
-                  onPressed: null,
-                ),
+              AckwrapChoice(
+                label: '节点分组',
+                selected: groups,
+                tab: true,
+                minimumWidth: 108,
+                icon: Icons.layers_outlined,
+                focusNode: groups ? _groupsTabFocus : null,
+                onPressed: widget.active && widget.optionsApi != null
+                    ? () => _selectGroups(true)
+                    : null,
               ),
             ],
           ),
           const SizedBox(height: 24),
-          Card(
-            key: const ValueKey('node-list-card'),
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(21),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 16,
-                children: [
-                  _NodeActionBar(
-                    total: _page?.total ?? 0,
-                    status: _action,
-                    actions: _commands,
-                  ),
-                  if (_facetsFailed)
-                    AckwrapNotice(
-                      message: '无法读取最新筛选统计。',
-                      isError: true,
-                      actionLabel: '重试统计',
-                      onAction: _loadFacets,
-                    ),
-                  if (widget.optionsApi != null)
-                    SourceNodeFilters(
-                      search: _searchField(),
-                      facets: _facets,
-                      selected: _filters,
-                      onChanged: _canFilter ? _setFilter : null,
-                    )
-                  else
-                    _searchField(),
-                  if (_readFailed)
-                    AckwrapNotice(
-                      message: '无法读取节点。',
-                      isError: true,
-                      actionLabel: '重试',
-                      onAction: _refresh,
-                    ),
-                  _buildList(_page?.items ?? const []),
-                  _buildPagination(_page?.total ?? 0),
-                ],
-              ),
-            ),
-          ),
+          content,
         ],
       ),
     );
-    return AckwrapScrollbar(controller: _scroll, child: view);
+    return AckwrapScrollbar(controller: controller, child: view);
   }
+
+  Widget _buildListCard() => Card(
+    key: const ValueKey('node-list-card'),
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(21),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          _NodeActionBar(
+            total: _page?.total ?? 0,
+            status: _action,
+            actions: _commands,
+          ),
+          if (_facetsFailed)
+            AckwrapNotice(
+              message: '无法读取最新筛选统计。',
+              isError: true,
+              actionLabel: '重试统计',
+              onAction: _loadFacets,
+            ),
+          if (widget.optionsApi != null)
+            SourceNodeFilters(
+              search: _searchField(),
+              facets: _facets,
+              selected: _filters,
+              onChanged: _canFilter ? _setFilter : null,
+            )
+          else
+            _searchField(),
+          if (_readFailed)
+            AckwrapNotice(
+              message: '无法读取节点。',
+              isError: true,
+              actionLabel: '重试',
+              onAction: _refresh,
+            ),
+          _buildList(_page?.items ?? const []),
+          _buildPagination(_page?.total ?? 0),
+        ],
+      ),
+    ),
+  );
 
   Widget _buildList(List<DesktopNode> items) {
     _NodeRow row(int index) {
@@ -497,7 +580,7 @@ class _SourceNodesState extends State<SourceNodes> {
         onEnabled: _canChange ? () => _setEnabled(node) : null,
         onPreferred: _canChange ? () => _setPreferred(node) : null,
         onProbe: _canChange ? () => _probe([node]) : null,
-        onDetails: widget.active ? (view) => _openNode(node, view) : null,
+        onDetails: _listActive ? (view) => _openNode(node, view) : null,
       );
     }
 

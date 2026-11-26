@@ -567,6 +567,9 @@ void main() {
       await tester.pumpWidget(
         _nodeParityHost(
           _nodeParityApi((method, path, body) {
+            if (method == 'GET' && path.last == 'geoip-providers') {
+              return {'items': []};
+            }
             requests.add('$method ${path.join('/')}');
             throw StateError('Unexpected fixture write');
           }),
@@ -694,10 +697,8 @@ void main() {
       await _tap(tester, exit);
       expect(find.byKey(const ValueKey('node-exit-dialog')), findsOneWidget);
       expect(
-        tester
-            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '重新检测'))
-            .onPressed,
-        isNull,
+        find.widgetWithText(OutlinedButton, '开始检测').hitTestable(),
+        findsOneWidget,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();

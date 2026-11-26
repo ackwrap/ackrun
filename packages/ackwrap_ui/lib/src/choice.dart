@@ -13,12 +13,14 @@ class AckwrapChoice extends StatelessWidget {
     this.tab = false,
     this.icon,
     this.minimumWidth = 0,
+    this.focusNode,
   });
 
   final String label;
   final bool selected, tab;
   final IconData? icon;
   final double minimumWidth;
+  final FocusNode? focusNode;
   final VoidCallback? onPressed;
 
   @override
@@ -36,6 +38,7 @@ class AckwrapChoice extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: TextButton(
+        focusNode: focusNode,
         onPressed: onPressed,
         style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
             .copyWith(

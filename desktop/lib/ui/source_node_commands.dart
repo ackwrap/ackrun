@@ -65,6 +65,14 @@ extension _NodeCommands on _SourceNodesState {
     final nodes = _targets;
     final selected = _canChange && nodes.isNotEmpty;
     final api = widget.optionsApi?.nodeActions;
+    final inspections = widget.optionsApi?.nodeInspections;
+    final shareTargets = [
+      for (final node in _page?.items ?? const <DesktopNode>[])
+        if (_selected.contains(node.uid) &&
+            node is LibraryNode &&
+            node.id != null)
+          (id: node.id!, name: _nodeName(node)),
+    ];
     final batch =
         selected &&
         api != null &&
@@ -73,7 +81,10 @@ extension _NodeCommands on _SourceNodesState {
     return {
       _NodeCommand.probe: selected ? () => _probe(nodes) : null,
       _NodeCommand.sync: _canChange ? _sync : null,
-      _NodeCommand.share: null,
+      _NodeCommand.share:
+          selected && inspections != null && shareTargets.isNotEmpty
+          ? () => _shareNodes(shareTargets, inspections)
+          : null,
       _NodeCommand.emoji: batch
           ? () => _batch(nodes, '添加 emoji', (_) => api.addEmoji(uids))
           : null,
@@ -121,7 +132,7 @@ extension _NodeCommands on _SourceNodesState {
   ) => _batch(nodes, action, (isCurrent) async {
     var success = 0;
     for (final node in nodes) {
-      if (!isCurrent() || !widget.active) break;
+      if (!isCurrent() || !_listActive) break;
       try {
         await write(node);
         success++;
@@ -172,7 +183,7 @@ extension _NodeCommands on _SourceNodesState {
         draft.mode,
         text: draft.text,
         replacement: draft.replacement,
-        isCurrent: () => isCurrent() && widget.active,
+        isCurrent: () => isCurrent() && _listActive,
       ),
     );
   }
@@ -195,11 +206,37 @@ extension _NodeCommands on _SourceNodesState {
   }
 
   void _openNode(DesktopNode node, _NodeView view) {
-    if (!widget.active) return;
+    if (!_listActive) return;
+    final api = widget.optionsApi?.nodeInspections;
     unawaited(
       _dialogs.show<void>(
         context,
-        (_) => _NodeViewDialog(node: node, view: view),
+        (_) => switch (view) {
+          _NodeView.details => _NodeDetailsDialog(node: node, api: api),
+          _NodeView.trace => SourceNodeTrace(
+            name: _nodeName(node),
+            uid: node.uid,
+            api: api,
+            events: widget.realtimeEvents,
+            ready: widget.realtimeReady,
+          ),
+          _NodeView.exit => SourceNodeExit(
+            name: _nodeName(node),
+            uid: node.uid,
+            api: api,
+          ),
+        },
+        dismissible: true,
+      ),
+    );
+  }
+
+  void _shareNodes(List<ShareTarget> targets, NodeInspectionsApi api) {
+    if (!_listActive || !_canChange) return;
+    unawaited(
+      _dialogs.show<void>(
+        context,
+        (_) => SourceNodeShares(targets: targets, api: api),
         dismissible: true,
       ),
     );
@@ -219,7 +256,7 @@ class _NodeActionBar extends StatelessWidget {
 
   String _tooltip(_NodeCommand action) => switch (action) {
     _NodeCommand.probe => '选择节点后测速；也可单独点击每行的延迟。',
-    _NodeCommand.share => '分享链接含连接凭据，请在 WebUI 使用。',
+    _NodeCommand.share => '分享链接含连接凭据，请仅发送给可信任的人。',
     _ => action.label,
   };
 
