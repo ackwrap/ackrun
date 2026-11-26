@@ -157,6 +157,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         final hasRail = constraints.maxWidth >= 650;
         final expanded = _railExpanded ?? constraints.maxWidth >= 960;
         final page = session.page;
+        final inConfiguration = page == DesktopPage.configuration;
         return Scaffold(
           body: SafeArea(
             child: Row(
@@ -175,10 +176,11 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     children: [
                       _WorkspaceHeader(
                         page: page,
-                        status: session.status,
                         refresh: session.endpoint == null ? null : _refresh,
                         changeTheme: widget.changeTheme,
-                        configureConnection: _editConnection,
+                        configureConnection: inConfiguration
+                            ? _editConnection
+                            : null,
                       ),
                       if (session.connectionError case final error?)
                         Padding(
@@ -186,8 +188,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                           child: InlineNotice(
                             message: error,
                             isError: true,
-                            actionLabel: '连接设置',
-                            onAction: _editConnection,
+                            actionLabel: inConfiguration ? null : '连接设置',
+                            onAction: inConfiguration ? null : _editConnection,
                           ),
                         ),
                       Expanded(child: _page()),
@@ -230,43 +232,20 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
 class _WorkspaceHeader extends StatelessWidget {
   const _WorkspaceHeader({
     required this.page,
-    required this.status,
     required this.refresh,
     required this.changeTheme,
     required this.configureConnection,
   });
 
   final DesktopPage page;
-  final ConnectionStatus status;
   final VoidCallback? refresh;
   final ValueChanged<Brightness> changeTheme;
-  final VoidCallback configureConnection;
+  final VoidCallback? configureConnection;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final (state, icon, fill, foreground) = switch (status) {
-      ConnectionStatus.checking => (
-        '正在连接',
-        Icons.sync_rounded,
-        colors.primaryContainer,
-        colors.onPrimaryContainer,
-      ),
-      ConnectionStatus.online => (
-        '本机服务已连接',
-        Icons.check_rounded,
-        colors.secondaryContainer,
-        colors.onSecondaryContainer,
-      ),
-      ConnectionStatus.offline => (
-        '本机服务离线',
-        Icons.link_off_rounded,
-        colors.errorContainer,
-        colors.onErrorContainer,
-      ),
-    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 9, 18, 8),
       child: Row(
@@ -294,17 +273,14 @@ class _WorkspaceHeader extends StatelessWidget {
             icon: const Icon(Icons.refresh_rounded),
             onPressed: refresh,
           ),
-          const SizedBox(width: 4),
-          IconButton(
-            key: ValueKey('connection-status-${status.name}'),
-            tooltip: '连接设置',
-            style: IconButton.styleFrom(
-              backgroundColor: fill,
-              foregroundColor: foreground,
+          if (configureConnection case final openSettings?) ...[
+            const SizedBox(width: 4),
+            TextButton.icon(
+              icon: const Icon(Icons.settings_ethernet_rounded, size: 18),
+              label: const Text('连接设置'),
+              onPressed: openSettings,
             ),
-            icon: Icon(icon, size: 20, semanticLabel: state),
-            onPressed: configureConnection,
-          ),
+          ],
         ],
       ),
     );

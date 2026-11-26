@@ -17,20 +17,16 @@ void main() {
     api.readRuntime = () => initialRuntime.future;
 
     await tester.pumpWidget(_app(api));
-    expect(
-      find.byKey(const ValueKey('connection-status-checking')),
-      findsOneWidget,
-    );
+    expect(find.text('连接中'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(api.configReads, 0);
 
     api.readRuntime = null;
     initialRuntime.complete(_runtime('stopped'));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('connection-status-online')),
-      findsOneWidget,
-    );
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    expect(find.byTooltip('连接设置'), findsNothing);
+    expect(find.text('连接设置'), findsNothing);
     expect(find.text('已停止'), findsOneWidget);
     expect(find.text('test-core-1'), findsOneWidget);
     expect(find.text('7890'), findsOneWidget);
@@ -188,11 +184,8 @@ void main() {
         },
       ),
     );
-    expect(
-      find.byKey(const ValueKey('connection-status-offline')),
-      findsOneWidget,
-    );
     expect(find.textContaining('请填写 Ackwrap 管理端口'), findsOneWidget);
+    expect(find.text('连接设置'), findsOneWidget);
     expect(connections, isEmpty);
 
     await _openSettings(tester);
@@ -226,10 +219,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(connections.last.token, isNull);
     expect(denied.closed, isTrue);
-    expect(
-      find.byKey(const ValueKey('connection-status-online')),
-      findsOneWidget,
-    );
+    expect(find.textContaining('访问被拒绝'), findsNothing);
+    expect(find.text('连接设置'), findsNothing);
+    expect(find.text('已停止'), findsOneWidget);
   });
 
   testWidgets(
@@ -246,20 +238,16 @@ void main() {
           apiFactory: (uri, _) => uri.port == 8080 ? old : fresh,
         ),
       );
-      expect(
-        find.byKey(const ValueKey('connection-status-checking')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byTooltip('连接设置'));
-      // The old connection renders an indeterminate progress bar.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('连接中'), findsOneWidget);
+      await _navigate(tester, '配置');
+      await _openSettings(tester);
       await tester.enterText(
         find.byType(TextFormField).first,
         '127.0.0.1:8081',
       );
       await tester.tap(find.text('连接'));
       await tester.pumpAndSettle();
+      await _navigate(tester, '仪表盘');
 
       expect(old.closed, isTrue);
       expect(find.text('new-core'), findsOneWidget);
@@ -517,6 +505,8 @@ void main() {
       );
       await _navigate(tester, '日志');
       expect(find.text('没有日志记录。'), findsOneWidget);
+      expect(find.text('连接设置'), findsNothing);
+      await _navigate(tester, '配置');
       await _openSettings(tester);
       expect(find.text('本机服务连接'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -530,7 +520,7 @@ Widget _app(_FakeApi api) => AckwrapDesktopApp(
 );
 
 Future<void> _openSettings(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('连接设置'));
+  await tester.tap(find.text('连接设置'));
   await tester.pumpAndSettle();
 }
 
