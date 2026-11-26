@@ -21,6 +21,7 @@ class GeoRuleFixture {
   final calls = <Map<String, Object?>>[];
   final unexpected = <String>[];
   final rules = <int, Map<String, Object?>>{};
+  final mixedBindings = <String, Object?>{};
   final _sockets = <WebSocket>{};
   final slowTagRelease = Completer<void>();
   Completer<void>? holdImport;
@@ -33,6 +34,7 @@ class GeoRuleFixture {
   Map<String, Object?> get receipt => {
     'calls': calls,
     'rules': rules.values.toList(),
+    if (mixedBindings.isNotEmpty) 'mixedBindings': mixedBindings,
     'unexpected': unexpected,
   };
 
@@ -210,17 +212,20 @@ class GeoRuleFixture {
   Object _save(int? id, Object? body) {
     final draft = Map<String, Object?>.of(body as Map<String, Object?>);
     final catalog = _catalog[draft['rule_type']];
-    final values = draft['values'] as List;
-    if (catalog == null ||
-        values.isEmpty ||
-        values.any(
-          (value) => !catalog.contains(
-            (value as String).toLowerCase().replaceFirst(
-              '${draft['rule_type']}-',
-              '',
-            ),
-          ),
-        )) {
+    final values = (draft['values'] as List).cast<String>();
+    final mixed = draft['rule_type'] == 'mixed';
+    if (values.isEmpty ||
+        (mixed
+            ? !values.every(_validMixedFixtureValue)
+            : catalog == null ||
+                  values.any(
+                    (value) => !catalog.contains(
+                      value.toLowerCase().replaceFirst(
+                        '${draft['rule_type']}-',
+                        '',
+                      ),
+                    ),
+                  ))) {
       throw const _FixtureError(400, '无此合成分类');
     }
     final strategy = draft.remove('strategy');
@@ -231,12 +236,27 @@ class GeoRuleFixture {
       throw const _FixtureError(404, '规则不存在');
     }
     final nextId = id ?? 100 + rules.length;
+    if (mixed && strategy != null) {
+      if (id != null) throw StateError('Edit must preserve the mixed binding');
+      mixedBindings['$nextId'] = strategy;
+    }
     return rules[nextId] = {
       ...draft,
       'id': nextId,
       'is_system': false,
       'priority': rules[nextId]?['priority'] ?? (nextId - 99) * 10,
     };
+  }
+
+  bool _validMixedFixtureValue(String wire) {
+    final colon = wire.indexOf(':');
+    if (colon <= 0 || colon == wire.length - 1) return false;
+    final type = wire.substring(0, colon);
+    final value = wire.substring(colon + 1);
+    return _catalog[type]?.contains(
+          value.toLowerCase().replaceFirst('$type-', ''),
+        ) ??
+        true;
   }
 
   Future<void> _static(HttpRequest request) async {

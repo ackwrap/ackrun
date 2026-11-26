@@ -20,6 +20,7 @@ part 'routing_geo_schedule.dart';
 part 'routing_rule_editor.dart';
 part 'routing_rule_geo_tags.dart';
 part 'routing_rule_list.dart';
+part 'routing_rule_mixed.dart';
 part 'routing_rule_rows.dart';
 part 'routing_rule_sharing.dart';
 part 'routing_subscriptions.dart';
@@ -234,7 +235,7 @@ class _RoutingPageState extends State<RoutingPage> {
     }
   }
 
-  Future<void> _confirmGeoDraft(
+  Future<void> _confirmRuleDraft(
     RoutingApi api,
     int revision,
     RouteRuleDraft draft,
@@ -258,7 +259,7 @@ class _RoutingPageState extends State<RoutingPage> {
     });
   }
 
-  Future<bool> _configureGeoStrategy(
+  Future<bool> _configureRuleStrategy(
     RoutingApi api,
     int revision,
     RouteRuleDraft draft,
@@ -271,7 +272,7 @@ class _RoutingPageState extends State<RoutingPage> {
         load: api.loadRuleReferenceOptions,
         onSave: (strategy, options) => _runWrite(
           revision,
-          () => _confirmGeoDraft(
+          () => _confirmRuleDraft(
             api,
             revision,
             draft,
@@ -313,19 +314,21 @@ class _RoutingPageState extends State<RoutingPage> {
         api: api,
         newGeo: newGeo,
         existing: rule,
-        configureProxy: (draft) => _configureGeoStrategy(api, revision, draft),
+        configureProxy: (draft) => _configureRuleStrategy(api, revision, draft),
         onSave: (draft) {
           Future<DesktopRouteRule> save() => rule == null
               ? api.createRule(draft)
               : api.updateRule(rule, draft);
+          final verify =
+              draft.type.supportsAdvancedActions ||
+              rule?.manualType?.supportsAdvancedActions == true;
           return _write(
             revision,
-            () => draft.type.isGeo
-                ? _confirmGeoDraft(api, revision, draft, save)
-                : save(),
+            () =>
+                verify ? _confirmRuleDraft(api, revision, draft, save) : save(),
             success: rule == null ? '规则草稿已添加，尚未生效。' : '规则草稿已更新，尚未生效。',
             failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
-            refreshOnSuccess: !draft.type.isGeo,
+            refreshOnSuccess: !verify,
           );
         },
       ),
