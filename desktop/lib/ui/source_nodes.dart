@@ -437,7 +437,6 @@ class _SourceNodesState extends State<SourceNodes> {
     required bool groups,
     required Widget content,
   }) {
-    final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
     final inset = width >= 1024
@@ -460,16 +459,36 @@ class _SourceNodesState extends State<SourceNodes> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            spacing: 8,
             children: [
               Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    '节点管理',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontSize: narrow ? 23 : 26,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    AckwrapChoice(
+                      label: '节点列表',
+                      selected: !groups,
+                      tab: true,
+                      minimumWidth: 108,
+                      icon: Icons.list,
+                      focusNode: groups ? null : _listTabFocus,
+                      onPressed: widget.active
+                          ? () => _selectGroups(false)
+                          : null,
                     ),
-                  ),
+                    AckwrapChoice(
+                      label: '节点分组',
+                      selected: groups,
+                      tab: true,
+                      minimumWidth: 108,
+                      icon: Icons.layers_outlined,
+                      focusNode: groups ? _groupsTabFocus : null,
+                      onPressed: widget.active && widget.optionsApi != null
+                          ? () => _selectGroups(true)
+                          : null,
+                    ),
+                  ],
                 ),
               ),
               AckwrapIconAction(
@@ -484,33 +503,6 @@ class _SourceNodesState extends State<SourceNodes> {
                           ? () => setState(() => _manualGroupRefresh++)
                           : null)
                     : (_loading || !_canFilter ? null : _refresh),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              AckwrapChoice(
-                label: '节点列表',
-                selected: !groups,
-                tab: true,
-                minimumWidth: 108,
-                icon: Icons.list,
-                focusNode: groups ? null : _listTabFocus,
-                onPressed: widget.active ? () => _selectGroups(false) : null,
-              ),
-              AckwrapChoice(
-                label: '节点分组',
-                selected: groups,
-                tab: true,
-                minimumWidth: 108,
-                icon: Icons.layers_outlined,
-                focusNode: groups ? _groupsTabFocus : null,
-                onPressed: widget.active && widget.optionsApi != null
-                    ? () => _selectGroups(true)
-                    : null,
               ),
             ],
           ),

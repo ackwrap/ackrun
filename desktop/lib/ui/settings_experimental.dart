@@ -154,7 +154,7 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
           kind: AckwrapToastKind.success,
         );
       } else if (!accepted && current != null && baseline.sameValues(current)) {
-        _fail('未能保存实验性功能设置。请检查端口和外部控制面板设置后重试。');
+        _fail('未能保存实验性功能设置。请检查端口和后端配置后重试。');
       } else {
         _fail('无法核验保存结果。重新读取将替换本地草稿。', needsRead: true);
       }

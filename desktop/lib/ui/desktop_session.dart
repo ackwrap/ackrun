@@ -309,6 +309,18 @@ class DesktopSession extends ChangeNotifier {
     _enqueueWrite(_connection!, _CoreWrite(action));
   }
 
+  bool get canGenerateDefault =>
+      page == DesktopPage.overview &&
+      configApi != null &&
+      coreStopped &&
+      config?.hasConfig == false;
+
+  void generateDefault(Object? owner) {
+    final connection = _connection;
+    if (!identical(owner, connection) || !canGenerateDefault) return;
+    _enqueueWrite(connection!, const _DefaultConfigWrite());
+  }
+
   String? modeValue(ManagedMode mode) =>
       mode == ManagedMode.proxy ? proxyMode : inboundMode;
 
@@ -610,6 +622,16 @@ class DesktopSession extends ChangeNotifier {
           }
           await connection.api.runCoreAction(action);
           message = '${write.label}成功。';
+        case _DefaultConfigWrite():
+          final api = configApi;
+          if (api == null || !_isStopped(connection.runtime)) {
+            throw const _StaleWrite();
+          }
+          final latest = await connection.api.getConfig();
+          if (!_current(connection)) return;
+          if (latest.hasConfig) throw const _StaleWrite();
+          await api.generateDefaultConfig();
+          message = '默认配置已生成并选用，未启动核心。';
         case _ProxyWrite(:final group, :final member):
           final latest = _findGroup(connection, group);
           // Leaving the page clears the visible cache, not an already
@@ -649,8 +671,10 @@ class DesktopSession extends ChangeNotifier {
     if (!_current(connection)) return;
 
     // Keep writes disabled until REST confirms the new state.
-    if (write is _CoreWrite) {
-      if (succeeded && write.action == CoreAction.restart) {
+    if (write is _CoreWrite || write is _DefaultConfigWrite) {
+      if (succeeded &&
+          write is _CoreWrite &&
+          write.action == CoreAction.restart) {
         connection.clearActivity();
       }
       connection.pending.remove(_Read.runtime);
@@ -658,6 +682,14 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       connection.pending.remove(_Read.config);
       await _readConfig(connection);
+      if (succeeded &&
+          write is _DefaultConfigWrite &&
+          (!isOnline ||
+              connection.config?.hasConfig != true ||
+              connection.config?.fileName != 'config.json')) {
+        succeeded = false;
+        message = '未能确认默认配置已生成，请刷新后检查。';
+      }
       if (_current(connection) && _showsGroups) {
         connection.pending.add(_Read.groups);
       }
@@ -884,6 +916,13 @@ class _CoreWrite implements _Write {
     CoreAction.restart => '重启核心',
     CoreAction.reload => '重载配置',
   };
+}
+
+class _DefaultConfigWrite implements _Write {
+  const _DefaultConfigWrite();
+
+  @override
+  String get label => '生成默认配置';
 }
 
 class _ProxyWrite implements _Write {

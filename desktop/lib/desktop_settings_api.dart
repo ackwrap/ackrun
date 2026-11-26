@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'ackwrap_api.dart' show ApiException;
+import 'management_routes.dart';
 import 'workspace_request.dart';
 
 part 'settings_resources_api.dart';
@@ -10,6 +11,7 @@ part 'traffic_bypass_api.dart';
 part 'experimental_settings_api.dart';
 part 'app_update_api.dart';
 part 'mcp_settings_api.dart';
+part 'mixed_auth_api.dart';
 
 enum RestartMode { off, daily, weekly }
 

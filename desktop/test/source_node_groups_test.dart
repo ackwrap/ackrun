@@ -23,7 +23,7 @@ void main() {
     final table = tester.widget<AckwrapTable>(groupTable);
     expect(table.columns, hasLength(10));
     expect(table.minimumWidth, 1120);
-    expect(tester.getTopLeft(groupPanel), const Offset(252, 202));
+    expect(tester.getTopLeft(groupPanel), const Offset(252, 144));
     expect(tester.getSize(groupTable).width, 1640);
     expect(find.text('固定内置组'), findsOneWidget);
     expect(find.text('演示订阅、备用订阅'), findsOneWidget);
@@ -42,7 +42,7 @@ void main() {
 
     tester.view.physicalSize = const Size(1440, 860);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(groupTable), const Offset(252, 250));
+    expect(tester.getTopLeft(groupTable), const Offset(252, 192));
     expect(tester.getSize(groupTable), const Size(1160, 219));
     expect(tester.getSize(_button('智能快速配置')), const Size(124, 32));
     expect(tester.getSize(_button('新增节点组')), const Size(111, 32));
@@ -74,7 +74,7 @@ void main() {
 
     tester.view.physicalSize = const Size(637, 790);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(groupPanel), const Offset(16, 194));
+    expect(tester.getTopLeft(groupPanel), const Offset(16, 140));
     expect(tester.getSize(groupTable).width, 590);
     expect(find.byType(AckwrapTableCard), findsNWidgets(4));
     expect(find.text('选择当前页'), findsOneWidget);

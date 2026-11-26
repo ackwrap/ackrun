@@ -1,9 +1,10 @@
 part of 'overview_page.dart';
 
 class _DashboardSections extends StatelessWidget {
-  const _DashboardSections({required this.session});
+  const _DashboardSections({required this.session, required this.probe});
 
   final DesktopSession session;
+  final DashboardProbe probe;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -26,20 +27,11 @@ class _DashboardSections extends StatelessWidget {
             children: [
               SizedBox(
                 width: statsWidth,
-                child: const _ProbeReferenceCard(
-                  title: 'IP 地址',
-                  icon: Icons.public_rounded,
-                  rows: ['IPv4 · IPIFY', 'IPv6 · IPIFY', 'IP.SB', 'IDENT.ME'],
-                ),
+                child: _ProbeCard(addresses: true, probe: probe),
               ),
               SizedBox(
                 width: statsWidth,
-                child: const _ProbeReferenceCard(
-                  title: '访问检查',
-                  icon: Icons.wifi_rounded,
-                  rows: ['百度搜索', 'ChatGPT', 'GitHub', 'YouTube'],
-                  assetNames: ['baidu', 'chatgpt', 'github', 'youtube'],
-                ),
+                child: _ProbeCard(addresses: false, probe: probe),
               ),
               SizedBox(
                 width: statsWidth,
@@ -96,123 +88,4 @@ class _DashboardSections extends StatelessWidget {
       );
     },
   );
-}
-
-/// Same layout as the WebUI diagnostics. The desktop never issues external
-/// probes or substitutes fabricated IPs and latencies for missing readings.
-class _ProbeReferenceCard extends StatelessWidget {
-  const _ProbeReferenceCard({
-    required this.title,
-    required this.icon,
-    required this.rows,
-    this.assetNames,
-  });
-
-  final String title;
-  final IconData icon;
-  final List<String> rows;
-  final List<String>? assetNames;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = AckwrapTokens.of(context);
-    final small = theme.textTheme.bodySmall;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 259),
-        child: Padding(
-          padding: const EdgeInsets.all(21),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: _PanelLabel(icon, title)),
-                  const Tooltip(
-                    message: '外部探测仅在 WebUI 提供',
-                    child: SizedBox.square(
-                      dimension: 24,
-                      child: Icon(Icons.refresh_rounded, size: 15),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Column(
-                spacing: 6,
-                children: [
-                  for (final (index, label) in rows.indexed)
-                    Tooltip(
-                      message: label,
-                      excludeFromSemantics: true,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: t.inset,
-                          borderRadius: BorderRadius.circular(
-                            t.dark ? t.radiusSmall : 999,
-                          ),
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 32),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            child: Row(
-                              spacing: 6,
-                              children: [
-                                if (assetNames case final assets?)
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: Image.asset(
-                                        'assets/access/${assets[index]}.png',
-                                        width: 14,
-                                        height: 14,
-                                        excludeFromSemantics: true,
-                                      ),
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: small?.copyWith(color: t.secondary),
-                                  ),
-                                ),
-                                Text(
-                                  '未启用',
-                                  style: small?.copyWith(color: t.tertiary),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '仅 WebUI 执行外部探测。',
-                maxLines: MediaQuery.textScalerOf(context).scale(12) > 12
-                    ? null
-                    : 1,
-                overflow: TextOverflow.ellipsis,
-                style: small?.copyWith(color: t.tertiary),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

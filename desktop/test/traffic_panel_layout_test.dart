@@ -17,10 +17,8 @@ void main() {
     expect(rows, findsNWidgets(2));
     expect(tester.getSize(rows.last).height, greaterThan(76));
 
-    final label = _paragraph(tester, 'Ackwrap Go 内存');
-    expect(_top(label, 0), _top(label, 6));
-    expect(_top(label, 8), greaterThan(_top(label, 0)));
-    expect(_top(label, 8), _top(label, 12));
+    final label = _paragraph(tester, '内存');
+    expect(_top(label, 0), _top(label, 1));
 
     final bytes = _paragraph(tester, '11.28 MB');
     expect(_top(bytes, 0), _top(bytes, 4));
@@ -30,8 +28,7 @@ void main() {
 
     await tester.pumpWidget(_panel(720));
     expect(tester.getSize(rows.last).height, 76);
-    final wideLabel = _paragraph(tester, 'Ackwrap Go 内存');
-    expect(_top(wideLabel, 0), _top(wideLabel, 12));
+    expect(find.text('内存'), findsOneWidget);
     final wideBytes = _paragraph(tester, '11.28 MB');
     expect(_top(wideBytes, 0), _top(wideBytes, 6));
     expect(tester.takeException(), isNull);
@@ -42,9 +39,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_panel(276, scale: 2));
     expect(find.byType(Table), findsNWidgets(4));
-    final shortLabel = find.text('Go 内存');
-    expect(shortLabel, findsOneWidget);
-    expect(find.byTooltip('Ackwrap Go 内存'), findsOneWidget);
+    expect(find.text('内存'), findsOneWidget);
     final port = _paragraph(tester, '58104');
     expect(_top(port, 0), _top(port, 4));
     expect(tester.takeException(), isNull);

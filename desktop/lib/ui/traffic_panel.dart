@@ -157,11 +157,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
       ('上传总量', formatDashboardBytes(snapshot?.uploadBytes), const <int>[]),
       ('下载总量', formatDashboardBytes(snapshot?.downloadBytes), const <int>[]),
       ('活动连接', snapshot?.activeCount.toString() ?? '--', const <int>[]),
-      (
-        'Ackwrap Go 内存',
-        formatDashboardBytes(snapshot?.memoryBytes),
-        const <int>[],
-      ),
+      ('内存', formatDashboardBytes(snapshot?.memoryBytes), const <int>[]),
       ('策略组', widget.groupCount?.toString() ?? '--', const <int>[]),
       ('代理端口', widget.proxyPort?.toString() ?? '--', const <int>[]),
     ];
@@ -303,15 +299,9 @@ class _StatTile extends StatelessWidget {
         math.min(width, math.max(width - 18, wordWidth));
 
     final labelWidth = textWidth(label, labelStyle, longestWord: true);
-    final shorten = label == 'Ackwrap Go 内存' && labelWidth > width;
-    final shownLabel = shorten ? 'Go 内存' : label;
     final labelText = SizedBox(
-      width: available(
-        shorten
-            ? textWidth(shownLabel, labelStyle, longestWord: true)
-            : labelWidth,
-      ),
-      child: Text(shownLabel, textAlign: TextAlign.center, style: labelStyle),
+      width: available(labelWidth),
+      child: Text(label, textAlign: TextAlign.center, style: labelStyle),
     );
     final words = value.split(' ');
     final valueWidth = words
@@ -349,6 +339,7 @@ class _StatTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(t.dark ? t.radiusSmall : 16),
       ),
       child: Stack(
+        alignment: Alignment.center,
         children: [
           if (trend.length >= 2)
             Positioned(
@@ -372,16 +363,7 @@ class _StatTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: 8,
-                children: [
-                  if (shorten)
-                    Tooltip(
-                      message: label,
-                      child: ExcludeSemantics(child: labelText),
-                    )
-                  else
-                    labelText,
-                  valueText,
-                ],
+                children: [labelText, valueText],
               ),
             ),
           ),

@@ -19,7 +19,6 @@ void main() {
       _host(backend.api, onOpenConfiguration: () => configClicks++),
     );
     await tester.pumpAndSettle();
-    expect(find.text('规则管理'), findsOneWidget);
     final draftNotice = find.textContaining('修改仅保存为草稿');
     expect(draftNotice, findsOneWidget);
     final notice = tester.widget<Text>(draftNotice).data!;

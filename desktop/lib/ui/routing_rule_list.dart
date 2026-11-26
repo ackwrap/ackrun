@@ -12,31 +12,16 @@ class _RoutingSection extends StatelessWidget {
   );
 }
 
-class _RoutingHeading extends StatelessWidget {
-  const _RoutingHeading({required this.narrow});
-
-  final bool narrow;
+class _RoutingDescription extends StatelessWidget {
+  const _RoutingDescription();
 
   @override
   Widget build(BuildContext context) {
     final type = Theme.of(context).textTheme;
     final t = AckwrapTokens.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            '规则管理',
-            style: type.headlineSmall?.copyWith(fontSize: narrow ? 23 : 26),
-          ),
-        ),
-        Text(
-          '修改仅保存为草稿，不改变当前流量和防泄漏范围。在「配置生成」中生成并保存后，到控制面板点击「重载配置」才会应用。',
-          style: type.bodySmall?.copyWith(color: t.secondary, height: 4 / 3),
-        ),
-      ],
+    return Text(
+      '修改仅保存为草稿，不改变当前流量和防泄漏范围。在「配置生成」中生成并保存后，到控制面板点击「重载配置」才会应用。',
+      style: type.bodySmall?.copyWith(color: t.secondary, height: 4 / 3),
     );
   }
 }

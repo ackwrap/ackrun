@@ -129,6 +129,14 @@ void main() {
         expect(usage.monthlyBytes, 0);
         expect(usage.subscriptionBytes, 0);
         final settings = DesktopSettingsApi(api.workspaceRequest);
+        // No applied configuration exists yet. Mixed settings can be
+        // persisted and read back without applying a real network path.
+        const disabledAuth = (username: '', password: '');
+        expect(await settings.getMixedAuth(), disabledAuth);
+        const auth = (username: 'fixture-user', password: 'synthetic-only');
+        expect(await settings.saveMixedAuth(auth), auth);
+        expect(await settings.getMixedAuth(), auth);
+        expect(await settings.saveMixedAuth(disabledAuth), disabledAuth);
         final connectivity = await settings.getConnectivitySettings();
         expect(
           connectivity.targets.where((row) => row.url == connectivity.url),
@@ -197,7 +205,11 @@ void main() {
         expect(await api.getProxyMode(), 'direct');
         // Let startup check the empty data directory before adding a fixture.
         // It cannot race the explicit Start request by auto-starting this core.
+        await api.generateDefaultConfig();
+        expect((await api.getConfig()).fileName, 'config.json');
+        expect((await api.getRuntime()).isRunning, isFalse);
         await configFile.writeAsString(configBody);
+        await api.selectConfig(configName);
         final config = await api.getConfig();
         expect(config.fileName, configName);
         expect(
@@ -205,6 +217,27 @@ void main() {
           configName,
         );
         await api.backupConfig();
+        final backup = (await api.listConfigBackups()).single;
+        expect(backup.configName, configName);
+        expect(backup.sizeBytes, utf8.encode(configBody).length);
+        expect((await api.listConfigBackups()).single, backup);
+        const alternate = 'alternate-fixture.json';
+        final otherFile = File.fromUri(data.uri.resolve(alternate));
+        await otherFile.writeAsString(
+          configBody.replaceFirst('"info"', '"warn"'),
+        );
+        await api.selectConfig(alternate);
+        await configFile.delete();
+        final beforeRestore = await api.getRuntime();
+        expect(beforeRestore.isRunning, isFalse);
+        expect((await api.getConfig()).fileName, alternate);
+        await api.restoreLatestConfigBackup();
+        expect(
+          (await api.listConfigFiles()).singleWhere((file) => file.active).name,
+          configName,
+        );
+        expect(await configFile.readAsString() == configBody, isTrue);
+        expect((await api.getRuntime()).status, beforeRestore.status);
         verified = true;
 
         final unauthorized = AckwrapApi(baseUri: base);

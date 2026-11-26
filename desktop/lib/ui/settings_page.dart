@@ -32,7 +32,7 @@ part 'settings_update_preferences.dart';
 part 'settings_mcp.dart';
 part 'settings_mcp_fields.dart';
 
-enum _Category {
+enum SettingsCategory {
   general('常规设置', Icons.settings_outlined, 114),
   network('网络与防火墙', Icons.verified_user_outlined, 142),
   bypass('流量排除', Icons.gpp_bad_outlined, 114),
@@ -40,7 +40,7 @@ enum _Category {
   update('检查更新', Icons.refresh_rounded, 114),
   mcp('MCP', Icons.power_outlined, 88);
 
-  const _Category(this.label, this.icon, this.width);
+  const SettingsCategory(this.label, this.icon, this.width);
   final String label;
   final IconData icon;
   final double width;
@@ -52,6 +52,7 @@ class SettingsPage extends StatefulWidget {
     required this.api,
     required this.endpoint,
     required this.onConnection,
+    this.initialCategory = SettingsCategory.general,
     this.refreshRevision = 0,
     this.networkEvents,
     this.networkCoreOperationPending = false,
@@ -63,6 +64,7 @@ class SettingsPage extends StatefulWidget {
   final DesktopSettingsApi? api;
   final Uri? endpoint;
   final VoidCallback onConnection;
+  final SettingsCategory initialCategory;
   final int refreshRevision;
   final Stream<RealtimeEvent>? networkEvents;
   final bool networkCoreOperationPending;
@@ -75,11 +77,11 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _scroll = ScrollController();
-  var _category = _Category.general;
+  late var _category = widget.initialCategory;
   var _refresh = 0;
   var _overflow = false;
 
-  void _select(_Category category) {
+  void _select(SettingsCategory category) {
     if (_category == category) return;
     setState(() => _category = category);
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -94,7 +96,6 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final theme = Theme.of(context).textTheme;
     final screen = MediaQuery.sizeOf(context).width;
     final narrow = screen < 640;
     final inset = screen >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
@@ -118,90 +119,89 @@ class _SettingsPageState extends State<SettingsPage> {
             inset,
             narrow ? 16 : 20,
             inset + (_overflow ? 15 : 0),
-            _category == _Category.general ? 28 : 0,
+            _category == SettingsCategory.general ? 28 : 0,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                spacing: 4,
+              OverflowBar(
+                spacing: 8,
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowSpacing: 8,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        '设置',
-                        style: theme.headlineSmall?.copyWith(
-                          fontSize: narrow ? 23 : 26,
-                        ),
-                      ),
+                  Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    label: '设置分类',
+                    child: Wrap(
+                      key: const ValueKey('settings-categories'),
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final category in SettingsCategory.values)
+                          AckwrapChoice(
+                            key: ValueKey('settings-${category.name}'),
+                            label: category.label,
+                            icon: category.icon,
+                            tab: true,
+                            selected: category == _category,
+                            minimumWidth: MediaQuery.textScalerOf(
+                              context,
+                            ).scale(category.width),
+                            minimumHeight: 42,
+                            selectionSurface: t.base,
+                            textStyle: const TextStyle(
+                              fontSize: 14,
+                              height: 20 / 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            onPressed: () => _select(category),
+                          ),
+                      ],
                     ),
                   ),
-                  if (_category == _Category.general && widget.api != null)
-                    AckwrapIconAction(
-                      label: '重新读取常规设置',
-                      icon: Icons.refresh_rounded,
-                      size: AckwrapButtonSize.small,
-                      variant: AckwrapButtonVariant.ghost,
-                      onPressed: () => setState(() => _refresh++),
-                    ),
-                  Tooltip(
-                    message: endpoint == null
-                        ? '未设置管理地址'
-                        : describeEndpoint(endpoint),
-                    child: AckwrapActionButton(
-                      key: const ValueKey('settings-connection'),
-                      label: '连接设置',
-                      icon: Icons.settings_ethernet_rounded,
-                      size: AckwrapButtonSize.toolbar,
-                      variant: AckwrapButtonVariant.ghost,
-                      onPressed: widget.onConnection,
-                    ),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_category == SettingsCategory.general &&
+                          widget.api != null)
+                        AckwrapIconAction(
+                          label: '重新读取常规设置',
+                          icon: Icons.refresh_rounded,
+                          size: AckwrapButtonSize.small,
+                          variant: AckwrapButtonVariant.ghost,
+                          onPressed: () => setState(() => _refresh++),
+                        ),
+                      Tooltip(
+                        message: endpoint == null
+                            ? '未设置管理地址'
+                            : describeEndpoint(endpoint),
+                        child: AckwrapActionButton(
+                          key: const ValueKey('settings-connection'),
+                          label: '连接设置',
+                          icon: Icons.settings_ethernet_rounded,
+                          size: AckwrapButtonSize.toolbar,
+                          variant: AckwrapButtonVariant.ghost,
+                          onPressed: widget.onConnection,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: 24),
-              Semantics(
-                container: true,
-                explicitChildNodes: true,
-                label: '设置分类',
-                child: Wrap(
-                  key: const ValueKey('settings-categories'),
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final category in _Category.values)
-                      AckwrapChoice(
-                        key: ValueKey('settings-${category.name}'),
-                        label: category.label,
-                        icon: category.icon,
-                        tab: true,
-                        selected: category == _category,
-                        minimumWidth: MediaQuery.textScalerOf(
-                          context,
-                        ).scale(category.width),
-                        minimumHeight: 42,
-                        selectionSurface: t.base,
-                        textStyle: const TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        onPressed: () => _select(category),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
               Visibility(
-                visible: _category == _Category.general,
+                visible: _category == SettingsCategory.general,
                 maintainState: true,
                 child: _GeneralSettings(
                   api: widget.api,
                   revision: widget.refreshRevision + _refresh,
                 ),
               ),
-              if (_category == _Category.network)
+              if (_category == SettingsCategory.network)
                 _NetworkSettings(
                   key: ObjectKey(widget.api),
                   api: widget.api,
@@ -209,20 +209,20 @@ class _SettingsPageState extends State<SettingsPage> {
                   events: widget.networkEvents,
                   onOpenOverview: widget.onOpenOverview,
                   onOpenRules: widget.onOpenRules,
-                  onOpenBypass: () => _select(_Category.bypass),
+                  onOpenBypass: () => _select(SettingsCategory.bypass),
                 )
-              else if (_category == _Category.bypass)
+              else if (_category == SettingsCategory.bypass)
                 _TrafficBypassPane(
                   key: ObjectKey(widget.api),
                   api: widget.api,
                   coreStopped: widget.bypassCoreStopped,
-                  onOpenNetwork: () => _select(_Category.network),
+                  onOpenNetwork: () => _select(SettingsCategory.network),
                 )
-              else if (_category == _Category.experimental)
+              else if (_category == SettingsCategory.experimental)
                 _ExperimentalPane(key: ObjectKey(widget.api), api: widget.api)
-              else if (_category == _Category.update)
+              else if (_category == SettingsCategory.update)
                 _AppUpdatePane(key: ObjectKey(widget.api), api: widget.api)
-              else if (_category == _Category.mcp)
+              else if (_category == SettingsCategory.mcp)
                 _McpPane(
                   key: ValueKey((widget.api, endpoint)),
                   api: widget.api,

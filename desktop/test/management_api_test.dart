@@ -732,6 +732,62 @@ void main() {
       ]);
     },
   );
+
+  test(
+    'reads only safe backup metadata and restores with a bodyless POST',
+    () async {
+      final calls = <String>[];
+      var id = 0;
+      var valid = true;
+      var accepted = true;
+      final DesktopConfigApi api = await _serve((request) async {
+        calls.add('${request.method} ${request.uri}');
+        switch (request.uri.path) {
+          case '/api/v1/config/backups':
+            expect(await utf8.decoder.bind(request).join(), isEmpty);
+            final name = valid ? 'fixture.JSON' : '../$_privateDetail.json';
+            await _json(request, [
+              {
+                'id': ++id,
+                'config_name': name,
+                'file_name': '$name.20261102.bak.json',
+                'path': 'C:\\synthetic\\$_privateDetail',
+                'backup_date': '2026-11-02',
+                'size_bytes': 123,
+                'created_at': _date,
+              },
+            ]);
+          case '/api/v1/config/restore':
+            expect(await utf8.decoder.bind(request).join(), isEmpty);
+            await _json(request, {
+              'success': accepted,
+              'message': _privateDetail,
+            });
+          default:
+            fail('Unexpected backup request.');
+        }
+      });
+      final backup = (await api.listConfigBackups()).single;
+      expect(backup, (await api.listConfigBackups()).single);
+      expect(backup.configName, 'fixture.JSON');
+      expect(backup.fileName, 'fixture.JSON.20261102.bak.json');
+      expect(backup.createdAt.millisecondsSinceEpoch, _date);
+      expect(backup.sizeBytes, 123);
+      expect(backup.toString(), isNot(contains(_privateDetail)));
+      await api.restoreLatestConfigBackup();
+      accepted = false;
+      await expectLater(api.restoreLatestConfigBackup(), throwsA(_safeError()));
+      valid = false;
+      await expectLater(api.listConfigBackups(), throwsA(_safeError()));
+      expect(calls, [
+        'GET /api/v1/config/backups',
+        'GET /api/v1/config/backups',
+        'POST /api/v1/config/restore',
+        'POST /api/v1/config/restore',
+        'GET /api/v1/config/backups',
+      ]);
+    },
+  );
 }
 
 Future<AckwrapApi> _serve(Future<void> Function(HttpRequest) handle) async {

@@ -25,15 +25,14 @@ const _logChipText = TextStyle(
   letterSpacing: 0,
 );
 
-class _LogsHeading extends StatelessWidget {
-  const _LogsHeading({
-    required this.narrow,
+class _LogsToolbar extends StatelessWidget {
+  const _LogsToolbar({
     required this.searchOpen,
     required this.searchFocus,
     required this.onSearch,
   });
 
-  final bool narrow, searchOpen;
+  final bool searchOpen;
   final FocusNode searchFocus;
   final VoidCallback onSearch;
 
@@ -44,28 +43,13 @@ class _LogsHeading extends StatelessWidget {
       spacing: 8,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 4,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  '日志',
-                  style: text.headlineSmall?.copyWith(
-                    fontSize: narrow ? 23 : 26,
-                  ),
-                ),
-              ),
-              Text(
-                '按来源查看 sing-box 核心与 Ackwrap 应用的日志。',
-                style: text.bodySmall?.copyWith(
-                  height: 4 / 3,
-                  letterSpacing: 0,
-                  color: AckwrapTokens.of(context).secondary,
-                ),
-              ),
-            ],
+          child: Text(
+            '按来源查看 sing-box 核心与 Ackwrap 应用的日志。',
+            style: text.bodySmall?.copyWith(
+              height: 4 / 3,
+              letterSpacing: 0,
+              color: AckwrapTokens.of(context).secondary,
+            ),
           ),
         ),
         AckwrapIconAction(

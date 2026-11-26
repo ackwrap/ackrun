@@ -14,29 +14,12 @@ class _GenerationHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final narrow = MediaQuery.sizeOf(context).width < 640;
-    final heading = Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              '配置生成',
-              style: text.headlineSmall?.copyWith(fontSize: narrow ? 23 : 26),
-            ),
-          ),
-          Text(
-            '从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置',
-            style: text.bodySmall?.copyWith(
-              height: 5 / 3,
-              letterSpacing: 0,
-              color: t.secondary,
-            ),
-          ),
-        ],
+    final description = Text(
+      '从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置',
+      style: text.bodySmall?.copyWith(
+        height: 5 / 3,
+        letterSpacing: 0,
+        color: t.secondary,
       ),
     );
     final actions = Wrap(
@@ -74,13 +57,13 @@ class _GenerationHeader extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 12,
-            children: [heading, actions],
+            children: [description, actions],
           );
         }
         return Row(
           spacing: 12,
           children: [
-            Expanded(child: heading),
+            Expanded(child: description),
             actions,
           ],
         );

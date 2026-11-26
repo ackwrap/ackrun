@@ -13,11 +13,13 @@ class WorkspaceRuntimeBar extends StatefulWidget {
     required this.session,
     required this.changeTheme,
     this.openNavigation,
+    this.refreshOverview,
   });
 
   final DesktopSession session;
   final ValueChanged<Brightness> changeTheme;
   final VoidCallback? openNavigation;
+  final VoidCallback? refreshOverview;
 
   @override
   State<WorkspaceRuntimeBar> createState() => _WorkspaceRuntimeBarState();
@@ -172,6 +174,13 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                       label: Text(t.dark ? '白天' : '夜间'),
                     ),
                   ),
+                  if (session.page == DesktopPage.overview)
+                    AckwrapIconAction(
+                      label: '刷新控制面板',
+                      icon: Icons.refresh_rounded,
+                      size: AckwrapButtonSize.small,
+                      onPressed: widget.refreshOverview,
+                    ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     spacing: 8,

@@ -1,10 +1,16 @@
 part of 'overview_page.dart';
 
 class _CoreControlPanel extends StatelessWidget {
-  const _CoreControlPanel({required this.session, required this.settings});
+  const _CoreControlPanel({
+    super.key,
+    required this.session,
+    required this.settings,
+    this.onOpenNetwork,
+  });
 
   final DesktopSession session;
   final DesktopSettingsApi? settings;
+  final VoidCallback? onOpenNetwork;
 
   @override
   Widget build(BuildContext context) {
@@ -25,8 +31,6 @@ class _CoreControlPanel extends StatelessWidget {
       _ when checking => '读取中',
       _ => '未连接',
     };
-    final narrow = MediaQuery.sizeOf(context).width < 640;
-    final canSchedule = settings != null && session.isOnline && pending == null;
     return Card(
       key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
@@ -35,63 +39,7 @@ class _CoreControlPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              spacing: narrow ? 8 : 16,
-              crossAxisAlignment: narrow
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: narrow ? 6 : 12,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.power_settings_new_rounded,
-                        size: 20,
-                        color: colors.primary,
-                      ),
-                      Text('内嵌 sing-box', style: theme.textTheme.titleSmall),
-                      AckwrapStatusPill(
-                        label: status,
-                        highlight: running,
-                        isError: info?.status == 'error',
-                      ),
-                      if (info case RuntimeInfo(
-                        :final version,
-                      ) when version.isNotEmpty)
-                        Text(
-                          version,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.outline,
-                          ),
-                        ),
-                      OutlinedButton.icon(
-                        style:
-                            ackwrapButtonStyle(
-                              context,
-                              size: AckwrapButtonSize.small,
-                            ).copyWith(
-                              padding: WidgetStatePropertyAll(
-                                EdgeInsets.symmetric(
-                                  horizontal: narrow ? 8 : 12,
-                                  vertical: 2,
-                                ),
-                              ),
-                            ),
-                        onPressed: canSchedule
-                            ? () => showRestartSchedule(context, settings!)
-                            : null,
-                        icon: const Icon(Icons.schedule_rounded, size: 14),
-                        label: const Text('定时重启'),
-                      ),
-                    ],
-                  ),
-                ),
-                _CoreActions(session: session, running: running),
-              ],
-            ),
+            _CoreToolbar(session: session, settings: settings, status: status),
             if (checking || pending != null) ...[
               const SizedBox(height: 8),
               LinearProgressIndicator(
@@ -100,6 +48,16 @@ class _CoreControlPanel extends StatelessWidget {
               ),
               if (pending != null)
                 Text('正在$pending…', style: theme.textTheme.labelMedium),
+            ],
+            if (session.isOnline && session.config?.hasConfig == false) ...[
+              const SizedBox(height: 12),
+              AckwrapNotice(
+                message: '当前没有配置文件，请生成配置后启动。',
+                actionLabel: '生成默认配置',
+                onAction: session.canGenerateDefault
+                    ? () => _confirmDefaultConfig(context)
+                    : null,
+              ),
             ],
             const SizedBox(height: 20),
             const Divider(height: 1),
@@ -143,16 +101,22 @@ class _CoreControlPanel extends StatelessWidget {
                     height: 4 / 3,
                   ),
                 ),
-                Tooltip(
-                  message: '请在 WebUI 中管理网络与防火墙',
-                  child: Text(
-                    '网络与防火墙',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.primary,
-                      height: 4 / 3,
+                if (onOpenNetwork != null)
+                  TextButton(
+                    onPressed: onOpenNetwork,
+                    style: TextButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                    ),
+                    child: Text(
+                      '网络与防火墙',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.primary,
+                        decoration: TextDecoration.underline,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ],
@@ -160,55 +124,32 @@ class _CoreControlPanel extends StatelessWidget {
       ),
     );
   }
-}
 
-class _CoreActions extends StatelessWidget {
-  const _CoreActions({required this.session, required this.running});
-
-  final DesktopSession session;
-  final bool running;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final actions = [
-      if (running)
-        (CoreAction.stop, '停止核心', Icons.stop_rounded)
-      else
-        (CoreAction.start, '启动核心', Icons.play_arrow_rounded),
-      (CoreAction.restart, '重启核心', Icons.restart_alt_rounded),
-      (CoreAction.reload, '重载配置', Icons.sync_rounded),
-    ];
-    return PopupMenuButton<CoreAction>(
-      tooltip: '更多核心操作',
-      icon: const Icon(Icons.more_horiz_rounded, size: 16),
-      style: ackwrapButtonStyle(context).copyWith(
-        minimumSize: const WidgetStatePropertyAll(Size.square(32)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-      ),
-      enabled: session.pendingAction == null,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 8),
-      color: t.elevated,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(t.radiusLarge),
-        side: BorderSide(color: t.border),
-      ),
-      itemBuilder: (_) => [
-        for (final (action, label, icon) in actions)
-          PopupMenuItem(
-            value: action,
-            height: 32,
-            enabled: session.canRunCoreAction(action),
-            child: Row(
-              spacing: 8,
-              children: [Icon(icon, size: 14), Text(label)],
-            ),
+  Future<void> _confirmDefaultConfig(BuildContext context) async {
+    if (!session.canGenerateDefault) return;
+    final owner = session.connectionIdentity;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AckwrapDialog(
+        title: const Text('生成默认配置？'),
+        size: AckwrapDialogSize.small,
+        content: const Text(
+          '后端会生成并选用最小配置，不会启动核心。默认 Mixed 监听所有网卡；'
+          '若只需本机访问，请到配置生成页生成环回监听配置。',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
           ),
-      ],
-      onSelected: session.runCoreAction,
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认生成'),
+          ),
+        ],
+      ),
     );
+    if (context.mounted && confirmed == true) session.generateDefault(owner);
   }
 }
 

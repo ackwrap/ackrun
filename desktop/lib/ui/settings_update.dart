@@ -1,5 +1,18 @@
 part of 'settings_page.dart';
 
+class AppUpdateDialog extends StatelessWidget {
+  const AppUpdateDialog({super.key, required this.api});
+
+  final DesktopSettingsApi api;
+
+  @override
+  Widget build(BuildContext context) => AckwrapDialog(
+    title: const Text('检查 Ackwrap 更新'),
+    size: AckwrapDialogSize.large,
+    content: _AppUpdatePane(api: api),
+  );
+}
+
 class _AppUpdatePane extends StatefulWidget {
   const _AppUpdatePane({super.key, required this.api});
 

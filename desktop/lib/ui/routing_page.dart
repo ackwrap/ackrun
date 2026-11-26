@@ -573,8 +573,8 @@ class _RoutingPageState extends State<RoutingPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _RoutingHeading(narrow: narrow),
-          const SizedBox(height: 24),
+          const _RoutingDescription(),
+          const SizedBox(height: 16),
           _RoutingGeoSection(
             key: ValueKey(('geo', _connectionRevision)),
             api: widget.api,

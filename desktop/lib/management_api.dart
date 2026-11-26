@@ -129,6 +129,14 @@ class DesktopConfigFile {
   final DateTime? updatedAt;
 }
 
+// The backup index is regenerated on every read, so its row ID is not stable.
+typedef DesktopConfigBackup = ({
+  String configName,
+  String fileName,
+  int sizeBytes,
+  DateTime createdAt,
+});
+
 abstract interface class DashboardApi {
   Stream<TrafficSample> traffic();
   Future<String> getProxyMode();
@@ -223,4 +231,7 @@ abstract interface class DesktopConfigApi implements ModeSettingsApi {
   });
   Future<void> saveGeneratedConfig(String name);
   Future<void> backupConfig();
+  Future<void> generateDefaultConfig();
+  Future<List<DesktopConfigBackup>> listConfigBackups();
+  Future<void> restoreLatestConfigBackup();
 }

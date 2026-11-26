@@ -2,6 +2,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'ackwrap_api.dart';
+import 'dashboard_probe_api.dart';
 import 'desktop_settings_api.dart';
 import 'dns_api.dart';
 import 'library_options_api.dart';
@@ -30,12 +31,14 @@ class AckwrapDesktopApp extends StatefulWidget {
     required this.initialEndpoint,
     this.initialToken,
     this.apiFactory,
+    this.probe,
     this.requestCustomCaption = false,
   });
 
   final String initialEndpoint;
   final String? initialToken;
   final DesktopApiFactory? apiFactory;
+  final DashboardProbe? probe;
   final bool requestCustomCaption;
 
   @override
@@ -105,6 +108,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     ),
     home: _DesktopWorkspace(
       session: _session,
+      probe: widget.probe,
       changeTheme: (brightness) => setState(() {
         _mode = brightness == Brightness.dark
             ? ThemeMode.light
@@ -152,9 +156,14 @@ extension _Destination on DesktopPage {
 }
 
 class _DesktopWorkspace extends StatefulWidget {
-  const _DesktopWorkspace({required this.session, required this.changeTheme});
+  const _DesktopWorkspace({
+    required this.session,
+    required this.changeTheme,
+    this.probe,
+  });
 
   final DesktopSession session;
+  final DashboardProbe? probe;
   final ValueChanged<Brightness> changeTheme;
 
   @override
@@ -170,6 +179,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   DnsApi? _dns;
   LibraryOptionsApi? _libraryOptions;
   DesktopSettingsApi? _settings;
+  SettingsCategory _settingsEntry = SettingsCategory.general;
 
   void _bindWorkspace() {
     final request = session.workspaceRequest;
@@ -198,8 +208,25 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     session.refresh();
   }
 
+  void _navigateTo(DesktopPage page) {
+    if (page == DesktopPage.settings && session.page != page) {
+      _settingsEntry = SettingsCategory.general;
+    }
+    session.goTo(page);
+  }
+
+  void _openNetworkSettings() {
+    _settingsEntry = SettingsCategory.network;
+    session.goTo(DesktopPage.settings);
+  }
+
   Widget _page() => switch (session.page) {
-    DesktopPage.overview => OverviewPage(session: session, settings: _settings),
+    DesktopPage.overview => OverviewPage(
+      session: session,
+      settings: _settings,
+      onOpenNetwork: _openNetworkSettings,
+      probe: widget.probe,
+    ),
     DesktopPage.groups => ProxyGroupsPage(
       key: ValueKey(session.connectionIdentity),
       session: session,
@@ -270,6 +297,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       key: ValueKey(session.connectionIdentity),
       api: _settings,
       endpoint: session.endpoint,
+      initialCategory: _settingsEntry,
       refreshRevision: _refreshRevision,
       onConnection: _editConnection,
       networkEvents: session.workspaceUpdates,
@@ -311,7 +339,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                         expanded: true,
                         onSelect: (destination) {
                           Scaffold.of(context).closeDrawer();
-                          session.goTo(destination);
+                          _navigateTo(destination);
                         },
                       ),
                     ),
@@ -325,7 +353,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     _WorkspaceRail(
                       selected: page,
                       expanded: expanded,
-                      onSelect: session.goTo,
+                      onSelect: _navigateTo,
                       onToggle: () => setState(() => _railExpanded = !expanded),
                     ),
                   Expanded(
@@ -344,13 +372,18 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,
+                            refreshOverview:
+                                page == DesktopPage.overview &&
+                                    session.endpoint != null &&
+                                    session.pendingAction == null
+                                ? session.refresh
+                                : null,
                             openNavigation: hasRail
                                 ? null
                                 : () => Scaffold.of(context).openDrawer(),
                           )
                         else
                           _WorkspaceHeader(
-                            page: page,
                             refresh: session.endpoint == null ? null : _refresh,
                             changeTheme: widget.changeTheme,
                             openNavigation: hasRail
@@ -386,14 +419,12 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
 
 class _WorkspaceHeader extends StatelessWidget {
   const _WorkspaceHeader({
-    required this.page,
     required this.refresh,
     required this.changeTheme,
     this.openNavigation,
     this.goBack,
   });
 
-  final DesktopPage page;
   final VoidCallback? refresh;
   final ValueChanged<Brightness> changeTheme;
   final VoidCallback? openNavigation;
@@ -427,16 +458,7 @@ class _WorkspaceHeader extends StatelessWidget {
               icon: const Icon(Icons.arrow_back_rounded, size: 20),
               onPressed: back,
             ),
-          Expanded(
-            child: Text(
-              page.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: wide
-                  ? theme.textTheme.headlineSmall
-                  : theme.textTheme.headlineSmall?.copyWith(fontSize: 23),
-            ),
-          ),
+          const Spacer(),
           if (wide) ...[
             Tooltip(
               message: themeLabel,

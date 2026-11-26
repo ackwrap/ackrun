@@ -391,7 +391,6 @@ class _DnsPageState extends State<DnsPage> {
         hosts = _hosts,
         rules = _rules;
     final t = AckwrapTokens.of(context);
-    final text = Theme.of(context).textTheme;
     return AckwrapScrollbar(
       controller: _scroll,
       child: SingleChildScrollView(
@@ -403,31 +402,22 @@ class _DnsPageState extends State<DnsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'DNS 管理',
-                        style: text.headlineSmall?.copyWith(
-                          fontSize: narrow ? 23 : 26,
-                        ),
-                      ),
-                    ),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: _DnsPageDescription(
+                    onOpenRouting: widget.onOpenRouting,
                   ),
-                  AckwrapIconAction(
-                    label: '刷新 DNS',
-                    icon: Icons.refresh,
-                    variant: AckwrapButtonVariant.ghost,
-                    onPressed: _canWrite ? _refresh : null,
-                  ),
-                ],
-              ),
+                ),
+                AckwrapIconAction(
+                  label: '刷新 DNS',
+                  icon: Icons.refresh,
+                  variant: AckwrapButtonVariant.ghost,
+                  onPressed: _canWrite ? _refresh : null,
+                ),
+              ],
             ),
-            _DnsPageDescription(onOpenRouting: widget.onOpenRouting),
             if (settings != null && servers != null)
               _DnsSettingsCards(
                 settings: settings,

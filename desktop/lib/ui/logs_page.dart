@@ -146,10 +146,9 @@ class _LogsPageState extends State<LogsPage> {
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 24,
+                    spacing: 16,
                     children: [
-                      _LogsHeading(
-                        narrow: narrow,
+                      _LogsToolbar(
                         searchOpen: _searchOpen,
                         searchFocus: _searchOpener,
                         onSearch: _searchOpen ? _closeSearch : _openSearch,

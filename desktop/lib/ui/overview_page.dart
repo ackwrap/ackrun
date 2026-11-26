@@ -1,26 +1,42 @@
+import 'dart:async';
+
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart';
+import '../dashboard_probe_api.dart';
 import '../desktop_settings_api.dart';
 import '../management_api.dart';
 import 'desktop_session.dart';
+import 'mixed_auth_dialog.dart';
 import 'proxy_groups_page.dart';
 import 'restart_schedule_dialog.dart';
+import 'settings_page.dart' show AppUpdateDialog;
+import 'source_widgets.dart' show SourceDialogScope;
 import 'traffic_panel.dart';
 
 part 'overview_activity.dart';
+part 'overview_probes.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
+part 'overview_toolbar.dart';
 
 const _gap = 16.0;
 
 class OverviewPage extends StatelessWidget {
-  const OverviewPage({super.key, required this.session, this.settings});
+  const OverviewPage({
+    super.key,
+    required this.session,
+    this.settings,
+    this.onOpenNetwork,
+    this.probe,
+  });
 
   final DesktopSession session;
   final DesktopSettingsApi? settings;
+  final VoidCallback? onOpenNetwork;
+  final DashboardProbe? probe;
 
   @override
   Widget build(BuildContext context) {
@@ -43,32 +59,17 @@ class OverviewPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            key: const ValueKey('dashboard-heading'),
-            spacing: 8,
-            children: [
-              Expanded(
-                child: Text(
-                  '控制面板',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontSize: width < 640 ? 23 : 26,
-                  ),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed:
-                    session.endpoint == null || session.pendingAction != null
-                    ? null
-                    : session.refresh,
-                icon: const Icon(Icons.refresh_rounded, size: 14),
-                label: const Text('刷新'),
-              ),
-            ],
+          _CoreControlPanel(
+            key: ObjectKey(session.connectionIdentity),
+            session: session,
+            settings: settings,
+            onOpenNetwork: onOpenNetwork,
           ),
-          const SizedBox(height: 24),
-          _CoreControlPanel(session: session, settings: settings),
           const SizedBox(height: _gap),
-          _DashboardSections(session: session),
+          _DashboardSections(
+            session: session,
+            probe: probe ?? const DashboardProbeApi().run,
+          ),
         ],
       ),
     );

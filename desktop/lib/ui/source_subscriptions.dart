@@ -490,6 +490,12 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
           canSyncAll ? () => _sync(null) : null,
         ),
         action('本地订阅导入', Icons.upload_outlined, _canWrite ? _openImport : null),
+        AckwrapIconAction(
+          label: '刷新订阅',
+          icon: Icons.refresh,
+          variant: AckwrapButtonVariant.ghost,
+          onPressed: _loading ? null : _refreshPage,
+        ),
       ],
     );
     return SingleChildScrollView(
@@ -503,28 +509,6 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    '订阅管理',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontSize: narrow ? 23 : 26,
-                    ),
-                  ),
-                ),
-              ),
-              AckwrapIconAction(
-                label: '刷新订阅',
-                icon: Icons.refresh,
-                variant: AckwrapButtonVariant.ghost,
-                onPressed: _loading ? null : _refreshPage,
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
           Card(
             key: const ValueKey('subscription-sources-card'),
             margin: EdgeInsets.zero,
@@ -537,7 +521,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                   LayoutBuilder(
                     builder: (context, constraints) =>
                         constraints.maxWidth <
-                            MediaQuery.textScalerOf(context).scale(620)
+                            MediaQuery.textScalerOf(context).scale(665)
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: 12,

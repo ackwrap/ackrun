@@ -6,12 +6,14 @@ class _FilesPanel extends StatelessWidget {
     required this.enabled,
     required this.onSelect,
     required this.onBackup,
+    required this.onViewBackups,
   });
 
   final _ConfigRead<List<DesktopConfigFile>>? files;
   final bool enabled;
   final ValueChanged<DesktopConfigFile> onSelect;
   final VoidCallback? onBackup;
+  final VoidCallback onViewBackups;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +52,12 @@ class _FilesPanel extends StatelessWidget {
               onPressed: enabled ? onBackup : null,
               icon: const Icon(Icons.backup_outlined, size: 18),
               label: const Text('备份所选配置'),
+            ),
+            AckwrapActionButton(
+              key: const ValueKey('config-view-backups'),
+              icon: Icons.history_rounded,
+              label: '查看备份',
+              onPressed: enabled ? onViewBackups : null,
             ),
             Text(
               '备份由服务保存，同一天可复用已有备份。',

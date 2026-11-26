@@ -10,6 +10,7 @@ import '../ackwrap_api.dart'
 import '../management_api.dart';
 import 'source_widgets.dart' show SourceDialogScope;
 
+part 'configuration_backups.dart';
 part 'configuration_files.dart';
 part 'configuration_generation.dart';
 part 'configuration_modes.dart';
@@ -212,6 +213,71 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       return '所选配置的今日备份已就绪，未重载核心。';
     },
   );
+
+  Future<void> _openBackups() async {
+    if (_busy || _dialogs.isOpen) return;
+    final api = widget.api;
+    final restored = await _prompt<DesktopConfigBackup>(
+      (_) => _ConfigBackupsDialog(
+        load: api.listConfigBackups,
+        restore: (backup) => _restoreBackup(api, backup),
+      ),
+    );
+    if (!mounted || !identical(api, widget.api) || restored == null) return;
+    AckwrapToastHost.show(
+      context,
+      '已恢复并选用 ${restored.configName}，未重载核心。',
+      kind: AckwrapToastKind.success,
+    );
+    widget.onChanged();
+  }
+
+  Future<void> _restoreBackup(
+    DesktopConfigApi api,
+    DesktopConfigBackup expected,
+  ) async {
+    bool current() => mounted && identical(api, widget.api);
+    const changed = _ConfigRestoreFailure('连接或配置状态已变化，请关闭窗口后重试。');
+    if (!current() || _busy) throw changed;
+    setState(() => _pending = '正在恢复并核对配置…');
+    try {
+      final snapshot = await _read(api.listConfigBackups, '无法核对最新备份，请重试。');
+      if (!current()) throw changed;
+      final backups = snapshot.value;
+      if (backups == null) throw _ConfigRestoreFailure(snapshot.error!);
+      if (backups.firstOrNull != expected) throw _ConfigBackupChanged(backups);
+
+      // The server chooses the latest backup. Never send another restore when
+      // the acknowledgement or readback is ambiguous.
+      _invalidateCandidate();
+      var accepted = false;
+      try {
+        await api.restoreLatestConfigBackup();
+        accepted = true;
+      } catch (_) {
+        // The file may have changed before an error or connection failure.
+      }
+      if (!current()) throw changed;
+      final files = await _read(api.listConfigFiles, '无法读回所选配置。');
+      if (!current()) throw changed;
+      setState(() => _files = files);
+      final active = files.value?.where((file) => file.active).toList();
+      if (!accepted ||
+          active == null ||
+          active.length != 1 ||
+          active.single.name != expected.configName) {
+        throw const _ConfigRestoreFailure(
+          '未能确认恢复结果。请关闭窗口核对所选配置，再决定是否重试。',
+          attempted: true,
+        );
+      }
+    } finally {
+      if (current()) {
+        setState(() => _pending = null);
+        if (_refreshRequested) _requestRefresh();
+      }
+    }
+  }
 
   void _reload() {
     if (!_busy && widget.canReload) widget.onReload();
@@ -537,6 +603,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                           enabled: !_busy,
                           onSelect: _select,
                           onBackup: _selectedFile == null ? null : _backup,
+                          onViewBackups: _openBackups,
                         ),
                       ],
                     ),

@@ -41,9 +41,7 @@ void main() {
     expect(find.text('正在启动核心…'), findsOneWidget);
     expect(
       tester
-          .widget<PopupMenuButton<CoreAction>>(
-            find.byType(PopupMenuButton<CoreAction>),
-          )
+          .widget<PopupMenuButton<int>>(find.byType(PopupMenuButton<int>))
           .enabled,
       isFalse,
     );
@@ -89,63 +87,63 @@ void main() {
     ]);
   });
 
-  testWidgets('dashboard geometry follows the measured deployed WebUI', (
-    tester,
-  ) async {
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = const Size(1055, 780);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final api = _DashboardFakeApi()..runtime = _runtime('running');
-    await tester.pumpWidget(_app(api));
-    await tester.pumpAndSettle();
-    final top = find.byType(WorkspaceRuntimeBar);
-    final core = find.byKey(const ValueKey('dashboard-core'));
-    final header = find.byKey(const ValueKey('dashboard-heading'));
-    expect(tester.getSize(top).height, 62);
-    expect(tester.getTopLeft(header), const Offset(252, 82));
-    expect(tester.getTopLeft(core).dy, closeTo(140, 1));
-    expect(tester.getSize(core).width, 760);
-    expect(tester.getSize(core).height, closeTo(207, 2));
+  testWidgets(
+    'dashboard starts with the core card and adapts to workspace width',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1055, 780);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _DashboardFakeApi()..runtime = _runtime('running');
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      final top = find.byType(WorkspaceRuntimeBar);
+      final core = find.byKey(const ValueKey('dashboard-core'));
+      expect(tester.getSize(top).height, 62);
+      expect(tester.getTopLeft(core), const Offset(252, 82));
+      expect(tester.getSize(core).width, 760);
 
-    final panels = [
-      for (final title in ['IP 地址', '访问检查', '运行统计'])
-        find.ancestor(of: find.text(title), matching: find.byType(Card)).first,
-    ];
-    for (final (index, panel) in panels.indexed) {
-      expect(tester.getTopLeft(panel).dy, closeTo(363, 3));
-      expect(tester.getSize(panel).width, closeTo(243, 1));
+      final panels = [
+        for (final title in ['IP 地址', '访问检查', '运行统计'])
+          find
+              .ancestor(of: find.text(title), matching: find.byType(Card))
+              .first,
+      ];
+      for (final (index, panel) in panels.indexed) {
+        expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 16);
+        expect(tester.getSize(panel).width, closeTo(243, 1));
+        expect(
+          tester.getSize(panel).height,
+          index < 2 ? closeTo(259, 1) : greaterThanOrEqualTo(259),
+          reason: 'diagnostic panel $index',
+        );
+      }
+      expect(find.text('未检测'), findsNWidgets(8));
+      expect(find.text('定时重启'), findsOneWidget);
+      expect(find.text('停止核心'), findsNothing);
+
+      tester.view.physicalSize = const Size(637, 780);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(top).height, 62);
+      expect(tester.getTopLeft(core), const Offset(16, 78));
+      expect(tester.getSize(core).width, 590);
       expect(
-        tester.getSize(panel).height,
-        index < 2 ? closeTo(259, 1) : greaterThanOrEqualTo(259),
-        reason: 'diagnostic panel $index',
+        tester.getTopLeft(panels[1]).dy,
+        greaterThan(tester.getBottomLeft(panels[0]).dy),
       );
-    }
-    expect(find.text('未启用'), findsNWidgets(8));
-    expect(find.text('定时重启'), findsOneWidget);
-    expect(find.text('停止核心'), findsNothing);
 
-    tester.view.physicalSize = const Size(637, 780);
-    await tester.pumpAndSettle();
-    expect(tester.getSize(top).height, 62);
-    expect(tester.getTopLeft(core), const Offset(16, 134));
-    expect(tester.getSize(core).width, 590);
-    expect(
-      tester.getTopLeft(panels[1]).dy,
-      greaterThan(tester.getBottomLeft(panels[0]).dy),
-    );
-
-    tester.view.physicalSize = const Size(1920, 1014);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(header), const Offset(252, 82));
-    // Chrome measures 1640 px here; keep a 15 px desktop scrolling gutter.
-    expect(tester.getSize(core).width, 1625);
-    for (final panel in panels) {
-      expect(tester.getSize(panel).width, closeTo(531, 1));
-    }
-    expect(api.streams, hasLength(1));
-  });
+      tester.view.physicalSize = const Size(1920, 1014);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(core), const Offset(252, 82));
+      // Chrome measures 1640 px here; keep a 15 px desktop scrolling gutter.
+      expect(tester.getSize(core).width, 1625);
+      for (final panel in panels) {
+        expect(tester.getSize(panel).width, closeTo(531, 1));
+      }
+      expect(api.streams, hasLength(1));
+    },
+  );
 
   testWidgets(
     'dashboard uses live rates, resets gaps, and closes the stream off-page',
@@ -563,7 +561,7 @@ void main() {
     final api = _DashboardFakeApi()..runtime = _runtime('running');
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
-    final power = find.text('内嵌 sing-box');
+    final power = find.text('核心');
     final start = tester.getTopLeft(power);
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();
@@ -975,8 +973,11 @@ Future<void> _openSettings(WidgetTester tester) async {
 }
 
 Future<void> _chooseCoreAction(WidgetTester tester, String label) async {
-  await tester.tap(find.byTooltip('更多核心操作'));
-  await tester.pumpAndSettle();
+  final more = find.byTooltip('更多核心操作');
+  if (more.evaluate().isNotEmpty) {
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+  }
   await tester.tap(find.text(label));
   await tester.pump();
 }

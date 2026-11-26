@@ -936,6 +936,27 @@ class AckwrapApi
   Future<void> backupConfig() => _action('POST', ['config', 'backup']);
 
   @override
+  Future<void> generateDefaultConfig() async {
+    final data = await callManagement(ManagementRoute.postConfigDefault);
+    if (data case {'success': true}) return;
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<List<DesktopConfigBackup>> listConfigBackups() async {
+    final data = await callManagement(ManagementRoute.getConfigBackups);
+    if (data is! List<Object?>) throw _invalidResponse;
+    return List.unmodifiable(data.map(_parseConfigBackup));
+  }
+
+  @override
+  Future<void> restoreLatestConfigBackup() async {
+    final data = await callManagement(ManagementRoute.postConfigRestore);
+    if (data case {'success': true}) return;
+    throw _invalidResponse;
+  }
+
+  @override
   WorkspaceRequest get workspaceRequest => _workspaceRequest;
 
   @override
@@ -1354,6 +1375,36 @@ class AckwrapApi
         sizeBytes: sizeBytes,
         updatedAt: _parseOptionalTime(data['updated_at']),
       );
+    }
+    throw _invalidResponse;
+  }
+
+  static final _backupDatePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  static DesktopConfigBackup _parseConfigBackup(Object? data) {
+    if (data
+        case {
+          'config_name': final String configName,
+          'file_name': final String fileName,
+          'backup_date': final String date,
+          'size_bytes': final int sizeBytes,
+          'created_at': final int createdAt,
+        }
+        when sizeBytes >= 0 &&
+            _backupDatePattern.hasMatch(date) &&
+            fileName == '$configName.${date.replaceAll('-', '')}.bak.json') {
+      // Keep only verified basenames and metadata. The API's `path` is
+      // an absolute server path and must not reach the UI.
+      if (configName ==
+              _configFileName(configName, normalizeExtension: false) &&
+          (configName.toLowerCase().endsWith('.json'))) {
+        return (
+          configName: configName,
+          fileName: fileName,
+          sizeBytes: sizeBytes,
+          createdAt: _parseOptionalTime(createdAt)!,
+        );
+      }
     }
     throw _invalidResponse;
   }

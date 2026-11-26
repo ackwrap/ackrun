@@ -54,6 +54,124 @@ void main() {
     expect(reloads, 1);
   });
 
+  testWidgets(
+    'restores the latest backup only after confirmation and readback',
+    (tester) async {
+      _setDesktopSize(tester);
+      final api = _FakeConfigApi()..backupList = [_latestBackup];
+      var changes = 0;
+      var reloads = 0;
+      await tester.pumpWidget(
+        _host(api, onReload: () => reloads++, onChanged: () => changes++),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, '配置文件与模式');
+      await _tap(tester, '查看备份');
+      expect(find.text(_latestBackup.fileName), findsOneWidget);
+      expect(find.textContaining('最新 · '), findsOneWidget);
+      await _tap(tester, '恢复最新备份');
+      expect(find.text('目标文件：alternate.json'), findsOneWidget);
+      await _tap(tester, '返回列表');
+      expect(api.restoreWrites, 0);
+      expect(api.backupReads, 1);
+      expect(find.text('当前选用：primary.json'), findsOneWidget);
+
+      await _tap(tester, '恢复最新备份');
+      final gate = Completer<void>();
+      api.restoreBarrier = gate.future;
+      final before = api.fileReads;
+      final confirm = find.text('确认恢复');
+      await tester.tap(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(api.restoreWrites, 1);
+      expect(api.backupReads, 2);
+      expect(api.fileReads, before);
+      expect(_action(tester, 'config-restore-confirm').onPressed, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_key('config-backups-panel'), findsOneWidget);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(api.fileReads, before + 1);
+      expect(_key('config-backups-panel'), findsNothing);
+      expect(find.text('当前选用：alternate.json'), findsOneWidget);
+      expect(find.text('已恢复并选用 alternate.json，未重载核心。'), findsOneWidget);
+      expect(changes, 1);
+      expect(reloads, 0);
+    },
+  );
+
+  testWidgets('changed backups and uncertain restore never silently retry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _FakeConfigApi();
+    await tester.pumpWidget(_host(api));
+    await tester.pumpAndSettle();
+    await _tap(tester, '配置文件与模式');
+    await _tap(tester, '查看备份');
+    expect(find.text('暂无配置备份。'), findsOneWidget);
+    expect(_action(tester, 'config-restore-latest').onPressed, isNull);
+
+    api.backupList = [_latestBackup];
+    await _tap(tester, '刷新备份');
+    await _tap(tester, '恢复最新备份');
+    final newer = (
+      fileName: 'primary.json.20261103.bak.json',
+      configName: 'primary.json',
+      sizeBytes: 160,
+      createdAt: DateTime(2026, 11, 3),
+    );
+    api.backupList = [newer, _latestBackup];
+    await _tap(tester, '确认恢复');
+    expect(api.restoreWrites, 0);
+    expect(find.text(newer.fileName), findsOneWidget);
+    expect(find.textContaining('最新备份已变化，未执行恢复'), findsOneWidget);
+
+    await _tap(tester, '恢复最新备份');
+    expect(find.text('目标文件：primary.json'), findsOneWidget);
+    api.restoreError = const ApiException('synthetic raw backup path');
+    final before = api.fileReads;
+    await _tap(tester, '确认恢复');
+    expect(api.restoreWrites, 1);
+    expect(api.fileReads, before + 1);
+    expect(find.textContaining('未能确认恢复结果'), findsOneWidget);
+    expect(find.textContaining('synthetic raw'), findsNothing);
+    expect(_action(tester, 'config-restore-confirm').onPressed, isNull);
+    await _tap(tester, '关闭');
+    expect(api.restoreWrites, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'replacing the connection while checking the backup sends no restore',
+    (tester) async {
+      _setDesktopSize(tester);
+      final original = _FakeConfigApi()..backupList = [_latestBackup];
+      final other = _FakeConfigApi();
+      await tester.pumpWidget(_host(original));
+      await tester.pumpAndSettle();
+      await _tap(tester, '配置文件与模式');
+      await _tap(tester, '查看备份');
+      await _tap(tester, '恢复最新备份');
+      final gate = Completer<void>();
+      original.backupReadBarrier = gate.future;
+      await _tap(tester, '确认恢复');
+      await tester.pumpWidget(_host(other));
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_key('config-backups-panel'), findsNothing);
+      expect(original.restoreWrites, 0);
+      expect(other.restoreWrites, 0);
+    },
+  );
+
   testWidgets('validates the port and explicitly saves a validated candidate', (
     tester,
   ) async {
@@ -350,17 +468,7 @@ void main() {
         params.height,
         closeTo(width >= 640 ? 320 : 554, width == 1055 ? 16 : 5),
       );
-      expect(
-        params.top,
-        closeTo(
-          width >= 1280
-              ? 176
-              : width >= 1024
-              ? 224
-              : 216,
-          width == 540 ? 21 : 4,
-        ),
-      );
+      expect(params.top - tester.getBottomLeft(_key('config-save')).dy, 16);
       expect(tester.getSize(_key('config-generate')).height, 36);
       final outbound = tester.getRect(_key('generation-outbound'));
       final log = tester.getRect(_key('generation-log-level'));
@@ -610,6 +718,13 @@ OutlinedButton _outlinedButton(WidgetTester tester, String text) =>
 AckwrapModeGroup _modeControl(WidgetTester tester, String name) =>
     tester.widget(find.byKey(ValueKey('config-mode-$name')));
 
+final _latestBackup = (
+  fileName: 'alternate.json.20261102.bak.json',
+  configName: 'alternate.json',
+  sizeBytes: 123,
+  createdAt: DateTime(2026, 11, 2, 12, 34),
+);
+
 class _FakeConfigApi implements DesktopConfigApi {
   final _fileNames = ['primary.json', 'alternate.json'];
   final selectedNames = <String>[];
@@ -629,6 +744,12 @@ class _FakeConfigApi implements DesktopConfigApi {
   Future<void>? saveBarrier;
   int backups = 0;
   int fileReads = 0;
+  int backupReads = 0;
+  int restoreWrites = 0;
+  List<DesktopConfigBackup> backupList = [];
+  Future<void>? backupReadBarrier;
+  Future<void>? restoreBarrier;
+  Object? restoreError;
 
   void addFile(String name) => _fileNames.add(name);
 
@@ -716,4 +837,22 @@ class _FakeConfigApi implements DesktopConfigApi {
 
   @override
   Future<void> backupConfig() async => backups++;
+
+  @override
+  Future<void> generateDefaultConfig() async => addFile('config.json');
+
+  @override
+  Future<List<DesktopConfigBackup>> listConfigBackups() async {
+    backupReads++;
+    await backupReadBarrier;
+    return backupList;
+  }
+
+  @override
+  Future<void> restoreLatestConfigBackup() async {
+    restoreWrites++;
+    await restoreBarrier;
+    if (restoreError case final error?) throw error;
+    _selected = backupList.first.configName;
+  }
 }
