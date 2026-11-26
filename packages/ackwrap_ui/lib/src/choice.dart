@@ -12,11 +12,13 @@ class AckwrapChoice extends StatelessWidget {
     required this.onPressed,
     this.tab = false,
     this.icon,
+    this.minimumWidth = 0,
   });
 
   final String label;
   final bool selected, tab;
   final IconData? icon;
+  final double minimumWidth;
   final VoidCallback? onPressed;
 
   @override
@@ -27,7 +29,10 @@ class AckwrapChoice extends StatelessWidget {
         ? lightTab
               ? (Color.alphaBlend(t.accentWash, t.card), t.accentHover)
               : (t.buttonPrimary, t.buttonText)
-        : (t.buttonFill, t.secondary);
+        : (
+            tab && icon != null ? Colors.transparent : t.buttonFill,
+            t.secondary,
+          );
     return Semantics(
       selected: selected,
       child: TextButton(
@@ -35,7 +40,16 @@ class AckwrapChoice extends StatelessWidget {
         style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
             .copyWith(
               minimumSize: WidgetStatePropertyAll(
-                Size(0, t.controlHeight(icon == null ? 28 : 36)),
+                Size(
+                  minimumWidth,
+                  t.controlHeight(
+                    tab && icon != null
+                        ? 38
+                        : icon == null
+                        ? 28
+                        : 36,
+                  ),
+                ),
               ),
               padding: WidgetStatePropertyAll(
                 EdgeInsets.symmetric(
@@ -60,7 +74,7 @@ class AckwrapChoice extends StatelessWidget {
                 (states) => BorderSide(
                   color: states.contains(WidgetState.focused)
                       ? t.accent
-                      : selected
+                      : selected || (tab && icon != null)
                       ? Colors.transparent
                       : t.border,
                 ),

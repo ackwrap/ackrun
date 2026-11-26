@@ -79,16 +79,13 @@ class _SourcesPageState extends State<SourcesPage> {
             excluding: !showNodes,
             child: TickerMode(
               enabled: showNodes,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                child: SourceNodes(
-                  key: ValueKey(_nodeNavigation),
-                  api: widget.api,
-                  optionsApi: widget.optionsApi,
-                  initialSubscriptionId: _nodeSubscription,
-                  active: showNodes,
-                  refreshRevision: widget.refreshRevision,
-                ),
+              child: SourceNodes(
+                key: ValueKey(_nodeNavigation),
+                api: widget.api,
+                optionsApi: widget.optionsApi,
+                initialSubscriptionId: _nodeSubscription,
+                active: showNodes,
+                refreshRevision: widget.refreshRevision,
               ),
             ),
           )

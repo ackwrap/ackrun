@@ -256,4 +256,80 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Tab reveals a cell covered by the pinned action column', (
+    tester,
+  ) async {
+    final start = FocusNode();
+    final hidden = FocusNode();
+    final action = FocusNode();
+    for (final node in [start, hidden, action]) {
+      addTearDown(node.dispose);
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 500,
+              child: AckwrapTable(
+                columns: const [('名称', 260), ('状态', 260), ('操作', 180)],
+                rowCount: 1,
+                minimumWidth: 700,
+                cardViewportWidth: 640,
+                cellInset: 12,
+                pinLastColumn: true,
+                shrinkWrap: true,
+                cells: (_, _) => [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      focusNode: start,
+                      autofocus: true,
+                      onPressed: () {},
+                      child: const Text('名称按钮'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      focusNode: hidden,
+                      onPressed: () {},
+                      child: const Text('状态按钮'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      focusNode: action,
+                      onPressed: () {},
+                      child: const Text('固定按钮'),
+                    ),
+                  ),
+                ],
+                compactRow: (_, _) => const Text('卡片'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final hiddenButton = find.widgetWithText(OutlinedButton, '状态按钮');
+    final pinnedButton = find.widgetWithText(OutlinedButton, '固定按钮');
+    final saved = tester.getTopLeft(pinnedButton);
+    expect(start.hasFocus, isTrue);
+    expect(hiddenButton.hitTestable(), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(hidden.hasFocus, isTrue);
+    expect(hiddenButton.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(pinnedButton), saved);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(action.hasFocus, isTrue);
+    expect(pinnedButton.hitTestable(), findsOneWidget);
+  });
 }

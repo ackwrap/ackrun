@@ -272,8 +272,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       builder: (context, constraints) {
         _bindWorkspace();
         final page = session.page;
-        final isSubscriptions = page == DesktopPage.subscriptions;
-        final hasRail = constraints.maxWidth >= (isSubscriptions ? 1024 : 650);
+        final isLibrary =
+            page == DesktopPage.subscriptions || page == DesktopPage.nodes;
+        final hasRail = constraints.maxWidth >= (isLibrary ? 1024 : 650);
         final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
         return Scaffold(
@@ -311,7 +312,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (page == DesktopPage.overview ||
-                            (isSubscriptions && session.libraryApi != null))
+                            (isLibrary && session.libraryApi != null))
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,

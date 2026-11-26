@@ -1,3 +1,4 @@
+import 'library_node_actions.dart';
 import 'management_api.dart';
 import 'source_filter_rules_api.dart';
 import 'workspace_request.dart';
@@ -84,10 +85,12 @@ class LibraryNode extends DesktopNode {
     required super.enabled,
     required super.preferred,
     required this.status,
+    this.updatedAt,
     super.latencyMs,
   });
 
   final LibraryNodeStatus status;
+  final DateTime? updatedAt;
 }
 
 /// Optional source and node management used by the native library panes.
@@ -96,6 +99,7 @@ class LibraryOptionsApi {
 
   final WorkspaceRequest _request;
   late final nodeFilters = SourceFilterRulesApi(_request);
+  late final nodeActions = LibraryNodeActions(_request);
 
   static const _invalidResponse = FormatException('来源管理响应格式有误。');
   static const _manualSource = 'manual://local';
@@ -413,6 +417,10 @@ class LibraryOptionsApi {
         enabled: enabled,
         preferred: preferred,
         latencyMs: latency == 0 ? null : latency,
+        updatedAt: switch (data['updated_at']) {
+          final int value => _date(value),
+          _ => null,
+        },
         status: switch (status) {
           'available' => LibraryNodeStatus.available,
           'unavailable' => LibraryNodeStatus.unavailable,

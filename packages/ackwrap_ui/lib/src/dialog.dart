@@ -20,7 +20,9 @@ class AckwrapDialog extends StatelessWidget {
     required this.title,
     required this.content,
     this.actions = const [],
+    this.headerActions = const [],
     this.size = AckwrapDialogSize.medium,
+    this.width,
     this.closable = true,
     this.focusClose = false,
     this.reserveScrollbarSpace = false,
@@ -29,7 +31,9 @@ class AckwrapDialog extends StatelessWidget {
 
   final Widget title, content;
   final List<Widget> actions;
+  final List<Widget> headerActions;
   final AckwrapDialogSize size;
+  final double? width;
   final bool closable;
 
   /// Give the close control initial focus when this matches the workflow.
@@ -45,12 +49,13 @@ class AckwrapDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final headHeight = t.controlHeight(32);
+    final maxWidth = width ?? size.width;
     const padding = EdgeInsets.symmetric(
       horizontal: AckwrapTokens.dialogHorizontalPadding,
       vertical: AckwrapTokens.dialogVerticalPadding,
     );
     return Dialog(
-      constraints: BoxConstraints(maxWidth: size.width),
+      constraints: BoxConstraints(maxWidth: maxWidth),
       insetPadding: const EdgeInsets.all(AckwrapTokens.dialogInset),
       elevation: 16,
       shadowColor: Colors.black.withValues(alpha: t.dark ? .54 : .25),
@@ -65,7 +70,7 @@ class AckwrapDialog extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         key: panelKey,
-        width: size.width,
+        width: maxWidth,
         child: Padding(
           padding: const EdgeInsets.all(1),
           child: Column(
@@ -94,6 +99,7 @@ class AckwrapDialog extends StatelessWidget {
                           ),
                         ),
                       ),
+                      ...headerActions,
                       if (closable)
                         IconButton(
                           tooltip: '关闭',

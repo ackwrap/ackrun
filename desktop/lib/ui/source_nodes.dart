@@ -3,10 +3,15 @@ import 'dart:async';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../library_node_actions.dart';
 import '../library_options_api.dart';
 import '../management_api.dart';
 import 'source_node_filters.dart';
 import 'source_widgets.dart';
+
+part 'source_node_commands.dart';
+part 'source_node_dialogs.dart';
+part 'source_node_rows.dart';
 
 class SourceNodes extends StatefulWidget {
   const SourceNodes({
@@ -29,13 +34,19 @@ class SourceNodes extends StatefulWidget {
 }
 
 class _SourceNodesState extends State<SourceNodes> {
-  static const _probeLabel = 'TCP 探测（仅检查端口可达，不经代理）';
+  static const _probeLabel = '节点测速（由本机后端执行）';
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  final _selected = <String>{};
   final _filters = <SourceNodeFilter, String>{};
+  final _dialogs = SourceDialogScope();
+  Timer? _searchDelay;
+  Set<String> _testing = const {};
 
   int _readVersion = 0;
   int _listRevision = 0;
   int _facetReadVersion = 0;
+  int _actionVersion = 0;
   String _keyword = '';
   int _offset = 0;
   int _pageSize = 50;
@@ -58,15 +69,23 @@ class _SourceNodesState extends State<SourceNodes> {
   @override
   void didUpdateWidget(SourceNodes oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final apiChanged = oldWidget.optionsApi != widget.optionsApi;
+    final apiChanged =
+        !identical(oldWidget.api, widget.api) ||
+        !identical(oldWidget.optionsApi, widget.optionsApi);
     if (apiChanged) {
       _readVersion++;
       _facetReadVersion++;
+      _actionVersion++;
+      _action = null;
+      _testing = const {};
       _filters.clear();
       _facets = null;
       _facetsFailed = false;
       _page = null;
+      _selected.clear();
     }
+    if (!widget.active) _searchDelay?.cancel();
+    if (apiChanged || (oldWidget.active && !widget.active)) _dialogs.dispose();
     if (widget.active &&
         (!oldWidget.active ||
             oldWidget.refreshRevision != widget.refreshRevision ||
@@ -77,12 +96,20 @@ class _SourceNodesState extends State<SourceNodes> {
 
   @override
   void dispose() {
+    _searchDelay?.cancel();
+    _dialogs.dispose();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _refresh() async {
-    await Future.wait([_load(), _loadFacets()]);
+    _searchDelay?.cancel();
+    final word = _search.text.trim();
+    await Future.wait([
+      _load(keyword: word, offset: word == _keyword ? _offset : 0),
+      _loadFacets(),
+    ]);
   }
 
   Future<void> _loadFacets() async {
@@ -119,6 +146,7 @@ class _SourceNodesState extends State<SourceNodes> {
           filter != null) {
         _page = null;
         _listRevision++;
+        _selected.clear();
       }
       if (filter case (final key, final value)) {
         if (value.isEmpty) {
@@ -175,6 +203,7 @@ class _SourceNodesState extends State<SourceNodes> {
           _page = page;
           _offset = start;
           _loading = false;
+          _selected.retainAll(page.items.map((node) => node.uid));
         });
         return;
       }
@@ -189,31 +218,60 @@ class _SourceNodesState extends State<SourceNodes> {
 
   void _submitSearch() {
     if (!_canFilter) return;
+    _searchDelay?.cancel();
     final query = _search.text.trim();
     if (query == _keyword && _offset == 0 && !_readFailed) return;
     unawaited(_load(keyword: query, offset: 0));
   }
 
+  void _searchChanged(String _) {
+    _searchDelay?.cancel();
+    setState(_selected.clear);
+    _searchDelay = Timer(const Duration(milliseconds: 250), _submitSearch);
+  }
+
   void _setFilter(SourceNodeFilter key, String value) {
-    if (!_canFilter || value == (_filters[key] ?? '')) return;
-    unawaited(_load(offset: 0, filter: (key, value)));
+    if (!_canFilter) return;
+    final keyword = _search.text.trim();
+    if (value == (_filters[key] ?? '') && keyword == _keyword && _offset == 0) {
+      return;
+    }
+    _searchDelay?.cancel();
+    unawaited(_load(keyword: keyword, offset: 0, filter: (key, value)));
   }
 
   bool get _canFilter => widget.active && _action == null;
 
-  bool get _canChange => _canFilter && !_loading && !_readFailed;
+  bool get _canChange =>
+      _canFilter &&
+      !_loading &&
+      !_readFailed &&
+      _search.text.trim() == _keyword;
 
-  Future<void> _change(
-    DesktopNode node, {
+  void _changeSelection(VoidCallback update) => setState(update);
+
+  Future<void> _change({
     required String working,
     required String failure,
-    required Future<SourceNotice> Function() request,
+    required Future<SourceNotice> Function(bool Function() isCurrent) request,
+    List<DesktopNode> targets = const [],
+    bool refreshFacets = false,
+    bool testNodes = false,
   }) async {
-    if (!_canChange || !(_page?.items.contains(node) ?? false)) return;
-    setState(() => _action = working);
+    final items = _page?.items;
+    if (!_canChange ||
+        targets.any((node) => !(items?.contains(node) ?? false))) {
+      return;
+    }
+    final version = ++_actionVersion;
+    bool isCurrent() => mounted && version == _actionVersion;
+    setState(() {
+      _action = working;
+      if (testNodes) _testing = targets.map((node) => node.uid).toSet();
+    });
     try {
-      final notice = await request();
-      if (!mounted) return;
+      final notice = await request(isCurrent);
+      if (!mounted || version != _actionVersion) return;
       AckwrapToastHost.show(
         context,
         notice.message,
@@ -221,31 +279,42 @@ class _SourceNodesState extends State<SourceNodes> {
             ? AckwrapToastKind.error
             : AckwrapToastKind.success,
       );
-      if (widget.active) await _load();
+      if (widget.active) {
+        if (refreshFacets) {
+          await _refresh();
+        } else {
+          await _load();
+        }
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && version == _actionVersion) {
         AckwrapToastHost.show(context, failure, kind: AckwrapToastKind.error);
       }
     } finally {
-      if (mounted) setState(() => _action = null);
+      if (isCurrent()) {
+        setState(() {
+          _action = null;
+          _testing = const {};
+        });
+      }
     }
   }
 
   Future<void> _setEnabled(DesktopNode node) => _change(
-    node,
+    targets: [node],
     working: '正在更新启用状态…',
     failure: '无法更新节点启用状态。',
-    request: () async {
+    request: (_) async {
       await widget.api.setNodeEnabled(node.uid, !node.enabled);
       return (message: node.enabled ? '节点已停用。' : '节点已启用。', isError: false);
     },
   );
 
   Future<void> _setPreferred(DesktopNode node) => _change(
-    node,
+    targets: [node],
     working: '正在更新节点优先状态…',
     failure: '无法更新节点优先状态。',
-    request: () async {
+    request: (_) async {
       await widget.api.setNodePreferred(node.uid, !node.preferred);
       return (
         message: node.preferred ? '已取消节点优先。' : '已将节点设为优先。',
@@ -254,296 +323,251 @@ class _SourceNodesState extends State<SourceNodes> {
     },
   );
 
-  Future<void> _probe(DesktopNode node) => _change(
-    node,
-    working: '正在进行 TCP 探测…',
-    failure: '无法执行 TCP 探测。',
-    request: () async {
-      final latency = await widget.api.testNode(node.uid);
-      return latency == null
-          ? (message: 'TCP 探测未获得可达结果；这不是代理测速。', isError: true)
-          : (message: 'TCP 端口可达：$latency ms（非代理测速）。', isError: false);
+  Future<void> _probe(List<DesktopNode> targets) => _change(
+    targets: targets,
+    testNodes: true,
+    working: '正在测试节点…',
+    failure: '无法完成节点测速，请刷新后重试。',
+    request: (isCurrent) async {
+      var tested = 0;
+      var reached = 0;
+      for (final node in targets) {
+        if (!isCurrent() || !widget.active) break;
+        tested++;
+        try {
+          if (await widget.api.testNode(node.uid) != null) reached++;
+        } catch (_) {
+          // A single failed request should not discard results for the others.
+        }
+      }
+      return (
+        message: '节点测速完成：$reached / $tested 个节点可达。',
+        isError: reached < tested,
+      );
     },
   );
 
-  Widget _buildToolbar() {
-    final theme = Theme.of(context);
-    final search = TextField(
-      key: const ValueKey('node-search'),
-      controller: _search,
-      enabled: _canFilter,
-      onSubmitted: (_) => _submitSearch(),
-      autocorrect: false,
-      enableSuggestions: false,
-      enableIMEPersonalizedLearning: false,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: '搜索节点',
-        suffixIcon: ValueListenableBuilder(
-          valueListenable: _search,
-          builder: (context, value, child) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (value.text.isNotEmpty)
-                AckwrapIconAction(
-                  label: '清除搜索',
-                  icon: Icons.close,
-                  size: AckwrapButtonSize.row,
-                  onPressed: () {
-                    _search.clear();
-                    _submitSearch();
-                  },
-                ),
-              child!,
-            ],
-          ),
-          child: AckwrapIconAction(
-            label: '提交搜索',
-            icon: Icons.search,
-            size: AckwrapButtonSize.row,
-            onPressed: _submitSearch,
-          ),
-        ),
-      ),
-    );
-    return Row(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: search,
-            ),
-          ),
-        ),
-        if (_facets case final facets?) ...[
-          const SizedBox(width: 8),
-          Text(
-            '全部 ${facets.total} 个节点',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        AckwrapIconAction(
-          label: '刷新节点',
-          icon: Icons.refresh,
-          onPressed: _loading || !_canFilter ? null : _refresh,
-        ),
-      ],
-    );
-  }
+  Widget _searchField() => TextField(
+    key: const ValueKey('node-search'),
+    controller: _search,
+    enabled: _canFilter,
+    onChanged: _searchChanged,
+    onSubmitted: (_) => _submitSearch(),
+    autocorrect: false,
+    enableSuggestions: false,
+    enableIMEPersonalizedLearning: false,
+    textInputAction: TextInputAction.search,
+    decoration: const InputDecoration(hintText: '搜索名称 / 地址 / UID'),
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final page = _page;
-    final hasItems = page != null && page.items.isNotEmpty;
-    final filtered = _keyword.isNotEmpty || _filters.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildToolbar(),
-        if (widget.optionsApi != null) ...[
-          const SizedBox(height: 8),
-          SourceNodeFilters(
-            facets: _facets,
-            selected: _filters,
-            onChanged: _canFilter ? _setFilter : null,
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 640;
+    final inset = width >= 1024
+        ? 28.0
+        : narrow
+        ? 16.0
+        : 24.0;
+    final view = SingleChildScrollView(
+      key: const PageStorageKey('nodes-scroll'),
+      controller: _scroll,
+      primary: false,
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        narrow ? 16 : 20,
+        inset + (width < 1200 ? 15 : 0),
+        24,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    '节点管理',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontSize: narrow ? 23 : 26,
+                    ),
+                  ),
+                ),
+              ),
+              AckwrapIconAction(
+                label: '刷新节点',
+                icon: Icons.refresh,
+                size: narrow
+                    ? AckwrapButtonSize.row
+                    : AckwrapButtonSize.regular,
+                variant: AckwrapButtonVariant.ghost,
+                onPressed: _loading || !_canFilter ? null : _refresh,
+              ),
+            ],
           ),
-          if (_facetsFailed)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: AckwrapNotice(
-                message: '无法读取最新筛选统计。',
-                isError: true,
-                actionLabel: '重试统计',
-                onAction: _loadFacets,
+          const SizedBox(height: 24),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              AckwrapChoice(
+                label: '节点列表',
+                selected: true,
+                tab: true,
+                minimumWidth: 108,
+                icon: Icons.list,
+                onPressed: widget.active ? () {} : null,
+              ),
+              const Tooltip(
+                message: '节点分组请使用 WebUI。',
+                child: AckwrapChoice(
+                  label: '节点分组',
+                  selected: false,
+                  tab: true,
+                  minimumWidth: 108,
+                  icon: Icons.layers_outlined,
+                  onPressed: null,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Card(
+            key: const ValueKey('node-list-card'),
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(21),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 16,
+                children: [
+                  _NodeActionBar(
+                    total: _page?.total ?? 0,
+                    status: _action,
+                    actions: _commands,
+                  ),
+                  if (_facetsFailed)
+                    AckwrapNotice(
+                      message: '无法读取最新筛选统计。',
+                      isError: true,
+                      actionLabel: '重试统计',
+                      onAction: _loadFacets,
+                    ),
+                  if (widget.optionsApi != null)
+                    SourceNodeFilters(
+                      search: _searchField(),
+                      facets: _facets,
+                      selected: _filters,
+                      onChanged: _canFilter ? _setFilter : null,
+                    )
+                  else
+                    _searchField(),
+                  if (_readFailed)
+                    AckwrapNotice(
+                      message: '无法读取节点。',
+                      isError: true,
+                      actionLabel: '重试',
+                      onAction: _refresh,
+                    ),
+                  _buildList(_page?.items ?? const []),
+                  _buildPagination(_page?.total ?? 0),
+                ],
               ),
             ),
+          ),
         ],
-        Padding(
-          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
-          child: Text(
-            _action ?? 'TCP 探测只检查端口是否可达，不经代理。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Expanded(
-          child: SourceListPanel(
-            resource: '节点',
-            emptyMessage: filtered ? '未找到匹配的节点。' : '还没有节点。可在「订阅」导入节点或同步订阅。',
-            emptyIcon: filtered ? Icons.search_off : Icons.hub_outlined,
-            loading: _loading,
-            readFailed: _readFailed,
-            onRetry: _refresh,
-            list: hasItems ? _buildList(page) : null,
-            footer: hasItems ? _buildPagination(page.total) : null,
-          ),
-        ),
-      ],
+      ),
     );
+    return AckwrapScrollbar(controller: _scroll, child: view);
   }
 
-  Widget _buildList(DesktopNodePage page) {
+  Widget _buildList(List<DesktopNode> items) {
     _NodeRow row(int index) {
-      final node = page.items[index];
+      final node = items[index];
       return _NodeRow(
         // A UID can occur in several subscriptions. Do not show it in
         // widget diagnostics.
         key: ObjectKey(node),
         node: node,
+        selected: _selected.contains(node.uid),
+        testing: _testing.contains(node.uid),
+        onSelect: _canChange ? (_) => _toggleNode(node) : null,
         onEnabled: _canChange ? () => _setEnabled(node) : null,
         onPreferred: _canChange ? () => _setPreferred(node) : null,
-        onProbe: _canChange ? () => _probe(node) : null,
+        onProbe: _canChange ? () => _probe([node]) : null,
+        onDetails: widget.active ? (view) => _openNode(node, view) : null,
       );
     }
 
     return AckwrapTable(
       listKey: ValueKey((_listRevision, _offset)),
-      rowKey: (index) => ObjectKey(page.items[index]),
-      rowCount: page.items.length,
+      rowKey: (index) => ObjectKey(items[index]),
+      rowCount: items.length,
+      cellInset: 12,
+      cardViewportWidth: 640,
+      minimumWidth: 1384,
+      shrinkWrap: true,
+      pinLastColumn: true,
+      selected: (index) => _selected.contains(items[index].uid),
+      firstHeading: _NodeCheckbox(
+        caption: '选择当前页',
+        checked: _pageSelection,
+        onChanged: _canSelect ? (_) => _togglePage() : null,
+      ),
+      cardHeading: items.isEmpty
+          ? null
+          : _NodeCheckbox(
+              caption: '选择当前页',
+              showCaption: true,
+              checked: _pageSelection,
+              onChanged: _canSelect ? (_) => _togglePage() : null,
+            ),
       columns: const [
-        ('名称', 24),
-        ('协议', 12),
-        ('订阅', 18),
-        ('延迟', 12),
-        ('状态', 13),
-        ('启用', 11),
-        ('首选', 10),
+        ('', 40),
+        ('名称', 176),
+        ('协议', 80),
+        ('地址', 160),
+        ('订阅', 80),
+        ('UID', 112),
+        ('延迟', 80),
+        ('状态', 96),
+        ('启用', 80),
+        ('首选', 96),
+        ('更新时间', 144),
+        ('操作', 240),
       ],
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
-    );
-  }
-
-  Widget _buildPagination(int total) => Padding(
-    padding: const EdgeInsets.all(10),
-    child: AckwrapPagination(
-      offset: _offset,
-      pageSize: _pageSize,
-      total: total,
-      pageSizeKey: const ValueKey('node-page-size'),
-      onOffsetChanged: _canChange ? (offset) => _load(offset: offset) : null,
-      onPageSizeChanged: _canChange
-          ? (size) => _load(offset: 0, pageSize: size)
-          : null,
-    ),
-  );
-}
-
-class _NodeRow extends StatelessWidget {
-  const _NodeRow({
-    super.key,
-    required this.node,
-    this.onEnabled,
-    this.onPreferred,
-    this.onProbe,
-  });
-
-  final DesktopNode node;
-  final VoidCallback? onEnabled;
-  final VoidCallback? onPreferred;
-  final VoidCallback? onProbe;
-
-  @override
-  Widget build(BuildContext context) {
-    return SourceRow(
-      title: _name,
-      subtitle: '$_protocol · $_source',
-      icon: Icons.hub_outlined,
-      accent: node.preferred,
-      status: _health,
-      actions: [
-        _probeButton(context),
-        _enabledButton(context),
-        _preferredButton(context),
-      ],
-    );
-  }
-
-  String get _name => sourceLabel(node.name, '未命名节点');
-  String get _protocol => sourceLabel(node.protocol.toUpperCase(), '未知协议');
-  String get _source => sourceLabel(node.source, '未知来源');
-
-  Widget get _health => switch (node) {
-    LibraryNode(status: LibraryNodeStatus.available) => const AckwrapStatusPill(
-      label: '可用',
-      icon: Icons.check_circle_outline,
-      highlight: true,
-    ),
-    LibraryNode(status: LibraryNodeStatus.unavailable) =>
-      const AckwrapStatusPill(
-        label: '不可用',
-        icon: Icons.error_outline,
-        isError: true,
+      empty: Padding(
+        padding: EdgeInsets.symmetric(
+          vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
+        ),
+        child: Center(
+          child: Text(
+            _loading
+                ? '正在读取节点…'
+                : _readFailed
+                ? '暂无可显示的结果。'
+                : _filters.isNotEmpty || _keyword.isNotEmpty
+                ? '未找到匹配的节点。'
+                : '暂无节点，请先同步订阅。',
+          ),
+        ),
       ),
-    LibraryNode() => const AckwrapStatusPill(
-      label: '未知',
-      icon: Icons.help_outline,
-    ),
-    _ => const Text('—'),
-  };
+    );
+  }
 
-  List<Widget> cells(BuildContext context) => [
-    AckwrapTableText(_name, strong: true),
-    AckwrapTableText(_protocol),
-    AckwrapTableText(_source),
-    for (final widget in [
-      _probeButton(context),
-      _health,
-      _enabledButton(context),
-      _preferredButton(context),
-    ])
-      Align(alignment: Alignment.centerLeft, child: widget),
-  ];
-
-  Widget _probeButton(BuildContext context) => _button(
-    context,
-    _SourceNodesState._probeLabel,
-    node.latencyMs == null ? '—' : '${node.latencyMs} ms',
-    onProbe,
-  );
-
-  Widget _enabledButton(BuildContext context) => _button(
-    context,
-    node.enabled ? '停用节点' : '启用节点',
-    node.enabled ? '启用' : '禁用',
-    onEnabled,
-  );
-
-  Widget _preferredButton(BuildContext context) => _button(
-    context,
-    node.preferred ? '取消优先' : '设为优先',
-    node.preferred ? '首选' : '普通',
-    onPreferred,
-    icon: node.preferred ? Icons.star : Icons.star_border,
-  );
-
-  Widget _button(
-    BuildContext context,
-    String tooltip,
-    String label,
-    VoidCallback? action, {
-    IconData? icon,
-  }) => Tooltip(
-    message: tooltip,
-    child: OutlinedButton(
-      style: ackwrapButtonStyle(context, size: AckwrapButtonSize.row),
-      onPressed: action,
-      child: icon == null
-          ? Text(label)
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 3,
-              children: [
-                Icon(icon, size: 12),
-                Flexible(child: Text(label)),
-              ],
-            ),
-    ),
+  Widget _buildPagination(int total) => AckwrapPagination(
+    webSpacing: true,
+    offset: _offset,
+    pageSize: _pageSize,
+    total: total,
+    pageSizeKey: const ValueKey('node-page-size'),
+    onOffsetChanged: _canChange ? (offset) => _load(offset: offset) : null,
+    onPageSizeChanged: _canChange
+        ? (size) => _load(offset: 0, pageSize: size)
+        : null,
   );
 }

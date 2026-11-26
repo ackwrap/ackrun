@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/dns_api.dart';
+import 'package:ackwrap_desktop/library_node_actions.dart';
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/routing_api.dart';
@@ -242,6 +243,23 @@ void main() {
           node.uid,
         );
         expect((await library.listNodes(enabled: true)).total, 0);
+        expect(
+          await library.nodeActions.rename(
+            [node.uid],
+            NodeRenameMode.prefix,
+            text: 'Renamed ',
+          ),
+          (success: 1, failed: 0),
+        );
+        expect(
+          (await library.listNodes()).items.single.name,
+          'Renamed Desktop-Local-Fixture',
+        );
+        expect(await library.nodeActions.delete([node.uid]), (
+          success: 1,
+          failed: 0,
+        ));
+        expect((await library.getNodeFacets()).total, 0);
 
         final filters = library.nodeFilters;
         expect(await filters.list(), isEmpty);

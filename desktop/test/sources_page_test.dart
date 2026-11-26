@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/ui/source_nodes.dart';
 import 'package:ackwrap_desktop/ui/sources_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,7 +20,7 @@ const _manual = DesktopSubscription(
 const _fakeUrl = 'http://127.0.0.1:18084/path?token=fixture-only';
 const _fakeContent = 'socks://127.0.0.1:1080\nsocks://127.0.0.1:1081';
 const _fakeNodeAddress = '127.0.0.23:1080';
-const _probe = 'TCP 探测（仅检查端口可达，不经代理）';
+const _probe = '节点测速（由本机后端执行）';
 
 void main() {
   testWidgets('subscription read distinguishes loading, failure, and empty', (
@@ -406,7 +408,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('节点'));
       expect(api.nodeReads.single, (keyword: '', offset: 0, limit: 50));
-      expect(find.text('VLESS'), findsWidgets);
+      expect(find.text('vless'), findsWidgets);
       expect(find.text('Fixture source'), findsWidgets);
       expect(find.text('未命名节点'), findsOneWidget);
       expect(find.textContaining(_fakeNodeAddress), findsNothing);
@@ -432,7 +434,7 @@ void main() {
       await tester.pump();
       expect(find.text('正在读取节点…'), findsOneWidget);
       await tester.enterText(search, 'new query');
-      await _tap(tester, find.byTooltip('提交搜索'));
+      await tester.pump(const Duration(milliseconds: 250));
       delayed.complete(
         DesktopNodePage(items: [_node('stale', 'Stale row')], total: 1),
       );
@@ -513,20 +515,20 @@ void main() {
     expect(find.textContaining(_fakeUrl), findsNothing);
     await _tap(tester, find.text('重试统计'));
     expect(find.text('无法读取最新筛选统计。'), findsNothing);
-    expect(find.text('全部 92 个节点'), findsOneWidget);
-    expect(find.text('全部订阅 (92)'), findsOneWidget);
-    expect(find.text('全部协议 (92)'), findsOneWidget);
+    expect(find.text('全部 (92)'), findsNWidgets(2));
+    expect(find.text('全部订阅'), findsOneWidget);
+    expect(find.text('全部协议'), findsOneWidget);
     expect(find.text('本地订阅导入'), findsNothing);
 
     await _tap(tester, find.byTooltip('下一页'));
     expect(queries.last['offset'], '50');
-    await _choose(tester, 'node-filter-subscription', 'Fixture group (80)');
+    await _choose(tester, 'node-filter-subscription', 'Fixture group');
     expect(queries.last, {
       'subscription_id': '8',
       'offset': '0',
       'limit': '50',
     });
-    await _choose(tester, 'node-filter-protocol', 'VLESS (60)');
+    await _choose(tester, 'node-filter-protocol', 'vless');
     await _choose(tester, 'node-filter-status', '可用');
     await _choose(tester, 'node-filter-enabled', '已禁用');
     await _choose(tester, 'node-filter-preferred', '首选');
@@ -540,7 +542,8 @@ void main() {
       'limit': '50',
     });
     expect(find.text('第 1 / 1 页'), findsOneWidget);
-    expect(find.text('全部 92 个节点'), findsOneWidget);
+    expect(find.text('节点列表 (1)'), findsOneWidget);
+    expect(find.text('全部 (92)'), findsNWidgets(2));
     expect(find.text('23 ms'), findsOneWidget);
     expect(find.textContaining(_fakeNodeAddress), findsNothing);
     expect(facetReads, 2);
@@ -553,7 +556,256 @@ void main() {
 
     await _choose(tester, 'node-filter-status', '不可用');
     expect(find.text('未找到匹配的节点。'), findsOneWidget);
-    expect(find.text('全部 92 个节点'), findsOneWidget);
+    expect(find.text('全部 (92)'), findsNWidgets(2));
+  });
+
+  testWidgets(
+    'twelve node columns keep actions visible during horizontal scrolling',
+    (tester) async {
+      _setNodeViewport(tester, const Size(1440, 860));
+      final requests = <String>[];
+      await tester.pumpWidget(
+        _nodeParityHost(
+          _nodeParityApi((method, path, body) {
+            requests.add('$method ${path.join('/')}');
+            throw StateError('Unexpected fixture write');
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final table = find.byType(AckwrapTable);
+      final tableWidget = tester.widget<AckwrapTable>(table);
+      expect(tableWidget.columns, hasLength(12));
+      expect(tableWidget.minimumWidth, 1384);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('node-list-card'))).topLeft,
+        const Offset(252, 202),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('node-facets'))).height,
+        closeTo(142, 2),
+      );
+      final search = find.byKey(const ValueKey('node-search'));
+      final subscription = find.byKey(
+        const ValueKey('node-filter-subscription'),
+      );
+      expect(tester.getSize(search).width, closeTo(364.66, 1));
+      expect(tester.getSize(search).height, 34);
+      expect(tester.getTopLeft(subscription).dy, tester.getTopLeft(search).dy);
+      expect(tester.getSize(find.byTooltip('展开节点操作')), const Size(32, 32));
+      for (final label in ['启用状态', '首选状态']) {
+        final text = tester.renderObject<RenderParagraph>(find.text(label));
+        expect(
+          text.didExceedMaxLines,
+          isFalse,
+          reason:
+              '$label needs ${text.getMaxIntrinsicWidth(double.infinity)}'
+              ' and has ${text.size.width}',
+        );
+      }
+
+      final horizontal = find.descendant(
+        of: table,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        ),
+      );
+      final controller = tester
+          .widget<SingleChildScrollView>(horizontal)
+          .controller!;
+      final detail = find.widgetWithText(OutlinedButton, '详情').first;
+      final detailsOrigin = tester.getTopLeft(detail);
+      final nodeName = find.text('演示直连节点');
+      final nameOrigin = tester.getTopLeft(nodeName);
+      expect(detail.hitTestable(), findsOneWidget);
+      expect(tester.getSize(detail), const Size(59, 28));
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(detail), detailsOrigin);
+      expect(tester.getTopLeft(nodeName).dx, lessThan(nameOrigin.dx));
+      expect(detail.hitTestable(), findsOneWidget);
+
+      await tester.tap(detail);
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const ValueKey('node-detail-dialog'));
+      expect(tester.getSize(dialog).width, 760);
+      expect(tester.getSize(dialog).height, closeTo(310, 5));
+      expect(find.text('地址：已隐藏'), findsOneWidget);
+      expect(find.textContaining('top-secret-fixture'), findsNothing);
+      expect(find.textContaining(_fakeNodeAddress), findsNothing);
+      final close = find.byIcon(Icons.close_rounded);
+      expect(Focus.of(tester.element(close)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(
+        Focus.of(tester.element(close)).hasFocus,
+        isTrue,
+      ); // disabled share is skipped
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(tester.widget<OutlinedButton>(detail).focusNode!.hasFocus, isTrue);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, '路由追踪').first);
+      await tester.pumpAndSettle();
+      final trace = find.byKey(const ValueKey('node-trace-dialog'));
+      expect(trace, findsOneWidget);
+      expect(tester.getSize(trace).width, 1408);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '开始追踪'))
+            .onPressed,
+        isNull,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(1055, 850);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(search).width, closeTo(353, 1));
+      expect(tester.getTopLeft(subscription).dy, tester.getTopLeft(search).dy);
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('node-filter-protocol')))
+            .dy,
+        greaterThan(tester.getTopLeft(search).dy),
+      );
+      expect(detail.hitTestable(), findsOneWidget);
+
+      tester.view.physicalSize = const Size(637, 790);
+      await tester.pumpAndSettle();
+      expect(horizontal, findsNothing);
+      expect(find.byType(AckwrapTableCard), findsNWidgets(2));
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('node-list-card'))),
+        const Offset(16, 194),
+      );
+      expect(tester.getSize(search), const Size(548, 34));
+      expect(
+        tester.getTopLeft(subscription).dy - tester.getTopLeft(search).dy,
+        closeTo(46, 1),
+      );
+      expect(find.text('选择当前页'), findsOneWidget);
+      final exit = find.widgetWithText(OutlinedButton, '出口 IP').first;
+      expect(tester.getSize(exit), const Size(74, 32));
+      await _tap(tester, exit);
+      expect(find.byKey(const ValueKey('node-exit-dialog')), findsOneWidget);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '重新检测'))
+            .onPressed,
+        isNull,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(requests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('node selection enables rename; Escape and cancel do not write', (
+    tester,
+  ) async {
+    _setNodeViewport(tester, const Size(1055, 850));
+    final commands = <(String, Map<String, Object?>?)>[];
+    await tester.pumpWidget(
+      _nodeParityHost(
+        _nodeParityApi((method, path, body) {
+          expect(method, 'POST');
+          commands.add((path.last, body));
+          return {'success': 1, 'failed': 0};
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final open = find.byTooltip('展开节点操作');
+    await _tap(tester, open);
+    PopupMenuItem<Object?> menuItem(String label) =>
+        tester.widget<PopupMenuItem<Object?>>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+          ),
+        );
+    expect(menuItem('修改名称').enabled, isFalse);
+    expect(menuItem('批量删除').enabled, isFalse);
+    expect(menuItem('同步外部订阅').enabled, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('修改名称'), findsNothing);
+    await _tap(tester, find.bySemanticsLabel('选择 演示直连节点'));
+    await _tap(tester, open);
+    expect(menuItem('修改名称').enabled, isTrue);
+    expect(menuItem('批量分享').enabled, isFalse);
+    await _tap(tester, find.text('修改名称'));
+    expect(
+      Focus.of(tester.element(find.byIcon(Icons.close_rounded))).hasFocus,
+      isTrue,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('node-rename-dialog'))),
+      const Size(520, 244),
+    );
+    final input = find.byKey(const ValueKey('node-rename-text'));
+    await _tap(tester, find.text('保存'));
+    expect(find.text('请输入修改内容。'), findsOneWidget);
+    await tester.enterText(input, '测试 ');
+    await _tap(tester, find.text('保存'));
+    expect(commands.single.$1, 'batch-rename');
+    expect(commands.single.$2, {
+      'uids': ['0000000000000001'],
+      'mode': 'prefix',
+      'prefix': '测试 ',
+    });
+
+    await _tap(tester, open);
+    await _tap(tester, find.text('批量删除'));
+    await _tap(tester, find.text('取消'));
+    expect(commands, hasLength(1));
+    await _tap(tester, open);
+    await _tap(tester, find.text('批量删除'));
+    await _tap(tester, find.widgetWithText(FilledButton, '删除'));
+    expect(commands.last.$1, 'batch-delete');
+    expect(commands.last.$2, {
+      'uids': ['0000000000000001'],
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('replacing the library stops unsent batch writes', (
+    tester,
+  ) async {
+    _setNodeViewport(tester, const Size(1920, 1014));
+    final inFlight = Completer<void>();
+    final previous = _LibraryFake()..enableGate = inFlight.future;
+    final next = _LibraryFake();
+    final options = _nodeParityApi(
+      (_, _, _) => throw StateError('Unexpected fixture write'),
+    );
+    await tester.pumpWidget(_nodeParityHost(options, api: previous));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('展开节点操作'), findsNothing);
+    await _tap(tester, find.bySemanticsLabel('选择当前页'));
+    await _tap(tester, find.widgetWithText(OutlinedButton, '批量禁用'));
+    expect(previous.enabled, [('0000000000000001', false)]);
+
+    await tester.pumpWidget(_nodeParityHost(options, api: next));
+    await tester.pumpAndSettle();
+    inFlight.complete();
+    await tester.pumpAndSettle();
+
+    expect(previous.enabled, hasLength(1));
+    expect(next.enabled, isEmpty);
+    expect(find.textContaining('批量禁用：'), findsNothing);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '批量禁用'))
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets(
@@ -567,7 +819,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('节点'));
       expect(api.probes, isEmpty);
-      expect(find.text('TCP 探测只检查端口是否可达，不经代理。'), findsOneWidget);
+      expect(find.text('管理订阅解析后的节点，控制是否参与后续配置生成。'), findsOneWidget);
       await _tap(tester, find.byTooltip('停用节点'));
       expect(api.enabled, [('fixture-a', false)]);
 
@@ -591,7 +843,7 @@ void main() {
       await _tap(tester, find.byTooltip(_probe));
       expect(api.probes, ['fixture-a']);
       expect(find.text('23 ms'), findsOneWidget);
-      expect(find.textContaining('非代理测速'), findsOneWidget);
+      expect(find.text('节点测速完成：1 / 1 个节点可达。'), findsOneWidget);
     },
   );
 
@@ -690,6 +942,86 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+void _setNodeViewport(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+}
+
+Widget _nodeParityHost(LibraryOptionsApi options, {LibraryApi? api}) {
+  final library = api ?? _LibraryFake();
+  return MaterialApp(
+    theme: ackwrapTheme(Brightness.dark),
+    builder: (_, child) => AckwrapToastHost(child: child!),
+    home: Scaffold(
+      body: Builder(
+        builder: (context) => Row(
+          children: [
+            if (MediaQuery.sizeOf(context).width >= 1024)
+              const SizedBox(width: 224),
+            Expanded(
+              child: Column(
+                children: [
+                  const SizedBox(height: 62),
+                  Expanded(
+                    child: SourceNodes(
+                      active: true,
+                      refreshRevision: 0,
+                      api: library,
+                      optionsApi: options,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+LibraryOptionsApi _nodeParityApi(
+  Object? Function(String, List<String>, Map<String, Object?>?) other,
+) => LibraryOptionsApi((method, path, {query, body}) async {
+  switch ((method, path.join('/'))) {
+    case ('GET', 'nodes/facets'):
+      return {
+        'total': 63,
+        'types': [
+          {'value': 'ss', 'label': 'ss', 'count': 32},
+          {'value': 'vless', 'label': 'vless', 'count': 31},
+        ],
+        'subscriptions': [
+          {'value': '1', 'label': '演示订阅', 'count': 63},
+        ],
+      };
+    case ('GET', 'nodes'):
+      return {
+        'total': 63,
+        'items': [
+          for (final id in [1, 2])
+            {
+              'uid': '$id'.padLeft(16, '0'),
+              'name': id == 1 ? '演示直连节点' : '演示备用节点',
+              'type': 'ss',
+              'enabled': true,
+              'preferred': false,
+              'latency_ms': 32,
+              'status': 'available',
+              'server': _fakeNodeAddress,
+              'subscription_name': '演示订阅',
+              'raw_json': '{"password":"top-secret-fixture"}',
+              'updated_at': 1795521600000,
+            },
+        ],
+      };
+    default:
+      return other(method, path, body);
+  }
+});
 
 Widget _workspace(
   _LibraryFake api, {

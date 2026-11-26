@@ -42,6 +42,7 @@ class AckwrapSelect<T> extends StatelessWidget {
     this.helperText,
     this.validator,
     this.disabledForeground,
+    this.contentPadding,
     required this.value,
     required this.items,
     required this.onChanged,
@@ -55,6 +56,7 @@ class AckwrapSelect<T> extends StatelessWidget {
   final ValueChanged<T?>? onChanged;
   final FormFieldValidator<T>? validator;
   final Color? disabledForeground;
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +84,9 @@ class AckwrapSelect<T> extends StatelessWidget {
         isDense: true,
         enabled: onChanged != null,
         constraints: BoxConstraints(minHeight: t.fieldHeight),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        contentPadding:
+            contentPadding ??
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         border: border,
         enabledBorder: border,
         disabledBorder: border,

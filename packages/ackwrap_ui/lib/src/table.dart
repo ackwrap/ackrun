@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
+import 'scrollbar.dart';
 import 'tokens.dart';
 
 typedef AckwrapTableColumn = (String label, int flex);
@@ -23,6 +25,10 @@ class AckwrapTable extends StatelessWidget {
     this.cellInset,
     this.cardViewportWidth,
     this.outlined = false,
+    this.firstHeading,
+    this.cardHeading,
+    this.pinLastColumn = false,
+    this.selected,
   });
 
   final List<AckwrapTableColumn> columns;
@@ -44,73 +50,128 @@ class AckwrapTable extends StatelessWidget {
   /// horizontally above it. Otherwise cards follow the available table width.
   final double? cardViewportWidth;
   final bool outlined;
+  final Widget? firstHeading, cardHeading;
+
+  /// Keep the last column visible while a [cardViewportWidth] table scrolls.
+  final bool pinLastColumn;
+  final bool Function(int index)? selected;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minWidth = MediaQuery.textScalerOf(context).scale(minimumWidth);
+        final scale = MediaQuery.textScalerOf(context);
+        final minWidth = scale.scale(minimumWidth);
         final breakpoint = cardViewportWidth;
+        final viewport = math.max(
+          0.0,
+          constraints.maxWidth - (outlined ? 2 : 0),
+        );
+        final pinnedWidth = pinLastColumn
+            ? minWidth *
+                  columns.last.$2 /
+                  columns.fold(0, (sum, column) => sum + column.$2)
+            : 0.0;
+        final minReadableWidth = pinnedWidth + scale.scale(120);
         final compact = breakpoint == null
             ? constraints.maxWidth < minWidth
-            : MediaQuery.sizeOf(context).width < breakpoint;
-        Widget row(BuildContext context, int index) => compact
-            ? compactRow(context, index)
-            : _TableHover(
-                key: rowKey?.call(index),
-                child: _line(context, cells(context, index)),
-              );
-        final separator = compact && shrinkWrap
-            ? const SizedBox(height: 12)
-            : Divider(height: 1, color: t.line);
-        final list = switch ((rowCount, empty, shrinkWrap)) {
-          (0, final empty?, _) => empty,
-          (_, _, true) => Column(
-            key: listKey,
+            : MediaQuery.sizeOf(context).width < breakpoint ||
+                  (pinLastColumn && viewport < minReadableWidth);
+        Widget buildTable(_PinnedColumn? pin) {
+          Widget row(BuildContext context, int index) => compact
+              ? compactRow(context, index)
+              : _TableHover(
+                  key: rowKey?.call(index),
+                  selected: selected?.call(index) ?? false,
+                  builder: (fill) => _line(
+                    context,
+                    cells(context, index),
+                    pin: pin,
+                    pinFill: Color.alphaBlend(fill, t.card),
+                  ),
+                );
+          final separator = compact && shrinkWrap
+              ? const SizedBox(height: 12)
+              : Divider(height: 1, color: t.line);
+          final list = switch ((rowCount, empty, shrinkWrap)) {
+            (0, final empty?, _) => empty,
+            (_, _, true) => Column(
+              key: listKey,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < rowCount; index++) ...[
+                  if (index > 0) separator,
+                  row(context, index),
+                ],
+              ],
+            ),
+            _ => ListView.separated(
+              key: listKey,
+              primary: false,
+              padding: EdgeInsets.zero,
+              itemCount: rowCount,
+              itemBuilder: row,
+              separatorBuilder: (_, _) => separator,
+            ),
+          };
+          return Column(
+            mainAxisSize: shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (var index = 0; index < rowCount; index++) ...[
-                if (index > 0) separator,
-                row(context, index),
+              if (compact && cardHeading != null) ...[
+                cardHeading!,
+                const SizedBox(height: 12),
               ],
-            ],
-          ),
-          _ => ListView.separated(
-            key: listKey,
-            primary: false,
-            padding: EdgeInsets.zero,
-            itemCount: rowCount,
-            itemBuilder: row,
-            separatorBuilder: (_, _) => separator,
-          ),
-        };
-        final table = Column(
-          mainAxisSize: shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!compact)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: t.inset,
-                  borderRadius: BorderRadius.circular(12),
+              if (!compact)
+                ClipRRect(
+                  borderRadius: const BorderRadius.all(Radius.circular(12)),
+                  clipper: pin == null || pin.overflow == 0
+                      ? null
+                      : _PinnedHeaderClipper(pin, Directionality.of(context)),
+                  child: ColoredBox(
+                    color: t.inset,
+                    child: _line(
+                      context,
+                      [
+                        for (final (index, (label, _)) in columns.indexed)
+                          if (index == 0 && firstHeading != null)
+                            firstHeading!
+                          else
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      ],
+                      heading: true,
+                      pin: pin,
+                      pinFill: t.inset,
+                    ),
+                  ),
                 ),
-                child: _line(context, [
-                  for (final (label, _) in columns) Text(label),
-                ], heading: true),
-              ),
-            if (shrinkWrap)
-              list
-            else
-              Expanded(key: const ValueKey('table-body'), child: list),
-          ],
-        );
-        if (breakpoint == null || compact) return table;
-        final width = constraints.maxWidth - (outlined ? 2 : 0);
+              if (shrinkWrap)
+                list
+              else
+                Expanded(key: const ValueKey('table-body'), child: list),
+            ],
+          );
+        }
+
+        if (breakpoint == null || compact) return buildTable(null);
         final scroll = _HorizontalTable(
-          width: math.max(width, minWidth),
-          overflow: width < minWidth,
-          child: table,
+          width: math.max(viewport, minWidth),
+          overflow: viewport < minWidth,
+          pinnedExtent: viewport < minWidth ? pinnedWidth : 0,
+          pinLastColumn: pinLastColumn,
+          builder: (controller) => buildTable(
+            pinLastColumn
+                ? (
+                    controller: controller,
+                    overflow: math.max(0.0, minWidth - viewport),
+                  )
+                : null,
+          ),
         );
         return outlined
             ? DecoratedBox(
@@ -126,9 +187,28 @@ class AckwrapTable extends StatelessWidget {
     BuildContext context,
     List<Widget> children, {
     bool heading = false,
+    _PinnedColumn? pin,
+    Color? pinFill,
   }) {
     assert(children.length == columns.length);
     final theme = Theme.of(context);
+    final last = children.length - 1;
+    final vertical = heading ? (cellInset == null ? 4.0 : 10.0) : 8.0;
+    Widget cell(int i) {
+      final inset = cellInset ?? 0;
+      return Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          inset,
+          0,
+          pinLastColumn && i == last ? 0 : inset,
+          0,
+        ),
+        child: heading
+            ? Semantics(header: true, child: children[i])
+            : children[i],
+      );
+    }
+
     return DefaultTextStyle.merge(
       style: theme.textTheme.bodySmall?.copyWith(
         color: AckwrapTokens.of(context).secondary,
@@ -139,42 +219,128 @@ class AckwrapTable extends StatelessWidget {
         constraints: const BoxConstraints(
           minHeight: AckwrapTokens.tableHeaderHeight,
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: cellInset == null ? 12 : 0,
-            vertical: heading ? (cellInset == null ? 4 : 10) : 8,
-          ),
-          child: Row(
-            spacing: cellInset == null ? 10 : 0,
-            children: [
-              for (final (index, child) in children.indexed)
-                Expanded(
-                  flex: columns[index].$2,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: cellInset ?? 0),
-                    child: heading
-                        ? Semantics(header: true, child: child)
-                        : child,
-                  ),
+        child: pin == null
+            ? Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: cellInset == null ? 12 : 0,
+                  vertical: vertical,
                 ),
-            ],
-          ),
-        ),
+                child: Row(
+                  spacing: cellInset == null ? 10 : 0,
+                  children: [
+                    for (var i = 0; i < children.length; i++)
+                      Expanded(flex: columns[i].$2, child: cell(i)),
+                  ],
+                ),
+              )
+            : Table(
+                defaultVerticalAlignment:
+                    TableCellVerticalAlignment.intrinsicHeight,
+                columnWidths: {
+                  for (var i = 0; i < children.length; i++)
+                    i: FlexColumnWidth(columns[i].$2.toDouble()),
+                },
+                children: [
+                  TableRow(
+                    children: [
+                      for (var i = 0; i < children.length; i++)
+                        if (i != last)
+                          _paddedTableCell(vertical, cell(i))
+                        else
+                          _PinnedTableCell(
+                            pin: pin,
+                            fill: pinFill!,
+                            child: _paddedTableCell(vertical, cell(i)),
+                          ),
+                    ],
+                  ),
+                ],
+              ),
       ),
     );
   }
+
+  Widget _paddedTableCell(double vertical, Widget child) => Padding(
+    padding: EdgeInsets.symmetric(vertical: vertical),
+    child: Align(alignment: AlignmentDirectional.centerStart, child: child),
+  );
+}
+
+typedef _PinnedColumn = ({ScrollController controller, double overflow});
+
+/// Keep the rounded header within the viewport, including the pinned cell.
+class _PinnedHeaderClipper extends CustomClipper<RRect> {
+  _PinnedHeaderClipper(this.pin, this.direction)
+    : super(reclip: pin.controller);
+
+  final _PinnedColumn pin;
+  final TextDirection direction;
+
+  @override
+  RRect getClip(Size size) {
+    final scroll = pin.controller.hasClients ? pin.controller.offset : 0.0;
+    final offset = scroll.clamp(0.0, pin.overflow);
+    final left = direction == TextDirection.ltr
+        ? offset
+        : pin.overflow - offset;
+    return RRect.fromRectAndRadius(
+      Rect.fromLTWH(left, 0, size.width - pin.overflow, size.height),
+      const Radius.circular(12),
+    );
+  }
+
+  @override
+  bool shouldReclip(_PinnedHeaderClipper oldClipper) =>
+      oldClipper.pin != pin || oldClipper.direction != direction;
+}
+
+/// Moves the real cell rather than painting a duplicate. Hit testing and
+/// keyboard focus follow the visible position.
+class _PinnedTableCell extends StatelessWidget {
+  const _PinnedTableCell({
+    required this.pin,
+    required this.fill,
+    required this.child,
+  });
+
+  final _PinnedColumn pin;
+  final Color fill;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: pin.controller,
+    child: ColoredBox(color: fill, child: child),
+    builder: (context, child) {
+      final offset = pin.controller.hasClients ? pin.controller.offset : 0.0;
+      final distance = math.max(0.0, pin.overflow - offset);
+      return Transform.translate(
+        offset: Offset(
+          Directionality.of(context) == TextDirection.ltr
+              ? -distance
+              : distance,
+          0,
+        ),
+        child: child,
+      );
+    },
+  );
 }
 
 class _HorizontalTable extends StatefulWidget {
   const _HorizontalTable({
     required this.width,
     required this.overflow,
-    required this.child,
+    required this.builder,
+    required this.pinnedExtent,
+    required this.pinLastColumn,
   });
 
   final double width;
   final bool overflow;
-  final Widget child;
+  final double pinnedExtent;
+  final bool pinLastColumn;
+  final Widget Function(ScrollController) builder;
 
   @override
   State<_HorizontalTable> createState() => _HorizontalTableState();
@@ -182,6 +348,43 @@ class _HorizontalTable extends StatefulWidget {
 
 class _HorizontalTableState extends State<_HorizontalTable> {
   final _controller = ScrollController(keepScrollOffset: false);
+  late final _policy = WidgetOrderTraversalPolicy(
+    requestFocusCallback: _revealFocus,
+  );
+
+  void _revealFocus(
+    FocusNode node, {
+    double? alignment,
+    ScrollPositionAlignmentPolicy? alignmentPolicy,
+    Duration? duration,
+    Curve? curve,
+  }) {
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+      node,
+      alignment: alignment,
+      alignmentPolicy: alignmentPolicy,
+    );
+    final context = node.context;
+    if (widget.pinnedExtent == 0 ||
+        !_controller.hasClients ||
+        context == null ||
+        context.findAncestorWidgetOfExactType<_PinnedTableCell>() != null) {
+      return;
+    }
+    final box = context.findRenderObject();
+    if (box == null) return;
+    final viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport == null) return;
+    // Default ensureVisible knows about the viewport but not the pinned layer.
+    // Reveal the focused cell before that layer as well.
+    final position = _controller.position;
+    final end = viewport.getOffsetToReveal(box, 1).offset + widget.pinnedExtent;
+    if (end > position.pixels) {
+      position.jumpTo(
+        end.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -190,22 +393,35 @@ class _HorizontalTableState extends State<_HorizontalTable> {
   }
 
   @override
-  Widget build(BuildContext context) => Scrollbar(
-    controller: _controller,
-    thumbVisibility: widget.overflow,
-    thickness: 6,
-    notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
-    child: ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: SingleChildScrollView(
-        controller: _controller,
-        primary: false,
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.only(bottom: widget.overflow ? 15 : 0),
-        child: SizedBox(width: widget.width, child: widget.child),
+  Widget build(BuildContext context) {
+    final view = SingleChildScrollView(
+      controller: _controller,
+      primary: false,
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.only(bottom: widget.overflow ? 15 : 0),
+      child: SizedBox(width: widget.width, child: widget.builder(_controller)),
+    );
+    if (widget.pinLastColumn) {
+      return FocusTraversalGroup(
+        policy: _policy,
+        child: AckwrapScrollbar(
+          controller: _controller,
+          axis: Axis.horizontal,
+          child: view,
+        ),
+      );
+    }
+    return Scrollbar(
+      controller: _controller,
+      thumbVisibility: widget.overflow,
+      thickness: 6,
+      notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: view,
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Labeled card counterpart of a table row when the columns no longer fit.
@@ -215,11 +431,15 @@ class AckwrapTableCard extends StatelessWidget {
     required this.title,
     required this.fields,
     required this.actions,
+    this.trailing,
+    this.selected = false,
   });
 
   final String title;
   final List<Widget> fields;
   final List<Widget> actions;
+  final Widget? trailing;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +449,7 @@ class AckwrapTableCard extends StatelessWidget {
     ).textTheme.bodySmall!.copyWith(height: 4 / 3, color: t.secondary);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: t.inset,
+        color: selected ? Color.alphaBlend(t.accentWash, t.inset) : t.inset,
         border: Border.all(color: t.line),
         borderRadius: BorderRadius.circular(t.radiusLarge),
       ),
@@ -241,9 +461,20 @@ class AckwrapTableCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
-              Text(
-                title,
-                style: TextStyle(color: t.text, fontWeight: FontWeight.w600),
+              Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: t.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  ?trailing,
+                ],
               ),
               ...fields,
               if (actions.isNotEmpty)
@@ -312,8 +543,9 @@ class AckwrapTableText extends StatelessWidget {
 }
 
 class _TableHover extends StatefulWidget {
-  const _TableHover({super.key, required this.child});
-  final Widget child;
+  const _TableHover({super.key, required this.builder, required this.selected});
+  final Widget Function(Color) builder;
+  final bool selected;
 
   @override
   State<_TableHover> createState() => _TableHoverState();
@@ -323,12 +555,17 @@ class _TableHoverState extends State<_TableHover> {
   bool _inside = false;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => setState(() => _inside = true),
-    onExit: (_) => setState(() => _inside = false),
-    child: ColoredBox(
-      color: _inside ? AckwrapTokens.of(context).rowHover : Colors.transparent,
-      child: widget.child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final fill = widget.selected
+        ? t.accentWash
+        : _inside
+        ? t.rowHover
+        : Colors.transparent;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _inside = true),
+      onExit: (_) => setState(() => _inside = false),
+      child: ColoredBox(color: fill, child: widget.builder(fill)),
+    );
+  }
 }
