@@ -8,6 +8,7 @@ enum AckwrapButtonSize {
   regular(32, 14, 13),
   large(36, 16, 14),
   action(32, 12, 13),
+  toolbar(28, 12, 13),
   table(32, 10, 12),
   row(28, 8, 12);
 
@@ -72,10 +73,12 @@ ButtonStyle _buttonStyle(
     textStyle: WidgetStatePropertyAll(
       TextStyle(
         fontSize: size.fontSize,
-        height: 1.38,
-        fontWeight: size == AckwrapButtonSize.action
-            ? FontWeight.w400
-            : FontWeight.w500,
+        height: size == AckwrapButtonSize.toolbar ? 16 / 13 : 1.38,
+        fontWeight: switch (size) {
+          AckwrapButtonSize.action ||
+          AckwrapButtonSize.toolbar => FontWeight.w400,
+          _ => FontWeight.w500,
+        },
       ),
     ),
     shape: WidgetStatePropertyAll(

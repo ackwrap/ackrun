@@ -9,10 +9,12 @@ class AckwrapScrollbar extends StatelessWidget {
     required this.controller,
     required this.child,
     this.axis = Axis.vertical,
+    this.thumbColor,
   });
 
   final ScrollController controller;
   final Axis axis;
+  final Color? thumbColor;
   final Widget child;
 
   @override
@@ -21,7 +23,8 @@ class AckwrapScrollbar extends StatelessWidget {
     return RawScrollbar(
       controller: controller,
       thumbVisibility: true,
-      thumbColor: t.tertiary.withValues(alpha: t.dark ? .65 : .75),
+      thumbColor:
+          thumbColor ?? t.tertiary.withValues(alpha: t.dark ? .65 : .75),
       radius: const Radius.circular(999),
       thickness: 9,
       crossAxisMargin: 3,

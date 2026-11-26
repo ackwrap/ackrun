@@ -1,9 +1,14 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/semantics.dart' show SemanticsRole;
+import 'package:flutter/services.dart';
 
-import '../ackwrap_api.dart';
+import '../ackwrap_api.dart' show LogEntry, LogSource;
 import 'desktop_session.dart';
+import 'source_widgets.dart' show SourceDialogScope;
+
+part 'logs_controls.dart';
+part 'logs_viewport.dart';
 
 class LogsPage extends StatefulWidget {
   const LogsPage({super.key, required this.session});
@@ -15,48 +20,60 @@ class LogsPage extends StatefulWidget {
 }
 
 class _LogsPageState extends State<LogsPage> {
-  String _query = '';
+  final _dialogs = SourceDialogScope();
+  final _pageScroll = ScrollController();
+  final _search = TextEditingController();
+  final _searchOpener = FocusNode();
+  final _searchFocus = FocusNode();
   _LogFilter _filter = _LogFilter.all;
   bool _following = true;
-  final _scroll = ScrollController(keepScrollOffset: false);
+  bool _searchOpen = false;
+  bool _pageOverflow = false;
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _dialogs.dispose();
+    _pageScroll.dispose();
+    _search.dispose();
+    _searchOpener.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  void _toggleFollow() {
-    setState(() => _following = !_following);
-    if (_following && _scroll.hasClients) _scroll.jumpTo(0);
+  void _openSearch() {
+    if (_dialogs.isOpen) return;
+    if (!_searchOpen) setState(() => _searchOpen = true);
+    _searchFocus.requestFocus();
+  }
+
+  void _closeSearch() {
+    if (!_searchOpen) return;
+    setState(() {
+      _search.clear();
+      _searchOpen = false;
+    });
+    _searchOpener.requestFocus();
+  }
+
+  void _selectSource(LogSource source) {
+    if (widget.session.logSource == source) return;
+    setState(() => _filter = _LogFilter.all);
+    widget.session.showLogs(source);
+  }
+
+  void _pause() {
+    if (_following) setState(() => _following = false);
   }
 
   Future<void> _confirmClear() async {
     final session = widget.session;
+    if (!session.canClearLogs || _dialogs.isOpen) return;
     final owner = session.connectionIdentity;
     final source = session.logSource;
-    final label = source == LogSource.core ? '核心' : '应用';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AckwrapDialog(
-        size: AckwrapDialogSize.small,
-        title: Text('清空$label日志？'),
-        content: const Text('将清空本机后端中这一类的日志记录，不影响另一类。此操作不可撤销。'),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: ackwrapButtonStyle(
-              context,
-              variant: AckwrapButtonVariant.danger,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确认清空'),
-          ),
-        ],
-      ),
+    final confirmed = await _dialogs.show<bool>(
+      context,
+      (context) => _ClearLogsDialog(source: source),
+      dismissible: true,
     );
     if (mounted && confirmed == true) session.clearVisibleLogs(owner, source);
   }
@@ -64,249 +81,208 @@ class _LogsPageState extends State<LogsPage> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
+    final source = session.logSource;
     final logs = session.logs;
-    final theme = Theme.of(context);
-    final t = AckwrapTokens.of(context);
-    final query = _query.trim().toLowerCase();
-    final matching = logs
-        .where((entry) {
-          final level = entry.level.toLowerCase();
-          final matchesLevel = switch (_filter) {
-            _LogFilter.all => true,
-            _LogFilter.trace => level == 'trace',
-            _LogFilter.debug => level == 'debug',
-            _LogFilter.info => level == 'info',
-            _LogFilter.warn => level == 'warning' || level == 'warn',
-            _ => level == _filter.name,
-          };
-          return matchesLevel &&
+    final query = _search.text.trim().toLowerCase();
+    final matching =
+        logs.where((entry) {
+          final level = _logLevel(entry.level);
+          return (_filter == _LogFilter.all || level == _filter.name) &&
               (query.isEmpty ||
                   entry.message.toLowerCase().contains(query) ||
                   (entry.tag?.toLowerCase().contains(query) ?? false));
-        })
-        .toList(growable: false);
-    final narrow = MediaQuery.sizeOf(context).width < 650;
-    final inset = narrow ? 16.0 : 28.0;
-    final small = ackwrapButtonStyle(context, size: AckwrapButtonSize.small);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 10,
-            children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final (source, label) in const [
-                    (LogSource.core, 'sing-box 核心日志'),
-                    (LogSource.app, 'Ackwrap 应用日志'),
-                  ])
-                    AckwrapChoice(
-                      label: label,
-                      tab: true,
-                      selected: session.logSource == source,
-                      onPressed: () {
-                        if (session.logSource == source) return;
-                        setState(() => _filter = _LogFilter.all);
-                        session.showLogs(source);
-                        if (_scroll.hasClients) _scroll.jumpTo(0);
-                      },
-                    ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  for (final item in _LogFilter.values)
-                    AckwrapChoice(
-                      label: item == _LogFilter.all ? '全部' : item.name,
-                      selected: _filter == item,
-                      onPressed: () => setState(() => _filter = item),
-                    ),
-                  AckwrapChoice(
-                    label: _following ? '跟随中' : '跟随',
-                    selected: _following,
-                    onPressed: _toggleFollow,
+        }).toList()..sort((a, b) {
+          final order = a.time.compareTo(b.time);
+          return order == 0 ? a.id.compareTo(b.id) : order;
+        });
+    final empty = !session.isOnline
+        ? (session.status == ConnectionStatus.checking
+              ? '正在读取日志历史…'
+              : '连接本机服务后可查看日志。')
+        : session.logsError != null && logs.isEmpty
+        ? '暂时无法显示日志。'
+        : matching.isNotEmpty
+        ? null
+        : logs.isNotEmpty
+        ? (query.isEmpty ? '没有符合当前级别的日志' : '没有匹配的日志。')
+        : session.logsLoaded
+        ? '暂无 ${source.title}'
+        : '正在读取日志历史…';
+    final t = AckwrapTokens.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 640;
+    final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _openSearch,
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) =>
+            NotificationListener<ScrollMetricsNotification>(
+              onNotification: (notification) {
+                if (notification.depth != 0 ||
+                    notification.metrics.axis != Axis.vertical) {
+                  return false;
+                }
+                final overflow = notification.metrics.maxScrollExtent > .5;
+                if (_pageOverflow != overflow) {
+                  setState(() => _pageOverflow = overflow);
+                }
+                return false;
+              },
+              child: AckwrapScrollbar(
+                controller: _pageScroll,
+                thumbColor: t.pageScrollThumb,
+                child: SingleChildScrollView(
+                  key: const ValueKey('logs-page-scroll'),
+                  controller: _pageScroll,
+                  primary: false,
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    narrow ? 16 : 20,
+                    inset + (_pageOverflow ? 15 : 0),
+                    28,
                   ),
-                  FilledButton(
-                    style: ackwrapButtonStyle(
-                      context,
-                      variant: AckwrapButtonVariant.danger,
-                      size: AckwrapButtonSize.small,
-                    ),
-                    onPressed: session.canClearLogs ? _confirmClear : null,
-                    child: const Text('清空'),
-                  ),
-                ],
-              ),
-              TextField(
-                onChanged: (value) => setState(() => _query = value),
-                decoration: const InputDecoration(
-                  hintText: '搜索日志内容',
-                  prefixIcon: Icon(Icons.search_rounded, size: 15),
-                ),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    '已缓存 ${logs.length} 行 · 当前显示 ${matching.length} 行',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.tertiary,
-                    ),
-                  ),
-                  if (session.isOnline)
-                    Text(
-                      session.realtimeLive ? '实时更新' : '定时刷新',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: session.realtimeLive ? t.success : t.tertiary,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 24,
+                    children: [
+                      _LogsHeading(
+                        narrow: narrow,
+                        searchOpen: _searchOpen,
+                        searchFocus: _searchOpener,
+                        onSearch: _searchOpen ? _closeSearch : _openSearch,
                       ),
-                    ),
-                  if (session.logsError != null)
-                    OutlinedButton(
-                      style: small,
-                      onPressed: session.refresh,
-                      child: const Text('重试'),
-                    ),
-                ],
-              ),
-              if (session.logsError case final error?)
-                AckwrapNotice(message: error, isError: true),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(t.radiusLarge),
-                    border: Border.all(color: t.border),
-                  ),
-                  child: matching.isEmpty
-                      ? AckwrapEmptyState(
-                          message: !session.isOnline
-                              ? '连接本机服务后可查看日志。'
-                              : session.logsError != null
-                              ? '暂时无法显示日志。'
-                              : logs.isNotEmpty
-                              ? '没有匹配的日志。'
-                              : session.logsLoaded
-                              ? '没有日志记录。'
-                              : '正在读取日志历史…',
-                          icon: Icons.receipt_long_outlined,
-                          loading:
-                              session.status == ConnectionStatus.checking ||
-                              (session.isOnline &&
-                                  !session.logsLoaded &&
-                                  session.logsError == null),
-                        )
-                      : SelectionArea(
-                          child: NotificationListener<UserScrollNotification>(
-                            onNotification: (event) {
-                              if (_following &&
-                                  event.direction == ScrollDirection.reverse) {
-                                setState(() => _following = false);
-                              }
-                              return false;
-                            },
-                            child: ListView.builder(
-                              controller: _scroll,
-                              key: ValueKey(session.logSource),
-                              padding: const EdgeInsets.all(12),
-                              itemCount: matching.length,
-                              itemBuilder: (context, index) =>
-                                  _LogRow(entry: matching[index]),
-                            ),
-                          ),
+                      Container(
+                        key: const ValueKey('logs-card'),
+                        decoration: BoxDecoration(
+                          color: t.card,
+                          border: Border.all(color: t.cardBorder),
+                          borderRadius: BorderRadius.circular(t.radiusCard),
+                          boxShadow: t.cardShadows,
                         ),
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _LogControls(
+                              source: source,
+                              onSelectSource: _selectSource,
+                              filter: _filter,
+                              onFilter: (filter) =>
+                                  setState(() => _filter = filter),
+                              following: _following,
+                              onFollow: () =>
+                                  setState(() => _following = !_following),
+                              onRefresh: session.endpoint == null
+                                  ? null
+                                  : session.refresh,
+                              clearing: session.clearingVisibleLogs,
+                              onClear: session.canClearLogs
+                                  ? _confirmClear
+                                  : null,
+                            ),
+                            if (_searchOpen) ...[
+                              const SizedBox(height: 12),
+                              CallbackShortcuts(
+                                bindings: {
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.escape,
+                                  ): _closeSearch,
+                                },
+                                child: AckwrapField(
+                                  label: '搜索日志内容',
+                                  showLabel: false,
+                                  child: TextField(
+                                    key: const ValueKey('logs-search-field'),
+                                    controller: _search,
+                                    focusNode: _searchFocus,
+                                    onChanged: (_) => setState(() {}),
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    decoration: const InputDecoration(
+                                      hintText: '搜索日志内容',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            _LogDetails(
+                              session: session,
+                              cached: logs.length,
+                              shown: matching.length,
+                            ),
+                            const SizedBox(height: 12),
+                            _LogViewport(
+                              key: ValueKey(source),
+                              label: source.title,
+                              entries: matching,
+                              empty: empty,
+                              following: _following,
+                              onPause: _pause,
+                              // The WebUI's list uses viewport height minus 260 px.
+                              // This space already excludes the 62 px runtime bar.
+                              maxHeight: (constraints.maxHeight - 198).clamp(
+                                128.0,
+                                double.infinity,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
       ),
     );
   }
 }
 
-enum _LogFilter { all, trace, debug, info, warn, error, fatal, panic }
+String _logLevel(String level) => switch (level.toLowerCase()) {
+  'warning' => 'warn',
+  final value => value,
+};
 
-class _LogRow extends StatelessWidget {
-  const _LogRow({required this.entry});
+extension _LogSourcePresentation on LogSource {
+  String get title => switch (this) {
+    LogSource.core => 'sing-box 核心日志',
+    LogSource.app => 'Ackwrap 应用日志',
+  };
 
-  final LogEntry entry;
+  String get description => switch (this) {
+    LogSource.core => '内嵌核心的入站、出站、路由与 DNS 日志。',
+    LogSource.app => 'Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。',
+  };
+}
+
+class _ClearLogsDialog extends StatelessWidget {
+  const _ClearLogsDialog({required this.source});
+
+  final LogSource source;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final level = entry.level.toLowerCase();
-    final levelColor = switch (level) {
-      'error' || 'fatal' || 'panic' => colors.error,
-      'warn' || 'warning' => colors.tertiary,
-      _ => colors.primary,
-    };
-    final time = entry.time.toLocal();
-    String pad(int value) => '$value'.padLeft(2, '0');
-    final timeLabel =
-        '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
-    final tag = entry.tag;
-    final type = theme.textTheme.bodySmall?.copyWith(
-      fontFamily: 'Consolas',
-      fontFamilyFallback: const ['Microsoft YaHei'],
-      color: colors.onSurfaceVariant,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final time = Text(
-            timeLabel,
-            style: type?.copyWith(color: colors.outline),
-          );
-          final severity = Text(
-            level,
-            style: type?.copyWith(color: levelColor),
-          );
-          final message = tag == null || tag.isEmpty
-              ? Text(entry.message, style: type)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(tag, style: type?.copyWith(color: colors.outline)),
-                    Text(entry.message, style: type),
-                  ],
-                );
-          return constraints.maxWidth <
-                  MediaQuery.textScalerOf(context).scale(310)
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(spacing: 8, children: [time, severity]),
-                    message,
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
-                    SizedBox(
-                      width: MediaQuery.textScalerOf(context).scale(82),
-                      child: time,
-                    ),
-                    SizedBox(
-                      width: MediaQuery.textScalerOf(context).scale(58),
-                      child: severity,
-                    ),
-                    Expanded(child: message),
-                  ],
-                );
-        },
+  Widget build(BuildContext context) => AckwrapDialog(
+    panelKey: const ValueKey('logs-clear-panel'),
+    size: AckwrapDialogSize.small,
+    focusClose: true,
+    title: Text('清空${source == LogSource.core ? '核心' : '应用'}日志？'),
+    content: Text('将清空本机后端的「${source.title}」，不会影响另一类日志。此操作不可撤销。'),
+    actions: [
+      AckwrapActionButton(
+        key: const ValueKey('logs-clear-cancel'),
+        label: '取消',
+        onPressed: () => Navigator.of(context).pop(false),
       ),
-    );
-  }
+      AckwrapActionButton(
+        key: const ValueKey('logs-clear-submit'),
+        label: '确认清空',
+        variant: AckwrapButtonVariant.danger,
+        onPressed: () => Navigator.of(context).pop(true),
+      ),
+    ],
+  );
 }

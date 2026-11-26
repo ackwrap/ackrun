@@ -138,6 +138,11 @@ void main() {
                 size: AckwrapButtonSize.row,
                 onPressed: () {},
               ),
+              AckwrapActionButton(
+                label: '跟随',
+                size: AckwrapButtonSize.toolbar,
+                onPressed: () {},
+              ),
               AckwrapCheckbox(
                 label: '启用规则',
                 inline: true,
@@ -163,7 +168,8 @@ void main() {
       find.byKey(const ValueKey('touch-select')),
       find.widgetWithText(TextButton, '筛选'),
       find.byTooltip('刷新'),
-      find.byType(AckwrapActionButton),
+      find.widgetWithText(OutlinedButton, '查看'),
+      find.widgetWithText(OutlinedButton, '跟随'),
       find.byType(Checkbox),
       find.byKey(const ValueKey('touch-navigation')),
       find.widgetWithText(FilledButton, '保存'),

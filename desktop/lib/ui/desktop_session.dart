@@ -111,6 +111,7 @@ class DesktopSession extends ChangeNotifier {
   }
 
   bool get realtimeLive => _connection?.realtimeLive ?? false;
+  bool get hasSeenRealtime => _connection?.hasSeenEvents ?? false;
   Stream<RealtimeEvent> get libraryUpdates => _libraryUpdates.stream;
   int get nodeGroupRevision => _connection?.nodeGroupRevision ?? 0;
   String? get connectionError => _connection?.error ?? _setupError;
@@ -129,6 +130,10 @@ class DesktopSession extends ChangeNotifier {
   bool get logsLoaded => _connection?.logsLoaded ?? false;
   String? get logsError => _connection?.logsError;
   List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
+  bool get clearingVisibleLogs => switch (_connection?.write) {
+    _ClearLogsWrite(:final source) => source == logSource,
+    _ => false,
+  };
   bool get canClearLogs =>
       isOnline &&
       page == DesktopPage.logs &&

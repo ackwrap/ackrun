@@ -14,6 +14,7 @@ class AckwrapChoice extends StatelessWidget {
     this.icon,
     this.minimumWidth = 0,
     this.focusNode,
+    this.textStyle,
   });
 
   final String label;
@@ -21,6 +22,7 @@ class AckwrapChoice extends StatelessWidget {
   final IconData? icon;
   final double minimumWidth;
   final FocusNode? focusNode;
+  final TextStyle? textStyle;
   final VoidCallback? onPressed;
 
   @override
@@ -42,6 +44,9 @@ class AckwrapChoice extends StatelessWidget {
         onPressed: onPressed,
         style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
             .copyWith(
+              textStyle: textStyle == null
+                  ? null
+                  : WidgetStatePropertyAll(textStyle),
               minimumSize: WidgetStatePropertyAll(
                 Size(
                   minimumWidth,

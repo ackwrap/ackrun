@@ -86,6 +86,31 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get line => _color(0x0effffff, 0xffe8e5ec);
   Color get cardBorder => dark ? border : const Color(0xccffffff);
 
+  Color get pageScrollThumb => _color(0xff606061, 0xffa7a3a6);
+  Color get insetScrollThumb => _color(0xff484748, 0xffd2cdcf);
+
+  List<BoxShadow> get cardShadows => dark
+      ? const [
+          BoxShadow(
+            color: Color(0x2e000000),
+            offset: Offset(0, 8),
+            blurRadius: 24,
+          ),
+        ]
+      : const [
+          BoxShadow(
+            color: Color(0x09231d30),
+            offset: Offset(0, 2),
+            blurRadius: 4,
+          ),
+          BoxShadow(
+            color: Color(0x21231d30),
+            offset: Offset(0, 8),
+            blurRadius: 20,
+            spreadRadius: -5,
+          ),
+        ];
+
   /// Chrome paints text fields with a border, but native selects without one
   /// in the dark theme. Both use the same fill, line height and focus color.
   OutlineInputBorder get fieldBorder => OutlineInputBorder(

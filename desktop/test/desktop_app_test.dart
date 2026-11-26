@@ -8,6 +8,7 @@ import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -546,7 +547,7 @@ void main() {
       expect(find.text('history app row'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('new live app row')).dy,
-        lessThan(tester.getTopLeft(find.text('history app row')).dy),
+        greaterThan(tester.getTopLeft(find.text('history app row')).dy),
       );
     },
   );
@@ -570,7 +571,7 @@ void main() {
     expect(tester.getTopLeft(power).dx, lessThan(start.dx));
     expect(api.streams, hasLength(1));
     await _navigate(tester, '日志');
-    expect(find.text('没有日志记录。'), findsOneWidget);
+    expect(find.text('暂无 sing-box 核心日志'), findsOneWidget);
   });
 
   testWidgets('filters logs by both content and severity', (tester) async {
@@ -581,20 +582,191 @@ void main() {
           id: 2,
           time: DateTime.utc(2026),
           level: 'error',
+          tag: 'fixture.startup',
           message: 'fixture error on startup',
         ),
       ];
+    const errorText = '[fixture.startup] fixture error on startup';
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
     await _navigate(tester, '日志');
-    expect(find.text('fixture error on startup'), findsOneWidget);
+    expect(find.text(errorText), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'error'));
     await tester.pumpAndSettle();
     expect(find.text('listening on fixture loopback'), findsNothing);
-    expect(find.text('fixture error on startup'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'not found');
+    final viewport = find.byKey(const ValueKey('logs-viewport'));
+    tester
+        .widget<SelectionArea>(
+          find.descendant(of: viewport, matching: find.byType(SelectionArea)),
+        )
+        .focusNode!
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final search = find.byKey(const ValueKey('logs-search-field'));
+    expect(tester.widget<TextField>(search).focusNode!.hasPrimaryFocus, isTrue);
+    await tester.enterText(search, 'FIXTURE.STARTUP');
+    await tester.pumpAndSettle();
+    expect(find.text(errorText), findsOneWidget);
+    expect(find.text('当前显示 1 行'), findsOneWidget);
+    await tester.enterText(search, 'not found');
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的日志。'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
+    expect(find.text(errorText), findsOneWidget);
+    final toggle = find.byKey(const ValueKey('logs-search-toggle'));
+    expect(
+      tester.widget<AckwrapIconAction>(toggle).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'log tabs wrap by group and arrows move focus without selecting',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1920, 1014);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _FakeApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _navigate(tester, '日志');
+      final core = find.byKey(const ValueKey('logs-source-core'));
+      final app = find.byKey(const ValueKey('logs-source-app'));
+      final all = find.byKey(const ValueKey('logs-level-all'));
+      final trace = find.byKey(const ValueKey('logs-level-trace'));
+      final panic = find.byKey(const ValueKey('logs-level-panic'));
+      final refresh = find.byKey(const ValueKey('logs-refresh'));
+      expect(tester.getCenter(core).dy, lessThan(tester.getCenter(all).dy));
+      expect(tester.getCenter(all).dy, tester.getCenter(refresh).dy);
+      expect(
+        tester.getTopLeft(all).dx,
+        greaterThan(tester.getTopRight(app).dx),
+      );
+
+      tester.view.physicalSize = const Size(637, 790);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(all).dx, tester.getTopLeft(core).dx);
+      expect(
+        tester.getCenter(all).dy,
+        greaterThan(tester.getBottomLeft(core).dy),
+      );
+      expect(
+        tester.getCenter(refresh).dy,
+        greaterThan(tester.getCenter(all).dy),
+      );
+
+      tester.view.physicalSize = const Size(365, 650);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(panic).dy,
+        greaterThan(tester.getCenter(trace).dy),
+      );
+      await tester.tap(core);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AckwrapChoice>(app).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+      expect(tester.widget<AckwrapChoice>(core).selected, isTrue);
+      expect(api.logReads, [LogSource.core]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AckwrapChoice>(app).selected, isTrue);
+      expect(trace, findsNothing);
+      expect(api.logReads, [LogSource.core, LogSource.app]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'log viewport follows the tail, pauses and resumes with new rows',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(637, 790);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _FakeApi()
+        ..readLogs = (_) async => [
+          for (var i = 1; i < 64; i++) _log(i, 'fixture $i'),
+          _log(64, 'fixture 64 ${'wrap_' * 88}'),
+        ];
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _navigate(tester, '日志');
+      final rows = find.byKey(const ValueKey('logs-rows'));
+      final viewport = find.byKey(const ValueKey('logs-viewport'));
+      final position = tester.widget<ListView>(rows).controller!.position;
+      expect(position.maxScrollExtent, greaterThan(500));
+      expect(position.extentAfter, closeTo(0, .5));
+      expect(tester.getSize(find.byKey(const ValueKey(63))).height, 20);
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey(64))).dy,
+        closeTo(tester.getBottomLeft(viewport).dy - 13, .5),
+      );
+      tester
+          .widget<SelectionArea>(
+            find.descendant(of: viewport, matching: find.byType(SelectionArea)),
+          )
+          .focusNode!
+          .requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(position.pixels, 0);
+      expect(find.text('跟随'), findsOneWidget);
+      api.emit(
+        RealtimeEvent(type: 'core.log', log: _log(65, 'fixture latest')),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(position.pixels, 0);
+      expect(find.text('fixture latest').hitTestable(), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('logs-follow')));
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, closeTo(0, .5));
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey(65))).dy,
+        closeTo(tester.getBottomLeft(viewport).dy - 13, .5),
+      );
+      expect(find.text('跟随中'), findsOneWidget);
+    },
+  );
+
+  testWidgets('refresh keeps the log buffer on error and allows retry', (
+    tester,
+  ) async {
+    final api = _FakeApi()
+      ..readLogs = (_) async => [_log(1, 'log before refresh')];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _navigate(tester, '日志');
+    final refresh = find.byKey(const ValueKey('logs-refresh'));
+    api.readLogs = (_) async => throw const ApiException('fixture-private');
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.text('读取日志历史失败，请刷新重试。'), findsOneWidget);
+    expect(find.textContaining('fixture-private'), findsNothing);
+    expect(find.text('log before refresh'), findsOneWidget);
+
+    api.readLogs = (_) async => [_log(2, 'log after retry')];
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.text('读取日志历史失败，请刷新重试。'), findsNothing);
+    expect(find.text('log before refresh'), findsNothing);
+    expect(find.text('log after retry'), findsOneWidget);
+    expect(api.logReads, [LogSource.core, LogSource.core, LogSource.core]);
   });
 
   testWidgets('clears only the confirmed log source, then reads it back', (
@@ -613,15 +785,29 @@ void main() {
     await tester.tap(find.text('清空'));
     await tester.pumpAndSettle();
     expect(find.text('清空应用日志？'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    expect(find.text('清空应用日志？'), findsNothing);
     expect(api.clearedLogs, isEmpty);
 
-    await tester.tap(find.text('清空'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('确认清空'));
+    expect(find.text('清空应用日志？'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('清空应用日志？'), findsNothing);
+    expect(api.clearedLogs, isEmpty);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(api.clearedLogs, [LogSource.app]);
+    expect(find.text('清空中…'), findsOneWidget);
     api.readLogs = (_) async => [_log(3, 'fixture-new')];
     api.emit(RealtimeEvent(type: 'tool.log', log: _log(2, 'fixture-stale')));
     await tester.pump();
@@ -632,6 +818,38 @@ void main() {
     expect(find.text('fixture-new'), findsOneWidget);
     expect(find.text('已清空应用日志。'), findsOneWidget);
     expect(api.logReads, [LogSource.core, LogSource.app, LogSource.app]);
+  });
+
+  testWidgets('an old connection or source cannot commit a log confirmation', (
+    tester,
+  ) async {
+    final first = _FakeApi()..readLogs = (_) async => [_log(1, 'first')];
+    final second = _FakeApi()..readLogs = (_) async => [_log(1, 'second')];
+    final session = DesktopSession(
+      (endpoint, _) => endpoint.port == 8081 ? first : second,
+    )..connectInitial('127.0.0.1:8081', null);
+    try {
+      session.goTo(DesktopPage.logs);
+      await tester.pump();
+      final old = session.connectionIdentity;
+      expect(session.canClearLogs, isTrue);
+      session.showLogs(LogSource.app);
+      await tester.pump();
+      expect(session.canClearLogs, isTrue);
+      session.clearVisibleLogs(old, LogSource.core);
+      await tester.pump();
+      expect(first.clearedLogs, isEmpty);
+
+      session.connectInitial('127.0.0.1:8082', null);
+      await tester.pump();
+      expect(session.canClearLogs, isTrue);
+      session.clearVisibleLogs(old, LogSource.app);
+      await tester.pump();
+      expect(first.clearedLogs, isEmpty);
+      expect(second.clearedLogs, isEmpty);
+    } finally {
+      session.dispose();
+    }
   });
 
   testWidgets(
@@ -664,10 +882,10 @@ void main() {
         ..readLogs = (source) async => [_log(2, 'fallback log history')];
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.text('实时更新'), findsOneWidget);
+      expect(find.text('实时连接正常'), findsOneWidget);
       api.failEvents();
       await tester.pumpAndSettle();
-      expect(find.text('定时刷新'), findsOneWidget);
+      expect(find.text('实时连接已断开，正在重连…'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
       expect(api.eventAttempts, 3);
@@ -736,7 +954,7 @@ void main() {
         find.descendant(of: drawer, matching: find.byTooltip('日志')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('没有日志记录。'), findsOneWidget);
+      expect(find.text('暂无 sing-box 核心日志'), findsOneWidget);
       expect(find.text('连接设置'), findsNothing);
       await _navigate(tester, '设置');
       await _openSettings(tester);
