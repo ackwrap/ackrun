@@ -1,3 +1,6 @@
 [submodule "sing-box"]
 	path = sing-box
 	url = https://github.com/SagerNet/sing-box.git
+[submodule "acktier"]
+	path = acktier
+	url = https://github.com/ackwrap/acktier.git
