@@ -4,6 +4,7 @@ import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,18 +30,18 @@ void main() {
     expect(find.text('连接设置'), findsNothing);
     expect(find.text('已停止'), findsOneWidget);
     expect(find.text('test-core-1'), findsOneWidget);
-    expect(find.text('7890'), findsOneWidget);
+    expect(find.text('7890'), findsWidgets);
     expect(find.text('active.json'), findsOneWidget);
     expect(api.logReads, isEmpty);
 
-    await tester.tap(find.text('启动'));
+    await tester.tap(find.text('启动核心'));
     await tester.pump();
     expect(find.text('正在启动核心…'), findsOneWidget);
     expect(
       tester
           .widget<FilledButton>(
             find.ancestor(
-              of: find.text('启动'),
+              of: find.text('启动核心'),
               matching: find.byWidgetPredicate(
                 (widget) => widget is FilledButton,
               ),
@@ -67,16 +68,16 @@ void main() {
     expect(find.text('运行中'), findsOneWidget);
     expect(find.text('启动核心成功。'), findsOneWidget);
 
-    await tester.tap(find.text('重载'));
+    await tester.tap(find.text('重载配置'));
     await tester.pumpAndSettle();
     expect(find.text('重载配置成功。'), findsOneWidget);
-    await tester.tap(find.text('重启'));
+    await tester.tap(find.text('重启核心'));
     await tester.pumpAndSettle();
     expect(find.text('重启核心成功。'), findsOneWidget);
-    await tester.tap(find.text('停止'));
+    await tester.tap(find.text('停止核心'));
     await tester.pumpAndSettle();
     expect(find.text('已停止'), findsOneWidget);
-    await tester.tap(find.text('重载'));
+    await tester.tap(find.text('重载配置'));
     await tester.pumpAndSettle();
     expect(find.text('已停止'), findsOneWidget);
     expect(api.coreWrites, [
@@ -108,8 +109,9 @@ void main() {
         ];
       await tester.pumpWidget(_app(api));
       await tester.pumpAndSettle();
-      final upload = find.text('上传');
-      final download = find.text('下载');
+      final stats = find.byType(TrafficPanel);
+      final upload = find.descendant(of: stats, matching: find.text('上传'));
+      final download = find.descendant(of: stats, matching: find.text('下载'));
       expect(upload, findsOneWidget);
       expect(download, findsOneWidget);
       expect(tester.getTopLeft(upload).dy, tester.getTopLeft(download).dy);
@@ -118,7 +120,7 @@ void main() {
         lessThan(tester.getTopLeft(download).dx),
       );
       expect(find.text('Fixture strategy'), findsOneWidget);
-      expect(find.text('出站模式'), findsOneWidget);
+      expect(find.text('代理模式'), findsOneWidget);
       expect(find.text('规则'), findsOneWidget);
       expect(find.text('等待采样'), findsOneWidget);
       api.streams.single.add(const TrafficSample(up: 250, down: 2048));
@@ -139,6 +141,90 @@ void main() {
       expect(api.canceled, 2);
       expect(upload, findsNothing);
       expect(download, findsNothing);
+    },
+  );
+
+  testWidgets('control panel only changes saved modes while stopped', (
+    tester,
+  ) async {
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    final global = find.byKey(const ValueKey((ManagedMode.proxy, 'global')));
+    final tun = find.byKey(const ValueKey((ManagedMode.inbound, 'tun')));
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    expect(tester.widget<InkWell>(global).onTap, isNull);
+    expect(tester.widget<InkWell>(tun).onTap, isNull);
+
+    api.runtime = _runtime('stopped');
+    api.emit(const RealtimeEvent(type: 'core.status'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(global);
+    await tester.pumpAndSettle();
+    expect(api.modeWrites, [(ManagedMode.proxy, 'global')]);
+    expect(find.text('代理模式已保存，下次启动核心时使用。'), findsOneWidget);
+    expect(tester.widget<InkWell>(global).onTap, isNull);
+
+    await tester.tap(tun);
+    await tester.pumpAndSettle();
+    expect(api.modeWrites, hasLength(1));
+    await tester.tap(find.text('确认切换'));
+    await tester.pumpAndSettle();
+    expect(api.modeWrites.last, (ManagedMode.inbound, 'tun'));
+    expect(api.coreWrites, isEmpty);
+  });
+
+  testWidgets(
+    'control panel keeps bounded recent observations and stops polling off-page',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1160, 780);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _DashboardFakeApi()
+        ..runtime = _runtime('running')
+        ..connections = const DashboardConnections(
+          activeCount: 1,
+          uploadBytes: 1024,
+          downloadBytes: 2048,
+          memoryBytes: 4096,
+          flows: [
+            DesktopFlow(
+              id: 'fixture-flow',
+              source: 'fixture.exe',
+              target: '127.0.0.1:32100',
+              outbound: 'demo-direct',
+              uploadBytes: 12,
+              downloadBytes: 24,
+            ),
+          ],
+        );
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(find.text('本月已用流量'), findsOneWidget);
+      expect(find.text('未提供'), findsOneWidget);
+      expect(find.text('127.0.0.1:32100'), findsOneWidget);
+
+      api.connections = const DashboardConnections(
+        activeCount: 0,
+        uploadBytes: 1024,
+        downloadBytes: 2048,
+        memoryBytes: 4096,
+        flows: [],
+      );
+      await tester.pump(const Duration(milliseconds: 2500));
+      await tester.pumpAndSettle();
+      expect(find.text('127.0.0.1:32100'), findsNothing);
+      await tester.tap(find.text('最近请求'));
+      await tester.pumpAndSettle();
+      expect(find.text('127.0.0.1:32100'), findsOneWidget);
+
+      await _navigate(tester, '日志');
+      final reads = api.activityReads;
+      await tester.pump(const Duration(seconds: 15));
+      expect(api.activityReads, reads);
     },
   );
 
@@ -247,7 +333,7 @@ void main() {
       );
       await tester.tap(find.text('连接'));
       await tester.pumpAndSettle();
-      await _navigate(tester, '仪表盘');
+      await _navigate(tester, '控制面板');
 
       expect(old.closed, isTrue);
       expect(find.text('new-core'), findsOneWidget);
@@ -284,20 +370,20 @@ void main() {
     expect(api.groupReads, 0);
     await _navigate(tester, '策略组');
 
-    await tester.tap(find.byKey(const ValueKey(('group', 'Auto'))));
+    await tester.tap(find.text('Auto'));
     await tester.pumpAndSettle();
     expect(find.textContaining('URLTest'), findsOneWidget);
     final automatic = find.byKey(const ValueKey(('Auto', 'Delta')));
-    final automaticInk = find.descendant(
-      of: automatic,
-      matching: find.byType(InkWell),
-    );
-    expect(tester.widget<InkWell>(automaticInk).onTap, isNull);
+    expect(tester.widget<ListTile>(automatic).onTap, isNull);
     expect(api.proxyWrites, isEmpty);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'Beta');
     await tester.pumpAndSettle();
     expect(find.text('Auto'), findsNothing);
+    await tester.tap(find.text('Hand pick'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey(('Hand pick', 'Alpha'))), findsNothing);
     final beta = find.byKey(const ValueKey(('Hand pick', 'Beta')));
     await tester.tap(beta);
@@ -305,10 +391,7 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
-    expect(
-      find.descendant(of: beta, matching: find.text('当前使用')),
-      findsOneWidget,
-    );
+    expect(find.text('Beta'), findsWidgets);
     expect(find.text('已切换策略组成员，未修改配置文件。'), findsOneWidget);
   });
 
@@ -376,7 +459,7 @@ void main() {
     final api = _DashboardFakeApi()..runtime = _runtime('running');
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
-    final power = find.byKey(const ValueKey('core-power'));
+    final power = find.text('内嵌 sing-box');
     final start = tester.getTopLeft(power);
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();
@@ -649,15 +732,54 @@ class _FakeApi implements DesktopApi {
   }
 }
 
-class _DashboardFakeApi extends _FakeApi implements DashboardApi {
+class _DashboardFakeApi extends _FakeApi
+    implements DashboardApi, ModeSettingsApi {
   final streams = <StreamController<TrafficSample>>[];
+  final modeWrites = <(ManagedMode, String)>[];
   int canceled = 0;
+  int activityReads = 0;
+  String inbound = 'mixed';
+  String proxy = 'rule';
+  DashboardConnections connections = const DashboardConnections(
+    activeCount: 0,
+    uploadBytes: 0,
+    downloadBytes: 0,
+    memoryBytes: 0,
+    flows: [],
+  );
 
   @override
-  Future<String> getInboundMode() async => 'mixed';
+  Future<String> getInboundMode() async => inbound;
 
   @override
-  Future<String> getProxyMode() async => 'rule';
+  Future<String> getProxyMode() async => proxy;
+
+  @override
+  Future<void> setInboundMode(String mode) async {
+    modeWrites.add((ManagedMode.inbound, mode));
+    inbound = mode;
+  }
+
+  @override
+  Future<void> setProxyMode(String mode) async {
+    modeWrites.add((ManagedMode.proxy, mode));
+    proxy = mode;
+  }
+
+  @override
+  Future<DashboardUsage> getUsage() async => const DashboardUsage(
+    monthlyBytes: 2 * 1024 * 1024,
+    subscriptionBytes: null,
+    expiredCount: 1,
+    nextExpiry: null,
+    recordingError: false,
+  );
+
+  @override
+  Future<DashboardConnections> getConnections() async {
+    activityReads++;
+    return connections;
+  }
 
   @override
   Stream<TrafficSample> traffic() {

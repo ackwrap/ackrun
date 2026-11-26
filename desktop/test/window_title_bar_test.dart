@@ -1,0 +1,58 @@
+import 'package:ackwrap_desktop/ui/window_title_bar.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const channel = MethodChannel('ackwrap/window');
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('runner advertises its custom caption with a native fallback', () async {
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw MissingPluginException();
+    });
+    expect(await enableCustomWindowsCaption(), isFalse);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'enableCustomCaption');
+      return true;
+    });
+    expect(await enableCustomWindowsCaption(), isTrue);
+  });
+
+  testWidgets('traffic lights remain usable above the page modal barrier', (
+    tester,
+  ) async {
+    final commands = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      commands.add(call.method);
+      return null;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => WindowsFramedContent(child: child!),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => const AlertDialog(content: Text('Fixture')),
+              ),
+              child: const Text('Open dialog'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open dialog'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture'), findsOneWidget);
+    for (final label in ['最小化', '最大化 / 还原', '关闭窗口']) {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+    }
+    expect(commands, ['minimize', 'toggleMaximize', 'close']);
+  });
+}

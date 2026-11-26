@@ -10,6 +10,7 @@ import 'ui/overview_page.dart';
 import 'ui/proxy_groups_page.dart';
 import 'ui/shared.dart';
 import 'ui/sources_page.dart';
+import 'ui/window_title_bar.dart';
 
 class AckwrapDesktopApp extends StatefulWidget {
   const AckwrapDesktopApp({
@@ -17,11 +18,13 @@ class AckwrapDesktopApp extends StatefulWidget {
     required this.initialEndpoint,
     this.initialToken,
     this.apiFactory,
+    this.requestCustomCaption = false,
   });
 
   final String initialEndpoint;
   final String? initialToken;
   final DesktopApiFactory? apiFactory;
+  final bool requestCustomCaption;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -32,6 +35,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
   late final _lightTheme = desktopTheme(Brightness.light);
   late final _darkTheme = desktopTheme(Brightness.dark);
   ThemeMode _mode = ThemeMode.system;
+  bool _customCaption = false;
 
   @override
   void initState() {
@@ -40,6 +44,15 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
       widget.apiFactory ??
           (baseUri, token) => AckwrapApi(baseUri: baseUri, token: token),
     )..connectInitial(widget.initialEndpoint, widget.initialToken);
+    if (widget.requestCustomCaption) {
+      // The runner's platform handler is registered by the first frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final enabled = await enableCustomWindowsCaption();
+        if (mounted && enabled) {
+          setState(() => _customCaption = true);
+        }
+      });
+    }
   }
 
   @override
@@ -55,6 +68,9 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     themeMode: _mode,
     theme: _lightTheme,
     darkTheme: _darkTheme,
+    builder: _customCaption
+        ? (context, child) => WindowsFramedContent(child: child!)
+        : null,
     home: _DesktopWorkspace(
       session: _session,
       changeTheme: (brightness) => setState(() {
@@ -68,7 +84,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
 
 extension _Destination on DesktopPage {
   String get label => switch (this) {
-    DesktopPage.overview => '仪表盘',
+    DesktopPage.overview => '控制面板',
     DesktopPage.groups => '策略组',
     DesktopPage.sources => '订阅与节点',
     DesktopPage.configuration => '配置',
@@ -76,11 +92,11 @@ extension _Destination on DesktopPage {
   };
 
   IconData get icon => switch (this) {
-    DesktopPage.overview => Icons.dashboard_rounded,
-    DesktopPage.groups => Icons.language_rounded,
-    DesktopPage.sources => Icons.article_outlined,
-    DesktopPage.configuration => Icons.tune_rounded,
-    DesktopPage.logs => Icons.receipt_long_outlined,
+    DesktopPage.overview => Icons.dashboard_outlined,
+    DesktopPage.groups => Icons.layers_outlined,
+    DesktopPage.sources => Icons.hub_outlined,
+    DesktopPage.configuration => Icons.description_outlined,
+    DesktopPage.logs => Icons.monitor_heart_outlined,
   };
 }
 
@@ -268,11 +284,21 @@ class _WorkspaceHeader extends StatelessWidget {
             ),
             onPressed: () => changeTheme(theme.brightness),
           ),
-          IconButton(
-            tooltip: '刷新当前页',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: refresh,
-          ),
+          if (page == DesktopPage.overview)
+            Tooltip(
+              message: '刷新当前页',
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('刷新'),
+                onPressed: refresh,
+              ),
+            )
+          else
+            IconButton(
+              tooltip: '刷新当前页',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: refresh,
+            ),
           if (configureConnection case final openSettings?) ...[
             const SizedBox(width: 4),
             TextButton.icon(
@@ -315,22 +341,23 @@ class _WorkspaceRail extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(7, 10, 7, 12),
+                padding: const EdgeInsets.fromLTRB(13, 9, 13, 12),
                 child: Row(
                   mainAxisAlignment: expanded
                       ? MainAxisAlignment.start
                       : MainAxisAlignment.center,
                   children: [
-                    IconButton(
-                      tooltip: expanded ? '收起侧栏' : '展开侧栏',
-                      icon: const Icon(Icons.view_sidebar_outlined, size: 20),
-                      onPressed: onToggle,
+                    Image.asset(
+                      'assets/ackwrap.png',
+                      width: 30,
+                      height: 30,
+                      excludeFromSemantics: true,
                     ),
                     if (expanded) ...[
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 9),
                       Flexible(
                         child: Text(
-                          'Ackwrap',
+                          'AckWrap',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
@@ -342,9 +369,10 @@ class _WorkspaceRail extends StatelessWidget {
                   ],
                 ),
               ),
+              const Divider(height: 1),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  padding: const EdgeInsets.fromLTRB(9, 10, 9, 0),
                   children: [
                     for (final page in DesktopPage.values)
                       Padding(
@@ -359,6 +387,17 @@ class _WorkspaceRail extends StatelessWidget {
                   ],
                 ),
               ),
+              IconButton(
+                tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                icon: Icon(
+                  expanded
+                      ? Icons.chevron_left_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 20,
+                ),
+                onPressed: onToggle,
+              ),
+              const SizedBox(height: 5),
             ],
           ),
         ),
@@ -393,7 +432,7 @@ class _RailItem extends StatelessWidget {
         message: page.label,
         excludeFromSemantics: true,
         child: Material(
-          color: selected ? colors.surfaceContainerHighest : Colors.transparent,
+          color: selected ? colors.primaryContainer : Colors.transparent,
           borderRadius: corners,
           child: InkWell(
             key: ValueKey('desktop-nav-${page.name}'),

@@ -117,6 +117,9 @@ void main() {
         expect(runtime.coreMode, 'embedded');
         expect(runtime.platform, Platform.operatingSystem);
         expect(runtime.status, 'no_config');
+        final usage = await api.getUsage();
+        expect(usage.monthlyBytes, 0);
+        expect(usage.subscriptionBytes, 0);
         await api.setInboundMode('mixed');
         expect(await api.getInboundMode(), 'mixed');
         await api.setProxyMode('direct');
@@ -162,6 +165,10 @@ void main() {
         );
         expect(rate.up, greaterThanOrEqualTo(0));
         expect(rate.down, greaterThanOrEqualTo(0));
+        final activity = await api.getConnections();
+        expect(activity.activeCount, 0);
+        expect(activity.flows, isEmpty);
+        expect(activity.memoryBytes, greaterThan(0));
 
         final group = (await api.getGroups()).singleWhere(
           (group) => group.name == groupName,

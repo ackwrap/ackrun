@@ -348,6 +348,127 @@ class AckwrapApi
   );
 
   @override
+  Future<DashboardUsage> getUsage() async {
+    final data = await _request('GET', ['runtime', 'summary']);
+    if (data
+        case {
+          'monthly_traffic': {
+            'upload_bytes': final int up,
+            'download_bytes': final int down,
+          },
+          'subscription_count': final int count,
+          'subscription_total_bytes': final int total,
+          'traffic_reported_count': final int reported,
+          'expired_subscription_count': final int expired,
+        }
+        when up >= 0 &&
+            down >= 0 &&
+            up <= 0x7FFFFFFFFFFFFFFF - down &&
+            count >= 0 &&
+            total >= 0 &&
+            reported >= 0 &&
+            reported <= count &&
+            expired >= 0 &&
+            expired <= count) {
+      final nextExpiry = data['next_expiry'];
+      final expiry = switch (nextExpiry) {
+        null => null,
+        {'expire_at': final int time} when time > 0 => _parseOptionalTime(time),
+        _ => throw _invalidResponse,
+      };
+      final error = data['traffic_error'];
+      return DashboardUsage(
+        monthlyBytes: up + down,
+        subscriptionBytes: reported == 0 && count > 0 ? null : total,
+        expiredCount: expired,
+        nextExpiry: expiry,
+        recordingError: error is String && error.isNotEmpty,
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<DashboardConnections> getConnections() async {
+    final data = await _request('GET', ['clash', 'connections']);
+    if (data case {
+      'uploadTotal': final int up,
+      'downloadTotal': final int down,
+      'connections': final Object? rows,
+    } when up >= 0 && down >= 0 && (rows == null || rows is List<Object?>)) {
+      final items = (rows as List<Object?>?) ?? const [];
+      final flows = items.map(_parseFlow).whereType<DesktopFlow>().toList()
+        ..sort(
+          (a, b) => (b.startedAt?.millisecondsSinceEpoch ?? 0).compareTo(
+            a.startedAt?.millisecondsSinceEpoch ?? 0,
+          ),
+        );
+      final memory = data['memory'];
+      return DashboardConnections(
+        activeCount: items.length,
+        uploadBytes: up,
+        downloadBytes: down,
+        memoryBytes: memory is int && memory >= 0 ? memory : null,
+        flows: List.unmodifiable(flows.take(DashboardConnections.flowLimit)),
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  DesktopFlow? _parseFlow(Object? data) {
+    if (data case {
+      'id': final String id,
+      'metadata': final Map<String, Object?> metadata,
+      'upload': final int upload,
+      'download': final int download,
+    } when id.isNotEmpty && id.length <= 128 && upload >= 0 && download >= 0) {
+      final path = metadata['processPath'];
+      final process = path is String
+          ? _shortFlowLabel(path.split(RegExp(r'[/\\]')).last.split(' (').first)
+          : '';
+      final host = _shortFlowLabel(metadata['host']);
+      final address = host.isNotEmpty
+          ? host
+          : _shortFlowLabel(metadata['destinationIP']);
+      final portValue = metadata['destinationPort'];
+      final port = switch (portValue) {
+        final int number => number,
+        final String text => int.tryParse(text),
+        _ => null,
+      };
+      final target = address.isEmpty || port == null || port < 1 || port > 65535
+          ? address
+          : address.contains(':')
+          ? '[$address]:$port'
+          : '$address:$port';
+      final chains = data['chains'];
+      final start = data['start'];
+      return DesktopFlow(
+        id: id,
+        source: process.isNotEmpty
+            ? process
+            : _shortFlowLabel(metadata['sourceIP']),
+        target: target,
+        outbound: _shortFlowLabel(
+          chains is List<Object?> ? chains.firstOrNull : null,
+        ),
+        uploadBytes: upload,
+        downloadBytes: download,
+        startedAt: start is String ? DateTime.tryParse(start) : null,
+      );
+    }
+    return null;
+  }
+
+  static final _flowControlChars = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+
+  String _shortFlowLabel(Object? value) {
+    if (value is! String) return '';
+    final label = _redactText(value).replaceAll(_flowControlChars, ' ').trim();
+    return label.length <= 256 ? label : '${label.substring(0, 255)}…';
+  }
+
+  @override
   Future<String> getProxyMode() => _getMode('proxy-mode', _proxyModes);
 
   @override

@@ -12,6 +12,7 @@ void main() {
           ? 'http://127.0.0.1:18080'
           : endpoint,
       initialToken: Platform.environment['ACKWRAP_API_TOKEN'],
+      requestCustomCaption: Platform.isWindows,
     ),
   );
 }

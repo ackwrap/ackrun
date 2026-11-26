@@ -2,6 +2,8 @@
 
 #include <optional>
 
+#include <flutter/standard_method_codec.h>
+
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -27,7 +29,40 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  const HWND view = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(view);
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "ackwrap/window",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    const auto& method = call.method_name();
+    const HWND window = GetHandle();
+    if (method == "enableCustomCaption") {
+      const bool enabled = window && (chrome_.enabled() || chrome_.Attach(
+          window, flutter_controller_->view()->GetNativeWindow()));
+      result->Success(flutter::EncodableValue(enabled));
+      return;
+    }
+    UINT message = WM_SYSCOMMAND;
+    WPARAM command = 0;
+    if (method == "close") {
+      // Use the same tray behavior as Alt+F4 and the native system menu.
+      message = WM_CLOSE;
+    } else if (method == "minimize") {
+      command = SC_MINIMIZE;
+    } else if (method == "toggleMaximize") {
+      command = IsZoomed(window) ? SC_RESTORE : SC_MAXIMIZE;
+    } else {
+      result->NotImplemented();
+      return;
+    }
+    if (window && PostMessage(window, message, command, 0)) {
+      result->Success();
+    } else {
+      result->Error("window_unavailable");
+    }
+  });
   tray_.Start(GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -44,6 +79,11 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   tray_.Stop();
+  chrome_.Detach();
+  if (window_channel_) {
+    window_channel_->SetMethodCallHandler(nullptr);
+  }
+  window_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -56,6 +96,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (auto result = tray_.HandleMessage(message, lparam)) {
+    return *result;
+  }
+  if (auto result = chrome_.HandleMessage(hwnd, message, wparam, lparam)) {
     return *result;
   }
 

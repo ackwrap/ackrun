@@ -10,6 +10,16 @@ enum DesktopPage { overview, groups, sources, configuration, logs }
 
 enum ConnectionStatus { checking, online, offline }
 
+enum ManagedMode {
+  proxy('代理模式', {'rule': '规则', 'global': '全局', 'direct': '直连'}),
+  inbound('入站模式', {'tun_mixed': 'TUN + Mixed', 'tun': 'TUN', 'mixed': 'Mixed'});
+
+  const ManagedMode(this.label, this.options);
+
+  final String label;
+  final Map<String, String> options;
+}
+
 class EndpointError implements Exception {
   const EndpointError(this.message);
 
@@ -78,6 +88,7 @@ class DesktopSession extends ChangeNotifier {
   DashboardApi? get dashboardApi => _capability<DashboardApi>();
   LibraryApi? get libraryApi => _capability<LibraryApi>();
   DesktopConfigApi? get configApi => _capability<DesktopConfigApi>();
+  ModeSettingsApi? get _modeApi => _capability<ModeSettingsApi>();
 
   T? _capability<T>() {
     final Object? api = _connection?.api;
@@ -91,6 +102,11 @@ class DesktopSession extends ChangeNotifier {
   String? get configError => _connection?.configError;
   String? get proxyMode => _connection?.proxyMode;
   String? get inboundMode => _connection?.inboundMode;
+  DashboardUsage? get usage => _connection?.usage;
+  bool get usageUnavailable => _connection?.usageUnavailable ?? false;
+  DashboardConnections? get activity => _connection?.activity;
+  List<DesktopFlow> get recentFlows => _connection?.recentFlows ?? const [];
+  bool get activityUnavailable => _connection?.activityUnavailable ?? false;
   List<ProxyGroup>? get groups => _connection?.groups;
   String? get groupsError => _connection?.groupsError;
   bool get logsLoaded => _connection?.logsLoaded ?? false;
@@ -99,12 +115,12 @@ class DesktopSession extends ChangeNotifier {
   String? get pendingAction => _connection?.write?.label;
   OperationResult? get lastOperation => _connection?.lastOperation;
   bool get coreStopped =>
-      isOnline &&
-      pendingAction == null &&
-      switch (runtime?.status) {
-        'stopped' || 'no_config' || 'error' => true,
-        _ => false,
-      };
+      isOnline && pendingAction == null && _isStopped(runtime);
+
+  static bool _isStopped(RuntimeInfo? runtime) => switch (runtime?.status) {
+    'stopped' || 'no_config' || 'error' => true,
+    _ => false,
+  };
 
   void connectInitial(String address, String? token) {
     try {
@@ -125,6 +141,21 @@ class DesktopSession extends ChangeNotifier {
         if (!_current(connection) || connection.realtimeLive) return;
         _requestVisible(connection);
       });
+      connection.dashboardPoll = Timer.periodic(
+        const Duration(milliseconds: 2500),
+        (timer) {
+          if (!_current(connection) ||
+              page != DesktopPage.overview ||
+              dashboardApi == null) {
+            return;
+          }
+          _request(connection, [
+            if (runtime?.isRunning == true && pendingAction == null)
+              _Read.activity,
+            if (timer.tick % 6 == 0) _Read.usage,
+          ]);
+        },
+      );
       _requestVisible(connection, includeConfig: true);
     } catch (_) {
       _setupError = '无法使用当前连接设置，请检查管理地址和 Token 格式。';
@@ -148,7 +179,13 @@ class DesktopSession extends ChangeNotifier {
     _viewRevision++;
     final connection = _connection;
     if (connection != null) {
-      const pageReads = [_Read.modes, _Read.groups, _Read.logs];
+      const pageReads = [
+        _Read.modes,
+        _Read.groups,
+        _Read.logs,
+        _Read.usage,
+        _Read.activity,
+      ];
       connection.pending.removeAll(pageReads);
       connection.eventReads.removeAll(pageReads);
       if (!_showsGroups) {
@@ -156,6 +193,7 @@ class DesktopSession extends ChangeNotifier {
         connection.groupsError = null;
       }
       connection.clearLogs();
+      if (page != DesktopPage.overview) connection.clearActivity();
       if (isOnline) {
         _request(connection, _visibleReads);
       }
@@ -172,7 +210,12 @@ class DesktopSession extends ChangeNotifier {
   Iterable<_Read> get _visibleReads => switch (page) {
     DesktopPage.overview => [
       _Read.config,
-      if (dashboardApi != null) ...[_Read.modes, _Read.groups],
+      if (dashboardApi != null) ...[
+        _Read.modes,
+        _Read.groups,
+        _Read.usage,
+        _Read.activity,
+      ],
     ],
     DesktopPage.groups => [_Read.groups],
     DesktopPage.configuration => [_Read.config],
@@ -223,6 +266,27 @@ class DesktopSession extends ChangeNotifier {
     _enqueueWrite(_connection!, _CoreWrite(action));
   }
 
+  String? modeValue(ManagedMode mode) =>
+      mode == ManagedMode.proxy ? proxyMode : inboundMode;
+
+  bool canChangeMode(ManagedMode mode) =>
+      coreStopped &&
+      _modeApi != null &&
+      mode.options.containsKey(modeValue(mode));
+
+  void changeMode(Object? owner, ManagedMode mode, String value) {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        page != DesktopPage.overview ||
+        !canChangeMode(mode) ||
+        !mode.options.containsKey(value) ||
+        modeValue(mode) == value) {
+      return;
+    }
+    _enqueueWrite(connection, _ModeWrite(mode, value));
+  }
+
   bool get canSelectProxy =>
       isOnline && runtime?.isRunning == true && pendingAction == null;
 
@@ -230,7 +294,7 @@ class DesktopSession extends ChangeNotifier {
     final connection = _connection;
     if (connection == null ||
         !identical(owner, connection) ||
-        page != DesktopPage.groups ||
+        !_showsGroups ||
         !canSelectProxy) {
       return;
     }
@@ -305,6 +369,10 @@ class DesktopSession extends ChangeNotifier {
             await _readGroups(connection);
           case _Read.logs:
             await _readLogs(connection);
+          case _Read.usage:
+            await _readUsage(connection);
+          case _Read.activity:
+            await _readActivity(connection);
         }
       }
     } finally {
@@ -318,6 +386,11 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       final wasOnline = isOnline;
       final coreChanged = connection.runtime?.status != runtime.status;
+      final previousUptime = connection.runtime?.coreUptimeSeconds;
+      if (previousUptime != null &&
+          (runtime.coreUptimeSeconds ?? 0) < previousUptime) {
+        connection.clearActivity();
+      }
       connection.runtime = runtime;
       connection.status = ConnectionStatus.online;
       connection.error = null;
@@ -326,10 +399,14 @@ class DesktopSession extends ChangeNotifier {
         connection.pending.addAll(_visibleReads);
       }
       if (!runtime.isRunning) {
+        connection.clearActivity();
         connection.groups = null;
         connection.groupsError = null;
       } else if (coreChanged && _showsGroups) {
         connection.pending.add(_Read.groups);
+        if (page == DesktopPage.overview) {
+          connection.pending.add(_Read.activity);
+        }
       }
       _ensureEvents(connection);
     } catch (error) {
@@ -344,6 +421,9 @@ class DesktopSession extends ChangeNotifier {
       connection.configError = null;
       connection.proxyMode = null;
       connection.inboundMode = null;
+      connection.usage = null;
+      connection.usageUnavailable = false;
+      connection.clearActivity();
       connection.groups = null;
       connection.groupsError = null;
       connection.clearLogs();
@@ -367,9 +447,12 @@ class DesktopSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _readModes(_Connection connection) async {
+  Future<void> _readModes(
+    _Connection connection, {
+    bool readback = false,
+  }) async {
     final api = dashboardApi;
-    if (api == null || page != DesktopPage.overview) return;
+    if (api == null || (!readback && page != DesktopPage.overview)) return;
     try {
       final [proxy, inbound] = await Future.wait([
         api.getProxyMode(),
@@ -382,6 +465,57 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       connection.proxyMode = null;
       connection.inboundMode = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readUsage(_Connection connection) async {
+    final api = dashboardApi;
+    if (api == null || page != DesktopPage.overview) return;
+    final revision = _viewRevision;
+    bool visible() => _current(connection) && revision == _viewRevision;
+    try {
+      final usage = await api.getUsage();
+      if (!visible()) return;
+      connection.usage = usage;
+      connection.usageUnavailable = false;
+    } catch (_) {
+      if (!visible()) return;
+      connection.usageUnavailable = true;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readActivity(_Connection connection) async {
+    final api = dashboardApi;
+    if (api == null ||
+        page != DesktopPage.overview ||
+        runtime?.isRunning != true) {
+      return;
+    }
+    final revision = _viewRevision;
+    bool visible() => _current(connection) && revision == _viewRevision;
+    try {
+      final activity = await api.getConnections();
+      if (!visible()) return;
+      connection.activity = activity;
+      connection.activityUnavailable = false;
+      final history =
+          <String, DesktopFlow>{
+            for (final row in connection.recentFlows) row.id: row,
+            for (final row in activity.flows) row.id: row,
+          }.values.toList()..sort(
+            (a, b) => (b.startedAt?.millisecondsSinceEpoch ?? 0).compareTo(
+              a.startedAt?.millisecondsSinceEpoch ?? 0,
+            ),
+          );
+      connection.recentFlows = List.unmodifiable(
+        history.take(DashboardConnections.flowLimit),
+      );
+    } catch (_) {
+      if (!visible()) return;
+      connection.activity = null;
+      connection.activityUnavailable = true;
     }
     notifyListeners();
   }
@@ -451,6 +585,15 @@ class DesktopSession extends ChangeNotifier {
           }
           await connection.api.selectProxy(group, member);
           message = '已切换策略组成员，未修改配置文件。';
+        case _ModeWrite(:final mode, :final value):
+          final api = _modeApi;
+          if (api == null || !_isStopped(connection.runtime)) {
+            throw const _StaleWrite();
+          }
+          await (mode == ManagedMode.proxy
+              ? api.setProxyMode(value)
+              : api.setInboundMode(value));
+          message = '${write.label}已保存，下次启动核心时使用。';
       }
       succeeded = true;
     } on _StaleWrite {
@@ -462,6 +605,9 @@ class DesktopSession extends ChangeNotifier {
 
     // Keep writes disabled until REST confirms the new state.
     if (write is _CoreWrite) {
+      if (succeeded && write.action == CoreAction.restart) {
+        connection.clearActivity();
+      }
       connection.pending.remove(_Read.runtime);
       await _readRuntime(connection);
       if (!_current(connection)) return;
@@ -470,7 +616,19 @@ class DesktopSession extends ChangeNotifier {
       if (_current(connection) && _showsGroups) {
         connection.pending.add(_Read.groups);
       }
-    } else if (page == DesktopPage.groups) {
+      if (_current(connection) && page == DesktopPage.overview) {
+        connection.pending.add(_Read.activity);
+      }
+    } else if (write is _ModeWrite) {
+      connection.pending.removeAll([_Read.config, _Read.modes]);
+      await _readModes(connection, readback: true);
+      if (!_current(connection)) return;
+      if (succeeded && modeValue(write.mode) != write.value) {
+        succeeded = false;
+        message = '未能确认${write.label}，请刷新后检查。';
+      }
+      await _readConfig(connection);
+    } else if (_showsGroups) {
       connection.pending.remove(_Read.groups);
       await _readGroups(connection);
     }
@@ -553,6 +711,11 @@ class DesktopSession extends ChangeNotifier {
             if (_current(connection)) notifyListeners();
           });
         }
+      case 'subscription.sync':
+      case 'subscription.sync_all':
+        if (page == DesktopPage.overview && dashboardApi != null) {
+          _debounceReads(connection, [_Read.usage]);
+        }
     }
   }
 
@@ -603,6 +766,7 @@ class DesktopSession extends ChangeNotifier {
     _connection = null;
     if (previous == null) return;
     previous.fallback?.cancel();
+    previous.dashboardPoll?.cancel();
     previous.clearLogs();
     _dropEvents(previous);
     previous.api.close();
@@ -627,7 +791,7 @@ String _errorMessage(Object error, String fallback) {
   };
 }
 
-enum _Read { runtime, config, modes, groups, logs }
+enum _Read { runtime, config, modes, groups, logs, usage, activity }
 
 sealed class _Write {
   String get label;
@@ -655,6 +819,16 @@ class _ProxyWrite implements _Write {
 
   @override
   String get label => '切换策略组成员';
+}
+
+class _ModeWrite implements _Write {
+  const _ModeWrite(this.mode, this.value);
+
+  final ManagedMode mode;
+  final String value;
+
+  @override
+  String get label => mode.label;
 }
 
 class _StaleWrite implements Exception {
@@ -713,6 +887,11 @@ class _Connection {
   String? inboundMode;
   List<ProxyGroup>? groups;
   String? groupsError;
+  DashboardUsage? usage;
+  bool usageUnavailable = false;
+  DashboardConnections? activity;
+  bool activityUnavailable = false;
+  List<DesktopFlow> recentFlows = const [];
 
   _LogBuffer logs = _LogBuffer();
   _LogBuffer? duringHistory;
@@ -730,9 +909,16 @@ class _Connection {
   bool realtimeLive = false;
   bool hasSeenEvents = false;
   Timer? fallback;
+  Timer? dashboardPoll;
   Timer? eventWatchdog;
   Timer? eventRefresh;
   Timer? logUpdate;
+
+  void clearActivity() {
+    activity = null;
+    recentFlows = const [];
+    activityUnavailable = false;
+  }
 
   void clearLogs() {
     logs = _LogBuffer();

@@ -81,7 +81,7 @@ class StatusPill extends StatelessWidget {
     final colors = theme.colorScheme;
     final (fill, color) = switch ((isError, highlight)) {
       (true, _) => (colors.errorContainer, colors.onErrorContainer),
-      (_, true) => (colors.primaryContainer, colors.onPrimaryContainer),
+      (_, true) => (colors.secondaryContainer, colors.onSecondaryContainer),
       _ => (colors.surfaceContainerHighest, colors.onSurfaceVariant),
     };
     return DecoratedBox(

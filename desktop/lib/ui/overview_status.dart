@@ -1,7 +1,7 @@
 part of 'overview_page.dart';
 
-class _EngineStatus extends StatelessWidget {
-  const _EngineStatus({required this.session});
+class _CoreControlPanel extends StatelessWidget {
+  const _CoreControlPanel({required this.session});
 
   final DesktopSession session;
 
@@ -11,7 +11,6 @@ class _EngineStatus extends StatelessWidget {
     final colors = theme.colorScheme;
     final info = session.runtime;
     final running = info?.isRunning == true;
-    final action = running ? CoreAction.stop : CoreAction.start;
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
     final status = switch (info?.status) {
@@ -23,141 +22,223 @@ class _EngineStatus extends StatelessWidget {
       _ when checking => '连接中',
       _ => '未连接',
     };
-    final detail = switch (info?.status) {
-      'running' => '处理本机代理流量',
-      'stopped' => '可手动启动或重载',
-      'no_config' => '先选用或生成一份配置',
-      'error' => '请查看日志',
-      _ => '连接本机 Ackwrap 服务',
-    };
+    final action = running ? CoreAction.stop : CoreAction.start;
+    final onPower = session.canRunCoreAction(action)
+        ? () => session.runCoreAction(action)
+        : null;
+    final powerLabel = Text(running ? '停止核心' : '启动核心');
+    final usage = _UsageRow(summary: session.usage);
+    final modes = [
+      for (final mode in ManagedMode.values)
+        _ModeStrip(session: session, mode: mode),
+    ];
     return Card(
       margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: CustomPaint(
-              painter: _ControlBackdrop(
-                running ? colors.primaryContainer : colors.surfaceContainer,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 13, 14, 12),
-            child: Row(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(15, 12, 15, 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 7,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const _Caption(Icons.monitor_heart_outlined, '核心状态'),
-                          _EngineBadge(
-                            label: status,
-                            running: running,
-                            failed: info?.status == 'error',
-                          ),
-                        ],
+                Wrap(
+                  spacing: 9,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.power_settings_new_rounded,
+                      size: 19,
+                      color: colors.primary,
+                    ),
+                    Text(
+                      '内嵌 sing-box',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 5),
+                    ),
+                    StatusPill(
+                      label: status,
+                      icon: running ? Icons.circle : Icons.circle_outlined,
+                      highlight: running,
+                      isError: info?.status == 'error',
+                    ),
+                    if (info case RuntimeInfo(
+                      :final version,
+                    ) when version.isNotEmpty)
                       Text(
-                        'sing-box',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        version,
                         style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
+                          color: colors.outline,
                         ),
                       ),
-                      const Spacer(),
-                      if (pending != null)
-                        Text(
-                          '正在$pending…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium,
-                        )
-                      else if (running && info?.coreUptimeSeconds != null)
-                        _Uptime(
-                          key: ObjectKey(session.connectionIdentity),
-                          snapshot: info!,
-                        )
-                      else
-                        Text(
-                          info?.platform == 'windows'
-                              ? '内嵌核心 · Windows'
-                              : '内嵌核心',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
+                    if (running && info?.coreUptimeSeconds != null)
+                      _Uptime(
+                        key: ObjectKey(session.connectionIdentity),
+                        snapshot: info!,
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Tooltip(
-                  message: running ? '停止核心' : '启动核心',
-                  child: FilledButton(
-                    key: const ValueKey('core-power'),
-                    style: FilledButton.styleFrom(
-                      fixedSize: const Size.square(82),
-                      padding: EdgeInsets.zero,
-                      elevation: 2,
-                      shape: const StarBorder(
-                        points: 9,
-                        innerRadiusRatio: .84,
-                        pointRounding: .53,
-                        valleyRounding: .44,
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 4,
+                  children: [
+                    if (running)
+                      OutlinedButton.icon(
+                        onPressed: onPower,
+                        icon: const Icon(Icons.stop_rounded, size: 16),
+                        label: powerLabel,
+                      )
+                    else
+                      FilledButton.icon(
+                        onPressed: onPower,
+                        icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                        label: powerLabel,
                       ),
-                    ),
-                    onPressed: session.canRunCoreAction(action)
-                        ? () => session.runCoreAction(action)
-                        : null,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          running
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 33,
-                        ),
-                        SizedBox(
-                          width: 46,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(running ? '停止' : '启动'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                    for (final (command, label, icon) in const [
+                      (CoreAction.restart, '重启核心', Icons.restart_alt_rounded),
+                      (CoreAction.reload, '重载配置', Icons.sync_rounded),
+                    ])
+                      OutlinedButton.icon(
+                        onPressed: session.canRunCoreAction(command)
+                            ? () => session.runCoreAction(command)
+                            : null,
+                        icon: Icon(icon, size: 16),
+                        label: Text(label),
+                      ),
+                  ],
                 ),
               ],
             ),
-          ),
-          if (checking)
-            const Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: LinearProgressIndicator(
+            if (checking || pending != null) ...[
+              const SizedBox(height: 6),
+              LinearProgressIndicator(
                 minHeight: 2,
-                semanticsLabel: '正在连接本机服务',
+                semanticsLabel: '正在${pending ?? '连接本机服务'}',
+              ),
+              if (pending != null)
+                Text('正在$pending…', style: theme.textTheme.labelMedium),
+            ],
+            const Divider(height: 21),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale =
+                    MediaQuery.textScalerOf(context).scale(13) / 13;
+                final scale = math.min(1.35, textScale);
+                final modeGroup = _PanelPair(
+                  wide: constraints.maxWidth >= 465 * scale,
+                  first: modes[0],
+                  second: modes[1],
+                  firstFlex: 1,
+                  secondFlex: 1,
+                );
+                return _PanelPair(
+                  wide: constraints.maxWidth >= 810 * scale,
+                  first: usage,
+                  second: modeGroup,
+                  firstFlex: 4,
+                  secondFlex: 6,
+                );
+              },
+            ),
+            if (session.usageUnavailable ||
+                session.usage?.recordingError == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Text(
+                  session.usageUnavailable
+                      ? '订阅用量暂不可用，可手动刷新。'
+                      : '流量记录异常，显示已累计的用量。',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.error,
+                  ),
+                ),
+              ),
+            if (running)
+              Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Text(
+                  '停止核心后可修改模式',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.outline,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UsageRow extends StatelessWidget {
+  const _UsageRow({required this.summary});
+
+  final DashboardUsage? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final usage = summary;
+    final days = usage?.nextExpiry?.difference(DateTime.now()).inHours;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        color: colors.surfaceContainer,
+      ),
+      child: Row(
+        children: [
+          for (final (label, value) in [
+            ('本月已用流量', formatDashboardBytes(usage?.monthlyBytes)),
+            (
+              '订阅总流量',
+              usage == null
+                  ? '—'
+                  : usage.subscriptionBytes == null
+                  ? '未提供'
+                  : formatDashboardBytes(usage.subscriptionBytes),
+            ),
+            (
+              '最近到期',
+              usage == null
+                  ? '—'
+                  : days != null
+                  ? (days < 24 ? '不足 1 天' : '${days ~/ 24} 天')
+                  : usage.expiredCount > 0
+                  ? '有已到期'
+                  : '暂无',
+            ),
+          ])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(9, 8, 4, 9),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      value,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -166,46 +247,123 @@ class _EngineStatus extends StatelessWidget {
   }
 }
 
-class _EngineBadge extends StatelessWidget {
-  const _EngineBadge({
-    required this.label,
-    required this.running,
-    required this.failed,
-  });
+class _ModeStrip extends StatelessWidget {
+  const _ModeStrip({required this.session, required this.mode});
 
-  final String label;
-  final bool running;
-  final bool failed;
+  final DesktopSession session;
+  final ManagedMode mode;
+
+  Future<void> _change(BuildContext context, String value) async {
+    final owner = session.connectionIdentity;
+    if (mode == ManagedMode.inbound && value != 'mixed') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('切换到 ${mode.options[value]}？'),
+          content: const Text('只保存入站模式，不会启动核心。Windows 上启动 TUN 可能需要管理员权限。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认切换'),
+            ),
+          ],
+        ),
+      );
+      if (!context.mounted || confirmed != true) return;
+    }
+    session.changeMode(owner, mode, value);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final (fill, text) = failed
-        ? (colors.errorContainer, colors.onErrorContainer)
-        : running
-        ? (colors.secondaryContainer, colors.onSecondaryContainer)
-        : (colors.surfaceContainer, colors.onSurfaceVariant);
-    return DecoratedBox(
-      decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.circle, size: 7, color: text),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(color: text),
-              ),
-            ),
-          ],
+    final current = session.modeValue(mode);
+    final canChange = session.canChangeMode(mode);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mode.label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
         ),
-      ),
+        const SizedBox(height: 5),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              children: [
+                for (final option in mode.options.entries)
+                  Expanded(
+                    flex: option.key == 'tun_mixed' ? 4 : 3,
+                    child: Semantics(
+                      selected: current == option.key,
+                      child: Tooltip(
+                        message: option.value,
+                        excludeFromSemantics: true,
+                        child: Material(
+                          color: current == option.key
+                              ? colors.primaryContainer
+                              : Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            side: current == option.key
+                                ? BorderSide(
+                                    color: colors.primary.withValues(
+                                      alpha: .45,
+                                    ),
+                                  )
+                                : BorderSide.none,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: ValueKey((mode, option.key)),
+                            onTap: canChange && current != option.key
+                                ? () => _change(context, option.key)
+                                : null,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 33),
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    option.value,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: current == option.key
+                                          ? colors.onPrimaryContainer
+                                          : canChange
+                                          ? colors.onSurface
+                                          : colors.outline,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -220,13 +378,12 @@ class _Uptime extends StatefulWidget {
 }
 
 class _UptimeState extends State<_Uptime> {
-  final _clock = Stopwatch();
+  final _clock = Stopwatch()..start();
   Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
-    _clock.start();
     _ticker = Timer.periodic(
       const Duration(seconds: 1),
       (_) => setState(() {}),
@@ -254,37 +411,11 @@ class _UptimeState extends State<_Uptime> {
         '${pad(time.inHours)}:${pad(time.inMinutes % 60)}:${pad(time.inSeconds % 60)}';
     final theme = Theme.of(context);
     return Text(
-      '运行时长  $display',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.labelMedium?.copyWith(
+      '核心运行 $display',
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
-}
-
-class _ControlBackdrop extends CustomPainter {
-  const _ControlBackdrop(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final (w, h) = (size.width, size.height);
-    final x = w - math.min(145, w * .34);
-    final path = Path()
-      ..moveTo(x, 0)
-      ..cubicTo(x + 14, h * .22, x - 22, h * .24, x - 10, h * .43)
-      ..cubicTo(x + 12, h * .60, x - 15, h * .68, x + 9, h * .83)
-      ..quadraticBezierTo(x + 25, h * .92, x + 45, h)
-      ..lineTo(w, h)
-      ..lineTo(w, 0)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_ControlBackdrop oldDelegate) =>
-      color != oldDelegate.color;
 }

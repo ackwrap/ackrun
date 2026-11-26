@@ -5,6 +5,54 @@ class TrafficSample {
   final int down;
 }
 
+class DashboardUsage {
+  const DashboardUsage({
+    required this.monthlyBytes,
+    required this.subscriptionBytes,
+    required this.expiredCount,
+    required this.nextExpiry,
+    required this.recordingError,
+  });
+
+  final int monthlyBytes;
+  final int? subscriptionBytes;
+  final int expiredCount;
+  final DateTime? nextExpiry;
+  final bool recordingError;
+}
+
+class DesktopFlow {
+  const DesktopFlow({
+    required this.id,
+    required this.source,
+    required this.target,
+    required this.outbound,
+    required this.uploadBytes,
+    required this.downloadBytes,
+    this.startedAt,
+  });
+
+  final String id, source, target, outbound;
+  final int uploadBytes, downloadBytes;
+  final DateTime? startedAt;
+}
+
+class DashboardConnections {
+  const DashboardConnections({
+    required this.activeCount,
+    required this.uploadBytes,
+    required this.downloadBytes,
+    required this.memoryBytes,
+    required this.flows,
+  });
+
+  static const flowLimit = 200;
+
+  final int activeCount, uploadBytes, downloadBytes;
+  final int? memoryBytes;
+  final List<DesktopFlow> flows;
+}
+
 class DesktopSubscription {
   const DesktopSubscription({
     required this.id,
@@ -79,6 +127,8 @@ abstract interface class DashboardApi {
   Stream<TrafficSample> traffic();
   Future<String> getProxyMode();
   Future<String> getInboundMode();
+  Future<DashboardUsage> getUsage();
+  Future<DashboardConnections> getConnections();
 }
 
 abstract interface class LibraryApi {
@@ -102,12 +152,15 @@ abstract interface class LibraryApi {
   Future<int> importNodes(String content);
 }
 
-abstract interface class DesktopConfigApi {
+abstract interface class ModeSettingsApi {
+  Future<void> setProxyMode(String mode);
+  Future<void> setInboundMode(String mode);
+}
+
+abstract interface class DesktopConfigApi implements ModeSettingsApi {
   Future<List<DesktopConfigFile>> listConfigFiles();
   Future<String> getProxyMode();
   Future<String> getInboundMode();
-  Future<void> setProxyMode(String mode);
-  Future<void> setInboundMode(String mode);
   Future<void> selectConfig(String name);
   Future<void> generateConfiguration({int? mixedPort});
   Future<void> saveGeneratedConfig(String name);

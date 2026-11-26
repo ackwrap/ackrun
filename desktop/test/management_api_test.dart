@@ -67,6 +67,58 @@ const _generateDefaults = {
 
 void main() {
   test(
+    'control panel decodes real summary units and only retains safe flow labels',
+    () async {
+      final DashboardApi api = await _serve((request) async {
+        switch (request.uri.path) {
+          case '/api/v1/runtime/summary':
+            await _json(request, {
+              'monthly_traffic': {'upload_bytes': 12, 'download_bytes': 36},
+              'subscription_total_bytes': 0,
+              'subscription_count': 2,
+              'traffic_reported_count': 0,
+              'expired_subscription_count': 1,
+              'next_expiry': {'name': _privateDetail, 'expire_at': _date},
+            });
+          case '/api/v1/clash/connections':
+            await _json(request, {
+              'uploadTotal': 12,
+              'downloadTotal': 36,
+              'memory': 5120,
+              'connections': [
+                {
+                  'id': 'fixture',
+                  'metadata': {
+                    'processPath':
+                        'C:\\Users\\$_privateDetail\\fixture.exe ($_privateDetail)',
+                    'destinationIP': '::1',
+                    'destinationPort': '9898',
+                  },
+                  'chains': [_share],
+                  'upload': 12,
+                  'download': 36,
+                },
+              ],
+            });
+          default:
+            fail('Unexpected route');
+        }
+      });
+      final summary = await api.getUsage();
+      expect(summary.monthlyBytes, 48);
+      expect(summary.subscriptionBytes, isNull);
+      expect(summary.nextExpiry?.millisecondsSinceEpoch, _date);
+      final snapshot = await api.getConnections();
+      expect(snapshot.activeCount, 1);
+      expect(snapshot.memoryBytes, 5120);
+      final flow = snapshot.flows.single;
+      expect(flow.source, 'fixture.exe');
+      expect(flow.target, '[::1]:9898');
+      expect(flow.outbound, '[REDACTED]');
+    },
+  );
+
+  test(
     'traffic uses the authenticated Clash WebSocket without fake samples',
     () async {
       final peerClosed = Completer<void>();
