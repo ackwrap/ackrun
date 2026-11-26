@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _token = 'synthetic-api-token+/%';
@@ -234,6 +235,47 @@ void main() {
       throwsA(_httpFailure(null)),
     );
   });
+
+  test(
+    'Geo source sends one partial HTTP PUT and preserves other settings',
+    () async {
+      var source = 'sagernet';
+      final calls = <String>[];
+      final base = await _serve((request) async {
+        expect(request.uri.toString(), '/api/v1/settings/general');
+        expect(
+          request.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer $_token',
+        );
+        calls.add(request.method);
+        if (request.method == 'GET') {
+          await _json(request, {
+            'auto_start_core': false,
+            'geo_source': source,
+          });
+        } else {
+          expect(request.method, 'PUT');
+          final data = jsonDecode(await utf8.decoder.bind(request).join());
+          expect(data, {'geo_source': 'loyalsoldier'});
+          source = 'loyalsoldier';
+          await _json(request, {'success': true});
+        }
+      });
+      final settings = DesktopSettingsApi(
+        _api(base, token: _token).workspaceRequest,
+      );
+      expect(await settings.getCoreAndGeoSettings(), (
+        autoStart: false,
+        source: GeoDataSource.sagernet,
+      ));
+      await settings.setGeoDataSource(GeoDataSource.loyalsoldier);
+      expect(await settings.getCoreAndGeoSettings(), (
+        autoStart: false,
+        source: GeoDataSource.loyalsoldier,
+      ));
+      expect(calls, ['GET', 'PUT', 'GET']);
+    },
+  );
 
   test('never follows HTTP or WebSocket redirects', () async {
     var redirectHits = 0;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/ui/restart_schedule_dialog.dart';
@@ -334,7 +336,7 @@ void main() {
   );
 
   testWidgets(
-    'core auto-start writes only its partial setting and Geo source has no write',
+    'core auto-start writes only its partial setting and leaves Geo unchanged',
     (tester) async {
       _setSize(tester, const Size(1440, 1240));
       final fixture = _SettingsFixture();
@@ -347,14 +349,180 @@ void main() {
       final call = fixture.writes.single;
       expect((call.method, call.path), ('PUT', 'settings/general'));
       expect(call.body, {'auto_start_core': false});
-      final source = find.byType(DropdownButtonFormField<GeoDataSource>);
+      expect(_geoValue(tester), GeoDataSource.sagernet);
+      expect(_geoField(tester).onChanged, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'Geo matches the 640 px selector breakpoint without writing on resize',
+    (tester) async {
+      final fixture = _SettingsFixture();
+      await _openGeneral(tester, fixture);
+      final field = _key('settings-geo-source');
+      final label = _key('settings-geo-source-label');
+      final box = _key('settings-geo-source-box');
+      expect(tester.getSize(field), const Size(208, 34));
+      for (final width in [1440.0, 1024.0, 640.0, 637.0, 365.0]) {
+        tester.view.physicalSize = Size(width, 1240);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(field).height, 34);
+        expect(tester.getTopRight(box).dx - tester.getTopRight(field).dx, 17);
+        if (width >= 640) {
+          expect(
+            tester.getTopLeft(field).dx,
+            greaterThan(tester.getTopLeft(label).dx),
+          );
+          expect(
+            tester.getTopLeft(field).dy,
+            lessThan(tester.getBottomLeft(label).dy),
+          );
+        } else {
+          expect(tester.getTopLeft(field).dx, tester.getTopLeft(label).dx);
+          expect(
+            tester.getTopLeft(field).dy - tester.getBottomLeft(label).dy,
+            18,
+          );
+        }
+      }
+      expect(fixture.generalCalls, ['GET']);
+      expect(fixture.writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Geo requires a different selection and locks both controls until readback',
+    (tester) async {
+      final pending = Completer<void>();
+      final fixture = _SettingsFixture()..beforeGeoWrite = () => pending.future;
+      await _openGeneral(tester, fixture);
+      await _tap(tester, _key('settings-geo-source'));
+      expect(find.text('Loyalsoldier'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(fixture.generalCalls, ['GET']);
+      await _chooseGeo(tester, 'SagerNet（默认）');
+      expect(fixture.generalCalls, ['GET']);
+
+      await _tap(tester, _key('settings-geo-source'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(fixture.generalCalls, ['GET', 'GET', 'PUT']);
+      final call = fixture.writes.single;
+      expect((call.method, call.path), ('PUT', 'settings/general'));
+      expect(call.body, {'geo_source': 'loyalsoldier'});
+      expect(_geoValue(tester), GeoDataSource.loyalsoldier);
+      expect(_geoField(tester).onChanged, isNull);
       expect(
-        tester.widget<DropdownButtonFormField<GeoDataSource>>(source).onChanged,
+        tester.widget<Checkbox>(_key('settings-auto-start')).onChanged,
         isNull,
       );
+      expect(find.text('正在下载并校验 Geo 数据，请稍候…'), findsOneWidget);
+      expect(find.textContaining('Geo 数据来源已切换'), findsNothing);
+
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET']);
+      expect(_geoValue(tester), GeoDataSource.loyalsoldier);
+      expect(_geoField(tester).onChanged, isNotNull);
+      expect(fixture.general['auto_start_core'], isTrue);
+      expect(find.textContaining('Geo 数据来源已切换'), findsOneWidget);
+      expect(_key('settings-geo-source-progress'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Geo rejection restores the read-back source without exposing server text',
+    (tester) async {
+      final fixture = _SettingsFixture()
+        ..geoWriteError = const ApiException(
+          'fixture-private-message',
+          statusCode: 500,
+        );
+      fixture.general['geo_source'] = 'loyalsoldier';
+      await _openGeneral(tester, fixture);
+      await _chooseGeo(tester, 'SagerNet（默认）');
+      expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET']);
+      expect(fixture.writes.single.body, {'geo_source': 'sagernet'});
+      expect(_geoValue(tester), GeoDataSource.loyalsoldier);
+      expect(find.text('Geo 数据来源切换失败，已保留原来源。'), findsOneWidget);
+      expect(find.textContaining('fixture-private-message'), findsNothing);
+      expect(_geoField(tester).onChanged, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'Geo refuses to write when the starting source changed on the backend',
+    (tester) async {
+      final fixture = _SettingsFixture();
+      await _openGeneral(tester, fixture);
+      fixture.general['geo_source'] = 'loyalsoldier';
+      await _chooseGeo(tester, 'Loyalsoldier');
+      expect(fixture.generalCalls, ['GET', 'GET']);
+      expect(fixture.writes, isEmpty);
+      expect(_geoValue(tester), GeoDataSource.loyalsoldier);
+      expect(find.textContaining('未发送切换请求'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a lost Geo write response requires reread, never auto-retries', (
+    tester,
+  ) async {
+    final fixture = _SettingsFixture()..loseGeoWriteResponse = true;
+    await _openGeneral(tester, fixture);
+    await _chooseGeo(tester, 'Loyalsoldier');
+    expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET']);
+    expect(_geoField(tester).onChanged, isNull);
+    expect(find.textContaining('无法确认 Geo 数据来源切换结果'), findsOneWidget);
+    expect(find.textContaining('Geo 数据来源已切换'), findsNothing);
+    await _tap(tester, find.text('重新读取'));
+    expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET', 'GET']);
+    expect(_geoValue(tester), GeoDataSource.loyalsoldier);
+    expect(_geoField(tester).onChanged, isNotNull);
+    expect(fixture.writes, hasLength(1));
+  });
+
+  testWidgets(
+    'a replaced connection cannot send the old pending Geo selection',
+    (tester) async {
+      final fixture = _SettingsFixture(), replacement = _SettingsFixture();
+      await _openGeneral(tester, fixture);
+      final pending = Completer<void>();
+      fixture.beforeGeneralRead = () => pending.future;
+      await _chooseGeo(tester, 'Loyalsoldier');
+      expect(fixture.generalCalls, ['GET', 'GET']);
+      await tester.pumpWidget(_settings(replacement.api));
+      await tester.pumpAndSettle();
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(fixture.writes, isEmpty);
+      expect(replacement.generalCalls, ['GET']);
+      expect(_geoValue(tester), GeoDataSource.sagernet);
+      expect(_key('settings-geo-source-progress'), findsNothing);
     },
   );
 }
+
+Future<void> _openGeneral(WidgetTester tester, _SettingsFixture fixture) async {
+  _setSize(tester, const Size(1440, 1240));
+  await tester.pumpWidget(_settings(fixture.api));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _chooseGeo(WidgetTester tester, String label) async {
+  await _tap(tester, _key('settings-geo-source'));
+  await _tap(tester, find.text(label).last);
+}
+
+DropdownButtonFormField<GeoDataSource> _geoField(WidgetTester tester) =>
+    tester.widget(_key('settings-geo-source'));
+
+GeoDataSource? _geoValue(WidgetTester tester) => tester
+    .state<FormFieldState<GeoDataSource>>(_key('settings-geo-source'))
+    .value;
 
 Finder _key(String name) => find.byKey(ValueKey(name));
 
@@ -389,6 +557,10 @@ class _SettingsFixture {
   final reads = <String>[];
   final writes = <({String method, String path, Map<String, Object?>? body})>[];
   var failNext = false;
+  final generalCalls = <String>[];
+  Future<void> Function()? beforeGeneralRead, beforeGeoWrite;
+  ApiException? geoWriteError;
+  bool loseGeoWriteResponse = false;
   Map<String, Object?> ntp = {
     'enabled': true,
     'server': 'time.example.test',
@@ -430,6 +602,11 @@ class _SettingsFixture {
     final path = parts.join('/');
     if (method == 'GET') {
       reads.add(path);
+      if (path == 'settings/general') {
+        generalCalls.add('GET');
+        await beforeGeneralRead?.call();
+        return {...general};
+      }
       return switch (path) {
         'settings/ntp' => ntp,
         'settings/connectivity' => connectivity,
@@ -441,7 +618,6 @@ class _SettingsFixture {
             {'key': 'custom', 'name': '自定义 JSON 接口'},
           ],
         },
-        'settings/general' => general,
         'mcp/settings' => {
           'enabled': false,
           'token_configured': false,
@@ -468,7 +644,16 @@ class _SettingsFixture {
       providers.add(row);
       return row;
     } else if (path == 'settings/general' && method == 'PUT') {
+      generalCalls.add('PUT');
+      final isGeo = body?.containsKey('geo_source') == true;
+      if (isGeo) {
+        await beforeGeoWrite?.call();
+        if (geoWriteError case final error?) throw error;
+      }
       general.addAll(body!);
+      if (isGeo && loseGeoWriteResponse) {
+        throw const ApiException('fixture-lost-response');
+      }
     } else {
       throw StateError('Unexpected fixture mutation');
     }

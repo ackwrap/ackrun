@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import '../ackwrap_api.dart' show RealtimeEvent;
+import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../desktop_settings_api.dart';
 import '../library_label.dart';
 import 'desktop_session.dart' show describeEndpoint, ManagedMode;
@@ -20,7 +20,8 @@ part 'settings_forms.dart';
 part 'settings_geo_providers.dart';
 part 'settings_network.dart';
 part 'settings_network_panels.dart';
-part 'settings_ntp_core.dart';
+part 'settings_ntp.dart';
+part 'settings_core_geo.dart';
 part 'settings_traffic_bypass.dart';
 part 'settings_bypass_list.dart';
 part 'settings_experimental.dart';

@@ -159,6 +159,10 @@ extension SettingsResourcesApi on DesktopSettingsApi {
     await _request('PUT', _general, body: {'auto_start_core': enabled}),
   );
 
+  Future<void> setGeoDataSource(GeoDataSource source) async => _requireSuccess(
+    await _request('PUT', _general, body: {'geo_source': source.name}),
+  );
+
   static ConnectivityTarget _parseTarget(Object? data) {
     if (data case {
       'id': final int id,
