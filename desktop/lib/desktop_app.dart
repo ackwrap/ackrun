@@ -279,7 +279,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
         final isWebLayout =
-            isLibrary || page == DesktopPage.routing || page == DesktopPage.dns;
+            isLibrary ||
+            page == DesktopPage.routing ||
+            page == DesktopPage.dns ||
+            page == DesktopPage.configuration;
         final hasRail = constraints.maxWidth >= (isWebLayout ? 1024 : 650);
         final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
@@ -320,7 +323,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                         if (page == DesktopPage.overview ||
                             (isLibrary && session.libraryApi != null) ||
                             (page == DesktopPage.routing && _routing != null) ||
-                            (page == DesktopPage.dns && _dns != null))
+                            (page == DesktopPage.dns && _dns != null) ||
+                            (page == DesktopPage.configuration &&
+                                session.configApi != null))
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,

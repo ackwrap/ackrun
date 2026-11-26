@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
+import 'package:ackwrap_desktop/ackwrap_api.dart'
+    show ApiException, ConfigValidationException;
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/configuration_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -20,6 +22,7 @@ void main() {
       _host(api, onReload: () => reloads++, onChanged: () => changes++),
     );
     await tester.pumpAndSettle();
+    await _tap(tester, '配置文件与模式');
     expect(find.text('当前选用：primary.json'), findsOneWidget);
     expect(find.text('已选用'), findsOneWidget);
     expect(find.text('1.5 KiB'), findsOneWidget);
@@ -62,59 +65,84 @@ void main() {
       _host(api, onReload: () => reloads++, onChanged: () => changes++),
     );
     await tester.pumpAndSettle();
-    expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
+    expect(_action(tester, 'config-save').onPressed, isNull);
+    expect(api.generatedPorts, isEmpty);
+    expect(
+      tester
+          .widget<TextFormField>(_key('generation-mixed-listen'))
+          .initialValue,
+      '127.0.0.1',
+    );
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: _key('generation-mixed-listen'),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .readOnly,
+      isTrue,
+    );
 
     final port = find.byKey(const ValueKey('generation-mixed-port'));
     await tester.enterText(port, '70000');
-    await _tap(tester, '生成并校验');
+    await _tap(tester, '生成完整配置');
     expect(find.textContaining('1–65535'), findsOneWidget);
     expect(api.generatedPorts, isEmpty);
 
     await tester.enterText(port, '8100');
-    await _tapDropdown(tester, 'generation-outbound', '策略（proxy）');
+    await _tapDropdown(tester, 'generation-outbound', 'proxy（策略）');
     final tun = find.byKey(const ValueKey('generation-tun-ipv4'));
     await tester.enterText(tun, 'fd00::1/126');
-    await _tap(tester, '生成并校验');
+    await _tap(tester, '生成完整配置');
     expect(api.generatedPorts, isEmpty);
     expect(find.text('请输入相应地址族的 CIDR。'), findsOneWidget);
     await tester.enterText(tun, '198.18.0.1/30');
-    await _tap(tester, '生成并校验');
+    await _tap(tester, '生成完整配置');
     expect(api.generatedPorts, [8100]);
     expect(api.generatedOutbounds, ['proxy']);
     expect(api.generatedTunIpv4, ['198.18.0.1/30']);
     expect(api.savedNames, isEmpty);
-    expect(find.text('候选已校验，可保存'), findsOneWidget);
+    expect(find.text('校验通过'), findsOneWidget);
     expect(find.text('模块化配置预览'), findsOneWidget);
-    expect(find.text('路由规则 3'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _key('config-module-route.rules'),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('完整配置已生成并校验通过。'), findsOneWidget);
     expect(changes, 0);
 
     await tester.enterText(port, '8101');
     await tester.pumpAndSettle();
-    expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
-    expect(find.text('模块化配置预览'), findsNothing);
-    expect(find.text('候选已校验，可保存'), findsNothing);
-    await _tap(tester, '生成并校验');
+    expect(_action(tester, 'config-save').onPressed, isNull);
+    expect(find.text('暂无配置预览'), findsOneWidget);
+    expect(find.text('校验通过'), findsNothing);
+    await _tap(tester, '生成完整配置');
     expect(api.generatedPorts, [8100, 8101]);
 
-    await _tap(tester, '保存为 JSON');
+    await _tap(tester, '保存当前生成结果');
     final filename = find.byKey(const ValueKey('config-save-filename'));
     await tester.enterText(filename, '../outside.json');
-    await _tap(tester, '保存并选用');
+    await _tap(tester, '保存');
     expect(find.textContaining('不含路径'), findsOneWidget);
     expect(api.savedNames, isEmpty);
 
     await tester.enterText(filename, 'CON.JSON');
-    await _tap(tester, '保存并选用');
+    await _tap(tester, '保存');
     expect(find.textContaining('不能使用系统保留名'), findsOneWidget);
     expect(api.savedNames, isEmpty);
 
-    await tester.enterText(filename, 'desktop.JSON');
-    await _tap(tester, '保存并选用');
+    await tester.enterText(filename, 'desktop');
+    await _tap(tester, '保存');
     expect(api.savedNames, ['desktop.json']);
+    await _tap(tester, '配置文件与模式');
     expect(find.text('当前选用：desktop.json'), findsOneWidget);
     expect(find.text('已保存并选用 desktop.json，未重载核心。'), findsOneWidget);
-    expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
+    expect(_action(tester, 'config-save').onPressed, isNull);
     expect(changes, 1);
     expect(reloads, 0);
   });
@@ -127,32 +155,40 @@ void main() {
     final api = _FakeConfigApi()..saveError = const ApiException(rawError);
     await tester.pumpWidget(_host(api));
     await tester.pumpAndSettle();
-    await _tap(tester, '生成并校验');
-    await _tap(tester, '保存为 JSON');
+    await _tap(tester, '生成完整配置');
+    await _tap(tester, '保存当前生成结果');
     final filename = find.byKey(const ValueKey('config-save-filename'));
     await tester.enterText(filename, 'PRIMARY.JSON');
     await tester.pumpAndSettle();
     expect(find.text('同名文件已存在。确认后将覆盖原文件。'), findsOneWidget);
-    expect(find.text('保存并选用'), findsNothing);
+    expect(find.text('保存'), findsNothing);
     expect(api.savedNames, isEmpty);
 
     await _tap(tester, '取消');
     expect(api.savedNames, isEmpty);
-    expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNotNull);
-    await _tap(tester, '保存为 JSON');
+    expect(_action(tester, 'config-save').onPressed, isNotNull);
+    await _tap(tester, '保存当前生成结果');
     await tester.enterText(filename, 'primary.json');
     await tester.pumpAndSettle();
     await _tap(tester, '覆盖并选用');
     expect(api.savedNames, ['primary.json']);
     expect(find.textContaining('未确认保存结果'), findsOneWidget);
     expect(find.textContaining(rawError), findsNothing);
-    expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
+    expect(_action(tester, 'config-save').onPressed, isNull);
+    expect(_action(tester, 'config-save-submit').onPressed, isNull);
+    expect(_key('config-save-panel'), findsOneWidget);
 
     api.saveError = null;
-    await _tap(tester, '生成并校验');
-    expect(api.generatedPorts, [null, null]);
-    await _tap(tester, '保存为 JSON');
-    expect(find.text('primary.json'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_key('config-save-panel'), findsNothing);
+    await _tap(tester, '生成完整配置');
+    expect(api.generatedPorts, [7890, 7890]);
+    await _tap(tester, '保存当前生成结果');
+    expect(
+      tester.widget<TextFormField>(filename).controller!.text,
+      'primary.json',
+    );
     await _tap(tester, '覆盖并选用');
     expect(api.savedNames, ['primary.json', 'primary.json']);
     expect(find.textContaining('已保存并选用'), findsOneWidget);
@@ -165,16 +201,16 @@ void main() {
     final api = _FakeConfigApi();
     await tester.pumpWidget(_host(api));
     await tester.pumpAndSettle();
-    await _tap(tester, '生成并校验');
-    await _tap(tester, '保存为 JSON');
+    await _tap(tester, '生成完整配置');
+    await _tap(tester, '保存当前生成结果');
     await tester.enterText(
       find.byKey(const ValueKey('config-save-filename')),
       'new.json',
     );
     api.addFile('new.json');
-    await _tap(tester, '保存并选用');
+    await _tap(tester, '保存');
     expect(api.savedNames, isEmpty);
-    expect(find.text('覆盖同名文件？'), findsOneWidget);
+    expect(find.text('同名文件已存在。确认后将覆盖原文件。'), findsOneWidget);
     await _tap(tester, '覆盖并选用');
     expect(api.savedNames, ['new.json']);
   });
@@ -190,6 +226,7 @@ void main() {
       }
 
       await show(stopped: false);
+      await _tap(tester, '配置文件与模式');
       expect(_modeControl(tester, 'proxy').value, 'rule');
       expect(_modeControl(tester, 'proxy').onChanged, isNull);
       expect(_modeControl(tester, 'inbound').onChanged, isNull);
@@ -231,6 +268,7 @@ void main() {
       ..proxyError = const ApiException(rawError, statusCode: 409);
     await tester.pumpWidget(_host(api));
     await tester.pumpAndSettle();
+    await _tap(tester, '配置文件与模式');
     await _tap(tester, '直连');
     expect(api.proxyWrites, ['direct']);
     expect(_modeControl(tester, 'proxy').value, 'rule');
@@ -245,7 +283,9 @@ void main() {
     api.selectBarrier = pendingSelect.future;
     await tester.pumpWidget(_host(api));
     await tester.pumpAndSettle();
+    await _tap(tester, '配置文件与模式');
     final select = find.byKey(const ValueKey('config-select:alternate.json'));
+    await _reveal(tester, select);
     await tester.tap(select);
     await tester.pump();
 
@@ -271,28 +311,214 @@ void main() {
       _host(_FakeConfigApi(), themeMode: ThemeMode.dark, textScale: 1.4),
     );
     await tester.pumpAndSettle();
-    final scroller = find
-        .descendant(
-          of: find.byKey(const ValueKey('configuration-scroll')),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    await tester.scrollUntilVisible(
-      find.text('生成并校验'),
-      170,
-      scrollable: scroller,
-    );
-    await _tap(tester, '生成并校验');
-    await tester.scrollUntilVisible(
-      find.text('保存为 JSON'),
-      170,
-      scrollable: scroller,
-    );
-    await _tap(tester, '保存为 JSON');
-    expect(find.text('保存生成配置'), findsOneWidget);
+    await _tap(tester, '生成完整配置');
+    await _tap(tester, '保存当前生成结果');
+    expect(find.text('保存为活动配置'), findsOneWidget);
     expect(find.byKey(const ValueKey('config-save-filename')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (width, height, dark) in [
+    (1920.0, 1014.0, false),
+    (1440.0, 860.0, true),
+    (1055.0, 850.0, false),
+    (637.0, 790.0, true),
+    (540.0, 720.0, false),
+  ]) {
+    testWidgets('deployed layout and save keyboard at ${width.round()} px', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = Size(width, height);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _FakeConfigApi();
+      await tester.pumpWidget(
+        _host(
+          api,
+          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          workspace: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final params = tester.getRect(_key('config-parameters'));
+      expect(params.left, width >= 1024 ? 252 : 16);
+      // Ahem's fixed-width glyphs may wrap one hint at 1055 px; the real
+      // Windows measurements use Segoe UI and are checked separately.
+      expect(
+        params.height,
+        closeTo(width >= 640 ? 320 : 554, width == 1055 ? 16 : 5),
+      );
+      expect(
+        params.top,
+        closeTo(
+          width >= 1280
+              ? 176
+              : width >= 1024
+              ? 224
+              : 216,
+          width == 540 ? 21 : 4,
+        ),
+      );
+      expect(tester.getSize(_key('config-generate')).height, 36);
+      final outbound = tester.getRect(_key('generation-outbound'));
+      final log = tester.getRect(_key('generation-log-level'));
+      expect(outbound.top == log.top, width >= 640);
+      expect(outbound.height, 34);
+      expect(outbound.left == log.left, width < 640);
+
+      Future<void> key(LogicalKeyboardKey button) async {
+        await tester.sendKeyEvent(button);
+        await tester.pumpAndSettle();
+      }
+
+      await _tap(tester, '生成完整配置');
+      final first = tester.getRect(_key('config-module-log'));
+      final second = tester.getRect(_key('config-module-inbounds'));
+      expect(first.top == second.top, width >= 1280);
+      expect(first.height, closeTo(73, 2));
+      expect(_key('config-module-experimental'), findsOneWidget);
+      if (width == 1440) {
+        final toggle = _key('config-module-toggle-log');
+        await _reveal(tester, toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        for (final module in ['log', 'inbounds']) {
+          final card = tester.getRect(_key('config-module-$module'));
+          final code = tester.getRect(_key('config-module-code-$module'));
+          expect(code.bottom, lessThan(card.bottom));
+          expect(code.top, greaterThan(card.top));
+        }
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+      }
+
+      await _tap(tester, '保存当前生成结果');
+      expect(tester.getSize(_key('config-save-panel')).width, 420);
+      final filename = tester.widget<EditableText>(
+        find.descendant(
+          of: _key('config-save-filename'),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(filename.focusNode.hasFocus, isFalse);
+      expect(filename.controller.text, 'primary.json');
+      await key(LogicalKeyboardKey.tab);
+      expect(filename.focusNode.hasFocus, isTrue);
+      // Enter in the prefilled, existing filename must not overwrite it.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(api.savedNames, isEmpty);
+      await key(LogicalKeyboardKey.escape);
+      expect(_key('config-save-panel'), findsNothing);
+      await key(LogicalKeyboardKey.enter);
+      expect(_key('config-save-panel'), findsOneWidget);
+      await key(LogicalKeyboardKey.escape);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('paired modules and final dialog copy only the safe summary', (
+    tester,
+  ) async {
+    _setDesktopSize(tester);
+    final copied = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(_host(_FakeConfigApi()));
+    await tester.pumpAndSettle();
+    await _tap(tester, '生成完整配置');
+    final log = _key('config-module-toggle-log');
+    await _reveal(tester, log);
+    await tester.tap(log);
+    await tester.pumpAndSettle();
+    expect(_key('config-module-copy-log'), findsOneWidget);
+    expect(_key('config-module-copy-inbounds'), findsOneWidget);
+    expect(_key('config-module-copy-outbounds'), findsNothing);
+    expect(copied, isEmpty);
+    await _reveal(tester, _key('config-module-copy-log'));
+    await tester.tap(_key('config-module-copy-log'));
+    await tester.pumpAndSettle();
+    expect(copied.single, contains('"level": "info"'));
+    expect(copied.single, isNot(contains('inbounds')));
+    expect(_key('config-module-copy-inbounds'), findsOneWidget);
+
+    await _tap(tester, '预览最终配置文件');
+    final panel = _key('config-summary-panel');
+    expect(panel, findsOneWidget);
+    expect(find.textContaining('不可作为 sing-box 配置使用'), findsOneWidget);
+    await _tap(tester, '复制摘要');
+    expect(copied.last, contains('"route"'));
+    expect(copied.last, contains('"servers": 2'));
+    expect(copied.last, isNot(contains('address')));
+    expect(copied.last, isNot(contains('password')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+  });
+
+  testWidgets('exposes a safe validation failure and prevents a stale save', (
+    tester,
+  ) async {
+    final api = _FakeConfigApi();
+    await tester.pumpWidget(_host(api));
+    await tester.pumpAndSettle();
+    await _tap(tester, '生成完整配置');
+    expect(_action(tester, 'config-save').onPressed, isNotNull);
+    api.generateError = const ConfigValidationException();
+    await _tap(tester, '生成完整配置');
+    expect(find.text('校验失败'), findsOneWidget);
+    expect(find.textContaining('未通过 sing-box 校验'), findsOneWidget);
+    expect(_action(tester, 'config-save').onPressed, isNull);
+    expect(find.text('预览最终配置文件'), findsNothing);
+  });
+
+  testWidgets(
+    'saving is single-flight and an open dialog cannot cross connections',
+    (tester) async {
+      _setDesktopSize(tester);
+      final gate = Completer<void>();
+      final current = _FakeConfigApi()..saveBarrier = gate.future;
+      await tester.pumpWidget(_host(current));
+      await tester.pumpAndSettle();
+      await _tap(tester, '生成完整配置');
+      await _tap(tester, '保存当前生成结果');
+      final filename = _key('config-save-filename');
+      await tester.enterText(filename, 'preview');
+      await _tap(tester, '保存');
+      expect(_action(tester, 'config-save-submit').onPressed, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(_key('config-save-panel'), findsOneWidget);
+      expect(current.savedNames, ['preview.json']);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_key('config-save-panel'), findsNothing);
+
+      await _tap(tester, '生成完整配置');
+      await _tap(tester, '保存当前生成结果');
+      final other = _FakeConfigApi();
+      await tester.pumpWidget(_host(other));
+      await tester.pumpAndSettle();
+      expect(_key('config-save-panel'), findsNothing);
+      expect(other.savedNames, isEmpty);
+      expect(current.savedNames, ['preview.json']);
+    },
+  );
 }
 
 Widget _host(
@@ -303,6 +529,7 @@ Widget _host(
   VoidCallback? onChanged,
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1,
+  bool workspace = false,
 }) => MaterialApp(
   themeMode: themeMode,
   theme: ackwrapTheme(Brightness.light),
@@ -317,14 +544,24 @@ Widget _host(
     body: Column(
       children: [
         Expanded(
-          child: ConfigurationPage(
-            key: ValueKey(api),
-            api: api,
-            coreStopped: coreStopped,
-            canReload: true,
-            onReload: onReload ?? () {},
-            onChanged: onChanged ?? () {},
-            refreshRevision: refreshRevision,
+          child: Builder(
+            builder: (context) => Padding(
+              padding: EdgeInsets.only(
+                top: workspace ? 62 : 0,
+                left: workspace && MediaQuery.sizeOf(context).width >= 1024
+                    ? 224
+                    : 0,
+              ),
+              child: ConfigurationPage(
+                key: ValueKey(api),
+                api: api,
+                coreStopped: coreStopped,
+                canReload: true,
+                onReload: onReload ?? () {},
+                onChanged: onChanged ?? () {},
+                refreshRevision: refreshRevision,
+              ),
+            ),
           ),
         ),
       ],
@@ -341,12 +578,22 @@ void _setDesktopSize(WidgetTester tester) {
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {
-  final target = find.text(text);
-  await tester.ensureVisible(target);
   await tester.pump();
+  final target = find.text(text);
+  await _reveal(tester, target);
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
+
+Future<void> _reveal(WidgetTester tester, Finder find) async {
+  await Scrollable.ensureVisible(tester.element(find), alignment: .5);
+  await tester.pumpAndSettle();
+}
+
+Finder _key(String value) => find.byKey(ValueKey(value));
+
+AckwrapActionButton _action(WidgetTester tester, String key) =>
+    tester.widget(_key(key));
 
 Future<void> _tapDropdown(WidgetTester tester, String key, String value) async {
   final target = find.byKey(ValueKey(key));
@@ -377,7 +624,9 @@ class _FakeConfigApi implements DesktopConfigApi {
   String _selected = 'primary.json';
   Object? saveError;
   Object? proxyError;
+  Object? generateError;
   Future<void>? selectBarrier;
+  Future<void>? saveBarrier;
   int backups = 0;
   int fileReads = 0;
 
@@ -433,7 +682,7 @@ class _FakeConfigApi implements DesktopConfigApi {
   );
 
   @override
-  Future<Map<ConfigModule, int>> generateConfiguration({
+  Future<ConfigGenerationPreview> generateConfiguration({
     int? mixedPort,
     String? outbound,
     String? logLevel,
@@ -443,12 +692,23 @@ class _FakeConfigApi implements DesktopConfigApi {
     generatedPorts.add(mixedPort);
     generatedOutbounds.add(outbound);
     generatedTunIpv4.add(tunIpv4);
-    return const {ConfigModule.routingRules: 3};
+    if (generateError case final error?) throw error;
+    return ConfigGenerationPreview(
+      const {
+        ConfigModule.log: 1,
+        ConfigModule.routingRules: 3,
+        ConfigModule.dnsServers: 2,
+        ConfigModule.dnsRules: 1,
+      },
+      logLevel: logLevel,
+      logTimestamp: true,
+    );
   }
 
   @override
   Future<void> saveGeneratedConfig(String name) async {
     savedNames.add(name);
+    await saveBarrier;
     if (saveError case final error?) throw error;
     if (!_fileNames.contains(name)) _fileNames.add(name);
     _selected = name;

@@ -188,13 +188,26 @@ enum ConfigModule {
   experimental,
 }
 
+/// A safe projection of a validated candidate, not the generated JSON.
+class ConfigGenerationPreview {
+  const ConfigGenerationPreview(
+    this.counts, {
+    this.logLevel,
+    this.logTimestamp,
+  });
+
+  final Map<ConfigModule, int> counts;
+  final String? logLevel;
+  final bool? logTimestamp;
+}
+
 abstract interface class DesktopConfigApi implements ModeSettingsApi {
   Future<List<DesktopConfigFile>> listConfigFiles();
   Future<String> getProxyMode();
   Future<String> getInboundMode();
   Future<void> selectConfig(String name);
   Future<ConfigGenerationDefaults> getGenerationDefaults();
-  Future<Map<ConfigModule, int>> generateConfiguration({
+  Future<ConfigGenerationPreview> generateConfiguration({
     int? mixedPort,
     String? outbound,
     String? logLevel,

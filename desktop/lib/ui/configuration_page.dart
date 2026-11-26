@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../ackwrap_api.dart' show ApiException, isConfigCidr;
+import '../ackwrap_api.dart'
+    show ApiException, ConfigValidationException, isConfigCidr;
 import '../management_api.dart';
+import 'source_widgets.dart' show SourceDialogScope;
 
 part 'configuration_files.dart';
 part 'configuration_generation.dart';
 part 'configuration_modes.dart';
+part 'configuration_preview.dart';
 
 class ConfigurationPage extends StatefulWidget {
   const ConfigurationPage({
@@ -36,6 +41,8 @@ typedef _ConfigRead<T> = ({T? value, String? error});
 
 class _ConfigurationPageState extends State<ConfigurationPage> {
   final _generationForm = GlobalKey<FormState>();
+  final _scroll = ScrollController();
+  final _dialogs = SourceDialogScope();
   final _port = TextEditingController();
   final _tun4 = TextEditingController();
   final _tun6 = TextEditingController();
@@ -49,7 +56,11 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   bool _refreshRequested = false;
   String? _pending;
   bool _awaitingInput = false;
-  Map<ConfigModule, int>? _preview;
+  bool _showLocalTools = false;
+  bool _generating = false;
+  ConfigGenerationPreview? _preview;
+  ConfigGenerationDefaults? _lastDefaults;
+  ({String message, bool invalid})? _generationFailure;
   String _lastSaveName = '';
 
   bool get _busy => _reading || _pending != null;
@@ -71,6 +82,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   @override
   void dispose() {
+    _dialogs.dispose();
+    _scroll.dispose();
     _port.dispose();
     _tun4.dispose();
     _tun6.dispose();
@@ -102,7 +115,22 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       _read(api.getInboundMode, '读取入站模式失败，请刷新重试。'),
       _read(api.getGenerationDefaults, '无法读取生成参数，请刷新重试。'),
     ).wait;
-    if (!mounted) return;
+    if (!mounted || !identical(api, widget.api)) return;
+    if (defaults.value case final current?) {
+      final previous = _lastDefaults;
+      void fill(TextEditingController controller, Object? old, Object? next) {
+        final value = next?.toString() ?? '';
+        if ((previous == null || controller.text == (old?.toString() ?? '')) &&
+            controller.text != value) {
+          controller.text = value;
+        }
+      }
+
+      fill(_port, previous?.mixedPort, current.mixedPort);
+      fill(_tun4, previous?.tunIpv4, current.tunIpv4);
+      fill(_tun6, previous?.tunIpv6, current.tunIpv6);
+      _lastDefaults = current;
+    }
     setState(() {
       _files = files;
       _proxyMode = proxy;
@@ -128,6 +156,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     required Future<String?> Function(DesktopConfigApi) action,
     String? conflict,
     bool readBack = false,
+    void Function(String message, Object error)? onFailure,
   }) async {
     if (_busy) return;
     setState(() => _pending = pending);
@@ -144,11 +173,9 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       }
     } catch (error) {
       if (mounted) {
-        AckwrapToastHost.show(
-          context,
-          _safeError(error, failure, conflict: conflict),
-          kind: AckwrapToastKind.error,
-        );
+        final message = _safeError(error, failure, conflict: conflict);
+        onFailure?.call(message, error);
+        AckwrapToastHost.show(context, message, kind: AckwrapToastKind.error);
       }
     } finally {
       if (mounted && shouldRead) await _readSnapshot();
@@ -191,93 +218,177 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   }
 
   void _invalidateCandidate() {
-    if (_preview == null) return;
-    setState(() => _preview = null);
+    if (_preview == null && _generationFailure == null) return;
+    setState(() {
+      _preview = null;
+      _generationFailure = null;
+    });
   }
 
   Future<T?> _prompt<T>(WidgetBuilder builder) async {
     setState(() => _awaitingInput = true);
     try {
-      return await showDialog<T>(context: context, builder: builder);
+      return await _dialogs.show<T>(context, builder, dismissible: true);
     } finally {
       if (mounted) setState(() => _awaitingInput = false);
     }
   }
 
   Future<void> _generate() async {
-    if (_busy || !(_generationForm.currentState?.validate() ?? false)) return;
+    final defaults = _generationDefaults?.value;
+    if (_busy || defaults == null || _dialogs.isOpen) return;
+    final invalid = _generationForm.currentState?.validateGranularly();
+    if (invalid == null || invalid.isNotEmpty) {
+      if (invalid != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            invalid.first.context,
+            alignment: .25,
+            duration: const Duration(milliseconds: 160),
+          ),
+        );
+      }
+      return;
+    }
     String? optional(TextEditingController controller) {
       final value = controller.text.trim();
       return value.isEmpty ? null : value;
     }
 
+    _invalidateCandidate();
+    setState(() => _generating = true);
     await _perform(
       pending: '正在生成并校验配置…',
       failure: '未能生成并通过校验。请检查服务设置或查看日志后重试。',
+      onFailure: (message, error) => setState(() {
+        _generationFailure = (
+          message: error is ConfigValidationException ? error.message : message,
+          invalid: error is ConfigValidationException,
+        );
+      }),
       action: (api) async {
-        _invalidateCandidate();
         final preview = await api.generateConfiguration(
           mixedPort: int.tryParse(_port.text.trim()),
-          outbound: _outbound,
-          logLevel: _logLevel,
+          outbound: _outbound ?? defaults.outbound,
+          logLevel: _logLevel ?? defaults.logLevel,
           tunIpv4: optional(_tun4),
           tunIpv6: optional(_tun6),
         );
-        if (!mounted) return null;
+        if (!mounted || !identical(api, widget.api)) return null;
         setState(() => _preview = preview);
         return '完整配置已生成并校验通过。';
       },
     );
+    if (mounted) setState(() => _generating = false);
   }
 
   Future<void> _save() async {
-    if (_busy || _preview == null) return;
-    await _perform(
-      pending: '正在准备或保存生成配置…',
-      failure: '未确认保存结果。请检查文件列表；如未保存，请重新生成校验后再试。',
-      readBack: true,
-      action: (api) async {
-        final knownNames = {
+    if (_busy || _preview == null || _dialogs.isOpen) return;
+    final name = await _dialogs.show<String>(
+      context,
+      (_) => _SaveConfigurationDialog(
+        initialName: _lastSaveName.isNotEmpty
+            ? _lastSaveName
+            : _selectedFile?.name ?? 'config.json',
+        existingNames: {
           for (final file in _files?.value ?? const <DesktopConfigFile>[])
             file.name.toLowerCase(),
-        };
-        final name = await _prompt<String>(
-          (_) => _SaveConfigurationDialog(
-            initialName: _lastSaveName,
-            existingNames: knownNames,
-          ),
-        );
-        if (!mounted || name == null) return null;
-        _lastSaveName = name;
-        // Recheck after filename entry in case another client added a file.
-        // The backend does not offer atomic create-only saving.
-        final files = await _read(api.listConfigFiles, '无法确认文件是否重名，请刷新后重试。');
-        if (!mounted) return null;
-        setState(() => _files = files);
-        final current = files.value;
-        if (current == null) {
-          AckwrapToastHost.show(
-            context,
-            files.error!,
-            kind: AckwrapToastKind.error,
-          );
-          return null;
-        }
-        final lookupName = name.toLowerCase();
-        if (!knownNames.contains(lookupName) &&
-            current.any((file) => file.name.toLowerCase() == lookupName)) {
-          final confirmed = await _prompt<bool>(
-            (_) => _ConfirmConfigOverwrite(name: name),
-          );
-          if (!mounted || confirmed != true) return null;
-        }
-        // Even a failed or interrupted apply may have consumed the shared
-        // candidate. Recover with readback and a fresh generation.
-        _invalidateCandidate();
-        await api.saveGeneratedConfig(name);
-        return '已保存并选用 $name，未重载核心。';
-      },
+        },
+        onSave: _commitCandidate,
+      ),
+      dismissible: true,
     );
+    if (!mounted || name == null) return;
+    AckwrapToastHost.show(
+      context,
+      '已保存并选用 $name，未重载核心。',
+      kind: AckwrapToastKind.success,
+    );
+    widget.onChanged();
+  }
+
+  Future<void> _commitCandidate(String name, {required bool overwrite}) async {
+    final candidate = _preview;
+    if (!mounted || _busy || candidate == null) {
+      throw const _ConfigSaveFailure(
+        '候选配置已失效，请关闭窗口并重新生成。',
+        needsGeneration: true,
+      );
+    }
+    final api = widget.api;
+    setState(() => _pending = '正在保存生成配置…');
+    try {
+      // The backend cannot create a file conditionally. Check again after
+      // filename entry even when the name was absent when the dialog opened.
+      final files = await _read(api.listConfigFiles, '无法确认文件是否重名，请重试。');
+      if (!mounted ||
+          !identical(api, widget.api) ||
+          !identical(candidate, _preview)) {
+        throw const _ConfigSaveFailure(
+          '连接或候选配置已变化，请关闭窗口并重新生成。',
+          needsGeneration: true,
+        );
+      }
+      setState(() => _files = files);
+      final current = files.value;
+      if (current == null) throw _ConfigSaveFailure(files.error!);
+      if (!overwrite &&
+          current.any(
+            (file) => file.name.toLowerCase() == name.toLowerCase(),
+          )) {
+        throw const _ConfigNameTaken();
+      }
+      _lastSaveName = name;
+      // An interrupted apply may have consumed the shared candidate.
+      _invalidateCandidate();
+      try {
+        await api.saveGeneratedConfig(name);
+      } catch (error) {
+        throw _ConfigSaveFailure(
+          _safeError(error, '未确认保存结果。请检查文件列表并重新生成校验后再试。'),
+          needsGeneration: true,
+        );
+      } finally {
+        if (mounted && identical(api, widget.api)) await _readSnapshot();
+      }
+    } finally {
+      if (mounted && identical(api, widget.api)) {
+        setState(() => _pending = null);
+        if (_refreshRequested) _requestRefresh();
+      }
+    }
+  }
+
+  void _showSummary(ConfigGenerationPreview preview) {
+    if (_dialogs.isOpen) return;
+    unawaited(
+      _dialogs.show<void>(
+        context,
+        (_) => _ConfigSummaryDialog(preview: preview, onCopy: _copySummary),
+        dismissible: true,
+      ),
+    );
+  }
+
+  Future<void> _copySummary(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          '已复制脱敏摘要。',
+          kind: AckwrapToastKind.success,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          '无法写入剪贴板，请重试。',
+          kind: AckwrapToastKind.error,
+        );
+      }
+    }
   }
 
   Future<void> _changeMode(_ModeKind kind, String mode) async {
@@ -319,95 +430,123 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final status = _awaitingInput
-        ? null
-        : _pending ?? (_reading ? '正在读取配置与模式…' : null);
-    return Column(
-      children: [
-        SizedBox(
-          height: 3,
-          child: status == null
-              ? null
-              : LinearProgressIndicator(semanticsLabel: status),
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final inset = constraints.maxWidth >= 720 ? 24.0 : 12.0;
-              final wide = constraints.maxWidth - inset * 2 >= 740;
-              final generator = _GeneratePanel(
-                formKey: _generationForm,
-                port: _port,
-                tunIpv4: _tun4,
-                tunIpv6: _tun6,
-                outbound: _outbound,
-                level: _logLevel,
-                defaults: _generationDefaults,
-                busy: _busy,
-                candidateReady: _preview != null,
-                onParametersChanged: _invalidateCandidate,
-                onOutbound: (value) {
-                  setState(() => _outbound = value);
-                  _invalidateCandidate();
-                },
-                onLevel: (value) {
-                  setState(() => _logLevel = value);
-                  _invalidateCandidate();
-                },
-                onGenerate: _generate,
-                onSave: _save,
-              );
-              final modes = _ModesPanel(
-                coreStopped: widget.coreStopped,
-                enabled: !_busy && widget.coreStopped,
-                proxy: _proxyMode,
-                inbound: _inboundMode,
-                onModeChanged: _changeMode,
-              );
-              return ListView(
-                key: const ValueKey('configuration-scroll'),
-                padding: EdgeInsets.fromLTRB(inset, 13, inset, 20),
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 640;
+    final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
+    final preview = _preview;
+    return AckwrapScrollbar(
+      controller: _scroll,
+      child: SingleChildScrollView(
+        key: const ValueKey('configuration-scroll'),
+        controller: _scroll,
+        primary: false,
+        padding: EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            _GenerationHeader(
+              generating: _generating,
+              onGenerate: _busy || _generationDefaults?.value == null
+                  ? null
+                  : _generate,
+              onSave: _busy || preview == null ? null : _save,
+            ),
+            _GeneratePanel(
+              formKey: _generationForm,
+              port: _port,
+              tunIpv4: _tun4,
+              tunIpv6: _tun6,
+              outbound: _outbound,
+              level: _logLevel,
+              defaults: _generationDefaults,
+              busy: _busy,
+              onRetry: _busy ? null : _requestRefresh,
+              onParametersChanged: _invalidateCandidate,
+              onOutbound: (value) {
+                setState(() => _outbound = value);
+                _invalidateCandidate();
+              },
+              onLevel: (value) {
+                setState(() => _logLevel = value);
+                _invalidateCandidate();
+              },
+            ),
+            _ConfigPreviewPanel(
+              key: ObjectKey(preview),
+              preview: preview,
+              failure: _generationFailure,
+              generating: _generating,
+              onPreview: _busy || preview == null
+                  ? null
+                  : () => _showSummary(preview),
+              onCopy: _copySummary,
+            ),
+            _ConfigSurface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _ConfigurationHeader(
-                    fileName: _selectedFile?.name,
-                    loadingFiles: _files == null,
-                    fileError: _files?.error != null,
-                    coreStopped: widget.coreStopped,
-                    onRefresh: _busy ? null : _requestRefresh,
-                    onReload: !_busy && widget.canReload ? _reload : null,
-                  ),
-                  const SizedBox(height: 14),
-                  if (wide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  _ConfigDisclosure(
+                    buttonKey: const ValueKey('config-local-tools'),
+                    expanded: _showLocalTools,
+                    onPressed: () =>
+                        setState(() => _showLocalTools = !_showLocalTools),
+                    child: Row(
+                      spacing: 8,
                       children: [
-                        Expanded(child: generator),
-                        const SizedBox(width: 14),
-                        Expanded(child: modes),
+                        const Icon(Icons.folder_open_outlined, size: 16),
+                        const Expanded(child: Text('配置文件与模式')),
+                        Icon(
+                          _showLocalTools
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 16,
+                        ),
                       ],
-                    )
-                  else ...[
-                    generator,
-                    const SizedBox(height: 14),
-                    modes,
-                  ],
-                  const SizedBox(height: 14),
-                  if (_preview case final preview?) ...[
-                    _ConfigPreviewPanel(counts: preview),
-                    const SizedBox(height: 14),
-                  ],
-                  _FilesPanel(
-                    files: _files,
-                    enabled: !_busy,
-                    onSelect: _select,
-                    onBackup: _selectedFile == null ? null : _backup,
+                    ),
                   ),
+                  if (_showLocalTools) ...[
+                    const SizedBox(height: 12),
+                    _LocalConfigHeader(
+                      fileName: _selectedFile?.name,
+                      loadingFiles: _files == null,
+                      fileError: _files?.error != null,
+                      coreStopped: widget.coreStopped,
+                      onRefresh: _busy ? null : _requestRefresh,
+                      onReload: !_busy && widget.canReload ? _reload : null,
+                    ),
+                    if (!_awaitingInput && !_generating && _pending != null)
+                      LinearProgressIndicator(semanticsLabel: _pending),
+                    const SizedBox(height: 16),
+                    AckwrapFormColumns(
+                      columns: 2,
+                      minViewportWidth: 1024,
+                      minColumnWidth: 310,
+                      columnGap: 16,
+                      rowGap: 16,
+                      children: [
+                        _ModesPanel(
+                          coreStopped: widget.coreStopped,
+                          enabled: !_busy && widget.coreStopped,
+                          proxy: _proxyMode,
+                          inbound: _inboundMode,
+                          onModeChanged: _changeMode,
+                        ),
+                        _FilesPanel(
+                          files: _files,
+                          enabled: !_busy,
+                          onSelect: _select,
+                          onBackup: _selectedFile == null ? null : _backup,
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
-              );
-            },
-          ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -420,8 +559,8 @@ String _safeError(Object error, String fallback, {String? conflict}) =>
       _ => fallback,
     };
 
-class _ConfigurationHeader extends StatelessWidget {
-  const _ConfigurationHeader({
+class _LocalConfigHeader extends StatelessWidget {
+  const _LocalConfigHeader({
     required this.fileName,
     required this.loadingFiles,
     required this.fileError,
@@ -448,82 +587,36 @@ class _ConfigurationHeader extends StatelessWidget {
             : fileError
             ? '未知'
             : '未选用');
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      color: Color.alphaBlend(
-        colors.primary.withValues(alpha: 0.07),
-        colors.surface,
-      ),
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text('当前选用：$name', style: theme.textTheme.titleSmall),
+        Text(
+          coreStopped
+              ? '保存或选用文件不会重载。核心停止时，手动重载只确认配置，不会启动核心。'
+              : '保存或选用文件不会重载核心。要应用当前选用的文件，请手动重载。',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _ConfigGlyph(Icons.tune_rounded, large: true),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '配置工作台',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Tooltip(
-                        message: '当前选用：$name',
-                        child: Text(
-                          '当前选用：$name',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            OutlinedButton.icon(
+              onPressed: onReload,
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: const Text('重载当前配置'),
             ),
-            const SizedBox(height: 12),
-            Text(
-              coreStopped
-                  ? '保存或选用文件不会重载。核心停止时，手动重载只确认配置，不会启动核心。'
-                  : '保存或选用文件不会重载核心。要应用当前选用的文件，请手动重载。',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: onReload,
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  label: const Text('重载当前配置'),
-                ),
-                TextButton.icon(
-                  onPressed: onRefresh,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('刷新配置与模式'),
-                ),
-              ],
+            TextButton.icon(
+              onPressed: onRefresh,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('刷新配置与模式'),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -594,10 +687,9 @@ class _ConfigCard extends StatelessWidget {
 }
 
 class _ConfigGlyph extends StatelessWidget {
-  const _ConfigGlyph(this.icon, {this.large = false, this.highlight = false});
+  const _ConfigGlyph(this.icon, {this.highlight = false});
 
   final IconData icon;
-  final bool large;
   final bool highlight;
 
   @override
@@ -609,10 +701,10 @@ class _ConfigGlyph extends StatelessWidget {
         borderRadius: BorderRadius.circular(11),
       ),
       child: SizedBox.square(
-        dimension: large ? 44 : 36,
+        dimension: 36,
         child: Icon(
           icon,
-          size: large ? 24 : 19,
+          size: 19,
           color: highlight
               ? colors.onSecondaryContainer
               : colors.onPrimaryContainer,

@@ -483,6 +483,7 @@ void main() {
       final bodies = <Map<String, Object?>>[];
       var valid = true;
       var defaults = _generateDefaults;
+      var candidateLevel = 'warn';
       final DesktopConfigApi api = await _serve((request) async {
         calls.add('${request.method} ${request.uri}');
         expect(request.uri.path, '/api/v1/config/generate');
@@ -494,6 +495,11 @@ void main() {
           await _json(request, {
             'valid': valid,
             'config': {
+              'log': {
+                'level': candidateLevel,
+                'timestamp': true,
+                'output': _privateDetail,
+              },
               'outbounds': [
                 {'password': _privateDetail},
                 {'server': _privateDetail},
@@ -515,17 +521,20 @@ void main() {
       ); // custom labels are not echoed in the form
       expect(hints.mixedPort, 7443);
       expect(hints.logLevel, 'warn');
-      final counts = await api.generateConfiguration();
-      expect(counts[ConfigModule.outbounds], 2);
-      expect(counts[ConfigModule.routingRules], 3);
-      expect('$counts', isNot(contains(_privateDetail)));
-      await api.generateConfiguration(
+      final preview = await api.generateConfiguration();
+      expect(preview.counts[ConfigModule.outbounds], 2);
+      expect(preview.counts[ConfigModule.routingRules], 3);
+      expect(preview.logLevel, 'warn');
+      expect(preview.logTimestamp, isTrue);
+      candidateLevel = _privateDetail;
+      final sanitized = await api.generateConfiguration(
         mixedPort: 16800,
         outbound: 'direct',
         logLevel: 'info',
         tunIpv4: '198.18.1.1/30',
         tunIpv6: 'fd01::1/126',
       );
+      expect(sanitized.logLevel, isNull);
       valid = false;
       await expectLater(
         api.generateConfiguration(),

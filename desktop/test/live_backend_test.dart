@@ -485,9 +485,9 @@ void main() {
           mixedPort: mixedPort,
           outbound: 'direct',
         );
-        expect(preview[ConfigModule.inbounds], greaterThan(0));
-        expect(preview[ConfigModule.outbounds], greaterThan(0));
-        expect(preview[ConfigModule.ntp], 0);
+        expect(preview.counts[ConfigModule.inbounds], greaterThan(0));
+        expect(preview.counts[ConfigModule.outbounds], greaterThan(0));
+        expect(preview.counts[ConfigModule.ntp], 0);
         expect((await api.getConfig()).fileName, configName);
         await api.saveGeneratedConfig(generated);
         expect((await api.getConfig()).fileName, generated);

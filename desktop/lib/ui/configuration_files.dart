@@ -179,10 +179,12 @@ class _SaveConfigurationDialog extends StatefulWidget {
   const _SaveConfigurationDialog({
     required this.initialName,
     required this.existingNames,
+    required this.onSave,
   });
 
   final String initialName;
   final Set<String> existingNames;
+  final Future<void> Function(String name, {required bool overwrite}) onSave;
 
   @override
   State<_SaveConfigurationDialog> createState() =>
@@ -192,11 +194,13 @@ class _SaveConfigurationDialog extends StatefulWidget {
 class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.initialName);
-  bool _submitted = false;
+  late final _knownNames = widget.existingNames.toSet();
+  bool _saving = false;
+  bool _needsGeneration = false;
+  String? _error;
 
-  bool get _duplicate => widget.existingNames.contains(
-    _normalizedConfigName(_name.text).toLowerCase(),
-  );
+  bool get _duplicate =>
+      _knownNames.contains(_normalizedConfigName(_name.text).toLowerCase());
 
   @override
   void dispose() {
@@ -204,106 +208,127 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
     super.dispose();
   }
 
-  void _submit() {
-    if (_submitted || _form.currentState?.validate() != true) return;
-    _submitted = true;
-    Navigator.of(context).pop(_normalizedConfigName(_name.text));
+  Future<void> _submit() async {
+    if (_saving || _needsGeneration || _form.currentState?.validate() != true) {
+      return;
+    }
+    final name = _normalizedConfigName(_name.text);
+    final overwrite = _duplicate;
+    // Keep keyboard focus in the dialog's route, including on write failure.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(name, overwrite: overwrite);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop(name);
+      }
+    } on _ConfigNameTaken {
+      if (!mounted) return;
+      setState(() => _knownNames.add(name.toLowerCase()));
+    } on _ConfigSaveFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _needsGeneration = error.needsGeneration;
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AckwrapDialog(
-      size: AckwrapDialogSize.small,
-      title: const Text('保存生成配置'),
-      content: SizedBox(
-        width: 390,
-        child: Form(
+    return PopScope(
+      canPop: !_saving,
+      child: AckwrapDialog(
+        panelKey: const ValueKey('config-save-panel'),
+        closable: !_saving,
+        focusClose: true,
+        reserveScrollbarSpace: true,
+        size: AckwrapDialogSize.small,
+        title: const Text('保存为活动配置'),
+        content: Form(
           key: _form,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              const Text('文件将保存在本机服务的配置目录，并设为当前选用。此操作不会重载核心。'),
-              const SizedBox(height: 16),
               AckwrapField(
-                label: 'JSON 文件名',
+                label: '配置文件名',
                 child: TextFormField(
                   key: const ValueKey('config-save-filename'),
                   controller: _name,
-                  autofocus: true,
+                  enabled: !_saving && !_needsGeneration,
                   autocorrect: false,
                   enableSuggestions: false,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() => _error = null),
+                  onFieldSubmitted: (_) {
+                    if (!_duplicate) unawaited(_submit());
+                  },
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   decoration: const InputDecoration(
-                    hintText: '例如 desktop.json',
+                    hintText: '例如：home.json',
+                    errorMaxLines: 2,
                   ),
                   validator: _validateConfigName,
                 ),
               ),
-              const SizedBox(height: 12),
-              if (_duplicate)
+              Text(
+                '未填写扩展名时自动补充 .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  height: 5 / 3,
+                  letterSpacing: 0,
+                  color: AckwrapTokens.of(context).tertiary,
+                ),
+              ),
+              if (_duplicate && !_needsGeneration)
                 const _ConfigHint(
                   icon: Icons.warning_amber_rounded,
                   message: '同名文件已存在。确认后将覆盖原文件。',
                   isError: true,
-                )
-              else
-                Text(
-                  '保存会覆盖同名文件，请避免与其他客户端同时保存。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
                 ),
+              if (_error case final error?)
+                AckwrapNotice(message: error, isError: true),
             ],
           ),
         ),
+        actions: [
+          AckwrapActionButton(
+            label: _needsGeneration ? '关闭' : '取消',
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          ),
+          AckwrapActionButton(
+            key: const ValueKey('config-save-submit'),
+            label: _saving ? '正在保存…' : (_duplicate ? '覆盖并选用' : '保存'),
+            variant: _duplicate
+                ? AckwrapButtonVariant.danger
+                : AckwrapButtonVariant.primary,
+            onPressed: _saving || _needsGeneration ? null : _submit,
+          ),
+        ],
       ),
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          style: _duplicate ? _overwriteStyle(context) : null,
-          onPressed: _submit,
-          child: Text(_duplicate ? '覆盖并选用' : '保存并选用'),
-        ),
-      ],
     );
   }
 }
 
-class _ConfirmConfigOverwrite extends StatelessWidget {
-  const _ConfirmConfigOverwrite({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) => AckwrapDialog(
-    size: AckwrapDialogSize.small,
-    title: const Text('覆盖同名文件？'),
-    content: Text('服务中已有 $name。继续会覆盖原文件并选用新配置，不会重载核心。'),
-    actions: [
-      OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(false),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        style: _overwriteStyle(context),
-        onPressed: () => Navigator.of(context).pop(true),
-        child: const Text('覆盖并选用'),
-      ),
-    ],
-  );
+class _ConfigNameTaken implements Exception {
+  const _ConfigNameTaken();
 }
 
-ButtonStyle _overwriteStyle(BuildContext context) =>
-    ackwrapButtonStyle(context, variant: AckwrapButtonVariant.danger);
+class _ConfigSaveFailure implements Exception {
+  const _ConfigSaveFailure(this.message, {this.needsGeneration = false});
+
+  final String message;
+  final bool needsGeneration;
+}
 
 String _normalizedConfigName(String input) {
   final name = input.trim();
+  if (name.isNotEmpty && !name.contains('.')) return '$name.json';
   if (!name.toLowerCase().endsWith('.json')) return name;
   return '${name.substring(0, name.length - 5)}.json';
 }

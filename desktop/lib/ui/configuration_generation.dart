@@ -1,5 +1,94 @@
 part of 'configuration_page.dart';
 
+class _GenerationHeader extends StatelessWidget {
+  const _GenerationHeader({
+    required this.generating,
+    required this.onGenerate,
+    required this.onSave,
+  });
+
+  final bool generating;
+  final VoidCallback? onGenerate, onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    final heading = Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              '配置生成',
+              style: text.headlineSmall?.copyWith(fontSize: narrow ? 23 : 26),
+            ),
+          ),
+          Text(
+            '从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置',
+            style: text.bodySmall?.copyWith(
+              height: 5 / 3,
+              letterSpacing: 0,
+              color: t.secondary,
+            ),
+          ),
+        ],
+      ),
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 133),
+          child: AckwrapActionButton(
+            key: const ValueKey('config-generate'),
+            label: generating ? '生成中…' : '生成完整配置',
+            icon: Icons.play_arrow_outlined,
+            size: AckwrapButtonSize.large,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: onGenerate,
+          ),
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 159),
+          child: AckwrapActionButton(
+            key: const ValueKey('config-save'),
+            label: '保存当前生成结果',
+            icon: Icons.save_outlined,
+            size: AckwrapButtonSize.large,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: onSave,
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context);
+        if (constraints.maxWidth < scale.scale(776)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [heading, actions],
+          );
+        }
+        return Row(
+          spacing: 12,
+          children: [
+            Expanded(child: heading),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _GeneratePanel extends StatelessWidget {
   const _GeneratePanel({
     required this.formKey,
@@ -10,175 +99,183 @@ class _GeneratePanel extends StatelessWidget {
     required this.level,
     required this.defaults,
     required this.busy,
-    required this.candidateReady,
+    required this.onRetry,
     required this.onParametersChanged,
     required this.onOutbound,
     required this.onLevel,
-    required this.onGenerate,
-    required this.onSave,
   });
 
   final GlobalKey<FormState> formKey;
   final TextEditingController port, tunIpv4, tunIpv6;
   final String? outbound, level;
   final _ConfigRead<ConfigGenerationDefaults>? defaults;
-  final bool busy, candidateReady;
-  final VoidCallback onParametersChanged, onGenerate, onSave;
+  final bool busy;
+  final VoidCallback? onRetry;
+  final VoidCallback onParametersChanged;
   final ValueChanged<String?> onOutbound, onLevel;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final text = Theme.of(context).textTheme;
+    final label = text.bodySmall?.copyWith(height: 1.6, letterSpacing: 0);
     final previous = defaults?.value;
-    final enabled = !busy && previous != null;
-    String savedLabel(String? value) =>
-        value == null ? '沿用服务设置' : '沿用 ($value)';
-    final portHint = previous?.mixedPort?.toString() ?? '沿用服务设置';
-    return _ConfigCard(
-      icon: Icons.tune_rounded,
-      title: '生成参数',
-      description: '从当前节点、规则和 DNS 生成完整配置。Mixed 只监听 127.0.0.1。',
-      children: [
-        if (defaults?.error case final error?)
-          _ConfigHint(icon: Icons.error_outline, message: error, isError: true),
-        Form(
-          key: formKey,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final twoColumns =
-                  constraints.maxWidth >=
-                  MediaQuery.textScalerOf(context).scale(360);
-              final width = twoColumns
-                  ? (constraints.maxWidth - 10) / 2
-                  : constraints.maxWidth;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 9,
-                children: [
-                  for (final field in [
-                    AckwrapSelect<String>(
-                      fieldKey: const ValueKey('generation-outbound'),
-                      value: outbound ?? '',
+    final selectedOutbound = outbound ?? previous?.outbound;
+    final selectedLevel = level ?? previous?.logLevel;
+    return _ConfigSurface(
+      key: const ValueKey('config-parameters'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(header: true, child: Text('生成参数', style: text.titleSmall)),
+          const SizedBox(height: 4),
+          const _ConfigCaption('生成时由内嵌核心校验候选配置，不会修改活动配置。'),
+          const SizedBox(height: 16),
+          if (defaults?.error case final error?)
+            AckwrapNotice(
+              message: error,
+              isError: true,
+              actionLabel: '重试',
+              onAction: onRetry,
+            )
+          else if (previous == null)
+            const _ConfigCaption('正在从后端加载配置生成参数…')
+          else
+            Form(
+              key: formKey,
+              child: FocusTraversalGroup(
+                policy: WidgetOrderTraversalPolicy(),
+                child: AckwrapFormColumns(
+                  columns: 2,
+                  minViewportWidth: 640,
+                  minColumnWidth: 192,
+                  children: [
+                    AckwrapField(
                       label: '默认出站',
-                      items: [
-                        DropdownMenuItem(
-                          value: '',
-                          child: Text(savedLabel(previous?.outbound)),
-                        ),
-                        const DropdownMenuItem(
-                          value: 'proxy',
-                          child: Text('策略（proxy）'),
-                        ),
-                        const DropdownMenuItem(
-                          value: 'direct',
-                          child: Text('直连（direct）'),
-                        ),
-                      ],
-                      onChanged: enabled
-                          ? (value) => onOutbound(value == '' ? null : value)
-                          : null,
+                      labelStyle: label,
+                      child: AckwrapSelect<String>(
+                        fieldKey: const ValueKey('generation-outbound'),
+                        value: selectedOutbound ?? '',
+                        items: [
+                          if (previous.outbound == null)
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('沿用服务设置'),
+                            ),
+                          const DropdownMenuItem(
+                            value: 'proxy',
+                            child: Text('proxy（策略）'),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'direct',
+                            child: Text('direct（直连）'),
+                          ),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (value) => onOutbound(value == '' ? null : value),
+                      ),
                     ),
-                    AckwrapSelect<String>(
-                      value: level ?? '',
+                    AckwrapField(
                       label: '日志级别',
-                      items: [
-                        DropdownMenuItem(
-                          value: '',
-                          child: Text(savedLabel(previous?.logLevel)),
+                      labelStyle: label,
+                      child: AckwrapSelect<String>(
+                        fieldKey: const ValueKey('generation-log-level'),
+                        value: selectedLevel ?? '',
+                        items: [
+                          if (previous.logLevel == null)
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('沿用服务设置'),
+                            ),
+                          for (final level in configLogLevels)
+                            DropdownMenuItem(value: level, child: Text(level)),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (value) => onLevel(value == '' ? null : value),
+                      ),
+                    ),
+                    AckwrapField(
+                      label: 'Mixed 监听地址',
+                      labelStyle: label,
+                      child: Tooltip(
+                        message: '桌面端仅使用环回地址。',
+                        child: TextFormField(
+                          key: const ValueKey('generation-mixed-listen'),
+                          initialValue: '127.0.0.1',
+                          readOnly: true,
+                          enabled: !busy,
                         ),
-                        for (final level in configLogLevels)
-                          DropdownMenuItem(value: level, child: Text(level)),
-                      ],
-                      onChanged: enabled
-                          ? (value) => onLevel(value == '' ? null : value)
-                          : null,
+                      ),
                     ),
                     AckwrapField(
                       label: 'Mixed 监听端口',
+                      labelStyle: label,
                       child: TextFormField(
                         key: const ValueKey('generation-mixed-port'),
                         controller: port,
-                        enabled: enabled,
+                        enabled: !busy,
                         onChanged: (_) => onParametersChanged(),
                         keyboardType: TextInputType.number,
-                        decoration: InputDecoration(hintText: portHint),
+                        decoration: InputDecoration(
+                          hintText: previous.mixedPort?.toString() ?? '沿用服务设置',
+                          errorMaxLines: 2,
+                        ),
                         validator: _validateMixedPort,
                       ),
                     ),
-                    for (final (ipv6, controller, hint) in [
-                      (false, tunIpv4, previous?.tunIpv4),
-                      (true, tunIpv6, previous?.tunIpv6),
+                    for (final (ipv6, controller, hint, help) in [
+                      (
+                        false,
+                        tunIpv4,
+                        previous.tunIpv4 ?? '172.31.255.1/30',
+                        '使用 CIDR，需避开 LAN、Docker 和 VPN 已占用网段。',
+                      ),
+                      (
+                        true,
+                        tunIpv6,
+                        previous.tunIpv6 ?? 'fdfe:dcba:9875::1/126',
+                        '使用 IPv6 CIDR；修改后需重新生成、保存并重载配置。',
+                      ),
                     ])
                       AckwrapField(
-                        label: 'TUN ${ipv6 ? 'IPv6' : 'IPv4'} (CIDR)',
-                        child: TextFormField(
-                          key: ValueKey(
-                            'generation-tun-${ipv6 ? 'ipv6' : 'ipv4'}',
-                          ),
-                          controller: controller,
-                          enabled: enabled,
-                          onChanged: (_) => onParametersChanged(),
-                          decoration: InputDecoration(
-                            hintText: hint ?? '沿用服务设置',
-                          ),
-                          validator: (input) {
-                            final value = input?.trim() ?? '';
-                            return value.isEmpty ||
-                                    isConfigCidr(value, ipv6: ipv6)
-                                ? null
-                                : '请输入相应地址族的 CIDR。';
-                          },
+                        label: 'TUN ${ipv6 ? 'IPv6' : 'IPv4'} 地址',
+                        labelStyle: label,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 4,
+                          children: [
+                            TextFormField(
+                              key: ValueKey(
+                                'generation-tun-${ipv6 ? 'ipv6' : 'ipv4'}',
+                              ),
+                              controller: controller,
+                              enabled: !busy,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              onChanged: (_) => onParametersChanged(),
+                              decoration: InputDecoration(
+                                hintText: hint,
+                                errorMaxLines: 2,
+                              ),
+                              validator: (input) {
+                                final value = input?.trim() ?? '';
+                                return value.isEmpty ||
+                                        isConfigCidr(value, ipv6: ipv6)
+                                    ? null
+                                    : '请输入相应地址族的 CIDR。';
+                              },
+                            ),
+                            _ConfigCaption(help, small: true),
+                          ],
                         ),
                       ),
-                  ])
-                    SizedBox(width: width, child: field),
-                ],
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            FilledButton.icon(
-              style: ackwrapButtonStyle(
-                context,
-                variant: AckwrapButtonVariant.primary,
-                size: AckwrapButtonSize.large,
+                  ],
+                ),
               ),
-              onPressed: enabled ? onGenerate : null,
-              icon: const Icon(Icons.fact_check_outlined, size: 18),
-              label: const Text('生成并校验'),
             ),
-            OutlinedButton.icon(
-              style: ackwrapButtonStyle(
-                context,
-                variant: AckwrapButtonVariant.primary,
-                size: AckwrapButtonSize.large,
-              ),
-              onPressed: enabled && candidateReady ? onSave : null,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('保存为 JSON'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _ConfigHint(
-          icon: candidateReady ? Icons.verified_outlined : Icons.edit_document,
-          message: candidateReady ? '候选已校验，可保存' : '等待校验通过的候选配置',
-          highlight: candidateReady,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '留空沿用服务设置。保存会选用新文件，但不重载。候选由服务共享，请勿同时在网页生成配置。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -186,43 +283,59 @@ class _GeneratePanel extends StatelessWidget {
 String? _validateMixedPort(String? input) {
   final value = input?.trim() ?? '';
   if (value.isEmpty) return null;
-  if (!RegExp(r'^[0-9]{1,5}$').hasMatch(value)) {
-    return '请输入 1–65535 之间的端口。';
-  }
-  final port = int.parse(value);
-  return port < 1 || port > 65535 ? '请输入 1–65535 之间的端口。' : null;
+  final port = int.tryParse(value, radix: 10);
+  return port != null &&
+          RegExp(r'^[0-9]{1,5}$').hasMatch(value) &&
+          port >= 1 &&
+          port <= 65535
+      ? null
+      : '请输入 1–65535 之间的端口。';
 }
 
-class _ConfigPreviewPanel extends StatelessWidget {
-  const _ConfigPreviewPanel({required this.counts});
+class _ConfigCaption extends StatelessWidget {
+  const _ConfigCaption(this.label, {this.small = false});
 
-  final Map<ConfigModule, int> counts;
+  final String label;
+  final bool small;
 
   @override
-  Widget build(BuildContext context) => _ConfigCard(
-    icon: Icons.view_module_outlined,
-    title: '模块化配置预览',
-    description: '显示内嵌核心校验通过的模块摘要，不显示原始节点、口令或配置路径。',
-    children: [
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final (module, label) in const [
-            (ConfigModule.inbounds, '入站'),
-            (ConfigModule.outbounds, '出站'),
-            (ConfigModule.endpoints, '端点'),
-            (ConfigModule.routingRules, '路由规则'),
-            (ConfigModule.ruleSets, '规则集'),
-            (ConfigModule.dnsServers, 'DNS 服务器'),
-            (ConfigModule.dnsRules, 'DNS 规则'),
-            (ConfigModule.log, '日志'),
-            (ConfigModule.ntp, 'NTP'),
-            (ConfigModule.experimental, '实验功能'),
-          ])
-            Chip(label: Text('$label ${counts[module] ?? 0}')),
-        ],
-      ),
-    ],
+  Widget build(BuildContext context) => Text(
+    label,
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+      fontSize: small ? 10.4 : 12,
+      height: small ? 1.5 : 4 / 3,
+      letterSpacing: 0,
+      color: AckwrapTokens.of(context).tertiary,
+    ),
   );
+}
+
+class _ConfigSurface extends StatelessWidget {
+  const _ConfigSurface({super.key, required this.child, this.padding = 20});
+
+  final Widget child;
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(t.radiusCard),
+        color: t.card,
+        border: Border.all(color: t.cardBorder),
+        boxShadow: t.dark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x10000000),
+                  blurRadius: 8,
+                  offset: Offset(0, 3),
+                ),
+              ],
+      ),
+      padding: EdgeInsets.all(padding),
+      child: child,
+    );
+  }
 }
