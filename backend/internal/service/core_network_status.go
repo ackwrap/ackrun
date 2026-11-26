@@ -1,6 +1,10 @@
 package service
 
-import "github.com/ackwrap/ackrun/internal/model"
+import (
+	"context"
+
+	"github.com/ackwrap/ackrun/internal/model"
+)
 
 // NetworkStatus checks the current instance and relevant local rules only.
 // No outbound probes or repairs are performed, and a config switch invalidates
@@ -38,6 +42,10 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 				status.DNSMasq = model.RuntimeNetworkCheck{Status: "verified", Message: "dnsmasq 运行中，转发配置与接管记录一致"}
 			}
 		}
+	}
+	if instance, ok := run.instance.(*embeddedLibraryInstance); ok && instance.systemDNS != nil {
+		check := instance.systemDNS.status(context.Background())
+		status.SystemDNS = &check
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()

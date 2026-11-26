@@ -37,6 +37,7 @@ type embeddedLibraryInstance struct {
 	ctx           context.Context
 	nodeExposures *boxapi.Service
 	clashReads    http.Handler
+	systemDNS     *desktopTUNDNS
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -96,7 +97,15 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		ctx:           ctx,
 		nodeExposures: embeddedNodeExposureController(ctx, options.Services),
 		clashReads:    clashapi.EmbeddedReadHandler(ctx),
+		systemDNS:     planDesktopTUNDNS(runtime.GOOS, options),
 	}, nil
+}
+
+func (instance *embeddedLibraryInstance) Close() error {
+	if instance.systemDNS != nil {
+		instance.systemDNS.close()
+	}
+	return instance.Box.Close()
 }
 
 func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) error {

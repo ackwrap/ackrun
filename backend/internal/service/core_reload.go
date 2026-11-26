@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -53,6 +54,10 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 			return nil
 		}
 		if run.ownership != nil && verifyCoreTUNOwnership(svc.routeTableStatePath(), run.tunInterface).Status != "verified" {
+			return nil
+		}
+		if instance, ok := run.instance.(*embeddedLibraryInstance); ok && instance.systemDNS != nil &&
+			instance.systemDNS.status(context.Background()).Status == "error" {
 			return nil
 		}
 		if err := svc.verifyCoreProtection(plan); err != nil {

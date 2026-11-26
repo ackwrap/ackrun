@@ -66,6 +66,7 @@ type coreStartResult struct {
 	response        *model.ActionResponse
 	instanceClosed  <-chan struct{}
 	ownership       *embeddedOwnership
+	systemDNS       *desktopTUNDNS
 	dnsmasqTakeover bool
 	retainedDNSMasq bool
 	deviceDNSCIDRs  []string
@@ -177,6 +178,11 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	if afterStart != nil {
 		if err := afterStart(ctx); err != nil {
 			return svc.failStartup(fmt.Errorf("核心运行时同步失败: %w", err), "runtime synchronization failed")
+		}
+	}
+	if started.systemDNS != nil {
+		if err := started.systemDNS.start(ctx); err != nil {
+			return svc.failStartup(fmt.Errorf("本机 DNS 接管失败: %w", err), "system DNS takeover failed")
 		}
 	}
 	if len(started.deviceDNSCIDRs) > 0 {

@@ -12,12 +12,16 @@ IPK 发布目标为 OpenWrt `x86_64` / `aarch64_generic`。Windows 和 macOS
 | --- | --- | --- | --- |
 | 本机 TUN | Wintun，自动路由 | utun，自动路由 | Linux TUN，nftables 自动重定向 |
 | 本机 TUN 严格路由 | Windows 10 及更新版本使用 sing-box 的 WFP 规则，阻断 TUN 外的普通 DNS。规则随核心实例关闭。 | 当前缺少等价的本机系统防泄漏。 | sing-box 严格路由 |
-| 接口排除、LAN 设备规则、设备常驻防泄漏 | 暂未支持 | 暂未支持 | 按现有 nftables 和系统能力启用 |
-| 系统 DNS | Wintun 接口 DNS、系统缓存清理 | 系统缓存清理，系统解析器接管待支持 | dnsmasq 接管和恢复 |
+| 接口排除、LAN 设备规则、设备 DNS 重定向、设备常驻防泄漏 | 软路由专用 | 软路由专用 | 按现有 nftables 和系统能力启用 |
+| 系统 DNS | 配置并核对 Wintun 接口 DNS | 临时注册系统默认解析器，指向内嵌 TUN DNS | dnsmasq 接管和恢复 |
 
 `GET /api/v1/runtime/network` 在 Windows 和 macOS 核对活动 TUN 接口和 IPv4/IPv6
-地址。系统防火墙、路由以及实际流量走向需独立验收。TUN 字段见
+地址。`system_dns` 在 Windows 核对 Wintun 的 DNS，在 macOS 核对系统默认解析器。
+macOS 在自动路由模式下确认内嵌 TUN DNS 应答后注册临时解析器，停核或进程退出时由会话清除。
+禁用 TUN DNS、显式设置 `dns_address` 或使用 `type: local` 上游时，macOS 保留系统解析器。
+系统防火墙、路由以及实际流量走向需独立验收。TUN 字段见
 [固定版本 sing-box 的配置文档](https://github.com/sagernet/sing-box/blob/v1.14.4/docs/configuration/inbound/tun.md)。
+临时解析器的生命周期见 [Apple SystemConfiguration](https://developer.apple.com/documentation/systemconfiguration/scdynamicstoreaddtemporaryvalue(_:_:_:))。
 
 内嵌前的本机调用和各项迁移结果见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
 

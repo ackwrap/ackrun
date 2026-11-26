@@ -52,7 +52,7 @@ func checkNativeTUNInterfaces(platform string, data []byte, interfaces []net.Int
 		if len(inbound.Address) == 0 {
 			return model.RuntimeNetworkCheck{Status: "unknown", Message: "TUN 设置缺少可匹配的地址"}
 		}
-		found, err := matchNativeTUNInterface(platform, name, inbound.Address, interfaces, addresses)
+		_, found, err := findNativeTUNInterface(platform, name, inbound.Address, interfaces, addresses)
 		if err != nil {
 			return model.RuntimeNetworkCheck{Status: "unknown", Message: "无法读取 TUN 接口地址"}
 		}
@@ -67,7 +67,7 @@ func checkNativeTUNInterfaces(platform string, data []byte, interfaces []net.Int
 	return model.RuntimeNetworkCheck{Status: "verified", Message: "本机 TUN 接口和配置地址已核验"}
 }
 
-func matchNativeTUNInterface(platform, name string, wanted []netip.Prefix, interfaces []net.Interface, addresses func(net.Interface) ([]net.Addr, error)) (bool, error) {
+func findNativeTUNInterface(platform, name string, wanted []netip.Prefix, interfaces []net.Interface, addresses func(net.Interface) ([]net.Addr, error)) (net.Interface, bool, error) {
 	var addressErr error
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || (name != "" && iface.Name != name) || (name == "" && !isAutoNamedTUN(platform, iface.Name)) {
@@ -86,10 +86,10 @@ func matchNativeTUNInterface(platform, name string, wanted []netip.Prefix, inter
 			})
 		}
 		if all {
-			return true, nil
+			return iface, true, nil
 		}
 	}
-	return false, addressErr
+	return net.Interface{}, false, addressErr
 }
 
 func isAutoNamedTUN(platform, name string) bool {
