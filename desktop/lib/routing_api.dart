@@ -18,20 +18,26 @@ enum ManualRouteType {
   domain('domain'),
   domainSuffix('domain_suffix'),
   domainKeyword('domain_keyword'),
-  ipCidr('ip_cidr');
+  ipCidr('ip_cidr'),
+  geoIp('geoip'),
+  geoSite('geosite');
 
   const ManualRouteType(this.wireName);
 
   final String wireName;
+  bool get isGeo => this == geoIp || this == geoSite;
 }
 
 enum ManualRouteAction {
   direct('direct'),
+  proxy('proxy'),
+  bypass('bypass'),
   block('block');
 
   const ManualRouteAction(this.wireName);
 
   final String wireName;
+  bool get isSimple => this == direct || this == block;
 }
 
 const _systemNames = {'广告拦截', '全球直连', '最终策略'};
@@ -88,13 +94,15 @@ class DesktopRouteRule {
       .where((action) => action.wireName == outbound)
       .firstOrNull;
 
-  // A proxy rule can own a strategy, and changing its outbound or deleting it
-  // would affect that binding. The desktop editor only writes simple rules.
   bool get canEdit =>
       !isSystemRule &&
       manualType != null &&
       manualAction != null &&
+      (manualType!.isGeo || manualAction!.isSimple) &&
       directDomains.isEmpty;
+
+  // GEO matching can be edited without changing its bound proxy strategy.
+  bool get canDelete => canEdit && manualAction != ManualRouteAction.proxy;
 
   bool _sameEditableSnapshot(DesktopRouteRule other) =>
       canEdit &&
@@ -150,8 +158,23 @@ class RouteRuleDraft {
     if (type == ManualRouteType.ipCidr && !values.every(_isIpOrPrefix)) {
       return '请每行输入一个有效的 IPv4 / IPv6 地址或 CIDR。';
     }
+    if (type.isGeo && !values.every((value) => validGeoRuleTag(type, value))) {
+      return type == ManualRouteType.geoIp
+          ? '请每行填写一个 GeoIP 区域代码，排除请使用“反向匹配”。'
+          : '请每行填写一个 GeoSite 分类名。';
+    }
     return null;
   }
+
+  bool matches(DesktopRouteRule rule) =>
+      rule.name == name &&
+      rule.ruleType == type.wireName &&
+      rule.outbound == action.wireName &&
+      rule.enabled == enabled &&
+      rule.invert == invert &&
+      rule.directDomains.isEmpty &&
+      rule.values.length == values.length &&
+      values.indexed.every((entry) => entry.$2 == rule.values[entry.$1]);
 
   static final _cidrLength = RegExp(r'^(0|[1-9][0-9]{0,2})$');
 
@@ -170,12 +193,16 @@ class RouteRuleDraft {
   Map<String, Object?> _body(int priority) {
     final error = validateName(name) ?? validateValues(type, values);
     if (error != null) throw ArgumentError(error);
+    if (!type.isGeo && !action.isSimple) {
+      throw UnsupportedError('此匹配类型不支持该出站动作。');
+    }
     return {
       'name': name,
       'enabled': enabled,
       'priority': priority,
       'rule_type': type.wireName,
       'values': values,
+      if (type.isGeo) 'direct_domains': <String>[],
       'outbound': action.wireName,
       'invert': invert,
     };
@@ -185,6 +212,10 @@ class RouteRuleDraft {
 /// The rule no longer matches the snapshot shown before the action.
 class RouteRuleChanged implements Exception {
   const RouteRuleChanged();
+}
+
+class RouteRuleWriteUnconfirmed implements Exception {
+  const RouteRuleWriteUnconfirmed();
 }
 
 class RoutingApi {
@@ -238,9 +269,20 @@ class RoutingApi {
     throw _invalidResponse;
   }
 
-  Future<DesktopRouteRule> createRule(RouteRuleDraft draft) async {
+  Future<DesktopRouteRule> createRule(
+    RouteRuleDraft draft, {
+    RuleReferenceStrategy? strategy,
+    RuleReferenceOptions? options,
+  }) async {
     // Zero asks the server to append before the fixed final strategy.
-    return _parseRule(await _request('POST', _rulesPath, body: draft._body(0)));
+    final body = draft._body(0);
+    if (draft.action == ManualRouteAction.proxy) {
+      if (strategy == null || options == null) {
+        throw ArgumentError('请先配置代理策略。');
+      }
+      body['strategy'] = _newRuleStrategyBody(draft.name, strategy, options);
+    }
+    return _parseRule(await _request('POST', _rulesPath, body: body));
   }
 
   Future<DesktopRouteRule> updateRule(
@@ -248,6 +290,14 @@ class RoutingApi {
     RouteRuleDraft draft,
   ) async {
     final body = draft._body(existing.priority);
+    if ((existing.outbound == 'proxy' ||
+            draft.action == ManualRouteAction.proxy) &&
+        !(existing.outbound == 'proxy' &&
+            draft.action == ManualRouteAction.proxy &&
+            draft.type.isGeo &&
+            draft.name == existing.name)) {
+      throw UnsupportedError('请在 WebUI 中修改代理策略绑定。');
+    }
     await _requireCurrent(existing);
     final result = _parseRule(
       await _request('PUT', ['rules', '${existing.id}'], body: body),
@@ -276,6 +326,7 @@ class RoutingApi {
   }
 
   Future<void> deleteRule(DesktopRouteRule existing) async {
+    if (!existing.canDelete) throw UnsupportedError('该路由规则不能删除。');
     await _requireCurrent(existing);
     final result = await _request('DELETE', ['rules', '${existing.id}']);
     if (result case {'success': true}) return;

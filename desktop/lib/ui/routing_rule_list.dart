@@ -137,7 +137,7 @@ class _RoutingActionBarState extends State<_RoutingActionBar> {
               childFocusNode: _menuFocus,
               // MenuAnchor positions the menu from its leading edge. Match
               // WebUI's end-aligned overlay without overflowing the card.
-              alignmentOffset: Offset(-menuWidth, 8),
+              alignmentOffset: Offset(-menuWidth - 10, 8),
               style: MenuStyle(
                 alignment: AlignmentDirectional.bottomEnd,
                 fixedSize: WidgetStatePropertyAll(

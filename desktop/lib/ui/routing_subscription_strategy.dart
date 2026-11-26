@@ -1,7 +1,7 @@
 part of 'routing_page.dart';
 
-class _RuleSubscriptionStrategy extends StatefulWidget {
-  const _RuleSubscriptionStrategy({
+class _NewRuleStrategy extends StatefulWidget {
+  const _NewRuleStrategy({
     required this.name,
     required this.load,
     required this.onSave,
@@ -15,11 +15,10 @@ class _RuleSubscriptionStrategy extends StatefulWidget {
   final Future<void> Function(Set<String>, ValueChanged<Set<String>>) pick;
 
   @override
-  State<_RuleSubscriptionStrategy> createState() =>
-      _RuleSubscriptionStrategyState();
+  State<_NewRuleStrategy> createState() => _NewRuleStrategyState();
 }
 
-class _RuleSubscriptionStrategyState extends State<_RuleSubscriptionStrategy> {
+class _NewRuleStrategyState extends State<_NewRuleStrategy> {
   final _form = GlobalKey<FormState>();
   final _tolerance = TextEditingController(text: '100');
   final _groups = <int>{};
@@ -69,12 +68,14 @@ class _RuleSubscriptionStrategyState extends State<_RuleSubscriptionStrategy> {
         _saving = false;
         _requiresRefresh =
             error is RuleSubscriptionChanged ||
+            error is RouteRuleChanged ||
+            error is RouteRuleWriteUnconfirmed ||
             _subscriptionWriteUncertain(error);
         _error = _ruleSubscriptionError(
           error,
           _requiresRefresh
               ? '未能确认保存结果，请关闭弹窗并核对规则列表。'
-              : '无法保存引用规则与代理策略，请检查名称和所选节点。',
+              : '无法保存规则与代理策略，请检查名称、匹配值和所选节点。',
         );
       });
     }

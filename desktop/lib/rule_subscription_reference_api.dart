@@ -87,42 +87,42 @@ extension RuleSubscriptionReferenceApi on RoutingApi {
           'outbound': action.name,
           'invert': false,
           if (strategy != null && options != null)
-            'strategy': _strategyBody(existing.name, strategy, options),
+            'strategy': _newRuleStrategyBody(existing.name, strategy, options),
         },
       ),
     );
   }
+}
 
-  Map<String, Object?> _strategyBody(
-    String name,
-    RuleReferenceStrategy strategy,
-    RuleReferenceOptions options,
-  ) {
-    final manual = strategy.source == RuleStrategySource.manual;
-    final direct =
-        strategy.kind == NodeGroupKind.selector && strategy.includeDirect;
-    final groupIds = manual ? const <int>{} : strategy.groupIds;
-    final nodes = manual ? strategy.nodeUids : const <String>{};
-    final availableIds = options.groups.map((group) => group.id).toSet();
-    if ((!direct && groupIds.isEmpty && nodes.isEmpty) ||
-        !availableIds.containsAll(groupIds) ||
-        !nodes.every(LibraryNodeActions.supportsUid) ||
-        strategy.tolerance < 0 ||
-        strategy.tolerance > 1000) {
-      throw ArgumentError('请选择可用节点组或节点，并检查切换容差。');
-    }
-    return {
-      'name': name,
-      'type': strategy.kind.name,
-      'source_type': strategy.source.wireName,
-      'referenced_group_ids': groupIds.toList(growable: false),
-      'route_rule_id': 0,
-      'route_rule_ids': [0],
-      'node_uids': [...nodes, if (direct) 'direct'],
-      'enabled': strategy.enabled,
-      'tolerance': strategy.tolerance,
-      'test_url': options._testUrl,
-      'test_interval': options._interval,
-    };
+Map<String, Object?> _newRuleStrategyBody(
+  String name,
+  RuleReferenceStrategy strategy,
+  RuleReferenceOptions options,
+) {
+  final manual = strategy.source == RuleStrategySource.manual;
+  final direct =
+      strategy.kind == NodeGroupKind.selector && strategy.includeDirect;
+  final groupIds = manual ? const <int>{} : strategy.groupIds;
+  final nodes = manual ? strategy.nodeUids : const <String>{};
+  final availableIds = options.groups.map((group) => group.id).toSet();
+  if ((!direct && groupIds.isEmpty && nodes.isEmpty) ||
+      !availableIds.containsAll(groupIds) ||
+      !nodes.every(LibraryNodeActions.supportsUid) ||
+      strategy.tolerance < 0 ||
+      strategy.tolerance > 1000) {
+    throw ArgumentError('请选择可用节点组或节点，并检查切换容差。');
   }
+  return {
+    'name': name,
+    'type': strategy.kind.name,
+    'source_type': strategy.source.wireName,
+    'referenced_group_ids': groupIds.toList(growable: false),
+    'route_rule_id': 0,
+    'route_rule_ids': [0],
+    'node_uids': [...nodes, if (direct) 'direct'],
+    'enabled': strategy.enabled,
+    'tolerance': strategy.tolerance,
+    'test_url': options._testUrl,
+    'test_interval': options._interval,
+  };
 }

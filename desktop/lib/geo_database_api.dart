@@ -86,6 +86,22 @@ bool validGeoLookupTarget(String input) {
 
 bool validGeoSiteTag(String tag) => _geoTag.hasMatch(tag.trim());
 
+final _geoIpCode = RegExp(r'^[a-zA-Z0-9_-]{1,160}$');
+final _geoTagQuery = RegExp(r'^[a-zA-Z0-9_@!.-]{0,160}$');
+
+bool validGeoRuleTag(ManualRouteType type, String value) {
+  final tag = value.trim();
+  return switch (type) {
+    ManualRouteType.geoIp => _geoIpCode.hasMatch(tag),
+    ManualRouteType.geoSite => validGeoSiteTag(tag),
+    _ => false,
+  };
+}
+
+bool validGeoTagQuery(String value) => _geoTagQuery.hasMatch(value.trim());
+
+typedef GeoRuleTags = ({List<String> tags, String? notice});
+
 extension GeoDatabaseApi on RoutingApi {
   static const _invalid = ApiException('Geo 数据库接口响应格式不符。');
 
@@ -104,6 +120,52 @@ extension GeoDatabaseApi on RoutingApi {
         ? await _geo(ManagementRoute.postRulesGeoSync)
         : await _geo(ManagementRoute.postRulesGeoByIdSync, path: {'id': id});
     if (result case {'success': true}) return;
+    throw _invalid;
+  }
+
+  Future<GeoRuleTags> searchGeoRuleTags(
+    ManualRouteType type,
+    String query,
+  ) async {
+    final text = query.trim();
+    if (!type.isGeo || !validGeoTagQuery(text)) {
+      throw const ApiException('请输入有效的分类名称。');
+    }
+    final data = await _geo(
+      ManagementRoute.getRulesGeoTags,
+      query: {
+        'type': type.wireName,
+        'limit': '100',
+        if (text.isNotEmpty) 'q': text,
+      },
+    );
+    if (data case {
+      'type': final String kind,
+      'tags': final List<Object?> tags,
+      'ready': final bool ready,
+    } when kind == type.wireName) {
+      final options = <String>[
+        if (ready)
+          for (final tag in tags.whereType<String>().take(100))
+            if (validGeoRuleTag(type, tag)) tag.trim(),
+      ];
+      final notice = switch (data['message']) {
+        'Loyalsoldier 优先；列表包含缺失分类的 SagerNet 回退项' =>
+          'Loyalsoldier 优先；列表包含缺失分类的 SagerNet 回退项',
+        final String value when value.startsWith('Loyalsoldier 分类已加载；') =>
+          'Loyalsoldier 分类已加载；SagerNet 回退分类暂不可用。',
+        _ => null,
+      };
+      final label = type == ManualRouteType.geoIp ? 'GeoIP' : 'GeoSite';
+      return (
+        tags: List<String>.unmodifiable(options.toSet()),
+        notice: !ready
+            ? '$label 数据库未就绪'
+            : options.isEmpty
+            ? ['未找到匹配分类', ?notice].join('；')
+            : notice,
+      );
+    }
     throw _invalid;
   }
 

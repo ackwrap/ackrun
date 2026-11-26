@@ -1,10 +1,19 @@
 part of 'routing_page.dart';
 
 class _RuleEditor extends StatefulWidget {
-  const _RuleEditor({required this.existing, required this.onSave});
+  const _RuleEditor({
+    required this.api,
+    required this.existing,
+    required this.newGeo,
+    required this.onSave,
+    required this.configureProxy,
+  });
 
+  final RoutingApi api;
   final DesktopRouteRule? existing;
+  final bool newGeo;
   final Future<String?> Function(RouteRuleDraft) onSave;
+  final Future<bool> Function(RouteRuleDraft) configureProxy;
 
   @override
   State<_RuleEditor> createState() => _RuleEditorState();
@@ -35,11 +44,26 @@ class _RuleEditorState extends State<_RuleEditor> {
   bool _saving = false;
   String? _error;
 
+  bool get _boundProxy => widget.existing?.outbound == 'proxy';
+
+  RouteRuleDraft get _draft => RouteRuleDraft(
+    name: _boundProxy
+        ? widget.existing!.name
+        : _emoji.isEmpty
+        ? _name.text
+        : '$_emoji ${_name.text.trim()}',
+    type: _type,
+    values: _values.text.split('\n'),
+    action: _action,
+    enabled: _enabled,
+    invert: _invert,
+  );
+
   @override
   void initState() {
     super.initState();
     final rule = widget.existing;
-    var name = rule?.name ?? '';
+    var name = rule?.name ?? (widget.newGeo ? 'GeoSite 规则' : '');
     // Split the prefix we set ourselves. Names using another emoji or a
     // joined emoji sequence stay intact in the normal editable field.
     _emoji =
@@ -47,8 +71,14 @@ class _RuleEditorState extends State<_RuleEditor> {
     if (_emoji.isNotEmpty) name = name.substring(_emoji.length + 1).trimLeft();
     _name = TextEditingController(text: name);
     _values = TextEditingController(text: rule?.values.join('\n'));
-    _type = rule?.manualType ?? ManualRouteType.domainSuffix;
-    _action = rule?.manualAction ?? ManualRouteAction.direct;
+    _type =
+        rule?.manualType ??
+        (widget.newGeo
+            ? ManualRouteType.geoSite
+            : ManualRouteType.domainSuffix);
+    _action =
+        rule?.manualAction ??
+        (widget.newGeo ? ManualRouteAction.proxy : ManualRouteAction.direct);
     _enabled = rule?.enabled ?? true;
     _invert = rule?.invert ?? false;
   }
@@ -66,24 +96,31 @@ class _RuleEditorState extends State<_RuleEditor> {
       _saving = true;
       _error = null;
     });
-    final error = await widget.onSave(
-      RouteRuleDraft(
-        name: _emoji.isEmpty ? _name.text : '$_emoji ${_name.text.trim()}',
-        type: _type,
-        values: _values.text.split('\n'),
-        action: _action,
-        enabled: _enabled,
-        invert: _invert,
-      ),
-    );
+    final draft = _draft;
+    final isNewProxy =
+        widget.existing == null && draft.action == ManualRouteAction.proxy;
+    final saved = isNewProxy ? await widget.configureProxy(draft) : false;
+    final error = isNewProxy ? null : await widget.onSave(draft);
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-    if (error == null) {
+    if (saved || (!isNewProxy && error == null)) {
       Navigator.of(context).pop(true);
       return;
     }
     setState(() {
       _saving = false;
       _error = error;
+    });
+  }
+
+  void _addGeoTag(String tag) {
+    final values = _draft.values;
+    if (values.any((value) => value.toLowerCase() == tag.toLowerCase())) return;
+    final next = [...values, tag].join('\n');
+    setState(() {
+      _values.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
     });
   }
 
@@ -111,7 +148,7 @@ class _RuleEditorState extends State<_RuleEditor> {
               PopupMenuButton<String>(
                 tooltip: '选择名称图标',
                 requestFocus: true,
-                enabled: !_saving,
+                enabled: !_saving && !_boundProxy,
                 initialValue: _emoji,
                 padding: EdgeInsets.zero,
                 style: ackwrapButtonStyle(context).copyWith(
@@ -158,7 +195,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                 child: TextFormField(
                   key: const ValueKey('routing-rule-name'),
                   controller: _name,
-                  enabled: !_saving,
+                  enabled: !_saving && !_boundProxy,
                   textInputAction: TextInputAction.next,
                   validator: RouteRuleDraft.validateName,
                   autocorrect: false,
@@ -184,15 +221,22 @@ class _RuleEditorState extends State<_RuleEditor> {
                 value: _type,
                 items: [
                   for (final item in ManualRouteType.values)
-                    DropdownMenuItem(
-                      value: item,
-                      child: Text(_manualTypeLabel(item)),
-                    ),
+                    if (!_boundProxy || item.isGeo)
+                      DropdownMenuItem(
+                        value: item,
+                        child: Text(_manualTypeLabel(item)),
+                      ),
                 ],
                 onChanged: _saving
                     ? null
                     : (value) {
-                        if (value != null) setState(() => _type = value);
+                        if (value == null) return;
+                        setState(() {
+                          _type = value;
+                          if (!value.isGeo && !_action.isSimple) {
+                            _action = ManualRouteAction.direct;
+                          }
+                        });
                       },
               ),
             ),
@@ -203,12 +247,17 @@ class _RuleEditorState extends State<_RuleEditor> {
                 value: _action,
                 items: [
                   for (final item in ManualRouteAction.values)
-                    DropdownMenuItem(
-                      value: item,
-                      child: Text(_ruleActionLabel(item.wireName)),
-                    ),
+                    if (item.isSimple ||
+                        (_type.isGeo && item == ManualRouteAction.bypass) ||
+                        (_type.isGeo &&
+                            item == ManualRouteAction.proxy &&
+                            (widget.existing == null || _boundProxy)))
+                      DropdownMenuItem(
+                        value: item,
+                        child: Text(_ruleActionLabel(item.wireName)),
+                      ),
                 ],
-                onChanged: _saving
+                onChanged: _saving || _boundProxy
                     ? null
                     : (value) {
                         if (value != null) setState(() => _action = value);
@@ -217,6 +266,16 @@ class _RuleEditorState extends State<_RuleEditor> {
             ),
           ],
         ),
+        if (_boundProxy)
+          Text(
+            '仅修改匹配条件和规则状态；名称、出站和已有代理策略保留。',
+            style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
+          ),
+        if (_action == ManualRouteAction.bypass)
+          Text(
+            'OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP 且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS 映射。',
+            style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
+          ),
         field(
           '匹配值',
           Column(
@@ -245,9 +304,13 @@ class _RuleEditorState extends State<_RuleEditor> {
                     fontFamily: 'monospace',
                   ),
                   decoration: InputDecoration(
-                    hintText: _type == ManualRouteType.ipCidr
-                        ? '192.0.2.0/24\n2001:db8::/32'
-                        : 'google.com\ntelegram.org\ngithub.com',
+                    hintText: switch (_type) {
+                      ManualRouteType.geoIp => 'cn\nprivate\nus',
+                      ManualRouteType.geoSite =>
+                        'geolocation-!cn\nyoutube\ngoogle',
+                      ManualRouteType.ipCidr => '192.0.2.0/24\n2001:db8::/32',
+                      _ => 'google.com\ntelegram.org\ngithub.com',
+                    },
                     errorMaxLines: 3,
                     enabledBorder: t.dark
                         ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
@@ -256,7 +319,13 @@ class _RuleEditorState extends State<_RuleEditor> {
                 ),
               ),
               Text(
-                '每行一个值，保存时自动清理空行和重复项。',
+                switch (_type) {
+                  ManualRouteType.geoSite =>
+                    '填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。',
+                  ManualRouteType.geoIp =>
+                    '填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。',
+                  _ => '每行一个值，保存时自动清理空行和重复项。',
+                },
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: t.tertiary,
                   fontWeight: FontWeight.w400,
@@ -265,6 +334,14 @@ class _RuleEditorState extends State<_RuleEditor> {
             ],
           ),
         ),
+        if (_type.isGeo)
+          _GeoTagSearch(
+            key: ValueKey(_type),
+            api: widget.api,
+            type: _type,
+            enabled: !_saving,
+            onAdd: _addGeoTag,
+          ),
         DecoratedBox(
           decoration: BoxDecoration(
             color: t.base,
@@ -303,16 +380,8 @@ class _RuleEditorState extends State<_RuleEditor> {
           AckwrapNotice(message: error, isError: true),
       ],
     );
-    final draft = RouteRuleDraft(
-      name: _name.text,
-      type: _type,
-      values: _values.text.split('\n'),
-      action: _action,
-      enabled: _enabled,
-      invert: _invert,
-    );
     final preview = _RulePreview(
-      draft: draft,
+      draft: _draft,
       key: const ValueKey('routing-draft-preview'),
     );
     return PopScope<bool>(
@@ -369,6 +438,7 @@ class _RuleEditorState extends State<_RuleEditor> {
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
           ),
           AckwrapActionButton(
+            key: const ValueKey('routing-rule-save'),
             label: _saving ? '正在保存…' : '保存规则',
             icon: Icons.save_outlined,
             variant: AckwrapButtonVariant.successAction,
@@ -391,11 +461,23 @@ class _RulePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final type = Theme.of(context).textTheme;
+    final prefix = '${draft.type.wireName}-';
     final json = const JsonEncoder.withIndent('  ').convert([
       {
-        draft.type.wireName: draft.values,
+        if (draft.type.isGeo)
+          'rule_set': [
+            for (final value in draft.values)
+              if (validGeoRuleTag(draft.type, value))
+                value.toLowerCase().startsWith(prefix)
+                    ? value.toLowerCase()
+                    : '$prefix${value.toLowerCase()}',
+          ]
+        else
+          draft.type.wireName: draft.values,
         if (draft.action == ManualRouteAction.block)
           'action': 'reject'
+        else if (draft.action == ManualRouteAction.bypass)
+          'action': 'bypass'
         else ...{
           'action': 'route',
           'outbound': draft.action.wireName,

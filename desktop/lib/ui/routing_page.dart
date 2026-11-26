@@ -17,6 +17,7 @@ part 'routing_geo.dart';
 part 'routing_geo_queries.dart';
 part 'routing_geo_schedule.dart';
 part 'routing_rule_editor.dart';
+part 'routing_rule_geo_tags.dart';
 part 'routing_rule_list.dart';
 part 'routing_rule_rows.dart';
 part 'routing_subscriptions.dart';
@@ -53,6 +54,7 @@ enum _RuleStatus {
 class _RoutingPageState extends State<RoutingPage> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
+  final _strategyDialogs = SourceDialogScope();
   List<DesktopRouteRule>? _rules;
   int _metadataRevision = 0;
   String? _loadError;
@@ -172,6 +174,7 @@ class _RoutingPageState extends State<RoutingPage> {
   }
 
   void _dismissDialog() {
+    _strategyDialogs.dispose();
     final route = _dialogRoute;
     _dialogRoute = null;
     if (route == null) return;
@@ -190,12 +193,12 @@ class _RoutingPageState extends State<RoutingPage> {
     Future<void> Function() action, {
     required String success,
     required String failure,
+    bool refreshOnSuccess = true,
   }) async {
     if (!_isCurrent(revision)) return '连接已切换，请关闭窗口后重试。';
     if (_writing) return '上一项操作尚未完成。';
-    setState(() => _writing = true);
     try {
-      await action();
+      await _runWrite(revision, action, refreshOnSuccess: refreshOnSuccess);
       if (!mounted || revision != _connectionRevision) {
         return '连接已切换，请关闭窗口后重试。';
       }
@@ -203,30 +206,124 @@ class _RoutingPageState extends State<RoutingPage> {
       return null;
     } catch (error) {
       return _safeRoutingError(error, failure);
+    }
+  }
+
+  Future<void> _runWrite(
+    int revision,
+    Future<void> Function() action, {
+    required bool refreshOnSuccess,
+  }) async {
+    if (!_isCurrent(revision) || _writing) throw const RouteRuleChanged();
+    setState(() => _writing = true);
+    var completed = false;
+    try {
+      await action();
+      completed = true;
     } finally {
       if (_isCurrent(revision)) {
         setState(() => _writing = false);
         // The server may renumber priorities, even for rows we didn't edit.
         // On uncertain outcomes, read back rather than retrying a write.
-        _requestRefresh();
+        if (!completed || refreshOnSuccess) _requestRefresh();
       }
     }
   }
 
-  Future<void> _edit([DesktopRouteRule? rule]) async {
+  Future<void> _confirmGeoDraft(
+    RoutingApi api,
+    int revision,
+    RouteRuleDraft draft,
+    Future<DesktopRouteRule> Function() save,
+  ) async {
+    final saved = await save();
+    if (!_isCurrent(revision)) throw const RouteRuleChanged();
+    List<DesktopRouteRule> items;
+    try {
+      items = await api.listRules();
+    } catch (_) {
+      throw const RouteRuleWriteUnconfirmed();
+    }
+    if (!_isCurrent(revision)) throw const RouteRuleChanged();
+    if (!items.any((item) => item.id == saved.id && draft.matches(item))) {
+      throw const RouteRuleWriteUnconfirmed();
+    }
+    setState(() {
+      _rules = items;
+      _loadError = null;
+    });
+  }
+
+  Future<bool> _configureGeoStrategy(
+    RoutingApi api,
+    int revision,
+    RouteRuleDraft draft,
+  ) async {
+    if (!_isCurrent(revision) || _strategyDialogs.isOpen) return false;
+    final result = await _strategyDialogs.show<bool>(
+      context,
+      (_) => _NewRuleStrategy(
+        name: draft.name,
+        load: api.loadRuleReferenceOptions,
+        onSave: (strategy, options) => _runWrite(
+          revision,
+          () => _confirmGeoDraft(
+            api,
+            revision,
+            draft,
+            () => api.createRule(draft, strategy: strategy, options: options),
+          ),
+          refreshOnSuccess: false,
+        ),
+        pick: (selected, onChanged) => _strategyDialogs.show<void>(
+          context,
+          (_) => SourceGroupPicker(
+            options: api.referenceNodes,
+            selected: selected,
+            onChanged: onChanged,
+          ),
+          nested: true,
+          dismissible: true,
+        ),
+      ),
+      dismissible: true,
+    );
+    if (result != true || !mounted || revision != _connectionRevision) {
+      return false;
+    }
+    AckwrapToastHost.show(
+      context,
+      '规则与代理策略已保存为草稿，尚未生效。',
+      kind: AckwrapToastKind.success,
+    );
+    return true;
+  }
+
+  Future<void> _addGeo() => _edit(null, true);
+
+  Future<void> _edit([DesktopRouteRule? rule, bool newGeo = false]) async {
     if (!_canWrite || (rule != null && !rule.canEdit)) return;
     final api = widget.api;
     await _withDialog<bool>(
       (_, revision) => _RuleEditor(
+        api: api,
+        newGeo: newGeo,
         existing: rule,
-        onSave: (draft) => _write(
-          revision,
-          () => rule == null
+        configureProxy: (draft) => _configureGeoStrategy(api, revision, draft),
+        onSave: (draft) {
+          Future<DesktopRouteRule> save() => rule == null
               ? api.createRule(draft)
-              : api.updateRule(rule, draft),
-          success: rule == null ? '规则草稿已添加，尚未生效。' : '规则草稿已更新，尚未生效。',
-          failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
-        ),
+              : api.updateRule(rule, draft);
+          return _write(
+            revision,
+            () => draft.type.isGeo
+                ? _confirmGeoDraft(api, revision, draft, save)
+                : save(),
+            success: rule == null ? '规则草稿已添加，尚未生效。' : '规则草稿已更新，尚未生效。',
+            failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
+            refreshOnSuccess: !draft.type.isGeo,
+          );
+        },
       ),
     );
   }
@@ -246,7 +343,7 @@ class _RoutingPageState extends State<RoutingPage> {
   }
 
   Future<void> _delete(DesktopRouteRule rule) async {
-    if (!_canWrite || !rule.canEdit) return;
+    if (!_canWrite || !rule.canDelete) return;
     final api = widget.api;
     await _withDialog<bool>(
       (_, _) => _DeleteRuleDialog(rule: rule),
@@ -389,6 +486,7 @@ class _RoutingPageState extends State<RoutingPage> {
                       Icons.filter_alt_outlined,
                       () => setState(() => _filtersOpen = !_filtersOpen),
                     ),
+                    ('GEO 规则', Icons.add, _canWrite ? _addGeo : null),
                     ('自定义规则', Icons.add, _canWrite ? _edit : null),
                     (
                       '刷新',
@@ -486,6 +584,7 @@ class _RoutingPageState extends State<RoutingPage> {
 }
 
 String _safeRoutingError(Object error, String fallback) => switch (error) {
+  RouteRuleWriteUnconfirmed() => '已提交，但未能从列表确认修改，请关闭弹窗后核对草稿。',
   RouteRuleChanged() => '规则已变化或不可修改，请关闭对话框（如有）并刷新列表。',
   ApiException(statusCode: 401) => '访问被拒绝，请检查连接设置中的 Token。',
   ApiException(statusCode: 403) => '服务拒绝了此操作，请检查连接权限或规则是否受保护。',

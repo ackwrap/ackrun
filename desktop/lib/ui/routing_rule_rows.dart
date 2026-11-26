@@ -5,6 +5,8 @@ String _manualTypeLabel(ManualRouteType type) => switch (type) {
   ManualRouteType.domainSuffix => '域名后缀',
   ManualRouteType.domainKeyword => '域名关键词',
   ManualRouteType.ipCidr => 'IP CIDR',
+  ManualRouteType.geoIp => 'GeoIP',
+  ManualRouteType.geoSite => 'GeoSite',
 };
 
 String _ruleName(DesktopRouteRule rule) => rule.isFinal ? '最终策略' : rule.name;
@@ -15,8 +17,6 @@ String _ruleTypeLabel(DesktopRouteRule rule) {
   return switch (rule.ruleType) {
     'source_ip_cidr' => '设备规则（DNS 跟随）',
     'process_name' => '进程名称',
-    'geoip' => 'GeoIP',
-    'geosite' => 'GeoSite',
     'rule_set' => '规则集',
     'mixed' => '混合规则',
     '' => '未知类型',
@@ -220,7 +220,7 @@ class _RoutingTable extends StatelessWidget {
     spacing: 8,
     runSpacing: 6,
     children: [
-      if (rule.canEdit) ...[
+      if (rule.canEdit)
         AckwrapActionButton(
           key: ValueKey('routing-edit:${rule.id}'),
           label: '编辑',
@@ -228,6 +228,7 @@ class _RoutingTable extends StatelessWidget {
           size: AckwrapButtonSize.row,
           onPressed: onEdit == null ? null : () => onEdit!(rule),
         ),
+      if (rule.canDelete)
         AckwrapActionButton(
           key: ValueKey('routing-delete:${rule.id}'),
           label: '删除',
@@ -236,7 +237,6 @@ class _RoutingTable extends StatelessWidget {
           variant: AckwrapButtonVariant.dangerAction,
           onPressed: onDelete == null ? null : () => onDelete!(rule),
         ),
-      ],
       AckwrapActionButton(
         key: ValueKey('routing-details:${rule.id}'),
         label: '查看',
