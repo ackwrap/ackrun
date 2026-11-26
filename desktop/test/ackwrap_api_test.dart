@@ -1,0 +1,452 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _token = 'synthetic-api-token+/%';
+const _time = 1700000000123;
+const _runtime = {
+  'status': 'running',
+  'version': 'synthetic-version',
+  'core_mode': 'embedded',
+  'platform': 'windows',
+  'proxy_port': 7890,
+  'core_uptime_seconds': 25,
+};
+
+void main() {
+  test('accepts only loopback HTTP origins and normalizes localhost', () {
+    expect(
+      AckwrapApi.parseBaseUri(' HTTP://localhost:8080/ ').toString(),
+      'http://127.0.0.1:8080',
+    );
+    expect(AckwrapApi.parseBaseUri('http://127.1.2.3').port, 80);
+    expect(
+      AckwrapApi.parseBaseUri('http://[0:0:0:0:0:0:0:1]:8080').host,
+      '::1',
+    );
+    for (final input in [
+      'https://127.0.0.1:8080',
+      '127.0.0.1:8080',
+      'http://127.0.0.1.remote.invalid',
+      'http://192.0.2.1',
+      'http://127.1',
+      'http://0.0.0.0',
+      'http://[::ffff:127.0.0.1]',
+      'http://[::2]',
+      'http://localhost.',
+      'http://synthetic-user:synthetic-password@127.0.0.1',
+      'http://@127.0.0.1',
+      'http://127.0.0.1?',
+      'http://127.0.0.1#',
+      'http://127.0.0.1/api/v1',
+      'http://127.0.0.1/temp/..',
+      'http://127.0.0.1//',
+      'http://127.0.0.1:0',
+      'http://127.0.0.1:65536',
+    ]) {
+      expect(
+        () => AckwrapApi.parseBaseUri(input),
+        throwsA(isA<ApiException>()),
+        reason: input,
+      );
+    }
+    expect(
+      () => AckwrapApi(baseUri: Uri.parse('http://192.0.2.1')),
+      throwsA(isA<ApiException>()),
+    );
+    expect(
+      () => AckwrapApi(
+        baseUri: Uri.parse('http://127.0.0.1'),
+        token: 'synthetic\r\nheader',
+      ),
+      throwsA(isA<ApiException>()),
+    );
+  });
+
+  test('reads runtime and config metadata with header-only auth', () async {
+    final calls = <String>[];
+    final base = await _serve((request) {
+      calls.add('${request.method} ${request.uri}');
+      expect(
+        request.headers.value(HttpHeaders.authorizationHeader),
+        'Bearer $_token',
+      );
+      expect(request.headers.value(HttpHeaders.cookieHeader), isNull);
+      request.response.cookies.add(Cookie('ackwrap_api_token', 'synthetic'));
+      return _json(
+        request,
+        request.uri.path.endsWith('/runtime')
+            ? _runtime
+            : {'has_config': true, 'file_name': 'active.json'},
+      );
+    });
+    final api = _api(base, token: _token);
+    final runtime = await api.getRuntime();
+    expect(runtime.status, 'running');
+    expect(runtime.isRunning, isTrue);
+    expect(runtime.version, 'synthetic-version');
+    expect(runtime.coreMode, 'embedded');
+    expect(runtime.platform, 'windows');
+    expect(runtime.proxyPort, 7890);
+    expect(runtime.coreUptimeSeconds, 25);
+    final config = await api.getConfig();
+    expect(config.hasConfig, isTrue);
+    expect(config.fileName, 'active.json');
+    expect(calls, [
+      'GET /api/v1/runtime',
+      'GET /api/v1/config/status?validate=false',
+    ]);
+  });
+
+  test(
+    'recognizes Ackwrap runtime state without requiring a version',
+    () async {
+      final responses = <Object>[
+        {'status': 'no_config', 'core_mode': 'embedded', 'platform': 'windows'},
+        {..._runtime, 'status': 'stopped', 'version': ''},
+        {'status': 'running', 'platform': 'windows'},
+        {..._runtime, 'core_mode': 'external'},
+        {..._runtime, 'status': 'ok'},
+        {..._runtime, 'platform': ' '},
+        {..._runtime, 'proxy_port': '7890'},
+        'not an Ackwrap server',
+      ];
+      var index = 0;
+      final base = await _serve((request) {
+        expect(request.headers.value(HttpHeaders.authorizationHeader), isNull);
+        return _json(request, responses[index++]);
+      });
+      final api = _api(base, token: '  ');
+      final missingVersion = await api.getRuntime();
+      expect(missingVersion.status, 'no_config');
+      expect(missingVersion.isRunning, isFalse);
+      expect(missingVersion.version, '');
+      expect(missingVersion.proxyPort, isNull);
+      expect(missingVersion.coreUptimeSeconds, isNull);
+      expect((await api.getRuntime()).version, '');
+      for (var i = 2; i < responses.length; i++) {
+        await expectLater(api.getRuntime(), throwsA(isA<ApiException>()));
+      }
+    },
+  );
+
+  test('posts core actions and PUTs a group name encoded once', () async {
+    const group = '策略 / Proxy+#?%2F';
+    const member = 'synthetic-node / 节点';
+    final calls = <String>[];
+    final base = await _serve((request) async {
+      calls.add('${request.method} ${request.uri}');
+      switch (request.method) {
+        case 'GET':
+          await _json(request, {
+            'proxies': {
+              group: {
+                'type': 'Selector',
+                'all': [member, 'DIRECT'],
+                'now': 'DIRECT',
+              },
+              'Auto': {
+                'type': 'URLTest',
+                'all': [member],
+                'now': '',
+              },
+              'DIRECT': {'type': 'Direct'},
+            },
+          });
+        case 'PUT':
+          expect(request.uri.pathSegments.last, group);
+          expect(request.uri.pathSegments.length, 5);
+          expect(request.headers.contentType?.mimeType, 'application/json');
+          expect(jsonDecode(await utf8.decoder.bind(request).join()), {
+            'name': member,
+          });
+          request.response.statusCode = HttpStatus.noContent;
+          await request.response.close();
+        default:
+          expect(await utf8.decoder.bind(request).join(), isEmpty);
+          await _json(request, {'success': true, 'message': 'ignored'});
+      }
+    });
+    final api = _api(base);
+    for (final action in CoreAction.values) {
+      await api.runCoreAction(action);
+    }
+    final groups = await api.getGroups();
+    expect(groups.map((group) => group.name), [group, 'Auto']);
+    expect(groups.first.members, [member, 'DIRECT']);
+    expect(groups.first.selected, 'DIRECT');
+    expect(groups.first.isSelectable, isTrue);
+    expect(groups.last.selected, isNull);
+    expect(groups.last.isSelectable, isFalse);
+    await api.selectProxy(group, member);
+    await expectLater(
+      api.selectProxy('..', member),
+      throwsA(isA<ApiException>()),
+    );
+    expect(calls, [
+      'POST /api/v1/core/start',
+      'POST /api/v1/core/stop',
+      'POST /api/v1/core/reload-config',
+      'GET /api/v1/clash/proxies',
+      'PUT /api/v1/clash/proxies/${Uri.encodeComponent(group)}',
+    ]);
+  });
+
+  test(
+    'preserves HTTP error status without exposing server messages',
+    () async {
+      var status = HttpStatus.unauthorized;
+      final base = await _serve(
+        (request) => _json(request, {
+          'error': {'message': 'Bearer $_token'},
+        }, status: status),
+      );
+      final api = _api(base, token: _token);
+      for (final code in [401, 403, 404, 502]) {
+        status = code;
+        await expectLater(api.getRuntime(), throwsA(_httpFailure(code)));
+      }
+      status = 401;
+      await expectLater(api.events().toList(), throwsA(_httpFailure(401)));
+    },
+  );
+
+  test('does not report success for unconfirmed action responses', () async {
+    final base = await _serve(
+      (request) =>
+          _json(request, {'success': false, 'message': 'Bearer $_token'}),
+    );
+    final api = _api(base, token: _token);
+    await expectLater(
+      api.runCoreAction(CoreAction.stop),
+      throwsA(_httpFailure(null)),
+    );
+    await expectLater(
+      api.selectProxy('Group', 'Node'),
+      throwsA(_httpFailure(null)),
+    );
+  });
+
+  test('never follows HTTP or WebSocket redirects', () async {
+    var redirectHits = 0;
+    final target = await _serve((request) {
+      redirectHits++;
+      return _json(request, _runtime);
+    });
+    final base = await _serve((request) async {
+      request.response.statusCode = HttpStatus.temporaryRedirect;
+      request.response.headers.set(
+        HttpHeaders.locationHeader,
+        target.replace(path: '/redirect-target').toString(),
+      );
+      await request.response.close();
+    });
+    final api = _api(base, token: _token);
+    await expectLater(api.getRuntime(), throwsA(_httpFailure(307)));
+    await expectLater(api.events().toList(), throwsA(_httpFailure(307)));
+    expect(redirectHits, 0);
+  });
+
+  test('rejects oversized chunked bodies and closes active requests', () async {
+    final received = Completer<void>();
+    final base = await _serve((request) async {
+      if (request.uri.path.endsWith('/runtime')) {
+        received.complete();
+        return;
+      }
+      request.response.headers.chunkedTransferEncoding = true;
+      request.response.add(Uint8List(2 * 1024 * 1024 + 1));
+      try {
+        await request.response.close();
+      } on IOException {
+        // The client can close before the mock finishes writing.
+      }
+    });
+    final api = _api(base);
+    await expectLater(
+      api.getConfig(),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.message,
+          'message',
+          contains('过大'),
+        ),
+      ),
+    );
+    final pending = api.getRuntime();
+    final failure = expectLater(pending, throwsA(isA<ApiException>()));
+    await received.future;
+    api.close();
+    await failure.timeout(const Duration(seconds: 2));
+    await expectLater(api.getRuntime(), throwsA(isA<ApiException>()));
+  });
+
+  test(
+    'maps both log histories and hides credentials in text and tags',
+    () async {
+      final calls = <String>[];
+      final base = await _serve((request) {
+        calls.add('${request.method} ${request.uri}');
+        return _json(request, [
+          if (request.uri.path.endsWith('/core'))
+            {
+              'id': 1,
+              'time': _time,
+              'level': 'info',
+              'line':
+                  'connected via vless://synthetic-uuid@node.invalid and $_token',
+            }
+          else
+            {
+              'id': 2,
+              'time': _time + 1,
+              'level': 'warn',
+              'message':
+                  r'Bearer synthetic-other password="synthetic \"pass\"" ready',
+              'tag': 'config.token=$_token',
+            },
+        ]);
+      });
+      final api = _api(base, token: _token);
+      final core = (await api.getLogs(LogSource.core)).single;
+      final app = (await api.getLogs(LogSource.app, limit: 17)).single;
+      expect(core.id, 1);
+      expect(core.time.millisecondsSinceEpoch, _time);
+      expect(core.level, 'info');
+      expect(core.message, 'connected via [REDACTED] and [REDACTED]');
+      expect(core.tag, isNull);
+      expect(app.id, 2);
+      expect(app.time.millisecondsSinceEpoch, _time + 1);
+      expect(app.level, 'warn');
+      expect(app.message, 'Bearer [REDACTED] password=[REDACTED] ready');
+      expect(app.tag, 'config.token=[REDACTED]');
+      expect(calls, [
+        'GET /api/v1/logs/core?limit=200',
+        'GET /api/v1/logs/tool?limit=17',
+      ]);
+    },
+  );
+
+  test(
+    'streams status and sanitized logs; cancellation allows a fresh socket',
+    () async {
+      var connections = 0;
+      final firstClosed = Completer<void>();
+      final secondClosed = Completer<void>();
+      final base = await _serve((request) async {
+        expect(request.method, 'GET');
+        expect(request.uri.toString(), '/api/v1/realtime/ws');
+        expect(
+          request.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer $_token',
+        );
+        final socket = await WebSocketTransformer.upgrade(request);
+        addTearDown(() => socket.close());
+        final closed = connections++ == 0 ? firstClosed : secondClosed;
+        socket.listen((_) {}, onDone: closed.complete);
+        socket.add('{bad-json');
+        socket.add([0, 1]);
+        socket.add(jsonEncode({'type': 'unrelated', 'data': null}));
+        socket.add(jsonEncode({'type': 'core.log', 'data': 'malformed data'}));
+        socket.add(
+          jsonEncode({'type': 'core.status', 'data': 'x' * (1024 * 1024)}),
+        );
+        socket.add(jsonEncode({'type': 'runtime.status', 'data': _runtime}));
+        socket.add(
+          jsonEncode({
+            'type': 'core.status',
+            'data': {'status': 'running'},
+          }),
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'config.status',
+            'data': {'has_config': true},
+          }),
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'core.log',
+            'data': {
+              'id': 1,
+              'time': _time,
+              'level': 'info',
+              'line': 'connected',
+            },
+          }),
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'tool.log',
+            'data': {
+              'id': 2,
+              'time': _time + 1,
+              'level': 'warn',
+              'message': 'access_token=$_token',
+              'tag': 'runtime.check',
+            },
+          }),
+        );
+      });
+      final api = _api(base, token: _token);
+      final first = await api.events().take(5).toList();
+      expect(first.map((event) => event.type), [
+        'runtime.status',
+        'core.status',
+        'config.status',
+        'core.log',
+        'tool.log',
+      ]);
+      expect(first.first.log, isNull);
+      expect(first[3].log?.message, 'connected');
+      expect(first.last.log?.message, 'access_token=[REDACTED]');
+      expect(first.last.log?.tag, 'runtime.check');
+      await firstClosed.future.timeout(const Duration(seconds: 2));
+
+      final second = StreamIterator(api.events());
+      addTearDown(second.cancel);
+      expect(await second.moveNext(), isTrue);
+      expect(second.current.type, 'runtime.status');
+      api.close();
+      await secondClosed.future.timeout(const Duration(seconds: 2));
+      expect(connections, 2);
+      expect(await api.events().isEmpty, isTrue);
+    },
+  );
+}
+
+Future<Uri> _serve(Future<void> Function(HttpRequest) handle) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen(handle);
+  return Uri(scheme: 'http', host: '127.0.0.1', port: server.port);
+}
+
+AckwrapApi _api(Uri base, {String? token}) {
+  final api = AckwrapApi(baseUri: base, token: token);
+  addTearDown(api.close);
+  return api;
+}
+
+Future<void> _json(
+  HttpRequest request,
+  Object? data, {
+  int status = HttpStatus.ok,
+}) async {
+  request.response.statusCode = status;
+  request.response.headers.contentType = ContentType.json;
+  request.response.write(jsonEncode(data));
+  await request.response.close();
+}
+
+Matcher _httpFailure(int? status) => isA<ApiException>()
+    .having((error) => error.statusCode, 'statusCode', status)
+    .having(
+      (error) => error.toString(),
+      'description',
+      isNot(contains(_token)),
+    );

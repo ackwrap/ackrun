@@ -1,0 +1,519 @@
+import 'dart:async';
+
+import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('loads overview and serializes core commands through readback', (
+    tester,
+  ) async {
+    final initialRuntime = Completer<RuntimeInfo>();
+    final boot = Completer<void>();
+    final api = _FakeApi()..writeCore = (_) => boot.future;
+    api.readRuntime = () => initialRuntime.future;
+
+    await tester.pumpWidget(_app(api));
+    expect(find.text('正在连接'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(api.configReads, 0);
+
+    api.readRuntime = null;
+    initialRuntime.complete(_runtime('stopped'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机服务已连接'), findsOneWidget);
+    expect(find.text('已停止'), findsOneWidget);
+    expect(find.text('test-core-1'), findsOneWidget);
+    expect(find.text('7890'), findsOneWidget);
+    expect(find.text('active.json'), findsOneWidget);
+    expect(api.logReads, isEmpty);
+
+    await tester.tap(find.text('启动'));
+    await tester.pump();
+    expect(find.text('正在启动核心…'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.ancestor(
+              of: find.text('启动'),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is FilledButton,
+              ),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(api.coreWrites, [CoreAction.start]);
+
+    final readback = Completer<RuntimeInfo>();
+    api
+      ..runtime = _runtime('running')
+      ..writeCore = (action) async {
+        if (action == CoreAction.stop) api.runtime = _runtime('stopped');
+      };
+    api.readRuntime = () => readback.future;
+    boot.complete();
+    await tester.pump();
+    expect(find.text('正在启动核心…'), findsOneWidget);
+    api.readRuntime = null;
+    readback.complete(api.runtime);
+    await tester.pumpAndSettle();
+    expect(find.text('运行中'), findsOneWidget);
+    expect(find.text('启动核心成功。'), findsOneWidget);
+
+    await tester.tap(find.text('重载'));
+    await tester.pumpAndSettle();
+    expect(find.text('重载配置成功。'), findsOneWidget);
+    await tester.tap(find.text('停止'));
+    await tester.pumpAndSettle();
+    expect(find.text('已停止'), findsOneWidget);
+    await tester.tap(find.text('重载'));
+    await tester.pumpAndSettle();
+    expect(find.text('已停止'), findsOneWidget);
+    expect(api.coreWrites, [
+      CoreAction.start,
+      CoreAction.reload,
+      CoreAction.stop,
+      CoreAction.reload,
+    ]);
+  });
+
+  testWidgets('coalesces related realtime status events into one refresh', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final runtimeReads = api.runtimeReads;
+    final configReads = api.configReads;
+    api
+      ..runtime = _runtime('running')
+      ..config = const ConfigInfo(hasConfig: true, fileName: 'changed.json')
+      ..emit(const RealtimeEvent(type: 'runtime.status'))
+      ..emit(const RealtimeEvent(type: 'core.status'))
+      ..emit(const RealtimeEvent(type: 'config.status'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('运行中'), findsOneWidget);
+    expect(find.text('changed.json'), findsOneWidget);
+    expect(api.runtimeReads, runtimeReads + 1);
+    expect(api.configReads, configReads + 1);
+    expect(api.logReads, isEmpty);
+  });
+
+  testWidgets('accepts only explicit local addresses and masks auth errors', (
+    tester,
+  ) async {
+    const fixtureToken = 'fixture-token-not-an-actual-secret';
+    final denied = _FakeApi()
+      ..readRuntime = () async =>
+          throw const ApiException('invalid $fixtureToken', statusCode: 401);
+    final allowed = _FakeApi();
+    final connections = <({Uri uri, String? token})>[];
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1',
+        apiFactory: (uri, token) {
+          connections.add((uri: uri, token: token));
+          return token == null ? allowed : denied;
+        },
+      ),
+    );
+    expect(find.text('本机服务离线'), findsOneWidget);
+    expect(find.textContaining('请填写 Ackwrap 管理端口'), findsOneWidget);
+    expect(connections, isEmpty);
+
+    await _openSettings(tester);
+    final address = find.byType(TextFormField).at(0);
+    final token = find.byType(TextFormField).at(1);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText).at(1)).obscureText,
+      isTrue,
+    );
+    await tester.enterText(address, 'http://192.0.2.10:8080');
+    await tester.tap(find.text('连接'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请输入本机管理地址'), findsOneWidget);
+    expect(connections, isEmpty);
+
+    await tester.enterText(address, 'localhost:8081');
+    await tester.enterText(token, fixtureToken);
+    await tester.tap(find.text('连接'));
+    await tester.pumpAndSettle();
+    expect(connections.single.uri, Uri.parse('http://127.0.0.1:8081'));
+    expect(connections.single.token, fixtureToken);
+    expect(find.textContaining('访问被拒绝'), findsOneWidget);
+    expect(find.textContaining(fixtureToken), findsNothing);
+
+    await _openSettings(tester);
+    final tokenField = tester.widget<EditableText>(
+      find.byType(EditableText).at(1),
+    );
+    expect(tokenField.controller.text, isEmpty);
+    await tester.tap(find.text('连接'));
+    await tester.pumpAndSettle();
+    expect(connections.last.token, isNull);
+    expect(denied.closed, isTrue);
+    expect(find.text('本机服务已连接'), findsOneWidget);
+  });
+
+  testWidgets(
+    'old connection completion cannot publish status after replacing it',
+    (tester) async {
+      final delayed = Completer<RuntimeInfo>();
+      final old = _FakeApi()..readRuntime = () => delayed.future;
+      final fresh = _FakeApi()
+        ..runtime = _runtime('running', version: 'new-core')
+        ..config = const ConfigInfo(hasConfig: true, fileName: 'new.json');
+      await tester.pumpWidget(
+        AckwrapDesktopApp(
+          initialEndpoint: '127.0.0.1:8080',
+          apiFactory: (uri, _) => uri.port == 8080 ? old : fresh,
+        ),
+      );
+      expect(find.text('正在连接'), findsOneWidget);
+      await tester.tap(find.byTooltip('连接设置'));
+      // The old connection renders an indeterminate progress bar.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        '127.0.0.1:8081',
+      );
+      await tester.tap(find.text('连接'));
+      await tester.pumpAndSettle();
+
+      expect(old.closed, isTrue);
+      expect(find.text('new-core'), findsOneWidget);
+      expect(find.text('new.json'), findsOneWidget);
+      delayed.complete(_runtime('stopped', version: 'old-core'));
+      await tester.pumpAndSettle();
+      expect(old.configReads, 0);
+      expect(find.text('old-core'), findsNothing);
+      expect(find.text('new-core'), findsOneWidget);
+    },
+  );
+
+  testWidgets('only Selector groups send a runtime member selection', (
+    tester,
+  ) async {
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..groups = const [
+        ProxyGroup(
+          name: 'Hand pick',
+          type: 'Selector',
+          members: ['Alpha', 'Beta'],
+          selected: 'Alpha',
+        ),
+        ProxyGroup(
+          name: 'Auto',
+          type: 'URLTest',
+          members: ['Gamma', 'Delta'],
+          selected: 'Gamma',
+        ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    expect(api.groupReads, 0);
+    await _navigate(tester, '策略组');
+
+    await tester.tap(find.text('Auto'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('URLTest'), findsOneWidget);
+    expect(api.proxyWrites, isEmpty);
+
+    await tester.tap(find.text('Hand pick'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前'), findsOneWidget);
+    await tester.tap(find.text('Beta'));
+    await tester.pumpAndSettle();
+    expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
+    expect(api.coreWrites, isEmpty);
+    expect(find.textContaining('当前 Beta'), findsOneWidget);
+    expect(find.text('已切换策略组成员，未修改配置文件。'), findsOneWidget);
+  });
+
+  testWidgets(
+    'log source switching discards stale history and merges live rows',
+    (tester) async {
+      final coreHistory = Completer<List<LogEntry>>();
+      final appHistory = Completer<List<LogEntry>>();
+      final api = _FakeApi()
+        ..readLogs = (source) => switch (source) {
+          LogSource.core => coreHistory.future,
+          LogSource.app => appHistory.future,
+        };
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      api.emit(const RealtimeEvent(type: 'runtime.status'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.logReads, isEmpty);
+
+      await tester.tap(find.text('日志').first);
+      await tester.pump();
+      expect(find.text('正在读取日志历史…'), findsOneWidget);
+      await tester.tap(find.text('应用'));
+      await tester.pump();
+      coreHistory.complete([_log(10, 'old core result')]);
+      await tester.pump();
+      expect(api.logReads, [LogSource.core, LogSource.app]);
+
+      api.emit(
+        RealtimeEvent(type: 'core.log', log: _log(12, 'ignored source')),
+      );
+      api.emit(
+        RealtimeEvent(type: 'tool.log', log: _log(10, 'overlapping row')),
+      );
+      api.emit(
+        RealtimeEvent(type: 'tool.log', log: _log(11, 'new live app row')),
+      );
+      await tester.pump();
+      appHistory.complete([
+        _log(9, 'history app row'),
+        _log(10, 'overlapping row'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('old core result'), findsNothing);
+      expect(find.text('ignored source'), findsNothing);
+      expect(find.text('overlapping row'), findsOneWidget);
+      expect(find.text('new live app row'), findsOneWidget);
+      expect(find.text('history app row'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('new live app row')).dy,
+        lessThan(tester.getTopLeft(find.text('history app row')).dy),
+      );
+    },
+  );
+
+  testWidgets(
+    'realtime disconnect polls only visible resources and reconnects',
+    (tester) async {
+      final api = _FakeApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      api.emit(const RealtimeEvent(type: 'runtime.status'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.eventAttempts, 1);
+      final runtimeReads = api.runtimeReads;
+      await tester.pump(const Duration(seconds: 20));
+      expect(api.runtimeReads, runtimeReads);
+
+      api.disconnect();
+      await tester.pump();
+      api.runtime = _runtime('running');
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('运行中'), findsOneWidget);
+      expect(api.eventAttempts, 2);
+      expect(api.logReads, isEmpty);
+
+      await _navigate(tester, '日志');
+      expect(api.logReads, [LogSource.core]);
+      api
+        ..emit(const RealtimeEvent(type: 'runtime.status'))
+        ..readLogs = (source) async => [_log(2, 'fallback log history')];
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('实时更新'), findsOneWidget);
+      api.failEvents();
+      await tester.pumpAndSettle();
+      expect(find.text('定时刷新'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(api.eventAttempts, 3);
+      expect(find.text('fallback log history'), findsOneWidget);
+    },
+  );
+
+  testWidgets('history and live buffers retain only the latest 200 entries', (
+    tester,
+  ) async {
+    final pendingHistory = Completer<List<LogEntry>>();
+    final api = _FakeApi()..readLogs = (source) => pendingHistory.future;
+    final session = DesktopSession((_, _) => api)
+      ..connectInitial('127.0.0.1:8080', null)
+      ..goTo(DesktopPage.logs);
+    try {
+      await tester.pump();
+      expect(api.logLimits, [DesktopSession.logLimit]);
+      for (var id = 101; id <= 350; id++) {
+        api.emit(RealtimeEvent(type: 'core.log', log: _log(id, 'entry $id')));
+      }
+      api.emit(RealtimeEvent(type: 'core.log', log: _log(350, 'x' * 16000)));
+      await tester.pump();
+      expect(session.logs.length, DesktopSession.logLimit);
+      pendingHistory.complete([
+        for (var id = 1; id <= 105; id++) _log(id, 'entry $id'),
+      ]);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(session.logs.length, DesktopSession.logLimit);
+      expect(session.logs.first.id, 350);
+      expect(session.logs.first.message.length, 8192);
+      expect(session.logs.first.message, endsWith('…'));
+      expect(session.logs.last.id, 151);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  testWidgets(
+    'narrow dark windows keep navigation and the settings dialog usable',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(350, 470);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await tester.pumpWidget(_app(_FakeApi()));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(
+        Theme.of(tester.element(find.byType(NavigationBar))).brightness,
+        Brightness.dark,
+      );
+      await _navigate(tester, '日志');
+      expect(find.text('没有日志记录。'), findsOneWidget);
+      await _openSettings(tester);
+      expect(find.text('本机服务连接'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Widget _app(_FakeApi api) => AckwrapDesktopApp(
+  initialEndpoint: 'http://127.0.0.1:8080',
+  apiFactory: (_, _) => api,
+);
+
+Future<void> _openSettings(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('连接设置'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _navigate(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label).first);
+  await tester.pumpAndSettle();
+}
+
+RuntimeInfo _runtime(String status, {String version = 'test-core-1'}) =>
+    RuntimeInfo(
+      status: status,
+      version: version,
+      coreMode: 'embedded',
+      platform: 'windows',
+      proxyPort: 7890,
+      coreUptimeSeconds: status == 'running' ? 123 : null,
+    );
+
+LogEntry _log(int id, String message) => LogEntry(
+  id: id,
+  time: DateTime.utc(2026, 11, 1, 0, 0, id),
+  level: 'info',
+  message: message,
+);
+
+class _FakeApi implements DesktopApi {
+  RuntimeInfo runtime = _runtime('stopped');
+  ConfigInfo config = const ConfigInfo(
+    hasConfig: true,
+    fileName: 'active.json',
+  );
+  List<ProxyGroup> groups = [];
+
+  Future<RuntimeInfo> Function()? readRuntime;
+  Future<void> Function(CoreAction)? writeCore;
+  Future<List<LogEntry>> Function(LogSource)? readLogs;
+
+  final coreWrites = <CoreAction>[];
+  final proxyWrites = <({String group, String member})>[];
+  final logReads = <LogSource>[];
+  final logLimits = <int>[];
+  final _streams = <StreamController<RealtimeEvent>>[];
+  int runtimeReads = 0;
+  int configReads = 0;
+  int groupReads = 0;
+  bool closed = false;
+
+  int get eventAttempts => _streams.length;
+
+  void emit(RealtimeEvent event) => _streams.last.add(event);
+
+  void disconnect() => unawaited(_streams.last.close());
+
+  void failEvents() =>
+      _streams.last.addError(const ApiException('socket failed'));
+
+  @override
+  Future<RuntimeInfo> getRuntime() async {
+    runtimeReads++;
+    return readRuntime == null ? runtime : await readRuntime!();
+  }
+
+  @override
+  Future<ConfigInfo> getConfig() async {
+    configReads++;
+    return config;
+  }
+
+  @override
+  Future<void> runCoreAction(CoreAction action) async {
+    coreWrites.add(action);
+    await writeCore?.call(action);
+  }
+
+  @override
+  Future<List<ProxyGroup>> getGroups() async {
+    groupReads++;
+    return groups;
+  }
+
+  @override
+  Future<void> selectProxy(String group, String member) async {
+    proxyWrites.add((group: group, member: member));
+    groups = [
+      for (final item in groups)
+        if (item.name == group)
+          ProxyGroup(
+            name: item.name,
+            type: item.type,
+            members: item.members,
+            selected: member,
+          )
+        else
+          item,
+    ];
+  }
+
+  @override
+  Future<List<LogEntry>> getLogs(LogSource source, {int limit = 200}) async {
+    logReads.add(source);
+    logLimits.add(limit);
+    return readLogs == null ? [] : await readLogs!(source);
+  }
+
+  @override
+  Stream<RealtimeEvent> events() {
+    final controller = StreamController<RealtimeEvent>();
+    _streams.add(controller);
+    return controller.stream;
+  }
+
+  @override
+  void close() {
+    closed = true;
+    for (final stream in _streams) {
+      if (!stream.isClosed) unawaited(stream.close());
+    }
+  }
+}

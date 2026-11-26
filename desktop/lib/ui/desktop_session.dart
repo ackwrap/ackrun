@@ -1,0 +1,681 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart';
+
+import '../ackwrap_api.dart';
+
+enum DesktopPage { overview, groups, logs }
+
+enum ConnectionStatus { checking, online, offline }
+
+class EndpointError implements Exception {
+  const EndpointError(this.message);
+
+  final String message;
+}
+
+Uri parseDesktopEndpoint(String input) {
+  final value = input.trim();
+  final address = value.contains('://') ? value : 'http://$value';
+  final uri = Uri.tryParse(address);
+  const invalid = EndpointError('请输入本机管理地址，例如 http://127.0.0.1:8080。');
+  if (uri == null || uri.host.isEmpty) throw invalid;
+
+  // The Uri object can normalize an explicitly entered default port away.
+  final authority = address
+      .substring(address.indexOf('://') + 3)
+      .split(RegExp(r'[/#?]'))
+      .first;
+  final hostAndPort = authority.split('@').last;
+  final portPart = hostAndPort.startsWith('[')
+      ? hostAndPort.substring(hostAndPort.indexOf(']') + 1)
+      : hostAndPort;
+  if (!portPart.contains(':') || portPart.endsWith(':')) {
+    throw const EndpointError('请填写 Ackwrap 管理端口，例如 127.0.0.1:8080。');
+  }
+
+  try {
+    return AckwrapApi.parseBaseUri(address);
+  } catch (_) {
+    throw invalid;
+  }
+}
+
+String describeEndpoint(Uri uri) {
+  final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+  return '${uri.scheme}://$host:${uri.port}';
+}
+
+typedef DesktopApiFactory = DesktopApi Function(Uri baseUri, String? token);
+
+typedef OperationResult = ({String message, bool succeeded});
+
+/// UI state and request ownership for one desktop window.
+class DesktopSession extends ChangeNotifier {
+  DesktopSession(this._createApi);
+
+  static const logLimit = 200;
+  static const _fallbackInterval = Duration(seconds: 10);
+  static const _eventDebounce = Duration(milliseconds: 250);
+  static const _logDebounce = Duration(milliseconds: 100);
+
+  final DesktopApiFactory _createApi;
+  _Connection? _connection;
+  String? _setupError;
+  int _viewRevision = 0;
+  DesktopPage _page = DesktopPage.overview;
+  LogSource _logSource = LogSource.core;
+
+  DesktopPage get page => _page;
+  LogSource get logSource => _logSource;
+  Uri? get endpoint => _connection?.endpoint;
+  Object? get connectionIdentity => _connection;
+  ConnectionStatus get status =>
+      _connection?.status ?? ConnectionStatus.offline;
+  bool get isOnline => status == ConnectionStatus.online;
+  bool get realtimeLive => _connection?.realtimeLive ?? false;
+  String? get connectionError => _connection?.error ?? _setupError;
+  RuntimeInfo? get runtime => _connection?.runtime;
+  ConfigInfo? get config => _connection?.config;
+  String? get configError => _connection?.configError;
+  List<ProxyGroup>? get groups => _connection?.groups;
+  String? get groupsError => _connection?.groupsError;
+  bool get logsLoaded => _connection?.logsLoaded ?? false;
+  String? get logsError => _connection?.logsError;
+  List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
+  String? get pendingAction => _connection?.write?.label;
+  OperationResult? get lastOperation => _connection?.lastOperation;
+
+  void connectInitial(String address, String? token) {
+    try {
+      connect(parseDesktopEndpoint(address), token);
+    } on EndpointError catch (error) {
+      _setupError = error.message;
+      notifyListeners();
+    }
+  }
+
+  void connect(Uri endpoint, String? token) {
+    _detach();
+    _setupError = null;
+    try {
+      final connection = _Connection(endpoint, _createApi(endpoint, token));
+      _connection = connection;
+      connection.fallback = Timer.periodic(_fallbackInterval, (_) {
+        if (!_current(connection) || connection.realtimeLive) return;
+        _requestVisible(connection);
+      });
+      _requestVisible(connection, includeConfig: true);
+    } catch (_) {
+      _setupError = '无法使用当前连接设置，请检查管理地址和 Token 格式。';
+    }
+    notifyListeners();
+  }
+
+  void goTo(DesktopPage page) {
+    if (_page == page) return;
+    _page = page;
+    _changeView();
+  }
+
+  void showLogs(LogSource source) {
+    if (_logSource == source) return;
+    _logSource = source;
+    _changeView();
+  }
+
+  void _changeView() {
+    _viewRevision++;
+    final connection = _connection;
+    if (connection != null) {
+      connection.pending.removeAll([_Read.groups, _Read.logs]);
+      connection.eventReads.removeAll([_Read.groups, _Read.logs]);
+      connection.groups = null;
+      connection.groupsError = null;
+      connection.clearLogs();
+      if (isOnline) {
+        _request(connection, [_visibleRead]);
+      }
+    }
+    notifyListeners();
+  }
+
+  void refresh() {
+    if (_connection case final connection?) {
+      _requestVisible(connection);
+    }
+  }
+
+  _Read get _visibleRead => switch (page) {
+    DesktopPage.overview => _Read.config,
+    DesktopPage.groups => _Read.groups,
+    DesktopPage.logs => _Read.logs,
+  };
+
+  void _requestVisible(_Connection connection, {bool includeConfig = false}) {
+    _request(connection, [
+      _Read.runtime,
+      if (includeConfig) _Read.config,
+      _visibleRead,
+    ]);
+  }
+
+  bool canRunCoreAction(CoreAction action) {
+    final connection = _connection;
+    return connection != null &&
+        connection.write == null &&
+        _coreActionAvailable(connection, action);
+  }
+
+  bool _coreActionAvailable(_Connection connection, CoreAction action) {
+    final runtime = connection.runtime;
+    if (connection.status != ConnectionStatus.online || runtime == null) {
+      return false;
+    }
+    return switch (action) {
+      CoreAction.start =>
+        (runtime.status == 'stopped' || runtime.status == 'error') &&
+            connection.config?.hasConfig == true,
+      CoreAction.stop => runtime.isRunning,
+      CoreAction.reload =>
+        (runtime.isRunning || runtime.status == 'stopped') &&
+            connection.config?.hasConfig == true,
+    };
+  }
+
+  void runCoreAction(CoreAction action) {
+    if (!canRunCoreAction(action)) return;
+    _enqueueWrite(_connection!, _CoreWrite(action));
+  }
+
+  bool get canSelectProxy =>
+      isOnline && runtime?.isRunning == true && pendingAction == null;
+
+  void selectProxy(Object? owner, ProxyGroup group, String member) {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        page != DesktopPage.groups ||
+        !canSelectProxy) {
+      return;
+    }
+    final latest = _findGroup(connection, group.name);
+    if (latest == null ||
+        !latest.isSelectable ||
+        !latest.members.contains(member)) {
+      connection.lastOperation = (message: '策略组已更新，请重新选择成员。', succeeded: false);
+      notifyListeners();
+      return;
+    }
+    if (latest.selected != member) {
+      _enqueueWrite(connection, _ProxyWrite(group.name, member));
+    }
+  }
+
+  ProxyGroup? _findGroup(_Connection connection, String name) {
+    return connection.groups?.where((group) => group.name == name).firstOrNull;
+  }
+
+  void clearOperation() {
+    _connection?.lastOperation = null;
+    notifyListeners();
+  }
+
+  bool _current(_Connection connection) => identical(connection, _connection);
+
+  void _enqueueWrite(_Connection connection, _Write write) {
+    connection.write = write;
+    connection.writeQueued = true;
+    connection.lastOperation = null;
+    notifyListeners();
+    _startWork(connection);
+  }
+
+  void _request(_Connection connection, Iterable<_Read> reads) {
+    if (!_current(connection)) return;
+    connection.pending.addAll(reads);
+    _startWork(connection);
+  }
+
+  // Serialize REST per connection. A Set coalesces repeated WS, timer and UI
+  // requests while the worker is busy, without losing the last invalidation.
+  void _startWork(_Connection connection) {
+    if (!connection.working && _current(connection)) {
+      connection.working = true;
+      unawaited(_drain(connection));
+    }
+  }
+
+  Future<void> _drain(_Connection connection) async {
+    try {
+      while (_current(connection)) {
+        if (connection.writeQueued) {
+          connection.writeQueued = false;
+          await _applyWrite(connection, connection.write!);
+          continue;
+        }
+        final read = _Read.values
+            .where(connection.pending.contains)
+            .firstOrNull;
+        if (read == null) break;
+        connection.pending.remove(read);
+        switch (read) {
+          case _Read.runtime:
+            await _readRuntime(connection);
+          case _Read.config:
+            await _readConfig(connection);
+          case _Read.groups:
+            await _readGroups(connection);
+          case _Read.logs:
+            await _readLogs(connection);
+        }
+      }
+    } finally {
+      connection.working = false;
+    }
+  }
+
+  Future<void> _readRuntime(_Connection connection) async {
+    try {
+      final runtime = await connection.api.getRuntime();
+      if (!_current(connection)) return;
+      final wasOnline = isOnline;
+      final coreChanged = connection.runtime?.status != runtime.status;
+      connection.runtime = runtime;
+      connection.status = ConnectionStatus.online;
+      connection.error = null;
+      if (!wasOnline) {
+        connection.pending.add(_Read.config);
+        connection.pending.add(_visibleRead);
+      }
+      if (!runtime.isRunning) {
+        connection.groups = null;
+        connection.groupsError = null;
+      } else if (coreChanged && page == DesktopPage.groups) {
+        connection.pending.add(_Read.groups);
+      }
+      _ensureEvents(connection);
+    } catch (error) {
+      if (!_current(connection)) return;
+      connection.status = ConnectionStatus.offline;
+      connection.error = _errorMessage(
+        error,
+        '无法读取本机 Ackwrap 状态，请确认服务已运行且管理端口正确。',
+      );
+      connection.runtime = null;
+      connection.config = null;
+      connection.configError = null;
+      connection.groups = null;
+      connection.groupsError = null;
+      connection.clearLogs();
+      _dropEvents(connection);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readConfig(_Connection connection) async {
+    if (!isOnline) return;
+    try {
+      final config = await connection.api.getConfig();
+      if (!_current(connection)) return;
+      connection.config = config;
+      connection.configError = null;
+    } catch (error) {
+      if (!_current(connection)) return;
+      connection.config = null;
+      connection.configError = _errorMessage(error, '读取活跃配置失败，请刷新重试。');
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readGroups(_Connection connection) async {
+    if (page != DesktopPage.groups || runtime?.isRunning != true) return;
+    final revision = _viewRevision;
+    bool currentView() => _current(connection) && revision == _viewRevision;
+    try {
+      final groups = await connection.api.getGroups();
+      if (!currentView()) return;
+      connection.groups = List.unmodifiable(groups);
+      connection.groupsError = null;
+    } catch (error) {
+      if (!currentView()) return;
+      connection.groups = null;
+      connection.groupsError = _errorMessage(error, '读取策略组失败，请刷新重试。');
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readLogs(_Connection connection) async {
+    if (page != DesktopPage.logs || !isOnline) return;
+    final revision = _viewRevision;
+    final source = logSource;
+    final arrivedDuringHistory = _LogBuffer();
+    connection.duringHistory = arrivedDuringHistory;
+    bool currentView() => _current(connection) && revision == _viewRevision;
+    try {
+      final history = await connection.api.getLogs(source, limit: logLimit);
+      if (!currentView()) return;
+      connection.logs = _LogBuffer()
+        ..addAll(history)
+        ..addAll(arrivedDuringHistory.entries);
+      connection.logsLoaded = true;
+      connection.logsError = null;
+    } catch (error) {
+      if (!currentView()) return;
+      connection.logsError = _errorMessage(error, '读取日志历史失败，请刷新重试。');
+    } finally {
+      if (identical(connection.duringHistory, arrivedDuringHistory)) {
+        connection.duringHistory = null;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> _applyWrite(_Connection connection, _Write write) async {
+    var succeeded = false;
+    String message;
+    try {
+      switch (write) {
+        case _CoreWrite(:final action):
+          if (!_coreActionAvailable(connection, action)) {
+            throw const _StaleWrite();
+          }
+          await connection.api.runCoreAction(action);
+          message = '${write.label}成功。';
+        case _ProxyWrite(:final group, :final member):
+          final latest = _findGroup(connection, group);
+          // Leaving the page clears the visible cache, not an already
+          // submitted command. The backend revalidates the Selector.
+          if (connection.runtime?.isRunning != true ||
+              (latest != null &&
+                  (!latest.isSelectable || !latest.members.contains(member)))) {
+            throw const _StaleWrite();
+          }
+          await connection.api.selectProxy(group, member);
+          message = '已切换策略组成员，未修改配置文件。';
+      }
+      succeeded = true;
+    } on _StaleWrite {
+      message = '服务状态已变化，请刷新后重试。';
+    } catch (error) {
+      message = '${write.label}失败。${_errorMessage(error, '请查看日志或刷新后重试。')}';
+    }
+    if (!_current(connection)) return;
+
+    // Keep writes disabled until REST confirms the new state.
+    if (write is _CoreWrite) {
+      connection.pending.remove(_Read.runtime);
+      await _readRuntime(connection);
+      if (!_current(connection)) return;
+      connection.pending.remove(_Read.config);
+      await _readConfig(connection);
+    } else if (page == DesktopPage.groups) {
+      connection.pending.remove(_Read.groups);
+      await _readGroups(connection);
+    }
+    if (!_current(connection)) return;
+    connection.write = null;
+    connection.lastOperation = (message: message, succeeded: succeeded);
+    notifyListeners();
+  }
+
+  void _ensureEvents(_Connection connection) {
+    if (connection.eventAttempt != null || connection.cancelingEvents) return;
+    final attempt = Object();
+    connection.eventAttempt = attempt;
+    bool currentAttempt() =>
+        _current(connection) && identical(connection.eventAttempt, attempt);
+    void disconnected({bool closed = false}) {
+      if (!currentAttempt()) return;
+      _dropEvents(connection, cancelSubscription: !closed);
+      notifyListeners();
+    }
+
+    // A valid Ackwrap socket sends an initial state on connect. The watchdog
+    // also allows bounded polling if a peer opens a silent socket.
+    connection.eventWatchdog = Timer(_fallbackInterval, disconnected);
+    try {
+      final subscription = connection.api.events().listen(
+        (event) {
+          if (currentAttempt()) _onEvent(connection, event);
+        },
+        onError: (Object _, StackTrace _) => disconnected(closed: true),
+        onDone: () => disconnected(closed: true),
+        cancelOnError: true,
+      );
+      if (currentAttempt()) {
+        connection.events = subscription;
+      } else {
+        _cancelEvents(connection, subscription);
+      }
+    } catch (_) {
+      disconnected();
+    }
+  }
+
+  void _onEvent(_Connection connection, RealtimeEvent event) {
+    if (!connection.realtimeLive) {
+      connection.eventWatchdog?.cancel();
+      connection.realtimeLive = true;
+      // A reconnect may have skipped log entries while the socket was down.
+      if (connection.hasSeenEvents && page == DesktopPage.logs) {
+        _debounceReads(connection, [_Read.logs]);
+      }
+      connection.hasSeenEvents = true;
+      notifyListeners();
+    }
+
+    switch (event.type) {
+      case 'runtime.status':
+        _debounceReads(connection, [_Read.runtime]);
+      case 'core.status':
+      case 'config.status':
+        _debounceReads(connection, [
+          _Read.runtime,
+          _Read.config,
+          if (page == DesktopPage.groups) _Read.groups,
+        ]);
+      case 'core.log':
+      case 'tool.log':
+        final source = event.type == 'core.log'
+            ? LogSource.core
+            : LogSource.app;
+        if (page == DesktopPage.logs &&
+            logSource == source &&
+            event.log != null) {
+          final log = event.log!;
+          connection.logs.add(log);
+          connection.duringHistory?.add(log);
+          connection.logUpdate ??= Timer(_logDebounce, () {
+            connection.logUpdate = null;
+            if (_current(connection)) notifyListeners();
+          });
+        }
+    }
+  }
+
+  void _debounceReads(_Connection connection, Iterable<_Read> reads) {
+    connection.eventReads.addAll(reads);
+    connection.eventRefresh ??= Timer(_eventDebounce, () {
+      connection.eventRefresh = null;
+      final pending = connection.eventReads.toList();
+      connection.eventReads.clear();
+      _request(connection, pending);
+    });
+  }
+
+  void _dropEvents(_Connection connection, {bool cancelSubscription = true}) {
+    connection.eventAttempt = null;
+    connection.eventWatchdog?.cancel();
+    connection.eventRefresh?.cancel();
+    connection.eventRefresh = null;
+    connection.eventReads.clear();
+    connection.realtimeLive = false;
+    final subscription = connection.events;
+    connection.events = null;
+    if (subscription != null && cancelSubscription) {
+      _cancelEvents(connection, subscription);
+    }
+  }
+
+  void _cancelEvents(
+    _Connection connection,
+    StreamSubscription<RealtimeEvent> sub,
+  ) {
+    connection.cancelingEvents = true;
+    unawaited(
+      _quietCancel(sub).whenComplete(() => connection.cancelingEvents = false),
+    );
+  }
+
+  Future<void> _quietCancel(StreamSubscription<RealtimeEvent> sub) async {
+    try {
+      await sub.cancel();
+    } catch (_) {
+      // Socket errors can include transport details; do not surface them.
+    }
+  }
+
+  void _detach() {
+    final previous = _connection;
+    _connection = null;
+    if (previous == null) return;
+    previous.fallback?.cancel();
+    previous.clearLogs();
+    _dropEvents(previous);
+    previous.api.close();
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+}
+
+String _errorMessage(Object error, String fallback) {
+  // Even server-supplied error summaries and FormatException strings can
+  // include secrets. Only use locally authored messages.
+  return switch (error) {
+    ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token。',
+    ApiException(statusCode: 404) => '未找到所需资源，请检查管理端口或服务版本。',
+    ApiException(statusCode: 409) => '当前请求与服务状态冲突，请刷新后重试。',
+    TimeoutException() => '本机服务响应超时，请稍后重试。',
+    _ => fallback,
+  };
+}
+
+enum _Read { runtime, config, groups, logs }
+
+sealed class _Write {
+  String get label;
+}
+
+class _CoreWrite implements _Write {
+  const _CoreWrite(this.action);
+
+  final CoreAction action;
+
+  @override
+  String get label => switch (action) {
+    CoreAction.start => '启动核心',
+    CoreAction.stop => '停止核心',
+    CoreAction.reload => '重载配置',
+  };
+}
+
+class _ProxyWrite implements _Write {
+  const _ProxyWrite(this.group, this.member);
+
+  final String group;
+  final String member;
+
+  @override
+  String get label => '切换策略组成员';
+}
+
+class _StaleWrite implements Exception {
+  const _StaleWrite();
+}
+
+class _LogBuffer {
+  final _entries = SplayTreeMap<int, LogEntry>();
+
+  Iterable<LogEntry> get entries => _entries.values;
+  List<LogEntry> get latestFirst =>
+      _entries.values.toList(growable: false).reversed.toList(growable: false);
+
+  void add(LogEntry entry) {
+    // Bound text as well as entry count so a few very large diagnostics do
+    // not make the log view expensive to render or keep in memory.
+    final message = _clip(entry.message, 8192);
+    final level = _clip(entry.level, 64);
+    final tag = entry.tag == null ? null : _clip(entry.tag!, 256);
+    _entries[entry.id] =
+        identical(message, entry.message) &&
+            identical(level, entry.level) &&
+            identical(tag, entry.tag)
+        ? entry
+        : LogEntry(
+            id: entry.id,
+            time: entry.time,
+            level: level,
+            message: message,
+            tag: tag,
+          );
+    if (_entries.length > DesktopSession.logLimit) {
+      _entries.remove(_entries.firstKey());
+    }
+  }
+
+  void addAll(Iterable<LogEntry> entries) => entries.forEach(add);
+
+  String _clip(String value, int limit) =>
+      value.length <= limit ? value : '${value.substring(0, limit - 1)}…';
+}
+
+class _Connection {
+  _Connection(this.endpoint, this.api);
+
+  final Uri endpoint;
+  final DesktopApi api;
+  final pending = <_Read>{};
+  final eventReads = <_Read>{};
+  ConnectionStatus status = ConnectionStatus.checking;
+  String? error;
+  RuntimeInfo? runtime;
+  ConfigInfo? config;
+  String? configError;
+  List<ProxyGroup>? groups;
+  String? groupsError;
+
+  _LogBuffer logs = _LogBuffer();
+  _LogBuffer? duringHistory;
+  bool logsLoaded = false;
+  String? logsError;
+
+  _Write? write;
+  bool writeQueued = false;
+  OperationResult? lastOperation;
+  bool working = false;
+
+  StreamSubscription<RealtimeEvent>? events;
+  Object? eventAttempt;
+  bool cancelingEvents = false;
+  bool realtimeLive = false;
+  bool hasSeenEvents = false;
+  Timer? fallback;
+  Timer? eventWatchdog;
+  Timer? eventRefresh;
+  Timer? logUpdate;
+
+  void clearLogs() {
+    logs = _LogBuffer();
+    duringHistory = null;
+    logsLoaded = false;
+    logsError = null;
+    logUpdate?.cancel();
+    logUpdate = null;
+  }
+}
