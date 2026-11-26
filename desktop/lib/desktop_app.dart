@@ -237,6 +237,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         key: ValueKey(session.connectionIdentity),
         api: api,
         refreshRevision: _refreshRevision,
+        onOpenRouting: () => session.goTo(DesktopPage.routing),
       ),
       null => const AckwrapEmptyState(
         message: '连接本机服务后可管理 DNS。',
@@ -277,7 +278,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         final page = session.page;
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
-        final isWebLayout = isLibrary || page == DesktopPage.routing;
+        final isWebLayout =
+            isLibrary || page == DesktopPage.routing || page == DesktopPage.dns;
         final hasRail = constraints.maxWidth >= (isWebLayout ? 1024 : 650);
         final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
@@ -317,7 +319,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       children: [
                         if (page == DesktopPage.overview ||
                             (isLibrary && session.libraryApi != null) ||
-                            (page == DesktopPage.routing && _routing != null))
+                            (page == DesktopPage.routing && _routing != null) ||
+                            (page == DesktopPage.dns && _dns != null))
                           WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,

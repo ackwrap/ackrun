@@ -458,7 +458,7 @@ class _HorizontalTableState extends State<_HorizontalTable> {
 class AckwrapTableCard extends StatelessWidget {
   const AckwrapTableCard({
     super.key,
-    required this.title,
+    this.title,
     required this.fields,
     required this.actions,
     this.leading,
@@ -466,7 +466,7 @@ class AckwrapTableCard extends StatelessWidget {
     this.selected = false,
   });
 
-  final String title;
+  final String? title;
   final List<Widget> fields;
   final List<Widget> actions;
   final Widget? leading;
@@ -493,22 +493,25 @@ class AckwrapTableCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
-              Row(
-                spacing: 12,
-                children: [
-                  ?leading,
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
-                      ),
+              if (title != null || leading != null || trailing != null)
+                Row(
+                  spacing: 12,
+                  children: [
+                    ?leading,
+                    Expanded(
+                      child: title == null
+                          ? const SizedBox.shrink()
+                          : Text(
+                              title!,
+                              style: TextStyle(
+                                color: t.text,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
-                  ),
-                  ?trailing,
-                ],
-              ),
+                    ?trailing,
+                  ],
+                ),
               ...fields,
               if (actions.isNotEmpty)
                 DecoratedBox(

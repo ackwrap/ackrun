@@ -122,6 +122,8 @@ class DnsApi {
     required List<String> values,
     required bool enabled,
     required bool disableCache,
+    int? rewriteTtl,
+    String? clientSubnet,
   }) async {
     if (existing != null && existing.domainMatch == null) {
       throw const DnsException('此 DNS 规则不能在桌面端编辑。');
@@ -131,6 +133,12 @@ class DnsApi {
     }
     if (dnsRuleValuesError(condition, values) case final message?) {
       throw DnsException(message);
+    }
+    if (rewriteTtl != null && (rewriteTtl < 0 || rewriteTtl > 0xffffffff)) {
+      throw const DnsException('Rewrite TTL 须为 0–4294967295 的整数。');
+    }
+    if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
+      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
     }
     final result = await _call(
       existing == null ? 'POST' : 'PUT',
@@ -143,8 +151,8 @@ class DnsApi {
         'conditions': {condition: values},
         'server': server.tag,
         'disable_cache': disableCache,
-        'rewrite_ttl': existing?.rewriteTtl ?? 0,
-        'client_subnet': existing?._clientSubnet ?? '',
+        'rewrite_ttl': rewriteTtl ?? existing?.rewriteTtl ?? 0,
+        'client_subnet': clientSubnet?.trim() ?? existing?._clientSubnet ?? '',
       },
     );
     if (existing == null) {
@@ -161,6 +169,36 @@ class DnsApi {
     _requireSuccess(await _call('DELETE', 'rules', id: rule.id));
   }
 
+  Future<void> setRuleEnabled(
+    DnsRule rule,
+    DnsServer server,
+    bool enabled,
+  ) async {
+    if (rule.domainMatch == null ||
+        server.isFakeIp ||
+        !server.enabled ||
+        server.tag != rule.server) {
+      throw const DnsException('此 DNS 规则状态不能在桌面端修改。');
+    }
+    _requireSuccess(
+      await _call(
+        'PUT',
+        'rules',
+        id: rule.id,
+        body: {
+          'enabled': enabled,
+          'priority': rule.priority,
+          'rule_type': rule._ruleType,
+          'conditions': rule._conditions,
+          'server': rule.server,
+          'disable_cache': rule.disableCache,
+          'rewrite_ttl': rule.rewriteTtl,
+          'client_subnet': rule._clientSubnet,
+        },
+      ),
+    );
+  }
+
   Future<void> saveGlobal(
     DnsGlobalSettings current, {
     required bool enabled,
@@ -168,7 +206,19 @@ class DnsApi {
     required String proxyFinalServer,
     required String strategy,
     required bool fakeIpEnabled,
+    bool? disableCache,
+    bool? disableExpire,
+    bool? independentCache,
+    bool? reverseMapping,
+    int? cacheCapacity,
+    String? clientSubnet,
   }) async {
+    if (cacheCapacity != null && cacheCapacity < 0) {
+      throw const DnsException('缓存容量必须为非负整数。');
+    }
+    if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
+      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
+    }
     // The endpoint replaces the setting set, not just the edited fields.
     final body = Map<String, Object?>.of(current._values)
       ..remove('independent_cache_supported')
@@ -178,6 +228,13 @@ class DnsApi {
         'proxy_final': proxyFinalServer,
         'strategy': strategy,
         'fakeip_enabled': fakeIpEnabled,
+        'disable_cache': ?disableCache,
+        'disable_expire': ?disableExpire,
+        if (current.independentCacheSupported)
+          'independent_cache': ?independentCache,
+        if (fakeIpEnabled) 'reverse_mapping': ?reverseMapping,
+        'cache_capacity': ?cacheCapacity,
+        'client_subnet': ?clientSubnet?.trim(),
       });
     _requireSuccess(await _call('PUT', 'global', body: body));
   }
@@ -252,6 +309,12 @@ class DnsServer {
   bool get isEditable =>
       !isFakeIp && dnsEditableTypes.contains(type) && _options != null;
 
+  String get addressStrategy =>
+      dnsStrategies.contains(_addressStrategy) ? _addressStrategy : '';
+  String get strategy => dnsStrategies.contains(_strategy) ? _strategy : '';
+  String get clientSubnetLabel =>
+      _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
+
   String get addressLabel {
     if (_address.trim().isEmpty) return type == 'local' ? '系统解析器' : '未设置地址';
     final uri = _serverUri(_address.trim());
@@ -306,6 +369,8 @@ class DnsRule {
   final Map<String, Object?>? _conditions;
 
   bool get hasLegacyOutbound => _conditions?.containsKey('outbound') ?? false;
+  String get clientSubnetLabel =>
+      _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
 
   ({String condition, List<String> values})? get domainMatch {
     final conditions = _conditions;
@@ -349,12 +414,15 @@ class DnsRule {
                   _ => '…',
                 },
               )
-              .join('、');
+              .toList();
+          final display = entry.value is List
+              ? jsonEncode(safeValues)
+              : safeValues.firstOrNull ?? '';
           return values.isEmpty
               ? key
-              : '$key：$safeValues${values.length > 4 ? '（共 ${values.length} 项）' : ''}';
+              : '$key: $display${values.length > 4 ? '（共 ${values.length} 项）' : ''}';
         })
-        .join(' · ');
+        .join(', ');
   }
 }
 
@@ -425,6 +493,13 @@ bool _validDomain(String value) {
 
 String? dnsHostDomainError(String value) =>
     _validDomain(value.trim()) ? null : '请填写精确域名，不支持通配符；国际化域名使用 punycode。';
+
+String? dnsClientSubnetError(String value) {
+  final text = value.trim();
+  return text.isEmpty || !_prefixLabel(text).startsWith('无效')
+      ? null
+      : '请输入有效的 IPv4 或 IPv6 CIDR，可留空。';
+}
 
 String? dnsRuleValuesError(String condition, List<String> values) {
   if (!dnsDomainConditions.containsKey(condition) || values.isEmpty) {

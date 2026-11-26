@@ -441,6 +441,8 @@ void main() {
           values: const ['desktop-rule.invalid'],
           enabled: false,
           disableCache: false,
+          rewriteTtl: 60,
+          clientSubnet: '192.0.2.0/24',
         );
         final referencingRules = (await dns.listRules()).where(
           (item) => item.server == serverTag,
@@ -449,6 +451,13 @@ void main() {
           (item) => item.domainMatch?.condition == 'domain',
         );
         expect(dnsRule.domainMatch?.values, ['desktop-rule.invalid']);
+        await dns.setRuleEnabled(dnsRule, dnsServer, true);
+        final enabledRule = (await dns.listRules()).singleWhere(
+          (rule) => rule.id == dnsRule.id,
+        );
+        expect(enabledRule.enabled, isTrue);
+        expect(enabledRule.rewriteTtl, 60);
+        expect(enabledRule.clientSubnetLabel, '192.0.2.0/24');
         // The first usable server also creates a local-real-IP exception.
         for (final rule in referencingRules) {
           await dns.deleteRule(rule);

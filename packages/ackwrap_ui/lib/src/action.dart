@@ -13,6 +13,7 @@ class AckwrapActionButton extends StatefulWidget {
     this.icon,
     this.size = AckwrapButtonSize.action,
     this.variant = AckwrapButtonVariant.secondary,
+    this.trailing,
   });
 
   final String label;
@@ -20,6 +21,9 @@ class AckwrapActionButton extends StatefulWidget {
   final IconData? icon;
   final AckwrapButtonSize size;
   final AckwrapButtonVariant variant;
+
+  /// A non-interactive adornment, such as a count, kept inside the button.
+  final Widget? trailing;
 
   @override
   State<AckwrapActionButton> createState() => _AckwrapActionButtonState();
@@ -37,6 +41,7 @@ class _AckwrapActionButtonState extends State<AckwrapActionButton> {
   @override
   Widget build(BuildContext context) {
     final icon = widget.icon;
+    final trailing = widget.trailing;
     final label = Text(widget.label);
     return OutlinedButton(
       focusNode: _focus,
@@ -51,14 +56,15 @@ class _AckwrapActionButtonState extends State<AckwrapActionButton> {
               _focus.requestFocus();
               widget.onPressed!();
             },
-      child: icon == null
+      child: icon == null && trailing == null
           ? label
           : Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                Icon(icon, size: 13),
+                if (icon != null) Icon(icon, size: 13),
                 Flexible(child: label),
+                ?trailing,
               ],
             ),
     );
