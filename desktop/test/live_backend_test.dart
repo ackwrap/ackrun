@@ -271,8 +271,46 @@ void main() {
 
         final secret = base64UrlEncode(utf8.encode('aes-128-gcm:fixture'));
         final input = 'ss://$secret@127.0.0.1:61234#Desktop-Local-Fixture';
-        expect((await api.previewNodeImport(input)).count, 1);
-        expect(await api.importNodes(input), 1);
+        expect((await api.previewNodeImport(input)).items, [
+          (name: 'Desktop-Local-Fixture', protocol: 'shadowsocks'),
+        ]);
+        final yaml = '''
+proxies:
+  - name: Test YAML
+    type: socks5
+    server: 127.0.0.1
+    port: 61236
+''';
+        final json = jsonEncode({
+          'outbounds': [
+            {
+              'type': 'socks',
+              'tag': 'Test JSON',
+              'server': '127.0.0.1',
+              'server_port': 61236,
+            },
+          ],
+        });
+        expect(
+          (await api.previewNodeImport(yaml)).items.single.name,
+          'Test YAML',
+        );
+        expect(
+          (await api.previewNodeImport(json)).items.single.name,
+          'Test JSON',
+        );
+        expect(await api.listSubscriptions(), isEmpty); // Preview never writes.
+        final firstImport = await api.importNodes(input);
+        expect(firstImport.imported, 1);
+        final localId = firstImport.subscriptionId;
+        final secondImport = await api.importNodes(input);
+        expect(secondImport.subscriptionId, localId);
+        final library = LibraryOptionsApi(api.workspaceRequest);
+        final source = (await library.listSubscriptions()).single;
+        expect(source.id, localId);
+        expect(source.isManual, isTrue);
+        expect(source.nodeCount, 1);
+        expect((await library.listNodes(subscriptionId: localId)).total, 1);
         final nodes = await api.listNodes(keyword: 'Desktop-Local-Fixture');
         expect(nodes.total, 1);
         final node = nodes.items.single;
@@ -283,7 +321,6 @@ void main() {
           )).items.single.enabled,
           isFalse,
         );
-        final library = LibraryOptionsApi(api.workspaceRequest);
         final listed = (await library.listNodes()).items.single as LibraryNode;
         final share = await library.nodeInspections.share(listed.id!);
         expect(share.startsWith('ss://'), isTrue);
@@ -426,6 +463,17 @@ void main() {
                     .singleWhere((s) => !s.isManual)
                     .name,
                 'Renamed test subscription',
+              );
+              expect((await api.importNodes(input)).subscriptionId, localId);
+              await api.clearLocalSubscription(localId);
+              final cleared = (await library.listSubscriptions()).singleWhere(
+                (item) => item.id == localId,
+              );
+              expect(cleared.isManual, isTrue);
+              expect(cleared.nodeCount, 0);
+              expect(
+                (await library.listNodes(subscriptionId: saved.id)).total,
+                1,
               );
               await api.deleteSubscription(subscription.id);
               expect((await api.listSubscriptions()).single.isManual, isTrue);

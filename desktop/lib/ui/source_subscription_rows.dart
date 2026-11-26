@@ -21,13 +21,13 @@ class _SubscriptionRow extends StatelessWidget {
     final entry = item;
     final details = entry is LibrarySubscription ? entry : null;
     return [
-      ('订阅链接', const Text('已隐藏')),
+      ('订阅链接', Text(item.isManual ? '本地导入' : '已隐藏')),
       (
         '节点数',
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Tooltip(
-            message: '查看此订阅的节点',
+            message: item.isManual ? '查看本地节点' : '查看此订阅的节点',
             child: OutlinedButton(
               style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table)
                   .copyWith(
@@ -41,17 +41,32 @@ class _SubscriptionRow extends StatelessWidget {
           ),
         ),
       ),
-      ('流量使用', Text(details == null ? '--' : _subscriptionUsage(details))),
-      ('到期时间', Text(_displayTime(details?.expiresAt))),
-      ('最后同步', Text(_displayTime(item.lastSync))),
-      ('同步周期', Text(details == null ? '--' : _scheduleLabel(details.options))),
+      (
+        '流量使用',
+        Text(
+          item.isManual || details == null ? '--' : _subscriptionUsage(details),
+        ),
+      ),
+      ('到期时间', Text(_displayTime(item.isManual ? null : details?.expiresAt))),
+      ('最后同步', Text(_displayTime(item.isManual ? null : item.lastSync))),
+      (
+        '同步周期',
+        Text(
+          item.isManual
+              ? '本地'
+              : details == null
+              ? '--'
+              : _scheduleLabel(details.options),
+        ),
+      ),
       ('状态', Text(_status)),
     ];
   }
 
-  String get _name => sourceLabel(item.name, '未命名订阅');
+  String get _name => item.isManual ? '本地节点源' : sourceLabel(item.name, '未命名订阅');
 
   String get _status => switch (item.syncStatus) {
+    _ when item.isManual => '本地',
     'syncing' => '同步中 ${item.syncProgress.clamp(0, 100).round()}%',
     _ when awaitingSync => '已提交',
     'failed' => '同步失败',
@@ -68,9 +83,9 @@ class _SubscriptionRow extends StatelessWidget {
 
   List<Widget> _actions() => [
     for (final (label, icon, callback) in [
-      ('编辑订阅', Icons.edit_outlined, onEdit),
-      ('同步订阅', Icons.sync, onSync),
-      ('删除订阅', Icons.delete_outline, onDelete),
+      (item.isManual ? '本地节点源不可编辑' : '编辑订阅', Icons.edit_outlined, onEdit),
+      (item.isManual ? '本地节点源无需同步' : '同步订阅', Icons.sync, onSync),
+      (item.isManual ? '清空本地节点' : '删除订阅', Icons.delete_outline, onDelete),
     ])
       AckwrapIconAction(
         label: label,

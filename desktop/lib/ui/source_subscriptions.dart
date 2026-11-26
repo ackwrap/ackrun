@@ -60,9 +60,19 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   @override
   void didUpdateWidget(SourceSubscriptions oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final changedApi = !identical(oldWidget.api, widget.api);
+    if (changedApi) {
+      _readVersion++;
+      _items = null;
+      _action = null;
+      _awaitingSync.clear();
+      _followUps = 0;
+    }
+    if (changedApi || (oldWidget.active && !widget.active)) _dialogs.dispose();
     if (!widget.active) {
       _poll?.cancel();
-    } else if (!oldWidget.active ||
+    } else if (changedApi ||
+        !oldWidget.active ||
         oldWidget.refreshRevision != widget.refreshRevision ||
         oldWidget.optionsApi != widget.optionsApi) {
       if (oldWidget.optionsApi != widget.optionsApi) _userAgents = null;
@@ -168,6 +178,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   bool _canManage(DesktopSubscription item) =>
       _canWrite && !_readFailed && _isAvailable(item);
 
+  bool _canClearLocal(DesktopSubscription item) =>
+      _canWrite && !_readFailed && item.isManual && item.nodeCount > 0;
+
   DesktopSubscription? _find(int id) {
     for (final item in _items ?? const <DesktopSubscription>[]) {
       if (item.id == id) return item;
@@ -181,21 +194,39 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     required String failure,
     required Future<void> Function() request,
     VoidCallback? onAccepted,
+    bool Function()? isConfirmed,
   }) async {
     if (!_canWrite) return;
+    final api = widget.api;
     setState(() => _action = working);
     try {
       await request();
-      if (!mounted) return;
+      if (!mounted || !identical(api, widget.api)) return;
       if (onAccepted != null) setState(onAccepted);
-      AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
+      if (isConfirmed == null) {
+        AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
+      }
       if (widget.active) await _load();
+      if (isConfirmed != null &&
+          mounted &&
+          widget.active &&
+          identical(api, widget.api)) {
+        if (_readFailed || !isConfirmed()) {
+          AckwrapToastHost.show(context, failure, kind: AckwrapToastKind.error);
+        } else {
+          AckwrapToastHost.show(
+            context,
+            success,
+            kind: AckwrapToastKind.success,
+          );
+        }
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && identical(api, widget.api)) {
         AckwrapToastHost.show(context, failure, kind: AckwrapToastKind.error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && identical(api, widget.api)) {
         setState(() => _action = null);
         if (!_loading) _schedulePoll();
       }
@@ -270,35 +301,53 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   Future<void> _openImport() async {
     if (!_canWrite) return;
     _poll?.cancel();
-    final count = await _dialogs.show<int>(
+    final api = widget.api;
+    final result = await _dialogs.show<NodeImportResult>(
       context,
       (context) => SourceImportDialog(
-        api: widget.api,
-        canUse: () => mounted && widget.active,
+        api: api,
+        canUse: () => mounted && widget.active && identical(api, widget.api),
       ),
+      dismissible: true,
     );
-    if (!mounted) return;
-    if (count == null) {
+    if (!mounted || !widget.active || !identical(api, widget.api)) return;
+    if (result == null) {
       _schedulePoll();
       return;
     }
+    await _load();
+    if (!mounted || !widget.active || !identical(api, widget.api)) return;
+    final source = _find(result.subscriptionId);
+    final readBack =
+        !_readFailed &&
+        source != null &&
+        source.isManual &&
+        source.nodeCount > 0;
     AckwrapToastHost.show(
       context,
-      '已导入 $count 个节点到手动节点库。',
-      kind: AckwrapToastKind.success,
+      !readBack
+          ? '后端已接收导入，但未能读回本地节点源，请刷新核对。'
+          : '已导入 ${result.imported} 个节点到手动节点库。'
+                '${result.hasWarning ? '部分自动分组未完成。' : ''}',
+      kind: readBack ? AckwrapToastKind.success : AckwrapToastKind.error,
     );
-    if (widget.active) await _load();
   }
 
   Future<void> _delete(DesktopSubscription item) async {
-    if (!_canManage(item)) return;
+    final local = item.isManual;
+    if (local ? !_canClearLocal(item) : !_canManage(item)) return;
+    final api = widget.api;
     _poll?.cancel();
     final confirmed = await _dialogs.show<bool>(
       context,
       (context) => AckwrapDialog(
         size: AckwrapDialogSize.small,
-        title: const Text('删除订阅？'),
-        content: Text('将删除「${sourceLabel(item.name, '此订阅')}」及其节点。此操作不可撤销。'),
+        title: Text(local ? '清空本地节点？' : '删除订阅？'),
+        content: Text(
+          local
+              ? '将删除本地节点源中的所有节点，保留来源本身。此操作不可撤销。'
+              : '将删除「${sourceLabel(item.name, '此订阅')}」及其节点。此操作不可撤销。',
+        ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -310,16 +359,17 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
               variant: AckwrapButtonVariant.danger,
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确认删除'),
+            child: Text(local ? '确认清空' : '确认删除'),
           ),
         ],
       ),
     );
-    if (!mounted) return;
+    if (!mounted || !identical(api, widget.api)) return;
     _schedulePoll();
     if (confirmed != true || !widget.active) return;
     final existing = _find(item.id);
-    if (existing == null || !_canManage(existing)) {
+    if (existing == null ||
+        (local ? !_canClearLocal(existing) : !_canManage(existing))) {
       AckwrapToastHost.show(
         context,
         '订阅状态已变化，请刷新后重试。',
@@ -328,10 +378,20 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       return;
     }
     await _write(
-      working: '正在删除订阅…',
-      success: '订阅已删除。',
-      failure: '无法删除订阅，请重试。',
-      request: () => widget.api.deleteSubscription(item.id),
+      working: local ? '正在清空本地节点…' : '正在删除订阅…',
+      success: local ? '本地节点已清空。' : '订阅已删除。',
+      failure: local ? '无法确认本地节点清空，请刷新后核对。' : '无法删除订阅，请重试。',
+      request: () => local
+          ? api.clearLocalSubscription(item.id)
+          : api.deleteSubscription(item.id),
+      isConfirmed: local
+          ? () {
+              final current = _find(item.id);
+              return current != null &&
+                  current.isManual &&
+                  current.nodeCount == 0;
+            }
+          : null,
     );
   }
 
@@ -366,12 +426,10 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         : narrow
         ? 16.0
         : 24.0;
-    final items = _items;
-    final remote =
-        items?.where((item) => !item.isManual).toList() ??
-        const <DesktopSubscription>[];
+    final items = _items ?? const <DesktopSubscription>[];
+    final remote = items.where((item) => !item.isManual).toList();
     final manualCount =
-        items?.where((item) => item.isManual).firstOrNull?.nodeCount ?? 0;
+        items.where((item) => item.isManual).firstOrNull?.nodeCount ?? 0;
     final canSyncAll =
         _canWrite &&
         !_readFailed &&
@@ -496,18 +554,18 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                   ),
                   if (_readFailed)
                     AckwrapNotice(
-                      message: remote.isEmpty ? '无法读取订阅。' : '无法读取最新订阅，以下为上次结果。',
+                      message: items.isEmpty ? '无法读取订阅。' : '无法读取最新订阅，以下为上次结果。',
                       isError: true,
                       actionLabel: '重试',
                       onAction: _refresh,
                     ),
-                  if (_loading && remote.isNotEmpty)
+                  if (_loading && items.isNotEmpty)
                     const LinearProgressIndicator(
                       minHeight: 2,
                       semanticsLabel: '正在更新订阅',
                     ),
-                  if (remote.isNotEmpty || !_readFailed)
-                    _buildList(remote, narrow: narrow),
+                  if (items.isNotEmpty || !_readFailed)
+                    _buildList(items, narrow: narrow),
                 ],
               ),
             ),
@@ -544,7 +602,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
             : null,
         onSync: canManage ? () => _sync(item.id) : null,
         onEdit: canManage ? () => _edit(item) : null,
-        onDelete: canManage ? () => _delete(item) : null,
+        onDelete: canManage || _canClearLocal(item)
+            ? () => _delete(item)
+            : null,
       );
     }
 

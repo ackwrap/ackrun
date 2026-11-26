@@ -159,7 +159,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final manual = find.byKey(const ValueKey('subscription-2'));
-      expect(manual, findsNothing);
+      expect(manual, findsOneWidget);
+      expect(find.text('本地节点源'), findsOneWidget);
       expect(find.byTooltip('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
 
       final urlField = find.byKey(const ValueKey('subscription-url'));
@@ -207,7 +208,7 @@ void main() {
       await _tap(tester, find.text('确认删除'));
       expect(api.deletes, [1]);
       expect(find.text('Renamed'), findsNothing);
-      expect(manual, findsNothing);
+      expect(manual, findsOneWidget);
       expect(find.byTooltip('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
     },
   );
@@ -848,47 +849,208 @@ void main() {
     },
   );
 
-  testWidgets(
-    'clipboard import hides content and requires the current preview',
-    (tester) async {
+  for (final width in [1440.0, 420.0]) {
+    testWidgets('local import parses, retries and reads back at $width', (
+      tester,
+    ) async {
+      _setNodeViewport(tester, Size(width, 770));
       var clipboard = _fakeContent;
       _mockClipboard(tester, () => clipboard);
-      final committing = Completer<int>();
+      final committing = Completer<NodeImportResult>();
       final api = _LibraryFake()
         ..preview = const NodeImportPreview(
-          count: 2,
-          names: ['Fixture node', _fakeNodeAddress],
+          items: [
+            (name: 'Fixture node', protocol: 'ss'),
+            (name: _fakeNodeAddress, protocol: 'vless'),
+          ],
         )
-        ..importGate = committing.future;
-      await tester.pumpWidget(_workspace(api));
+        ..importGate = committing.future
+        ..importedTotal = 11;
+      await tester.pumpWidget(_workspace(api, dark: true));
       await tester.pumpAndSettle();
+      expect(find.text('暂无订阅'), findsOneWidget);
       await _tap(tester, find.text('本地订阅导入'));
-      await _tap(tester, find.text('从剪贴板粘贴'));
+      expect(find.text('粘贴后自动解析'), findsOneWidget);
+      final panel = _importKey('panel');
+      expect(tester.getSize(panel).width, width >= 768 ? 1120 : 388);
+      final editor = tester.getRect(_importKey('content'));
+      final preview = tester.getRect(_importKey('preview'));
+      expect(
+        width >= 768
+            ? preview.left > editor.right
+            : preview.top > editor.bottom,
+        isTrue,
+      );
+      final input = _importKey('input');
+      await _tap(tester, input);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
       expect(api.previews, isEmpty);
       expect(api.imports, isEmpty);
-      expect(find.textContaining('127.0.0.1'), findsNothing);
-
-      await _tap(tester, find.text('预览节点'));
+      expect(find.text('已粘贴内容，原文已隐藏。'), findsOneWidget);
+      expect(_editable(tester, input).controller.text, isEmpty);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
       expect(api.previews, [_fakeContent]);
-      expect(find.text('可导入 2 个节点'), findsOneWidget);
+      expect(find.text('已识别 2 个节点'), findsOneWidget);
       expect(find.text('Fixture node'), findsOneWidget);
+      expect(find.text('ss'), findsOneWidget);
       expect(find.textContaining(_fakeNodeAddress), findsNothing);
       expect(api.imports, isEmpty);
 
+      await _tap(tester, find.text('编辑原文'));
+      expect(_editable(tester, input).controller.text, _fakeContent);
+      await _tap(tester, find.text('隐藏原文'));
+      expect(_editable(tester, input).controller.text, isEmpty);
+
+      await _tap(tester, _importKey('clear'));
+      expect(find.text('粘贴后自动解析'), findsOneWidget);
+      expect(api.imports, isEmpty);
       clipboard = 'fixture replacement content';
-      await _tap(tester, find.text('重新粘贴'));
-      expect(find.text('确认导入'), findsNothing);
-      await _tap(tester, find.text('预览节点'));
+      await _tap(tester, _importKey('paste'));
+      expect(
+        tester.widget<AckwrapActionButton>(_importKey('submit')).onPressed,
+        isNull,
+      );
+      await _tap(tester, _importKey('preview-action'));
       expect(api.previews.last, clipboard);
-      await tester.tap(find.text('确认导入'));
+      api.importError = StateError(_fakeUrl);
+      await _tap(tester, _importKey('submit'));
+      expect(find.textContaining('无法确认导入结果'), findsOneWidget);
+      expect(find.textContaining(_fakeUrl), findsNothing);
+      expect(find.text('Fixture node'), findsOneWidget);
+      expect(_editable(tester, input).controller.text, isEmpty);
+      api.importError = null;
+      await tester.tap(_importKey('submit'));
       // Repeated taps before the busy state paints must not duplicate writes.
-      await tester.tap(find.text('确认导入'));
+      await tester.tap(_importKey('submit'));
       await tester.pump();
-      expect(api.imports, [clipboard]);
-      committing.complete(2);
+      expect(api.imports, [clipboard, clipboard]);
+      final readsBefore = api.subscriptionReads;
+      expect(find.text('本地节点源'), findsNothing);
+      committing.complete((imported: 2, subscriptionId: 2, hasWarning: false));
       await tester.pumpAndSettle();
       expect(find.byType(AckwrapDialog), findsNothing);
+      expect(api.subscriptionReads, readsBefore + 1);
       expect(find.text('已导入 2 个节点到手动节点库。'), findsOneWidget);
+      final local = find.byKey(const ValueKey('subscription-2'));
+      expect(
+        find.descendant(of: local, matching: find.text('本地节点源')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: local, matching: find.text('本地导入')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: local, matching: find.text('11')),
+        findsOneWidget,
+      );
+      expect(find.text('暂无订阅'), findsNothing);
+      expect(api.syncs, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('an obsolete preview cannot restore a cleared draft', (
+    tester,
+  ) async {
+    _mockClipboard(tester, () => _fakeContent);
+    final delayed = Completer<NodeImportPreview>();
+    final api = _LibraryFake()..previewGate = delayed.future;
+    await tester.pumpWidget(_workspace(api));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('本地订阅导入'));
+    await _tap(tester, _importKey('paste'));
+    await _tap(tester, _importKey('preview-action'));
+    expect(api.previews, [_fakeContent]);
+    await _tap(tester, _importKey('clear'));
+    delayed.complete(api.preview);
+    await tester.pumpAndSettle();
+    expect(find.text('粘贴后自动解析'), findsOneWidget);
+    expect(find.text('Fixture node'), findsNothing);
+    await _tap(tester, _importKey('close'));
+    expect(api.imports, isEmpty);
+  });
+
+  testWidgets('local row filters nodes and only clears after confirmation', (
+    tester,
+  ) async {
+    final api = _LibraryFake()..subscriptions = [_manual];
+    final queries = <Map<String, String>?>[];
+    final options = LibraryOptionsApi((method, path, {query, body}) async {
+      switch (path.join('/')) {
+        case 'subscriptions':
+          return [
+            for (final source in api.subscriptions)
+              {
+                'id': source.id,
+                'name': source.name,
+                'url': 'manual://local',
+                'user_agent': 'manual',
+                'sync_mode': 'manual',
+                'sync_time': '',
+                'sync_weekday': 0,
+                'sync_timeout_seconds': 0,
+                'sync_status': 'updated',
+                'sync_progress': 100,
+                'node_count': source.nodeCount,
+                'last_sync_at': 0,
+                'traffic_used_bytes': 0,
+                'traffic_total_bytes': 0,
+                'expire_at': 0,
+              },
+          ];
+        case 'nodes':
+          queries.add(query);
+          return {'items': [], 'total': 0};
+        case 'nodes/facets':
+          return {'total': 0, 'types': [], 'subscriptions': []};
+        default:
+          return [];
+      }
+    });
+    await tester.pumpWidget(_workspace(api, optionsApi: options));
+    await tester.pumpAndSettle();
+    Finder icon(String tooltip) => find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == tooltip,
+    );
+    for (final tooltip in ['本地节点源不可编辑', '本地节点源无需同步']) {
+      expect(tester.widget<IconButton>(icon(tooltip)).onPressed, isNull);
+    }
+    await _tap(tester, find.byTooltip('查看本地节点'));
+    expect(queries.single, containsPair('subscription_id', '2'));
+    await _tap(tester, find.widgetWithText(TextButton, '订阅'));
+    await _tap(tester, icon('清空本地节点'));
+    expect(api.clears, isEmpty);
+    await _tap(tester, find.text('取消'));
+    expect(api.clears, isEmpty);
+    await _tap(tester, icon('清空本地节点'));
+    await _tap(tester, find.text('确认清空'));
+    expect(api.clears, [2]);
+    expect(api.deletes, isEmpty);
+    expect(find.text('本地节点源'), findsOneWidget);
+    expect(find.text('本地节点已清空。'), findsOneWidget);
+    expect(tester.widget<IconButton>(icon('清空本地节点')).onPressed, isNull);
+  });
+
+  testWidgets(
+    'local import shows missing readback without retrying the write',
+    (tester) async {
+      final api = _LibraryFake()..readSubscriptions = () async => [];
+      _mockClipboard(tester, () => _fakeContent);
+      await tester.pumpWidget(_workspace(api));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('本地订阅导入'));
+      await _tap(tester, _importKey('paste'));
+      await _tap(tester, _importKey('preview-action'));
+      await _tap(tester, _importKey('submit'));
+      expect(api.imports, [_fakeContent]);
+      expect(find.byType(AckwrapDialog), findsNothing);
+      expect(find.textContaining('未能读回本地节点源'), findsOneWidget);
+      expect(find.text('本地节点源'), findsNothing);
     },
   );
 
@@ -902,8 +1064,8 @@ void main() {
       await tester.pumpWidget(_workspace(old));
       await tester.pumpAndSettle();
       await _tap(tester, find.text('本地订阅导入'));
-      await _tap(tester, find.text('从剪贴板粘贴'));
-      await tester.tap(find.text('预览节点'));
+      await _tap(tester, _importKey('paste'));
+      await tester.tap(_importKey('preview-action'));
       await tester.pump();
       expect(old.previews, [_fakeContent]);
 
@@ -935,8 +1097,8 @@ void main() {
     expect(find.byKey(const ValueKey('subscription-url')), findsOneWidget);
     await _tap(tester, find.text('取消'));
     await _tap(tester, find.text('本地订阅导入'));
-    expect(find.text('从剪贴板粘贴'), findsOneWidget);
-    await _tap(tester, find.text('取消'));
+    expect(_importKey('paste'), findsOneWidget);
+    await _tap(tester, _importKey('close'));
     await _tap(tester, find.text('节点'));
     expect(find.text('Fixture A'), findsOneWidget);
     expect(find.text('本地订阅导入'), findsNothing);
@@ -950,6 +1112,8 @@ void _setNodeViewport(WidgetTester tester, Size size) {
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
 }
+
+Finder _importKey(String field) => find.byKey(ValueKey('local-import-$field'));
 
 Widget _nodeParityHost(LibraryOptionsApi options, {LibraryApi? api}) {
   final library = api ?? _LibraryFake();
@@ -1133,21 +1297,23 @@ class _LibraryFake implements LibraryApi {
   List<DesktopSubscription> subscriptions = [];
   List<DesktopNode> nodes = [];
   NodeImportPreview preview = const NodeImportPreview(
-    count: 1,
-    names: ['Fixture node'],
+    items: [(name: 'Fixture node', protocol: 'ss')],
   );
   Future<List<DesktopSubscription>> Function()? readSubscriptions;
   Future<DesktopNodePage> Function(String)? readNodes;
   Future<void>? syncGate;
   Future<void>? enableGate;
   Future<NodeImportPreview>? previewGate;
-  Future<int>? importGate;
+  Future<NodeImportResult>? importGate;
+  Object? importError;
+  int? importedTotal;
 
   int subscriptionReads = 0;
   final nodeReads = <({String keyword, int offset, int limit})>[];
   final saves = <({int? id, String name, String? url})>[];
   final syncs = <int?>[];
   final deletes = <int>[];
+  final clears = <int>[];
   final enabled = <(String, bool)>[];
   final preferred = <(String, bool)>[];
   final probes = <String>[];
@@ -1185,6 +1351,18 @@ class _LibraryFake implements LibraryApi {
   Future<void> deleteSubscription(int id) async {
     deletes.add(id);
     subscriptions = subscriptions.where((item) => item.id != id).toList();
+  }
+
+  @override
+  Future<void> clearLocalSubscription(int id) async {
+    clears.add(id);
+    subscriptions = [
+      for (final source in subscriptions)
+        if (source.id == id && source.isManual)
+          DesktopSubscription(id: id, name: source.name, isManual: true)
+        else
+          source,
+    ];
   }
 
   @override
@@ -1251,8 +1429,20 @@ class _LibraryFake implements LibraryApi {
   }
 
   @override
-  Future<int> importNodes(String content) async {
+  Future<NodeImportResult> importNodes(String content) async {
     imports.add(content);
-    return await importGate ?? 1;
+    if (importError case final error?) throw error;
+    final result =
+        await importGate ?? (imported: 1, subscriptionId: 2, hasWarning: false);
+    subscriptions = [
+      ...subscriptions.where((source) => source.id != result.subscriptionId),
+      DesktopSubscription(
+        id: result.subscriptionId,
+        name: '手动导入',
+        isManual: true,
+        nodeCount: importedTotal ?? result.imported,
+      ),
+    ];
+    return result;
   }
 }

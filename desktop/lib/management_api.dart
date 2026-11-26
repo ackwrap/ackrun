@@ -103,11 +103,17 @@ class DesktopNodePage {
 }
 
 class NodeImportPreview {
-  const NodeImportPreview({required this.count, required this.names});
+  const NodeImportPreview({required this.items});
 
-  final int count;
-  final List<String> names;
+  final List<({String name, String protocol})> items;
+  int get count => items.length;
 }
+
+typedef NodeImportResult = ({
+  int imported,
+  int subscriptionId,
+  bool hasWarning,
+});
 
 class DesktopConfigFile {
   const DesktopConfigFile({
@@ -140,6 +146,7 @@ abstract interface class LibraryApi {
   });
   Future<void> syncSubscriptions({int? id});
   Future<void> deleteSubscription(int id);
+  Future<void> clearLocalSubscription(int id);
   Future<DesktopNodePage> listNodes({
     String keyword = '',
     int offset = 0,
@@ -149,7 +156,7 @@ abstract interface class LibraryApi {
   Future<void> setNodePreferred(String uid, bool value);
   Future<int?> testNode(String uid);
   Future<NodeImportPreview> previewNodeImport(String content);
-  Future<int> importNodes(String content);
+  Future<NodeImportResult> importNodes(String content);
 }
 
 abstract interface class ModeSettingsApi {

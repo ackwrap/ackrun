@@ -181,7 +181,7 @@ class AckwrapApi
   static const _transportError = ApiException('无法连接本地 Ackwrap API。');
   static const _closedClient = ApiException('Ackwrap API 客户端已关闭。');
   static const _requestTooLarge = ApiException('Ackwrap API 请求内容过大。');
-  static const _manualSubscription = ApiException('不能修改、同步或删除手动导入来源。');
+  static const _manualSubscription = ApiException('本地手动导入来源不可编辑、同步或删除。');
   static const _manualSubscriptionUrl = 'manual://local';
 
   // Check the original string as Uri.parse normalizes away some forbidden
@@ -214,6 +214,7 @@ class AckwrapApi
   );
   static final _urlWhitespace = RegExp(r'[\x00-\x20\x7f]');
   static final _invalidNodeUidChars = RegExp(r'[/\\\x00-\x1f\x7f-\x9f]');
+  static final _nodeProtocolLabel = RegExp(r'^[a-zA-Z0-9_-]{1,32}$');
   static final _invalidFileNameChars = RegExp(
     r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]',
   );
@@ -623,14 +624,28 @@ class AckwrapApi
     await _action('DELETE', ['subscriptions', '$id']);
   }
 
+  @override
+  Future<void> clearLocalSubscription(int id) async {
+    final current = await _getSubscription(id);
+    if (!current.isManual || current.nodeCount == 0) {
+      throw const ApiException('没有可清空的本地节点。');
+    }
+    // The manual-source DELETE clears its nodes, not the subscription row.
+    await _action('DELETE', ['subscriptions', '$id']);
+  }
+
   Future<_SavedSubscription> _writableSubscription(int id) async {
+    final item = await _getSubscription(id);
+    if (item.isManual) throw _manualSubscription;
+    return item;
+  }
+
+  Future<_SavedSubscription> _getSubscription(int id) async {
     if (id <= 0) throw const ApiException('订阅编号无效。');
-    // There is no GET by ID. Re-read before mutation: a sync can change expiry,
-    // and DELETE of the manual source would otherwise clear its imported nodes.
+    // There is no GET by ID. Re-read before a mutation so the source and its
+    // current metadata are known, rather than trusting a stale row or draft.
     for (final item in await _readSubscriptions()) {
-      if (item.id != id) continue;
-      if (item.isManual) throw _manualSubscription;
-      return item;
+      if (item.id == id) return item;
     }
     throw const ApiException('订阅不存在，请刷新列表后重试。');
   }
@@ -711,36 +726,48 @@ class AckwrapApi
 
   @override
   Future<NodeImportPreview> previewNodeImport(String content) async {
-    final data = await _request('POST', [
-      'nodes',
-      'import',
-      'preview',
-    ], body: _nodeImportBody(content));
+    final data = await callManagement(
+      ManagementRoute.postNodesImportPreview,
+      body: _nodeImportBody(content),
+    );
     if (data case {
       'count': final int count,
       'items': final List<Object?> items,
     } when count == items.length) {
-      final names = <String>[];
+      final preview = <({String name, String protocol})>[];
       for (final item in items) {
-        if (item case {'name': final String name}) {
-          names.add(_safeNodeName(name, item['server']));
+        if (item case {'name': final String name, 'type': final String type}) {
+          preview.add((
+            name: _safeNodeName(name, item['server']),
+            protocol: _nodeProtocolLabel.hasMatch(type) ? type : '未知',
+          ));
         } else {
           throw _invalidResponse;
         }
       }
-      return NodeImportPreview(count: count, names: List.unmodifiable(names));
+      return NodeImportPreview(items: List.unmodifiable(preview));
     }
     throw _invalidResponse;
   }
 
   @override
-  Future<int> importNodes(String content) async {
-    final data = await _request('POST', [
-      'nodes',
-      'import',
-    ], body: _nodeImportBody(content));
-    if (data case {'imported': final int imported} when imported >= 0) {
-      return imported;
+  Future<NodeImportResult> importNodes(String content) async {
+    final data = await callManagement(
+      ManagementRoute.postNodesImport,
+      body: _nodeImportBody(content),
+    );
+    if (data case {
+      'imported': final int imported,
+      'subscription_id': final int id,
+    } when imported > 0 && id > 0) {
+      return (
+        imported: imported,
+        subscriptionId: id,
+        hasWarning: switch (data['warning']) {
+          final String warning => warning.isNotEmpty,
+          _ => false,
+        },
+      );
     }
     throw _invalidResponse;
   }

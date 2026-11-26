@@ -432,11 +432,12 @@ void main() {
   );
 
   test(
-    'only exposes import names and counts, and bounds the JSON request',
+    'imports over HTTP with safe previews, rejection and a readback source ID',
     () async {
       const content = '\n$_share\n合成示例\n';
       final calls = <String>[];
       var previewCount = 2;
+      var rejectImport = true;
       final LibraryApi api = await _serve((request) async {
         calls.add('${request.method} ${request.uri}');
         expect(await _body(request), {'content': content});
@@ -445,9 +446,19 @@ void main() {
             'count': previewCount,
             'items': [
               {..._node, 'name': '示例 $_share'},
-              {..._node, 'name': 'fixturehost', 'server': 'fixturehost'},
+              {
+                ..._node,
+                'name': 'fixturehost',
+                'server': 'fixturehost',
+                'type': _share,
+              },
             ],
           });
+        } else if (rejectImport) {
+          rejectImport = false;
+          await _json(request, {
+            'error': {'message': _privateDetail},
+          }, status: HttpStatus.badRequest);
         } else {
           await _json(request, {
             'imported': 1,
@@ -459,8 +470,19 @@ void main() {
 
       final preview = await api.previewNodeImport(content);
       expect(preview.count, 2);
-      expect(preview.names, ['示例 [REDACTED]', '未命名节点']);
-      expect(await api.importNodes(content), 1);
+      expect(preview.items, [
+        (name: '示例 [REDACTED]', protocol: 'vmess'),
+        (name: '未命名节点', protocol: '未知'),
+      ]);
+      await expectLater(
+        api.importNodes(content),
+        throwsA(_safeError(status: 400)),
+      );
+      expect(await api.importNodes(content), (
+        imported: 1,
+        subscriptionId: 9,
+        hasWarning: true,
+      ));
       previewCount = 3;
       await expectLater(api.previewNodeImport(content), throwsA(_safeError()));
       await expectLater(api.importNodes(' \n '), throwsA(_safeError()));
@@ -471,7 +493,43 @@ void main() {
       expect(calls, [
         'POST /api/v1/nodes/import/preview',
         'POST /api/v1/nodes/import',
+        'POST /api/v1/nodes/import',
         'POST /api/v1/nodes/import/preview',
+      ]);
+    },
+  );
+
+  test(
+    'clear local subscription verifies its identity and never deletes remote',
+    () async {
+      final calls = <String>[];
+      var count = 5;
+      final LibraryApi api = await _serve((request) {
+        calls.add('${request.method} ${request.uri.path}');
+        if (request.method == 'GET') {
+          return _json(request, [
+            _subscription,
+            {..._manual, 'node_count': count},
+          ]);
+        }
+        expect(request.uri.path, '/api/v1/subscriptions/9');
+        count = 0;
+        return _json(request, {'success': true});
+      });
+      await expectLater(api.clearLocalSubscription(7), throwsA(_safeError()));
+      await api.clearLocalSubscription(9);
+      final local = (await api.listSubscriptions()).singleWhere(
+        (item) => item.isManual,
+      );
+      expect(local.id, 9);
+      expect(local.nodeCount, 0);
+      await expectLater(api.clearLocalSubscription(9), throwsA(_safeError()));
+      expect(calls, [
+        'GET /api/v1/subscriptions',
+        'GET /api/v1/subscriptions',
+        'DELETE /api/v1/subscriptions/9',
+        'GET /api/v1/subscriptions',
+        'GET /api/v1/subscriptions',
       ]);
     },
   );
