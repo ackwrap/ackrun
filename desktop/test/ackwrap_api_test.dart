@@ -447,6 +447,18 @@ void main() {
         socket.add(jsonEncode({'type': 'subscription.sync_all'}));
         socket.add(
           jsonEncode({
+            'type': 'route_rule_subscription.sync',
+            'data': {'id': 1, 'status': 'failed', 'error': 'token=$_token'},
+          }),
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'route_rule_subscription.sync_all',
+            'data': {'status': 'completed', 'total': 1, 'failed': 1},
+          }),
+        );
+        socket.add(
+          jsonEncode({
             'type': 'node_group.updated',
             'data': {'created': 1},
           }),
@@ -470,7 +482,7 @@ void main() {
         );
       });
       final api = _api(base, token: _token);
-      final first = await api.events().take(9).toList();
+      final first = await api.events().take(11).toList();
       expect(first.map((event) => event.type), [
         'runtime.status',
         'core.status',
@@ -479,6 +491,8 @@ void main() {
         'tool.log',
         'subscription.sync',
         'subscription.sync_all',
+        'route_rule_subscription.sync',
+        'route_rule_subscription.sync_all',
         'node_group.updated',
         'node.traceroute',
       ]);
@@ -490,6 +504,8 @@ void main() {
       expect(first[4].log?.message, 'access_token=[REDACTED]');
       expect(first[4].log?.tag, 'runtime.check');
       expect(first[5].subscriptionStatus, 'syncing');
+      expect(first[7].log, isNull);
+      expect(first[7].subscriptionStatus, isNull);
       expect(first.last.trace?.hop?.rtt, 1.25);
       await firstClosed.future.timeout(const Duration(seconds: 2));
 

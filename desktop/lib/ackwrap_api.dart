@@ -4,8 +4,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'management_api.dart';
+import 'management_routes.dart';
 import 'node_inspections_api.dart';
 import 'workspace_request.dart';
+
+export 'management_routes.dart';
+
+part 'ackwrap_management_routes.dart';
 
 enum CoreAction { start, stop, reload, restart }
 
@@ -912,21 +917,35 @@ class AckwrapApi
       path,
       query: query,
       body: body,
-      timeout: switch ((method, path)) {
-        ('GET', ['app', 'update']) => _appReleaseCheckTimeout,
-        ('GET', _) => _requestTimeout,
-        ('PUT', ['settings', 'general'])
-            when body?.containsKey('geo_source') == true =>
-          _geoSourceSwitchTimeout,
-        (_, ['nodes', _, 'exit-ip']) => _nodeProbeTimeout,
-        _ => _configValidationTimeout,
-      },
+      timeout: _workspaceTimeout(method, path, body),
     );
+  };
+
+  static Duration _workspaceTimeout(
+    String method,
+    List<String> path,
+    Map<String, Object?>? body,
+  ) => switch ((method, path)) {
+    ('GET', ['app', 'update']) => _appReleaseCheckTimeout,
+    // Content GET may prepare the cache; Geo lookups may resolve DNS.
+    ('GET', ['rules', 'subscriptions', _, 'content']) ||
+    ('GET', ['rules', 'geo', 'rule-sets', _, 'content']) ||
+    ('GET', ['rules', 'geo', 'lookup']) => _configValidationTimeout,
+    ('GET', ['advanced', 'ssh', 'sessions', _, ...]) =>
+      _configValidationTimeout,
+    ('GET', _) => _requestTimeout,
+    ('POST', ['core', _]) => _coreActionTimeout,
+    ('PUT', ['settings', 'general'])
+        when body?.containsKey('geo_source') == true =>
+      _geoSourceSwitchTimeout,
+    (_, ['nodes', _, 'exit-ip']) => _nodeProbeTimeout,
+    _ => _configValidationTimeout,
   };
 
   Stream<T> _webSocketStream<T>(
     List<String> path,
     T? Function(Object?) parse, {
+    Map<String, String>? query,
     int maxFrameChars = _maxRealtimeChars,
     Duration? pingInterval,
   }) {
@@ -938,7 +957,7 @@ class AckwrapApi
     Future<void> connect() async {
       try {
         if (_closed) return;
-        final uri = _endpoint(path);
+        final uri = _endpoint(path, query);
         final socket = await _withClient(
           _requestTimeout,
           (client) {
@@ -1031,43 +1050,87 @@ class AckwrapApi
     Map<String, Object?>? body,
     Duration timeout = _requestTimeout,
     bool expectNoContent = false,
+    String? sshSessionToken,
+    int maxRequestBytes = _maxRequestBytes,
+    int maxResponseBytes = _maxResponseBytes,
   }) async {
     final encoded = body == null ? null : utf8.encode(jsonEncode(body));
-    if (encoded != null && encoded.length > _maxRequestBytes) {
+    if (encoded != null && encoded.length > maxRequestBytes) {
       throw _requestTooLarge;
     }
     return _withClient(timeout, (client) async {
-      final request = await _openDirect(client, method, _endpoint(path, query));
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (_token case final token?) {
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
+      final request = await _openAuthorized(
+        client,
+        method,
+        path,
+        query: query,
+        sshSessionToken: sshSessionToken,
+      );
       if (encoded != null) {
         request.headers.contentType = ContentType.json;
         request.contentLength = encoded.length;
         request.add(encoded);
       }
-      final response = await request.close();
+      final response = await _checkedResponse(request);
       final status = response.statusCode;
-      if (status < 200 || status >= 300) throw _httpError(status);
       if (expectNoContent) {
         if (status != HttpStatus.noContent) throw _invalidResponse;
         return null;
       }
 
-      const tooLarge = ApiException('Ackwrap API 响应过大。');
-      if (response.contentLength > _maxResponseBytes) throw tooLarge;
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in response) {
-        if (chunk.length > _maxResponseBytes - bytes.length) throw tooLarge;
-        bytes.add(chunk);
-      }
-      try {
-        return jsonDecode(utf8.decode(bytes.takeBytes()));
-      } on FormatException {
-        throw _invalidResponse;
-      }
+      return _decodeJson(await _readResponseBytes(response, maxResponseBytes));
     });
+  }
+
+  Future<HttpClientRequest> _openAuthorized(
+    HttpClient client,
+    String method,
+    List<String> path, {
+    Map<String, String>? query,
+    String? sshSessionToken,
+    String accept = 'application/json',
+  }) async {
+    final request = await _openDirect(client, method, _endpoint(path, query));
+    request.headers.set(HttpHeaders.acceptHeader, accept);
+    if (_token case final token?) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    if (sshSessionToken != null) {
+      request.headers.set('X-SSH-Session-Token', sshSessionToken);
+    }
+    return request;
+  }
+
+  static Future<HttpClientResponse> _checkedResponse(
+    HttpClientRequest request,
+  ) async {
+    final response = await request.close();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _httpError(response.statusCode);
+    }
+    return response;
+  }
+
+  static Future<Uint8List> _readResponseBytes(
+    HttpClientResponse response,
+    int limit,
+  ) async {
+    const tooLarge = ApiException('Ackwrap API 响应过大。');
+    if (response.contentLength > limit) throw tooLarge;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response) {
+      if (chunk.length > limit - bytes.length) throw tooLarge;
+      bytes.add(chunk);
+    }
+    return bytes.takeBytes();
+  }
+
+  static Object? _decodeJson(Uint8List bytes) {
+    try {
+      return jsonDecode(utf8.decode(bytes));
+    } on FormatException {
+      throw _invalidResponse;
+    }
   }
 
   Future<void> _action(
@@ -1333,6 +1396,8 @@ class AckwrapApi
         ),
         'config.status' ||
         'node_group.updated' ||
+        'route_rule_subscription.sync' ||
+        'route_rule_subscription.sync_all' ||
         'subscription.sync_all' => RealtimeEvent(type: type),
         'subscription.sync' => RealtimeEvent(
           type: type,
