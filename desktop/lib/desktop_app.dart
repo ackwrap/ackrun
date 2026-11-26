@@ -271,6 +271,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       onConnection: _editConnection,
       networkEvents: session.workspaceUpdates,
       networkCoreOperationPending: session.pendingAction != null,
+      bypassCoreStopped: session.coreStopped,
       onOpenOverview: () => session.goTo(DesktopPage.overview),
       onOpenRules: () => session.goTo(DesktopPage.routing),
     ),

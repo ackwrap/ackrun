@@ -112,12 +112,21 @@ class NetworkSnapshot {
 }
 
 extension NetworkSettingsApi on DesktopSettingsApi {
+  Future<NetworkCoreStatus?> getNetworkCoreStatus() async {
+    if (await _request('GET', const ['runtime']) case {
+      'status': final String status,
+    }) {
+      return NetworkCoreStatus.parse(status);
+    }
+    throw DesktopSettingsApi._invalid;
+  }
+
   Future<NetworkSnapshot> getNetworkSnapshot() async {
-    final (general, inbound, proxy, runtime, observation) = await (
+    final (general, inbound, proxy, core, observation) = await (
       _request('GET', const ['settings', 'general']),
       _request('GET', const ['settings', 'inbound-mode']),
       _request('GET', const ['settings', 'proxy-mode']),
-      _request('GET', const ['runtime']),
+      getNetworkCoreStatus(),
       _observeNetwork(),
     ).wait;
     if (general case {
@@ -132,10 +141,9 @@ extension NetworkSettingsApi on DesktopSettingsApi {
       final protection = DeviceProtectionStatus.values
           .where((value) => value.name == status)
           .firstOrNull;
-      if ((inbound, proxy, runtime) case (
+      if ((inbound, proxy) case (
         {'mode': final String inboundMode},
         {'mode': final String proxyMode},
-        {'status': final String runtimeStatus},
       ) when protection != null) {
         return NetworkSnapshot(
           preferences: (
@@ -149,7 +157,7 @@ extension NetworkSettingsApi on DesktopSettingsApi {
           ),
           inbound: inboundMode,
           proxy: proxyMode,
-          coreStatus: NetworkCoreStatus.parse(runtimeStatus),
+          coreStatus: core,
           observation: observation,
         );
       }

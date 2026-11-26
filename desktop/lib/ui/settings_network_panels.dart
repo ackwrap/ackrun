@@ -139,7 +139,7 @@ class _TunAndDnsCard extends StatelessWidget {
                   WidgetSpan(
                     alignment: PlaceholderAlignment.baseline,
                     baseline: TextBaseline.alphabetic,
-                    child: _NetworkLink('去控制面板', onPressed: open),
+                    child: _SettingsLink('去控制面板', onPressed: open),
                   ),
               ],
             ),
@@ -453,9 +453,9 @@ class _DeviceProtectionCard extends StatelessWidget {
             children: [
               Tooltip(
                 message: '前往规则管理；设备规则仍需在 WebUI 编辑。',
-                child: _NetworkLink('管理设备规则', onPressed: onOpenRules),
+                child: _SettingsLink('管理设备规则', onPressed: onOpenRules),
               ),
-              _NetworkLink('查看流量排除', onPressed: onOpenBypass),
+              _SettingsLink('查看流量排除', onPressed: onOpenBypass),
             ],
           ),
         ],
@@ -483,36 +483,6 @@ class _NetworkInset extends StatelessWidget {
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
           : const EdgeInsets.all(12),
       child: child,
-    );
-  }
-}
-
-class _NetworkLink extends StatelessWidget {
-  const _NetworkLink(this.label, {required this.onPressed});
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final style = _settingCaption(context, color: t.accent);
-    return Semantics(
-      link: true,
-      child: TextButton(
-        style: ackwrapButtonStyle(context, variant: AckwrapButtonVariant.ghost)
-            .copyWith(
-              minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(16))),
-              padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-              foregroundColor: WidgetStatePropertyAll(
-                onPressed == null ? t.disabled : t.accent,
-              ),
-              textStyle: WidgetStatePropertyAll(
-                style.copyWith(decoration: TextDecoration.underline),
-              ),
-            ),
-        onPressed: onPressed,
-        child: Text(label),
-      ),
     );
   }
 }

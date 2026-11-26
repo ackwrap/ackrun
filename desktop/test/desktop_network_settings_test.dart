@@ -49,7 +49,7 @@ void main() {
     );
     expect(networkReads, hasLength(1));
     await _tap(tester, find.text('查看流量排除'));
-    expect(find.text('此分类尚未迁移，仍在 WebUI 管理。'), findsOneWidget);
+    expect(find.byKey(const ValueKey('traffic-bypass-card')), findsOneWidget);
     expect(fixture.writes, isEmpty);
   });
 
@@ -327,6 +327,7 @@ class _Fixture {
         'settings/general' => Map.of(general),
         'settings/inbound-mode' => {'mode': inbound},
         'settings/proxy-mode' => {'mode': proxy},
+        'settings/traffic-bypass' => {'rules': []},
         'runtime' => {'status': status},
         'runtime/network' when networkAvailable => {
           'tun': {'status': 'unknown', 'message': '核心未就绪'},

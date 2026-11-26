@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show listEquals, setEquals, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,8 @@ part 'settings_geo_providers.dart';
 part 'settings_network.dart';
 part 'settings_network_panels.dart';
 part 'settings_ntp_core.dart';
+part 'settings_traffic_bypass.dart';
+part 'settings_bypass_list.dart';
 
 enum _Category {
   general('常规设置', Icons.settings_outlined, 114),
@@ -44,6 +47,7 @@ class SettingsPage extends StatefulWidget {
     this.refreshRevision = 0,
     this.networkEvents,
     this.networkCoreOperationPending = false,
+    this.bypassCoreStopped = false,
     this.onOpenOverview,
     this.onOpenRules,
   });
@@ -54,6 +58,7 @@ class SettingsPage extends StatefulWidget {
   final int refreshRevision;
   final Stream<RealtimeEvent>? networkEvents;
   final bool networkCoreOperationPending;
+  final bool bypassCoreStopped;
   final VoidCallback? onOpenOverview, onOpenRules;
 
   @override
@@ -105,7 +110,9 @@ class _SettingsPageState extends State<SettingsPage> {
             inset,
             narrow ? 16 : 20,
             inset + (_overflow ? 15 : 0),
-            _category == _Category.network ? 0 : 28,
+            _category == _Category.network || _category == _Category.bypass
+                ? 0
+                : 28,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,6 +204,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   onOpenOverview: widget.onOpenOverview,
                   onOpenRules: widget.onOpenRules,
                   onOpenBypass: () => _select(_Category.bypass),
+                )
+              else if (_category == _Category.bypass)
+                _TrafficBypassPane(
+                  key: ObjectKey(widget.api),
+                  api: widget.api,
+                  coreStopped: widget.bypassCoreStopped,
+                  onOpenNetwork: () => _select(_Category.network),
                 )
               else if (_category != _Category.general)
                 _SettingsCard(

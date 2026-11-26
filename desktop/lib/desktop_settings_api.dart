@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'ackwrap_api.dart' show ApiException;
@@ -5,6 +6,7 @@ import 'workspace_request.dart';
 
 part 'settings_resources_api.dart';
 part 'network_settings_api.dart';
+part 'traffic_bypass_api.dart';
 
 enum RestartMode { off, daily, weekly }
 

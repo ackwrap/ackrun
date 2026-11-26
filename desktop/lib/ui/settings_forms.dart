@@ -182,6 +182,36 @@ TextStyle _settingLabel(BuildContext context, {bool large = false}) =>
       color: AckwrapTokens.of(context).text,
     ).copyWith(fontSize: large ? 14 : 12, height: large ? 20 / 14 : 4 / 3);
 
+class _SettingsLink extends StatelessWidget {
+  const _SettingsLink(this.label, {required this.onPressed});
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final style = _settingCaption(context, color: t.accent);
+    return Semantics(
+      link: true,
+      child: TextButton(
+        style: ackwrapButtonStyle(context, variant: AckwrapButtonVariant.ghost)
+            .copyWith(
+              minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(16))),
+              padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              foregroundColor: WidgetStatePropertyAll(
+                onPressed == null ? t.disabled : t.accent,
+              ),
+              textStyle: WidgetStatePropertyAll(
+                style.copyWith(decoration: TextDecoration.underline),
+              ),
+            ),
+        onPressed: onPressed,
+        child: Text(label),
+      ),
+    );
+  }
+}
+
 class _SettingsInfo extends StatelessWidget {
   const _SettingsInfo(this.message, {this.accent = false});
   final String message;
@@ -218,6 +248,7 @@ class _SettingsField extends StatefulWidget {
     this.hint,
     this.validator,
     this.lines = 1,
+    this.labelStyle,
   });
 
   final String label;
@@ -227,6 +258,7 @@ class _SettingsField extends StatefulWidget {
   final int? maxLength;
   final int lines;
   final FormFieldValidator<String>? validator;
+  final TextStyle? labelStyle;
 
   @override
   State<_SettingsField> createState() => _SettingsFieldState();
@@ -244,7 +276,8 @@ class _SettingsFieldState extends State<_SettingsField> {
   @override
   Widget build(BuildContext context) => AckwrapField(
     label: widget.label,
-    labelStyle: _settingLabel(context, large: widget.largeLabel),
+    labelStyle:
+        widget.labelStyle ?? _settingLabel(context, large: widget.largeLabel),
     child: TextFormField(
       controller: widget.controller,
       focusNode: _focus,
