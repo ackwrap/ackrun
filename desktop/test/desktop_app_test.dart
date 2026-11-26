@@ -134,6 +134,15 @@ void main() {
       tester.getTopLeft(panels[1]).dy,
       greaterThan(tester.getBottomLeft(panels[0]).dy),
     );
+
+    tester.view.physicalSize = const Size(1920, 1014);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header), const Offset(252, 82));
+    // Chrome measures 1640 px here; keep a 15 px desktop scrolling gutter.
+    expect(tester.getSize(core).width, 1625);
+    for (final panel in panels) {
+      expect(tester.getSize(panel).width, closeTo(531, 1));
+    }
     expect(api.streams, hasLength(1));
   });
 

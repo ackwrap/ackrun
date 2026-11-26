@@ -54,8 +54,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(80, 80);
-  Win32Window::Size size(1160, 760);
-  if (!window.Create(kTitle, origin, size)) {
+  Win32Window::Size restored_size(1160, 760);
+  if (!window.Create(kTitle, origin, restored_size)) {
     window.Destroy();
     ::CoUninitialize();
     return EXIT_FAILURE;

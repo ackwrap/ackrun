@@ -75,7 +75,6 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
                 child: Row(
                   children: [
                     for (final (method, label, color, icon) in const [
-                      ('close', '关闭窗口', Color(0xffff6058), Icons.close_rounded),
                       (
                         'minimize',
                         '最小化',
@@ -88,6 +87,7 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
                         Color(0xff29ca42),
                         Icons.open_in_full_rounded,
                       ),
+                      ('close', '关闭窗口', Color(0xffff6058), Icons.close_rounded),
                     ])
                       _WindowButton(
                         label: label,

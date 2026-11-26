@@ -23,64 +23,56 @@ class OverviewPage extends StatelessWidget {
   final DesktopSettingsApi? settings;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1380),
-      child: Builder(
-        builder: (context) {
-          final width = MediaQuery.sizeOf(context).width;
-          final inset = width >= 1024
-              ? 28.0
-              : width >= 640
-              ? 24.0
-              : 16.0;
-          // These two sections hold live state even when resizing moves the
-          // second section below the viewport. Only their inner lists are lazy.
-          return SingleChildScrollView(
-            key: const ValueKey('overview-scroll'),
-            padding: EdgeInsets.fromLTRB(
-              inset,
-              width >= 640 ? 20 : 16,
-              inset + 15,
-              24,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  key: const ValueKey('dashboard-heading'),
-                  spacing: 8,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '控制面板',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontSize: width < 640 ? 23 : 26),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed:
-                          session.endpoint == null ||
-                              session.pendingAction != null
-                          ? null
-                          : session.refresh,
-                      icon: const Icon(Icons.refresh_rounded, size: 14),
-                      label: const Text('刷新'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _CoreControlPanel(session: session, settings: settings),
-                const SizedBox(height: _gap),
-                _DashboardSections(session: session),
-              ],
-            ),
-          );
-        },
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final inset = width >= 1024
+        ? 28.0
+        : width >= 640
+        ? 24.0
+        : 16.0;
+    // Let the dashboard fill the workspace as in the WebUI. These sections
+    // retain live state when resizing; only their inner lists are lazy.
+    return SingleChildScrollView(
+      key: const ValueKey('overview-scroll'),
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        width >= 640 ? 20 : 16,
+        inset + 15,
+        24,
       ),
-    ),
-  );
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            key: const ValueKey('dashboard-heading'),
+            spacing: 8,
+            children: [
+              Expanded(
+                child: Text(
+                  '控制面板',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontSize: width < 640 ? 23 : 26,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed:
+                    session.endpoint == null || session.pendingAction != null
+                    ? null
+                    : session.refresh,
+                icon: const Icon(Icons.refresh_rounded, size: 14),
+                label: const Text('刷新'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _CoreControlPanel(session: session, settings: settings),
+          const SizedBox(height: _gap),
+          _DashboardSections(session: session),
+        ],
+      ),
+    );
+  }
 }
 
 class _PanelLabel extends StatelessWidget {

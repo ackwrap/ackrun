@@ -22,48 +22,49 @@ void main() {
     expect(await enableCustomWindowsCaption(), isTrue);
   });
 
-  testWidgets('right-aligned lights remain usable above the modal barrier', (
-    tester,
-  ) async {
-    final commands = <String>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      commands.add(call.method);
-      return null;
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => WindowsFramedContent(child: child!),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => const AlertDialog(content: Text('Fixture')),
+  testWidgets(
+    'Windows-ordered caption remains usable above the modal barrier',
+    (tester) async {
+      final commands = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        commands.add(call.method);
+        return null;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => WindowsFramedContent(child: child!),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const AlertDialog(content: Text('Fixture')),
+                ),
+                child: const Text('Open dialog'),
               ),
-              child: const Text('Open dialog'),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Open dialog'));
-    await tester.pumpAndSettle();
-    expect(find.text('Fixture'), findsOneWidget);
-    final width = tester.getSize(find.byType(WindowsFramedContent)).width;
-    for (final (label, inset) in [
-      ('关闭窗口', 66.0),
-      ('最小化', 42.0),
-      ('最大化 / 还原', 18.0),
-    ]) {
-      expect(
-        tester.getCenter(find.bySemanticsLabel(label)),
-        Offset(width - inset, 17),
       );
-    }
-    for (final label in ['最小化', '最大化 / 还原', '关闭窗口']) {
-      await tester.tap(find.bySemanticsLabel(label));
-      await tester.pump();
-    }
-    expect(commands, ['minimize', 'toggleMaximize', 'close']);
-  });
+      await tester.tap(find.text('Open dialog'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture'), findsOneWidget);
+      final width = tester.getSize(find.byType(WindowsFramedContent)).width;
+      for (final (label, inset) in [
+        ('最小化', 66.0),
+        ('最大化 / 还原', 42.0),
+        ('关闭窗口', 18.0),
+      ]) {
+        expect(
+          tester.getCenter(find.bySemanticsLabel(label)),
+          Offset(width - inset, 17),
+        );
+      }
+      for (final label in ['最小化', '最大化 / 还原', '关闭窗口']) {
+        await tester.tap(find.bySemanticsLabel(label));
+        await tester.pump();
+      }
+      expect(commands, ['minimize', 'toggleMaximize', 'close']);
+    },
+  );
 }
