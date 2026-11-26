@@ -1,6 +1,6 @@
 import 'package:ackwrap_desktop/library_options_api.dart';
-import 'package:ackwrap_desktop/ui/desktop_theme.dart';
 import 'package:ackwrap_desktop/ui/source_subscription_dialog.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,7 +10,7 @@ void main() {
   ) async {
     tester.view
       ..devicePixelRatio = 1
-      ..physicalSize = const Size(637, 487);
+      ..physicalSize = const Size(1055, 717);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(_dialogHost());
@@ -23,22 +23,38 @@ void main() {
     final agent = rect('user-agent');
     final mode = rect('sync-mode');
     final timeout = rect('sync-timeout');
+    final time = rect('sync-time');
+    final weekday = rect('sync-weekday');
     expect(
       tester
           .getSize(find.byKey(const ValueKey('subscription-dialog-panel')))
           .width,
       520,
     );
+    expect(name.width, closeTo(470, 1));
     expect(name.width, agent.width);
     expect(name.left, mode.left);
     expect(mode.bottom, lessThan(timeout.top));
-    expect(mode.width, timeout.width);
+    expect(name.width, timeout.width);
+    expect(mode.width, closeTo(149, 1));
+    expect(time.width, mode.width);
+    expect(weekday.width, mode.width);
+    expect(time.top, closeTo(mode.top, .01));
+    expect(weekday.top, closeTo(mode.top, .01));
     expect(name.height, closeTo(agent.height, 1));
     expect(mode.height, closeTo(timeout.height, 1));
     expect(name.height, closeTo(34, 1));
+    expect(tester.widget<TextFormField>(_field('sync-time')).enabled, isFalse);
     expect(
-      tester.getBottomLeft(find.text('同步超时（秒）')).dy,
-      lessThan(timeout.top),
+      tester
+          .widget<DropdownButton<int>>(
+            find.descendant(
+              of: _field('sync-weekday'),
+              matching: find.byType(DropdownButton<int>),
+            ),
+          )
+          .onChanged,
+      isNull,
     );
 
     final nameValue = tester.widget<EditableText>(
@@ -84,6 +100,7 @@ void main() {
     final time = _field('sync-time');
     final weekday = _field('sync-weekday');
     expect(tester.getTopLeft(time).dy, lessThan(tester.getTopLeft(weekday).dy));
+    expect(tester.widget<TextFormField>(time).enabled, isTrue);
     await tester.ensureVisible(weekday);
     await tester.pumpAndSettle();
     expect(weekday.hitTestable(), findsOneWidget);
@@ -98,7 +115,7 @@ Widget _dialogHost({
   double scale = 1,
   Brightness brightness = Brightness.dark,
 }) => MaterialApp(
-  theme: desktopTheme(brightness),
+  theme: ackwrapTheme(brightness),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
     child: child!,

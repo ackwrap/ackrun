@@ -17,6 +17,7 @@ class RuntimeInfo {
     required this.coreMode,
     required this.platform,
     this.proxyPort,
+    this.uptimeSeconds,
     this.coreUptimeSeconds,
   });
 
@@ -25,6 +26,7 @@ class RuntimeInfo {
   final String coreMode;
   final String platform;
   final int? proxyPort;
+  final int? uptimeSeconds;
   final int? coreUptimeSeconds;
 
   bool get isRunning => status == 'running';
@@ -242,6 +244,7 @@ class AckwrapApi
     } when _runtimeStates.contains(status) && platform.trim().isNotEmpty) {
       final version = data['version'];
       final port = data['proxy_port'];
+      final serviceUptime = data['uptime_seconds'];
       final uptime = data['core_uptime_seconds'];
       if ((version == null || version is String) &&
           (port == null || (port is int && port > 0 && port <= 65535)) &&
@@ -252,6 +255,9 @@ class AckwrapApi
           coreMode: 'embedded',
           platform: platform,
           proxyPort: port as int?,
+          uptimeSeconds: serviceUptime is int && serviceUptime >= 0
+              ? serviceUptime
+              : null,
           coreUptimeSeconds: uptime as int?,
         );
       }

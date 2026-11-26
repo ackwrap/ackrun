@@ -1,0 +1,259 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      '$brightness controls match measured WebUI geometry and states',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(brightness),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const TextField(key: ValueKey('text')),
+                    AckwrapSelect<String>(
+                      fieldKey: const ValueKey('select'),
+                      value: 'value',
+                      items: const [
+                        DropdownMenuItem(value: 'value', child: Text('值')),
+                      ],
+                      onChanged: (_) {},
+                    ),
+                    FilledButton(onPressed: () {}, child: const Text('主按钮')),
+                    OutlinedButton(onPressed: () {}, child: const Text('次按钮')),
+                    OutlinedButton(
+                      style: ackwrapButtonStyle(
+                        context,
+                        size: AckwrapButtonSize.row,
+                      ),
+                      onPressed: null,
+                      child: const Text('表格操作'),
+                    ),
+                    AckwrapChoice(
+                      label: '已选',
+                      selected: true,
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final field in ['text', 'select']) {
+          final frame = find.descendant(
+            of: find.byKey(ValueKey(field)),
+            matching: find.byType(InputDecorator),
+          );
+          expect(tester.getSize(frame).height, closeTo(34, .5));
+        }
+        expect(
+          tester.getSize(find.widgetWithText(FilledButton, '主按钮')).height,
+          32,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(OutlinedButton, '次按钮')).height,
+          32,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(OutlinedButton, '表格操作')).height,
+          28,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(TextButton, '已选')).height,
+          28,
+        );
+
+        final theme = Theme.of(tester.element(find.byType(TextField)));
+        final primary = theme.filledButtonTheme.style!;
+        expect(
+          primary.backgroundColor?.resolve({}),
+          brightness == Brightness.dark
+              ? const Color(0xffff913f)
+              : const Color(0xff007aff),
+        );
+        expect(
+          primary.backgroundColor?.resolve({WidgetState.hovered}),
+          isNot(primary.backgroundColor?.resolve({})),
+        );
+        expect(
+          primary.backgroundColor?.resolve({WidgetState.disabled}),
+          isNot(primary.backgroundColor?.resolve({})),
+        );
+        expect(
+          primary.side?.resolve({WidgetState.focused})?.color,
+          theme.colorScheme.primary,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('the same controls use touch targets on a phone-size viewport', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var selected = 'a';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(
+          Brightness.light,
+          density: AckwrapDensity.touch,
+          platform: TargetPlatform.android,
+        ),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const TextField(key: ValueKey('touch-input')),
+              AckwrapSelect<String>(
+                fieldKey: const ValueKey('touch-select'),
+                value: selected,
+                items: const [
+                  DropdownMenuItem(value: 'a', child: Text('第一项')),
+                  DropdownMenuItem(value: 'b', child: Text('第二项')),
+                ],
+                onChanged: (value) => selected = value!,
+              ),
+              AckwrapChoice(label: '筛选', selected: true, onPressed: () {}),
+              AckwrapIconAction(
+                label: '刷新',
+                icon: Icons.refresh,
+                onPressed: () {},
+              ),
+              AckwrapNavigationItem(
+                key: const ValueKey('touch-navigation'),
+                label: '节点管理',
+                icon: Icons.hub_outlined,
+                selected: true,
+                onPressed: () {},
+              ),
+              FilledButton(onPressed: () {}, child: const Text('保存')),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final target in [
+      find.byKey(const ValueKey('touch-input')),
+      find.byKey(const ValueKey('touch-select')),
+      find.widgetWithText(TextButton, '筛选'),
+      find.byTooltip('刷新'),
+      find.byKey(const ValueKey('touch-navigation')),
+      find.widgetWithText(FilledButton, '保存'),
+    ]) {
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+    }
+    await tester.tap(find.byKey(const ValueKey('touch-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('第二项').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(selected, 'b');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'dialog Escape returns focus and long content does not move its footer',
+    (tester) async {
+      final opener = FocusNode();
+      addTearDown(opener.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(380, 435);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => OutlinedButton(
+                focusNode: opener,
+                autofocus: true,
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AckwrapDialog(
+                    title: const Text('编辑'),
+                    content: Column(
+                      children: [for (var i = 0; i < 48; i++) Text('示例字段 $i')],
+                    ),
+                    actions: [
+                      OutlinedButton(onPressed: () {}, child: const Text('保存')),
+                    ],
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opener.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(OutlinedButton, '保存');
+      final position = tester.getTopLeft(save);
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -340),
+      );
+      await tester.pumpAndSettle();
+      expect(save.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(save), position);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapDialog), findsNothing);
+      expect(opener.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'table keeps its 36px sticky heading and stacks on a narrow window',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(800, 580);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapTable(
+              columns: const [('名称', 3), ('状态', 2)],
+              rowCount: 40,
+              cells: (_, i) => [AckwrapTableText('节点 $i'), const Text('启用')],
+              compactRow: (_, i) => Text('节点 $i · 启用'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final heading = find
+          .ancestor(of: find.text('名称'), matching: find.byType(Row))
+          .first;
+      final headingPosition = tester.getTopLeft(heading);
+      expect(tester.getSize(heading).height + 8, 36);
+      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading), headingPosition);
+      tester.view.physicalSize = const Size(420, 550);
+      await tester.pumpAndSettle();
+      expect(find.text('名称'), findsNothing);
+      expect(find.textContaining('· 启用'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

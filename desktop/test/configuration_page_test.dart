@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/configuration_page.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -85,13 +86,14 @@ void main() {
     expect(find.text('候选已校验，可保存'), findsOneWidget);
     expect(find.text('模块化配置预览'), findsOneWidget);
     expect(find.text('路由规则 3'), findsOneWidget);
+    expect(find.text('完整配置已生成并校验通过。'), findsOneWidget);
     expect(changes, 0);
 
     await tester.enterText(port, '8101');
     await tester.pumpAndSettle();
     expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
     expect(find.text('模块化配置预览'), findsNothing);
-    expect(find.textContaining('候选配置已校验'), findsNothing);
+    expect(find.text('候选已校验，可保存'), findsNothing);
     await _tap(tester, '生成并校验');
     expect(api.generatedPorts, [8100, 8101]);
 
@@ -188,9 +190,9 @@ void main() {
       }
 
       await show(stopped: false);
-      expect(_modeControl(tester, 'proxy').selected, {'rule'});
-      expect(_modeControl(tester, 'proxy').onSelectionChanged, isNull);
-      expect(_modeControl(tester, 'inbound').onSelectionChanged, isNull);
+      expect(_modeControl(tester, 'proxy').value, 'rule');
+      expect(_modeControl(tester, 'proxy').onChanged, isNull);
+      expect(_modeControl(tester, 'inbound').onChanged, isNull);
       expect(find.text('已存储：规则'), findsOneWidget);
       await _tap(tester, '全局');
       expect(api.proxyWrites, isEmpty);
@@ -198,7 +200,7 @@ void main() {
       await show(stopped: true);
       await _tap(tester, '全局');
       expect(api.proxyWrites, ['global']);
-      expect(_modeControl(tester, 'proxy').selected, {'global'});
+      expect(_modeControl(tester, 'proxy').value, 'global');
 
       await _tap(tester, '双入站');
       expect(find.text('改用 TUN + Mixed 入站？'), findsOneWidget);
@@ -215,7 +217,7 @@ void main() {
       await _tap(tester, '双入站');
       await _tap(tester, '确认切换');
       expect(api.inboundWrites, ['tun_mixed']);
-      expect(_modeControl(tester, 'inbound').selected, {'tun_mixed'});
+      expect(_modeControl(tester, 'inbound').value, 'tun_mixed');
       expect(find.text('已存储：TUN + Mixed'), findsOneWidget);
     },
   );
@@ -231,7 +233,7 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, '直连');
     expect(api.proxyWrites, ['direct']);
-    expect(_modeControl(tester, 'proxy').selected, {'rule'});
+    expect(_modeControl(tester, 'proxy').value, 'rule');
     expect(find.textContaining('服务拒绝切换模式'), findsOneWidget);
     expect(find.textContaining(rawError), findsNothing);
   });
@@ -303,12 +305,13 @@ Widget _host(
   double textScale = 1,
 }) => MaterialApp(
   themeMode: themeMode,
-  darkTheme: ThemeData.dark(),
+  theme: ackwrapTheme(Brightness.light),
+  darkTheme: ackwrapTheme(Brightness.dark),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(
       context,
     ).copyWith(textScaler: TextScaler.linear(textScale)),
-    child: child!,
+    child: AckwrapToastHost(child: child!),
   ),
   home: Scaffold(
     body: Column(
@@ -357,7 +360,7 @@ Future<void> _tapDropdown(WidgetTester tester, String key, String value) async {
 OutlinedButton _outlinedButton(WidgetTester tester, String text) =>
     tester.widget(find.widgetWithText(OutlinedButton, text));
 
-SegmentedButton<String> _modeControl(WidgetTester tester, String name) =>
+AckwrapModeGroup _modeControl(WidgetTester tester, String name) =>
     tester.widget(find.byKey(ValueKey('config-mode-$name')));
 
 class _FakeConfigApi implements DesktopConfigApi {

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:ackwrap_desktop/dns_api.dart';
-import 'package:ackwrap_desktop/ui/desktop_theme.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/ui/dns_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -405,7 +405,8 @@ void main() {
 }
 
 Widget _host(DnsApi api, {int revision = 0}) => MaterialApp(
-  theme: desktopTheme(Brightness.light),
+  theme: ackwrapTheme(Brightness.light),
+  builder: (_, child) => AckwrapToastHost(child: child!),
   home: Scaffold(
     body: DnsPage(api: api, refreshRevision: revision),
   ),

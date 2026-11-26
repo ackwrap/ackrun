@@ -48,18 +48,21 @@ class _ServerEditorState extends State<_ServerEditor> {
         if (existing != null)
           Text('${_label(existing.tag)} · ${_label(existing.type)}（Tag 和类型不变）')
         else ...[
-          TextFormField(
-            key: const ValueKey('dns-server-tag'),
-            decoration: const InputDecoration(labelText: 'Tag'),
-            validator: (value) {
-              final tag = value!.trim();
-              return tag.isEmpty ||
-                      tag.toLowerCase() == 'fakeip' ||
-                      dnsSafeLabel(tag) == null
-                  ? '请输入有效的 Tag，不能使用保留的 fakeip。'
-                  : null;
-            },
-            onSaved: (value) => _tag = value!.trim(),
+          AckwrapField(
+            label: 'Tag',
+            child: TextFormField(
+              key: const ValueKey('dns-server-tag'),
+              decoration: const InputDecoration(errorMaxLines: 2),
+              validator: (value) {
+                final tag = value!.trim();
+                return tag.isEmpty ||
+                        tag.toLowerCase() == 'fakeip' ||
+                        dnsSafeLabel(tag) == null
+                    ? '请输入有效的 Tag，不能使用保留的 fakeip。'
+                    : null;
+              },
+              onSaved: (value) => _tag = value!.trim(),
+            ),
           ),
           _dropdown<String>(
             key: const ValueKey('dns-server-type'),
@@ -71,55 +74,62 @@ class _ServerEditorState extends State<_ServerEditor> {
         ],
         if (_type != 'local') ...[
           if (existing != null) Text('当前：${existing.addressLabel}'),
-          TextFormField(
-            key: const ValueKey('dns-server-address'),
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: existing == null ? '服务器地址（隐藏输入）' : '替换地址（隐藏输入）',
-              hintText: switch (_type) {
-                'https' || 'h3' => 'https://resolver.example/dns-query',
-                _ => '192.0.2.53 或 resolver.example:53',
+          AckwrapField(
+            label: existing == null ? '服务器地址（隐藏输入）' : '替换地址（隐藏输入）',
+            child: TextFormField(
+              key: const ValueKey('dns-server-address'),
+              obscureText: true,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              autocorrect: false,
+              decoration: InputDecoration(
+                hintText: switch (_type) {
+                  'https' || 'h3' => 'https://resolver.example/dns-query',
+                  _ => '192.0.2.53 或 resolver.example:53',
+                },
+                helperText: existing == null ? null : '留空保留原地址。',
+                errorMaxLines: 2,
+              ),
+              validator: (value) {
+                final address = value!.trim();
+                return address.isEmpty && existing != null
+                    ? null
+                    : dnsServerAddressError(address, _type);
               },
-              helperText: existing == null ? null : '留空保留原地址。',
+              onSaved: (value) {
+                final address = value!.trim();
+                _replacement = address.isEmpty ? null : address;
+              },
             ),
-            validator: (value) {
-              final address = value!.trim();
-              return address.isEmpty && existing != null
-                  ? null
-                  : dnsServerAddressError(address, _type);
-            },
-            onSaved: (value) {
-              final address = value!.trim();
-              _replacement = address.isEmpty ? null : address;
-            },
           ),
         ],
-        TextFormField(
-          key: const ValueKey('dns-server-detour'),
-          initialValue: initialDetour,
-          decoration: InputDecoration(
-            labelText: '出站（Detour）',
-            helperText: initialDetour == null
-                ? '原值已隐藏；留空保留。'
-                : '留空使用默认出站，或填写 direct、proxy 或自定义出站标签。',
-            helperMaxLines: 2,
+        AckwrapField(
+          label: '出站（Detour）',
+          child: TextFormField(
+            key: const ValueKey('dns-server-detour'),
+            initialValue: initialDetour,
+            decoration: InputDecoration(
+              helperText: initialDetour == null
+                  ? '原值已隐藏；留空保留。'
+                  : '留空使用默认出站，或填写 direct、proxy 或自定义出站标签。',
+              helperMaxLines: 2,
+              errorMaxLines: 2,
+            ),
+            validator: (value) {
+              final detour = value!.trim();
+              return dnsSafeLabel(detour) == null ||
+                      detour == 'block' ||
+                      detour == 'reject'
+                  ? '请填写有效的出站标签，不支持 block 或 reject。'
+                  : null;
+            },
+            onSaved: (value) {
+              final detour = value!.trim();
+              _detour = detour.isEmpty && initialDetour == null
+                  ? existing!.detour
+                  : detour;
+            },
           ),
-          validator: (value) {
-            final detour = value!.trim();
-            return dnsSafeLabel(detour) == null ||
-                    detour == 'block' ||
-                    detour == 'reject'
-                ? '请填写有效的出站标签，不支持 block 或 reject。'
-                : null;
-          },
-          onSaved: (value) {
-            final detour = value!.trim();
-            _detour = detour.isEmpty && initialDetour == null
-                ? existing!.detour
-                : detour;
-          },
         ),
         _toggle(
           label: '启用此 DNS 服务器',
@@ -169,47 +179,55 @@ class _HostEditorState extends State<_HostEditor> {
       form: _form,
       onSubmit: _save,
       content: _fields([
-        TextFormField(
-          key: const ValueKey('dns-host-domain'),
-          initialValue: existing?.domain,
-          decoration: const InputDecoration(
-            labelText: '精确域名',
-            hintText: 'api.example.test',
-            errorMaxLines: 2,
+        AckwrapField(
+          label: '精确域名',
+          child: TextFormField(
+            key: const ValueKey('dns-host-domain'),
+            initialValue: existing?.domain,
+            decoration: const InputDecoration(
+              hintText: 'api.example.test',
+              errorMaxLines: 2,
+            ),
+            validator: (value) => dnsHostDomainError(value!),
+            onSaved: (value) => _domain = value!.trim(),
           ),
-          validator: (value) => dnsHostDomainError(value!),
-          onSaved: (value) => _domain = value!.trim(),
         ),
-        TextFormField(
-          key: const ValueKey('dns-host-addresses'),
-          initialValue: existing?.addresses.join('\n'),
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: '返回地址',
-            hintText: '192.0.2.10\n2001:db8::10',
-            helperText: '每行一个 IPv4 或 IPv6，也可用逗号分隔。',
-            errorMaxLines: 2,
+        AckwrapField(
+          label: '返回地址',
+          child: TextFormField(
+            key: const ValueKey('dns-host-addresses'),
+            initialValue: existing?.addresses.join('\n'),
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              hintText: '192.0.2.10\n2001:db8::10',
+              helperText: '每行一个 IPv4 或 IPv6，也可用逗号分隔。',
+              helperMaxLines: 2,
+              errorMaxLines: 2,
+            ),
+            validator: (value) =>
+                dnsHostAddressError(splitDnsHostAddresses(value!)),
+            onSaved: (value) => _addresses = splitDnsHostAddresses(value!),
           ),
-          validator: (value) =>
-              dnsHostAddressError(splitDnsHostAddresses(value!)),
-          onSaved: (value) => _addresses = splitDnsHostAddresses(value!),
         ),
-        TextFormField(
-          key: const ValueKey('dns-host-comment'),
-          initialValue: initialComment,
-          decoration: InputDecoration(
-            labelText: '备注',
-            helperText: initialComment == null ? '原备注已隐藏；留空保留。' : null,
+        AckwrapField(
+          label: '备注',
+          child: TextFormField(
+            key: const ValueKey('dns-host-comment'),
+            initialValue: initialComment,
+            decoration: InputDecoration(
+              helperText: initialComment == null ? '原备注已隐藏；留空保留。' : null,
+              errorMaxLines: 2,
+            ),
+            validator: (value) =>
+                value!.trim().runes.length > 200 ? '备注不能超过 200 个字符。' : null,
+            onSaved: (value) {
+              final comment = value!.trim();
+              _comment = comment.isEmpty && initialComment == null
+                  ? existing!.comment
+                  : comment;
+            },
           ),
-          validator: (value) =>
-              value!.trim().runes.length > 200 ? '备注不能超过 200 个字符。' : null,
-          onSaved: (value) {
-            final comment = value!.trim();
-            _comment = comment.isEmpty && initialComment == null
-                ? existing!.comment
-                : comment;
-          },
         ),
         _toggle(
           label: '启用此映射',
@@ -299,19 +317,21 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
           onChanged: (value) => setState(() => _server = value),
           validator: (value) => value == '' ? '请选择已启用的服务器。' : null,
         ),
-        TextFormField(
-          key: const ValueKey('dns-rule-values'),
-          initialValue: _original?.values.join('\n'),
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: '每行一个匹配域名',
-            hintText: 'example.test',
-            errorMaxLines: 2,
+        AckwrapField(
+          label: '每行一个匹配域名',
+          child: TextFormField(
+            key: const ValueKey('dns-rule-values'),
+            initialValue: _original?.values.join('\n'),
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              hintText: 'example.test',
+              errorMaxLines: 2,
+            ),
+            validator: (value) =>
+                dnsRuleValuesError(_condition, _splitValues(value!)),
+            onSaved: (value) => _values = _splitValues(value!),
           ),
-          validator: (value) =>
-              dnsRuleValuesError(_condition, _splitValues(value!)),
-          onSaved: (value) => _values = _splitValues(value!),
         ),
         _toggle(
           label: '启用此规则',
@@ -512,9 +532,12 @@ class _DnsChangeDialogState extends State<_DnsChangeDialog> {
     }
     return PopScope(
       canPop: !_saving,
-      child: AlertDialog(
+      child: AckwrapDialog(
+        closable: !_saving,
         title: Text(widget.title),
-        scrollable: true,
+        size: widget.destructive
+            ? AckwrapDialogSize.small
+            : AckwrapDialogSize.medium,
         content: SizedBox(
           width: 430,
           child: _fields([
@@ -529,11 +552,11 @@ class _DnsChangeDialogState extends State<_DnsChangeDialog> {
               ),
             ),
             if (_error case final message?)
-              InlineNotice(isError: true, message: message),
+              AckwrapNotice(isError: true, message: message),
           ]),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: _saving
                 ? null
                 : () {
@@ -546,9 +569,9 @@ class _DnsChangeDialogState extends State<_DnsChangeDialog> {
               widget.destructive ? 'dns-confirm-delete' : 'dns-confirm-save',
             ),
             style: widget.destructive
-                ? FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    foregroundColor: colors.onError,
+                ? ackwrapButtonStyle(
+                    context,
+                    variant: AckwrapButtonVariant.danger,
                   )
                 : null,
             onPressed: _saving ? null : _submit,
@@ -578,11 +601,9 @@ Widget _toggle({
   String? caption,
   required bool value,
   required ValueChanged<bool>? onChanged,
-}) => SwitchListTile(
-  title: Text(label),
-  subtitle: caption == null ? null : Text(caption),
-  contentPadding: EdgeInsets.zero,
-  dense: true,
+}) => AckwrapCheckbox(
+  label: label,
+  caption: caption,
   value: value,
   onChanged: onChanged,
 );
@@ -594,11 +615,10 @@ Widget _dropdown<T extends Object>({
   required Map<T, String> choices,
   required ValueChanged<T> onChanged,
   FormFieldValidator<T>? validator,
-}) => DropdownButtonFormField<T>(
-  key: key,
-  initialValue: value,
-  isExpanded: true,
-  decoration: InputDecoration(labelText: label, errorMaxLines: 2),
+}) => AckwrapSelect<T>(
+  fieldKey: key,
+  value: value,
+  label: label,
   validator: validator,
   items: [
     for (final entry in choices.entries)

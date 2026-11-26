@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart' show ApiException, isConfigCidr;
 import '../management_api.dart';
-import 'shared.dart' show InlineNotice;
 
 part 'configuration_files.dart';
 part 'configuration_generation.dart';
@@ -33,7 +33,6 @@ class ConfigurationPage extends StatefulWidget {
 }
 
 typedef _ConfigRead<T> = ({T? value, String? error});
-typedef _Notice = ({String message, bool isError});
 
 class _ConfigurationPageState extends State<ConfigurationPage> {
   final _generationForm = GlobalKey<FormState>();
@@ -46,7 +45,6 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   _ConfigRead<ConfigGenerationDefaults>? _generationDefaults;
   _ConfigRead<String>? _proxyMode;
   _ConfigRead<String>? _inboundMode;
-  _Notice? _notice;
   bool _reading = false;
   bool _refreshRequested = false;
   String? _pending;
@@ -132,10 +130,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     bool readBack = false,
   }) async {
     if (_busy) return;
-    setState(() {
-      _pending = pending;
-      _notice = null;
-    });
+    setState(() => _pending = pending);
     var shouldRead = readBack;
     var changed = false;
     try {
@@ -145,15 +140,14 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         shouldRead = false;
       } else {
         changed = readBack;
-        setState(() => _notice = (message: message, isError: false));
+        AckwrapToastHost.show(context, message, kind: AckwrapToastKind.success);
       }
     } catch (error) {
       if (mounted) {
-        setState(
-          () => _notice = (
-            message: _safeError(error, failure, conflict: conflict),
-            isError: true,
-          ),
+        AckwrapToastHost.show(
+          context,
+          _safeError(error, failure, conflict: conflict),
+          kind: AckwrapToastKind.error,
         );
       }
     } finally {
@@ -198,10 +192,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   void _invalidateCandidate() {
     if (_preview == null) return;
-    setState(() {
-      _preview = null;
-      _notice = null;
-    });
+    setState(() => _preview = null);
   }
 
   Future<T?> _prompt<T>(WidgetBuilder builder) async {
@@ -234,7 +225,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         );
         if (!mounted) return null;
         setState(() => _preview = preview);
-        return '候选配置已校验，尚未保存或重载。';
+        return '完整配置已生成并校验通过。';
       },
     );
   }
@@ -265,7 +256,11 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         setState(() => _files = files);
         final current = files.value;
         if (current == null) {
-          setState(() => _notice = (message: files.error!, isError: true));
+          AckwrapToastHost.show(
+            context,
+            files.error!,
+            kind: AckwrapToastKind.error,
+          );
           return null;
         }
         final lookupName = name.toLowerCase();
@@ -304,8 +299,10 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           if (!mounted || confirmed != true) return null;
         }
         if (!widget.coreStopped) {
-          setState(
-            () => _notice = (message: '核心状态已变化。请确认核心已停止后再切换模式。', isError: true),
+          AckwrapToastHost.show(
+            context,
+            '核心状态已变化。请确认核心已停止后再切换模式。',
+            kind: AckwrapToastKind.error,
           );
           return null;
         }
@@ -322,7 +319,6 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final status = _awaitingInput
         ? null
         : _pending ?? (_reading ? '正在读取配置与模式…' : null);
@@ -411,18 +407,6 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             },
           ),
         ),
-        if (_notice case final notice?)
-          ColoredBox(
-            color: colors.surface,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-              child: InlineNotice(
-                message: notice.message,
-                isError: notice.isError,
-                onDismiss: () => setState(() => _notice = null),
-              ),
-            ),
-          ),
       ],
     );
   }

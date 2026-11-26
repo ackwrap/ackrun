@@ -1,8 +1,8 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../management_api.dart';
-import 'shared.dart';
 import 'source_widgets.dart';
 
 enum _Work { paste, preview, import }
@@ -110,8 +110,9 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
         },
         child: Focus(
           autofocus: true,
-          child: AlertDialog(
-            scrollable: true,
+          child: AckwrapDialog(
+            size: AckwrapDialogSize.wide,
+            closable: _work != _Work.import,
             title: const Text('导入节点'),
             content: SizedBox(
               width: 420,
@@ -121,7 +122,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                 children: [
                   const Text('复制节点分享链接或节点配置后粘贴。出于安全考虑，不显示原文。'),
                   const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
                     onPressed: busy ? null : _paste,
                     icon: const Icon(Icons.content_paste, size: 17),
                     label: Text(_content == null ? '从剪贴板粘贴' : '重新粘贴'),
@@ -143,7 +144,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                   ],
                   if (_error case final error?) ...[
                     const SizedBox(height: 8),
-                    InlineNotice(message: error, isError: true),
+                    AckwrapNotice(message: error, isError: true),
                   ],
                   if (preview != null) ...[
                     const SizedBox(height: 12),
@@ -174,7 +175,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
               ),
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: _work == _Work.import
                     ? null
                     : () => Navigator.of(context).pop(),

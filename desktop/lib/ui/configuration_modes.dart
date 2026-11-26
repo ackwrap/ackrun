@@ -125,36 +125,12 @@ class _ModeSelector extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 5),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final stacked = constraints.maxWidth < 255 * textScale;
-            return SegmentedButton<String>(
-              key: ValueKey('config-mode-${kind.name}'),
-              direction: stacked ? Axis.vertical : Axis.horizontal,
-              // The vertical axis is unbounded inside the page's scroll view.
-              expandedInsets: stacked ? null : EdgeInsets.zero,
-              segments: [
-                for (final MapEntry(key: mode, value: label)
-                    in kind.options.entries)
-                  ButtonSegment(
-                    value: mode,
-                    label: Text(label),
-                    tooltip: kind.tooltip(mode),
-                  ),
-              ],
-              selected: {?current},
-              emptySelectionAllowed: current == null,
-              onSelectionChanged: enabled && current != null
-                  ? (selected) => onChanged(selected.single)
-                  : null,
-              style: SegmentedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            );
-          },
+        AckwrapModeGroup(
+          key: ValueKey('config-mode-${kind.name}'),
+          options: kind.options,
+          value: current,
+          tooltip: kind.tooltip,
+          onChanged: enabled && current != null ? onChanged : null,
         ),
       ],
     );
@@ -167,14 +143,14 @@ class _ConfirmInboundMode extends StatelessWidget {
   final String mode;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
+  Widget build(BuildContext context) => AckwrapDialog(
+    size: AckwrapDialogSize.small,
     title: Text('改用 $mode 入站？'),
     content: const Text(
       'Windows 上使用 TUN 可能需要管理员权限。此操作只切换服务保存的模式，不会启动核心，也不会自动修改系统代理。',
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => Navigator.of(context).pop(false),
         child: const Text('取消'),
       ),

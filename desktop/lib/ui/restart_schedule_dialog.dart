@@ -1,8 +1,8 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../desktop_settings_api.dart';
-import 'shared.dart';
 
 Future<void> showRestartSchedule(
   BuildContext context,
@@ -18,9 +18,11 @@ Future<void> showRestartSchedule(
       RestartMode.daily => '每天 ${schedule.time}',
       RestartMode.weekly => '${_weekdays[schedule.weekday]} ${schedule.time}',
     };
-    ScaffoldMessenger.of(
+    AckwrapToastHost.show(
       context,
-    ).showSnackBar(SnackBar(content: Text('定时重启已保存：$summary。')));
+      '定时重启已保存：$summary。',
+      kind: AckwrapToastKind.success,
+    );
   }
 }
 
@@ -107,48 +109,66 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
     final mode = _mode;
     return PopScope(
       canPop: !_writing,
-      child: AlertDialog(
+      child: AckwrapDialog(
+        closable: !_writing,
         title: const Text('核心定时重启'),
-        scrollable: true,
-        content: SizedBox(
-          width: 355,
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('按后端的时区执行，仅在核心运行时重启；不会启动已停止的核心。'),
-                const SizedBox(height: 12),
-                if (_reading)
-                  const LinearProgressIndicator(semanticsLabel: '读取定时重启设定'),
-                if (mode != null) ...[
-                  DropdownButtonFormField<RestartMode>(
-                    initialValue: mode,
-                    decoration: const InputDecoration(labelText: '频率'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: RestartMode.off,
-                        child: Text('关闭'),
+        content: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('按后端的时区执行，仅在核心运行时重启；不会启动已停止的核心。'),
+              const SizedBox(height: 12),
+              if (_reading)
+                const LinearProgressIndicator(semanticsLabel: '读取定时重启设定'),
+              if (mode != null)
+                AckwrapFormColumns(
+                  columns: 3,
+                  children: [
+                    AckwrapSelect<RestartMode>(
+                      value: mode,
+                      label: '周期',
+                      items: const [
+                        DropdownMenuItem(
+                          value: RestartMode.off,
+                          child: Text('关闭定时重启'),
+                        ),
+                        DropdownMenuItem(
+                          value: RestartMode.daily,
+                          child: Text('每天'),
+                        ),
+                        DropdownMenuItem(
+                          value: RestartMode.weekly,
+                          child: Text('每周'),
+                        ),
+                      ],
+                      onChanged: _writing
+                          ? null
+                          : (mode) => setState(() => _mode = mode),
+                    ),
+                    AckwrapField(
+                      label: '时间',
+                      child: TextFormField(
+                        controller: _time,
+                        enabled: !_writing && mode != RestartMode.off,
+                        inputFormatters: [LengthLimitingTextInputFormatter(5)],
+                        decoration: const InputDecoration(
+                          hintText: 'HH:mm',
+                          errorMaxLines: 2,
+                        ),
+                        validator: (text) =>
+                            mode == RestartMode.off ||
+                                DesktopSettingsApi.isScheduleTime(
+                                  text?.trim() ?? '',
+                                )
+                            ? null
+                            : '请输入有效的 24 小时时间，如 04:00。',
                       ),
-                      DropdownMenuItem(
-                        value: RestartMode.daily,
-                        child: Text('每天'),
-                      ),
-                      DropdownMenuItem(
-                        value: RestartMode.weekly,
-                        child: Text('每周'),
-                      ),
-                    ],
-                    onChanged: _writing
-                        ? null
-                        : (mode) => setState(() => _mode = mode),
-                  ),
-                  if (mode == RestartMode.weekly) ...[
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<int>(
-                      initialValue: _weekday,
-                      decoration: const InputDecoration(labelText: '星期'),
+                    ),
+                    AckwrapSelect<int>(
+                      value: _weekday,
+                      label: '每周',
                       items: [
                         for (final day in const [1, 2, 3, 4, 5, 6, 0])
                           DropdownMenuItem(
@@ -156,37 +176,21 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
                             child: Text(_weekdays[day]),
                           ),
                       ],
-                      onChanged: _writing
+                      onChanged: _writing || mode != RestartMode.weekly
                           ? null
                           : (day) => setState(() => _weekday = day ?? _weekday),
                     ),
                   ],
-                  if (mode != RestartMode.off) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _time,
-                      enabled: !_writing,
-                      inputFormatters: [LengthLimitingTextInputFormatter(5)],
-                      decoration: const InputDecoration(
-                        labelText: '时间 (HH:mm)',
-                      ),
-                      validator: (text) =>
-                          DesktopSettingsApi.isScheduleTime(text?.trim() ?? '')
-                          ? null
-                          : '请输入有效的 24 小时时间，如 04:00。',
-                    ),
-                  ],
-                ],
-                if (_error case final error?) ...[
-                  const SizedBox(height: 10),
-                  InlineNotice(message: error, isError: true),
-                ],
+                ),
+              if (_error case final error?) ...[
+                const SizedBox(height: 10),
+                AckwrapNotice(message: error, isError: true),
               ],
-            ),
+            ],
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: _writing ? null : () => Navigator.of(context).pop(),
             child: const Text('取消'),
           ),

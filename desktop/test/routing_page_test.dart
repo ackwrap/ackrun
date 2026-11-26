@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
 import 'package:ackwrap_desktop/routing_api.dart';
-import 'package:ackwrap_desktop/ui/desktop_theme.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/ui/routing_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,7 +64,7 @@ void main() {
     await _tap(tester, _key('routing-edit:2'));
     expect(find.text('编辑路由规则'), findsOneWidget);
     expect(find.text('Sample range'), findsWidgets);
-    final restored = tester.widget<CheckboxListTile>(
+    final restored = tester.widget<AckwrapCheckbox>(
       _key('routing-rule-invert'),
     );
     expect(restored.value, isTrue);
@@ -425,14 +425,14 @@ Widget _host(
   bool dark = false,
   double textScale = 1,
 }) => MaterialApp(
-  theme: desktopTheme(Brightness.light),
-  darkTheme: desktopTheme(Brightness.dark),
+  theme: ackwrapTheme(Brightness.light),
+  darkTheme: ackwrapTheme(Brightness.dark),
   themeMode: dark ? ThemeMode.dark : ThemeMode.light,
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(
       context,
     ).copyWith(textScaler: TextScaler.linear(textScale)),
-    child: child!,
+    child: AckwrapToastHost(child: child!),
   ),
   home: Scaffold(
     body: RoutingPage(

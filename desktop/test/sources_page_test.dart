@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/sources_page.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,7 +73,7 @@ void main() {
       expect(api.saves.last, (id: 1, name: 'Renamed', url: _fakeUrl));
       expect(find.textContaining(_fakeUrl), findsNothing);
 
-      await _tap(tester, find.text('添加订阅'));
+      await _tap(tester, find.byTooltip('添加订阅'));
       await tester.enterText(nameField, 'Another subscription');
       await _tap(tester, find.text('保存'));
       expect(find.text('请输入订阅链接。'), findsOneWidget);
@@ -164,10 +165,10 @@ void main() {
     await _choose(
       tester,
       'subscription-user-agent',
-      'Fixture preset · fixture-client/2.0',
+      'Fixture preset - fixture-client/2.0',
     );
     await _choose(tester, 'subscription-sync-mode', '每月');
-    await _choose(tester, 'subscription-sync-day', '3 日');
+    await _choose(tester, 'subscription-sync-day', '3 号');
     await tester.enterText(time, '24:10:00');
     await tester.enterText(timeout, '301');
     await _tap(tester, find.text('保存'));
@@ -207,15 +208,15 @@ void main() {
 
     await _tap(tester, find.byTooltip('同步订阅'));
     expect(api.syncs, [1]);
-    await _tap(tester, find.text('节点'));
-    await _tap(tester, find.text('订阅'));
+    await _tap(tester, find.widgetWithText(TextButton, '节点'));
+    await _tap(tester, find.widgetWithText(TextButton, '订阅'));
     final syncButton = find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == '同步订阅',
     );
     expect(tester.widget<IconButton>(syncButton).onPressed, isNull);
     expect(
       tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '同步全部'))
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '同步所有订阅'))
           .onPressed,
       isNull,
     );
@@ -250,8 +251,14 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('已同步'), findsOneWidget);
-    expect(find.textContaining('15 个节点'), findsOneWidget);
-    await _tap(tester, find.text('同步全部'));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('subscription-1')),
+        matching: find.text('15'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('同步所有订阅'));
     expect(api.syncs, [1, null]);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -273,19 +280,20 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('节点'));
       expect(api.nodeReads.single, (keyword: '', offset: 0, limit: 50));
-      expect(find.text('VLESS · Fixture source'), findsWidgets);
+      expect(find.text('VLESS'), findsWidgets);
+      expect(find.text('Fixture source'), findsWidgets);
       expect(find.text('未命名节点'), findsOneWidget);
       expect(find.textContaining(_fakeNodeAddress), findsNothing);
 
       await _tap(tester, find.byTooltip('下一页'));
       expect(api.nodeReads.last.offset, 50);
-      expect(find.text('第 2 页 · 共 52 个节点'), findsOneWidget);
+      expect(find.text('第 2 / 2 页'), findsOneWidget);
       expect(find.text('Fixture 51'), findsOneWidget);
 
       api.nodes = api.nodes.take(2).toList();
       await _tap(tester, find.byTooltip('刷新节点'));
       expect(api.nodeReads.skip(2).map((read) => read.offset), [50, 0]);
-      expect(find.text('第 1 页 · 共 2 个节点'), findsOneWidget);
+      expect(find.text('第 1 / 1 页'), findsOneWidget);
 
       final delayed = Completer<DesktopNodePage>();
       api.readNodes = (query) {
@@ -405,12 +413,17 @@ void main() {
       'offset': '0',
       'limit': '50',
     });
-    expect(find.text('第 1 页 · 共 1 个节点'), findsOneWidget);
+    expect(find.text('第 1 / 1 页'), findsOneWidget);
     expect(find.text('全部 92 个节点'), findsOneWidget);
     expect(find.text('23 ms'), findsOneWidget);
     expect(find.textContaining(_fakeNodeAddress), findsNothing);
     expect(facetReads, 2);
     expect(api.nodeReads, isEmpty);
+
+    await _choose(tester, 'node-page-size', '25');
+    expect(queries.last['offset'], '0');
+    expect(queries.last['limit'], '25');
+    expect(queries.last['subscription_id'], '8');
 
     await _choose(tester, 'node-filter-status', '不可用');
     expect(find.text('未找到匹配的节点。'), findsOneWidget);
@@ -429,16 +442,21 @@ void main() {
       await _tap(tester, find.text('节点'));
       expect(api.probes, isEmpty);
       expect(find.text('TCP 探测只检查端口是否可达，不经代理。'), findsOneWidget);
-      await _tap(tester, find.byType(Switch));
+      await _tap(tester, find.byTooltip('停用节点'));
       expect(api.enabled, [('fixture-a', false)]);
 
-      await _tap(tester, find.text('订阅'));
+      await _tap(tester, find.widgetWithText(TextButton, '订阅'));
       await _tap(tester, find.text('节点'));
-      expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '启用'))
+            .onPressed,
+        isNull,
+      );
       expect(api.enabled, hasLength(1));
       enabled.complete();
       await tester.pumpAndSettle();
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.widgetWithText(OutlinedButton, '禁用'), findsOneWidget);
       await _tap(tester, find.byTooltip('设为优先'));
       expect(api.preferred, [('fixture-a', true)]);
       expect(find.byTooltip('取消优先'), findsOneWidget);
@@ -490,7 +508,7 @@ void main() {
       expect(api.imports, [clipboard]);
       committing.complete(2);
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(AckwrapDialog), findsNothing);
       expect(find.text('已导入 2 个节点到手动节点库。'), findsOneWidget);
     },
   );
@@ -514,7 +532,7 @@ void main() {
       await tester.pumpAndSettle();
       delayed.completeError(StateError(_fakeUrl));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(AckwrapDialog), findsNothing);
       expect(find.text('Fixture subscription'), findsOneWidget);
       expect(find.textContaining(_fakeUrl), findsNothing);
       expect(old.imports, isEmpty);
@@ -554,9 +572,8 @@ Widget _workspace(
   bool showNodesFirst = false,
   LibraryOptionsApi? optionsApi,
 }) => MaterialApp(
-  theme: dark
-      ? ThemeData.dark(useMaterial3: true)
-      : ThemeData.light(useMaterial3: true),
+  theme: ackwrapTheme(dark ? Brightness.dark : Brightness.light),
+  builder: (_, child) => AckwrapToastHost(child: child!),
   home: Scaffold(
     body: _SourceTestHost(
       api: api,

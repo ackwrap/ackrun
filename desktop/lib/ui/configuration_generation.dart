@@ -57,11 +57,10 @@ class _GeneratePanel extends StatelessWidget {
                 runSpacing: 9,
                 children: [
                   for (final field in [
-                    DropdownButtonFormField<String>(
-                      key: const ValueKey('generation-outbound'),
-                      initialValue: outbound ?? '',
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: '默认出站'),
+                    AckwrapSelect<String>(
+                      fieldKey: const ValueKey('generation-outbound'),
+                      value: outbound ?? '',
+                      label: '默认出站',
                       items: [
                         DropdownMenuItem(
                           value: '',
@@ -80,10 +79,9 @@ class _GeneratePanel extends StatelessWidget {
                           ? (value) => onOutbound(value == '' ? null : value)
                           : null,
                     ),
-                    DropdownButtonFormField<String>(
-                      initialValue: level ?? '',
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: '日志级别'),
+                    AckwrapSelect<String>(
+                      value: level ?? '',
+                      label: '日志级别',
                       items: [
                         DropdownMenuItem(
                           value: '',
@@ -96,42 +94,42 @@ class _GeneratePanel extends StatelessWidget {
                           ? (value) => onLevel(value == '' ? null : value)
                           : null,
                     ),
-                    TextFormField(
-                      key: const ValueKey('generation-mixed-port'),
-                      controller: port,
-                      enabled: enabled,
-                      onChanged: (_) => onParametersChanged(),
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: 'Mixed 监听端口',
-                        hintText: portHint,
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
+                    AckwrapField(
+                      label: 'Mixed 监听端口',
+                      child: TextFormField(
+                        key: const ValueKey('generation-mixed-port'),
+                        controller: port,
+                        enabled: enabled,
+                        onChanged: (_) => onParametersChanged(),
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(hintText: portHint),
+                        validator: _validateMixedPort,
                       ),
-                      validator: _validateMixedPort,
                     ),
                     for (final (ipv6, controller, hint) in [
                       (false, tunIpv4, previous?.tunIpv4),
                       (true, tunIpv6, previous?.tunIpv6),
                     ])
-                      TextFormField(
-                        key: ValueKey(
-                          'generation-tun-${ipv6 ? 'ipv6' : 'ipv4'}',
+                      AckwrapField(
+                        label: 'TUN ${ipv6 ? 'IPv6' : 'IPv4'} (CIDR)',
+                        child: TextFormField(
+                          key: ValueKey(
+                            'generation-tun-${ipv6 ? 'ipv6' : 'ipv4'}',
+                          ),
+                          controller: controller,
+                          enabled: enabled,
+                          onChanged: (_) => onParametersChanged(),
+                          decoration: InputDecoration(
+                            hintText: hint ?? '沿用服务设置',
+                          ),
+                          validator: (input) {
+                            final value = input?.trim() ?? '';
+                            return value.isEmpty ||
+                                    isConfigCidr(value, ipv6: ipv6)
+                                ? null
+                                : '请输入相应地址族的 CIDR。';
+                          },
                         ),
-                        controller: controller,
-                        enabled: enabled,
-                        onChanged: (_) => onParametersChanged(),
-                        decoration: InputDecoration(
-                          labelText: 'TUN ${ipv6 ? 'IPv6' : 'IPv4'} (CIDR)',
-                          hintText: hint ?? '沿用服务设置',
-                          floatingLabelBehavior: FloatingLabelBehavior.always,
-                        ),
-                        validator: (input) {
-                          final value = input?.trim() ?? '';
-                          return value.isEmpty ||
-                                  isConfigCidr(value, ipv6: ipv6)
-                              ? null
-                              : '请输入相应地址族的 CIDR。';
-                        },
                       ),
                   ])
                     SizedBox(width: width, child: field),
@@ -146,11 +144,21 @@ class _GeneratePanel extends StatelessWidget {
           runSpacing: 6,
           children: [
             FilledButton.icon(
+              style: ackwrapButtonStyle(
+                context,
+                variant: AckwrapButtonVariant.primary,
+                size: AckwrapButtonSize.large,
+              ),
               onPressed: enabled ? onGenerate : null,
               icon: const Icon(Icons.fact_check_outlined, size: 18),
               label: const Text('生成并校验'),
             ),
             OutlinedButton.icon(
+              style: ackwrapButtonStyle(
+                context,
+                variant: AckwrapButtonVariant.primary,
+                size: AckwrapButtonSize.large,
+              ),
               onPressed: enabled && candidateReady ? onSave : null,
               icon: const Icon(Icons.save_outlined, size: 18),
               label: const Text('保存为 JSON'),

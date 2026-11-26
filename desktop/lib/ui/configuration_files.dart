@@ -213,8 +213,8 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      scrollable: true,
+    return AckwrapDialog(
+      size: AckwrapDialogSize.small,
       title: const Text('保存生成配置'),
       content: SizedBox(
         width: 390,
@@ -226,20 +226,21 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
             children: [
               const Text('文件将保存在本机服务的配置目录，并设为当前选用。此操作不会重载核心。'),
               const SizedBox(height: 16),
-              TextFormField(
-                key: const ValueKey('config-save-filename'),
-                controller: _name,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                onChanged: (_) => setState(() {}),
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                decoration: const InputDecoration(
-                  labelText: 'JSON 文件名',
-                  hintText: '例如 desktop.json',
-                  border: OutlineInputBorder(),
+              AckwrapField(
+                label: 'JSON 文件名',
+                child: TextFormField(
+                  key: const ValueKey('config-save-filename'),
+                  controller: _name,
+                  autofocus: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) => setState(() {}),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  decoration: const InputDecoration(
+                    hintText: '例如 desktop.json',
+                  ),
+                  validator: _validateConfigName,
                 ),
-                validator: _validateConfigName,
               ),
               const SizedBox(height: 12),
               if (_duplicate)
@@ -260,12 +261,12 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
         FilledButton(
-          style: _duplicate ? _overwriteStyle(theme.colorScheme) : null,
+          style: _duplicate ? _overwriteStyle(context) : null,
           onPressed: _submit,
           child: Text(_duplicate ? '覆盖并选用' : '保存并选用'),
         ),
@@ -280,17 +281,17 @@ class _ConfirmConfigOverwrite extends StatelessWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
+  Widget build(BuildContext context) => AckwrapDialog(
+    size: AckwrapDialogSize.small,
     title: const Text('覆盖同名文件？'),
     content: Text('服务中已有 $name。继续会覆盖原文件并选用新配置，不会重载核心。'),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => Navigator.of(context).pop(false),
         child: const Text('取消'),
       ),
       FilledButton(
-        style: _overwriteStyle(Theme.of(context).colorScheme),
+        style: _overwriteStyle(context),
         onPressed: () => Navigator.of(context).pop(true),
         child: const Text('覆盖并选用'),
       ),
@@ -298,10 +299,8 @@ class _ConfirmConfigOverwrite extends StatelessWidget {
   );
 }
 
-ButtonStyle _overwriteStyle(ColorScheme colors) => FilledButton.styleFrom(
-  backgroundColor: colors.error,
-  foregroundColor: colors.onError,
-);
+ButtonStyle _overwriteStyle(BuildContext context) =>
+    ackwrapButtonStyle(context, variant: AckwrapButtonVariant.danger);
 
 String _normalizedConfigName(String input) {
   final name = input.trim();

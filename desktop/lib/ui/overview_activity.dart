@@ -39,7 +39,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         )
         .toList(growable: false);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 9, 16, 13),
+      padding: const EdgeInsets.all(17),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
@@ -48,30 +48,48 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             children: [
               Expanded(
                 child: Wrap(
-                  spacing: 14,
+                  spacing: 4,
                   children: [
-                    for (final (kind, label) in const [
-                      (_ActivityKind.live, '实时连接'),
-                      (_ActivityKind.recent, '最近请求'),
+                    for (final (kind, label, count) in [
+                      (
+                        _ActivityKind.live,
+                        '实时连接',
+                        activity?.activeCount.toString() ?? '—',
+                      ),
+                      (
+                        _ActivityKind.recent,
+                        '最近请求',
+                        '${session.recentFlows.length}',
+                      ),
                     ])
                       Semantics(
                         selected: _kind == kind,
                         child: TextButton(
-                          style: TextButton.styleFrom(
-                            foregroundColor: _kind == kind
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            minimumSize: const Size(0, 34),
-                          ),
+                          style:
+                              ackwrapButtonStyle(
+                                context,
+                                variant: _kind == kind
+                                    ? AckwrapButtonVariant.primary
+                                    : AckwrapButtonVariant.secondary,
+                              ).copyWith(
+                                shape: const WidgetStatePropertyAll(
+                                  StadiumBorder(),
+                                ),
+                                padding: const WidgetStatePropertyAll(
+                                  EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 2,
+                                  ),
+                                ),
+                                textStyle: WidgetStatePropertyAll(
+                                  theme.textTheme.labelMedium,
+                                ),
+                              ),
                           onPressed: () => setState(() => _kind = kind),
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontWeight: _kind == kind
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [Text(count), Text(label)],
                           ),
                         ),
                       ),
@@ -244,72 +262,105 @@ class _FlowRow extends StatelessWidget {
   }
 }
 
-class _PolicyPanel extends StatelessWidget {
-  const _PolicyPanel({required this.session});
+class _PolicyPanel extends StatefulWidget {
+  const _PolicyPanel({super.key, required this.session});
 
   final DesktopSession session;
 
   @override
+  State<_PolicyPanel> createState() => _PolicyPanelState();
+}
+
+class _PolicyPanelState extends State<_PolicyPanel> {
+  bool _searching = false;
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final session = widget.session;
     final groups = session.groups;
+    final term = _query.trim().toLowerCase();
+    final visible = groups
+        ?.where((g) => g.name.toLowerCase().contains(term))
+        .toList();
     final running = session.runtime?.isRunning == true;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.all(17),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: _PanelLabel(Icons.layers_outlined, '策略组'),
-                  ),
-                  if (groups != null)
-                    Text(
-                      '${groups.length} 组',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  IconButton(
-                    tooltip: '查看全部策略组',
-                    icon: const Icon(Icons.arrow_outward_rounded, size: 16),
-                    style: _panelIconStyle,
-                    onPressed: running
+            Row(
+              spacing: 7,
+              children: [
+                Tooltip(
+                  message: '查看全部策略组',
+                  child: InkWell(
+                    onTap: running
                         ? () => session.goTo(DesktopPage.groups)
                         : null,
+                    child: const _PanelLabel(Icons.layers_outlined, '策略组'),
                   ),
-                ],
-              ),
+                ),
+                if (groups != null)
+                  AckwrapStatusPill(label: '${groups.length}'),
+                const Spacer(),
+                IconButton(
+                  tooltip: _searching ? '收起策略组搜索' : '搜索策略组',
+                  icon: Icon(
+                    _searching ? Icons.close_rounded : Icons.search_rounded,
+                    size: 16,
+                  ),
+                  style: _panelIconStyle,
+                  onPressed: () => setState(() {
+                    _searching = !_searching;
+                    if (!_searching) _query = '';
+                  }),
+                ),
+              ],
             ),
-            if (groups == null || groups.isEmpty)
+            if (_searching)
+              TextField(
+                autofocus: true,
+                onChanged: (value) => setState(() => _query = value),
+                decoration: const InputDecoration(hintText: '搜索策略组'),
+              ),
+            if (visible == null || visible.isEmpty)
               _OverviewEmpty(
                 icon: Icons.layers_outlined,
                 message: !running
-                    ? '启动核心后显示策略组'
+                    ? '核心未运行'
                     : session.groupsError != null
                     ? '策略组暂不可用'
-                    : groups == null && session.dashboardApi != null
+                    : visible == null && session.dashboardApi != null
                     ? '正在读取策略组…'
-                    : '暂无策略组',
+                    : term.isNotEmpty
+                    ? '没有匹配的策略组'
+                    : '当前配置暂无策略组',
               )
             else
               ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 196),
+                constraints: const BoxConstraints(maxHeight: 230),
                 child: ListView.separated(
                   primary: false,
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
-                  itemCount: groups.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) => DesktopProxyGroupRow(
-                    group: groups[index],
-                    onTap: () => showDesktopProxyMembers(
-                      context,
-                      session,
-                      groups[index],
+                  itemCount: visible.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AckwrapTokens.of(context).inset,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: DesktopProxyGroupRow(
+                      group: visible[index],
+                      onTap: () => showDesktopProxyMembers(
+                        context,
+                        session,
+                        visible[index],
+                      ),
                     ),
                   ),
                 ),

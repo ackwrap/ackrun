@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
@@ -27,12 +28,15 @@ class TrafficPanel extends StatefulWidget {
     required this.running,
     required this.snapshot,
     required this.snapshotUnavailable,
+    this.proxyPort,
+    this.groupCount,
   });
 
   final DashboardApi? source;
   final bool running;
   final DashboardConnections? snapshot;
   final bool snapshotUnavailable;
+  final int? proxyPort, groupCount;
 
   @override
   State<TrafficPanel> createState() => _TrafficPanelState();
@@ -120,7 +124,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final point = _samples.lastOrNull;
     final snapshot = widget.snapshot;
     final phase = !widget.running
@@ -128,33 +132,41 @@ class _TrafficPanelState extends State<TrafficPanel> {
         : widget.source == null
         ? '统计不可用'
         : _interrupted
-        ? '正在重连'
+        ? '实时流量断开'
         : widget.snapshotUnavailable
-        ? '部分统计不可用'
+        ? '统计不可用'
         : point == null
-        ? '等待采样'
+        ? '正在连接'
         : '实时更新';
-    final totals = [
-      ('上传总量', formatDashboardBytes(snapshot?.uploadBytes)),
-      ('下载总量', formatDashboardBytes(snapshot?.downloadBytes)),
-      ('活动连接', snapshot?.activeCount.toString() ?? '—'),
-      ('Ackwrap Go 内存', formatDashboardBytes(snapshot?.memoryBytes)),
+    final stats = [
+      (
+        '上传',
+        formatDashboardBytes(point?.up, rate: true),
+        [for (final sample in _samples) sample.up],
+      ),
+      (
+        '下载',
+        formatDashboardBytes(point?.down, rate: true),
+        [for (final sample in _samples) sample.down],
+      ),
+      ('上传总量', formatDashboardBytes(snapshot?.uploadBytes), const <int>[]),
+      ('下载总量', formatDashboardBytes(snapshot?.downloadBytes), const <int>[]),
+      ('活动连接', snapshot?.activeCount.toString() ?? '—', const <int>[]),
+      (
+        'Ackwrap Go 内存',
+        formatDashboardBytes(snapshot?.memoryBytes),
+        const <int>[],
+      ),
+      ('策略组', widget.groupCount?.toString() ?? '—', const <int>[]),
+      ('代理端口', widget.proxyPort?.toString() ?? '—', const <int>[]),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+      padding: const EdgeInsets.all(17),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context);
-          final rateColumns = constraints.maxWidth >= scale.scale(245) ? 2 : 1;
-          final detailColumns = constraints.maxWidth >= scale.scale(420)
-              ? 4
-              : constraints.maxWidth >= scale.scale(220)
-              ? 2
-              : 1;
-          final rateWidth =
-              (constraints.maxWidth - (rateColumns - 1) * 12) / rateColumns;
-          final detailWidth =
-              (constraints.maxWidth - (detailColumns - 1) * 10) / detailColumns;
+          final columns = constraints.maxWidth >= scale.scale(195) ? 4 : 2;
+          final wideGrid = constraints.maxWidth >= scale.scale(300);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
@@ -165,79 +177,52 @@ class _TrafficPanelState extends State<TrafficPanel> {
                 spacing: 10,
                 runSpacing: 3,
                 children: [
-                  Text(
-                    '流量与连接',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      const Icon(Icons.speed_rounded, size: 15),
+                      Text('运行统计', style: theme.textTheme.titleSmall),
+                    ],
                   ),
-                  Text(
-                    phase,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: phase == '实时更新'
-                          ? colors.onSecondaryContainer
-                          : colors.outline,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 12,
-                runSpacing: 9,
-                children: [
-                  for (final (label, rate, samples, color, icon) in [
-                    (
-                      '上传',
-                      point?.up,
-                      [for (final sample in _samples) sample.up],
-                      colors.primary,
-                      Icons.north_east_rounded,
-                    ),
-                    (
-                      '下载',
-                      point?.down,
-                      [for (final sample in _samples) sample.down],
-                      colors.onSecondaryContainer,
-                      Icons.south_west_rounded,
-                    ),
-                  ])
-                    SizedBox(
-                      width: rateWidth - .01,
-                      child: _RateTile(
-                        label: label,
-                        value: formatDashboardBytes(rate, rate: true),
-                        trend: samples,
-                        color: color,
-                        icon: icon,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Icon(
+                        Icons.monitor_heart_outlined,
+                        size: 12,
+                        color: phase == '实时更新' ? t.success : t.warning,
                       ),
-                    ),
+                      Text(
+                        phase,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: phase == '实时更新' ? t.success : t.warning,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              Wrap(
-                spacing: 10,
-                runSpacing: 7,
+              Column(
+                spacing: 8,
                 children: [
-                  for (final (label, value) in totals)
-                    SizedBox(
-                      width: detailWidth - .01,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
+                  for (var start = 0; start < stats.length; start += columns)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
                         children: [
-                          Text(
-                            label,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.outline,
+                          for (final (label, value, trend)
+                              in stats.skip(start).take(columns))
+                            Expanded(
+                              child: _StatTile(
+                                label: label,
+                                value: value,
+                                trend: trend,
+                                height: wideGrid || start == 0 ? 76 : 97,
+                              ),
                             ),
-                          ),
-                          Text(
-                            value,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -251,67 +236,83 @@ class _TrafficPanelState extends State<TrafficPanel> {
   }
 }
 
-class _RateTile extends StatelessWidget {
-  const _RateTile({
+class _StatTile extends StatelessWidget {
+  const _StatTile({
     required this.label,
     required this.value,
     required this.trend,
-    required this.color,
-    required this.icon,
+    required this.height,
   });
 
   final String label, value;
   final List<int> trend;
-  final Color color;
-  final IconData icon;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
+    final scaled = MediaQuery.textScalerOf(context).scale(14) > 14;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
+        color: t.inset,
+        borderRadius: BorderRadius.circular(t.dark ? t.radiusSmall : 16),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(11, 8, 11, 7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                Icon(icon, color: color, size: 14),
-                Flexible(
-                  child: Text(
-                    label,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+      child: Stack(
+        children: [
+          if (trend.length >= 2)
+            Positioned(
+              left: 5,
+              right: 5,
+              bottom: 4,
+              height: 18,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _Sparkline(trend, t.accent, Colors.transparent),
                   ),
                 ),
-              ],
-            ),
-            Text(
-              value,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            RepaintBoundary(
-              child: SizedBox(
-                width: double.infinity,
-                height: 18,
-                child: CustomPaint(
-                  painter: _Sparkline(trend, color, colors.outlineVariant),
-                ),
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: Padding(
+              // The measured four-tile row must keep a 5-digit port on one
+              // line even when the statistics card is only 243 px wide.
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: scaled ? null : 3,
+                    overflow: scaled ? null : TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: t.secondary,
+                      letterSpacing: 0,
+                      height: 1.25,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    textAlign: TextAlign.center,
+                    maxLines: scaled ? null : 2,
+                    overflow: scaled ? null : TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: 14,
+                      height: 1.2,
+                      letterSpacing: -.35,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

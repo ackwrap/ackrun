@@ -22,7 +22,7 @@ void main() {
     expect(await enableCustomWindowsCaption(), isTrue);
   });
 
-  testWidgets('traffic lights remain usable above the page modal barrier', (
+  testWidgets('right-aligned lights remain usable above the modal barrier', (
     tester,
   ) async {
     final commands = <String>[];
@@ -49,6 +49,17 @@ void main() {
     await tester.tap(find.text('Open dialog'));
     await tester.pumpAndSettle();
     expect(find.text('Fixture'), findsOneWidget);
+    final width = tester.getSize(find.byType(WindowsFramedContent)).width;
+    for (final (label, inset) in [
+      ('关闭窗口', 66.0),
+      ('最小化', 42.0),
+      ('最大化 / 还原', 18.0),
+    ]) {
+      expect(
+        tester.getCenter(find.bySemanticsLabel(label)),
+        Offset(width - inset, 17),
+      );
+    }
     for (final label in ['最小化', '最大化 / 还原', '关闭窗口']) {
       await tester.tap(find.bySemanticsLabel(label));
       await tester.pump();

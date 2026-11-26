@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dns_api.dart';
-import 'shared.dart';
 
 part 'dns_dialogs.dart';
 part 'dns_sections.dart';
@@ -43,7 +43,6 @@ class _DnsPageState extends State<DnsPage> {
   bool _reading = false;
   bool _dialogOpen = false;
   int _readRevision = 0;
-  String? _notice;
 
   bool get _canWrite => !_reading && !_dialogOpen;
 
@@ -62,7 +61,6 @@ class _DnsPageState extends State<DnsPage> {
       _hosts = null;
       _rules = null;
       _global = null;
-      _notice = null;
     }
     if (changedApi || widget.refreshRevision != oldWidget.refreshRevision) {
       _refresh();
@@ -107,10 +105,7 @@ class _DnsPageState extends State<DnsPage> {
     if (!_canWrite) return;
     final api = widget.api;
     final revision = _readRevision;
-    setState(() {
-      _dialogOpen = true;
-      _notice = null;
-    });
+    setState(() => _dialogOpen = true);
     final changed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -126,7 +121,7 @@ class _DnsPageState extends State<DnsPage> {
     if (!mounted) return;
     setState(() => _dialogOpen = false);
     if (changed == true && identical(api, widget.api)) {
-      setState(() => _notice = success);
+      AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
       // The first usable server may also create a default real-IP rule.
       _refresh();
     }
@@ -208,8 +203,8 @@ class _DnsPageState extends State<DnsPage> {
   }
 
   Widget _unavailable(_DnsSection section) => _reading
-      ? PagePlaceholder(message: '正在读取${section.title}…', loading: true)
-      : PagePlaceholder(
+      ? AckwrapEmptyState(message: '正在读取${section.title}…', loading: true)
+      : AckwrapEmptyState(
           message: '无法读取${section.title}，请检查本机连接或刷新重试。',
           icon: Icons.error_outline,
         );
@@ -271,13 +266,12 @@ class _DnsPageState extends State<DnsPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final section in _DnsSection.values)
-                ChoiceChip(
+                AckwrapChoice(
                   key: ValueKey('dns-tab-${section.name}'),
-                  label: Text(section.title),
+                  label: section.title,
+                  tab: true,
                   selected: _section == section,
-                  onSelected: (_) => setState(() => _section = section),
-                  showCheckmark: false,
-                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _section = section),
                 ),
               IconButton(
                 tooltip: '刷新 DNS',
@@ -286,13 +280,6 @@ class _DnsPageState extends State<DnsPage> {
               ),
             ],
           ),
-          if (_notice case final notice?) ...[
-            const SizedBox(height: 6),
-            InlineNotice(
-              message: notice,
-              onDismiss: () => setState(() => _notice = null),
-            ),
-          ],
           const SizedBox(height: 8),
           if (_reading && _servers != null)
             const LinearProgressIndicator(

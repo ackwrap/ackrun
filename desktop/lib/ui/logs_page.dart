@@ -1,8 +1,9 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
-import 'shared.dart';
 
 class LogsPage extends StatefulWidget {
   const LogsPage({super.key, required this.session});
@@ -16,6 +17,19 @@ class LogsPage extends StatefulWidget {
 class _LogsPageState extends State<LogsPage> {
   String _query = '';
   _LogFilter _filter = _LogFilter.all;
+  bool _following = true;
+  final _scroll = ScrollController(keepScrollOffset: false);
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toggleFollow() {
+    setState(() => _following = !_following);
+    if (_following && _scroll.hasClients) _scroll.jumpTo(0);
+  }
 
   Future<void> _confirmClear() async {
     final session = widget.session;
@@ -24,15 +38,20 @@ class _LogsPageState extends State<LogsPage> {
     final label = source == LogSource.core ? '核心' : '应用';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AckwrapDialog(
+        size: AckwrapDialogSize.small,
         title: Text('清空$label日志？'),
         content: const Text('将清空本机后端中这一类的日志记录，不影响另一类。此操作不可撤销。'),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
+            style: ackwrapButtonStyle(
+              context,
+              variant: AckwrapButtonVariant.danger,
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('确认清空'),
           ),
@@ -47,7 +66,7 @@ class _LogsPageState extends State<LogsPage> {
     final session = widget.session;
     final logs = session.logs;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final query = _query.trim().toLowerCase();
     final matching = logs
         .where((entry) {
@@ -57,12 +76,8 @@ class _LogsPageState extends State<LogsPage> {
             _LogFilter.trace => level == 'trace',
             _LogFilter.debug => level == 'debug',
             _LogFilter.info => level == 'info',
-            _LogFilter.warning => const {'warning', 'warn'}.contains(level),
-            _LogFilter.error => const {
-              'error',
-              'fatal',
-              'panic',
-            }.contains(level),
+            _LogFilter.warn => level == 'warning' || level == 'warn',
+            _ => level == _filter.name,
           };
           return matchesLevel &&
               (query.isEmpty ||
@@ -70,130 +85,155 @@ class _LogsPageState extends State<LogsPage> {
                   (entry.tag?.toLowerCase().contains(query) ?? false));
         })
         .toList(growable: false);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
+    final narrow = MediaQuery.sizeOf(context).width < 650;
+    final inset = narrow ? 16.0 : 28.0;
+    final small = ackwrapButtonStyle(context, size: AckwrapButtonSize.small);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
             children: [
-              SegmentedButton<LogSource>(
-                segments: const [
-                  ButtonSegment(value: LogSource.core, label: Text('核心')),
-                  ButtonSegment(value: LogSource.app, label: Text('应用')),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (source, label) in const [
+                    (LogSource.core, 'sing-box 核心日志'),
+                    (LogSource.app, 'Ackwrap 应用日志'),
+                  ])
+                    AckwrapChoice(
+                      label: label,
+                      tab: true,
+                      selected: session.logSource == source,
+                      onPressed: () {
+                        if (session.logSource == source) return;
+                        setState(() => _filter = _LogFilter.all);
+                        session.showLogs(source);
+                        if (_scroll.hasClients) _scroll.jumpTo(0);
+                      },
+                    ),
                 ],
-                selected: {session.logSource},
-                onSelectionChanged: (sources) =>
-                    session.showLogs(sources.single),
               ),
-              if (session.isOnline)
-                StatusPill(
-                  label: session.realtimeLive ? '实时更新' : '定时刷新',
-                  icon: session.realtimeLive ? Icons.bolt_outlined : Icons.sync,
-                  highlight: session.realtimeLive,
-                ),
-              Text(
-                '显示 ${matching.length} 条 · 最新在前',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: session.canClearLogs ? _confirmClear : null,
-                icon: const Icon(Icons.delete_outline, size: 17),
-                label: const Text('清空'),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 9),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: const InputDecoration(
-                    hintText: '搜索日志内容',
-                    prefixIcon: Icon(Icons.search_rounded, size: 20),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final item in _LogFilter.values)
+                    AckwrapChoice(
+                      label: item == _LogFilter.all ? '全部' : item.name,
+                      selected: _filter == item,
+                      onPressed: () => setState(() => _filter = item),
+                    ),
+                  AckwrapChoice(
+                    label: _following ? '跟随中' : '跟随',
+                    selected: _following,
+                    onPressed: _toggleFollow,
                   ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              PopupMenuButton<_LogFilter>(
-                iconColor: _filter == _LogFilter.all
-                    ? colors.onSurfaceVariant
-                    : colors.primary,
-                icon: const Icon(Icons.filter_list_rounded),
-                tooltip: '筛选日志级别',
-                initialValue: _filter,
-                onSelected: (value) => setState(() => _filter = value),
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: _LogFilter.all, child: Text('全部级别')),
-                  PopupMenuItem(value: _LogFilter.trace, child: Text('Trace')),
-                  PopupMenuItem(value: _LogFilter.debug, child: Text('Debug')),
-                  PopupMenuItem(value: _LogFilter.info, child: Text('Info')),
-                  PopupMenuItem(value: _LogFilter.warning, child: Text('仅警告')),
-                  PopupMenuItem(value: _LogFilter.error, child: Text('仅错误')),
+                  FilledButton(
+                    style: ackwrapButtonStyle(
+                      context,
+                      variant: AckwrapButtonVariant.danger,
+                      size: AckwrapButtonSize.small,
+                    ),
+                    onPressed: session.canClearLogs ? _confirmClear : null,
+                    child: const Text('清空'),
+                  ),
                 ],
               ),
-            ],
-          ),
-        ),
-        if (session.logsError case final error?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: InlineNotice(message: error, isError: true),
-          ),
-        Expanded(
-          child: matching.isEmpty
-              ? PagePlaceholder(
-                  message: !session.isOnline
-                      ? '连接本机服务后可查看日志。'
-                      : session.logsError != null
-                      ? '暂时无法显示日志。'
-                      : logs.isNotEmpty
-                      ? '没有匹配的日志。'
-                      : session.logsLoaded
-                      ? '没有日志记录。'
-                      : '正在读取日志历史…',
-                  icon: Icons.receipt_long_outlined,
-                  loading:
-                      session.status == ConnectionStatus.checking ||
-                      (session.isOnline &&
-                          !session.logsLoaded &&
-                          session.logsError == null),
-                )
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                  child: Card(
-                    margin: EdgeInsets.zero,
-                    child: SelectionArea(
-                      child: ListView.separated(
-                        key: ValueKey(session.logSource),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        itemCount: matching.length,
-                        separatorBuilder: (context, index) =>
-                            const Divider(height: 1),
-                        itemBuilder: (context, index) =>
-                            _LogRow(entry: matching[index]),
-                      ),
+              TextField(
+                onChanged: (value) => setState(() => _query = value),
+                decoration: const InputDecoration(
+                  hintText: '搜索日志内容',
+                  prefixIcon: Icon(Icons.search_rounded, size: 15),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '已缓存 ${logs.length} 行 · 当前显示 ${matching.length} 行',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: t.tertiary,
                     ),
                   ),
+                  if (session.isOnline)
+                    Text(
+                      session.realtimeLive ? '实时更新' : '定时刷新',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: session.realtimeLive ? t.success : t.tertiary,
+                      ),
+                    ),
+                  if (session.logsError != null)
+                    OutlinedButton(
+                      style: small,
+                      onPressed: session.refresh,
+                      child: const Text('重试'),
+                    ),
+                ],
+              ),
+              if (session.logsError case final error?)
+                AckwrapNotice(message: error, isError: true),
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(t.radiusLarge),
+                    border: Border.all(color: t.border),
+                  ),
+                  child: matching.isEmpty
+                      ? AckwrapEmptyState(
+                          message: !session.isOnline
+                              ? '连接本机服务后可查看日志。'
+                              : session.logsError != null
+                              ? '暂时无法显示日志。'
+                              : logs.isNotEmpty
+                              ? '没有匹配的日志。'
+                              : session.logsLoaded
+                              ? '没有日志记录。'
+                              : '正在读取日志历史…',
+                          icon: Icons.receipt_long_outlined,
+                          loading:
+                              session.status == ConnectionStatus.checking ||
+                              (session.isOnline &&
+                                  !session.logsLoaded &&
+                                  session.logsError == null),
+                        )
+                      : SelectionArea(
+                          child: NotificationListener<UserScrollNotification>(
+                            onNotification: (event) {
+                              if (_following &&
+                                  event.direction == ScrollDirection.reverse) {
+                                setState(() => _following = false);
+                              }
+                              return false;
+                            },
+                            child: ListView.builder(
+                              controller: _scroll,
+                              key: ValueKey(session.logSource),
+                              padding: const EdgeInsets.all(12),
+                              itemCount: matching.length,
+                              itemBuilder: (context, index) =>
+                                  _LogRow(entry: matching[index]),
+                            ),
+                          ),
+                        ),
                 ),
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
 
-enum _LogFilter { all, trace, debug, info, warning, error }
+enum _LogFilter { all, trace, debug, info, warn, error, fatal, panic }
 
 class _LogRow extends StatelessWidget {
   const _LogRow({required this.entry});
@@ -213,40 +253,59 @@ class _LogRow extends StatelessWidget {
     final time = entry.time.toLocal();
     String pad(int value) => '$value'.padLeft(2, '0');
     final timeLabel =
-        '${pad(time.month)}-${pad(time.day)} '
         '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
     final tag = entry.tag;
+    final type = theme.textTheme.bodySmall?.copyWith(
+      fontFamily: 'Consolas',
+      fontFamilyFallback: const ['Microsoft YaHei'],
+      color: colors.onSurfaceVariant,
+    );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(timeLabel, style: theme.textTheme.labelSmall),
-              if (level.isNotEmpty)
-                Text(
-                  level.toUpperCase(),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: levelColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              if (tag != null && tag.isNotEmpty)
-                Text(
-                  tag,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(entry.message, style: theme.textTheme.bodyMedium),
-        ],
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final time = Text(
+            timeLabel,
+            style: type?.copyWith(color: colors.outline),
+          );
+          final severity = Text(
+            level,
+            style: type?.copyWith(color: levelColor),
+          );
+          final message = tag == null || tag.isEmpty
+              ? Text(entry.message, style: type)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tag, style: type?.copyWith(color: colors.outline)),
+                    Text(entry.message, style: type),
+                  ],
+                );
+          return constraints.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(310)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(spacing: 8, children: [time, severity]),
+                    message,
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    SizedBox(
+                      width: MediaQuery.textScalerOf(context).scale(82),
+                      child: time,
+                    ),
+                    SizedBox(
+                      width: MediaQuery.textScalerOf(context).scale(58),
+                      child: severity,
+                    ),
+                    Expanded(child: message),
+                  ],
+                );
+        },
       ),
     );
   }

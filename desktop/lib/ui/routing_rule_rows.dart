@@ -90,7 +90,10 @@ class _RuleRow extends StatelessWidget {
         ),
         if (!rule.canEdit) ...[
           const SizedBox(height: 4),
-          StatusPill(label: _readOnlyLabel(rule), icon: Icons.lock_outline),
+          AckwrapStatusPill(
+            label: _readOnlyLabel(rule),
+            icon: Icons.lock_outline,
+          ),
         ],
       ],
     );
@@ -122,7 +125,7 @@ class _RuleRow extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 2,
               children: [
-                StatusPill(
+                AckwrapStatusPill(
                   label: rule.enabled ? '已启用' : '已停用',
                   icon: rule.enabled
                       ? Icons.check_circle_outline
@@ -135,23 +138,27 @@ class _RuleRow extends StatelessWidget {
                     onPressed: onToggle,
                     child: Text(rule.enabled ? '停用' : '启用'),
                   ),
-                _RoutingIconButton(
+                AckwrapIconAction(
                   key: ValueKey('routing-details:${rule.id}'),
-                  tooltip: '查看规则',
+                  label: '查看规则',
                   icon: Icons.visibility_outlined,
+                  size: AckwrapButtonSize.row,
                   onPressed: onDetails,
                 ),
                 if (rule.canEdit) ...[
-                  _RoutingIconButton(
+                  AckwrapIconAction(
                     key: ValueKey('routing-edit:${rule.id}'),
-                    tooltip: '编辑规则',
+                    label: '编辑规则',
                     icon: Icons.edit_outlined,
+                    size: AckwrapButtonSize.row,
                     onPressed: onEdit,
                   ),
-                  _RoutingIconButton(
+                  AckwrapIconAction(
                     key: ValueKey('routing-delete:${rule.id}'),
-                    tooltip: '删除规则',
+                    label: '删除规则',
                     icon: Icons.delete_outline,
+                    size: AckwrapButtonSize.row,
+                    variant: AckwrapButtonVariant.dangerAction,
                     onPressed: onDelete,
                   ),
                 ],
@@ -185,27 +192,6 @@ class _RuleRow extends StatelessWidget {
   }
 }
 
-class _RoutingIconButton extends StatelessWidget {
-  const _RoutingIconButton({
-    super.key,
-    required this.tooltip,
-    required this.icon,
-    this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    visualDensity: VisualDensity.compact,
-    onPressed: onPressed,
-    icon: Icon(icon, size: 19),
-  );
-}
-
 class _RuleDetails extends StatelessWidget {
   const _RuleDetails({required this.rule});
 
@@ -218,8 +204,7 @@ class _RuleDetails extends StatelessWidget {
         : rule.values.isEmpty
         ? '无匹配值'
         : rule.values.join('\n');
-    return AlertDialog(
-      scrollable: true,
+    return AckwrapDialog(
       title: const Text('规则详情'),
       content: SizedBox(
         width: 480,

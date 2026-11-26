@@ -2,6 +2,7 @@ import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/ui/restart_schedule_dialog.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +23,8 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        builder: (_, child) => AckwrapToastHost(child: child!),
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
@@ -57,7 +60,7 @@ void main() {
     expect(find.textContaining('private-fixture-error'), findsNothing);
     await tester.tap(find.text('保存计划'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(AckwrapDialog), findsNothing);
     expect(calls, [
       for (var i = 0; i < 2; i++)
         {'mode': 'weekly', 'time': '06:10:00', 'weekday': 5},
@@ -90,6 +93,8 @@ void main() {
       });
       await tester.pumpWidget(
         MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          builder: (_, child) => AckwrapToastHost(child: child!),
           home: Scaffold(
             body: SettingsPage(
               api: api,
@@ -112,7 +117,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('不含端口或 URL'), findsOneWidget);
       expect(writes, 0);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(Checkbox));
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存 NTP 设置'));
       await tester.pumpAndSettle();

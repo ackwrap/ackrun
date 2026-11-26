@@ -15,6 +15,7 @@ const _runtime = {
   'platform': 'windows',
   'proxy_port': 7890,
   'core_uptime_seconds': 25,
+  'uptime_seconds': 3600,
 };
 
 void main() {
@@ -93,6 +94,7 @@ void main() {
     expect(runtime.platform, 'windows');
     expect(runtime.proxyPort, 7890);
     expect(runtime.coreUptimeSeconds, 25);
+    expect(runtime.uptimeSeconds, 3600);
     final config = await api.getConfig();
     expect(config.hasConfig, isTrue);
     expect(config.fileName, 'active.json');

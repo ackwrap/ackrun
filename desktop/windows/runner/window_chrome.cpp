@@ -7,8 +7,8 @@
 
 namespace {
 
-// Logical pixels, shared with lib/ui/window_title_bar.dart. The strip after
-// the three Flutter buttons is non-client space for Windows move/snap.
+// Logical pixels, shared with lib/ui/window_title_bar.dart. The controls
+// occupy the right end; the remaining strip handles native Windows move/snap.
 constexpr int kCaptionHeight = 34;
 constexpr int kControlsWidth = 84;
 constexpr UINT_PTR kChromeSubclass = 1;
@@ -50,7 +50,7 @@ LRESULT HitTest(HWND window, LPARAM lparam) {
     }
   }
   return point.y < AtDpi(kCaptionHeight, dpi) &&
-                 point.x >= AtDpi(kControlsWidth, dpi)
+                 point.x < client.right - AtDpi(kControlsWidth, dpi)
              ? HTCAPTION
              : HTCLIENT;
 }

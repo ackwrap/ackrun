@@ -1,0 +1,173 @@
+import 'package:flutter/material.dart';
+
+import 'tokens.dart';
+
+/// A persistent label that doesn't jump when the field receives focus.
+class AckwrapField extends StatelessWidget {
+  const AckwrapField({
+    super.key,
+    required this.label,
+    required this.child,
+    this.showLabel = true,
+  });
+
+  final String label;
+  final Widget child;
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final field = Semantics(label: label, child: child);
+    if (!showLabel) return field;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        ExcludeSemantics(child: Text(label, style: theme.textTheme.bodyMedium)),
+        field,
+      ],
+    );
+  }
+}
+
+/// The closed select matches a WebUI field; its menu and input handling stay
+/// native, including scrolling and keyboard focus.
+class AckwrapSelect<T> extends StatelessWidget {
+  const AckwrapSelect({
+    super.key,
+    this.fieldKey,
+    this.label,
+    this.showLabel = true,
+    this.helperText,
+    this.validator,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final Key? fieldKey;
+  final String? label, helperText;
+  final bool showLabel;
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final FormFieldValidator<T>? validator;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = AckwrapTokens.of(context);
+    final border = t.dark
+        ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
+        : t.fieldBorder;
+    final field = DropdownButtonFormField<T>(
+      key: fieldKey,
+      initialValue: value,
+      isExpanded: true,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+      iconSize: 16,
+      iconEnabledColor: t.text,
+      iconDisabledColor: t.disabled,
+      dropdownColor: t.elevated,
+      borderRadius: BorderRadius.circular(t.radiusSmall),
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: t.compact ? 12 : 14,
+        color: onChanged == null ? t.disabled : t.text,
+      ),
+      decoration: InputDecoration(
+        isDense: true,
+        enabled: onChanged != null,
+        constraints: BoxConstraints(minHeight: t.fieldHeight),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        border: border,
+        enabledBorder: border,
+        disabledBorder: border,
+        focusedBorder: t.fieldBorder.copyWith(
+          borderSide: BorderSide(color: t.accent),
+        ),
+        helperText: helperText,
+        helperMaxLines: 2,
+        errorMaxLines: 2,
+      ),
+      items: items,
+      onChanged: onChanged,
+      validator: validator,
+    );
+    return label == null
+        ? field
+        : AckwrapField(label: label!, showLabel: showLabel, child: field);
+  }
+}
+
+/// Just like the WebUI grid, fields keep their order when they stack. A narrow
+/// viewport or larger OS text can force a single column before labels overlap.
+class AckwrapFormColumns extends StatelessWidget {
+  const AckwrapFormColumns({
+    super.key,
+    required this.columns,
+    required this.children,
+    this.minColumnWidth = 136,
+    this.minViewportWidth = 640,
+  });
+
+  final int columns;
+  final double minColumnWidth;
+  final double minViewportWidth;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 12.0;
+      final canSplit =
+          MediaQuery.sizeOf(context).width >= minViewportWidth &&
+          constraints.maxWidth >=
+              MediaQuery.textScalerOf(context).scale(minColumnWidth) * columns +
+                  gap * (columns - 1);
+      final count = canSplit ? columns : 1;
+      final width = (constraints.maxWidth - gap * (count - 1)) / count;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final child in children)
+            SizedBox(width: width - (count > 1 ? .01 : 0), child: child),
+        ],
+      );
+    },
+  );
+}
+
+class AckwrapCheckbox extends StatelessWidget {
+  const AckwrapCheckbox({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.caption,
+  });
+
+  final String label;
+  final String? caption;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    dense: AckwrapTokens.of(context).compact,
+    visualDensity: AckwrapTokens.of(context).compact
+        ? VisualDensity.compact
+        : VisualDensity.standard,
+    controlAffinity: ListTileControlAffinity.leading,
+    title: Text(label, style: Theme.of(context).textTheme.bodySmall),
+    subtitle: caption == null ? null : Text(caption!),
+    value: value,
+    onChanged: onChanged == null
+        ? null
+        : (value) {
+            if (value != null) onChanged!(value);
+          },
+  );
+}

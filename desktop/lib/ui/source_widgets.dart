@@ -1,7 +1,7 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
-import 'shared.dart';
 
 typedef SourceNotice = ({String message, bool isError});
 
@@ -29,22 +29,17 @@ class SourceListPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final hasList = list != null;
     final body =
         list ??
         (loading
-            ? PagePlaceholder(message: '正在读取$resource…', loading: true)
+            ? AckwrapEmptyState(message: '正在读取$resource…', loading: true)
             : readFailed
             ? _ReadFailure('无法读取$resource。', onRetry: onRetry)
-            : PagePlaceholder(message: emptyMessage, icon: emptyIcon));
-    return Material(
-      color: colors.surface,
+            : AckwrapEmptyState(message: emptyMessage, icon: emptyIcon));
+    return Card(
+      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Column(
         children: [
           if (hasList && loading)
@@ -53,7 +48,7 @@ class SourceListPanel extends StatelessWidget {
               semanticsLabel: '正在更新$resource',
             ),
           if (hasList && readFailed)
-            InlineNotice(
+            AckwrapNotice(
               message: '无法读取最新$resource，以下为上次结果。',
               isError: true,
               actionLabel: '重试',
@@ -127,7 +122,7 @@ class SourceRow extends StatelessWidget {
         ),
       ],
     );
-    final controls = Row(mainAxisSize: MainAxisSize.min, children: actions);
+    final controls = Wrap(spacing: 4, runSpacing: 4, children: actions);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: LayoutBuilder(
@@ -187,35 +182,6 @@ class _Glyph extends StatelessWidget {
               : colors.onPrimaryContainer,
         ),
       ),
-    );
-  }
-}
-
-class SourceIconButton extends StatelessWidget {
-  const SourceIconButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-    this.color,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: label,
-      icon: Icon(icon, size: 19),
-      style: IconButton.styleFrom(
-        foregroundColor: color,
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      onPressed: onPressed,
     );
   }
 }

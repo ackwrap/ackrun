@@ -1,3 +1,4 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'ackwrap_api.dart';
@@ -9,16 +10,19 @@ import 'workspace_request.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
 import 'ui/desktop_session.dart';
-import 'ui/desktop_theme.dart';
 import 'ui/dns_page.dart';
 import 'ui/logs_page.dart';
 import 'ui/overview_page.dart';
+import 'ui/overview_toolbar.dart';
 import 'ui/proxy_groups_page.dart';
 import 'ui/routing_page.dart';
 import 'ui/settings_page.dart';
-import 'ui/shared.dart';
 import 'ui/sources_page.dart';
 import 'ui/window_title_bar.dart';
+
+const _sidebarWidth = 224.0;
+const _railWidth = 64.0;
+const _drawerWidth = 256.0;
 
 class AckwrapDesktopApp extends StatefulWidget {
   const AckwrapDesktopApp({
@@ -40,8 +44,10 @@ class AckwrapDesktopApp extends StatefulWidget {
 
 class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
   late final DesktopSession _session;
-  late final _lightTheme = desktopTheme(Brightness.light);
-  late final _darkTheme = desktopTheme(Brightness.dark);
+  late final _lightTheme = ackwrapTheme(Brightness.light);
+  late final _darkTheme = ackwrapTheme(Brightness.dark);
+  final _toastHost = GlobalKey<AckwrapToastHostState>();
+  Object? _toastOwner;
   ThemeMode _mode = ThemeMode.system;
   bool _customCaption = false;
 
@@ -51,7 +57,15 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     _session = DesktopSession(
       widget.apiFactory ??
           (baseUri, token) => AckwrapApi(baseUri: baseUri, token: token),
+      onOperation: (result) => _toastHost.currentState?.show(
+        result.message,
+        kind: result.succeeded
+            ? AckwrapToastKind.success
+            : AckwrapToastKind.error,
+      ),
     )..connectInitial(widget.initialEndpoint, widget.initialToken);
+    _toastOwner = _session.connectionIdentity;
+    _session.addListener(_clearStaleToasts);
     if (widget.requestCustomCaption) {
       // The runner's platform handler is registered by the first frame.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -60,6 +74,14 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
           setState(() => _customCaption = true);
         }
       });
+    }
+  }
+
+  void _clearStaleToasts() {
+    final owner = _session.connectionIdentity;
+    if (!identical(owner, _toastOwner)) {
+      _toastOwner = owner;
+      _toastHost.currentState?.clear();
     }
   }
 
@@ -76,9 +98,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     themeMode: _mode,
     theme: _lightTheme,
     darkTheme: _darkTheme,
-    builder: _customCaption
-        ? (context, child) => WindowsFramedContent(child: child!)
-        : null,
+    builder: (context, child) => AckwrapToastHost(
+      key: _toastHost,
+      topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
+      child: _customCaption ? WindowsFramedContent(child: child!) : child!,
+    ),
     home: _DesktopWorkspace(
       session: _session,
       changeTheme: (brightness) => setState(() {
@@ -187,7 +211,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         showNodes: session.page == DesktopPage.nodes,
         refreshRevision: _refreshRevision,
       ),
-      null => const PagePlaceholder(
+      null => const AckwrapEmptyState(
         message: '连接本机服务后可管理订阅与节点。',
         icon: Icons.hub_outlined,
       ),
@@ -199,7 +223,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         refreshRevision: _refreshRevision,
         onOpenConfiguration: () => session.goTo(DesktopPage.configuration),
       ),
-      null => const PagePlaceholder(
+      null => const AckwrapEmptyState(
         message: '连接本机服务后可管理路由规则。',
         icon: Icons.rule_rounded,
       ),
@@ -210,7 +234,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         api: api,
         refreshRevision: _refreshRevision,
       ),
-      null => const PagePlaceholder(
+      null => const AckwrapEmptyState(
         message: '连接本机服务后可管理 DNS。',
         icon: Icons.dns_outlined,
       ),
@@ -225,7 +249,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         onChanged: session.refresh,
         refreshRevision: _refreshRevision,
       ),
-      null => const PagePlaceholder(
+      null => const AckwrapEmptyState(
         message: '连接支持配置管理的本机 Ackwrap 服务后可使用。',
         icon: Icons.tune_rounded,
       ),
@@ -254,7 +278,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
           drawer: hasRail
               ? null
               : Drawer(
-                  width: 216,
+                  width: _drawerWidth,
                   child: SafeArea(
                     child: Builder(
                       builder: (context) => _WorkspaceRail(
@@ -284,21 +308,30 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _WorkspaceHeader(
-                          page: page,
-                          refresh: session.endpoint == null ? null : _refresh,
-                          changeTheme: widget.changeTheme,
-                          openNavigation: hasRail
-                              ? null
-                              : () => Scaffold.of(context).openDrawer(),
-                          goBack: page == DesktopPage.groups
-                              ? () => session.goTo(DesktopPage.overview)
-                              : null,
-                        ),
+                        if (page == DesktopPage.overview)
+                          OverviewToolbar(
+                            session: session,
+                            changeTheme: widget.changeTheme,
+                            openNavigation: hasRail
+                                ? null
+                                : () => Scaffold.of(context).openDrawer(),
+                          )
+                        else
+                          _WorkspaceHeader(
+                            page: page,
+                            refresh: session.endpoint == null ? null : _refresh,
+                            changeTheme: widget.changeTheme,
+                            openNavigation: hasRail
+                                ? null
+                                : () => Scaffold.of(context).openDrawer(),
+                            goBack: page == DesktopPage.groups
+                                ? () => session.goTo(DesktopPage.overview)
+                                : null,
+                          ),
                         if (session.connectionError case final error?)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                            child: InlineNotice(
+                            child: AckwrapNotice(
                               message: error,
                               isError: true,
                               actionLabel: inSettings ? null : '连接设置',
@@ -306,15 +339,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                             ),
                           ),
                         Expanded(child: _page()),
-                        if (session.lastOperation case final operation?)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                            child: InlineNotice(
-                              message: operation.message,
-                              isError: !operation.succeeded,
-                              onDismiss: session.clearOperation,
-                            ),
-                          ),
                       ],
                     ),
                   ),
@@ -346,31 +370,29 @@ class _WorkspaceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final actions = IconButton.styleFrom(
-      foregroundColor: colors.onSurfaceVariant,
-      minimumSize: const Size.square(36),
-      padding: const EdgeInsets.all(6),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    final wide = MediaQuery.sizeOf(context).width >= 650;
+    final inset = wide ? 28.0 : 16.0;
+    final themeLabel = dark ? '切换浅色界面' : '切换深色界面';
+    final themeIcon = dark
+        ? Icons.light_mode_outlined
+        : Icons.dark_mode_outlined;
+    final style = ackwrapButtonStyle(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+      padding: EdgeInsets.fromLTRB(inset, 10, inset, 8),
       child: Row(
-        spacing: 4,
+        spacing: wide ? 8 : 4,
         children: [
           if (openNavigation case final open?)
             IconButton(
               tooltip: '展开导航',
               icon: const Icon(Icons.menu_rounded, size: 20),
-              style: actions,
               onPressed: open,
             ),
           if (goBack case final back?)
             IconButton(
               tooltip: '返回控制面板',
               icon: const Icon(Icons.arrow_back_rounded, size: 20),
-              style: actions,
               onPressed: back,
             ),
           Expanded(
@@ -378,24 +400,42 @@ class _WorkspaceHeader extends StatelessWidget {
               page.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineSmall,
+              style: wide
+                  ? theme.textTheme.headlineSmall
+                  : theme.textTheme.headlineSmall?.copyWith(fontSize: 23),
             ),
           ),
-          IconButton(
-            tooltip: dark ? '切换浅色界面' : '切换深色界面',
-            icon: Icon(
-              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              size: 19,
+          if (wide) ...[
+            Tooltip(
+              message: themeLabel,
+              child: OutlinedButton.icon(
+                style: style,
+                icon: Icon(themeIcon, size: 14),
+                label: Text(dark ? '白天' : '夜晚'),
+                onPressed: () => changeTheme(theme.brightness),
+              ),
             ),
-            style: actions,
-            onPressed: () => changeTheme(theme.brightness),
-          ),
-          IconButton(
-            tooltip: '刷新当前页',
-            icon: const Icon(Icons.refresh_rounded, size: 19),
-            style: actions,
-            onPressed: refresh,
-          ),
+            Tooltip(
+              message: '刷新当前页',
+              child: OutlinedButton.icon(
+                style: style,
+                icon: const Icon(Icons.refresh_rounded, size: 14),
+                label: const Text('刷新'),
+                onPressed: refresh,
+              ),
+            ),
+          ] else ...[
+            IconButton(
+              tooltip: themeLabel,
+              icon: Icon(themeIcon, size: 18),
+              onPressed: () => changeTheme(theme.brightness),
+            ),
+            IconButton(
+              tooltip: '刷新当前页',
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              onPressed: refresh,
+            ),
+          ],
         ],
       ),
     );
@@ -418,38 +458,41 @@ class _WorkspaceRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     return Material(
-      color: colors.surfaceContainerLow,
+      color: t.sidebar,
       child: SizedBox(
-        width: expanded ? 218 : 62,
+        width: expanded
+            ? (onToggle == null ? _drawerWidth : _sidebarWidth)
+            : _railWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: colors.outlineVariant)),
+            border: Border(right: BorderSide(color: t.line)),
           ),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(13, 9, 13, 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 61),
                 child: Row(
-                  mainAxisAlignment: expanded
-                      ? MainAxisAlignment.start
-                      : MainAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Image.asset(
                       'assets/ackwrap.png',
-                      width: 30,
-                      height: 30,
+                      width: 36,
+                      height: 36,
                       excludeFromSemantics: true,
                     ),
                     if (expanded) ...[
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 12),
                       Flexible(
                         child: Text(
-                          'Ackwrap',
+                          'AckWrap',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -459,114 +502,41 @@ class _WorkspaceRail extends StatelessWidget {
               const Divider(height: 1),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(9, 10, 9, 0),
+                  padding: const EdgeInsets.fromLTRB(12, 24, 12, 0),
                   children: [
                     for (final page in _sidebarPages)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: _RailItem(
-                          page: page,
-                          expanded: expanded,
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: AckwrapNavigationItem(
+                          key: ValueKey('desktop-nav-${page.name}'),
+                          label: page.label,
+                          icon: page.icon,
+                          showLabel: expanded,
                           selected:
                               page == selected ||
                               (page == DesktopPage.overview &&
                                   selected == DesktopPage.groups),
-                          onTap: () => onSelect(page),
+                          onPressed: () => onSelect(page),
                         ),
                       ),
                   ],
                 ),
               ),
               if (onToggle != null)
-                IconButton(
-                  tooltip: expanded ? '收起侧栏' : '展开侧栏',
-                  icon: Icon(
-                    expanded
-                        ? Icons.chevron_left_rounded
-                        : Icons.chevron_right_rounded,
-                    size: 20,
-                  ),
-                  onPressed: onToggle,
-                ),
-              const SizedBox(height: 5),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RailItem extends StatelessWidget {
-  const _RailItem({
-    required this.page,
-    required this.expanded,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final DesktopPage page;
-  final bool expanded;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    const corners = BorderRadius.all(Radius.circular(8));
-    return Semantics(
-      label: expanded ? null : page.label,
-      selected: selected,
-      button: true,
-      child: Tooltip(
-        message: page.label,
-        excludeFromSemantics: true,
-        child: Material(
-          color: selected ? colors.primaryContainer : Colors.transparent,
-          borderRadius: corners,
-          child: InkWell(
-            key: ValueKey('desktop-nav-${page.name}'),
-            borderRadius: corners,
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 42),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: expanded ? 14 : 0,
-                  vertical: 8,
-                ),
-                child: Row(
-                  mainAxisAlignment: expanded
-                      ? MainAxisAlignment.start
-                      : MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      page.icon,
-                      color: selected
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                      size: 19,
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: IconButton(
+                    tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                    icon: Icon(
+                      expanded
+                          ? Icons.chevron_left_rounded
+                          : Icons.chevron_right_rounded,
+                      size: 16,
                     ),
-                    if (expanded) ...[
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          page.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                    onPressed: onToggle,
+                  ),
                 ),
-              ),
-            ),
+            ],
           ),
         ),
       ),

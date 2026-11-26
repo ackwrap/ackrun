@@ -75,7 +75,7 @@ typedef OperationResult = ({String message, bool succeeded});
 
 /// UI state and request ownership for one desktop window.
 class DesktopSession extends ChangeNotifier {
-  DesktopSession(this._createApi);
+  DesktopSession(this._createApi, {this.onOperation});
 
   static const logLimit = 200;
   static const _fallbackInterval = Duration(seconds: 10);
@@ -83,6 +83,7 @@ class DesktopSession extends ChangeNotifier {
   static const _logDebounce = Duration(milliseconds: 100);
 
   final DesktopApiFactory _createApi;
+  final ValueChanged<OperationResult>? onOperation;
   _Connection? _connection;
   String? _setupError;
   int _viewRevision = 0;
@@ -131,7 +132,6 @@ class DesktopSession extends ChangeNotifier {
       logs.isNotEmpty &&
       pendingAction == null;
   String? get pendingAction => _connection?.write?.label;
-  OperationResult? get lastOperation => _connection?.lastOperation;
   bool get coreStopped =>
       isOnline && pendingAction == null && _isStopped(runtime);
 
@@ -335,8 +335,7 @@ class DesktopSession extends ChangeNotifier {
     if (latest == null ||
         !latest.isSelectable ||
         !latest.members.contains(member)) {
-      connection.lastOperation = (message: '策略组已更新，请重新选择成员。', succeeded: false);
-      notifyListeners();
+      onOperation?.call((message: '策略组已更新，请重新选择成员。', succeeded: false));
       return;
     }
     if (latest.selected != member) {
@@ -348,17 +347,11 @@ class DesktopSession extends ChangeNotifier {
     return connection.groups?.where((group) => group.name == name).firstOrNull;
   }
 
-  void clearOperation() {
-    _connection?.lastOperation = null;
-    notifyListeners();
-  }
-
   bool _current(_Connection connection) => identical(connection, _connection);
 
   void _enqueueWrite(_Connection connection, _Write write) {
     connection.write = write;
     connection.writeQueued = true;
-    connection.lastOperation = null;
     notifyListeners();
     _startWork(connection);
   }
@@ -681,7 +674,7 @@ class DesktopSession extends ChangeNotifier {
     }
     if (!_current(connection)) return;
     connection.write = null;
-    connection.lastOperation = (message: message, succeeded: succeeded);
+    onOperation?.call((message: message, succeeded: succeeded));
     notifyListeners();
   }
 
@@ -962,7 +955,6 @@ class _Connection {
 
   _Write? write;
   bool writeQueued = false;
-  OperationResult? lastOperation;
   bool working = false;
 
   StreamSubscription<RealtimeEvent>? events;

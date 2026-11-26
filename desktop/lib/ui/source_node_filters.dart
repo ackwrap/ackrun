@@ -1,3 +1,4 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
@@ -51,6 +52,8 @@ class SourceNodeFilters extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
+        final t = AckwrapTokens.of(context);
+        final facets = this.facets;
         final minimum = MediaQuery.textScalerOf(context).scale(118);
         const spacing = 8.0;
         final columns = ((constraints.maxWidth + spacing) / (minimum + spacing))
@@ -58,16 +61,93 @@ class SourceNodeFilters extends StatelessWidget {
             .clamp(1, fields.length);
         final width =
             (constraints.maxWidth - (columns - 1) * spacing) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: 8,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
           children: [
-            for (final field in fields) SizedBox(width: width, child: field),
+            if (facets != null &&
+                constraints.maxWidth >=
+                    MediaQuery.textScalerOf(context).scale(640))
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: t.base,
+                  borderRadius: BorderRadius.circular(t.radiusMedium),
+                  border: Border.all(color: t.border),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 10,
+                    children: [
+                      _facets(
+                        context,
+                        SourceNodeFilter.protocol,
+                        '按协议筛选',
+                        facets.protocols,
+                        facets.total,
+                      ),
+                      _facets(
+                        context,
+                        SourceNodeFilter.subscription,
+                        '按订阅筛选',
+                        facets.subscriptions,
+                        facets.total,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Wrap(
+              spacing: spacing,
+              runSpacing: 8,
+              children: [
+                for (final field in fields)
+                  SizedBox(width: width - .01, child: field),
+              ],
+            ),
           ],
         );
       },
     );
   }
+
+  Widget _facets(
+    BuildContext context,
+    SourceNodeFilter filter,
+    String heading,
+    List<LibraryNodeFacet> options,
+    int total,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 6,
+    children: [
+      Text(
+        heading,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: AckwrapTokens.of(context).tertiary,
+        ),
+      ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final (value, label) in [
+            ('', '全部 ($total)'),
+            for (final item in options)
+              (item.value, '${sourceLabel(item.label, '未命名')} (${item.count})'),
+          ])
+            AckwrapChoice(
+              label: label,
+              selected: (selected[filter] ?? '') == value,
+              onPressed: onChanged == null
+                  ? null
+                  : () => onChanged!(filter, value),
+            ),
+        ],
+      ),
+    ],
+  );
 
   Widget _field(
     SourceNodeFilter filter,
@@ -75,38 +155,32 @@ class SourceNodeFilters extends StatelessWidget {
     Map<String, String> items,
   ) {
     final value = selected[filter] ?? '';
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          key: ValueKey('node-filter-${filter.name}'),
-          value: value,
-          isDense: true,
-          isExpanded: true,
-          items: [
-            for (final item in items.entries)
-              DropdownMenuItem(
-                value: item.key,
-                child: Text(item.value, overflow: TextOverflow.ellipsis),
-              ),
-            if (!items.containsKey(value))
-              DropdownMenuItem(
-                value: value,
-                child: const Text('原筛选无统计', overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: onChanged == null || (items.length == 1 && value.isEmpty)
-              ? null
-              : (newValue) {
-                  if (newValue != null) onChanged!(filter, newValue);
-                },
-        ),
-      ),
+    return AckwrapSelect<String>(
+      fieldKey: ValueKey('node-filter-${filter.name}'),
+      label: label,
+      showLabel: false,
+      value: value,
+      items: [
+        for (final item in items.entries)
+          DropdownMenuItem(
+            value: item.key,
+            child: Text(
+              item.value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (!items.containsKey(value))
+          DropdownMenuItem(
+            value: value,
+            child: const Text('原筛选无统计', overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onChanged == null || (items.length == 1 && value.isEmpty)
+          ? null
+          : (newValue) {
+              if (newValue != null) onChanged!(filter, newValue);
+            },
     );
   }
 }

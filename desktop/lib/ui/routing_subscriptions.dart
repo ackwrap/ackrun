@@ -38,8 +38,7 @@ class _RuleSubscriptionsDialogState extends State<_RuleSubscriptionsDialog> {
         final loading = snapshot.connectionState != ConnectionState.done;
         final subscriptions =
             snapshot.data?.items ?? const <DesktopRouteSubscription>[];
-        return AlertDialog(
-          scrollable: true,
+        return AckwrapDialog(
           title: const Text('规则订阅'),
           content: SizedBox(
             width: 480,
@@ -57,7 +56,7 @@ class _RuleSubscriptionsDialogState extends State<_RuleSubscriptionsDialog> {
                 if (loading)
                   const LinearProgressIndicator(semanticsLabel: '正在读取规则订阅')
                 else if (snapshot.data?.error case final error?)
-                  InlineNotice(message: error, isError: true)
+                  AckwrapNotice(message: error, isError: true)
                 else if (subscriptions.isEmpty)
                   const Text('暂无规则订阅')
                 else

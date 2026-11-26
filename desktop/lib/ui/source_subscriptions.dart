@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
 import '../management_api.dart';
-import 'shared.dart';
 import 'source_import_dialog.dart';
 import 'source_subscription_dialog.dart';
 import 'source_widgets.dart';
@@ -43,7 +43,6 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   int _followUps = 0;
   Timer? _poll;
   String? _action;
-  SourceNotice? _notice;
 
   @override
   void initState() {
@@ -171,20 +170,17 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     VoidCallback? onAccepted,
   }) async {
     if (!_canWrite) return;
-    setState(() {
-      _action = working;
-      _notice = null;
-    });
+    setState(() => _action = working);
     try {
       await request();
       if (!mounted) return;
-      setState(() {
-        _notice = (message: success, isError: false);
-        onAccepted?.call();
-      });
+      if (onAccepted != null) setState(onAccepted);
+      AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
       if (widget.active) await _load();
     } catch (_) {
-      if (mounted) setState(() => _notice = (message: failure, isError: true));
+      if (mounted) {
+        AckwrapToastHost.show(context, failure, kind: AckwrapToastKind.error);
+      }
     } finally {
       if (mounted) {
         setState(() => _action = null);
@@ -218,9 +214,11 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     if (!_canWrite ||
         optionsApi != widget.optionsApi ||
         (item != null && (existing == null || !_canManage(existing)))) {
-      setState(() {
-        _notice = (message: '订阅状态已变化，请刷新后重试。', isError: true);
-      });
+      AckwrapToastHost.show(
+        context,
+        '订阅状态已变化，请刷新后重试。',
+        kind: AckwrapToastKind.error,
+      );
       return;
     }
     var startsSync = draft.url != null;
@@ -270,9 +268,11 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       _schedulePoll();
       return;
     }
-    setState(() {
-      _notice = (message: '已导入 $count 个节点到手动节点库。', isError: false);
-    });
+    AckwrapToastHost.show(
+      context,
+      '已导入 $count 个节点到手动节点库。',
+      kind: AckwrapToastKind.success,
+    );
     if (widget.active) await _load();
   }
 
@@ -281,19 +281,19 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     _poll?.cancel();
     final confirmed = await _dialogs.show<bool>(
       context,
-      (context) => AlertDialog(
+      (context) => AckwrapDialog(
+        size: AckwrapDialogSize.small,
         title: const Text('删除订阅？'),
-        scrollable: true,
         content: Text('将删除「${sourceLabel(item.name, '此订阅')}」及其节点。此操作不可撤销。'),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
+            style: ackwrapButtonStyle(
+              context,
+              variant: AckwrapButtonVariant.danger,
             ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('确认删除'),
@@ -306,9 +306,11 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     if (confirmed != true || !widget.active) return;
     final existing = _find(item.id);
     if (existing == null || !_canManage(existing)) {
-      setState(() {
-        _notice = (message: '订阅状态已变化，请刷新后重试。', isError: true);
-      });
+      AckwrapToastHost.show(
+        context,
+        '订阅状态已变化，请刷新后重试。',
+        kind: AckwrapToastKind.error,
+      );
       return;
     }
     await _write(
@@ -368,24 +370,27 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        SourceIconButton(
+        AckwrapIconAction(
+          label: '添加订阅',
+          icon: Icons.add_rounded,
+          onPressed: _canWrite ? _edit : null,
+        ),
+        OutlinedButton.icon(
+          style: ackwrapButtonStyle(context, size: AckwrapButtonSize.action),
+          onPressed: canSyncAll ? () => _sync(null) : null,
+          icon: const Icon(Icons.refresh_rounded, size: 14),
+          label: const Text('同步所有订阅'),
+        ),
+        OutlinedButton.icon(
+          style: ackwrapButtonStyle(context, size: AckwrapButtonSize.action),
+          onPressed: _canWrite ? _openImport : null,
+          icon: const Icon(Icons.upload_outlined, size: 14),
+          label: const Text('本地订阅导入'),
+        ),
+        AckwrapIconAction(
           label: '刷新订阅',
           icon: Icons.refresh,
           onPressed: _loading ? null : _refresh,
-        ),
-        OutlinedButton(
-          onPressed: canSyncAll ? () => _sync(null) : null,
-          child: const Text('同步全部'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _canWrite ? _openImport : null,
-          icon: const Icon(Icons.upload_outlined, size: 17),
-          label: const Text('本地订阅导入'),
-        ),
-        FilledButton.icon(
-          onPressed: _canWrite ? _edit : null,
-          icon: const Icon(Icons.add, size: 17),
-          label: const Text('添加订阅'),
         ),
       ],
     );
@@ -406,15 +411,6 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                   ],
                 ),
         ),
-        if (_notice case final notice?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: InlineNotice(
-              message: notice.message,
-              isError: notice.isError,
-              onDismiss: () => setState(() => _notice = null),
-            ),
-          ),
         const SizedBox(height: 4),
         Expanded(
           child: SourceListPanel(
@@ -432,21 +428,36 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   }
 
   Widget _buildList(List<DesktopSubscription> items) {
-    return ListView.separated(
-      itemCount: items.length,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final canManage = _canManage(item);
-        return _SubscriptionRow(
-          key: ValueKey('subscription-${item.id}'),
-          item: item,
-          awaitingSync: _awaitingSync.containsKey(item.id),
-          onSync: canManage ? () => _sync(item.id) : null,
-          onEdit: canManage ? () => _edit(item) : null,
-          onDelete: canManage ? () => _delete(item) : null,
-        );
-      },
+    Key key(int index) => ValueKey('subscription-${items[index].id}');
+    _SubscriptionRow row(int index) {
+      final item = items[index];
+      final canManage = _canManage(item);
+      return _SubscriptionRow(
+        key: key(index),
+        item: item,
+        awaitingSync: _awaitingSync.containsKey(item.id),
+        onSync: canManage ? () => _sync(item.id) : null,
+        onEdit: canManage ? () => _edit(item) : null,
+        onDelete: canManage ? () => _delete(item) : null,
+      );
+    }
+
+    return AckwrapTable(
+      columns: const [
+        ('名称', 20),
+        ('订阅链接', 11),
+        ('节点', 7),
+        ('流量 / 到期', 19),
+        ('最后同步', 14),
+        ('同步周期', 16),
+        ('状态', 12),
+        ('操作', 19),
+      ],
+      minimumWidth: 708,
+      rowKey: key,
+      rowCount: items.length,
+      cells: (_, index) => row(index).cells(),
+      compactRow: (_, index) => row(index),
     );
   }
 }
@@ -469,60 +480,87 @@ class _SubscriptionRow extends StatelessWidget {
 
   Widget _status() {
     if (awaitingSync && item.syncStatus != 'syncing') {
-      return const StatusPill(label: '已提交', icon: Icons.schedule);
+      return const AckwrapStatusPill(label: '已提交', icon: Icons.schedule);
     }
     return switch (item.syncStatus) {
-      'syncing' => StatusPill(
+      'syncing' => AckwrapStatusPill(
         label: '同步中 ${item.syncProgress.clamp(0, 100).round()}%',
         icon: Icons.sync,
         highlight: true,
       ),
-      'failed' => const StatusPill(
+      'failed' => const AckwrapStatusPill(
         label: '同步失败',
         icon: Icons.error_outline,
         isError: true,
       ),
-      'updated' when item.lastSync != null => const StatusPill(
+      'updated' when item.lastSync != null => const AckwrapStatusPill(
         label: '已同步',
         icon: Icons.check_circle_outline,
         highlight: true,
       ),
       'updated' ||
       'idle' ||
-      'pending' => const StatusPill(label: '待同步', icon: Icons.schedule),
-      _ => const StatusPill(label: '状态未知', icon: Icons.info_outline),
+      'pending' => const AckwrapStatusPill(label: '待同步', icon: Icons.schedule),
+      _ => const AckwrapStatusPill(label: '状态未知', icon: Icons.info_outline),
     };
   }
 
+  LibrarySubscription? get _details =>
+      item is LibrarySubscription ? item as LibrarySubscription : null;
+  String get _name => sourceLabel(item.name, '未命名订阅');
+
+  List<Widget> cells() {
+    final details = _details;
+    return [
+      AckwrapTableText(_name, strong: true),
+      const AckwrapTableText('已隐藏'),
+      Text('${item.nodeCount}'),
+      AckwrapTableText(
+        details == null ? '—' : _subscriptionUsage(details) ?? '—',
+      ),
+      AckwrapTableText(_lastSyncLabel(item.lastSync)),
+      AckwrapTableText(details == null ? '—' : _scheduleLabel(details.options)),
+      Align(alignment: Alignment.centerLeft, child: _status()),
+      Wrap(spacing: 4, runSpacing: 4, children: _actions()),
+    ];
+  }
+
+  List<Widget> _actions() => [
+    AckwrapIconAction(
+      label: '同步订阅',
+      icon: Icons.sync,
+      onPressed: onSync,
+      size: AckwrapButtonSize.row,
+    ),
+    AckwrapIconAction(
+      label: '编辑订阅',
+      icon: Icons.edit_outlined,
+      onPressed: onEdit,
+      size: AckwrapButtonSize.row,
+    ),
+    AckwrapIconAction(
+      label: '删除订阅',
+      icon: Icons.delete_outline,
+      onPressed: onDelete,
+      size: AckwrapButtonSize.row,
+      variant: AckwrapButtonVariant.dangerAction,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final details = item is LibrarySubscription
-        ? item as LibrarySubscription
-        : null;
-    final name = sourceLabel(item.name, '未命名订阅');
+    final details = _details;
     final subtitle =
         '${item.nodeCount} 个节点'
         '${details == null ? '' : ' · ${_scheduleLabel(details.options)}'}'
         ' · ${_lastSyncLabel(item.lastSync)}';
     return SourceRow(
-      title: name,
+      title: _name,
       subtitle: subtitle,
       detail: details == null ? null : _subscriptionUsage(details),
       icon: Icons.rss_feed,
       status: _status(),
-      actions: [
-        SourceIconButton(label: '同步订阅', icon: Icons.sync, onPressed: onSync),
-        SourceIconButton(
-          label: '编辑订阅',
-          icon: Icons.edit_outlined,
-          onPressed: onEdit,
-        ),
-        SourceIconButton(
-          label: '删除订阅',
-          icon: Icons.delete_outline,
-          onPressed: onDelete,
-        ),
-      ],
+      actions: _actions(),
     );
   }
 }

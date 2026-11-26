@@ -1,6 +1,6 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
-import 'desktop_field.dart';
 import 'desktop_session.dart';
 
 typedef ConnectionSettings = ({Uri endpoint, String? token});
@@ -57,11 +57,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return AlertDialog(
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-      titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
-      contentPadding: const EdgeInsets.fromLTRB(22, 16, 22, 9),
+    return AckwrapDialog(
+      size: AckwrapDialogSize.small,
       title: const Text('本机服务连接'),
       content: SizedBox(
         width: 390,
@@ -78,7 +75,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              DesktopField(
+              AckwrapField(
                 label: '管理地址',
                 child: TextFormField(
                   controller: _endpoint,
@@ -94,7 +91,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                   ),
                 ),
               ),
-              DesktopField(
+              AckwrapField(
                 label: 'API Token（可选）',
                 child: TextFormField(
                   controller: _token,
@@ -113,9 +110,6 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       ),
       actions: [
         OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: colors.onSurfaceVariant,
-          ),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),

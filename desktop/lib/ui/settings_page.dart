@@ -1,9 +1,9 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../desktop_settings_api.dart';
 import 'desktop_session.dart' show describeEndpoint;
-import 'shared.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -60,9 +60,11 @@ class _SettingsPageState extends State<SettingsPage> {
       if (saved == true && stillCurrent) _ntp = api.getNtp();
     });
     if (saved == true && stillCurrent) {
-      ScaffoldMessenger.of(
+      AckwrapToastHost.show(
         context,
-      ).showSnackBar(const SnackBar(content: Text('NTP 设置已保存，下次生成配置时使用。')));
+        'NTP 设置已保存，下次生成配置时使用。',
+        kind: AckwrapToastKind.success,
+      );
     }
   }
 
@@ -102,7 +104,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 }
                 final value = snapshot.data;
                 if (snapshot.hasError || value == null) {
-                  return InlineNotice(
+                  return AckwrapNotice(
                     message: '无法读取 NTP 设置，请检查服务版本或重试。',
                     isError: true,
                     actionLabel: '重试',
@@ -266,9 +268,9 @@ class _NtpDialogState extends State<_NtpDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
-    child: AlertDialog(
+    child: AckwrapDialog(
+      closable: !_busy,
       title: const Text('编辑 NTP 设置'),
-      scrollable: true,
       content: SizedBox(
         width: 390,
         child: Form(
@@ -277,76 +279,95 @@ class _NtpDialogState extends State<_NtpDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('启用时间同步'),
+              AckwrapCheckbox(
+                label: '启用时间同步',
                 value: _enabled,
                 onChanged: _busy
                     ? null
                     : (value) => setState(() => _enabled = value),
               ),
-              if (_enabled) ...[
-                TextFormField(
-                  controller: _host,
-                  enabled: !_busy,
-                  inputFormatters: [LengthLimitingTextInputFormatter(253)],
-                  decoration: const InputDecoration(labelText: 'NTP 服务器'),
-                  validator: (value) =>
-                      DesktopSettingsApi.validNtpHost(value?.trim() ?? '')
-                      ? null
-                      : '请输入主机名或 IP，不含端口或 URL。',
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _port,
-                  enabled: !_busy,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [LengthLimitingTextInputFormatter(5)],
-                  decoration: const InputDecoration(labelText: '端口'),
-                  validator: (value) {
-                    final port = int.tryParse(value?.trim() ?? '');
-                    return port != null && port >= 1 && port <= 65535
-                        ? null
-                        : '请输入 1–65535 之间的端口。';
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _interval,
-                  enabled: !_busy,
-                  inputFormatters: [LengthLimitingTextInputFormatter(24)],
-                  decoration: const InputDecoration(
-                    labelText: '同步间隔',
-                    hintText: '如 30m、1h',
-                  ),
-                  validator: (value) =>
-                      DesktopSettingsApi.validNtpInterval(value?.trim() ?? '')
-                      ? null
-                      : '请输入有效间隔，如 30m 或 1h。',
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _detour,
-                  decoration: const InputDecoration(labelText: '出站策略'),
-                  items: const [
-                    DropdownMenuItem(value: 'direct', child: Text('直连')),
-                    DropdownMenuItem(value: 'proxy', child: Text('代理')),
+              if (_enabled)
+                AckwrapFormColumns(
+                  columns: 2,
+                  children: [
+                    AckwrapField(
+                      label: 'NTP 服务器',
+                      child: TextFormField(
+                        controller: _host,
+                        enabled: !_busy,
+                        inputFormatters: [
+                          LengthLimitingTextInputFormatter(253),
+                        ],
+                        decoration: const InputDecoration(errorMaxLines: 2),
+                        validator: (value) =>
+                            DesktopSettingsApi.validNtpHost(value?.trim() ?? '')
+                            ? null
+                            : '请输入主机名或 IP，不含端口或 URL。',
+                      ),
+                    ),
+                    AckwrapField(
+                      label: '端口',
+                      child: TextFormField(
+                        controller: _port,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [LengthLimitingTextInputFormatter(5)],
+                        decoration: const InputDecoration(errorMaxLines: 2),
+                        validator: (value) {
+                          final port = int.tryParse(value?.trim() ?? '');
+                          return port != null && port >= 1 && port <= 65535
+                              ? null
+                              : '请输入 1–65535 之间的端口。';
+                        },
+                      ),
+                    ),
+                    AckwrapField(
+                      label: '同步间隔',
+                      child: TextFormField(
+                        controller: _interval,
+                        enabled: !_busy,
+                        inputFormatters: [LengthLimitingTextInputFormatter(24)],
+                        decoration: const InputDecoration(
+                          hintText: '如 30m、1h',
+                          errorMaxLines: 2,
+                        ),
+                        validator: (value) =>
+                            DesktopSettingsApi.validNtpInterval(
+                              value?.trim() ?? '',
+                            )
+                            ? null
+                            : '请输入有效间隔，如 30m 或 1h。',
+                      ),
+                    ),
+                    AckwrapSelect<String>(
+                      value: _detour,
+                      label: '出站策略',
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'direct',
+                          child: Text('direct - 直连'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'proxy',
+                          child: Text('proxy - 代理'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() => _detour = value!),
+                    ),
                   ],
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _detour = value!),
                 ),
-              ],
               if (_error case final error?) ...[
                 const SizedBox(height: 10),
-                InlineNotice(message: error, isError: true),
+                AckwrapNotice(message: error, isError: true),
               ],
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),

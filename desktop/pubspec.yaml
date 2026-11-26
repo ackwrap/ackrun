@@ -1,12 +1,14 @@
 name: ackwrap_desktop
 description: "Native Flutter desktop client for Ackwrap."
 publish_to: 'none'
-version: 0.5.1+7
+version: 0.6.0+8
 
 environment:
   sdk: ^3.12.2
 
 dependencies:
+  ackwrap_ui:
+    path: ../packages/ackwrap_ui
   flutter:
     sdk: flutter
 
@@ -19,3 +21,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/ackwrap.png
+    - assets/access/

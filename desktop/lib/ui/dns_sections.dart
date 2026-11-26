@@ -29,7 +29,8 @@ class _ServerList extends StatelessWidget {
       header: _SectionHeader(
         section: _DnsSection.servers,
         message: '仅从本机 Ackwrap 读取，不探测任何上游服务器。',
-        action: FilledButton.tonalIcon(
+        action: OutlinedButton.icon(
+          style: ackwrapButtonStyle(context, size: AckwrapButtonSize.action),
           onPressed: onAdd,
           icon: const Icon(Icons.add, size: 17),
           label: const Text('新增服务器'),
@@ -113,7 +114,8 @@ class _HostList extends StatelessWidget {
     header: _SectionHeader(
       section: _DnsSection.hosts,
       message: '为精确域名返回固定 IPv4/IPv6，优先于普通 DNS 规则和 FakeIP。',
-      action: FilledButton.tonalIcon(
+      action: OutlinedButton.icon(
+        style: ackwrapButtonStyle(context, size: AckwrapButtonSize.action),
         onPressed: onAdd,
         icon: const Icon(Icons.add, size: 17),
         label: const Text('新增映射'),
@@ -190,7 +192,11 @@ class _RuleList extends StatelessWidget {
             : '从上到下匹配；设备 DNS 和静态 Hosts 可先于普通规则。复杂规则只读。',
         action: available.isEmpty
             ? null
-            : FilledButton.tonalIcon(
+            : OutlinedButton.icon(
+                style: ackwrapButtonStyle(
+                  context,
+                  size: AckwrapButtonSize.action,
+                ),
                 onPressed: onEdit == null ? null : () => onEdit!(available),
                 icon: const Icon(Icons.add, size: 17),
                 label: const Text('新增规则'),
@@ -287,7 +293,8 @@ class _GlobalPanel extends StatelessWidget {
         _SectionHeader(
           section: _DnsSection.global,
           message: '返回模式与 TUN / Mixed 入站独立；真实 IP 模式不代表直连。',
-          action: FilledButton.tonalIcon(
+          action: OutlinedButton.icon(
+            style: ackwrapButtonStyle(context, size: AckwrapButtonSize.action),
             onPressed: onEdit,
             icon: const Icon(Icons.edit_outlined, size: 17),
             label: const Text('编辑全局设置'),
@@ -390,7 +397,7 @@ class _DnsList extends StatelessWidget {
   final _SectionHeader header;
   final int count;
   final String empty;
-  final IndexedWidgetBuilder itemBuilder;
+  final _DnsRow Function(BuildContext, int) itemBuilder;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -399,13 +406,14 @@ class _DnsList extends StatelessWidget {
       header,
       const SizedBox(height: 10),
       Expanded(
-        child: count == 0
-            ? PagePlaceholder(message: empty, icon: header.section.icon)
-            : ListView.separated(
-                itemCount: count,
-                separatorBuilder: (_, _) => const SizedBox(height: 6),
-                itemBuilder: itemBuilder,
-              ),
+        child: AckwrapTable(
+          columns: const [('名称', 25), ('值 / 配置', 45), ('状态', 18), ('操作', 12)],
+          rowCount: count,
+          cells: (context, index) => itemBuilder(context, index).cells(),
+          rowKey: (index) => itemBuilder(context, index).key ?? ValueKey(index),
+          compactRow: itemBuilder,
+          empty: AckwrapEmptyState(message: empty, icon: header.section.icon),
+        ),
       ),
     ],
   );
@@ -426,6 +434,20 @@ class _DnsRow extends StatelessWidget {
   final IconData statusIcon;
   final bool highlight;
   final List<Widget> actions;
+
+  List<Widget> cells() => [
+    AckwrapTableText(title, strong: true),
+    AckwrapTableText(detail),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: AckwrapStatusPill(
+        label: status,
+        icon: statusIcon,
+        highlight: highlight,
+      ),
+    ),
+    Wrap(spacing: 4, runSpacing: 4, children: actions),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -455,7 +477,11 @@ class _DnsRow extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 4,
       children: [
-        StatusPill(label: status, icon: statusIcon, highlight: highlight),
+        AckwrapStatusPill(
+          label: status,
+          icon: statusIcon,
+          highlight: highlight,
+        ),
         ...actions,
       ],
     );
@@ -490,10 +516,13 @@ Widget _rowButton(
   String tooltip,
   IconData icon,
   VoidCallback? act,
-) => IconButton(
+) => AckwrapIconAction(
   key: ValueKey(key),
-  visualDensity: VisualDensity.compact,
-  tooltip: tooltip,
+  label: tooltip,
   onPressed: act,
-  icon: Icon(icon, size: 18),
+  icon: icon,
+  size: AckwrapButtonSize.row,
+  variant: icon == Icons.delete_outline
+      ? AckwrapButtonVariant.dangerAction
+      : AckwrapButtonVariant.secondary,
 );

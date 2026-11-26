@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
-class InlineNotice extends StatelessWidget {
-  const InlineNotice({
+import 'tokens.dart';
+
+class AckwrapNotice extends StatelessWidget {
+  const AckwrapNotice({
     super.key,
     required this.message,
     this.isError = false,
@@ -61,44 +63,51 @@ class InlineNotice extends StatelessWidget {
   }
 }
 
-class StatusPill extends StatelessWidget {
-  const StatusPill({
+class AckwrapStatusPill extends StatelessWidget {
+  const AckwrapStatusPill({
     super.key,
     required this.label,
-    required this.icon,
+    this.icon,
     this.highlight = false,
     this.isError = false,
   });
 
   final String label;
-  final IconData icon;
+  final IconData? icon;
   final bool highlight;
   final bool isError;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final (fill, color) = switch ((isError, highlight)) {
-      (true, _) => (colors.errorContainer, colors.onErrorContainer),
-      (_, true) => (colors.secondaryContainer, colors.onSecondaryContainer),
-      _ => (colors.surfaceContainerHighest, colors.onSurfaceVariant),
+      (true, _) => (t.errorWash, t.error),
+      (_, true) => (t.success.withValues(alpha: t.dark ? .12 : .10), t.success),
+      _ => (t.inset, t.secondary),
     };
     return DecoratedBox(
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(color: color),
+            if (icon != null) ...[
+              Icon(icon, size: 12, color: color),
+              const SizedBox(width: 5),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ],
         ),
@@ -107,8 +116,8 @@ class StatusPill extends StatelessWidget {
   }
 }
 
-class PagePlaceholder extends StatelessWidget {
-  const PagePlaceholder({
+class AckwrapEmptyState extends StatelessWidget {
+  const AckwrapEmptyState({
     super.key,
     required this.message,
     this.icon = Icons.info_outline,

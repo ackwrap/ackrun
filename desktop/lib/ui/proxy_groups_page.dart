@@ -1,8 +1,8 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
-import 'shared.dart';
 
 class ProxyGroupsPage extends StatefulWidget {
   const ProxyGroupsPage({super.key, required this.session});
@@ -20,18 +20,18 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
   Widget build(BuildContext context) {
     final session = widget.session;
     if (!session.isOnline || session.runtime?.isRunning != true) {
-      return PagePlaceholder(
+      return AckwrapEmptyState(
         message: '启动核心后可查看和切换策略组。',
         icon: Icons.layers_outlined,
         loading: session.status == ConnectionStatus.checking,
       );
     }
     if (session.groupsError case final error?) {
-      return PagePlaceholder(message: error, icon: Icons.error_outline);
+      return AckwrapEmptyState(message: error, icon: Icons.error_outline);
     }
     final groups = session.groups;
     if (groups == null) {
-      return const PagePlaceholder(message: '正在读取策略组…', loading: true);
+      return const AckwrapEmptyState(message: '正在读取策略组…', loading: true);
     }
     final term = _query.trim().toLowerCase();
     bool matches(String name) => name.toLowerCase().contains(term);
@@ -62,7 +62,7 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
                 ),
               Expanded(
                 child: results.isEmpty
-                    ? PagePlaceholder(
+                    ? AckwrapEmptyState(
                         message: groups.isEmpty ? '当前配置没有策略组。' : '没有匹配的策略组。',
                         icon: Icons.layers_outlined,
                       )
@@ -211,7 +211,8 @@ class _MemberDialogState extends State<_MemberDialog> {
     final members = group.members
         .where((name) => name.toLowerCase().contains(term))
         .toList(growable: false);
-    return AlertDialog(
+    return AckwrapDialog(
+      size: AckwrapDialogSize.large,
       title: Text(group.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       content: SizedBox(
         width: 390,

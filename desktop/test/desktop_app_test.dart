@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:ackwrap_desktop/ui/overview_toolbar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,21 +36,15 @@ void main() {
     expect(find.text('active.json'), findsOneWidget);
     expect(api.logReads, isEmpty);
 
-    await tester.tap(find.text('启动核心'));
-    await tester.pump();
+    await _chooseCoreAction(tester, '启动核心');
     expect(find.text('正在启动核心…'), findsOneWidget);
     expect(
       tester
-          .widget<FilledButton>(
-            find.ancestor(
-              of: find.text('启动核心'),
-              matching: find.byWidgetPredicate(
-                (widget) => widget is FilledButton,
-              ),
-            ),
+          .widget<PopupMenuButton<CoreAction>>(
+            find.byType(PopupMenuButton<CoreAction>),
           )
-          .onPressed,
-      isNull,
+          .enabled,
+      isFalse,
     );
     expect(api.coreWrites, [CoreAction.start]);
 
@@ -66,21 +62,21 @@ void main() {
     readback.complete(api.runtime);
     await tester.pumpAndSettle();
     expect(find.text('运行中'), findsOneWidget);
-    expect(find.text('启动核心成功。'), findsOneWidget);
+    final toast = find.text('启动核心成功。');
+    expect(toast, findsOneWidget);
+    expect(tester.getTopLeft(toast).dy, lessThan(145));
 
-    await tester.tap(find.text('重载配置'));
+    await _chooseCoreAction(tester, '重载配置');
     await tester.pumpAndSettle();
     expect(find.text('重载配置成功。'), findsOneWidget);
     expect(find.text('重启核心'), findsNothing);
-    await tester.tap(find.byTooltip('更多核心操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('重启核心'));
+    await _chooseCoreAction(tester, '重启核心');
     await tester.pumpAndSettle();
     expect(find.text('重启核心成功。'), findsOneWidget);
-    await tester.tap(find.text('停止核心'));
+    await _chooseCoreAction(tester, '停止核心');
     await tester.pumpAndSettle();
     expect(find.text('已停止'), findsOneWidget);
-    await tester.tap(find.text('重载配置'));
+    await _chooseCoreAction(tester, '重载配置');
     await tester.pumpAndSettle();
     expect(find.text('已停止'), findsOneWidget);
     expect(api.coreWrites, [
@@ -90,6 +86,55 @@ void main() {
       CoreAction.stop,
       CoreAction.reload,
     ]);
+  });
+
+  testWidgets('dashboard geometry follows the measured deployed WebUI', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1055, 780);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final top = find.byType(OverviewToolbar);
+    final core = find.byKey(const ValueKey('dashboard-core'));
+    final header = find.byKey(const ValueKey('dashboard-heading'));
+    expect(tester.getSize(top).height, 62);
+    expect(tester.getTopLeft(header), const Offset(252, 82));
+    expect(tester.getTopLeft(core).dy, closeTo(140, 1));
+    expect(tester.getSize(core).width, 760);
+    expect(tester.getSize(core).height, closeTo(207, 2));
+
+    final panels = [
+      for (final title in ['IP 地址', '访问检查', '运行统计'])
+        find.ancestor(of: find.text(title), matching: find.byType(Card)).first,
+    ];
+    for (final (index, panel) in panels.indexed) {
+      expect(tester.getTopLeft(panel).dy, closeTo(363, 3));
+      expect(tester.getSize(panel).width, closeTo(243, 1));
+      expect(
+        tester.getSize(panel).height,
+        closeTo(259, 1),
+        reason: 'diagnostic panel $index',
+      );
+    }
+    expect(find.text('未启用'), findsNWidgets(8));
+    expect(find.text('定时重启'), findsOneWidget);
+    expect(find.text('停止核心'), findsNothing);
+
+    tester.view.physicalSize = const Size(637, 780);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(top).height, 62);
+    expect(tester.getTopLeft(core), const Offset(16, 134));
+    expect(tester.getSize(core).width, 590);
+    expect(
+      tester.getTopLeft(panels[1]).dy,
+      greaterThan(tester.getBottomLeft(panels[0]).dy),
+    );
+    expect(api.streams, hasLength(1));
   });
 
   testWidgets(
@@ -125,7 +170,7 @@ void main() {
       expect(find.text('Fixture strategy'), findsOneWidget);
       expect(find.text('代理模式'), findsOneWidget);
       expect(find.text('规则'), findsOneWidget);
-      expect(find.text('等待采样'), findsOneWidget);
+      expect(find.text('正在连接'), findsOneWidget);
       api.streams.single.add(const TrafficSample(up: 250, down: 2048));
       await tester.pumpAndSettle();
       expect(find.text('250 B/s'), findsOneWidget);
@@ -134,7 +179,7 @@ void main() {
       api.streams.single.addError(const ApiException('synthetic error'));
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.text('正在重连'), findsOneWidget);
+      expect(find.text('实时流量断开'), findsOneWidget);
       expect(find.text('250 B/s'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
@@ -203,17 +248,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.streams, hasLength(1));
       expect(find.text('32.0 KiB/s'), findsOneWidget);
-      for (final action in [
-        find.text('停止核心'),
-        find.text('重载配置'),
-        find.byTooltip('更多核心操作'),
-      ]) {
+      for (final action in [find.text('定时重启'), find.byTooltip('更多核心操作')]) {
         expect(action.hitTestable(), findsOneWidget);
         expect(
           tester.getRect(scroll).contains(tester.getCenter(action)),
           isTrue,
         );
       }
+      await tester.tap(find.byTooltip('更多核心操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('停止核心').hitTestable(), findsOneWidget);
+      expect(find.text('重载配置').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -437,7 +482,7 @@ void main() {
     final beta = find.byKey(const ValueKey(('Hand pick', 'Beta')));
     await tester.tap(beta);
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(AckwrapDialog), findsNothing);
     expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
     expect(find.text('Beta'), findsWidgets);
@@ -464,7 +509,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('desktop-nav-logs')));
       await tester.pump();
       expect(find.text('正在读取日志历史…'), findsOneWidget);
-      await tester.tap(find.text('应用'));
+      await tester.tap(find.text('Ackwrap 应用日志'));
       await tester.pump();
       coreHistory.complete([_log(10, 'old core result')]);
       await tester.pump();
@@ -534,9 +579,7 @@ void main() {
     await tester.pumpAndSettle();
     await _navigate(tester, '日志');
     expect(find.text('fixture error on startup'), findsOneWidget);
-    await tester.tap(find.byTooltip('筛选日志级别'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('仅错误'));
+    await tester.tap(find.widgetWithText(TextButton, 'error'));
     await tester.pumpAndSettle();
     expect(find.text('listening on fixture loopback'), findsNothing);
     expect(find.text('fixture error on startup'), findsOneWidget);
@@ -555,7 +598,7 @@ void main() {
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
     await _navigate(tester, '日志');
-    await tester.tap(find.text('应用'));
+    await tester.tap(find.text('Ackwrap 应用日志'));
     await tester.pumpAndSettle();
     expect(find.text('fixture-old'), findsOneWidget);
     await tester.tap(find.text('清空'));
@@ -704,6 +747,13 @@ Future<void> _openSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _chooseCoreAction(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('更多核心操作'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pump();
+}
+
 Future<void> _navigate(WidgetTester tester, String label) async {
   final menu = find.byTooltip('展开导航');
   if (menu.evaluate().isNotEmpty) {
@@ -723,6 +773,7 @@ RuntimeInfo _runtime(String status, {String version = 'test-core-1'}) =>
       coreMode: 'embedded',
       platform: 'windows',
       proxyPort: 7890,
+      uptimeSeconds: 3600,
       coreUptimeSeconds: status == 'running' ? 123 : null,
     );
 

@@ -1,7 +1,5 @@
 part of 'overview_page.dart';
 
-enum _ExtraCoreAction { restart, schedule }
-
 class _CoreControlPanel extends StatelessWidget {
   const _CoreControlPanel({required this.session, required this.settings});
 
@@ -24,174 +22,74 @@ class _CoreControlPanel extends StatelessWidget {
       'no_config' => '等待配置',
       'error' => '核心异常',
       'not_installed' => '核心不可用',
-      _ when checking => '连接中',
+      _ when checking => '读取中',
       _ => '未连接',
     };
-    final statusColor = running
-        ? colors.onSecondaryContainer
-        : info?.status == 'error'
-        ? colors.error
-        : colors.outline;
-    final action = running ? CoreAction.stop : CoreAction.start;
-    final onPower = session.canRunCoreAction(action)
-        ? () => session.runCoreAction(action)
-        : null;
-    final canRestart = session.canRunCoreAction(CoreAction.restart);
+    final narrow = MediaQuery.sizeOf(context).width < 640;
     final canSchedule = settings != null && session.isOnline && pending == null;
     return Card(
+      key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+        padding: const EdgeInsets.all(21),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 16,
-              runSpacing: 12,
+            Row(
+              spacing: narrow ? 8 : 16,
+              crossAxisAlignment: narrow
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 12,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(9),
+                Expanded(
+                  child: Wrap(
+                    spacing: narrow ? 6 : 12,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.power_settings_new_rounded,
+                        size: 20,
+                        color: colors.primary,
                       ),
-                      child: SizedBox.square(
-                        dimension: 38,
-                        child: Icon(
-                          Icons.power_settings_new_rounded,
-                          size: 20,
-                          color: colors.onPrimaryContainer,
-                        ),
+                      Text('内嵌 sing-box', style: theme.textTheme.titleSmall),
+                      AckwrapStatusPill(
+                        label: status,
+                        highlight: running,
+                        isError: info?.status == 'error',
                       ),
-                    ),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          Text(
-                            '内嵌 sing-box',
-                            style: theme.textTheme.titleLarge,
+                      if (info case RuntimeInfo(
+                        :final version,
+                      ) when version.isNotEmpty)
+                        Text(
+                          version,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.outline,
                           ),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 1,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 5,
-                                children: [
-                                  Icon(
-                                    Icons.circle,
-                                    size: 7,
-                                    color: statusColor,
-                                  ),
-                                  Text(
-                                    status,
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(color: statusColor),
-                                  ),
-                                ],
+                        ),
+                      OutlinedButton.icon(
+                        style:
+                            ackwrapButtonStyle(
+                              context,
+                              size: AckwrapButtonSize.small,
+                            ).copyWith(
+                              padding: WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(
+                                  horizontal: narrow ? 8 : 12,
+                                  vertical: 2,
+                                ),
                               ),
-                              if (info case RuntimeInfo(
-                                :final version,
-                              ) when version.isNotEmpty)
-                                Text(
-                                  version,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.outline,
-                                  ),
-                                ),
-                              if (running && info?.coreUptimeSeconds != null)
-                                _Uptime(
-                                  key: ObjectKey(session.connectionIdentity),
-                                  snapshot: info!,
-                                ),
-                            ],
-                          ),
-                        ],
+                            ),
+                        onPressed: canSchedule
+                            ? () => showRestartSchedule(context, settings!)
+                            : null,
+                        icon: const Icon(Icons.schedule_rounded, size: 14),
+                        label: const Text('定时重启'),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: onPower,
-                      style: running
-                          ? FilledButton.styleFrom(
-                              backgroundColor: colors.surfaceContainerHigh,
-                              foregroundColor: colors.onSurface,
-                            )
-                          : null,
-                      icon: Icon(
-                        running ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                        size: 17,
-                      ),
-                      label: Text(running ? '停止核心' : '启动核心'),
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.onSurfaceVariant,
-                      ),
-                      onPressed: session.canRunCoreAction(CoreAction.reload)
-                          ? () => session.runCoreAction(CoreAction.reload)
-                          : null,
-                      icon: const Icon(Icons.sync_rounded, size: 16),
-                      label: const Text('重载配置'),
-                    ),
-                    PopupMenuButton<_ExtraCoreAction>(
-                      tooltip: '更多核心操作',
-                      icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size.square(36),
-                        padding: const EdgeInsets.all(6),
-                        side: BorderSide(color: colors.outlineVariant),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      enabled: canRestart || canSchedule,
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: _ExtraCoreAction.restart,
-                          height: 40,
-                          enabled: session.canRunCoreAction(CoreAction.restart),
-                          child: const Text('重启核心'),
-                        ),
-                        if (settings != null)
-                          PopupMenuItem(
-                            value: _ExtraCoreAction.schedule,
-                            height: 40,
-                            enabled: canSchedule,
-                            child: const Text('定时重启'),
-                          ),
-                      ],
-                      onSelected: (action) {
-                        switch (action) {
-                          case _ExtraCoreAction.restart:
-                            session.runCoreAction(CoreAction.restart);
-                          case _ExtraCoreAction.schedule:
-                            if (settings case final api?
-                                when session.isOnline &&
-                                    session.pendingAction == null) {
-                              showRestartSchedule(context, api);
-                            }
-                        }
-                      },
-                    ),
-                  ],
-                ),
+                _CoreActions(session: session, running: running),
               ],
             ),
             if (checking || pending != null) ...[
@@ -203,7 +101,9 @@ class _CoreControlPanel extends StatelessWidget {
               if (pending != null)
                 Text('正在$pending…', style: theme.textTheme.labelMedium),
             ],
-            const Divider(height: 23),
+            const SizedBox(height: 20),
+            const Divider(height: 1),
+            const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
                 final children = [
@@ -211,8 +111,9 @@ class _CoreControlPanel extends StatelessWidget {
                   for (final mode in ManagedMode.values)
                     _ModeStrip(session: session, mode: mode),
                 ];
-                if (constraints.maxWidth >=
-                    MediaQuery.textScalerOf(context).scale(670)) {
+                if (MediaQuery.sizeOf(context).width >= 1024 &&
+                    constraints.maxWidth >=
+                        MediaQuery.textScalerOf(context).scale(640)) {
                   return Row(
                     spacing: 16,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,25 +123,91 @@ class _CoreControlPanel extends StatelessWidget {
                   );
                 }
                 return Column(
-                  spacing: 12,
+                  spacing: 16,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: children,
                 );
               },
             ),
-            if (running)
-              Padding(
-                padding: const EdgeInsets.only(top: 9),
-                child: Text(
-                  '停止核心后可修改模式。',
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(
+                  running
+                      ? '停止核心后可修改模式。'
+                      : 'TUN 用于透明代理；Mixed 供客户端设置 HTTP / SOCKS 代理。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.outline,
+                    height: 4 / 3,
                   ),
                 ),
-              ),
+                Tooltip(
+                  message: '请在 WebUI 中管理网络与防火墙',
+                  child: Text(
+                    '网络与防火墙',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.primary,
+                      height: 4 / 3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CoreActions extends StatelessWidget {
+  const _CoreActions({required this.session, required this.running});
+
+  final DesktopSession session;
+  final bool running;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final actions = [
+      if (running)
+        (CoreAction.stop, '停止核心', Icons.stop_rounded)
+      else
+        (CoreAction.start, '启动核心', Icons.play_arrow_rounded),
+      (CoreAction.restart, '重启核心', Icons.restart_alt_rounded),
+      (CoreAction.reload, '重载配置', Icons.sync_rounded),
+    ];
+    return PopupMenuButton<CoreAction>(
+      tooltip: '更多核心操作',
+      icon: const Icon(Icons.more_horiz_rounded, size: 16),
+      style: ackwrapButtonStyle(context).copyWith(
+        minimumSize: const WidgetStatePropertyAll(Size.square(32)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      ),
+      enabled: session.pendingAction == null,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
+      color: t.elevated,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(t.radiusLarge),
+        side: BorderSide(color: t.border),
+      ),
+      itemBuilder: (_) => [
+        for (final (action, label, icon) in actions)
+          PopupMenuItem(
+            value: action,
+            height: 32,
+            enabled: session.canRunCoreAction(action),
+            child: Row(
+              spacing: 8,
+              children: [Icon(icon, size: 14), Text(label)],
+            ),
+          ),
+      ],
+      onSelected: session.runCoreAction,
     );
   }
 }
@@ -259,11 +226,12 @@ class _ModeStrip extends StatelessWidget {
     if (mode == ManagedMode.inbound && value != 'mixed') {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AckwrapDialog(
+          size: AckwrapDialogSize.small,
           title: Text('切换到 ${mode.options[value]}？'),
           content: const Text('只保存入站模式，不会启动核心。Windows 上启动 TUN 可能需要管理员权限。'),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('取消'),
             ),
@@ -287,121 +255,23 @@ class _ModeStrip extends StatelessWidget {
     final canChange = session.canChangeMode(mode);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
+      spacing: 8,
       children: [
         Text(
           mode.label,
-          style: theme.textTheme.bodySmall?.copyWith(color: colors.outline),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+            height: 4 / 3,
+          ),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 4,
-                children: [
-                  for (final option in mode.options.entries)
-                    Expanded(
-                      flex: option.key == 'tun_mixed' ? 4 : 3,
-                      child: Semantics(
-                        selected: current == option.key,
-                        child: TextButton(
-                          key: ValueKey((mode, option.key)),
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 32),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 3,
-                              vertical: 4,
-                            ),
-                            textStyle: theme.textTheme.labelMedium,
-                            foregroundColor: colors.onSurfaceVariant,
-                            disabledForegroundColor: current == option.key
-                                ? colors.onPrimaryContainer
-                                : colors.outline,
-                            disabledBackgroundColor: current == option.key
-                                ? colors.primaryContainer
-                                : Colors.transparent,
-                            side: current == option.key
-                                ? BorderSide(
-                                    color: colors.primary.withValues(
-                                      alpha: .45,
-                                    ),
-                                  )
-                                : BorderSide.none,
-                          ),
-                          onPressed: canChange && current != option.key
-                              ? () => _change(context, option.key)
-                              : null,
-                          child: Text(
-                            option.value,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+        AckwrapModeGroup(
+          options: mode.options,
+          value: current,
+          onChanged: canChange ? (value) => _change(context, value) : null,
+          optionKey: (value) => ValueKey((mode, value)),
+          dimLocked: true,
         ),
       ],
-    );
-  }
-}
-
-class _Uptime extends StatefulWidget {
-  const _Uptime({super.key, required this.snapshot});
-
-  final RuntimeInfo snapshot;
-
-  @override
-  State<_Uptime> createState() => _UptimeState();
-}
-
-class _UptimeState extends State<_Uptime> {
-  final _clock = Stopwatch()..start();
-  Timer? _ticker;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => setState(() {}),
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant _Uptime oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.snapshot, widget.snapshot)) _clock.reset();
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final time =
-        Duration(seconds: widget.snapshot.coreUptimeSeconds!) + _clock.elapsed;
-    String pad(int number) => number.toString().padLeft(2, '0');
-    final display =
-        '${pad(time.inHours)}:${pad(time.inMinutes % 60)}:${pad(time.inSeconds % 60)}';
-    final theme = Theme.of(context);
-    return Text(
-      '运行时长 $display',
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: theme.colorScheme.outline,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
     );
   }
 }

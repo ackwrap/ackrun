@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart' show ApiException;
 import '../routing_api.dart';
-import 'shared.dart';
 
 part 'routing_rule_editor.dart';
 part 'routing_rule_rows.dart';
@@ -35,12 +35,9 @@ enum _RuleStatus {
   final String label;
 }
 
-typedef _RoutingNotice = ({String message, bool isError});
-
 class _RoutingPageState extends State<RoutingPage> {
   List<DesktopRouteRule>? _rules;
   String? _loadError;
-  _RoutingNotice? _notice;
   String _keyword = '';
   String _typeFilter = '';
   _RuleStatus _statusFilter = _RuleStatus.all;
@@ -67,7 +64,6 @@ class _RoutingPageState extends State<RoutingPage> {
       _connectionRevision++;
       _rules = null;
       _loadError = null;
-      _notice = null;
       _reading = false;
       _writing = false;
       _dismissDialog();
@@ -164,14 +160,13 @@ class _RoutingPageState extends State<RoutingPage> {
   }) async {
     if (!_isCurrent(revision)) return '连接已切换，请关闭窗口后重试。';
     if (_writing) return '上一项操作尚未完成。';
-    setState(() {
-      _writing = true;
-      _notice = null;
-    });
+    setState(() => _writing = true);
     try {
       await action();
-      if (!_isCurrent(revision)) return '连接已切换，请关闭窗口后重试。';
-      setState(() => _notice = (message: success, isError: false));
+      if (!mounted || revision != _connectionRevision) {
+        return '连接已切换，请关闭窗口后重试。';
+      }
+      AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
       return null;
     } catch (error) {
       return _safeRoutingError(error, failure);
@@ -238,7 +233,7 @@ class _RoutingPageState extends State<RoutingPage> {
 
   void _showWriteError(int revision, String? error) {
     if (error != null && _isCurrent(revision)) {
-      setState(() => _notice = (message: error, isError: true));
+      AckwrapToastHost.show(context, error, kind: AckwrapToastKind.error);
     }
   }
 
@@ -333,7 +328,7 @@ class _RoutingPageState extends State<RoutingPage> {
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
                       sliver: SliverToBoxAdapter(
-                        child: InlineNotice(
+                        child: AckwrapNotice(
                           message: rules == null
                               ? error
                               : '$error 下方为上次结果，暂不可修改。',
@@ -343,11 +338,11 @@ class _RoutingPageState extends State<RoutingPage> {
                     ),
                   if (rules == null && error == null)
                     const SliverToBoxAdapter(
-                      child: PagePlaceholder(message: '正在读取路由规则…'),
+                      child: AckwrapEmptyState(message: '正在读取路由规则…'),
                     )
                   else if (rules != null && visible.isEmpty)
                     SliverToBoxAdapter(
-                      child: PagePlaceholder(
+                      child: AckwrapEmptyState(
                         icon: rules.isEmpty
                             ? Icons.alt_route_rounded
                             : Icons.search_off,
@@ -378,15 +373,6 @@ class _RoutingPageState extends State<RoutingPage> {
             },
           ),
         ),
-        if (_notice case final notice?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: InlineNotice(
-              message: notice.message,
-              isError: notice.isError,
-              onDismiss: () => setState(() => _notice = null),
-            ),
-          ),
       ],
     );
   }
@@ -550,18 +536,18 @@ class _RoutingToolbar extends StatelessWidget {
                         enableSuggestions: false,
                         enableIMEPersonalizedLearning: false,
                         decoration: const InputDecoration(
-                          labelText: '搜索名称或匹配值',
+                          hintText: '搜索名称或匹配值',
                           prefixIcon: Icon(Icons.search_rounded),
                         ),
                       ),
                     ),
                     SizedBox(
                       width: filterWidth,
-                      child: DropdownButtonFormField<_RuleStatus>(
-                        key: const ValueKey('routing-status-filter'),
-                        initialValue: status,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: '状态'),
+                      child: AckwrapSelect<_RuleStatus>(
+                        fieldKey: const ValueKey('routing-status-filter'),
+                        value: status,
+                        label: '状态',
+                        showLabel: false,
                         items: [
                           for (final item in _RuleStatus.values)
                             DropdownMenuItem(
@@ -576,11 +562,11 @@ class _RoutingToolbar extends StatelessWidget {
                     ),
                     SizedBox(
                       width: filterWidth,
-                      child: DropdownButtonFormField<String>(
-                        key: const ValueKey('routing-type-filter'),
-                        initialValue: type,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: '匹配类型'),
+                      child: AckwrapSelect<String>(
+                        fieldKey: const ValueKey('routing-type-filter'),
+                        value: type,
+                        label: '匹配类型',
+                        showLabel: false,
                         items: [
                           const DropdownMenuItem(
                             value: '',

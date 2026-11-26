@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
 import '../management_api.dart';
-import 'shared.dart';
 import 'source_node_filters.dart';
 import 'source_widgets.dart';
 
@@ -27,7 +27,6 @@ class SourceNodes extends StatefulWidget {
 }
 
 class _SourceNodesState extends State<SourceNodes> {
-  static const _pageSize = 50;
   static const _probeLabel = 'TCP 探测（仅检查端口可达，不经代理）';
   final _search = TextEditingController();
   final _filters = <SourceNodeFilter, String>{};
@@ -37,13 +36,13 @@ class _SourceNodesState extends State<SourceNodes> {
   int _facetReadVersion = 0;
   String _keyword = '';
   int _offset = 0;
+  int _pageSize = 50;
   DesktopNodePage? _page;
   LibraryNodeFacets? _facets;
   bool _loading = true;
   bool _readFailed = false;
   bool _facetsFailed = false;
   String? _action;
-  SourceNotice? _notice;
 
   @override
   void initState() {
@@ -101,13 +100,18 @@ class _SourceNodesState extends State<SourceNodes> {
   Future<void> _load({
     String? keyword,
     int? offset,
+    int? pageSize,
     (SourceNodeFilter, String)? filter,
   }) async {
     final version = ++_readVersion;
     final query = keyword ?? _keyword;
+    final limit = pageSize ?? _pageSize;
     var start = offset ?? _offset;
     setState(() {
-      if (query != _keyword || start != _offset || filter != null) {
+      if (query != _keyword ||
+          start != _offset ||
+          limit != _pageSize ||
+          filter != null) {
         _page = null;
         _listRevision++;
       }
@@ -120,6 +124,7 @@ class _SourceNodesState extends State<SourceNodes> {
       }
       _keyword = query;
       _offset = start;
+      _pageSize = limit;
       _loading = true;
       _readFailed = false;
     });
@@ -148,19 +153,17 @@ class _SourceNodesState extends State<SourceNodes> {
                   enabled: enabled,
                   preferred: preferred,
                   offset: start,
-                  limit: _pageSize,
+                  limit: limit,
                 ) ??
                 widget.api.listNodes(
                   keyword: query,
                   offset: start,
-                  limit: _pageSize,
+                  limit: limit,
                 ));
         if (!mounted || version != _readVersion) return;
         if (start > 0 && start >= page.total) {
           // A refresh can shrink the result set while on a later page.
-          start = page.total == 0
-              ? 0
-              : ((page.total - 1) ~/ _pageSize) * _pageSize;
+          start = page.total == 0 ? 0 : ((page.total - 1) ~/ limit) * limit;
           continue;
         }
         setState(() {
@@ -202,17 +205,22 @@ class _SourceNodesState extends State<SourceNodes> {
     required Future<SourceNotice> Function() request,
   }) async {
     if (!_canChange || !(_page?.items.contains(node) ?? false)) return;
-    setState(() {
-      _action = working;
-      _notice = null;
-    });
+    setState(() => _action = working);
     try {
       final notice = await request();
       if (!mounted) return;
-      setState(() => _notice = notice);
+      AckwrapToastHost.show(
+        context,
+        notice.message,
+        kind: notice.isError
+            ? AckwrapToastKind.error
+            : AckwrapToastKind.success,
+      );
       if (widget.active) await _load();
     } catch (_) {
-      if (mounted) setState(() => _notice = (message: failure, isError: true));
+      if (mounted) {
+        AckwrapToastHost.show(context, failure, kind: AckwrapToastKind.error);
+      }
     } finally {
       if (mounted) setState(() => _action = null);
     }
@@ -266,17 +274,16 @@ class _SourceNodesState extends State<SourceNodes> {
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: '搜索节点',
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         suffixIcon: ValueListenableBuilder(
           valueListenable: _search,
           builder: (context, value, child) => Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (value.text.isNotEmpty)
-                SourceIconButton(
+                AckwrapIconAction(
                   label: '清除搜索',
                   icon: Icons.close,
+                  size: AckwrapButtonSize.row,
                   onPressed: () {
                     _search.clear();
                     _submitSearch();
@@ -285,9 +292,10 @@ class _SourceNodesState extends State<SourceNodes> {
               child!,
             ],
           ),
-          child: SourceIconButton(
+          child: AckwrapIconAction(
             label: '提交搜索',
             icon: Icons.search,
+            size: AckwrapButtonSize.row,
             onPressed: _submitSearch,
           ),
         ),
@@ -313,7 +321,7 @@ class _SourceNodesState extends State<SourceNodes> {
             ),
           ),
         ],
-        SourceIconButton(
+        AckwrapIconAction(
           label: '刷新节点',
           icon: Icons.refresh,
           onPressed: _loading || !_canFilter ? null : _refresh,
@@ -342,7 +350,7 @@ class _SourceNodesState extends State<SourceNodes> {
           if (_facetsFailed)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: InlineNotice(
+              child: AckwrapNotice(
                 message: '无法读取最新筛选统计。',
                 isError: true,
                 actionLabel: '重试统计',
@@ -359,15 +367,6 @@ class _SourceNodesState extends State<SourceNodes> {
             ),
           ),
         ),
-        if (_notice case final notice?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: InlineNotice(
-              message: notice.message,
-              isError: notice.isError,
-              onDismiss: () => setState(() => _notice = null),
-            ),
-          ),
         Expanded(
           child: SourceListPanel(
             resource: '节点',
@@ -385,57 +384,50 @@ class _SourceNodesState extends State<SourceNodes> {
   }
 
   Widget _buildList(DesktopNodePage page) {
-    return ListView.separated(
-      key: ValueKey((_listRevision, _offset)),
-      itemCount: page.items.length,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final node = page.items[index];
-        return _NodeRow(
-          // A UID can occur in several subscriptions. Do not show it in
-          // widget diagnostics.
-          key: ObjectKey(node),
-          node: node,
-          onEnabled: _canChange ? (_) => _setEnabled(node) : null,
-          onPreferred: _canChange ? () => _setPreferred(node) : null,
-          onProbe: _canChange ? () => _probe(node) : null,
-        );
-      },
+    _NodeRow row(int index) {
+      final node = page.items[index];
+      return _NodeRow(
+        // A UID can occur in several subscriptions. Do not show it in
+        // widget diagnostics.
+        key: ObjectKey(node),
+        node: node,
+        onEnabled: _canChange ? () => _setEnabled(node) : null,
+        onPreferred: _canChange ? () => _setPreferred(node) : null,
+        onProbe: _canChange ? () => _probe(node) : null,
+      );
+    }
+
+    return AckwrapTable(
+      listKey: ValueKey((_listRevision, _offset)),
+      rowKey: (index) => ObjectKey(page.items[index]),
+      rowCount: page.items.length,
+      columns: const [
+        ('名称', 24),
+        ('协议', 12),
+        ('订阅', 18),
+        ('延迟', 12),
+        ('状态', 13),
+        ('启用', 11),
+        ('首选', 10),
+      ],
+      cells: (context, index) => row(index).cells(context),
+      compactRow: (_, index) => row(index),
     );
   }
 
-  Widget _buildPagination(int total) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '第 ${_offset ~/ _pageSize + 1} 页 · 共 $total 个节点',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          SourceIconButton(
-            label: '上一页',
-            icon: Icons.chevron_left,
-            onPressed: _loading || _readFailed || _offset == 0
-                ? null
-                : () => _load(offset: _offset - _pageSize),
-          ),
-          SourceIconButton(
-            label: '下一页',
-            icon: Icons.chevron_right,
-            onPressed: _loading || _readFailed || _offset + _pageSize >= total
-                ? null
-                : () => _load(offset: _offset + _pageSize),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildPagination(int total) => Padding(
+    padding: const EdgeInsets.all(10),
+    child: AckwrapPagination(
+      offset: _offset,
+      pageSize: _pageSize,
+      total: total,
+      pageSizeKey: const ValueKey('node-page-size'),
+      onOffsetChanged: _canChange ? (offset) => _load(offset: offset) : null,
+      onPageSizeChanged: _canChange
+          ? (size) => _load(offset: 0, pageSize: size)
+          : null,
+    ),
+  );
 }
 
 class _NodeRow extends StatelessWidget {
@@ -448,66 +440,105 @@ class _NodeRow extends StatelessWidget {
   });
 
   final DesktopNode node;
-  final ValueChanged<bool>? onEnabled;
+  final VoidCallback? onEnabled;
   final VoidCallback? onPreferred;
   final VoidCallback? onProbe;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final protocol = sourceLabel(node.protocol.toUpperCase(), '未知协议');
-    final source = sourceLabel(node.source, '未知来源');
-    final latency = node.latencyMs;
-    final health = switch (node) {
-      LibraryNode(status: LibraryNodeStatus.available) => const StatusPill(
-        label: '可用',
-        icon: Icons.check_circle_outline,
-        highlight: true,
-      ),
-      LibraryNode(status: LibraryNodeStatus.unavailable) => const StatusPill(
+    return SourceRow(
+      title: _name,
+      subtitle: '$_protocol · $_source',
+      icon: Icons.hub_outlined,
+      accent: node.preferred,
+      status: _health,
+      actions: [
+        _probeButton(context),
+        _enabledButton(context),
+        _preferredButton(context),
+      ],
+    );
+  }
+
+  String get _name => sourceLabel(node.name, '未命名节点');
+  String get _protocol => sourceLabel(node.protocol.toUpperCase(), '未知协议');
+  String get _source => sourceLabel(node.source, '未知来源');
+
+  Widget get _health => switch (node) {
+    LibraryNode(status: LibraryNodeStatus.available) => const AckwrapStatusPill(
+      label: '可用',
+      icon: Icons.check_circle_outline,
+      highlight: true,
+    ),
+    LibraryNode(status: LibraryNodeStatus.unavailable) =>
+      const AckwrapStatusPill(
         label: '不可用',
         icon: Icons.error_outline,
         isError: true,
       ),
-      LibraryNode() => const StatusPill(label: '未知', icon: Icons.help_outline),
-      _ => null,
-    };
-    return SourceRow(
-      title: sourceLabel(node.name, '未命名节点'),
-      subtitle: '$protocol · $source',
-      icon: Icons.hub_outlined,
-      accent: node.preferred,
-      status: Wrap(
-        spacing: 4,
-        children: [
-          ?health,
-          StatusPill(
-            label: latency == null ? '延迟 —' : '$latency ms',
-            icon: Icons.timer_outlined,
-          ),
-        ],
-      ),
-      actions: [
-        SourceIconButton(
-          label: _SourceNodesState._probeLabel,
-          icon: Icons.bolt_outlined,
-          onPressed: onProbe,
-        ),
-        SourceIconButton(
-          label: node.preferred ? '取消优先' : '设为优先',
-          icon: node.preferred ? Icons.star : Icons.star_border,
-          onPressed: onPreferred,
-          color: node.preferred ? colors.onSecondaryContainer : null,
-        ),
-        Tooltip(
-          message: node.enabled ? '停用节点' : '启用节点',
-          child: Switch(
-            value: node.enabled,
-            onChanged: onEnabled,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-      ],
-    );
-  }
+    LibraryNode() => const AckwrapStatusPill(
+      label: '未知',
+      icon: Icons.help_outline,
+    ),
+    _ => const Text('—'),
+  };
+
+  List<Widget> cells(BuildContext context) => [
+    AckwrapTableText(_name, strong: true),
+    AckwrapTableText(_protocol),
+    AckwrapTableText(_source),
+    for (final widget in [
+      _probeButton(context),
+      _health,
+      _enabledButton(context),
+      _preferredButton(context),
+    ])
+      Align(alignment: Alignment.centerLeft, child: widget),
+  ];
+
+  Widget _probeButton(BuildContext context) => _button(
+    context,
+    _SourceNodesState._probeLabel,
+    node.latencyMs == null ? '—' : '${node.latencyMs} ms',
+    onProbe,
+  );
+
+  Widget _enabledButton(BuildContext context) => _button(
+    context,
+    node.enabled ? '停用节点' : '启用节点',
+    node.enabled ? '启用' : '禁用',
+    onEnabled,
+  );
+
+  Widget _preferredButton(BuildContext context) => _button(
+    context,
+    node.preferred ? '取消优先' : '设为优先',
+    node.preferred ? '首选' : '普通',
+    onPreferred,
+    icon: node.preferred ? Icons.star : Icons.star_border,
+  );
+
+  Widget _button(
+    BuildContext context,
+    String tooltip,
+    String label,
+    VoidCallback? action, {
+    IconData? icon,
+  }) => Tooltip(
+    message: tooltip,
+    child: OutlinedButton(
+      style: ackwrapButtonStyle(context, size: AckwrapButtonSize.row),
+      onPressed: action,
+      child: icon == null
+          ? Text(label)
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 3,
+              children: [
+                Icon(icon, size: 12),
+                Flexible(child: Text(label)),
+              ],
+            ),
+    ),
+  );
 }

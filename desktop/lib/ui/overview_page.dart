@@ -1,5 +1,4 @@
-import 'dart:async';
-
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,6 +11,7 @@ import 'restart_schedule_dialog.dart';
 import 'traffic_panel.dart';
 
 part 'overview_activity.dart';
+part 'overview_sections.dart';
 part 'overview_status.dart';
 
 const _gap = 16.0;
@@ -23,81 +23,63 @@ class OverviewPage extends StatelessWidget {
   final DesktopSettingsApi? settings;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1380),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final inset = constraints.maxWidth >= 800 ? 24.0 : 18.0;
-          return ListView(
+      child: Builder(
+        builder: (context) {
+          final width = MediaQuery.sizeOf(context).width;
+          final inset = width >= 1024
+              ? 28.0
+              : width >= 640
+              ? 24.0
+              : 16.0;
+          // These two sections hold live state even when resizing moves the
+          // second section below the viewport. Only their inner lists are lazy.
+          return SingleChildScrollView(
             key: const ValueKey('overview-scroll'),
-            padding: EdgeInsets.fromLTRB(inset, 7, inset, 22),
-            children: [
-              _CoreControlPanel(session: session, settings: settings),
-              const SizedBox(height: _gap),
-              _OverviewColumns(session: session),
-            ],
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              width >= 640 ? 20 : 16,
+              inset + 15,
+              24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  key: const ValueKey('dashboard-heading'),
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '控制面板',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontSize: width < 640 ? 23 : 26),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          session.endpoint == null ||
+                              session.pendingAction != null
+                          ? null
+                          : session.refresh,
+                      icon: const Icon(Icons.refresh_rounded, size: 14),
+                      label: const Text('刷新'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _CoreControlPanel(session: session, settings: settings),
+                const SizedBox(height: _gap),
+                _DashboardSections(session: session),
+              ],
+            ),
           );
         },
       ),
     ),
-  );
-}
-
-class _OverviewColumns extends StatelessWidget {
-  const _OverviewColumns({required this.session});
-
-  final DesktopSession session;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final split = width >= MediaQuery.textScalerOf(context).scale(720);
-      final sideWidth = split ? (width * .31).clamp(248.0, 330.0) : width;
-      final mainWidth = split ? width - sideWidth - _gap - .01 : width;
-      // Keep the panels mounted when changing columns so the traffic stream,
-      // current search, and recent/live view don't reset on window resize.
-      return Wrap(
-        spacing: _gap,
-        runSpacing: _gap,
-        children: [
-          SizedBox(
-            width: mainWidth,
-            child: Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TrafficPanel(
-                    source: session.dashboardApi,
-                    running: session.runtime?.isRunning == true,
-                    snapshot: session.activity,
-                    snapshotUnavailable: session.activityUnavailable,
-                  ),
-                  const Divider(height: 1),
-                  _ActivityPanel(
-                    key: ObjectKey(session.connectionIdentity),
-                    session: session,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            width: sideWidth,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: _gap,
-              children: [
-                _LocalConfigPanel(session: session),
-                _PolicyPanel(session: session),
-              ],
-            ),
-          ),
-        ],
-      );
-    },
   );
 }
 
@@ -183,9 +165,7 @@ class _LocalConfigPanel extends StatelessWidget {
                       onPressed: () async {
                         await Clipboard.setData(ClipboardData(text: '$port'));
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已复制代理端口')),
-                          );
+                          AckwrapToastHost.show(context, '已复制代理端口');
                         }
                       },
                     ),
@@ -211,6 +191,7 @@ class _UsageStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final usage = session.usage;
     final hours = usage?.nextExpiry?.difference(DateTime.now()).inHours;
     final expiry = usage == null
@@ -230,7 +211,7 @@ class _UsageStrip extends StatelessWidget {
             ? '未提供'
             : formatDashboardBytes(usage.subscriptionBytes),
       ),
-      ('最近到期', expiry),
+      ('最近到期订阅', expiry),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -240,25 +221,56 @@ class _UsageStrip extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 5,
           children: [
-            for (final (label, value) in items)
+            for (final (index, (label, value)) in items.indexed)
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
-                    Text(
-                      label,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.outline,
+                child: Container(
+                  padding: EdgeInsets.only(left: index == 0 ? 0 : 8),
+                  decoration: index == 0
+                      ? null
+                      : BoxDecoration(
+                          border: Border(left: BorderSide(color: t.line)),
+                        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [
+                      Tooltip(
+                        message: label,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow:
+                              MediaQuery.textScalerOf(context).scale(12) > 12
+                              ? TextOverflow.ellipsis
+                              : TextOverflow.visible,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            height: 4 / 3,
+                            letterSpacing: 0,
+                          ),
+                        ),
                       ),
-                    ),
-                    Text(
-                      value,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            value,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
           ],

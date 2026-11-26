@@ -1,8 +1,10 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 const _windowChannel = OptionalMethodChannel('ackwrap/window');
-const _captionHeight = 34.0;
+const windowsCaptionHeight = 34.0;
+const _controlsWidth = 84.0;
 
 /// The native runner keeps its standard caption if custom chrome is unavailable.
 Future<bool> enableCustomWindowsCaption() async {
@@ -24,7 +26,7 @@ class WindowsFramedContent extends StatelessWidget {
     fit: StackFit.expand,
     children: [
       Padding(
-        padding: const EdgeInsets.only(top: _captionHeight),
+        padding: const EdgeInsets.only(top: windowsCaptionHeight),
         child: child,
       ),
       const Positioned(top: 0, left: 0, right: 0, child: _WindowTitleBar()),
@@ -47,9 +49,7 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
       await _windowChannel.invokeMethod<void>(method);
     } on PlatformException {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(const SnackBar(content: Text('窗口操作失败。')));
+        AckwrapToastHost.show(context, '窗口操作失败。', kind: AckwrapToastKind.error);
       }
     }
   }
@@ -61,12 +61,12 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: SizedBox(
-        height: _captionHeight,
+        height: windowsCaptionHeight,
         width: double.infinity,
         child: Align(
-          alignment: Alignment.centerLeft,
+          alignment: Alignment.centerRight,
           child: SizedBox(
-            width: 84,
+            width: _controlsWidth,
             child: MouseRegion(
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
