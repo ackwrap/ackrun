@@ -44,7 +44,8 @@ type SingboxService struct {
 	embeddedCore       EmbeddedCore
 	ackTier            *acktier.Manager
 	runtimeAPISecret   string
-	embeddedRun        *embeddedRun // mu; retained until library close is confirmed
+	embeddedRun        *embeddedRun                          // mu; retained until library close is confirmed
+	wireGuardProbes    map[*wireGuardExitIPProbeRun]struct{} // mu
 	coreStartedAt      time.Time
 	mu                 sync.Mutex
 	lifecycleMu        sync.Mutex

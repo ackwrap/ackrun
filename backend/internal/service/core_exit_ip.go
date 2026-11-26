@@ -2,92 +2,102 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net"
-	"strings"
+	"net/http"
 
-	"github.com/sagernet/sing-box/adapter"
+	"github.com/ackwrap/ackrun/internal/model"
+	box "github.com/sagernet/sing-box"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/clashapi"
+	"github.com/sagernet/sing-box/option"
+	singservice "github.com/sagernet/sing/service"
 )
 
-func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, expectedTag, uid string, ipv6 bool) (net.IP, error) {
-	svc.mu.Lock()
-	run := svc.readyEmbeddedRunLocked()
-	if svc.closing.Load() || run == nil {
-		svc.mu.Unlock()
+// ProbeNodeExitIP owns a short-lived instance independent of the managed core.
+func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, node model.Node, ipv6 bool) (ip net.IP, returnErr error) {
+	if svc.closing.Load() {
 		return nil, nodeExitIPCoreUnavailable(ErrCoreNotReady)
 	}
-	core, ok := run.instance.(*embeddedLibraryInstance)
-	if !ok {
-		svc.mu.Unlock()
-		return nil, nodeExitIPCoreUnavailable(errCoreRuntimeUnavailable)
+	if err := ctx.Err(); err != nil {
+		return nil, exitIPProbeSetupError(ctx, "probe_start", "初始化临时探测实例失败", err)
 	}
-	outbound, err := loadedNodeOutbound(core.Outbound(), core.Endpoint(), expectedTag, uid)
-	svc.mu.Unlock()
+	gen := &ConfigGeneratorService{store: svc.store}
+	config, tag, err := gen.exitIPProbeConfig(node)
 	if err != nil {
-		return nil, err
+		return nil, exitIPProbeSetupError(ctx, "probe_config", "无法生成临时探测配置，请检查节点、DNS 和前置代理", err)
 	}
 
-	// Inherit the caller's deadline and the old HTTP path's trust policy,
-	// not arbitrary values from the instance context. Stop/reload also
-	// cancels this probe without holding the lifecycle lock while dialing.
+	// Keep the instance's service registry separate from the request registry.
+	// The request still supplies the trust policy for the exit IP HTTP probe.
 	probeCtx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(core.ctx, cancel)
 	defer cancel()
-	defer stop()
-	if core.ctx.Err() != nil {
-		return nil, nodeExitIPCoreUnavailable(ErrCoreNotReady)
+	instanceCtx, options, err := decodeEmbeddedOptions(singservice.ContextWithRegistry(probeCtx, singservice.NewRegistry()), config)
+	if err != nil {
+		return nil, exitIPProbeSetupError(ctx, "probe_config", "无法加载临时探测配置，请检查节点协议和拨号参数", err)
 	}
-	ip, failure := clashapi.ProbeOutboundExitIP(probeCtx, outbound, ipv6)
+	if err := checkEmbeddedOptions(options); err != nil {
+		return nil, exitIPProbeSetupError(ctx, "probe_config", "临时探测不支持该节点的拨号参数", err)
+	}
+	if len(options.Endpoints) > 0 {
+		var release func()
+		instanceCtx, release, err = svc.prepareExitIPWireGuard(instanceCtx, cancel, options.Endpoints)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	options.Log = &option.LogOptions{Disabled: true}
+	instance, err := box.New(box.Options{Context: instanceCtx, Options: options})
+	if err != nil {
+		return nil, exitIPProbeSetupError(ctx, "probe_config", "无法初始化临时探测出站，请检查节点协议和拨号参数", err)
+	}
+	defer func() {
+		cancel()
+		if err := instance.Close(); err != nil {
+			ip = nil
+			returnErr = errors.Join(returnErr, newNodeExitIPFailure("core_api", "probe_close", "关闭临时探测实例失败", 0, 0, err))
+		}
+	}()
+	if err := startExitIPProbe(instance, options); err != nil {
+		return nil, exitIPProbeSetupError(probeCtx, "probe_start", "无法启动临时探测实例，请检查 DNS 和前置代理", err)
+	}
+	outbound, ok := instance.Outbound().Outbound(tag)
+	if !ok {
+		return nil, newNodeExitIPFailure("core_api", "probe_config", "临时探测实例缺少目标节点出站", 0, 0, nil)
+	}
 
-	svc.mu.Lock()
-	defer svc.mu.Unlock()
-	if svc.closing.Load() || svc.readyEmbeddedRunLocked() != run {
-		return nil, nodeExitIPCoreUnavailable(ErrCoreNotReady)
+	ip, failure := clashapi.ProbeOutboundExitIP(probeCtx, outbound, ipv6)
+	if errors.Is(probeCtx.Err(), context.Canceled) {
+		return nil, probeCtx.Err()
 	}
 	if failure != nil {
-		// Preserve the existing diagnostic status in the Ackwrap response.
 		return nil, describeCoreExitIPFailure(failure.Stage, failure.Reason, failure.Status, failure.UpstreamStatus)
 	}
 	return ip, nil
 }
 
-func loadedNodeOutbound(outbounds adapter.OutboundManager, endpoints adapter.EndpointManager, expectedTag, uid string) (adapter.Outbound, error) {
-	if expectedTag != "" {
-		if outbound, ok := outbounds.Outbound(expectedTag); ok {
-			return outbound, nil
+func startExitIPProbe(instance *box.Box, options option.Options) error {
+	// WireGuard completes its setup in PostStart and URLTest groups start
+	// their member probes in Started. Only these need the later stages.
+	if len(options.Endpoints) > 0 {
+		return instance.Start()
+	}
+	for _, outbound := range options.Outbounds {
+		if outbound.Type == C.TypeURLTest {
+			return instance.Start()
 		}
 	}
-	// As with Clash /proxies, a full UID suffix can identify a renamed
-	// node without reloading. WireGuard and other endpoints also qualify.
-	suffix := "-" + uid
-	var matched string
-	consider := func(tag string) bool {
-		if uid == "" || !strings.HasSuffix(tag, suffix) {
-			return true
-		}
-		if matched != "" && matched != tag {
-			return false
-		}
-		matched = tag
-		return true
+	return instance.PreStart()
+}
+
+func exitIPProbeSetupError(ctx context.Context, reason, message string, cause error) error {
+	switch err := ctx.Err(); err {
+	case context.DeadlineExceeded:
+		return newNodeExitIPFailure("timeout", "timeout", "sing-box 节点探测超时", http.StatusGatewayTimeout, 0, err)
+	case context.Canceled:
+		return err
+	default:
+		return newNodeExitIPFailure("core_api", reason, message, 0, 0, cause)
 	}
-	ambiguous := func() error {
-		return newNodeExitIPFailure("active_outbound", "multiple_matches", "活动配置中存在多个匹配节点 UID 的 outbound，请重新生成并应用配置", 0, 0, nil)
-	}
-	for _, outbound := range outbounds.Outbounds() {
-		if !consider(outbound.Tag()) {
-			return nil, ambiguous()
-		}
-	}
-	for _, endpoint := range endpoints.Endpoints() {
-		if !consider(endpoint.Tag()) {
-			return nil, ambiguous()
-		}
-	}
-	if matched != "" {
-		if outbound, ok := outbounds.Outbound(matched); ok {
-			return outbound, nil
-		}
-	}
-	return nil, newNodeExitIPFailure("active_outbound", "node_not_loaded", "目标节点未载入活动配置，请重新生成并应用配置", 0, 0, nil)
 }

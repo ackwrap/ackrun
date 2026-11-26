@@ -88,8 +88,13 @@ func (f *embeddedBridgeFixture) node(port int) model.Node {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	raw, err := json.Marshal(map[string]any{"type": "http", "server": "127.0.0.1", "server_port": port})
+	if err != nil {
+		f.t.Fatal(err)
+	}
 	if err := db.ReplaceSubscriptionNodes(subscription.ID, []model.ParsedNode{{
 		Name: "Fixture node", Type: "http", Server: "127.0.0.1", ServerPort: port,
+		RawJSON: string(raw),
 	}}); err != nil {
 		f.t.Fatal(err)
 	}
