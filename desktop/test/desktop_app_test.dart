@@ -17,14 +17,20 @@ void main() {
     api.readRuntime = () => initialRuntime.future;
 
     await tester.pumpWidget(_app(api));
-    expect(find.text('正在连接'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('connection-status-checking')),
+      findsOneWidget,
+    );
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(api.configReads, 0);
 
     api.readRuntime = null;
     initialRuntime.complete(_runtime('stopped'));
     await tester.pumpAndSettle();
-    expect(find.text('本机服务已连接'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('connection-status-online')),
+      findsOneWidget,
+    );
     expect(find.text('已停止'), findsOneWidget);
     expect(find.text('test-core-1'), findsOneWidget);
     expect(find.text('7890'), findsOneWidget);
@@ -106,9 +112,18 @@ void main() {
         ];
       await tester.pumpWidget(_app(api));
       await tester.pumpAndSettle();
-      expect(find.text('实时流量'), findsOneWidget);
+      final upload = find.text('上传');
+      final download = find.text('下载');
+      expect(upload, findsOneWidget);
+      expect(download, findsOneWidget);
+      expect(tester.getTopLeft(upload).dy, tester.getTopLeft(download).dy);
+      expect(
+        tester.getTopLeft(upload).dx,
+        lessThan(tester.getTopLeft(download).dx),
+      );
       expect(find.text('Fixture strategy'), findsOneWidget);
-      expect(find.textContaining('已保存模式 · 规则分流'), findsOneWidget);
+      expect(find.text('出站模式'), findsOneWidget);
+      expect(find.text('规则'), findsOneWidget);
       expect(find.text('等待采样'), findsOneWidget);
       api.streams.single.add(const TrafficSample(up: 250, down: 2048));
       await tester.pumpAndSettle();
@@ -126,7 +141,8 @@ void main() {
 
       await _navigate(tester, '日志');
       expect(api.canceled, 2);
-      expect(find.text('实时流量'), findsNothing);
+      expect(upload, findsNothing);
+      expect(download, findsNothing);
     },
   );
 
@@ -172,7 +188,10 @@ void main() {
         },
       ),
     );
-    expect(find.text('本机服务离线'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('connection-status-offline')),
+      findsOneWidget,
+    );
     expect(find.textContaining('请填写 Ackwrap 管理端口'), findsOneWidget);
     expect(connections, isEmpty);
 
@@ -207,7 +226,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(connections.last.token, isNull);
     expect(denied.closed, isTrue);
-    expect(find.text('本机服务已连接'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('connection-status-online')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -224,7 +246,10 @@ void main() {
           apiFactory: (uri, _) => uri.port == 8080 ? old : fresh,
         ),
       );
-      expect(find.text('正在连接'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('connection-status-checking')),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('连接设置'));
       // The old connection renders an indeterminate progress bar.
       await tester.pump();
@@ -271,30 +296,31 @@ void main() {
     expect(api.groupReads, 0);
     await _navigate(tester, '策略组');
 
-    await tester.tap(find.text('Auto'));
+    await tester.tap(find.byKey(const ValueKey(('group', 'Auto'))));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
     expect(find.textContaining('URLTest'), findsOneWidget);
+    final automatic = find.byKey(const ValueKey(('Auto', 'Delta')));
+    final automaticInk = find.descendant(
+      of: automatic,
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<InkWell>(automaticInk).onTap, isNull);
     expect(api.proxyWrites, isEmpty);
 
     await tester.enterText(find.byType(TextField), 'Beta');
     await tester.pumpAndSettle();
     expect(find.text('Auto'), findsNothing);
-    await tester.tap(find.text('Hand pick'));
+    expect(find.byKey(const ValueKey(('Hand pick', 'Alpha'))), findsNothing);
+    final beta = find.byKey(const ValueKey(('Hand pick', 'Beta')));
+    await tester.tap(beta);
     await tester.pumpAndSettle();
-    expect(find.text('当前'), findsOneWidget);
-    final memberSearch = find.byWidgetPredicate(
-      (widget) =>
-          widget is TextField && widget.decoration?.hintText == '搜索代理成员',
-    );
-    await tester.enterText(memberSearch, 'Beta');
-    await tester.pumpAndSettle();
-    expect(find.text('Alpha'), findsNothing);
-    await tester.tap(find.widgetWithText(ListTile, 'Beta'));
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
-    expect(find.textContaining('当前 Beta'), findsOneWidget);
+    expect(
+      find.descendant(of: beta, matching: find.text('当前使用')),
+      findsOneWidget,
+    );
     expect(find.text('已切换策略组成员，未修改配置文件。'), findsOneWidget);
   });
 
@@ -315,7 +341,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(api.logReads, isEmpty);
 
-      await tester.tap(find.text('日志').first);
+      await tester.tap(find.byKey(const ValueKey('desktop-nav-logs')));
       await tester.pump();
       expect(find.text('正在读取日志历史…'), findsOneWidget);
       await tester.tap(find.text('应用'));
@@ -350,6 +376,28 @@ void main() {
       );
     },
   );
+
+  testWidgets('desktop sidebar can collapse without resetting the dashboard', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1180, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final power = find.byKey(const ValueKey('core-power'));
+    final start = tester.getTopLeft(power);
+    await tester.tap(find.byTooltip('收起侧栏'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('展开侧栏'), findsOneWidget);
+    expect(tester.getTopLeft(power).dx, lessThan(start.dx));
+    expect(api.streams, hasLength(1));
+    await _navigate(tester, '日志');
+    expect(find.text('没有日志记录。'), findsOneWidget);
+  });
 
   testWidgets('filters logs by both content and severity', (tester) async {
     final api = _FakeApi()
@@ -487,7 +535,15 @@ Future<void> _openSettings(WidgetTester tester) async {
 }
 
 Future<void> _navigate(WidgetTester tester, String label) async {
-  await tester.tap(find.text(label).first);
+  final railItem = find.byTooltip(label);
+  await tester.tap(
+    railItem.evaluate().isNotEmpty
+        ? railItem.first
+        : find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text(label),
+          ),
+  );
   await tester.pumpAndSettle();
 }
 
