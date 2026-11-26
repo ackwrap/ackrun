@@ -5,12 +5,14 @@ class _ServerEditor extends StatefulWidget {
     required this.existing,
     required this.protectedBy,
     required this.commit,
+    required this.loadDetours,
     this.preset,
   });
 
   final DnsServer? existing;
   final String? protectedBy;
   final _DnsCommit commit;
+  final Future<List<String>> Function() loadDetours;
   final _DnsPreset? preset;
 
   @override
@@ -18,16 +20,49 @@ class _ServerEditor extends StatefulWidget {
 }
 
 class _ServerEditorState extends State<_ServerEditor> {
+  static const _customDetour = '\n';
+  static const _keepStrategy = '\n';
   final _form = GlobalKey<FormState>();
   late String _type = widget.existing?.type ?? widget.preset?.$3 ?? 'https';
   late bool _enabled = widget.existing?.enabled ?? true;
+  late final _address = TextEditingController(text: widget.preset?.$4);
+  late final _detour = TextEditingController(
+    text: dnsSafeLabel(widget.existing?.detour ?? ''),
+  );
+  late String _detourChoice =
+      widget.existing?.detour ?? widget.preset?.$5 ?? '';
+  late String _addressStrategy = widget.existing == null
+      ? ''
+      : widget.existing!.addressStrategy ?? _keepStrategy;
+  late String _strategy = widget.existing == null
+      ? ''
+      : widget.existing!.strategy ?? _keepStrategy;
+  List<String> _detours = const [];
+  bool _detoursUnavailable = false;
   String _tag = '';
-  String? _replacement;
-  late String _detour = widget.existing?.detour ?? widget.preset?.$5 ?? '';
-  static const _customDetour = '\n';
-  late String _detourChoice = const {'', 'direct', 'proxy'}.contains(_detour)
-      ? _detour
-      : _customDetour;
+  String? _resolver, _clientSubnet;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadDetours());
+  }
+
+  Future<void> _loadDetours() async {
+    try {
+      final detours = await widget.loadDetours();
+      if (mounted) setState(() => _detours = detours);
+    } catch (_) {
+      if (mounted) setState(() => _detoursUnavailable = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _address.dispose();
+    _detour.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() => widget.commit(
     (api) => api.saveServer(
@@ -35,9 +70,33 @@ class _ServerEditorState extends State<_ServerEditor> {
       tag: _tag,
       type: _type,
       enabled: _enabled,
-      detour: _detourChoice == _customDetour ? _detour : _detourChoice,
-      replacementAddress: _type == 'local' ? null : _replacement,
+      detour: _detourChoice == _customDetour ? _detour.text : _detourChoice,
+      replacementAddress: _address.text.trim().isEmpty ? null : _address.text,
+      addressResolver: _resolver,
+      addressStrategy: _addressStrategy == _keepStrategy
+          ? null
+          : _addressStrategy,
+      strategy: _strategy == _keepStrategy ? null : _strategy,
+      clientSubnet: _clientSubnet,
     ),
+  );
+
+  Widget _strategyField(
+    String field,
+    String label,
+    String value,
+    ValueChanged<String> onChanged, {
+    required bool allowKeep,
+  }) => _dropdown(
+    key: ValueKey('dns-server-$field'),
+    label: label,
+    value: value,
+    choices: {
+      if (allowKeep) _keepStrategy: '保留未识别的原值',
+      '': '留空',
+      for (final strategy in dnsStrategies) strategy: strategy,
+    },
+    onChanged: (next) => setState(() => onChanged(next)),
   );
 
   @override
@@ -45,9 +104,7 @@ class _ServerEditorState extends State<_ServerEditor> {
     final existing = widget.existing;
     final protectedBy = widget.protectedBy;
     final canChangeEnabled = existing?.enabled != true || protectedBy == null;
-    final initialDetour = dnsSafeLabel(
-      existing?.detour ?? widget.preset?.$5 ?? '',
-    );
+    final initialResolver = dnsSafeLabel(existing?.addressResolver ?? '');
     final types = ['udp', 'tcp', 'https', 'tls', 'quic', 'h3', 'local'];
     return _DnsChangeDialog(
       panelKey: const ValueKey('dns-server-panel'),
@@ -96,7 +153,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                 label: '地址',
                 child: TextFormField(
                   key: const ValueKey('dns-server-address'),
-                  initialValue: widget.preset?.$4,
+                  controller: _address,
                   obscureText: true,
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
@@ -119,37 +176,68 @@ class _ServerEditorState extends State<_ServerEditor> {
                         ? null
                         : dnsServerAddressError(address, _type);
                   },
-                  onSaved: (value) {
-                    final address = value!.trim();
-                    _replacement = address.isEmpty ? null : address;
-                  },
                 ),
               ),
-            _dnsReadOnly(
-              'Address Resolver',
-              _label(existing?.addressResolver ?? '', empty: ''),
+            AckwrapField(
+              label: 'Address Resolver',
+              child: TextFormField(
+                key: const ValueKey('dns-server-address-resolver'),
+                initialValue: initialResolver,
+                decoration: InputDecoration(
+                  hintText: 'DNS Server Tag（可留空）',
+                  helperText: initialResolver == null ? '原值已隐藏；留空保留。' : null,
+                  helperMaxLines: 2,
+                  errorMaxLines: 2,
+                ),
+                validator: (value) {
+                  if (value == initialResolver) return null;
+                  final tag = value!.trim();
+                  return dnsAddressResolverError(tag);
+                },
+                onSaved: (value) {
+                  final tag = value!.trim();
+                  _resolver =
+                      value == initialResolver ||
+                          (tag.isEmpty && initialResolver == null)
+                      ? null
+                      : tag;
+                },
+              ),
             ),
-            _dnsReadOnly(
+            _strategyField(
+              'address-strategy',
               'Address Strategy',
-              _label(existing?.addressStrategy ?? '', empty: '留空'),
+              _addressStrategy,
+              (value) => _addressStrategy = value,
+              allowKeep: existing != null && existing.addressStrategy == null,
             ),
-            _dnsReadOnly(
+            _strategyField(
+              'strategy',
               'Strategy',
-              _label(existing?.strategy ?? '', empty: '留空'),
+              _strategy,
+              (value) => _strategy = value,
+              allowKeep: existing != null && existing.strategy == null,
             ),
             _dropdown(
               key: const ValueKey('dns-server-detour-choice'),
               label: 'Detour',
               value: _detourChoice,
-              choices: const {
+              choices: {
                 '': '默认出站',
                 'direct': 'direct',
                 'proxy': 'proxy',
+                for (final name in _detours) name: name,
+                if (_detourChoice != _customDetour)
+                  _detourChoice: _label(_detourChoice, empty: '默认出站'),
                 _customDetour: '自定义出站…',
               },
               onChanged: (value) => setState(() => _detourChoice = value),
             ),
-            _dnsReadOnly('Client Subnet', existing?.clientSubnetLabel ?? ''),
+            _dnsSubnetField(
+              key: const ValueKey('dns-server-subnet'),
+              current: existing?.clientSubnetLabel ?? '',
+              onSaved: (value) => _clientSubnet = value,
+            ),
             Padding(
               padding: EdgeInsets.only(
                 top: MediaQuery.sizeOf(context).width >= 768 ? 6 : 0,
@@ -165,31 +253,24 @@ class _ServerEditorState extends State<_ServerEditor> {
             ),
           ],
         ),
+        const _DnsHint('地址解析器与 Address Strategy 仅用于域名地址，解析器留空时自动选择。'),
         if (!canChangeEnabled) _DnsHint('$protectedBy，当前不能停用。'),
+        if (_detoursUnavailable) const _DnsHint('未能读取策略组，仍可使用默认出站或手动填写标签。'),
         if (_detourChoice == _customDetour)
           AckwrapField(
             label: '自定义出站',
             child: TextFormField(
               key: const ValueKey('dns-server-detour'),
-              initialValue: initialDetour,
-              decoration: InputDecoration(
-                helperText: initialDetour == null ? '原值已隐藏；留空保留。' : null,
-                helperMaxLines: 2,
-                errorMaxLines: 2,
-              ),
+              controller: _detour,
+              decoration: const InputDecoration(errorMaxLines: 2),
               validator: (value) {
                 final detour = value!.trim();
-                return dnsSafeLabel(detour) == null ||
+                return detour.isEmpty ||
+                        dnsSafeLabel(detour) == null ||
                         detour == 'block' ||
                         detour == 'reject'
                     ? '请填写有效的出站标签，不支持 block 或 reject。'
                     : null;
-              },
-              onSaved: (value) {
-                final detour = value!.trim();
-                _detour = detour.isEmpty && initialDetour == null
-                    ? existing!.detour
-                    : detour;
               },
             ),
           ),
@@ -292,8 +373,8 @@ class _HostEditorState extends State<_HostEditor> {
   }
 }
 
-class _DomainRuleEditor extends StatefulWidget {
-  const _DomainRuleEditor({
+class _DnsRuleEditor extends StatefulWidget {
+  const _DnsRuleEditor({
     required this.existing,
     required this.availableServers,
     required this.newPriority,
@@ -306,13 +387,32 @@ class _DomainRuleEditor extends StatefulWidget {
   final _DnsCommit commit;
 
   @override
-  State<_DomainRuleEditor> createState() => _DomainRuleEditorState();
+  State<_DnsRuleEditor> createState() => _DnsRuleEditorState();
 }
 
-class _DomainRuleEditorState extends State<_DomainRuleEditor> {
+class _DnsMatchDraft {
+  _DnsMatchDraft(this.id, this.condition, [this.text = '']);
+
+  final int id;
+  String condition, text;
+
+  static List<String> values(String value) => value
+      .split('\n')
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList(growable: false);
+}
+
+class _DnsRuleEditorState extends State<_DnsRuleEditor> {
   final _form = GlobalKey<FormState>();
-  late final _original = widget.existing?.domainMatch;
-  late String _condition = _original?.condition ?? 'domain_suffix';
+  int _nextId = 0;
+  late final List<_DnsMatchDraft> _matches = [
+    for (final entry
+        in (widget.existing?.editableMatches ??
+                const {'domain_suffix': <String>[]})
+            .entries)
+      _DnsMatchDraft(_nextId++, entry.key, entry.value.join('\n')),
+  ];
   late String _server =
       widget.availableServers
           .where((server) => server.tag == widget.existing?.server)
@@ -321,15 +421,8 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
       '';
   late bool _enabled = widget.existing?.enabled ?? true;
   late bool _disableCache = widget.existing?.disableCache ?? false;
-  List<String> _values = const [];
   int _ttl = 0;
   String? _clientSubnet;
-
-  List<String> _splitValues(String value) => value
-      .split('\n')
-      .map((line) => line.trim())
-      .where((line) => line.isNotEmpty)
-      .toList(growable: false);
 
   Future<void> _save() => widget.commit(
     (api) => api.saveRule(
@@ -338,8 +431,10 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
       server: widget.availableServers.firstWhere(
         (server) => server.tag == _server,
       ),
-      condition: _condition,
-      values: _values,
+      matches: {
+        for (final match in _matches)
+          match.condition: _DnsMatchDraft.values(match.text),
+      },
       enabled: _enabled,
       disableCache: _disableCache,
       rewriteTtl: _ttl,
@@ -347,12 +442,82 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
     ),
   );
 
+  Widget _matchType(_DnsMatchDraft match, {required bool first}) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    spacing: 8,
+    children: [
+      Expanded(
+        child: _dropdown(
+          key: ValueKey(
+            first ? 'dns-rule-condition' : 'dns-rule-condition:${match.id}',
+          ),
+          label: '匹配条件',
+          value: match.condition,
+          choices: {
+            for (final item in dnsRuleConditions)
+              if (item == match.condition ||
+                  !_matches.any((row) => row.condition == item))
+                item: item,
+          },
+          onChanged: (value) => setState(() => match.condition = value),
+        ),
+      ),
+      if (_matches.length > 1)
+        AckwrapIconAction(
+          key: ValueKey('dns-rule-remove:${match.id}'),
+          label: '移除此匹配条件',
+          icon: Icons.remove_circle_outline,
+          onPressed: () => setState(() => _matches.remove(match)),
+        ),
+    ],
+  );
+
+  Widget _matchValues(_DnsMatchDraft match, {required bool first}) {
+    final (hint, help) = switch (match.condition) {
+      'geosite' => (
+        'cn\ngeolocation-!cn',
+        '每行一个 GeoSite 分类名；生成配置时转为 geosite-* rule_set。',
+      ),
+      'rule_set' => ('geosite-cn', '每行一个已配置的 rule_set 标签。'),
+      'query_type' => ('A\nAAAA', '每行一个大写 DNS 查询类型或类型编号。'),
+      'network' => ('tcp\nudp', '每行一个网络类型：tcp 或 udp。'),
+      'protocol' => ('dns\ntls', '每行一个协议名，例如 dns、tls、quic。'),
+      'clash_mode' => ('rule', '只填一个 Clash 模式，留空默认为 rule。'),
+      'domain_keyword' => ('example\ncdn', '每行一个域名关键词。'),
+      'domain_regex' => (r'^api\d+\.example\.test$', '每行一个 Go 正则表达式，生成配置时校验。'),
+      _ => ('baidu.com\nqq.com', '每行一个值。'),
+    };
+    return KeyedSubtree(
+      key: ObjectKey(match),
+      child: _DnsFormField(
+        '匹配值',
+        help: help,
+        child: _DnsTextArea(
+          fieldKey: ValueKey(
+            first ? 'dns-rule-values' : 'dns-rule-values:${match.id}',
+          ),
+          value: match.text,
+          hint: hint,
+          height: 121,
+          validator: (value) => dnsRuleValuesError(
+            match.condition,
+            _DnsMatchDraft.values(value!),
+          ),
+          onChanged: (value) => match.text = value,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    final subnet = existing?.clientSubnetLabel ?? '';
-    final hiddenSubnet = subnet.startsWith('无效');
     final t = AckwrapTokens.of(context);
+    final nextCondition = dnsRuleConditions
+        .where(
+          (condition) => !_matches.any((row) => row.condition == condition),
+        )
+        .firstOrNull;
     final choices = {
       '': '请选择 Server',
       for (final server in widget.availableServers)
@@ -371,15 +536,7 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
           columnGap: 16,
           rowGap: 16,
           children: [
-            _dropdown<String>(
-              key: const ValueKey('dns-rule-condition'),
-              label: '匹配条件',
-              value: _condition,
-              choices: {
-                for (final item in dnsDomainConditions.keys) item: item,
-              },
-              onChanged: (value) => setState(() => _condition = value),
-            ),
+            _matchType(_matches.first, first: true),
             _dropdown<String>(
               key: const ValueKey('dns-rule-server'),
               label: 'DNS Server',
@@ -390,17 +547,23 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
             ),
           ],
         ),
-        _DnsFormField(
-          '匹配值',
-          help: '每行一个值。',
-          child: _DnsTextArea(
-            fieldKey: const ValueKey('dns-rule-values'),
-            value: _original?.values.join('\n'),
-            hint: 'baidu.com\nqq.com',
-            height: 121,
-            validator: (value) =>
-                dnsRuleValuesError(_condition, _splitValues(value!)),
-            onSaved: (value) => _values = _splitValues(value!),
+        _matchValues(_matches.first, first: true),
+        for (final match in _matches.skip(1)) ...[
+          _matchType(match, first: false),
+          _matchValues(match, first: false),
+        ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AckwrapActionButton(
+            key: const ValueKey('dns-rule-add-match'),
+            label: '添加匹配条件',
+            icon: Icons.add,
+            onPressed: nextCondition == null
+                ? null
+                : () => setState(
+                    () =>
+                        _matches.add(_DnsMatchDraft(_nextId++, nextCondition)),
+                  ),
           ),
         ),
         AckwrapFormColumns(
@@ -428,22 +591,10 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
                 onSaved: (text) => _ttl = _ttlValue(text)!,
               ),
             ),
-            AckwrapField(
-              label: 'Client Subnet',
-              child: TextFormField(
-                key: const ValueKey('dns-rule-subnet'),
-                initialValue: hiddenSubnet ? '' : subnet,
-                decoration: InputDecoration(
-                  hintText: '例如 203.0.113.0/24，可留空',
-                  helperText: hiddenSubnet ? '原值已隐藏；留空保留。' : null,
-                  errorMaxLines: 2,
-                ),
-                validator: (value) => dnsClientSubnetError(value ?? ''),
-                onSaved: (value) {
-                  final text = (value ?? '').trim();
-                  _clientSubnet = hiddenSubnet && text.isEmpty ? null : text;
-                },
-              ),
+            _dnsSubnetField(
+              key: const ValueKey('dns-rule-subnet'),
+              current: existing?.clientSubnetLabel ?? '',
+              onSaved: (value) => _clientSubnet = value,
             ),
           ],
         ),
@@ -485,6 +636,32 @@ class _DomainRuleEditorState extends State<_DomainRuleEditor> {
   }
 }
 
+Widget _dnsSubnetField({
+  required Key key,
+  required String current,
+  required ValueChanged<String?> onSaved,
+}) {
+  final hidden = current.startsWith('无效');
+  return AckwrapField(
+    label: 'Client Subnet',
+    child: TextFormField(
+      key: key,
+      initialValue: hidden ? '' : current,
+      decoration: InputDecoration(
+        hintText: '例如 203.0.113.0/24，可留空',
+        helperText: hidden ? '原值已隐藏；留空保留。' : null,
+        helperMaxLines: 2,
+        errorMaxLines: 2,
+      ),
+      validator: (value) => dnsClientSubnetError(value ?? ''),
+      onSaved: (value) {
+        final text = (value ?? '').trim();
+        onSaved(text == current || (hidden && text.isEmpty) ? null : text);
+      },
+    ),
+  );
+}
+
 class _DnsFormField extends StatelessWidget {
   const _DnsFormField(this.label, {required this.child, required this.help});
   final String label, help;
@@ -503,14 +680,16 @@ class _DnsTextArea extends StatelessWidget {
     required this.height,
     required this.hint,
     required this.validator,
-    required this.onSaved,
+    this.onSaved,
+    this.onChanged,
   });
   final Key fieldKey;
   final String? value;
   final String hint;
   final double height;
   final FormFieldValidator<String> validator;
-  final FormFieldSetter<String> onSaved;
+  final FormFieldSetter<String>? onSaved;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -535,6 +714,7 @@ class _DnsTextArea extends StatelessWidget {
         ),
         validator: validator,
         onSaved: onSaved,
+        onChanged: onChanged,
       ),
     );
   }

@@ -275,6 +275,7 @@ class _DnsPageState extends State<DnsPage> {
       existing: server,
       protectedBy: protectedBy,
       commit: commit,
+      loadDetours: widget.api.listDetours,
       preset: preset,
     ),
     success: server == null ? 'DNS 服务器已添加。' : 'DNS 服务器已更新。',
@@ -304,7 +305,7 @@ class _DnsPageState extends State<DnsPage> {
   );
 
   void _editRule(List<DnsServer> servers, [DnsRule? rule]) => _openDialog(
-    (commit) => _DomainRuleEditor(
+    (commit) => _DnsRuleEditor(
       existing: rule,
       availableServers: servers,
       newPriority:

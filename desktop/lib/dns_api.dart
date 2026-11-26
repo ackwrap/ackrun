@@ -5,6 +5,8 @@ import 'management_routes.dart';
 import 'reorder_ids.dart';
 import 'workspace_request.dart';
 
+part 'dns_rule_matches.dart';
+
 class DnsApi {
   DnsApi(this._request, {this._management});
 
@@ -14,11 +16,29 @@ class DnsApi {
   bool get canReorder => _management != null;
 
   Future<List<DnsServer>> listServers() =>
-      _list('servers', DnsServer._fromJson);
+      _list(ManagementRoute.getDnsServers, DnsServer._fromJson);
 
-  Future<List<DnsHost>> listHosts() => _list('hosts', DnsHost._fromJson);
+  Future<List<DnsHost>> listHosts() =>
+      _list(ManagementRoute.getDnsHosts, DnsHost._fromJson);
 
-  Future<List<DnsRule>> listRules() => _list('rules', DnsRule._fromJson);
+  Future<List<DnsRule>> listRules() =>
+      _list(ManagementRoute.getDnsRules, DnsRule._fromJson);
+
+  Future<List<String>> listDetours() async {
+    final data = await _call(ManagementRoute.getCollections);
+    if (data == null) return const [];
+    if (data is! List<Object?>) throw _invalidResponse;
+    return [
+      for (final item in data)
+        if (item case {'enabled': true, 'name': final String name}
+            when name.isNotEmpty &&
+                name.trim() == name &&
+                dnsSafeLabel(name) != null &&
+                name != 'block' &&
+                name != 'reject')
+          name,
+    ];
+  }
 
   Future<List<DnsServer>> reorderServers(
     List<DnsServer> snapshot,
@@ -84,8 +104,9 @@ class DnsApi {
     return result;
   }
 
-  Future<DnsGlobalSettings> getGlobal() async =>
-      DnsGlobalSettings._fromJson(_object(await _call('GET', 'global')));
+  Future<DnsGlobalSettings> getGlobal() async => DnsGlobalSettings._fromJson(
+    _object(await _call(ManagementRoute.getDnsGlobal)),
+  );
 
   Future<void> saveServer({
     DnsServer? existing,
@@ -94,6 +115,10 @@ class DnsApi {
     required bool enabled,
     required String detour,
     String? replacementAddress,
+    String? addressResolver,
+    String? addressStrategy,
+    String? strategy,
+    String? clientSubnet,
   }) async {
     if (existing != null && (!existing.isEditable || type != existing.type)) {
       throw const DnsException('此 DNS 服务器不能在桌面端修改。');
@@ -116,21 +141,38 @@ class DnsApi {
     if (detour == 'block' || detour == 'reject') {
       throw const DnsException('DNS 出站不能使用 block 或 reject。');
     }
+    final resolver = addressResolver?.trim();
+    if (resolver != null && resolver != existing?.addressResolver) {
+      if (dnsAddressResolverError(resolver) case final message?) {
+        throw DnsException(message);
+      }
+      if (resolver == tag) throw const DnsException('地址解析器不能引用本服务器。');
+    }
+    if ([addressStrategy, strategy].any(
+      (value) =>
+          value != null && value.isNotEmpty && !dnsStrategies.contains(value),
+    )) {
+      throw const DnsException('请选择支持的 DNS 策略。');
+    }
+    if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
+      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
+    }
     final body = <String, Object?>{
       'tag': tag,
       'server_type': type,
       'enabled': enabled,
       'address': newAddress ?? existing?._address ?? '',
       'detour': detour,
-      'address_resolver': existing?.addressResolver ?? '',
-      'address_strategy': existing?._addressStrategy ?? '',
-      'strategy': existing?._strategy ?? '',
-      'client_subnet': existing?._clientSubnet ?? '',
+      'address_resolver': resolver ?? existing?.addressResolver ?? '',
+      'address_strategy': addressStrategy ?? existing?._addressStrategy ?? '',
+      'strategy': strategy ?? existing?._strategy ?? '',
+      'client_subnet': clientSubnet?.trim() ?? existing?._clientSubnet ?? '',
       'options': existing?._options ?? const <String, Object?>{},
     };
     final result = await _call(
-      existing == null ? 'POST' : 'PUT',
-      'servers',
+      existing == null
+          ? ManagementRoute.postDnsServers
+          : ManagementRoute.putDnsServersById,
       id: existing?.id,
       body: body,
     );
@@ -145,7 +187,9 @@ class DnsApi {
     if (!server.isEditable) {
       throw const DnsException('此 DNS 服务器不能在桌面端删除。');
     }
-    _requireSuccess(await _call('DELETE', 'servers', id: server.id));
+    _requireSuccess(
+      await _call(ManagementRoute.deleteDnsServersById, id: server.id),
+    );
   }
 
   Future<void> saveHost({
@@ -165,8 +209,9 @@ class DnsApi {
     DnsHost._fromJson(
       _object(
         await _call(
-          existing == null ? 'POST' : 'PUT',
-          'hosts',
+          existing == null
+              ? ManagementRoute.postDnsHosts
+              : ManagementRoute.putDnsHostsById,
           id: existing?.id,
           body: {
             'domain': domain.trim(),
@@ -180,28 +225,41 @@ class DnsApi {
   }
 
   Future<void> deleteHost(DnsHost host) async {
-    _requireSuccess(await _call('DELETE', 'hosts', id: host.id));
+    _requireSuccess(
+      await _call(ManagementRoute.deleteDnsHostsById, id: host.id),
+    );
   }
 
   Future<void> saveRule({
     DnsRule? existing,
     required int newPriority,
     required DnsServer server,
-    required String condition,
-    required List<String> values,
+    required Map<String, List<String>> matches,
     required bool enabled,
     required bool disableCache,
     int? rewriteTtl,
     String? clientSubnet,
   }) async {
-    if (existing != null && existing.domainMatch == null) {
+    final original = existing?.editableMatches;
+    if (existing != null && original == null) {
       throw const DnsException('此 DNS 规则不能在桌面端编辑。');
     }
     if (server.isFakeIp || !server.enabled || server.tag.isEmpty) {
       throw const DnsException('请选择已启用的非 FakeIP 服务器。');
     }
-    if (dnsRuleValuesError(condition, values) case final message?) {
-      throw DnsException(message);
+    if (matches.isEmpty) throw const DnsException('请添加至少一个匹配条件。');
+    final conditions = <String, Object?>{};
+    for (final MapEntry(key: condition, value: values) in matches.entries) {
+      if (dnsRuleValuesError(condition, values) case final message?) {
+        throw DnsException(message);
+      }
+      final previous = original?[condition];
+      conditions[condition] =
+          previous != null &&
+              previous.length == values.length &&
+              previous.indexed.every((entry) => values[entry.$1] == entry.$2)
+          ? existing!._conditions![condition]
+          : _encodeDnsRuleValues(condition, values);
     }
     if (rewriteTtl != null && (rewriteTtl < 0 || rewriteTtl > 0xffffffff)) {
       throw const DnsException('Rewrite TTL 须为 0–4294967295 的整数。');
@@ -210,14 +268,15 @@ class DnsApi {
       throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
     }
     final result = await _call(
-      existing == null ? 'POST' : 'PUT',
-      'rules',
+      existing == null
+          ? ManagementRoute.postDnsRules
+          : ManagementRoute.putDnsRulesById,
       id: existing?.id,
       body: {
         'enabled': enabled,
         'priority': existing?.priority ?? newPriority,
         'rule_type': existing?._ruleType ?? 'default',
-        'conditions': {condition: values},
+        'conditions': conditions,
         'server': server.tag,
         'disable_cache': disableCache,
         'rewrite_ttl': rewriteTtl ?? existing?.rewriteTtl ?? 0,
@@ -232,10 +291,12 @@ class DnsApi {
   }
 
   Future<void> deleteRule(DnsRule rule) async {
-    if (rule.domainMatch == null) {
+    if (rule.editableMatches == null) {
       throw const DnsException('此 DNS 规则不能在桌面端删除。');
     }
-    _requireSuccess(await _call('DELETE', 'rules', id: rule.id));
+    _requireSuccess(
+      await _call(ManagementRoute.deleteDnsRulesById, id: rule.id),
+    );
   }
 
   Future<void> setRuleEnabled(
@@ -243,7 +304,7 @@ class DnsApi {
     DnsServer server,
     bool enabled,
   ) async {
-    if (rule.domainMatch == null ||
+    if (rule.editableMatches == null ||
         server.isFakeIp ||
         !server.enabled ||
         server.tag != rule.server) {
@@ -251,8 +312,7 @@ class DnsApi {
     }
     _requireSuccess(
       await _call(
-        'PUT',
-        'rules',
+        ManagementRoute.putDnsRulesById,
         id: rule.id,
         body: {
           'enabled': enabled,
@@ -305,32 +365,33 @@ class DnsApi {
         'cache_capacity': ?cacheCapacity,
         'client_subnet': ?clientSubnet?.trim(),
       });
-    _requireSuccess(await _call('PUT', 'global', body: body));
+    _requireSuccess(await _call(ManagementRoute.putDnsGlobal, body: body));
   }
 
   Future<List<T>> _list<T>(
-    String section,
+    ManagementRoute route,
     T Function(Map<String, Object?>) parse,
   ) async {
-    final data = await _call('GET', section);
+    final data = await _call(route);
     // Empty Go slices for servers and rules are returned as JSON null.
-    if (data == null && section != 'hosts') return List<T>.empty();
+    if (data == null && route != ManagementRoute.getDnsHosts) {
+      return List<T>.empty();
+    }
     if (data is! List<Object?>) throw _invalidResponse;
     return List<T>.unmodifiable(data.map((item) => parse(_object(item))));
   }
 
   Future<Object?> _call(
-    String method,
-    String section, {
+    ManagementRoute route, {
     int? id,
     Map<String, Object?>? body,
   }) async {
     try {
-      return await _request(method, [
-        'dns',
-        section,
-        if (id != null) '$id',
-      ], body: body);
+      return await _request(
+        route.method,
+        route.bind({if (id != null) 'id': '$id'}),
+        body: body,
+      );
     } catch (_) {
       // Do not retain/format transport or server error bodies or their causes.
       throw const DnsException('未确认 DNS 请求结果，请检查连接和配置后刷新。');
@@ -352,7 +413,6 @@ const _invalidResponse = DnsException('DNS 响应格式不符，请刷新核对�
 const dnsRemoteTypes = {'udp', 'tcp', 'tls', 'https', 'quic', 'h3'};
 const dnsEditableTypes = {...dnsRemoteTypes, 'local'};
 const dnsStrategies = ['prefer_ipv4', 'prefer_ipv6', 'ipv4_only', 'ipv6_only'];
-const dnsDomainConditions = {'domain': '精确域名', 'domain_suffix': '域名后缀'};
 
 Set<String> dnsFakeIpTags(Iterable<DnsServer> servers) => {
   'fakeip',
@@ -384,9 +444,12 @@ class DnsServer {
   bool get isEditable =>
       !isFakeIp && dnsEditableTypes.contains(type) && _options != null;
 
-  String get addressStrategy =>
-      dnsStrategies.contains(_addressStrategy) ? _addressStrategy : '';
-  String get strategy => dnsStrategies.contains(_strategy) ? _strategy : '';
+  String? get addressStrategy =>
+      _addressStrategy.isEmpty || dnsStrategies.contains(_addressStrategy)
+      ? _addressStrategy
+      : null;
+  String? get strategy =>
+      _strategy.isEmpty || dnsStrategies.contains(_strategy) ? _strategy : null;
   String get clientSubnetLabel =>
       _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
 
@@ -447,24 +510,36 @@ class DnsRule {
   String get clientSubnetLabel =>
       _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
 
-  ({String condition, List<String> values})? get domainMatch {
+  late final Map<String, List<String>>? editableMatches =
+      _readEditableMatches();
+
+  Map<String, List<String>>? _readEditableMatches() {
     final conditions = _conditions;
     if (conditions == null ||
-        conditions.length != 1 ||
+        conditions.isEmpty ||
         (_ruleType != 'default' && _ruleType.isNotEmpty) ||
         server.toLowerCase() == 'fakeip') {
       return null;
     }
-    final match = conditions.entries.single;
-    final values = switch (match.value) {
-      final String value => [value],
-      final List<Object?> items when items.every((item) => item is String) =>
-        items.cast<String>(),
-      _ => const <String>[],
-    };
-    return dnsRuleValuesError(match.key, values) == null
-        ? (condition: match.key, values: List<String>.unmodifiable(values))
-        : null;
+    final matches = <String, List<String>>{};
+    for (final MapEntry(key: condition, value: raw) in conditions.entries) {
+      final values = _decodeDnsRuleValues(condition, raw);
+      // Do not turn a partial or unrecognised rule into a different rule
+      // when a user only wanted to change its server or TTL.
+      if (values == null) return null;
+      matches[condition] = List.unmodifiable(values);
+    }
+    return Map.unmodifiable(matches);
+  }
+
+  ({String condition, List<String> values})? get domainMatch {
+    if (editableMatches case final matches? when matches.length == 1) {
+      final match = matches.entries.single;
+      if (dnsDomainConditions.containsKey(match.key)) {
+        return (condition: match.key, values: match.value);
+      }
+    }
+    return null;
   }
 
   String get conditionsLabel {
@@ -552,6 +627,11 @@ class DnsGlobalSettings {
 String? dnsSafeLabel(String value) =>
     _unsafeLabel.hasMatch(value) ? null : value;
 
+String? dnsAddressResolverError(String value) =>
+    dnsSafeLabel(value) == null || value.toLowerCase() == 'fakeip'
+    ? '请填写 DNS Server 的 Tag，不能使用保留的 fakeip。'
+    : null;
+
 final _unsafeLabel = RegExp(r'[:/@?\\#=&\x00-\x1f\x7f]');
 final _ruleToken = RegExp(r'^[a-zA-Z0-9_.!+-]{1,253}$');
 final _domainLabel = RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$');
@@ -574,19 +654,6 @@ String? dnsClientSubnetError(String value) {
   return text.isEmpty || !_prefixLabel(text).startsWith('无效')
       ? null
       : '请输入有效的 IPv4 或 IPv6 CIDR，可留空。';
-}
-
-String? dnsRuleValuesError(String condition, List<String> values) {
-  if (!dnsDomainConditions.containsKey(condition) || values.isEmpty) {
-    return '请填写至少一个匹配域名。';
-  }
-  for (final value in values) {
-    final domain = condition == 'domain_suffix' && value.startsWith('.')
-        ? value.substring(1)
-        : value;
-    if (!_validDomain(domain)) return '请填写域名或后缀，不支持通配符和 URL。';
-  }
-  return null;
 }
 
 List<String> splitDnsHostAddresses(String value) => value

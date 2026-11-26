@@ -402,7 +402,9 @@ void main() {
             final subscription = (await api.listSubscriptions()).singleWhere(
               (item) => !item.isManual,
             );
-            if (subscription.syncStatus == 'updated') {
+            // New rows start as "updated" before the async sync has run.
+            if (subscription.syncStatus == 'updated' &&
+                subscription.lastSync != null) {
               expect(subscription.nodeCount, 1);
               final syncStarted = await library.saveSubscription(
                 id: subscription.id,
@@ -475,16 +477,27 @@ void main() {
           enabled: true,
           detour: '',
           replacementAddress: '127.0.0.1:53531',
+          addressResolver: 'fixture-bootstrap',
+          addressStrategy: 'ipv4_only',
+          strategy: 'prefer_ipv6',
+          clientSubnet: '192.0.2.0/24',
         );
         final dnsServer = (await dns.listServers()).singleWhere(
           (item) => item.tag == serverTag,
         );
         expect(dnsServer.addressLabel, '127.0.0.1:53531');
+        expect(dnsServer.addressResolver, 'fixture-bootstrap');
+        expect(dnsServer.addressStrategy, 'ipv4_only');
+        expect(dnsServer.strategy, 'prefer_ipv6');
+        expect(dnsServer.clientSubnetLabel, '192.0.2.0/24');
         await dns.saveRule(
           newPriority: 12000,
           server: dnsServer,
-          condition: 'domain',
-          values: const ['desktop-rule.invalid'],
+          matches: const {
+            'domain': ['desktop-rule.invalid'],
+            'query_type': ['A', '65'],
+            'clash_mode': ['rule'],
+          },
           enabled: false,
           disableCache: false,
           rewriteTtl: 60,
@@ -494,9 +507,13 @@ void main() {
           (item) => item.server == serverTag,
         );
         final dnsRule = referencingRules.singleWhere(
-          (item) => item.domainMatch?.condition == 'domain',
+          (item) => item.editableMatches?.containsKey('query_type') == true,
         );
-        expect(dnsRule.domainMatch?.values, ['desktop-rule.invalid']);
+        expect(dnsRule.editableMatches, {
+          'domain': ['desktop-rule.invalid'],
+          'query_type': ['A', '65'],
+          'clash_mode': ['rule'],
+        });
         await dns.setRuleEnabled(dnsRule, dnsServer, true);
         final enabledRule = (await dns.listRules()).singleWhere(
           (rule) => rule.id == dnsRule.id,

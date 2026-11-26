@@ -689,7 +689,8 @@ class _RuleList extends StatelessWidget {
       }
       final rule = visible[index];
       final legacy = fakeTags.contains(rule.server);
-      final editable = servers != null && !legacy && rule.domainMatch != null;
+      final editable =
+          servers != null && !legacy && rule.editableMatches != null;
       final server = available
           .where((item) => item.tag == rule.server)
           .firstOrNull;

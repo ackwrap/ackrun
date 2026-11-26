@@ -305,7 +305,7 @@ void main() {
     expect(fixture.writes, isEmpty);
   });
 
-  testWidgets('edits domain rules without rewriting advanced or legacy rules', (
+  testWidgets('edits domain rules without rewriting device or legacy rules', (
     tester,
   ) async {
     final fixture = _DnsFixture(
@@ -315,7 +315,8 @@ void main() {
           ..._rules.single,
           'id': 6,
           'priority': 11,
-          'conditions_json': '{"domain":["example.test"],"query_type":["A"]}',
+          'conditions_json':
+              '{"domain":["example.test"],"source_ip_cidr":["192.0.2.0/24"]}',
         },
         {..._rules.single, 'id': 7, 'priority': 12, 'server': 'legacy-fake'},
       ],
@@ -368,6 +369,143 @@ void main() {
     expect(fixture.writes.last.method, 'DELETE');
     expect(fixture.writes.last.path, 'dns/rules/32');
   });
+
+  for (final width in [1440.0, 420.0]) {
+    testWidgets('edits DNS server resolver, strategies and ECS at $width', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = Size(width, 740);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fixture = _DnsFixture(
+        servers: [
+          _server(1, 'dns_proxy', 'https://resolver.example/test-path')
+            ..['options_json'] = '{"tls":{"server_name":"resolver.example"}}',
+          _server(4, 'bootstrap', '192.0.2.53', type: 'udp'),
+        ],
+        detours: [
+          {'name': 'Fixture DNS policy', 'enabled': true},
+          {'name': 'Disabled policy', 'enabled': false},
+        ],
+      );
+      await tester.pumpWidget(
+        _host(DnsApi(fixture.request), dark: width < 640),
+      );
+      await tester.pumpAndSettle();
+
+      await _tap(tester, 'dns-edit-server-1');
+      await tester.enterText(_key('dns-server-address-resolver'), 'temporary');
+      await _tapText(tester, '取消');
+      expect(fixture.writes, isEmpty);
+
+      await _tap(tester, 'dns-edit-server-1');
+      expect(_textValue(tester, 'dns-server-address-resolver'), isEmpty);
+      await tester.enterText(_key('dns-server-address-resolver'), 'bootstrap');
+      await _choose(tester, 'dns-server-address-strategy', 'ipv4_only');
+      await _choose(tester, 'dns-server-strategy', 'prefer_ipv6');
+      await _tap(tester, 'dns-server-detour-choice');
+      expect(find.text('Disabled policy'), findsNothing);
+      await _tapFinder(tester, find.text('Fixture DNS policy').last);
+      await tester.enterText(_key('dns-server-subnet'), '192.0.2.1/33');
+      await _tap(tester, 'dns-confirm-save');
+      expect(fixture.writes, isEmpty);
+      await tester.enterText(_key('dns-server-subnet'), '2001:db8::/32');
+      fixture.writeError = StateError(_rawError);
+      await _tap(tester, 'dns-confirm-save');
+      expect(find.textContaining('未确认 DNS 请求结果'), findsOneWidget);
+      expect(find.textContaining(_rawError), findsNothing);
+      expect(_textValue(tester, 'dns-server-subnet'), '2001:db8::/32');
+      expect(
+        fixture.readPaths.where((path) => path == 'dns/servers'),
+        hasLength(1),
+      );
+      fixture.writeError = null;
+      await _tap(tester, 'dns-confirm-save');
+      expect(fixture.writes, hasLength(2));
+      expect(fixture.writes.last.method, 'PUT');
+      expect(fixture.writes.last.path, 'dns/servers/1');
+      expect(fixture.writes.last.body, {
+        'tag': 'dns_proxy',
+        'server_type': 'https',
+        'enabled': true,
+        'address': 'https://resolver.example/test-path',
+        'detour': 'Fixture DNS policy',
+        'address_resolver': 'bootstrap',
+        'address_strategy': 'ipv4_only',
+        'strategy': 'prefer_ipv6',
+        'client_subnet': '2001:db8::/32',
+        'options': {
+          'tls': {'server_name': 'resolver.example'},
+        },
+      });
+      expect(
+        fixture.readPaths.where((path) => path == 'dns/servers'),
+        hasLength(2),
+      );
+      await _tap(tester, 'dns-edit-server-1');
+      expect(_textValue(tester, 'dns-server-address-resolver'), 'bootstrap');
+      expect(_textValue(tester, 'dns-server-subnet'), '2001:db8::/32');
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(
+              _key('dns-server-strategy'),
+            )
+            .initialValue,
+        'prefer_ipv6',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('adds and preserves compound DNS matches at $width', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = Size(width, 740);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fixture = _DnsFixture(
+        rules: [
+          {
+            ..._rules.single,
+            'conditions_json':
+                '{"query_type":[65,"AAAA"],"domain":"example.test"}',
+          },
+        ],
+      );
+      await tester.pumpWidget(
+        _host(DnsApi(fixture.request), dark: width < 640),
+      );
+      await tester.pumpAndSettle();
+
+      await _tap(tester, 'dns-edit-rule-3');
+      expect(_textValue(tester, 'dns-rule-values'), '65\nAAAA');
+      expect(_textValue(tester, 'dns-rule-values:1'), 'example.test');
+      await _tap(tester, 'dns-rule-add-match');
+      await _choose(tester, 'dns-rule-condition:2', 'clash_mode');
+      await tester.enterText(_key('dns-rule-values:2'), 'global');
+      await _tap(tester, 'dns-rule-add-match');
+      await _tap(tester, 'dns-rule-remove:3');
+      expect(fixture.writes, isEmpty);
+      await _tap(tester, 'dns-confirm-save');
+      expect(fixture.writes.single.path, 'dns/rules/3');
+      expect(fixture.writes.single.body?['conditions'], {
+        'query_type': [65, 'AAAA'],
+        'domain': 'example.test',
+        'clash_mode': 'global',
+      });
+      expect(fixture.writes.single.body?['priority'], 10);
+      expect(
+        fixture.readPaths.where((path) => path == 'dns/rules'),
+        hasLength(2),
+      );
+      await _tap(tester, 'dns-edit-rule-3');
+      expect(_textValue(tester, 'dns-rule-values:2'), 'global');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('changes DNS mode only when explicitly saved', (tester) async {
     final fixture = _DnsFixture();
@@ -638,6 +776,18 @@ Widget _host(
 
 Finder _key(String value) => find.byKey(ValueKey(value));
 
+String _textValue(WidgetTester tester, String key) => tester
+    .widget<EditableText>(
+      find.descendant(of: _key(key), matching: find.byType(EditableText)),
+    )
+    .controller
+    .text;
+
+Future<void> _choose(WidgetTester tester, String key, String label) async {
+  await _tap(tester, key);
+  await _tapFinder(tester, find.text(label).last);
+}
+
 Future<void> _tap(WidgetTester tester, String key) =>
     _tapFinder(tester, _key(key));
 
@@ -739,11 +889,13 @@ class _DnsFixture {
   _DnsFixture({
     List<Map<String, Object?>>? servers = _servers,
     List<Map<String, Object?>>? rules = _rules,
+    this.detours = const [],
   }) : servers = servers?.toList(),
        rules = rules?.toList();
 
   List<Map<String, Object?>>? servers;
   final List<Map<String, Object?>>? rules;
+  final List<Map<String, Object?>> detours;
   final hosts = <Map<String, Object?>>[
     {
       'id': 5,
@@ -781,6 +933,7 @@ class _DnsFixture {
         'dns/hosts' => hosts,
         'dns/rules' => rules,
         'dns/global' => global,
+        'collections' => detours,
         _ => throw StateError('Unexpected DNS fixture GET'),
       };
     }
