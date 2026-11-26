@@ -10,9 +10,54 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/option"
+
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
 )
+
+func TestDesktopTUNRestoresPreviouslyGeneratedSnapshots(t *testing.T) {
+	for _, platform := range []string{"windows", "darwin"} {
+		t.Run(platform, func(t *testing.T) {
+			inbound := &option.TunInboundOptions{
+				InterfaceName: "tun0", Stack: "system", AutoRoute: true, StrictRoute: true,
+				ExcludeInterface: []string{"easytier-tun"},
+			}
+			if err := configureDesktopTUNOptions(platform, []option.Inbound{{Tag: "tun-in", Options: inbound}}); err != nil {
+				t.Fatal(err)
+			}
+			if len(inbound.ExcludeInterface) != 0 {
+				t.Fatal("ignored Linux interface exclusion survived loading the old desktop snapshot")
+			}
+			if platform == "darwin" && (inbound.InterfaceName != "" || inbound.StrictRoute) {
+				t.Fatalf("legacy macOS configuration still uses Windows/Linux defaults: %+v", inbound)
+			}
+			if platform == "windows" && (inbound.InterfaceName != "tun0" || !inbound.StrictRoute) {
+				t.Fatalf("legacy Windows configuration lost WFP strict routing: %+v", inbound)
+			}
+		})
+	}
+}
+
+func TestDesktopTUNRejectsUnsupportedSystemRules(t *testing.T) {
+	for _, test := range []struct {
+		platform string
+		options  option.TunInboundOptions
+		field    string
+	}{
+		{"windows", option.TunInboundOptions{AutoRedirect: true}, "auto_redirect"},
+		{"windows", option.TunInboundOptions{ExcludeInterface: []string{"eth0"}}, "Linux"},
+		{"darwin", option.TunInboundOptions{StrictRoute: true}, "strict_route"},
+		{"darwin", option.TunInboundOptions{InterfaceName: "utun01"}, "interface_name"},
+	} {
+		t.Run(test.platform+":"+test.field, func(t *testing.T) {
+			err := configureDesktopTUNOptions(test.platform, []option.Inbound{{Tag: "custom", Options: &test.options}})
+			if err == nil || !strings.Contains(err.Error(), test.field) {
+				t.Fatalf("TUN preflight error = %v, want %s", err, test.field)
+			}
+		})
+	}
+}
 
 type embeddedCoreFixture struct {
 	newInstance func([]byte) (EmbeddedCoreInstance, error)
@@ -100,7 +145,7 @@ func assertEmbeddedOwnershipRetained(t *testing.T, svc *SingboxService) {
 	if _, err := svc.Start(); err == nil {
 		t.Fatal("started while a failed TUN instance still owns resources")
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		if _, err := RepairNetwork(svc.paths, true); !errors.Is(err, ErrNetworkRepairCoreRunning) {
 			t.Fatalf("network repair ignored the ownership lock: %v", err)
 		}
@@ -161,7 +206,7 @@ func TestEmbeddedReloadUsesPreflightSnapshot(t *testing.T) {
 }
 
 func TestStoppedReloadRequiresEmbeddedOwnership(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		t.Skip("platform has no interprocess core lease")
 	}
 	svc := newEmbeddedServiceFixture(t, `{}`, embeddedCoreFixture{

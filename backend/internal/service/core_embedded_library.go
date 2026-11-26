@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"runtime"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
 	box "github.com/sagernet/sing-box"
@@ -52,6 +54,9 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	if err != nil {
 		return nil, err
 	}
+	if err := configureDesktopTUNOptions(runtime.GOOS, options.Inbounds); err != nil {
+		return nil, err
+	}
 	if err := checkEmbeddedOptions(options); err != nil {
 		return nil, err
 	}
@@ -92,6 +97,51 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		nodeExposures: embeddedNodeExposureController(ctx, options.Services),
 		clashReads:    clashapi.EmbeddedReadHandler(ctx),
 	}, nil
+}
+
+func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) error {
+	if platform != "windows" && platform != "darwin" {
+		return nil
+	}
+	for index, item := range inbounds {
+		inbound, ok := item.Options.(*option.TunInboundOptions)
+		if !ok {
+			continue
+		}
+		if inbound.AutoRedirect {
+			return fmt.Errorf("inbounds[%d].auto_redirect 需要 Linux nftables", index)
+		}
+		// Older generated desktop configs included Linux-only interface
+		// exclusions, including the built-in easytier-tun default.
+		if item.Tag == "tun-in" && inbound.InterfaceName == "tun0" && inbound.Stack == "system" && inbound.AutoRoute {
+			inbound.ExcludeInterface = nil
+		}
+		if len(inbound.IncludeInterface)+len(inbound.ExcludeInterface) > 0 {
+			return fmt.Errorf("inbounds[%d] 的 TUN 入接口筛选需要 Linux", index)
+		}
+		if len(inbound.IncludeMACAddress)+len(inbound.ExcludeMACAddress) > 0 {
+			return fmt.Errorf("inbounds[%d] 的 TUN MAC 地址筛选需要 Linux nftables", index)
+		}
+		if len(inbound.IncludeUID)+len(inbound.ExcludeUID)+len(inbound.IncludeUIDRange)+len(inbound.ExcludeUIDRange) > 0 {
+			return fmt.Errorf("inbounds[%d] 的 TUN UID 筛选需要 Linux", index)
+		}
+		if platform != "darwin" {
+			continue
+		}
+		// Older managed snapshots can still carry the generated tun0 name and
+		// the originally ineffective strict_route default.
+		if item.Tag == "tun-in" && inbound.InterfaceName == "tun0" {
+			inbound.InterfaceName = ""
+			inbound.StrictRoute = false
+		}
+		if inbound.InterfaceName != "" && !isAutoNamedTUN("darwin", inbound.InterfaceName) {
+			return fmt.Errorf("inbounds[%d].interface_name 在 macOS 上应留空或使用 utun 加数字", index)
+		}
+		if inbound.StrictRoute {
+			return fmt.Errorf("inbounds[%d].strict_route 当前支持 Windows 和 Linux", index)
+		}
+	}
+	return nil
 }
 
 func checkEmbeddedOptions(options option.Options) error {

@@ -1,27 +1,31 @@
 package acktier
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"strings"
+	"syscall"
 
 	"github.com/ackwrap/acktier/pkg/types"
 	tun "github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/control"
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
 const meshMTU = 1280
 
-func openWindowsTUN(options tun.Options) (*sharedTUN, error) {
+func openPlatformTUN(options tun.Options) (*sharedTUN, error) {
 	raw, err := tun.New(options)
 	if err != nil {
 		return nil, err
 	}
 	return &sharedTUN{
-		WinTun:  raw,
+		Tun:     raw,
 		options: options,
 		addAliases: func(addresses meshAddresses) (func() error, error) {
 			return assignMeshAddresses(options.Name, addresses)
@@ -95,8 +99,8 @@ func capMeshMTU(luid winipcfg.LUID, family winipcfg.AddressFamily) (uint32, erro
 	return original, err
 }
 
-func configureStandaloneCard(self types.PeerNode) error {
-	luid, err := interfaceLUID(standaloneName)
+func configureStandaloneCard(name string, self types.PeerNode) error {
+	luid, err := interfaceLUID(name)
 	if err != nil {
 		return errors.New("无法定位 AckTier 创建的独立网卡")
 	}
@@ -133,4 +137,23 @@ func configureStandaloneCard(self types.PeerNode) error {
 		return fmt.Errorf("无法设置 AckTier 独立网卡 IPv6 MTU: %w", err)
 	}
 	return nil
+}
+
+func standaloneDeviceError(err error) error {
+	var dllErr *syscall.DLLError
+	if errors.As(err, &dllErr) {
+		return errors.New("AckTier 无法加载 wintun.dll，请检查 Ackwrap 可执行文件目录")
+	}
+	if strings.Contains(err.Error(), "Wintun") {
+		return errors.New("AckTier 无法创建 Wintun 网卡，请检查 Ackwrap 的管理员权限")
+	}
+	return nil
+}
+
+func underlayDNSServers(_ context.Context, iface *control.Interface) ([]netip.Addr, error) {
+	luid, err := winipcfg.LUIDFromIndex(uint32(iface.Index))
+	if err != nil {
+		return nil, err
+	}
+	return luid.DNS()
 }

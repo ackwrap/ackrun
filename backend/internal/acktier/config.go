@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	ErrUnsupported  = errors.New("AckTier 组网目前支持 Windows")
+	ErrUnsupported  = errors.New("AckTier 组网目前支持 Windows 和 macOS")
 	ErrShareTUN     = errors.New("AckTier 需要一个可共享的 system TUN 入站")
 	ErrBeforeDevice = errors.New("未打开 sing-box TUN")
 )

@@ -5,9 +5,19 @@
 `embedded` 分支的正式 Ackwrap Server 只运行进程内核心，不启动
 `sing-box run`，不提供外置模式或静默回退。Mixed、TUN、TUN + Mixed 仍是
 入站模式，不是三种核心运行方式。回滚使用迁移前的 Ackwrap 版本和数据备份。
-发布目标仅为 OpenWrt `x86_64` / `aarch64_generic`（opkg/IPK）。
-Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标。本文不把本地构建、
-配置校验、回环转发或 Docker 验收当作真机通过。
+IPK 发布目标为 OpenWrt `x86_64` / `aarch64_generic`。Windows 和 macOS
+纳入后端本机代理及组网的兼容范围，网卡、路由和防火墙需要对应系统真机验收。
+
+| 后端网络功能 | Windows | macOS | OpenWrt |
+| --- | --- | --- | --- |
+| 本机 TUN | Wintun，自动路由 | utun，自动路由 | Linux TUN，nftables 自动重定向 |
+| 本机 TUN 严格路由 | Windows 10 及更新版本使用 sing-box 的 WFP 规则，阻断 TUN 外的普通 DNS。规则随核心实例关闭。 | 当前缺少等价的本机系统防泄漏。 | sing-box 严格路由 |
+| 接口排除、LAN 设备规则、设备常驻防泄漏 | 暂未支持 | 暂未支持 | 按现有 nftables 和系统能力启用 |
+| 系统 DNS | Wintun 接口 DNS、系统缓存清理 | 系统缓存清理，系统解析器接管待支持 | dnsmasq 接管和恢复 |
+
+`GET /api/v1/runtime/network` 在 Windows 和 macOS 核对活动 TUN 接口和 IPv4/IPv6
+地址。系统防火墙、路由以及实际流量走向需独立验收。TUN 字段见
+[固定版本 sing-box 的配置文档](https://github.com/sagernet/sing-box/blob/v1.14.4/docs/configuration/inbound/tun.md)。
 
 内嵌前的本机调用和各项迁移结果见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
 
@@ -20,7 +30,7 @@ Windows 和 Ubuntu/WSL 仅用作本地开发或测试环境，不是支持目标
 | 3 | [核心生命周期](internal/service/singbox.go) 使用 `Box.Start/Close`，保留已加载配置快照。预校验与启动使用同一份候选字节；启动失败且允许安全重试时，恢复旧实例，不覆盖磁盘上的活动文件。就绪仍依赖网络所有权、启用的 DNS 接管与节点暴露同步；不再单独轮询 `/health`。 | 进程内崩溃没有独立核心进程可强杀，现有连接不保证跨重载保留。 |
 | 4 | REST 和 WebSocket 继续使用现有路径。`/runtime` 返回 `core_mode: embedded` 和实例运行时间，不用 Ackwrap PID 冒充核心 PID。流量采样直接读取实例计数；核心日志回调进入原日志缓存和实时通道。 | 兼容安装 GET 返回随应用固定的版本，POST 返回 HTTP 409。移除核心下载/解包/替换事务，不删除旧版本数据和二进制。 |
 | 5 | 生成配置、活动配置与保护配置使用库校验；Geo SRS 的编译、验证与 `geoip-private` 反编译使用库，不再需要 CLI。 | 加载候选不启动监听或配置 TUN；SRS 缓存仍先校验再替换。 |
-| 6 | 接入原 TUN 路由所有权、DNS 接管和防泄漏流程。Linux / Windows 对同一数据目录持有实例文件锁；`network-repair`（包括 `--force`）在实例存活且持锁时拒绝清理。 | TUN 启动失败时，上游可能已清理但不返回清理错误；此时拒绝重新启动或强制修复，退出 Ackwrap 后再检查网络。不得用另一个数据目录绕过锁。 |
+| 6 | 接入原 TUN 路由所有权、DNS 接管和防泄漏流程。Linux、Windows 和 macOS 对同一数据目录持有实例文件锁；`network-repair`（包括 `--force`）在实例存活且持锁时拒绝清理。 | TUN 启动失败时，上游可能已清理但不返回清理错误；此时拒绝重新启动或强制修复，退出 Ackwrap 后再检查网络。不得用另一个数据目录绕过锁。 |
 
 控制面板只检查 Ackwrap 整包更新，不单独更新或重装内嵌 sing-box。
 在线更新只接受官方 Release 中标记为 `ackwrap-embedded-v1` 的当前架构 IPK；
@@ -91,9 +101,10 @@ Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
 兼容范围内，未随 IPK 开启；使用旧版其他可选功能的自定义文件仍应在升级前校验。
 对外分发前须审查 GPLv3 组合产物、对应源码和第三方告示（含 Cronet）。
 
-## Windows 上的 AckTier 组网
+## Windows 和 macOS 上的 AckTier 组网
 
-用管理员权限启动 Ackwrap，通过 `POST /api/v1/acktier/start` 单独开启组网。
+Windows 以管理员权限运行 Ackwrap，并将匹配架构的 `wintun.dll` 放在可执行文件旁。
+macOS 以 root 权限运行。通过 `POST /api/v1/acktier/start` 单独开启组网。
 首次加入时提交控制服务地址和入网密钥。
 
 ```json
@@ -110,9 +121,8 @@ Ackwrap 在预校验阶段明确拒绝，不会忽略固定值后继续连接。
 - TUN 或 TUN + Mixed 模式复用 sing-box 的单个 `system` TUN 网卡，状态为
   `shared`。通过组网 IPv4 和 IPv6 地址访问对端。sing-box 继续管理代理路由
   和 DNS，共享接口上的组网子网路由和 MagicDNS 需要单独接入。
-- Mixed-only 或核心停止时，AckTier SDK 自己创建名为 `acktier` 的 Wintun
-  网卡，状态为 `standalone`。将匹配系统架构的 `wintun.dll` 放在 Ackwrap
-  可执行文件旁。
+- Mixed-only 或核心停止时，AckTier SDK 自己创建网卡，状态为 `standalone`。
+  Windows 网卡名为 `acktier`，macOS 网卡名由系统分配为 `utunN`。
 
 需要指定节点名、UDP 地址和端口或所有者信任配置时，可在启动请求中填写
 `hostname`、`udp_listen` 和 `owner_trust_file`。

@@ -25,6 +25,8 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 		status.TUN = model.RuntimeNetworkCheck{Status: "unknown", Message: "当前 TUN 没有可核验的自动接管记录"}
 		if run.ownership != nil {
 			status.TUN = verifyCoreTUNOwnership(core.routeTableStatePath(), run.tunInterface)
+		} else {
+			status.TUN = verifyNativeCoreTUN(run.config)
 		}
 	}
 	if run.dnsmasqTakeover {

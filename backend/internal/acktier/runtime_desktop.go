@@ -1,3 +1,5 @@
+//go:build windows || darwin
+
 package acktier
 
 import (
@@ -15,7 +17,6 @@ import (
 	"github.com/ackwrap/acktier/pkg/types"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
-	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
 func launchSession(ctx context.Context, cfg Config, statePath string, shared *sharedTUN) (*meshSession, error) {
@@ -71,12 +72,10 @@ func launchSession(ctx context.Context, cfg Config, statePath string, shared *sh
 	node, err := client.NewNode(nodeConfig)
 	if err != nil {
 		_ = conn.Close()
-		var dllErr *syscall.DLLError
-		if shared == nil && errors.As(err, &dllErr) {
-			return nil, errors.New("AckTier 无法加载 wintun.dll，请检查 Ackwrap 可执行文件目录")
-		}
-		if shared == nil && strings.Contains(err.Error(), "Wintun") {
-			return nil, errors.New("AckTier 无法创建 Wintun 网卡，请检查 Ackwrap 的管理员权限")
+		if shared == nil {
+			if deviceErr := standaloneDeviceError(err); deviceErr != nil {
+				return nil, deviceErr
+			}
 		}
 		return nil, errors.New("无法初始化 AckTier 节点状态或所有者信任")
 	}
@@ -108,7 +107,8 @@ func launchSession(ctx context.Context, cfg Config, statePath string, shared *sh
 		return nil, errors.Join(err, closeNode())
 	}
 	if shared == nil {
-		if err := configureStandaloneCard(nm.Self); err != nil {
+		session.name = node.Status().TUNName
+		if err := configureStandaloneCard(session.name, nm.Self); err != nil {
 			return nil, errors.Join(err, closeNode())
 		}
 		session.close = closeNode
@@ -122,7 +122,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, shared *sh
 	if err != nil {
 		return nil, errors.Join(err, closeNode())
 	}
-	if err := mesh.connect(shared.WinTun); err != nil {
+	if err := mesh.connect(shared.meshOutput()); err != nil {
 		return nil, errors.Join(err, closeNode(), removeAliases())
 	}
 	shared.mesh.Store(mesh)
@@ -165,11 +165,7 @@ func underlayDialer(options tun.Options) net.Dialer {
 		if iface == nil {
 			return nil, tun.ErrNoRoute
 		}
-		luid, err := winipcfg.LUIDFromIndex(uint32(iface.Index))
-		if err != nil {
-			return nil, err
-		}
-		servers, err := luid.DNS()
+		servers, err := underlayDNSServers(ctx, iface)
 		if err != nil {
 			return nil, err
 		}

@@ -31,7 +31,7 @@ func TestAckTierSwitchesDeviceWithCore(t *testing.T) {
 	var events []string
 	manager.openCore = func(options tun.Options) (*sharedTUN, error) {
 		events = append(events, "open-core")
-		return &sharedTUN{WinTun: card, options: options}, nil
+		return &sharedTUN{Tun: card, options: options}, nil
 	}
 	manager.startSession = func(_ context.Context, _ Config, statePath string, shared *sharedTUN) (*meshSession, error) {
 		if statePath != "node.json" {
@@ -113,7 +113,7 @@ func TestAckTierAndSingBoxSharePacketDevice(t *testing.T) {
 	manager := NewManager(filepath.Join(t.TempDir(), "node.json"))
 	manager.openCore = func(options tun.Options) (*sharedTUN, error) {
 		return &sharedTUN{
-			WinTun: card, options: options,
+			Tun: card, options: options,
 			addAliases: func(addresses meshAddresses) (func() error, error) {
 				aliases = addresses
 				return func() error { aliases = meshAddresses{}; return nil }, nil
