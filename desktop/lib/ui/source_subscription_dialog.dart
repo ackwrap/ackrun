@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
 import '../management_api.dart';
+import 'desktop_field.dart';
 import 'source_widgets.dart';
 
 typedef SubscriptionDraft = ({
@@ -116,20 +117,94 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
     ));
   }
 
-  List<Widget> _optionFields() {
+  Widget _select<T>({
+    required String id,
+    required String label,
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T> onChanged,
+    String? helper,
+    bool showLabel = true,
+  }) => DesktopField(
+    label: label,
+    showLabel: showLabel,
+    child: DropdownButtonFormField<T>(
+      key: ValueKey(id),
+      initialValue: value,
+      isExpanded: true,
+      style: Theme.of(context).textTheme.bodySmall,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+      decoration: _input(helper: helper, select: true),
+      items: items,
+      onChanged: (value) {
+        if (value != null) onChanged(value);
+      },
+    ),
+  );
+
+  InputDecoration _input({String? hint, String? helper, bool select = false}) =>
+      InputDecoration(
+        // Match the WebUI's 34 px control rhythm at normal text scale.
+        // The native dropdown reserves a 24 px inner row. Inputs use the
+        // line height instead, so their vertical padding differs.
+        constraints: const BoxConstraints(minHeight: 34),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: select ? 5 : 8,
+        ),
+        hintText: hint,
+        hintStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.outline,
+        ),
+        helperText: helper,
+        errorMaxLines: 2,
+      );
+
+  List<Widget> _optionFields(TextStyle? inputStyle) {
     final weekly = _mode == SubscriptionSyncMode.weekly;
     final monthly = _mode == SubscriptionSyncMode.monthly;
+    final time = DesktopField(
+      label: '同步时间',
+      child: TextFormField(
+        key: const ValueKey('subscription-sync-time'),
+        controller: _time,
+        style: inputStyle,
+        autocorrect: false,
+        textInputAction: TextInputAction.next,
+        decoration: _input(hint: 'HH:mm:ss'),
+        validator: (value) =>
+            LibrarySubscriptionOptions.isClockTime(value?.trim() ?? '')
+            ? null
+            : '请输入有效的 24 小时时间，例如 03:30:00。',
+      ),
+    );
+    final timeout = DesktopField(
+      label: '同步超时（秒）',
+      child: TextFormField(
+        key: const ValueKey('subscription-sync-timeout'),
+        controller: _timeout,
+        style: inputStyle,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        onFieldSubmitted: (_) => _submit(),
+        decoration: _input(),
+        validator: (value) {
+          final seconds = int.tryParse(value?.trim() ?? '', radix: 10);
+          if (seconds != null &&
+              LibrarySubscriptionOptions.isTimeout(seconds)) {
+            return null;
+          }
+          return '同步超时须介于 5 和 300 秒之间。';
+        },
+      ),
+    );
     return [
-      const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
-        key: const ValueKey('subscription-user-agent'),
-        initialValue: _agent,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: 'User-Agent',
-          border: const OutlineInputBorder(),
-          helperText: widget.presetsUnavailable ? '预设读取失败，仍可自定义。' : null,
-        ),
+      _select<String>(
+        id: 'subscription-user-agent',
+        label: 'User-Agent',
+        showLabel: false,
+        value: _agent,
+        helper: widget.presetsUnavailable ? '预设读取失败，仍可自定义。' : null,
         items: [
           for (final preset in _presets.entries)
             DropdownMenuItem(
@@ -141,75 +216,49 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
                       when value.isNotEmpty)
                     value,
                 ].join(' · '),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           const DropdownMenuItem(value: '', child: Text('自定义')),
         ],
-        onChanged: (value) => setState(() => _agent = value!),
+        onChanged: (value) => setState(() => _agent = value),
       ),
-      if (_agent.isEmpty) ...[
-        const SizedBox(height: 12),
-        TextFormField(
-          key: const ValueKey('subscription-custom-agent'),
-          controller: _customAgent,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: '自定义 User-Agent',
-            border: OutlineInputBorder(),
+      if (_agent.isEmpty)
+        DesktopField(
+          label: '自定义 User-Agent',
+          child: TextFormField(
+            key: const ValueKey('subscription-custom-agent'),
+            controller: _customAgent,
+            style: inputStyle,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            textInputAction: TextInputAction.next,
+            decoration: _input(),
+            validator: (value) =>
+                LibrarySubscriptionOptions.isUserAgent(value ?? '')
+                ? null
+                : '请输入有效的 User-Agent。',
           ),
-          validator: (value) =>
-              LibrarySubscriptionOptions.isUserAgent(value ?? '')
-              ? null
-              : '请输入有效的 User-Agent。',
         ),
-      ],
-      const SizedBox(height: 12),
-      DropdownButtonFormField<SubscriptionSyncMode>(
-        key: const ValueKey('subscription-sync-mode'),
-        initialValue: _mode,
-        decoration: const InputDecoration(
-          labelText: '同步周期',
-          border: OutlineInputBorder(),
-        ),
+      _select<SubscriptionSyncMode>(
+        id: 'subscription-sync-mode',
+        label: '同步周期',
+        value: _mode,
         items: [
           for (final entry in _syncModes.entries)
             DropdownMenuItem(value: entry.key, child: Text(entry.value)),
         ],
-        onChanged: (value) => setState(() => _mode = value!),
+        onChanged: (value) => setState(() => _mode = value),
       ),
-      if (_mode != SubscriptionSyncMode.off) ...[
-        const SizedBox(height: 12),
-        TextFormField(
-          key: const ValueKey('subscription-sync-time'),
-          controller: _time,
-          autocorrect: false,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: '同步时间（HH:mm:ss）',
-            helperText: '使用服务端时区；定时任务按分钟触发。',
-            helperMaxLines: 2,
-            border: OutlineInputBorder(),
-          ),
-          validator: (value) =>
-              LibrarySubscriptionOptions.isClockTime(value?.trim() ?? '')
-              ? null
-              : '请输入有效的 24 小时时间，例如 03:30:00。',
-        ),
-      ],
-      if (weekly || monthly) ...[
-        const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
-          key: ValueKey('subscription-sync-${weekly ? 'weekday' : 'day'}'),
-          initialValue: weekly ? _weekday : _monthDay,
-          decoration: InputDecoration(
-            labelText: weekly ? '每周星期' : '每月日期',
-            border: const OutlineInputBorder(),
-          ),
+      if (_mode != SubscriptionSyncMode.off) time,
+      if (weekly || monthly)
+        _select<int>(
+          id: 'subscription-sync-${weekly ? 'weekday' : 'day'}',
+          label: weekly ? '星期' : '每月日期',
+          value: weekly ? _weekday : _monthDay,
           items: [
             for (var i = 1; i <= (weekly ? 7 : 31); i++)
               DropdownMenuItem(
@@ -219,94 +268,164 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
           ],
           onChanged: (value) => setState(() {
             if (weekly) {
-              _weekday = value!;
+              _weekday = value;
             } else {
-              _monthDay = value!;
+              _monthDay = value;
             }
           }),
         ),
-      ],
-      const SizedBox(height: 12),
-      TextFormField(
-        key: const ValueKey('subscription-sync-timeout'),
-        controller: _timeout,
-        keyboardType: TextInputType.number,
-        textInputAction: TextInputAction.done,
-        onFieldSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(
-          labelText: '同步超时（秒）',
-          border: OutlineInputBorder(),
+      timeout,
+      if (_mode != SubscriptionSyncMode.off)
+        Text(
+          '按服务端时区、以分钟为单位触发。',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.outline,
+          ),
         ),
-        validator: (value) {
-          final seconds = int.tryParse(value?.trim() ?? '', radix: 10);
-          if (seconds != null &&
-              LibrarySubscriptionOptions.isTimeout(seconds)) {
-            return null;
-          }
-          return '同步超时须介于 5 和 300 秒之间。';
-        },
-      ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     final hasOptions = widget.options != null;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(_editing ? '编辑订阅' : '添加订阅'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                key: const ValueKey('subscription-name'),
-                controller: _name,
-                autofocus: true,
-                textInputAction: TextInputAction.next,
-                validator: (value) =>
-                    (value?.trim().isEmpty ?? true) ? '请输入订阅名称。' : null,
-                decoration: const InputDecoration(
-                  labelText: '订阅名称',
-                  border: OutlineInputBorder(),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inputStyle = theme.textTheme.bodySmall;
+    final actionStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(52, 32),
+      padding: const EdgeInsets.symmetric(horizontal: 11),
+      shape: const StadiumBorder(),
+      foregroundColor: colors.onSurface,
+      backgroundColor: colors.surfaceContainer,
+    );
+    void close() => Navigator.of(context).pop();
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      constraints: const BoxConstraints(maxWidth: 520),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        key: const ValueKey('subscription-dialog-panel'),
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 20, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      namesRoute: true,
+                      child: Text(
+                        _editing ? '编辑订阅' : '添加订阅',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(32),
+                      padding: const EdgeInsets.all(5),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: close,
+                    icon: const Icon(Icons.close_rounded, size: 17),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 15,
+                ),
+                child: Form(
+                  key: _form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      DesktopField(
+                        label: '订阅名称',
+                        showLabel: false,
+                        child: TextFormField(
+                          key: const ValueKey('subscription-name'),
+                          controller: _name,
+                          style: inputStyle,
+                          autofocus: true,
+                          textInputAction: TextInputAction.next,
+                          validator: (value) => (value?.trim().isEmpty ?? true)
+                              ? '请输入订阅名称。'
+                              : null,
+                          decoration: _input(hint: '名称'),
+                        ),
+                      ),
+                      DesktopField(
+                        label: _editing ? '替换订阅链接（可选）' : '订阅链接',
+                        showLabel: false,
+                        child: TextFormField(
+                          key: const ValueKey('subscription-url'),
+                          controller: _url,
+                          style: inputStyle,
+                          obscureText: true,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          enableIMEPersonalizedLearning: false,
+                          keyboardType: TextInputType.url,
+                          textInputAction: hasOptions
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          validator: _validateUrl,
+                          onFieldSubmitted: hasOptions
+                              ? null
+                              : (_) => _submit(),
+                          decoration: _input(
+                            hint: _editing ? '留空保留原链接' : 'https://…',
+                          ),
+                        ),
+                      ),
+                      if (hasOptions) ..._optionFields(inputStyle),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const ValueKey('subscription-url'),
-                controller: _url,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                keyboardType: TextInputType.url,
-                textInputAction: hasOptions
-                    ? TextInputAction.next
-                    : TextInputAction.done,
-                validator: _validateUrl,
-                onFieldSubmitted: hasOptions ? null : (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: _editing ? '替换订阅链接（可选）' : '订阅链接',
-                  helperText: _editing ? '留空保留原链接。' : '输入内容将被遮掩。',
-                  border: const OutlineInputBorder(),
-                  errorMaxLines: 2,
-                ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
+                overflowSpacing: 5,
+                children: [
+                  OutlinedButton(
+                    onPressed: close,
+                    style: actionStyle,
+                    child: const Text('取消'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _submit,
+                    style: actionStyle,
+                    child: const Text('保存'),
+                  ),
+                ],
               ),
-              if (hasOptions) ..._optionFields(),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }

@@ -27,15 +27,12 @@ class TrafficPanel extends StatefulWidget {
     required this.running,
     required this.snapshot,
     required this.snapshotUnavailable,
-    required this.groupCount,
-    required this.proxyPort,
   });
 
   final DashboardApi? source;
   final bool running;
   final DashboardConnections? snapshot;
   final bool snapshotUnavailable;
-  final int? groupCount, proxyPort;
 
   @override
   State<TrafficPanel> createState() => _TrafficPanelState();
@@ -137,163 +134,179 @@ class _TrafficPanelState extends State<TrafficPanel> {
         : point == null
         ? '等待采样'
         : '实时更新';
-    final live = phase == '实时更新';
-    final items = [
-      (
-        '上传',
-        formatDashboardBytes(point?.up, rate: true),
-        [for (final sample in _samples) sample.up],
-      ),
-      (
-        '下载',
-        formatDashboardBytes(point?.down, rate: true),
-        [for (final sample in _samples) sample.down],
-      ),
-      ('上传总量', formatDashboardBytes(snapshot?.uploadBytes), null),
-      ('下载总量', formatDashboardBytes(snapshot?.downloadBytes), null),
-      ('活动连接', snapshot?.activeCount.toString() ?? '—', null),
-      ('Ackwrap Go 内存', formatDashboardBytes(snapshot?.memoryBytes), null),
-      ('策略组', widget.groupCount?.toString() ?? '—', null),
-      ('代理端口', widget.proxyPort?.toString() ?? '—', null),
+    final totals = [
+      ('上传总量', formatDashboardBytes(snapshot?.uploadBytes)),
+      ('下载总量', formatDashboardBytes(snapshot?.downloadBytes)),
+      ('活动连接', snapshot?.activeCount.toString() ?? '—'),
+      ('Ackwrap Go 内存', formatDashboardBytes(snapshot?.memoryBytes)),
     ];
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.speed_rounded,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context);
+          final rateColumns = constraints.maxWidth >= scale.scale(245) ? 2 : 1;
+          final detailColumns = constraints.maxWidth >= scale.scale(420)
+              ? 4
+              : constraints.maxWidth >= scale.scale(220)
+              ? 2
+              : 1;
+          final rateWidth =
+              (constraints.maxWidth - (rateColumns - 1) * 12) / rateColumns;
+          final detailWidth =
+              (constraints.maxWidth - (detailColumns - 1) * 10) / detailColumns;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 3,
+                children: [
+                  Text(
+                    '流量与连接',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 7),
-                    Text(
-                      '运行统计',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  phase,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: live
-                        ? colors.onSecondaryContainer
-                        : colors.onSurfaceVariant,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-                final columns = constraints.maxWidth >= 345 * scale ? 4 : 2;
-                final width =
-                    (constraints.maxWidth - (columns - 1) * 7) / columns;
-                return Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: [
-                    for (final (label, value, trend) in items)
-                      SizedBox(
-                        width:
-                            width -
-                            .01, // Avoid wrapping an extra tile on a rounded fraction.
-                        child: _StatTile(
-                          label: label,
-                          value: value,
-                          trend: trend,
-                        ),
+                  Text(
+                    phase,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: phase == '实时更新'
+                          ? colors.onSecondaryContainer
+                          : colors.outline,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 12,
+                runSpacing: 9,
+                children: [
+                  for (final (label, rate, samples, color, icon) in [
+                    (
+                      '上传',
+                      point?.up,
+                      [for (final sample in _samples) sample.up],
+                      colors.primary,
+                      Icons.north_east_rounded,
+                    ),
+                    (
+                      '下载',
+                      point?.down,
+                      [for (final sample in _samples) sample.down],
+                      colors.onSecondaryContainer,
+                      Icons.south_west_rounded,
+                    ),
+                  ])
+                    SizedBox(
+                      width: rateWidth - .01,
+                      child: _RateTile(
+                        label: label,
+                        value: formatDashboardBytes(rate, rate: true),
+                        trend: samples,
+                        color: color,
+                        icon: icon,
                       ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+                    ),
+                ],
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 7,
+                children: [
+                  for (final (label, value) in totals)
+                    SizedBox(
+                      width: detailWidth - .01,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            label,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.outline,
+                            ),
+                          ),
+                          Text(
+                            value,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
+class _RateTile extends StatelessWidget {
+  const _RateTile({
     required this.label,
     required this.value,
     required this.trend,
+    required this.color,
+    required this.icon,
   });
 
   final String label, value;
-  final List<int>? trend;
+  final List<int> trend;
+  final Color color;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: ColoredBox(
-        color: colors.surfaceContainer,
-        child: Stack(
-          fit: StackFit.passthrough,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(11, 8, 11, 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
           children: [
-            if (trend case final samples? when samples.isNotEmpty)
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                height: 23,
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _Sparkline(samples, colors.primary),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                Icon(icon, color: color, size: 14),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
+              ],
+            ),
+            Text(
+              value,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 61),
-              child: Center(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 3,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
+            ),
+            RepaintBoundary(
+              child: SizedBox(
+                width: double.infinity,
+                height: 18,
+                child: CustomPaint(
+                  painter: _Sparkline(trend, color, colors.outlineVariant),
                 ),
               ),
             ),
@@ -305,19 +318,25 @@ class _StatTile extends StatelessWidget {
 }
 
 class _Sparkline extends CustomPainter {
-  const _Sparkline(this.samples, this.color);
+  const _Sparkline(this.samples, this.color, this.grid);
 
   final List<int> samples;
-  final Color color;
+  final Color color, grid;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final baseline = size.height - 1;
+    canvas.drawLine(
+      Offset(0, baseline),
+      Offset(size.width, baseline),
+      Paint()..color = grid,
+    );
+    if (samples.length < 2) return;
     final peak = samples.reduce(math.max);
-    if (peak == 0 || samples.length < 2) return;
     final path = Path();
     for (final (index, sample) in samples.indexed) {
       final x = size.width * (_window - samples.length + index) / (_window - 1);
-      final y = size.height - 1 - (size.height - 5) * sample / peak;
+      final y = baseline - (peak == 0 ? 0 : (size.height - 4) * sample / peak);
       if (index == 0) {
         path.moveTo(x, y);
       } else {
@@ -335,5 +354,7 @@ class _Sparkline extends CustomPainter {
 
   @override
   bool shouldRepaint(_Sparkline oldDelegate) =>
-      color != oldDelegate.color || !listEquals(samples, oldDelegate.samples);
+      color != oldDelegate.color ||
+      grid != oldDelegate.grid ||
+      !listEquals(samples, oldDelegate.samples);
 }

@@ -1,0 +1,109 @@
+import 'package:ackwrap_desktop/library_options_api.dart';
+import 'package:ackwrap_desktop/ui/desktop_theme.dart';
+import 'package:ackwrap_desktop/ui/source_subscription_dialog.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('subscription controls share type and align at ordinary sizes', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(637, 487);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_dialogHost());
+    await tester.pumpAndSettle();
+
+    Rect rect(String id) => tester.getRect(
+      find.descendant(of: _field(id), matching: find.byType(InputDecorator)),
+    );
+    final name = rect('name');
+    final agent = rect('user-agent');
+    final mode = rect('sync-mode');
+    final timeout = rect('sync-timeout');
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('subscription-dialog-panel')))
+          .width,
+      520,
+    );
+    expect(name.width, agent.width);
+    expect(name.left, mode.left);
+    expect(mode.bottom, lessThan(timeout.top));
+    expect(mode.width, timeout.width);
+    expect(name.height, closeTo(agent.height, 1));
+    expect(mode.height, closeTo(timeout.height, 1));
+    expect(name.height, closeTo(34, 1));
+    expect(
+      tester.getBottomLeft(find.text('同步超时（秒）')).dy,
+      lessThan(timeout.top),
+    );
+
+    final nameValue = tester.widget<EditableText>(
+      find.descendant(of: _field('name'), matching: find.byType(EditableText)),
+    );
+    final agentValue = tester.widget<DropdownButton<String>>(
+      find.descendant(
+        of: _field('user-agent'),
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    expect(nameValue.style.fontSize, 12);
+    expect(agentValue.style?.fontSize, 12);
+    for (final label in ['取消', '保存']) {
+      expect(
+        tester.getSize(find.widgetWithText(OutlinedButton, label)).height,
+        closeTo(32, 1),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow enlarged form keeps schedule and actions reachable', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(340, 460);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _dialogHost(scale: 1.45, brightness: Brightness.light),
+    );
+    await tester.pumpAndSettle();
+
+    final mode = _field('sync-mode');
+    await tester.ensureVisible(mode);
+    await tester.pumpAndSettle();
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('每周').hitTestable().last);
+    await tester.pumpAndSettle();
+    final time = _field('sync-time');
+    final weekday = _field('sync-weekday');
+    expect(tester.getTopLeft(time).dy, lessThan(tester.getTopLeft(weekday).dy));
+    await tester.ensureVisible(weekday);
+    await tester.pumpAndSettle();
+    expect(weekday.hitTestable(), findsOneWidget);
+    expect(find.text('保存').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Finder _field(String id) => find.byKey(ValueKey('subscription-$id'));
+
+Widget _dialogHost({
+  double scale = 1,
+  Brightness brightness = Brightness.dark,
+}) => MaterialApp(
+  theme: desktopTheme(brightness),
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+    child: child!,
+  ),
+  home: const Scaffold(
+    body: SourceSubscriptionDialog(options: LibrarySubscriptionOptions()),
+  ),
+);

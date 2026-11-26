@@ -247,7 +247,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       builder: (context, constraints) {
         _bindWorkspace();
         final hasRail = constraints.maxWidth >= 650;
-        final expanded = _railExpanded ?? constraints.maxWidth >= 960;
+        final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final page = session.page;
         final inSettings = page == DesktopPage.settings;
         return Scaffold(
@@ -346,21 +346,31 @@ class _WorkspaceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
+    final actions = IconButton.styleFrom(
+      foregroundColor: colors.onSurfaceVariant,
+      minimumSize: const Size.square(36),
+      padding: const EdgeInsets.all(6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 9, 18, 8),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
       child: Row(
+        spacing: 4,
         children: [
           if (openNavigation case final open?)
             IconButton(
               tooltip: '展开导航',
-              icon: const Icon(Icons.menu_rounded),
+              icon: const Icon(Icons.menu_rounded, size: 20),
+              style: actions,
               onPressed: open,
             ),
           if (goBack case final back?)
             IconButton(
               tooltip: '返回控制面板',
-              icon: const Icon(Icons.arrow_back_rounded),
+              icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              style: actions,
               onPressed: back,
             ),
           Expanded(
@@ -368,34 +378,24 @@ class _WorkspaceHeader extends StatelessWidget {
               page.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -.35,
-              ),
+              style: theme.textTheme.headlineSmall,
             ),
           ),
           IconButton(
             tooltip: dark ? '切换浅色界面' : '切换深色界面',
             icon: Icon(
               dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 19,
             ),
+            style: actions,
             onPressed: () => changeTheme(theme.brightness),
           ),
-          if (page == DesktopPage.overview)
-            Tooltip(
-              message: '刷新当前页',
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('刷新'),
-                onPressed: refresh,
-              ),
-            )
-          else
-            IconButton(
-              tooltip: '刷新当前页',
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: refresh,
-            ),
+          IconButton(
+            tooltip: '刷新当前页',
+            icon: const Icon(Icons.refresh_rounded, size: 19),
+            style: actions,
+            onPressed: refresh,
+          ),
         ],
       ),
     );
@@ -422,7 +422,7 @@ class _WorkspaceRail extends StatelessWidget {
     return Material(
       color: colors.surfaceContainerLow,
       child: SizedBox(
-        width: expanded ? 194 : 62,
+        width: expanded ? 218 : 62,
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: colors.outlineVariant)),
@@ -446,12 +446,10 @@ class _WorkspaceRail extends StatelessWidget {
                       const SizedBox(width: 9),
                       Flexible(
                         child: Text(
-                          'AckWrap',
+                          'Ackwrap',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: theme.textTheme.titleSmall,
                         ),
                       ),
                     ],
@@ -516,7 +514,7 @@ class _RailItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    const corners = BorderRadius.all(Radius.circular(10));
+    const corners = BorderRadius.all(Radius.circular(8));
     return Semantics(
       label: expanded ? null : page.label,
       selected: selected,
@@ -531,57 +529,43 @@ class _RailItem extends StatelessWidget {
             key: ValueKey('desktop-nav-${page.name}'),
             borderRadius: corners,
             onTap: onTap,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 42),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: expanded ? 14 : 0,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: expanded
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          page.icon,
-                          color: selected
-                              ? colors.onSurface
-                              : colors.onSurfaceVariant,
-                          size: 21,
-                        ),
-                        if (expanded) ...[
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              page.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 42),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: expanded ? 14 : 0,
+                  vertical: 8,
                 ),
-                if (selected)
-                  Container(
-                    width: 3,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      borderRadius: BorderRadius.circular(3),
+                child: Row(
+                  mainAxisAlignment: expanded
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      page.icon,
+                      color: selected
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                      size: 19,
                     ),
-                  ),
-              ],
+                    if (expanded) ...[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          page.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),

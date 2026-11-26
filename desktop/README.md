@@ -24,6 +24,7 @@ Token 不写入磁盘。有托盘时，关闭窗口会收至托盘，再次打�
 
 桌面导航、页面布局和操作流程以本项目的 [WebUI](../frontend/) 为参照，
 使用原生 Flutter 组件和 Ackwrap 现有接口，不嵌入网页。
+窄窗口中控制面板会改为单列；重启和定时重启位于核心操作菜单，订阅表单随窗口宽度调整。
 Windows 标题栏仅用 Win32 处理窗口移动和缩放，按钮与应用界面由 Flutter 绘制。
 `assets/ackwrap.png` 与 WebUI 的 `frontend/public/favicon.png` 使用同一项目图标。
 

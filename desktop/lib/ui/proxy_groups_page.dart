@@ -106,9 +106,9 @@ class DesktopProxyGroupRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final radius = BorderRadius.circular(12);
+    final radius = BorderRadius.circular(7);
     return Material(
-      color: colors.surfaceContainer,
+      color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(
         borderRadius: radius,
@@ -117,21 +117,12 @@ class DesktopProxyGroupRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
           child: Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  group.isSelectable
-                      ? Icons.alt_route_rounded
-                      : Icons.auto_mode_rounded,
-                  color: colors.onPrimaryContainer,
-                  size: 16,
-                ),
+              Icon(
+                group.isSelectable
+                    ? Icons.alt_route_rounded
+                    : Icons.auto_mode_rounded,
+                color: colors.outline,
+                size: 18,
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -142,16 +133,14 @@ class DesktopProxyGroupRow extends StatelessWidget {
                       group.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: theme.textTheme.titleSmall,
                     ),
                     Text(
                       group.selected ?? '尚未选择节点',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.outline,
                       ),
                     ),
                   ],
@@ -159,7 +148,7 @@ class DesktopProxyGroupRow extends StatelessWidget {
               ),
               Icon(
                 Icons.chevron_right_rounded,
-                size: 18,
+                size: 16,
                 color: colors.outline,
               ),
             ],

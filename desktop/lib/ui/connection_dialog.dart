@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_field.dart';
 import 'desktop_session.dart';
 
 typedef ConnectionSettings = ({Uri endpoint, String? token});
@@ -58,26 +59,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     final colors = theme.colorScheme;
     return AlertDialog(
       scrollable: true,
-      title: Row(
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(9),
-              child: Icon(
-                Icons.settings_ethernet_rounded,
-                size: 20,
-                color: colors.onPrimaryContainer,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          const Flexible(child: Text('本机服务连接')),
-        ],
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 16, 22, 9),
+      title: const Text('本机服务连接'),
       content: SizedBox(
         width: 390,
         child: Form(
@@ -85,6 +70,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
               Text(
                 '填管理端口，不是 Mixed 代理端口。地址和 Token 只在当前会话使用。',
@@ -92,34 +78,33 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 20),
-              TextFormField(
-                controller: _endpoint,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                validator: _validateAddress,
-                decoration: const InputDecoration(
-                  labelText: '管理地址',
-                  hintText: 'http://127.0.0.1:18080',
-                  border: OutlineInputBorder(),
-                  errorMaxLines: 3,
+              DesktopField(
+                label: '管理地址',
+                child: TextFormField(
+                  controller: _endpoint,
+                  autofocus: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  validator: _validateAddress,
+                  decoration: const InputDecoration(
+                    hintText: 'http://127.0.0.1:18080',
+                    errorMaxLines: 3,
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _token,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(
-                  labelText: 'API Token（可选）',
-                  helperText: '留空则不发送 Token。',
-                  border: OutlineInputBorder(),
+              DesktopField(
+                label: 'API Token（可选）',
+                child: TextFormField(
+                  controller: _token,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: const InputDecoration(hintText: '留空则不发送 Token'),
                 ),
               ),
             ],
@@ -127,7 +112,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: colors.onSurfaceVariant,
+          ),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),

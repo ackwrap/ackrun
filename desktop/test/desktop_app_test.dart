@@ -71,6 +71,9 @@ void main() {
     await tester.tap(find.text('重载配置'));
     await tester.pumpAndSettle();
     expect(find.text('重载配置成功。'), findsOneWidget);
+    expect(find.text('重启核心'), findsNothing);
+    await tester.tap(find.byTooltip('更多核心操作'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('重启核心'));
     await tester.pumpAndSettle();
     expect(find.text('重启核心成功。'), findsOneWidget);
@@ -152,8 +155,8 @@ void main() {
     final tun = find.byKey(const ValueKey((ManagedMode.inbound, 'tun')));
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
-    expect(tester.widget<InkWell>(global).onTap, isNull);
-    expect(tester.widget<InkWell>(tun).onTap, isNull);
+    expect(tester.widget<TextButton>(global).onPressed, isNull);
+    expect(tester.widget<TextButton>(tun).onPressed, isNull);
 
     api.runtime = _runtime('stopped');
     api.emit(const RealtimeEvent(type: 'core.status'));
@@ -164,8 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.modeWrites, [(ManagedMode.proxy, 'global')]);
     expect(find.text('代理模式已保存，下次启动核心时使用。'), findsOneWidget);
-    expect(tester.widget<InkWell>(global).onTap, isNull);
-
+    expect(tester.widget<TextButton>(global).onPressed, isNull);
     await tester.tap(tun);
     await tester.pumpAndSettle();
     expect(api.modeWrites, hasLength(1));
@@ -174,6 +176,47 @@ void main() {
     expect(api.modeWrites.last, (ManagedMode.inbound, 'tun'));
     expect(api.coreWrites, isEmpty);
   });
+
+  testWidgets(
+    'narrow and scaled dashboard keeps actions in bounds and retains traffic',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1160, 760);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _DashboardFakeApi()..runtime = _runtime('running');
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      final scroll = find.byKey(const ValueKey('overview-scroll'));
+      final download = find.descendant(
+        of: find.byType(TrafficPanel),
+        matching: find.text('下载'),
+      );
+      expect(download, findsOneWidget);
+      api.streams.single.add(const TrafficSample(up: 0, down: 32768));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(540, 600);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.55;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(api.streams, hasLength(1));
+      expect(find.text('32.0 KiB/s'), findsOneWidget);
+      for (final action in [
+        find.text('停止核心'),
+        find.text('重载配置'),
+        find.byTooltip('更多核心操作'),
+      ]) {
+        expect(action.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(scroll).contains(tester.getCenter(action)),
+          isTrue,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'control panel keeps bounded recent observations and stops polling off-page',
