@@ -9,6 +9,7 @@ import 'package:ackwrap_desktop/dns_api.dart';
 import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/routing_api.dart';
+import 'package:ackwrap_desktop/source_filter_rules_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -241,6 +242,37 @@ void main() {
           node.uid,
         );
         expect((await library.listNodes(enabled: true)).total, 0);
+
+        final filters = library.nodeFilters;
+        expect(await filters.list(), isEmpty);
+        await expectLater(
+          filters.save(
+            name: 'Invalid fixture',
+            target: SourceFilterTarget.name,
+            pattern: '[',
+            enabled: true,
+          ),
+          throwsA(isA<ApiException>()),
+        );
+        await filters.save(
+          name: 'Fixture filter',
+          target: SourceFilterTarget.name,
+          pattern: '(?i)^synthetic ignored node',
+          enabled: false,
+        );
+        final nodeFilter = (await filters.list()).single;
+        await filters.save(
+          id: nodeFilter.id,
+          name: 'Renamed fixture filter',
+          target: nodeFilter.target,
+          enabled: false,
+        );
+        await filters.setEnabled(nodeFilter.id, true);
+        final enabled = (await filters.list()).single;
+        expect(enabled.name, 'Renamed fixture filter');
+        expect(enabled.enabled, isTrue);
+        await filters.delete(nodeFilter.id);
+        expect(await filters.list(), isEmpty);
 
         final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         try {

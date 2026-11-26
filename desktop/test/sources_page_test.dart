@@ -29,19 +29,125 @@ void main() {
 
     await tester.pumpWidget(_workspace(api));
     expect(find.text('正在读取订阅…'), findsOneWidget);
-    expect(find.textContaining('还没有订阅'), findsNothing);
+    expect(find.text('暂无订阅'), findsNothing);
     expect(api.nodeReads, isEmpty);
 
     firstRead.completeError(StateError(_fakeUrl));
     await tester.pumpAndSettle();
     expect(find.text('无法读取订阅。'), findsOneWidget);
     expect(find.textContaining(_fakeUrl), findsNothing);
-    expect(find.textContaining('还没有订阅'), findsNothing);
+    expect(find.text('暂无订阅'), findsNothing);
 
     api.readSubscriptions = null;
     await _tap(tester, find.text('重试'));
-    expect(find.textContaining('还没有订阅'), findsOneWidget);
+    expect(find.text('暂无订阅'), findsOneWidget);
   });
+
+  testWidgets(
+    'subscription table matches the WebUI geometry and disabled row actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _LibraryFake()
+        ..subscriptions = [
+          _remote,
+          const DesktopSubscription(
+            id: 3,
+            name: 'Syncing subscription',
+            syncStatus: 'syncing',
+            syncProgress: 35,
+          ),
+        ];
+      await tester.pumpWidget(_workspace(api, dark: true));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byTooltip('添加订阅')), const Size(43, 32));
+      final syncAll = find.widgetWithText(OutlinedButton, '同步所有订阅');
+      expect(tester.getSize(syncAll), const Size(125, 32));
+      expect(tester.widget<OutlinedButton>(syncAll).onPressed, isNull);
+      final row = find.byKey(const ValueKey('subscription-3'));
+      for (final label in ['编辑订阅', '同步订阅', '删除订阅']) {
+        final action = find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is IconButton && w.tooltip == label,
+          ),
+        );
+        expect(tester.getSize(action), const Size(36, 32));
+        expect(tester.widget<IconButton>(action).onPressed, isNull);
+      }
+      final table = find.byType(AckwrapTable);
+      expect(tester.widget<AckwrapTable>(table).columns, hasLength(9));
+      final header = find
+          .ancestor(of: find.text('节点数'), matching: find.byType(Row))
+          .first;
+      expect(tester.getSize(header).height + 20, closeTo(36, 1));
+
+      tester.view.physicalSize = const Size(1055, 683);
+      await tester.pumpAndSettle();
+      final horizontal = find.descendant(
+        of: table,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        ),
+      );
+      final scroll = tester.widget<SingleChildScrollView>(horizontal);
+      expect((scroll.child! as SizedBox).width, 1100);
+      expect(scroll.controller!.position.maxScrollExtent, greaterThan(0));
+      await tester.ensureVisible(find.byTooltip('编辑订阅').first);
+      expect(scroll.controller!.offset, greaterThan(0));
+
+      tester.view.physicalSize = const Size(637, 600);
+      await tester.pumpAndSettle();
+      expect(horizontal, findsNothing);
+      expect(find.text('节点数'), findsNWidgets(2));
+      expect(find.text('订阅链接'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'add subscription focuses close, skips disabled fields and restores the opener',
+    (tester) async {
+      final api = _LibraryFake();
+      final options = LibraryOptionsApi((_, path, {query, body}) async => []);
+      await tester.pumpWidget(_workspace(api, optionsApi: options));
+      await tester.pumpAndSettle();
+      final add = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == '添加订阅',
+      );
+      final opener = tester.widget<IconButton>(add).focusNode!;
+      await _tap(tester, add);
+      expect(
+        Focus.of(tester.element(find.byIcon(Icons.close_rounded))).hasFocus,
+        isTrue,
+      );
+
+      Future<void> tab() async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+
+      FocusNode field(String id) =>
+          _editable(tester, find.byKey(ValueKey('subscription-$id'))).focusNode;
+      await tab();
+      expect(field('name').hasFocus, isTrue);
+      await tab();
+      expect(field('url').hasFocus, isTrue);
+      await tab(); // user agent
+      await tab(); // schedule
+      await tab(); // skip disabled time and weekday
+      expect(field('sync-timeout').hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapDialog), findsNothing);
+      expect(opener.hasFocus, isTrue);
+      expect(api.saves, isEmpty);
+    },
+  );
 
   testWidgets(
     'save hides links, keeps the original on rename and confirms delete',
@@ -52,7 +158,7 @@ void main() {
 
       final manual = find.byKey(const ValueKey('subscription-2'));
       expect(manual, findsNothing);
-      expect(find.text('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
+      expect(find.byTooltip('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
 
       final urlField = find.byKey(const ValueKey('subscription-url'));
       final nameField = find.byKey(const ValueKey('subscription-name'));
@@ -100,7 +206,7 @@ void main() {
       expect(api.deletes, [1]);
       expect(find.text('Renamed'), findsNothing);
       expect(manual, findsNothing);
-      expect(find.text('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
+      expect(find.byTooltip('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
     },
   );
 
@@ -127,6 +233,7 @@ void main() {
       'expire_at': 1790000000000,
     };
     final writes = <Map<String, Object?>>[];
+    final nodeQueries = <Map<String, String>?>[];
     final optionsApi = LibraryOptionsApi((method, path, {query, body}) async {
       if (method == 'GET' && path.join('/') == 'subscriptions') {
         return [subscription];
@@ -140,12 +247,28 @@ void main() {
         writes.add(body!);
         return subscription = {...subscription, ...body};
       }
+      if (method == 'GET' && path.join('/') == 'settings/node-filters') {
+        return [];
+      }
+      if (method == 'GET' && path.join('/') == 'nodes/facets') {
+        return {
+          'total': 3,
+          'types': [],
+          'subscriptions': [
+            {'value': '1', 'label': 'Fixture subscription', 'count': 3},
+          ],
+        };
+      }
+      if (method == 'GET' && path.join('/') == 'nodes') {
+        nodeQueries.add(query);
+        return {'items': [], 'total': 0};
+      }
       throw StateError('Unexpected fixture request');
     });
     await tester.pumpWidget(_workspace(api, optionsApi: optionsApi));
     await tester.pumpAndSettle();
-    expect(find.textContaining('每周三 03:04:05'), findsOneWidget);
-    expect(find.textContaining('流量 1.0 / 2.0 GiB'), findsOneWidget);
+    expect(find.text('每周周三 03:04:05'), findsOneWidget);
+    expect(find.text('1.0 GB / 2.0 GB'), findsOneWidget);
 
     final url = find.byKey(const ValueKey('subscription-url'));
     final agent = find.byKey(const ValueKey('subscription-custom-agent'));
@@ -192,8 +315,11 @@ void main() {
     });
     expect(api.saves, isEmpty);
     expect(api.syncs, isEmpty);
-    expect(find.textContaining('每月 3 日 18:09:07'), findsOneWidget);
+    expect(find.text('每月3号 18:09:07'), findsOneWidget);
     expect(find.textContaining(_fakeUrl), findsNothing);
+    await _tap(tester, find.byTooltip('查看此订阅的节点'));
+    expect(nodeQueries.single, containsPair('subscription_id', '1'));
+    expect(find.byKey(const ValueKey('node-search')), findsOneWidget);
   });
 
   testWidgets('sync stays single across panes and reflects backend progress', (
@@ -223,7 +349,7 @@ void main() {
     pending.complete();
     await tester.pumpAndSettle();
     expect(find.text('已提交'), findsOneWidget);
-    expect(find.text('已同步'), findsNothing);
+    expect(find.text('已更新'), findsNothing);
 
     api.subscriptions = [
       const DesktopSubscription(
@@ -250,7 +376,7 @@ void main() {
     ];
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(find.text('已同步'), findsOneWidget);
+    expect(find.text('已更新'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('subscription-1')),
@@ -626,6 +752,7 @@ class _SourceTestHostState extends State<_SourceTestHost> {
           optionsApi: widget.optionsApi,
           refreshRevision: widget.refreshRevision,
           showNodes: _showNodes,
+          onOpenNodes: () => setState(() => _showNodes = true),
         ),
       ),
       const SizedBox(height: 34),
@@ -634,6 +761,7 @@ class _SourceTestHostState extends State<_SourceTestHost> {
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }

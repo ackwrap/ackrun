@@ -22,6 +22,8 @@ class AckwrapDialog extends StatelessWidget {
     this.actions = const [],
     this.size = AckwrapDialogSize.medium,
     this.closable = true,
+    this.focusClose = false,
+    this.reserveScrollbarSpace = false,
     this.panelKey,
   });
 
@@ -29,6 +31,13 @@ class AckwrapDialog extends StatelessWidget {
   final List<Widget> actions;
   final AckwrapDialogSize size;
   final bool closable;
+
+  /// Give the close control initial focus when this matches the workflow.
+  final bool focusClose;
+
+  /// Reserve a Windows-style scrollbar gutter when the form is taller than
+  /// its viewport.
+  final bool reserveScrollbarSpace;
   final Key? panelKey;
 
   @override
@@ -88,13 +97,31 @@ class AckwrapDialog extends StatelessWidget {
                       if (closable)
                         IconButton(
                           tooltip: '关闭',
+                          autofocus: focusClose,
                           onPressed: () => Navigator.of(context).maybePop(),
-                          style: IconButton.styleFrom(
-                            minimumSize: Size.square(headHeight),
-                            padding: EdgeInsets.zero,
+                          style: ButtonStyle(
+                            minimumSize: WidgetStatePropertyAll(
+                              Size.square(headHeight),
+                            ),
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.zero,
+                            ),
                             tapTargetSize: t.tapTargets,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
+                            visualDensity: VisualDensity.standard,
+                            foregroundColor: WidgetStatePropertyAll(
+                              t.secondary,
+                            ),
+                            shape: WidgetStatePropertyAll(
+                              RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  t.radiusMedium,
+                                ),
+                              ),
+                            ),
+                            side: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.focused)
+                                  ? BorderSide(color: t.accent, width: 2)
+                                  : BorderSide.none,
                             ),
                           ),
                           icon: const Icon(Icons.close_rounded, size: 16),
@@ -105,13 +132,15 @@ class AckwrapDialog extends StatelessWidget {
               ),
               Divider(height: 1, color: t.line),
               Flexible(
-                child: SingleChildScrollView(
-                  primary: false,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: padding,
-                  child: content,
-                ),
+                child: reserveScrollbarSpace
+                    ? _DialogScrollBody(padding: padding, content: content)
+                    : SingleChildScrollView(
+                        primary: false,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: padding,
+                        child: content,
+                      ),
               ),
               if (actions.isNotEmpty) ...[
                 Divider(height: 1, color: t.line),
@@ -132,4 +161,59 @@ class AckwrapDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DialogScrollBody extends StatefulWidget {
+  const _DialogScrollBody({required this.padding, required this.content});
+
+  final EdgeInsets padding;
+  final Widget content;
+
+  @override
+  State<_DialogScrollBody> createState() => _DialogScrollBodyState();
+}
+
+class _DialogScrollBodyState extends State<_DialogScrollBody> {
+  final _controller = ScrollController();
+  bool _overflowing = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth != 0 ||
+              notification.metrics.axis != Axis.vertical) {
+            return false;
+          }
+          final overflowing = notification.metrics.maxScrollExtent > 0;
+          if (_overflowing != overflowing) {
+            setState(() => _overflowing = overflowing);
+          }
+          return false;
+        },
+        child: Scrollbar(
+          controller: _controller,
+          thumbVisibility: _overflowing,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              controller: _controller,
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: widget.padding.add(
+                EdgeInsetsDirectional.only(end: _overflowing ? 15 : 0),
+              ),
+              child: widget.content,
+            ),
+          ),
+        ),
+      );
 }

@@ -13,12 +13,12 @@ import 'ui/desktop_session.dart';
 import 'ui/dns_page.dart';
 import 'ui/logs_page.dart';
 import 'ui/overview_page.dart';
-import 'ui/overview_toolbar.dart';
 import 'ui/proxy_groups_page.dart';
 import 'ui/routing_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/sources_page.dart';
 import 'ui/window_title_bar.dart';
+import 'ui/workspace_runtime_bar.dart';
 
 const _sidebarWidth = 224.0;
 const _railWidth = 64.0;
@@ -208,6 +208,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         key: ValueKey(session.connectionIdentity),
         api: api,
         optionsApi: _libraryOptions,
+        onOpenNodes: () => session.goTo(DesktopPage.nodes),
         showNodes: session.page == DesktopPage.nodes,
         refreshRevision: _refreshRevision,
       ),
@@ -270,9 +271,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
         _bindWorkspace();
-        final hasRail = constraints.maxWidth >= 650;
-        final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final page = session.page;
+        final isSubscriptions = page == DesktopPage.subscriptions;
+        final hasRail = constraints.maxWidth >= (isSubscriptions ? 1024 : 650);
+        final expanded = _railExpanded ?? constraints.maxWidth >= 1024;
         final inSettings = page == DesktopPage.settings;
         return Scaffold(
           drawer: hasRail
@@ -308,8 +310,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (page == DesktopPage.overview)
-                          OverviewToolbar(
+                        if (page == DesktopPage.overview ||
+                            (isSubscriptions && session.libraryApi != null))
+                          WorkspaceRuntimeBar(
                             session: session,
                             changeTheme: widget.changeTheme,
                             openNavigation: hasRail

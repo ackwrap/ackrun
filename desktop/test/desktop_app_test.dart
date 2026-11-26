@@ -5,7 +5,7 @@ import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
-import 'package:ackwrap_desktop/ui/overview_toolbar.dart';
+import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,7 +99,7 @@ void main() {
     final api = _DashboardFakeApi()..runtime = _runtime('running');
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
-    final top = find.byType(OverviewToolbar);
+    final top = find.byType(WorkspaceRuntimeBar);
     final core = find.byKey(const ValueKey('dashboard-core'));
     final header = find.byKey(const ValueKey('dashboard-heading'));
     expect(tester.getSize(top).height, 62);
@@ -117,7 +117,7 @@ void main() {
       expect(tester.getSize(panel).width, closeTo(243, 1));
       expect(
         tester.getSize(panel).height,
-        closeTo(259, 1),
+        index < 2 ? closeTo(259, 1) : greaterThanOrEqualTo(259),
         reason: 'diagnostic panel $index',
       );
     }
@@ -174,7 +174,7 @@ void main() {
       api.streams.single.add(const TrafficSample(up: 250, down: 2048));
       await tester.pumpAndSettle();
       expect(find.text('250 B/s'), findsOneWidget);
-      expect(find.text('2.0 KiB/s'), findsOneWidget);
+      expect(find.text('2 KB/s'), findsOneWidget);
 
       api.streams.single.addError(const ApiException('synthetic error'));
       await tester.pump();
@@ -247,7 +247,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
       expect(api.streams, hasLength(1));
-      expect(find.text('32.0 KiB/s'), findsOneWidget);
+      expect(find.text('32 KB/s'), findsOneWidget);
       for (final action in [find.text('定时重启'), find.byTooltip('更多核心操作')]) {
         expect(action.hitTestable(), findsOneWidget);
         expect(

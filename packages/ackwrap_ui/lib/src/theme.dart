@@ -8,6 +8,7 @@ enum AckwrapButtonSize {
   regular(32, 14, 13),
   large(36, 16, 14),
   action(32, 12, 13),
+  table(32, 10, 12),
   row(28, 8, 12);
 
   const AckwrapButtonSize(this.height, this.inset, this.fontSize);
@@ -47,6 +48,7 @@ ButtonStyle _buttonStyle(
     ),
   };
   final outlined = variant == AckwrapButtonVariant.secondary;
+  final table = size == AckwrapButtonSize.table;
   final dangerAction = variant == AckwrapButtonVariant.dangerAction;
   final ghost = variant == AckwrapButtonVariant.ghost;
   return ButtonStyle(
@@ -58,7 +60,9 @@ ButtonStyle _buttonStyle(
       TextStyle(
         fontSize: size.fontSize,
         height: 1.38,
-        fontWeight: FontWeight.w500,
+        fontWeight: size == AckwrapButtonSize.action
+            ? FontWeight.w400
+            : FontWeight.w500,
       ),
     ),
     shape: WidgetStatePropertyAll(
@@ -90,7 +94,9 @@ ButtonStyle _buttonStyle(
       if (states.contains(WidgetState.disabled)) {
         return !t.dark && !ghost
             ? const BorderSide(color: Color(0xffd1d5db))
-            : BorderSide(color: outlined ? t.line : Colors.transparent);
+            : BorderSide(
+                color: outlined && !table ? t.line : Colors.transparent,
+              );
       }
       if (states.contains(WidgetState.focused)) {
         return BorderSide(color: t.accent, width: 1.5);
@@ -101,7 +107,7 @@ ButtonStyle _buttonStyle(
       return BorderSide(
         color: dangerAction
             ? t.error.withValues(alpha: .34)
-            : outlined && t.dark
+            : outlined && !table && t.dark
             ? t.border
             : Colors.transparent,
       );

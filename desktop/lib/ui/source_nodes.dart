@@ -15,12 +15,14 @@ class SourceNodes extends StatefulWidget {
     required this.active,
     required this.refreshRevision,
     this.optionsApi,
+    this.initialSubscriptionId,
   });
 
   final LibraryApi api;
   final LibraryOptionsApi? optionsApi;
   final bool active;
   final int refreshRevision;
+  final int? initialSubscriptionId;
 
   @override
   State<SourceNodes> createState() => _SourceNodesState();
@@ -47,6 +49,9 @@ class _SourceNodesState extends State<SourceNodes> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialSubscriptionId case final id?) {
+      _filters[SourceNodeFilter.subscription] = '$id';
+    }
     if (widget.active) unawaited(_refresh());
   }
 

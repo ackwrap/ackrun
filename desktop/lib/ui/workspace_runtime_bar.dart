@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
 
-/// The deployed WebUI places its runtime pills above the scrollable heading.
-class OverviewToolbar extends StatefulWidget {
-  const OverviewToolbar({
+/// The deployed WebUI places its runtime pills above each scrollable page.
+class WorkspaceRuntimeBar extends StatefulWidget {
+  const WorkspaceRuntimeBar({
     super.key,
     required this.session,
     required this.changeTheme,
@@ -20,10 +20,10 @@ class OverviewToolbar extends StatefulWidget {
   final VoidCallback? openNavigation;
 
   @override
-  State<OverviewToolbar> createState() => _OverviewToolbarState();
+  State<WorkspaceRuntimeBar> createState() => _WorkspaceRuntimeBarState();
 }
 
-class _OverviewToolbarState extends State<OverviewToolbar> {
+class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
   final _clock = Stopwatch()..start();
   RuntimeInfo? _sample;
   late final Timer _ticker;

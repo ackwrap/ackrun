@@ -1,4 +1,5 @@
 import 'management_api.dart';
+import 'source_filter_rules_api.dart';
 import 'workspace_request.dart';
 
 enum SubscriptionSyncMode { off, daily, weekly, monthly }
@@ -94,6 +95,7 @@ class LibraryOptionsApi {
   LibraryOptionsApi(this._request);
 
   final WorkspaceRequest _request;
+  late final nodeFilters = SourceFilterRulesApi(_request);
 
   static const _invalidResponse = FormatException('来源管理响应格式有误。');
   static const _manualSource = 'manual://local';

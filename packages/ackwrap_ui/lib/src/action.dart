@@ -12,6 +12,9 @@ class AckwrapIconAction extends StatelessWidget {
     required this.onPressed,
     this.size = AckwrapButtonSize.action,
     this.variant = AckwrapButtonVariant.secondary,
+    this.width,
+    this.iconSize,
+    this.focusNode,
   });
 
   final String label;
@@ -19,16 +22,29 @@ class AckwrapIconAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final AckwrapButtonSize size;
   final AckwrapButtonVariant variant;
+  final double? width, iconSize;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final height = t.controlHeight(size.height);
+    final minWidth = width ?? height;
     return IconButton(
       tooltip: label,
-      icon: Icon(icon, size: size == AckwrapButtonSize.row ? 14 : 16),
+      focusNode: focusNode,
+      icon: Icon(
+        icon,
+        size:
+            iconSize ??
+            switch (size) {
+              AckwrapButtonSize.row || AckwrapButtonSize.table => 14,
+              _ => 16,
+            },
+      ),
       style: ackwrapButtonStyle(context, variant: variant, size: size).copyWith(
         minimumSize: WidgetStatePropertyAll(
-          Size.square(t.controlHeight(size.height)),
+          Size(minWidth < height ? height : minWidth, height),
         ),
         padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
       ),

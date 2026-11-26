@@ -41,6 +41,7 @@ class AckwrapSelect<T> extends StatelessWidget {
     this.showLabel = true,
     this.helperText,
     this.validator,
+    this.disabledForeground,
     required this.value,
     required this.items,
     required this.onChanged,
@@ -53,11 +54,13 @@ class AckwrapSelect<T> extends StatelessWidget {
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?>? onChanged;
   final FormFieldValidator<T>? validator;
+  final Color? disabledForeground;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
+    final disabledColor = disabledForeground ?? t.disabled;
     final border = t.dark
         ? t.fieldBorder.copyWith(borderSide: BorderSide.none)
         : t.fieldBorder;
@@ -68,12 +71,12 @@ class AckwrapSelect<T> extends StatelessWidget {
       icon: const Icon(Icons.keyboard_arrow_down_rounded),
       iconSize: 16,
       iconEnabledColor: t.text,
-      iconDisabledColor: t.disabled,
+      iconDisabledColor: disabledColor,
       dropdownColor: t.elevated,
       borderRadius: BorderRadius.circular(t.radiusSmall),
       style: theme.textTheme.bodySmall?.copyWith(
         fontSize: t.compact ? 12 : 14,
-        color: onChanged == null ? t.disabled : t.text,
+        color: onChanged == null ? disabledColor : t.text,
       ),
       decoration: InputDecoration(
         isDense: true,
@@ -109,27 +112,28 @@ class AckwrapFormColumns extends StatelessWidget {
     required this.children,
     this.minColumnWidth = 136,
     this.minViewportWidth = 640,
+    this.columnGap = 12,
   });
 
   final int columns;
   final double minColumnWidth;
   final double minViewportWidth;
+  final double columnGap;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 12.0;
       final canSplit =
           MediaQuery.sizeOf(context).width >= minViewportWidth &&
           constraints.maxWidth >=
               MediaQuery.textScalerOf(context).scale(minColumnWidth) * columns +
-                  gap * (columns - 1);
+                  columnGap * (columns - 1);
       final count = canSplit ? columns : 1;
-      final width = (constraints.maxWidth - gap * (count - 1)) / count;
+      final width = (constraints.maxWidth - columnGap * (count - 1)) / count;
       return Wrap(
-        spacing: gap,
-        runSpacing: gap,
+        spacing: columnGap,
+        runSpacing: 12,
         children: [
           for (final child in children)
             SizedBox(width: width - (count > 1 ? .01 : 0), child: child),

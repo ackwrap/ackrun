@@ -222,14 +222,19 @@ class SourceDialogScope {
 
   bool get isOpen => _route != null;
 
-  Future<T?> show<T>(BuildContext context, WidgetBuilder builder) async {
+  Future<T?> show<T>(
+    BuildContext context,
+    WidgetBuilder builder, {
+    bool dismissible = false,
+  }) async {
     if (isOpen) return null;
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<T>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: builder,
-      barrierDismissible: false,
+      barrierDismissible: dismissible,
+      barrierColor: AckwrapTokens.of(context).overlay,
     );
     _route = route;
     try {

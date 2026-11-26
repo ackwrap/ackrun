@@ -8,17 +8,22 @@ import 'package:flutter/material.dart';
 import '../management_api.dart';
 
 const _window = 60;
+const _tileGap = 8.0;
 
 String formatDashboardBytes(int? bytes, {bool rate = false}) {
-  if (bytes == null) return '—';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+  if (bytes == null) return '--';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
   var value = bytes.toDouble();
   var unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
-  return '${value.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}${rate ? '/s' : ''}';
+  final rounded = (value * 100).round() / 100;
+  final number = rounded == rounded.truncate()
+      ? rounded.truncate().toString()
+      : rounded.toString();
+  return '$number ${units[unit]}${rate ? '/s' : ''}';
 }
 
 class TrafficPanel extends StatefulWidget {
@@ -151,22 +156,27 @@ class _TrafficPanelState extends State<TrafficPanel> {
       ),
       ('上传总量', formatDashboardBytes(snapshot?.uploadBytes), const <int>[]),
       ('下载总量', formatDashboardBytes(snapshot?.downloadBytes), const <int>[]),
-      ('活动连接', snapshot?.activeCount.toString() ?? '—', const <int>[]),
+      ('活动连接', snapshot?.activeCount.toString() ?? '--', const <int>[]),
       (
         'Ackwrap Go 内存',
         formatDashboardBytes(snapshot?.memoryBytes),
         const <int>[],
       ),
-      ('策略组', widget.groupCount?.toString() ?? '—', const <int>[]),
-      ('代理端口', widget.proxyPort?.toString() ?? '—', const <int>[]),
+      ('策略组', widget.groupCount?.toString() ?? '--', const <int>[]),
+      ('代理端口', widget.proxyPort?.toString() ?? '--', const <int>[]),
     ];
     return Padding(
       padding: const EdgeInsets.all(17),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context);
-          final columns = constraints.maxWidth >= scale.scale(195) ? 4 : 2;
-          final wideGrid = constraints.maxWidth >= scale.scale(300);
+          final columns = switch (constraints.maxWidth) {
+            final width when width >= scale.scale(195) => 4,
+            final width when width >= scale.scale(115) => 2,
+            _ => 1,
+          };
+          final tileWidth =
+              (constraints.maxWidth - _tileGap * (columns - 1)) / columns;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
@@ -205,26 +215,33 @@ class _TrafficPanelState extends State<TrafficPanel> {
                 ],
               ),
               Column(
-                spacing: 8,
+                spacing: _tileGap,
                 children: [
                   for (var start = 0; start < stats.length; start += columns)
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 8,
-                        children: [
-                          for (final (label, value, trend)
-                              in stats.skip(start).take(columns))
-                            Expanded(
-                              child: _StatTile(
-                                label: label,
-                                value: value,
-                                trend: trend,
-                                height: wideGrid || start == 0 ? 76 : 97,
+                    Table(
+                      // Measure wrapped text at its column width before
+                      // stretching every box to the tallest tile in the row.
+                      defaultVerticalAlignment:
+                          TableCellVerticalAlignment.intrinsicHeight,
+                      columnWidths: {
+                        for (var i = 1; i < columns * 2 - 1; i += 2)
+                          i: const FixedColumnWidth(_tileGap),
+                      },
+                      children: [
+                        TableRow(
+                          children: [
+                            for (var i = 0; i < columns; i++) ...[
+                              if (i > 0) const SizedBox.shrink(),
+                              _StatTile(
+                                label: stats[start + i].$1,
+                                value: stats[start + i].$2,
+                                trend: stats[start + i].$3,
+                                width: tileWidth,
                               ),
-                            ),
-                        ],
-                      ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -241,18 +258,91 @@ class _StatTile extends StatelessWidget {
     required this.label,
     required this.value,
     required this.trend,
-    required this.height,
+    required this.width,
   });
 
   final String label, value;
   final List<int> trend;
-  final double height;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
-    final scaled = MediaQuery.textScalerOf(context).scale(14) > 14;
+    final labelStyle = theme.textTheme.labelSmall!.copyWith(
+      fontWeight: FontWeight.w400,
+      letterSpacing: 0,
+      height: 1.5,
+      color: t.secondary,
+    );
+    final valueStyle = theme.textTheme.titleSmall!.copyWith(
+      fontSize: 14,
+      height: 4 / 3,
+      letterSpacing: -.35,
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double textWidth(String text, TextStyle style, {bool longestWord = false}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout();
+      final extent = longestWord
+          ? painter.minIntrinsicWidth
+          : painter.maxIntrinsicWidth;
+      painter.dispose();
+      return extent.ceilToDouble();
+    }
+
+    // Leave the browser's gutter (8px padding + 1px border per side), but let
+    // a whole word or number borrow part of it instead of splitting the token.
+    double available(double wordWidth) =>
+        math.min(width, math.max(width - 18, wordWidth));
+
+    final labelWidth = textWidth(label, labelStyle, longestWord: true);
+    final shorten = label == 'Ackwrap Go 内存' && labelWidth > width;
+    final shownLabel = shorten ? 'Go 内存' : label;
+    final labelText = SizedBox(
+      width: available(
+        shorten
+            ? textWidth(shownLabel, labelStyle, longestWord: true)
+            : labelWidth,
+      ),
+      child: Text(shownLabel, textAlign: TextAlign.center, style: labelStyle),
+    );
+    final words = value.split(' ');
+    final valueWidth = words
+        .map((word) => textWidth(word, valueStyle))
+        .reduce(math.max);
+    final valueText = valueWidth <= width
+        ? SizedBox(
+            width: available(valueWidth),
+            child: Text(
+              value,
+              textAlign: TextAlign.center,
+              style: valueStyle,
+              softWrap: words.length > 1,
+            ),
+          )
+        // A long number at extreme zoom may not fit even with zero padding.
+        // Fit each token without splitting it, and announce the full value.
+        : Semantics(
+            label: value,
+            excludeSemantics: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final word in words)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(word, style: valueStyle),
+                  ),
+              ],
+            ),
+          );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: t.inset,
@@ -275,39 +365,22 @@ class _StatTile extends StatelessWidget {
               ),
             ),
           ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height),
+            constraints: const BoxConstraints(minHeight: 76),
             child: Padding(
-              // The measured four-tile row must keep a 5-digit port on one
-              // line even when the statistics card is only 243 px wide.
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 9),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: 8,
                 children: [
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: scaled ? null : 3,
-                    overflow: scaled ? null : TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: t.secondary,
-                      letterSpacing: 0,
-                      height: 1.25,
-                    ),
-                  ),
-                  Text(
-                    value,
-                    textAlign: TextAlign.center,
-                    maxLines: scaled ? null : 2,
-                    overflow: scaled ? null : TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontSize: 14,
-                      height: 1.2,
-                      letterSpacing: -.35,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  if (shorten)
+                    Tooltip(
+                      message: label,
+                      child: ExcludeSemantics(child: labelText),
+                    )
+                  else
+                    labelText,
+                  valueText,
                 ],
               ),
             ),

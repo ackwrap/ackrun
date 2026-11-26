@@ -25,12 +25,11 @@ void main() {
     final timeout = rect('sync-timeout');
     final time = rect('sync-time');
     final weekday = rect('sync-weekday');
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('subscription-dialog-panel')))
-          .width,
-      520,
+    final panel = tester.getSize(
+      find.byKey(const ValueKey('subscription-dialog-panel')),
     );
+    expect(panel.width, 520);
+    expect(panel.height, closeTo(408, 2));
     expect(name.width, closeTo(470, 1));
     expect(name.width, agent.width);
     expect(name.left, mode.left);
@@ -70,11 +69,41 @@ void main() {
     expect(agentValue.style?.fontSize, 12);
     for (final label in ['取消', '保存']) {
       expect(
-        tester.getSize(find.widgetWithText(OutlinedButton, label)).height,
-        closeTo(32, 1),
+        tester.getSize(find.widgetWithText(OutlinedButton, label)),
+        const Size(52, 32),
       );
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('scrolling dialog reserves the WebUI gutter in a short window', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(637, 453);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_dialogHost());
+    await tester.pumpAndSettle();
+    final panel = tester.getSize(
+      find.byKey(const ValueKey('subscription-dialog-panel')),
+    );
+    expect(panel, const Size(520, 421));
+    final field = find.descendant(
+      of: _field('name'),
+      matching: find.byType(InputDecorator),
+    );
+    expect(tester.getSize(field), const Size(455, 34));
+    expect(
+      tester.getTopLeft(_field('sync-mode')).dy,
+      lessThan(tester.getTopLeft(_field('sync-time')).dy),
+    );
+    final save = find.widgetWithText(OutlinedButton, '保存');
+    final position = tester.getCenter(save);
+    await tester.ensureVisible(_field('sync-timeout'));
+    await tester.pumpAndSettle();
+    expect(save.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(save), position);
   });
 
   testWidgets('narrow enlarged form keeps schedule and actions reachable', (

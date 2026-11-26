@@ -131,6 +131,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
     showLabel: showLabel,
     value: value,
     helperText: helper,
+    disabledForeground: AckwrapTokens.of(context).dark
+        ? null
+        : AckwrapTokens.of(context).text,
     items: items,
     onChanged: onChanged == null
         ? null
@@ -143,7 +146,6 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
     final weekly = _mode == SubscriptionSyncMode.weekly;
     final monthly = _mode == SubscriptionSyncMode.monthly;
     final off = _mode == SubscriptionSyncMode.off;
-    final t = AckwrapTokens.of(context);
     final time = AckwrapField(
       label: '时间',
       child: Tooltip(
@@ -151,7 +153,6 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
         child: TextFormField(
           key: const ValueKey('subscription-sync-time'),
           controller: _time,
-          style: off ? TextStyle(color: t.disabled) : null,
           enabled: !off,
           autocorrect: false,
           textInputAction: TextInputAction.next,
@@ -285,11 +286,18 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
   @override
   Widget build(BuildContext context) {
     final hasOptions = widget.options != null;
-    final actionStyle = ackwrapButtonStyle(
-      context,
-      size: AckwrapButtonSize.action,
-    );
+    final actionStyle =
+        ackwrapButtonStyle(context, size: AckwrapButtonSize.action).copyWith(
+          minimumSize: WidgetStatePropertyAll(
+            Size(52, AckwrapTokens.of(context).controlHeight(32)),
+          ),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          ),
+        );
     return AckwrapDialog(
+      focusClose: true,
+      reserveScrollbarSpace: true,
       panelKey: const ValueKey('subscription-dialog-panel'),
       title: Text(_editing ? '编辑订阅' : '添加订阅'),
       content: Form(
