@@ -1,9 +1,10 @@
 part of 'overview_page.dart';
 
 class _CoreControlPanel extends StatelessWidget {
-  const _CoreControlPanel({required this.session});
+  const _CoreControlPanel({required this.session, required this.settings});
 
   final DesktopSession session;
+  final DesktopSettingsApi? settings;
 
   @override
   Widget build(BuildContext context) {
@@ -109,6 +110,14 @@ class _CoreControlPanel extends StatelessWidget {
                             : null,
                         icon: Icon(icon, size: 16),
                         label: Text(label),
+                      ),
+                    if (settings case final api?)
+                      OutlinedButton.icon(
+                        onPressed: pending == null
+                            ? () => showRestartSchedule(context, api)
+                            : null,
+                        icon: const Icon(Icons.schedule_outlined, size: 16),
+                        label: const Text('定时重启'),
                       ),
                   ],
                 ),

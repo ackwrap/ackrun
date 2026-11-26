@@ -17,6 +17,31 @@ class _LogsPageState extends State<LogsPage> {
   String _query = '';
   _LogFilter _filter = _LogFilter.all;
 
+  Future<void> _confirmClear() async {
+    final session = widget.session;
+    final owner = session.connectionIdentity;
+    final source = session.logSource;
+    final label = source == LogSource.core ? '核心' : '应用';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('清空$label日志？'),
+        content: const Text('将清空本机后端中这一类的日志记录，不影响另一类。此操作不可撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('确认清空'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) session.clearVisibleLogs(owner, source);
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
@@ -29,6 +54,9 @@ class _LogsPageState extends State<LogsPage> {
           final level = entry.level.toLowerCase();
           final matchesLevel = switch (_filter) {
             _LogFilter.all => true,
+            _LogFilter.trace => level == 'trace',
+            _LogFilter.debug => level == 'debug',
+            _LogFilter.info => level == 'info',
             _LogFilter.warning => const {'warning', 'warn'}.contains(level),
             _LogFilter.error => const {
               'error',
@@ -73,6 +101,11 @@ class _LogsPageState extends State<LogsPage> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              OutlinedButton.icon(
+                onPressed: session.canClearLogs ? _confirmClear : null,
+                icon: const Icon(Icons.delete_outline, size: 17),
+                label: const Text('清空'),
+              ),
             ],
           ),
         ),
@@ -100,6 +133,9 @@ class _LogsPageState extends State<LogsPage> {
                 onSelected: (value) => setState(() => _filter = value),
                 itemBuilder: (context) => const [
                   PopupMenuItem(value: _LogFilter.all, child: Text('全部级别')),
+                  PopupMenuItem(value: _LogFilter.trace, child: Text('Trace')),
+                  PopupMenuItem(value: _LogFilter.debug, child: Text('Debug')),
+                  PopupMenuItem(value: _LogFilter.info, child: Text('Info')),
                   PopupMenuItem(value: _LogFilter.warning, child: Text('仅警告')),
                   PopupMenuItem(value: _LogFilter.error, child: Text('仅错误')),
                 ],
@@ -157,7 +193,7 @@ class _LogsPageState extends State<LogsPage> {
   }
 }
 
-enum _LogFilter { all, warning, error }
+enum _LogFilter { all, trace, debug, info, warning, error }
 
 class _LogRow extends StatelessWidget {
   const _LogRow({required this.entry});

@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../ackwrap_api.dart' show ApiException;
+import '../ackwrap_api.dart' show ApiException, isConfigCidr;
 import '../management_api.dart';
 import 'shared.dart' show InlineNotice;
 
 part 'configuration_files.dart';
+part 'configuration_generation.dart';
 part 'configuration_modes.dart';
 
 class ConfigurationPage extends StatefulWidget {
@@ -37,7 +38,12 @@ typedef _Notice = ({String message, bool isError});
 class _ConfigurationPageState extends State<ConfigurationPage> {
   final _generationForm = GlobalKey<FormState>();
   final _port = TextEditingController();
+  final _tun4 = TextEditingController();
+  final _tun6 = TextEditingController();
+  String? _outbound;
+  String? _logLevel;
   _ConfigRead<List<DesktopConfigFile>>? _files;
+  _ConfigRead<ConfigGenerationDefaults>? _generationDefaults;
   _ConfigRead<String>? _proxyMode;
   _ConfigRead<String>? _inboundMode;
   _Notice? _notice;
@@ -45,7 +51,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   bool _refreshRequested = false;
   String? _pending;
   bool _awaitingInput = false;
-  bool _candidateReady = false;
+  Map<ConfigModule, int>? _preview;
   String _lastSaveName = '';
 
   bool get _busy => _reading || _pending != null;
@@ -68,6 +74,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   @override
   void dispose() {
     _port.dispose();
+    _tun4.dispose();
+    _tun6.dispose();
     super.dispose();
   }
 
@@ -90,16 +98,18 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   Future<void> _readSnapshot() async {
     final api = widget.api;
-    final (files, proxy, inbound) = await (
+    final (files, proxy, inbound, defaults) = await (
       _read(api.listConfigFiles, '读取配置文件失败，请刷新重试。'),
       _read(api.getProxyMode, '读取代理模式失败，请刷新重试。'),
       _read(api.getInboundMode, '读取入站模式失败，请刷新重试。'),
+      _read(api.getGenerationDefaults, '无法读取生成参数，请刷新重试。'),
     ).wait;
     if (!mounted) return;
     setState(() {
       _files = files;
       _proxyMode = proxy;
       _inboundMode = inbound;
+      _generationDefaults = defaults;
     });
   }
 
@@ -187,9 +197,9 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   }
 
   void _invalidateCandidate() {
-    if (!_candidateReady) return;
+    if (_preview == null) return;
     setState(() {
-      _candidateReady = false;
+      _preview = null;
       _notice = null;
     });
   }
@@ -205,22 +215,32 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   Future<void> _generate() async {
     if (_busy || !(_generationForm.currentState?.validate() ?? false)) return;
-    final mixedPort = int.tryParse(_port.text.trim());
+    String? optional(TextEditingController controller) {
+      final value = controller.text.trim();
+      return value.isEmpty ? null : value;
+    }
+
     await _perform(
       pending: '正在生成并校验配置…',
       failure: '未能生成并通过校验。请检查服务设置或查看日志后重试。',
       action: (api) async {
         _invalidateCandidate();
-        await api.generateConfiguration(mixedPort: mixedPort);
+        final preview = await api.generateConfiguration(
+          mixedPort: int.tryParse(_port.text.trim()),
+          outbound: _outbound,
+          logLevel: _logLevel,
+          tunIpv4: optional(_tun4),
+          tunIpv6: optional(_tun6),
+        );
         if (!mounted) return null;
-        setState(() => _candidateReady = true);
+        setState(() => _preview = preview);
         return '候选配置已校验，尚未保存或重载。';
       },
     );
   }
 
   Future<void> _save() async {
-    if (_busy || !_candidateReady) return;
+    if (_busy || _preview == null) return;
     await _perform(
       pending: '正在准备或保存生成配置…',
       failure: '未确认保存结果。请检查文件列表；如未保存，请重新生成校验后再试。',
@@ -322,9 +342,22 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
               final generator = _GeneratePanel(
                 formKey: _generationForm,
                 port: _port,
+                tunIpv4: _tun4,
+                tunIpv6: _tun6,
+                outbound: _outbound,
+                level: _logLevel,
+                defaults: _generationDefaults,
                 busy: _busy,
-                candidateReady: _candidateReady,
-                onPortChanged: _invalidateCandidate,
+                candidateReady: _preview != null,
+                onParametersChanged: _invalidateCandidate,
+                onOutbound: (value) {
+                  setState(() => _outbound = value);
+                  _invalidateCandidate();
+                },
+                onLevel: (value) {
+                  setState(() => _logLevel = value);
+                  _invalidateCandidate();
+                },
                 onGenerate: _generate,
                 onSave: _save,
               );
@@ -363,6 +396,10 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                     modes,
                   ],
                   const SizedBox(height: 14),
+                  if (_preview case final preview?) ...[
+                    _ConfigPreviewPanel(counts: preview),
+                    const SizedBox(height: 14),
+                  ],
                   _FilesPanel(
                     files: _files,
                     enabled: !_busy,

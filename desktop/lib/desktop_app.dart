@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
 
 import 'ackwrap_api.dart';
+import 'desktop_settings_api.dart';
+import 'dns_api.dart';
+import 'library_options_api.dart';
+import 'routing_api.dart';
+import 'workspace_request.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
 import 'ui/desktop_session.dart';
 import 'ui/desktop_theme.dart';
+import 'ui/dns_page.dart';
 import 'ui/logs_page.dart';
 import 'ui/overview_page.dart';
 import 'ui/proxy_groups_page.dart';
+import 'ui/routing_page.dart';
+import 'ui/settings_page.dart';
 import 'ui/shared.dart';
 import 'ui/sources_page.dart';
 import 'ui/window_title_bar.dart';
@@ -82,21 +90,40 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
   );
 }
 
+const _sidebarPages = [
+  DesktopPage.overview,
+  DesktopPage.subscriptions,
+  DesktopPage.nodes,
+  DesktopPage.routing,
+  DesktopPage.dns,
+  DesktopPage.configuration,
+  DesktopPage.logs,
+  DesktopPage.settings,
+];
+
 extension _Destination on DesktopPage {
   String get label => switch (this) {
     DesktopPage.overview => '控制面板',
     DesktopPage.groups => '策略组',
-    DesktopPage.sources => '订阅与节点',
-    DesktopPage.configuration => '配置',
+    DesktopPage.subscriptions => '订阅管理',
+    DesktopPage.nodes => '节点管理',
+    DesktopPage.routing => '规则管理',
+    DesktopPage.dns => 'DNS 管理',
+    DesktopPage.configuration => '配置生成',
     DesktopPage.logs => '日志',
+    DesktopPage.settings => '设置',
   };
 
   IconData get icon => switch (this) {
     DesktopPage.overview => Icons.dashboard_outlined,
     DesktopPage.groups => Icons.layers_outlined,
-    DesktopPage.sources => Icons.hub_outlined,
-    DesktopPage.configuration => Icons.description_outlined,
+    DesktopPage.subscriptions => Icons.rss_feed_rounded,
+    DesktopPage.nodes => Icons.hub_outlined,
+    DesktopPage.routing => Icons.rule_rounded,
+    DesktopPage.dns => Icons.dns_outlined,
+    DesktopPage.configuration => Icons.integration_instructions_outlined,
     DesktopPage.logs => Icons.monitor_heart_outlined,
+    DesktopPage.settings => Icons.settings_outlined,
   };
 }
 
@@ -114,6 +141,21 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   DesktopSession get session => widget.session;
   int _refreshRevision = 0;
   bool? _railExpanded;
+  WorkspaceRequest? _workspaceRequest;
+  RoutingApi? _routing;
+  DnsApi? _dns;
+  LibraryOptionsApi? _libraryOptions;
+  DesktopSettingsApi? _settings;
+
+  void _bindWorkspace() {
+    final request = session.workspaceRequest;
+    if (identical(request, _workspaceRequest)) return;
+    _workspaceRequest = request;
+    _routing = request == null ? null : RoutingApi(request);
+    _dns = request == null ? null : DnsApi(request);
+    _libraryOptions = request == null ? null : LibraryOptionsApi(request);
+    _settings = request == null ? null : DesktopSettingsApi(request);
+  }
 
   Future<void> _editConnection() async {
     final result = await showDialog<ConnectionSettings>(
@@ -131,20 +173,46 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   }
 
   Widget _page() => switch (session.page) {
-    DesktopPage.overview => OverviewPage(session: session),
+    DesktopPage.overview => OverviewPage(session: session, settings: _settings),
     DesktopPage.groups => ProxyGroupsPage(
       key: ValueKey(session.connectionIdentity),
       session: session,
     ),
-    DesktopPage.sources => switch (session.libraryApi) {
+    DesktopPage.subscriptions ||
+    DesktopPage.nodes => switch (session.libraryApi) {
       final api? => SourcesPage(
+        key: ValueKey(session.connectionIdentity),
+        api: api,
+        optionsApi: _libraryOptions,
+        showNodes: session.page == DesktopPage.nodes,
+        refreshRevision: _refreshRevision,
+      ),
+      null => const PagePlaceholder(
+        message: '连接本机服务后可管理订阅与节点。',
+        icon: Icons.hub_outlined,
+      ),
+    },
+    DesktopPage.routing => switch (_routing) {
+      final api? => RoutingPage(
+        key: ValueKey(session.connectionIdentity),
+        api: api,
+        refreshRevision: _refreshRevision,
+        onOpenConfiguration: () => session.goTo(DesktopPage.configuration),
+      ),
+      null => const PagePlaceholder(
+        message: '连接本机服务后可管理路由规则。',
+        icon: Icons.rule_rounded,
+      ),
+    },
+    DesktopPage.dns => switch (_dns) {
+      final api? => DnsPage(
         key: ValueKey(session.connectionIdentity),
         api: api,
         refreshRevision: _refreshRevision,
       ),
       null => const PagePlaceholder(
-        message: '连接支持订阅管理的本机 Ackwrap 服务后可使用。',
-        icon: Icons.article_outlined,
+        message: '连接本机服务后可管理 DNS。',
+        icon: Icons.dns_outlined,
       ),
     },
     DesktopPage.configuration => switch (session.configApi) {
@@ -163,6 +231,13 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       ),
     },
     DesktopPage.logs => LogsPage(session: session),
+    DesktopPage.settings => SettingsPage(
+      key: ValueKey(session.connectionIdentity),
+      api: _settings,
+      endpoint: session.endpoint,
+      refreshRevision: _refreshRevision,
+      onConnection: _editConnection,
+    ),
   };
 
   @override
@@ -170,75 +245,83 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     listenable: session,
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
+        _bindWorkspace();
         final hasRail = constraints.maxWidth >= 650;
         final expanded = _railExpanded ?? constraints.maxWidth >= 960;
         final page = session.page;
-        final inConfiguration = page == DesktopPage.configuration;
+        final inSettings = page == DesktopPage.settings;
         return Scaffold(
-          body: SafeArea(
-            child: Row(
-              children: [
-                if (hasRail)
-                  _WorkspaceRail(
-                    selected: page,
-                    expanded: expanded,
-                    onSelect: session.goTo,
-                    onToggle: () => setState(() => _railExpanded = !expanded),
-                  ),
-                Expanded(
-                  key: const ValueKey('workspace-body'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _WorkspaceHeader(
-                        page: page,
-                        refresh: session.endpoint == null ? null : _refresh,
-                        changeTheme: widget.changeTheme,
-                        configureConnection: inConfiguration
-                            ? _editConnection
-                            : null,
+          drawer: hasRail
+              ? null
+              : Drawer(
+                  width: 216,
+                  child: SafeArea(
+                    child: Builder(
+                      builder: (context) => _WorkspaceRail(
+                        selected: page,
+                        expanded: true,
+                        onSelect: (destination) {
+                          Scaffold.of(context).closeDrawer();
+                          session.goTo(destination);
+                        },
                       ),
-                      if (session.connectionError case final error?)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                          child: InlineNotice(
-                            message: error,
-                            isError: true,
-                            actionLabel: inConfiguration ? null : '连接设置',
-                            onAction: inConfiguration ? null : _editConnection,
-                          ),
-                        ),
-                      Expanded(child: _page()),
-                      if (session.lastOperation case final operation?)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                          child: InlineNotice(
-                            message: operation.message,
-                            isError: !operation.succeeded,
-                            onDismiss: session.clearOperation,
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
-              ],
+          body: Builder(
+            builder: (context) => SafeArea(
+              child: Row(
+                children: [
+                  if (hasRail)
+                    _WorkspaceRail(
+                      selected: page,
+                      expanded: expanded,
+                      onSelect: session.goTo,
+                      onToggle: () => setState(() => _railExpanded = !expanded),
+                    ),
+                  Expanded(
+                    key: const ValueKey('workspace-body'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _WorkspaceHeader(
+                          page: page,
+                          refresh: session.endpoint == null ? null : _refresh,
+                          changeTheme: widget.changeTheme,
+                          openNavigation: hasRail
+                              ? null
+                              : () => Scaffold.of(context).openDrawer(),
+                          goBack: page == DesktopPage.groups
+                              ? () => session.goTo(DesktopPage.overview)
+                              : null,
+                        ),
+                        if (session.connectionError case final error?)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                            child: InlineNotice(
+                              message: error,
+                              isError: true,
+                              actionLabel: inSettings ? null : '连接设置',
+                              onAction: inSettings ? null : _editConnection,
+                            ),
+                          ),
+                        Expanded(child: _page()),
+                        if (session.lastOperation case final operation?)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                            child: InlineNotice(
+                              message: operation.message,
+                              isError: !operation.succeeded,
+                              onDismiss: session.clearOperation,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          bottomNavigationBar: hasRail
-              ? null
-              : NavigationBar(
-                  height: 60,
-                  selectedIndex: page.index,
-                  onDestinationSelected: (index) =>
-                      session.goTo(DesktopPage.values[index]),
-                  destinations: [
-                    for (final page in DesktopPage.values)
-                      NavigationDestination(
-                        icon: Icon(page.icon, size: 21),
-                        label: page == DesktopPage.sources ? '订阅' : page.label,
-                      ),
-                  ],
-                ),
         );
       },
     ),
@@ -250,13 +333,15 @@ class _WorkspaceHeader extends StatelessWidget {
     required this.page,
     required this.refresh,
     required this.changeTheme,
-    required this.configureConnection,
+    this.openNavigation,
+    this.goBack,
   });
 
   final DesktopPage page;
   final VoidCallback? refresh;
   final ValueChanged<Brightness> changeTheme;
-  final VoidCallback? configureConnection;
+  final VoidCallback? openNavigation;
+  final VoidCallback? goBack;
 
   @override
   Widget build(BuildContext context) {
@@ -266,6 +351,18 @@ class _WorkspaceHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 9, 18, 8),
       child: Row(
         children: [
+          if (openNavigation case final open?)
+            IconButton(
+              tooltip: '展开导航',
+              icon: const Icon(Icons.menu_rounded),
+              onPressed: open,
+            ),
+          if (goBack case final back?)
+            IconButton(
+              tooltip: '返回控制面板',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: back,
+            ),
           Expanded(
             child: Text(
               page.label,
@@ -299,14 +396,6 @@ class _WorkspaceHeader extends StatelessWidget {
               icon: const Icon(Icons.refresh_rounded),
               onPressed: refresh,
             ),
-          if (configureConnection case final openSettings?) ...[
-            const SizedBox(width: 4),
-            TextButton.icon(
-              icon: const Icon(Icons.settings_ethernet_rounded, size: 18),
-              label: const Text('连接设置'),
-              onPressed: openSettings,
-            ),
-          ],
         ],
       ),
     );
@@ -318,13 +407,13 @@ class _WorkspaceRail extends StatelessWidget {
     required this.selected,
     required this.expanded,
     required this.onSelect,
-    required this.onToggle,
+    this.onToggle,
   });
 
   final DesktopPage selected;
   final bool expanded;
   final ValueChanged<DesktopPage> onSelect;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -374,29 +463,33 @@ class _WorkspaceRail extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(9, 10, 9, 0),
                   children: [
-                    for (final page in DesktopPage.values)
+                    for (final page in _sidebarPages)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: _RailItem(
                           page: page,
                           expanded: expanded,
-                          selected: page == selected,
+                          selected:
+                              page == selected ||
+                              (page == DesktopPage.overview &&
+                                  selected == DesktopPage.groups),
                           onTap: () => onSelect(page),
                         ),
                       ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: expanded ? '收起侧栏' : '展开侧栏',
-                icon: Icon(
-                  expanded
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                  size: 20,
+              if (onToggle != null)
+                IconButton(
+                  tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                  icon: Icon(
+                    expanded
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 20,
+                  ),
+                  onPressed: onToggle,
                 ),
-                onPressed: onToggle,
-              ),
               const SizedBox(height: 5),
             ],
           ),

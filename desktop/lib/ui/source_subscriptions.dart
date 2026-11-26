@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../library_options_api.dart';
 import '../management_api.dart';
 import 'shared.dart';
+import 'source_import_dialog.dart';
 import 'source_subscription_dialog.dart';
 import 'source_widgets.dart';
 
@@ -13,9 +15,11 @@ class SourceSubscriptions extends StatefulWidget {
     required this.api,
     required this.active,
     required this.refreshRevision,
+    this.optionsApi,
   });
 
   final LibraryApi api;
+  final LibraryOptionsApi? optionsApi;
   final bool active;
   final int refreshRevision;
 
@@ -30,6 +34,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   final _awaitingSync = <int, (String, DateTime?)>{};
 
   List<DesktopSubscription>? _items;
+  List<LibraryUserAgent>? _userAgents;
+  bool _presetsUnavailable = false;
+  int _presetReadVersion = 0;
   bool _loading = true;
   bool _readFailed = false;
   int _readVersion = 0;
@@ -41,7 +48,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    if (widget.active) unawaited(_refresh());
   }
 
   @override
@@ -50,8 +57,10 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     if (!widget.active) {
       _poll?.cancel();
     } else if (!oldWidget.active ||
-        oldWidget.refreshRevision != widget.refreshRevision) {
-      unawaited(_load());
+        oldWidget.refreshRevision != widget.refreshRevision ||
+        oldWidget.optionsApi != widget.optionsApi) {
+      if (oldWidget.optionsApi != widget.optionsApi) _userAgents = null;
+      unawaited(_refresh());
     }
   }
 
@@ -62,6 +71,34 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     super.dispose();
   }
 
+  Future<void> _refresh() async {
+    await Future.wait([_load(), if (_userAgents == null) _loadUserAgents()]);
+  }
+
+  Future<void> _loadUserAgents() async {
+    final api = widget.optionsApi;
+    if (api == null) return;
+    final version = ++_presetReadVersion;
+    try {
+      final presets = await api.listUserAgents();
+      if (!mounted ||
+          version != _presetReadVersion ||
+          api != widget.optionsApi) {
+        return;
+      }
+      setState(() {
+        _userAgents = presets;
+        _presetsUnavailable = false;
+      });
+    } catch (_) {
+      if (mounted &&
+          version == _presetReadVersion &&
+          api == widget.optionsApi) {
+        setState(() => _presetsUnavailable = true);
+      }
+    }
+  }
+
   Future<void> _load({bool followUp = false}) async {
     _poll?.cancel();
     final version = ++_readVersion;
@@ -70,7 +107,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       _readFailed = false;
     });
     try {
-      final items = await widget.api.listSubscriptions();
+      final items =
+          await (widget.optionsApi?.listSubscriptions() ??
+              widget.api.listSubscriptions());
       if (!mounted || version != _readVersion) return;
       final byId = {for (final item in items) item.id: item};
       setState(() {
@@ -157,9 +196,19 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   Future<void> _edit([DesktopSubscription? item]) async {
     if (!_canWrite || (item != null && !_canManage(item))) return;
     _poll?.cancel();
+    final optionsApi = widget.optionsApi;
     final draft = await _dialogs.show<SubscriptionDraft>(
       context,
-      (context) => SourceSubscriptionDialog(existing: item),
+      (context) => SourceSubscriptionDialog(
+        existing: item,
+        options: item is LibrarySubscription
+            ? item.options
+            : optionsApi == null
+            ? null
+            : const LibrarySubscriptionOptions(),
+        userAgents: _userAgents ?? const [],
+        presetsUnavailable: _presetsUnavailable,
+      ),
     );
     if (!mounted) return;
     _schedulePoll();
@@ -167,23 +216,64 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
 
     final existing = item == null ? null : _find(item.id);
     if (!_canWrite ||
+        optionsApi != widget.optionsApi ||
         (item != null && (existing == null || !_canManage(existing)))) {
       setState(() {
         _notice = (message: '订阅状态已变化，请刷新后重试。', isError: true);
       });
       return;
     }
+    var startsSync = draft.url != null;
     await _write(
       working: '正在保存订阅…',
       success: '订阅已保存。',
-      failure: '无法保存订阅，请核对名称和链接后重试。',
-      request: () => widget.api.saveSubscription(
-        existing: existing,
-        name: draft.name,
-        url: draft.url,
-      ),
-      onAccepted: draft.url == null ? null : () => _followUps = _maxFollowUps,
+      failure: '无法保存订阅，请核对链接与同步设置后重试。',
+      request: () async {
+        final options = draft.options;
+        if (optionsApi != null && options != null) {
+          startsSync = await optionsApi.saveSubscription(
+            id: existing?.id,
+            name: draft.name,
+            url: draft.url,
+            options: options,
+          );
+        } else {
+          await widget.api.saveSubscription(
+            existing: existing,
+            name: draft.name,
+            url: draft.url,
+          );
+        }
+      },
+      onAccepted: () {
+        if (!startsSync) return;
+        if (optionsApi != null && existing != null) {
+          _awaitingSync[existing.id] = (existing.syncStatus, existing.lastSync);
+        }
+        _followUps = _maxFollowUps;
+      },
     );
+  }
+
+  Future<void> _openImport() async {
+    if (!_canWrite) return;
+    _poll?.cancel();
+    final count = await _dialogs.show<int>(
+      context,
+      (context) => SourceImportDialog(
+        api: widget.api,
+        canUse: () => mounted && widget.active,
+      ),
+    );
+    if (!mounted) return;
+    if (count == null) {
+      _schedulePoll();
+      return;
+    }
+    setState(() {
+      _notice = (message: '已导入 $count 个节点到手动节点库。', isError: false);
+    });
+    if (widget.active) await _load();
   }
 
   Future<void> _delete(DesktopSubscription item) async {
@@ -253,46 +343,68 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final items = _items;
-    final remote = (items ?? const <DesktopSubscription>[]).where(
-      (item) => !item.isManual,
-    );
+    final remote =
+        items?.where((item) => !item.isManual).toList() ??
+        const <DesktopSubscription>[];
+    final manualCount =
+        items?.where((item) => item.isManual).firstOrNull?.nodeCount ?? 0;
     final canSyncAll =
         _canWrite &&
         !_readFailed &&
         remote.isNotEmpty &&
         remote.every(_isAvailable);
+    final status = Text(
+      _action ??
+          (items == null
+              ? '订阅来源'
+              : '${remote.length} 个订阅来源'
+                    '${manualCount == 0 ? '' : ' · $manualCount 个手动节点'}'),
+      style: theme.textTheme.labelLarge?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SourceIconButton(
+          label: '刷新订阅',
+          icon: Icons.refresh,
+          onPressed: _loading ? null : _refresh,
+        ),
+        OutlinedButton(
+          onPressed: canSyncAll ? () => _sync(null) : null,
+          child: const Text('同步全部'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _canWrite ? _openImport : null,
+          icon: const Icon(Icons.upload_outlined, size: 17),
+          label: const Text('本地订阅导入'),
+        ),
+        FilledButton.icon(
+          onPressed: _canWrite ? _edit : null,
+          icon: const Icon(Icons.add, size: 17),
+          label: const Text('添加订阅'),
+        ),
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _action ?? (items == null ? '订阅来源' : '${items.length} 个订阅来源'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+        LayoutBuilder(
+          builder: (context, constraints) =>
+              constraints.maxWidth < MediaQuery.textScalerOf(context).scale(620)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [status, actions],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: status),
+                    actions,
+                  ],
                 ),
-              ),
-            ),
-            SourceIconButton(
-              label: '刷新订阅',
-              icon: Icons.refresh,
-              onPressed: _loading ? null : _load,
-            ),
-            const SizedBox(width: 4),
-            OutlinedButton(
-              onPressed: canSyncAll ? () => _sync(null) : null,
-              child: const Text('同步全部'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: _canWrite ? _edit : null,
-              icon: const Icon(Icons.add, size: 17),
-              label: const Text('添加订阅'),
-            ),
-          ],
         ),
         if (_notice case final notice?)
           Padding(
@@ -307,12 +419,12 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         Expanded(
           child: SourceListPanel(
             resource: '订阅',
-            emptyMessage: '还没有订阅。添加订阅链接，或前往「节点」手动导入。',
+            emptyMessage: '还没有订阅。可添加外部订阅或从本地导入节点。',
             emptyIcon: Icons.rss_feed,
             loading: _loading,
             readFailed: _readFailed,
-            onRetry: _load,
-            list: items != null && items.isNotEmpty ? _buildList(items) : null,
+            onRetry: _refresh,
+            list: remote.isNotEmpty ? _buildList(remote) : null,
           ),
         ),
       ],
@@ -356,9 +468,6 @@ class _SubscriptionRow extends StatelessWidget {
   final VoidCallback? onDelete;
 
   Widget _status() {
-    if (item.isManual) {
-      return const StatusPill(label: '本地分组', icon: Icons.lock_outline);
-    }
     if (awaitingSync && item.syncStatus != 'syncing') {
       return const StatusPill(label: '已提交', icon: Icons.schedule);
     }
@@ -387,37 +496,59 @@ class _SubscriptionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = sourceLabel(item.name, item.isManual ? '手动导入' : '未命名订阅');
+    final details = item is LibrarySubscription
+        ? item as LibrarySubscription
+        : null;
+    final name = sourceLabel(item.name, '未命名订阅');
     final subtitle =
         '${item.nodeCount} 个节点'
-        '${item.isManual ? '' : ' · ${_lastSyncLabel(item.lastSync)}'}';
+        '${details == null ? '' : ' · ${_scheduleLabel(details.options)}'}'
+        ' · ${_lastSyncLabel(item.lastSync)}';
     return SourceRow(
       title: name,
       subtitle: subtitle,
-      icon: item.isManual ? Icons.folder_outlined : Icons.rss_feed,
-      accent: item.isManual,
+      detail: details == null ? null : _subscriptionUsage(details),
+      icon: Icons.rss_feed,
       status: _status(),
-      actions: item.isManual
-          ? const []
-          : [
-              SourceIconButton(
-                label: '同步订阅',
-                icon: Icons.sync,
-                onPressed: onSync,
-              ),
-              SourceIconButton(
-                label: '编辑订阅',
-                icon: Icons.edit_outlined,
-                onPressed: onEdit,
-              ),
-              SourceIconButton(
-                label: '删除订阅',
-                icon: Icons.delete_outline,
-                onPressed: onDelete,
-              ),
-            ],
+      actions: [
+        SourceIconButton(label: '同步订阅', icon: Icons.sync, onPressed: onSync),
+        SourceIconButton(
+          label: '编辑订阅',
+          icon: Icons.edit_outlined,
+          onPressed: onEdit,
+        ),
+        SourceIconButton(
+          label: '删除订阅',
+          icon: Icons.delete_outline,
+          onPressed: onDelete,
+        ),
+      ],
     );
   }
+}
+
+String _scheduleLabel(LibrarySubscriptionOptions options) {
+  final time = LibrarySubscriptionOptions.isClockTime(options.time)
+      ? options.time
+      : '时间未设置';
+  return switch (options.mode) {
+    SubscriptionSyncMode.off => '自动同步关闭',
+    SubscriptionSyncMode.daily => '每天 $time',
+    SubscriptionSyncMode.weekly =>
+      '每周${subscriptionWeekdays[options.day.clamp(1, 7) - 1].substring(1)} $time',
+    SubscriptionSyncMode.monthly => '每月 ${options.day.clamp(1, 31)} 日 $time',
+  };
+}
+
+String? _subscriptionUsage(LibrarySubscription item) {
+  String gib(int bytes) => (bytes / (1 << 30)).toStringAsFixed(1);
+  final expiry = item.expiresAt?.toLocal();
+  final fields = [
+    if (item.trafficTotalBytes > 0 && item.trafficUsedBytes >= 0)
+      '流量 ${gib(item.trafficUsedBytes)} / ${gib(item.trafficTotalBytes)} GiB',
+    if (expiry != null) '到期 ${expiry.year}/${expiry.month}/${expiry.day}',
+  ];
+  return fields.isEmpty ? null : fields.join(' · ');
 }
 
 String _lastSyncLabel(DateTime? time) {

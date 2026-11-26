@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../library_options_api.dart';
 import 'shared.dart';
 
 typedef SourceNotice = ({String message, bool isError});
@@ -73,12 +74,14 @@ class SourceRow extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.status,
+    this.detail,
     this.accent = false,
     this.actions = const [],
   });
 
   final String title;
   final String subtitle;
+  final String? detail;
   final IconData icon;
   final Widget status;
   final bool accent;
@@ -110,6 +113,15 @@ class SourceRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
+              if (detail case final description?)
+                Text(
+                  description,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
             ],
           ),
         ),
@@ -234,22 +246,8 @@ class _ReadFailure extends StatelessWidget {
   }
 }
 
-// Parser-generated names can themselves be connection addresses. Do not render
-// obvious addresses or links even if the API passed them as display labels.
-final _connectionLabel = RegExp(
-  r'://|@|::|(?:[a-f0-9]{1,4}:){2,}|(?:\d{1,3}\.){3}\d{1,3}'
-  r'|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*\b|\b[a-z0-9-]+:\d+\b|\blocalhost\b',
-  caseSensitive: false,
-);
-
-String sourceLabel(String value, String fallback) {
-  final label = value.trim();
-  return label.isEmpty ||
-          label.startsWith('{') ||
-          _connectionLabel.hasMatch(label)
-      ? fallback
-      : label;
-}
+String sourceLabel(String value, String fallback) =>
+    libraryDisplayLabel(value, fallback);
 
 /// Owns a single modal route so replacement of this connection also removes
 /// its dialog (including any unsaved secret input).

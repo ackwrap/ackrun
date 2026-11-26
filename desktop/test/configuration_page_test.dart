@@ -63,22 +63,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
 
-    final port = find.byType(TextFormField);
+    final port = find.byKey(const ValueKey('generation-mixed-port'));
     await tester.enterText(port, '70000');
     await _tap(tester, '生成并校验');
     expect(find.textContaining('1–65535'), findsOneWidget);
     expect(api.generatedPorts, isEmpty);
 
     await tester.enterText(port, '8100');
+    await _tapDropdown(tester, 'generation-outbound', '策略（proxy）');
+    final tun = find.byKey(const ValueKey('generation-tun-ipv4'));
+    await tester.enterText(tun, 'fd00::1/126');
+    await _tap(tester, '生成并校验');
+    expect(api.generatedPorts, isEmpty);
+    expect(find.text('请输入相应地址族的 CIDR。'), findsOneWidget);
+    await tester.enterText(tun, '198.18.0.1/30');
     await _tap(tester, '生成并校验');
     expect(api.generatedPorts, [8100]);
+    expect(api.generatedOutbounds, ['proxy']);
+    expect(api.generatedTunIpv4, ['198.18.0.1/30']);
     expect(api.savedNames, isEmpty);
     expect(find.text('候选已校验，可保存'), findsOneWidget);
+    expect(find.text('模块化配置预览'), findsOneWidget);
+    expect(find.text('路由规则 3'), findsOneWidget);
     expect(changes, 0);
 
     await tester.enterText(port, '8101');
     await tester.pumpAndSettle();
     expect(_outlinedButton(tester, '保存为 JSON').onPressed, isNull);
+    expect(find.text('模块化配置预览'), findsNothing);
     expect(find.textContaining('候选配置已校验'), findsNothing);
     await _tap(tester, '生成并校验');
     expect(api.generatedPorts, [8100, 8101]);
@@ -333,6 +345,15 @@ Future<void> _tap(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _tapDropdown(WidgetTester tester, String key, String value) async {
+  final target = find.byKey(ValueKey(key));
+  await tester.ensureVisible(target);
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(value).hitTestable().last);
+  await tester.pumpAndSettle();
+}
+
 OutlinedButton _outlinedButton(WidgetTester tester, String text) =>
     tester.widget(find.widgetWithText(OutlinedButton, text));
 
@@ -343,6 +364,8 @@ class _FakeConfigApi implements DesktopConfigApi {
   final _fileNames = ['primary.json', 'alternate.json'];
   final selectedNames = <String>[];
   final generatedPorts = <int?>[];
+  final generatedOutbounds = <String?>[];
+  final generatedTunIpv4 = <String?>[];
   final savedNames = <String>[];
   final proxyWrites = <String>[];
   final inboundWrites = <String>[];
@@ -398,8 +421,26 @@ class _FakeConfigApi implements DesktopConfigApi {
   }
 
   @override
-  Future<void> generateConfiguration({int? mixedPort}) async {
+  Future<ConfigGenerationDefaults> getGenerationDefaults() async => (
+    outbound: 'direct',
+    mixedPort: 7890,
+    logLevel: 'info',
+    tunIpv4: '198.18.0.1/30',
+    tunIpv6: 'fd00::1/126',
+  );
+
+  @override
+  Future<Map<ConfigModule, int>> generateConfiguration({
+    int? mixedPort,
+    String? outbound,
+    String? logLevel,
+    String? tunIpv4,
+    String? tunIpv6,
+  }) async {
     generatedPorts.add(mixedPort);
+    generatedOutbounds.add(outbound);
+    generatedTunIpv4.add(tunIpv4);
+    return const {ConfigModule.routingRules: 3};
   }
 
   @override

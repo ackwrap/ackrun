@@ -4,6 +4,11 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/desktop_settings_api.dart';
+import 'package:ackwrap_desktop/dns_api.dart';
+import 'package:ackwrap_desktop/library_options_api.dart';
+import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/routing_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -120,6 +125,23 @@ void main() {
         final usage = await api.getUsage();
         expect(usage.monthlyBytes, 0);
         expect(usage.subscriptionBytes, 0);
+        final settings = DesktopSettingsApi(api.workspaceRequest);
+        final schedule = await settings.getRestartSchedule();
+        final off = (
+          mode: RestartMode.off,
+          time: schedule.time,
+          weekday: schedule.weekday,
+        );
+        expect(await settings.setRestartSchedule(off), off);
+        expect(await settings.getRestartSchedule(), off);
+        await settings.setNtp((
+          enabled: false,
+          server: '127.0.0.1',
+          port: 123,
+          interval: '30m',
+          detour: 'direct',
+        ));
+        expect((await settings.getNtp()).enabled, isFalse);
         await api.setInboundMode('mixed');
         expect(await api.getInboundMode(), 'mixed');
         await api.setProxyMode('direct');
@@ -191,6 +213,9 @@ void main() {
         expect(await api.getLogs(LogSource.app), isNotEmpty);
         await api.runCoreAction(CoreAction.stop);
         expect((await api.getRuntime()).status, 'stopped');
+        await api.clearLogs(LogSource.core);
+        expect(await api.getLogs(LogSource.core), isEmpty);
+        expect(await api.getLogs(LogSource.app), isNotEmpty);
         await api.runCoreAction(CoreAction.reload);
         expect((await api.getRuntime()).status, 'stopped');
         verified = false;
@@ -209,6 +234,13 @@ void main() {
           )).items.single.enabled,
           isFalse,
         );
+        final library = LibraryOptionsApi(api.workspaceRequest);
+        expect((await library.getNodeFacets()).total, 1);
+        expect(
+          (await library.listNodes(enabled: false)).items.single.uid,
+          node.uid,
+        );
+        expect((await library.listNodes(enabled: true)).total, 0);
 
         final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         try {
@@ -229,10 +261,21 @@ void main() {
             );
             if (subscription.syncStatus == 'updated') {
               expect(subscription.nodeCount, 1);
-              await api.saveSubscription(
-                existing: subscription,
+              final syncStarted = await library.saveSubscription(
+                id: subscription.id,
                 name: 'Renamed test subscription',
+                options: const LibrarySubscriptionOptions(
+                  userAgent: 'Desktop-Fixture/1.0',
+                  timeoutSeconds: 45,
+                ),
               );
+              expect(syncStarted, isFalse);
+              final saved = (await library.listSubscriptions()).singleWhere(
+                (s) => !s.isManual,
+              );
+              expect(saved.name, 'Renamed test subscription');
+              expect(saved.options.timeoutSeconds, 45);
+              expect(saved.options.userAgent, 'Desktop-Fixture/1.0');
               expect(
                 (await api.listSubscriptions())
                     .singleWhere((s) => !s.isManual)
@@ -253,8 +296,87 @@ void main() {
           await upstream.close(force: true);
         }
 
+        final routing = RoutingApi(api.workspaceRequest);
+        final rule = await routing.createRule(
+          RouteRuleDraft(
+            name: 'Desktop manual rule fixture',
+            type: ManualRouteType.domain,
+            values: const ['desktop-rule.invalid'],
+            action: ManualRouteAction.direct,
+            enabled: false,
+            invert: false,
+          ),
+        );
+        expect(
+          (await routing.listRules()).any((item) => item.id == rule.id),
+          isTrue,
+        );
+        final changedRule = await routing.setEnabled(rule, true);
+        expect(changedRule.enabled, isTrue);
+        await routing.deleteRule(changedRule);
+        expect(
+          (await routing.listRules()).any((item) => item.id == rule.id),
+          isFalse,
+        );
+
+        final dns = DnsApi(api.workspaceRequest);
+        const serverTag = 'desktop-loopback-dns';
+        await dns.saveServer(
+          tag: serverTag,
+          type: 'udp',
+          enabled: true,
+          detour: '',
+          replacementAddress: '127.0.0.1:53531',
+        );
+        final dnsServer = (await dns.listServers()).singleWhere(
+          (item) => item.tag == serverTag,
+        );
+        expect(dnsServer.addressLabel, '127.0.0.1:53531');
+        await dns.saveRule(
+          newPriority: 12000,
+          server: dnsServer,
+          condition: 'domain',
+          values: const ['desktop-rule.invalid'],
+          enabled: false,
+          disableCache: false,
+        );
+        final referencingRules = (await dns.listRules()).where(
+          (item) => item.server == serverTag,
+        );
+        final dnsRule = referencingRules.singleWhere(
+          (item) => item.domainMatch?.condition == 'domain',
+        );
+        expect(dnsRule.domainMatch?.values, ['desktop-rule.invalid']);
+        // The first usable server also creates a local-real-IP exception.
+        for (final rule in referencingRules) {
+          await dns.deleteRule(rule);
+        }
+        await dns.deleteServer(dnsServer);
+        await dns.getGlobal();
+        const hostDomain = 'desktop-host.invalid';
+        await dns.saveHost(
+          domain: hostDomain,
+          addresses: const ['127.0.0.1'],
+          enabled: false,
+          comment: 'Desktop Hosts fixture',
+        );
+        final hosts = await dns.listHosts();
+        final host = hosts.singleWhere((item) => item.domain == hostDomain);
+        expect(host.enabled, isFalse);
+        await dns.deleteHost(host);
+        expect(
+          (await dns.listHosts()).any((item) => item.id == host.id),
+          isFalse,
+        );
+
         const generated = 'desktop-generated-fixture.json';
-        await api.generateConfiguration(mixedPort: mixedPort);
+        final preview = await api.generateConfiguration(
+          mixedPort: mixedPort,
+          outbound: 'direct',
+        );
+        expect(preview[ConfigModule.inbounds], greaterThan(0));
+        expect(preview[ConfigModule.outbounds], greaterThan(0));
+        expect(preview[ConfigModule.ntp], 0);
         expect((await api.getConfig()).fileName, configName);
         await api.saveGeneratedConfig(generated);
         expect((await api.getConfig()).fileName, generated);

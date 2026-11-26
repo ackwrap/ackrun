@@ -157,12 +157,50 @@ abstract interface class ModeSettingsApi {
   Future<void> setInboundMode(String mode);
 }
 
+const configLogLevels = [
+  'trace',
+  'debug',
+  'info',
+  'warn',
+  'error',
+  'fatal',
+  'panic',
+];
+
+typedef ConfigGenerationDefaults = ({
+  String? outbound,
+  int? mixedPort,
+  String? logLevel,
+  String? tunIpv4,
+  String? tunIpv6,
+});
+
+enum ConfigModule {
+  log,
+  inbounds,
+  outbounds,
+  endpoints,
+  routingRules,
+  ruleSets,
+  dnsServers,
+  dnsRules,
+  ntp,
+  experimental,
+}
+
 abstract interface class DesktopConfigApi implements ModeSettingsApi {
   Future<List<DesktopConfigFile>> listConfigFiles();
   Future<String> getProxyMode();
   Future<String> getInboundMode();
   Future<void> selectConfig(String name);
-  Future<void> generateConfiguration({int? mixedPort});
+  Future<ConfigGenerationDefaults> getGenerationDefaults();
+  Future<Map<ConfigModule, int>> generateConfiguration({
+    int? mixedPort,
+    String? outbound,
+    String? logLevel,
+    String? tunIpv4,
+    String? tunIpv6,
+  });
   Future<void> saveGeneratedConfig(String name);
   Future<void> backupConfig();
 }

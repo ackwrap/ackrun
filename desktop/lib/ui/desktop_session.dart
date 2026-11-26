@@ -5,8 +5,19 @@ import 'package:flutter/foundation.dart';
 
 import '../ackwrap_api.dart';
 import '../management_api.dart';
+import '../workspace_request.dart';
 
-enum DesktopPage { overview, groups, sources, configuration, logs }
+enum DesktopPage {
+  overview,
+  subscriptions,
+  nodes,
+  routing,
+  dns,
+  configuration,
+  logs,
+  settings,
+  groups,
+}
 
 enum ConnectionStatus { checking, online, offline }
 
@@ -88,6 +99,8 @@ class DesktopSession extends ChangeNotifier {
   DashboardApi? get dashboardApi => _capability<DashboardApi>();
   LibraryApi? get libraryApi => _capability<LibraryApi>();
   DesktopConfigApi? get configApi => _capability<DesktopConfigApi>();
+  WorkspaceRequest? get workspaceRequest =>
+      isOnline ? _connection?.workspaceRequest : null;
   ModeSettingsApi? get _modeApi => _capability<ModeSettingsApi>();
 
   T? _capability<T>() {
@@ -112,6 +125,11 @@ class DesktopSession extends ChangeNotifier {
   bool get logsLoaded => _connection?.logsLoaded ?? false;
   String? get logsError => _connection?.logsError;
   List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
+  bool get canClearLogs =>
+      isOnline &&
+      page == DesktopPage.logs &&
+      logs.isNotEmpty &&
+      pendingAction == null;
   String? get pendingAction => _connection?.write?.label;
   OperationResult? get lastOperation => _connection?.lastOperation;
   bool get coreStopped =>
@@ -175,6 +193,17 @@ class DesktopSession extends ChangeNotifier {
     _changeView();
   }
 
+  void clearVisibleLogs(Object? owner, LogSource source) {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        logSource != source ||
+        !canClearLogs) {
+      return;
+    }
+    _enqueueWrite(connection, _ClearLogsWrite(source));
+  }
+
   void _changeView() {
     _viewRevision++;
     final connection = _connection;
@@ -219,7 +248,11 @@ class DesktopSession extends ChangeNotifier {
     ],
     DesktopPage.groups => [_Read.groups],
     DesktopPage.configuration => [_Read.config],
-    DesktopPage.sources => const [],
+    DesktopPage.subscriptions ||
+    DesktopPage.nodes ||
+    DesktopPage.routing ||
+    DesktopPage.dns ||
+    DesktopPage.settings => const [],
     DesktopPage.logs => [_Read.logs],
   };
 
@@ -594,6 +627,15 @@ class DesktopSession extends ChangeNotifier {
               ? api.setProxyMode(value)
               : api.setInboundMode(value));
           message = '${write.label}已保存，下次启动核心时使用。';
+        case _ClearLogsWrite(:final source):
+          if (!isOnline) throw const _StaleWrite();
+          connection.clearingLogs = source;
+          try {
+            await connection.api.clearLogs(source);
+          } finally {
+            connection.clearingLogs = null;
+          }
+          message = '已清空${source == LogSource.core ? '核心' : '应用'}日志。';
       }
       succeeded = true;
     } on _StaleWrite {
@@ -628,6 +670,11 @@ class DesktopSession extends ChangeNotifier {
         message = '未能确认${write.label}，请刷新后检查。';
       }
       await _readConfig(connection);
+    } else if (write is _ClearLogsWrite) {
+      if (page == DesktopPage.logs && logSource == write.source) {
+        if (succeeded) connection.clearLogs();
+        await _readLogs(connection);
+      }
     } else if (_showsGroups) {
       connection.pending.remove(_Read.groups);
       await _readGroups(connection);
@@ -702,6 +749,7 @@ class DesktopSession extends ChangeNotifier {
             : LogSource.app;
         if (page == DesktopPage.logs &&
             logSource == source &&
+            connection.clearingLogs != source &&
             event.log != null) {
           final log = event.log!;
           connection.logs.add(log);
@@ -835,6 +883,15 @@ class _StaleWrite implements Exception {
   const _StaleWrite();
 }
 
+class _ClearLogsWrite implements _Write {
+  const _ClearLogsWrite(this.source);
+
+  final LogSource source;
+
+  @override
+  String get label => '清空日志';
+}
+
 class _LogBuffer {
   final _entries = SplayTreeMap<int, LogEntry>();
 
@@ -876,6 +933,10 @@ class _Connection {
 
   final Uri endpoint;
   final DesktopApi api;
+  late final WorkspaceRequest? workspaceRequest = switch (api as Object) {
+    WorkspaceTransport(:final workspaceRequest) => workspaceRequest,
+    _ => null,
+  };
   final pending = <_Read>{};
   final eventReads = <_Read>{};
   ConnectionStatus status = ConnectionStatus.checking;
@@ -895,6 +956,7 @@ class _Connection {
 
   _LogBuffer logs = _LogBuffer();
   _LogBuffer? duringHistory;
+  LogSource? clearingLogs;
   bool logsLoaded = false;
   String? logsError;
 

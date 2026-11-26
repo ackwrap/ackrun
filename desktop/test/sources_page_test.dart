@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ackwrap_desktop/library_options_api.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/sources_page.dart';
 import 'package:flutter/material.dart';
@@ -13,9 +14,9 @@ const _manual = DesktopSubscription(
   isManual: true,
   nodeCount: 1,
 );
-const _fakeUrl = 'https://subscription.invalid/path?token=fixture-only';
-const _fakeContent =
-    'socks://fixture.invalid:1080\nsocks://fixture.invalid:1081';
+const _fakeUrl = 'http://127.0.0.1:18084/path?token=fixture-only';
+const _fakeContent = 'socks://127.0.0.1:1080\nsocks://127.0.0.1:1081';
+const _fakeNodeAddress = '127.0.0.23:1080';
 const _probe = 'TCP 探测（仅检查端口可达，不经代理）';
 
 void main() {
@@ -49,12 +50,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final manual = find.byKey(const ValueKey('subscription-2'));
-      expect(
-        find.descendant(of: manual, matching: find.byType(IconButton)),
-        findsNothing,
-      );
-      expect(find.text('本地分组'), findsOneWidget);
-      expect(find.text('1 个节点'), findsOneWidget);
+      expect(manual, findsNothing);
+      expect(find.text('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
 
       final urlField = find.byKey(const ValueKey('subscription-url'));
       final nameField = find.byKey(const ValueKey('subscription-name'));
@@ -101,11 +98,104 @@ void main() {
       await _tap(tester, find.text('确认删除'));
       expect(api.deletes, [1]);
       expect(find.text('Renamed'), findsNothing);
-      expect(find.text('手动导入'), findsOneWidget);
+      expect(manual, findsNothing);
+      expect(find.text('1 个订阅来源 · 1 个手动节点'), findsOneWidget);
     },
   );
 
-  testWidgets('sync stays single across tabs and reflects backend progress', (
+  testWidgets('subscription form reads and saves real scheduling options', (
+    tester,
+  ) async {
+    final api = _LibraryFake();
+    Map<String, Object?> subscription = {
+      'id': 1,
+      'name': 'Fixture subscription',
+      'url': _fakeUrl,
+      'user_agent': 'Fixture custom client/1.0',
+      'sync_mode': 'weekly',
+      'sync_time': '03:04:05',
+      'sync_weekday': 3,
+      'sync_timeout_seconds': 90,
+      'sync_interval_minutes': 25,
+      'sync_status': 'updated',
+      'sync_progress': 100,
+      'node_count': 3,
+      'last_sync_at': 0,
+      'traffic_used_bytes': 1073741824,
+      'traffic_total_bytes': 2147483648,
+      'expire_at': 1790000000000,
+    };
+    final writes = <Map<String, Object?>>[];
+    final optionsApi = LibraryOptionsApi((method, path, {query, body}) async {
+      if (method == 'GET' && path.join('/') == 'subscriptions') {
+        return [subscription];
+      }
+      if (method == 'GET' && path.join('/') == 'subscriptions/user-agents') {
+        return [
+          {'value': 'fixture-client/2.0', 'label': 'Fixture preset'},
+        ];
+      }
+      if (method == 'PUT' && path.join('/') == 'subscriptions/1') {
+        writes.add(body!);
+        return subscription = {...subscription, ...body};
+      }
+      throw StateError('Unexpected fixture request');
+    });
+    await tester.pumpWidget(_workspace(api, optionsApi: optionsApi));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('每周三 03:04:05'), findsOneWidget);
+    expect(find.textContaining('流量 1.0 / 2.0 GiB'), findsOneWidget);
+
+    final url = find.byKey(const ValueKey('subscription-url'));
+    final agent = find.byKey(const ValueKey('subscription-custom-agent'));
+    final time = find.byKey(const ValueKey('subscription-sync-time'));
+    final timeout = find.byKey(const ValueKey('subscription-sync-timeout'));
+    await _tap(tester, find.byTooltip('编辑订阅'));
+    expect(_editable(tester, url).controller.text, isEmpty);
+    expect(_editable(tester, url).obscureText, isTrue);
+    expect(
+      _editable(tester, agent).controller.text,
+      'Fixture custom client/1.0',
+    );
+    expect(_editable(tester, agent).obscureText, isTrue);
+    expect(_editable(tester, time).controller.text, '03:04:05');
+    expect(_editable(tester, timeout).controller.text, '90');
+
+    await _choose(
+      tester,
+      'subscription-user-agent',
+      'Fixture preset · fixture-client/2.0',
+    );
+    await _choose(tester, 'subscription-sync-mode', '每月');
+    await _choose(tester, 'subscription-sync-day', '3 日');
+    await tester.enterText(time, '24:10:00');
+    await tester.enterText(timeout, '301');
+    await _tap(tester, find.text('保存'));
+    expect(writes, isEmpty);
+    expect(find.text('请输入有效的 24 小时时间，例如 03:30:00。'), findsOneWidget);
+    expect(find.text('同步超时须介于 5 和 300 秒之间。'), findsOneWidget);
+
+    await tester.enterText(time, '18:09:07');
+    await tester.enterText(timeout, '115');
+    await _tap(tester, find.text('保存'));
+    expect(writes.single, {
+      'url': _fakeUrl,
+      'name': 'Fixture subscription',
+      'user_agent': 'fixture-client/2.0',
+      'sync_mode': 'monthly',
+      'sync_time': '18:09:07',
+      'sync_weekday': 3,
+      'sync_timeout_seconds': 115,
+      'sync_interval_minutes': 25,
+      'expire_at': 1790000000000,
+    });
+    expect(api.saves, isEmpty);
+    expect(api.syncs, isEmpty);
+    expect(find.textContaining('每月 3 日 18:09:07'), findsOneWidget);
+    expect(find.textContaining(_fakeUrl), findsNothing);
+  });
+
+  testWidgets('sync stays single across panes and reflects backend progress', (
     tester,
   ) async {
     final pending = Completer<void>();
@@ -176,7 +266,7 @@ void main() {
       final api = _LibraryFake()
         ..nodes = [
           _node('fixture-a', 'Fixture A'),
-          _node('fixture-a', 'node.internal.invalid:1080'),
+          _node('fixture-a', _fakeNodeAddress),
           for (var i = 2; i < 52; i++) _node('fixture-$i', 'Fixture $i'),
         ];
       await tester.pumpWidget(_workspace(api));
@@ -185,7 +275,7 @@ void main() {
       expect(api.nodeReads.single, (keyword: '', offset: 0, limit: 50));
       expect(find.text('VLESS · Fixture source'), findsWidgets);
       expect(find.text('未命名节点'), findsOneWidget);
-      expect(find.textContaining('node.internal.invalid'), findsNothing);
+      expect(find.textContaining(_fakeNodeAddress), findsNothing);
 
       await _tap(tester, find.byTooltip('下一页'));
       expect(api.nodeReads.last.offset, 50);
@@ -226,6 +316,106 @@ void main() {
       expect(api.nodeReads.last.keyword, 'new query');
     },
   );
+
+  testWidgets('node filters use global facets with server pagination', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(350, 470);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _LibraryFake();
+    final queries = <Map<String, String>>[];
+    var facetReads = 0;
+    final optionsApi = LibraryOptionsApi((method, path, {query, body}) async {
+      if (method == 'GET' && path.join('/') == 'nodes/facets') {
+        facetReads++;
+        expect(query, isNull);
+        if (facetReads == 1) throw StateError(_fakeUrl);
+        return {
+          'total': 92,
+          'types': [
+            {'value': 'vless', 'label': 'vless', 'count': 60},
+            {'value': 'socks', 'label': 'socks', 'count': 32},
+          ],
+          'subscriptions': [
+            {'value': '8', 'label': 'Fixture group', 'count': 80},
+            {'value': '9', 'label': _fakeUrl, 'count': 12},
+          ],
+        };
+      }
+      if (method == 'GET' && path.join('/') == 'nodes') {
+        final filters = query!;
+        queries.add(filters);
+        final filtered = filters.containsKey('status');
+        final empty = filters['status'] == 'unavailable';
+        return {
+          'total': empty ? 0 : (filtered ? 1 : 64),
+          'items': [
+            if (!empty)
+              {
+                'uid': 'fixture-node',
+                'name': 'Fixture node',
+                'type': 'vless',
+                'subscription_name': 'Fixture group',
+                'server': _fakeNodeAddress,
+                'enabled': false,
+                'preferred': true,
+                'latency_ms': filtered ? 23 : 0,
+                'status': filtered ? 'available' : 'unknown',
+              },
+          ],
+        };
+      }
+      throw StateError('Unexpected fixture request');
+    });
+    await tester.pumpWidget(
+      _workspace(api, optionsApi: optionsApi, showNodesFirst: true, dark: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture node'), findsOneWidget);
+    expect(find.text('无法读取最新筛选统计。'), findsOneWidget);
+    expect(find.textContaining(_fakeUrl), findsNothing);
+    await _tap(tester, find.text('重试统计'));
+    expect(find.text('无法读取最新筛选统计。'), findsNothing);
+    expect(find.text('全部 92 个节点'), findsOneWidget);
+    expect(find.text('全部订阅 (92)'), findsOneWidget);
+    expect(find.text('全部协议 (92)'), findsOneWidget);
+    expect(find.text('本地订阅导入'), findsNothing);
+
+    await _tap(tester, find.byTooltip('下一页'));
+    expect(queries.last['offset'], '50');
+    await _choose(tester, 'node-filter-subscription', 'Fixture group (80)');
+    expect(queries.last, {
+      'subscription_id': '8',
+      'offset': '0',
+      'limit': '50',
+    });
+    await _choose(tester, 'node-filter-protocol', 'VLESS (60)');
+    await _choose(tester, 'node-filter-status', '可用');
+    await _choose(tester, 'node-filter-enabled', '已禁用');
+    await _choose(tester, 'node-filter-preferred', '首选');
+    expect(queries.last, {
+      'subscription_id': '8',
+      'type': 'vless',
+      'status': 'available',
+      'enabled': 'false',
+      'preferred': 'true',
+      'offset': '0',
+      'limit': '50',
+    });
+    expect(find.text('第 1 页 · 共 1 个节点'), findsOneWidget);
+    expect(find.text('全部 92 个节点'), findsOneWidget);
+    expect(find.text('23 ms'), findsOneWidget);
+    expect(find.textContaining(_fakeNodeAddress), findsNothing);
+    expect(facetReads, 2);
+    expect(api.nodeReads, isEmpty);
+
+    await _choose(tester, 'node-filter-status', '不可用');
+    expect(find.text('未找到匹配的节点。'), findsOneWidget);
+    expect(find.text('全部 92 个节点'), findsOneWidget);
+  });
 
   testWidgets(
     'node changes are serialized; TCP probes only on explicit click',
@@ -270,23 +460,22 @@ void main() {
       final api = _LibraryFake()
         ..preview = const NodeImportPreview(
           count: 2,
-          names: ['Fixture node', 'node.internal.invalid:1080'],
+          names: ['Fixture node', _fakeNodeAddress],
         )
         ..importGate = committing.future;
       await tester.pumpWidget(_workspace(api));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('节点'));
-      await _tap(tester, find.text('导入节点'));
+      await _tap(tester, find.text('本地订阅导入'));
       await _tap(tester, find.text('从剪贴板粘贴'));
       expect(api.previews, isEmpty);
       expect(api.imports, isEmpty);
-      expect(find.textContaining('fixture.invalid'), findsNothing);
+      expect(find.textContaining('127.0.0.1'), findsNothing);
 
       await _tap(tester, find.text('预览节点'));
       expect(api.previews, [_fakeContent]);
       expect(find.text('可导入 2 个节点'), findsOneWidget);
       expect(find.text('Fixture node'), findsOneWidget);
-      expect(find.textContaining('node.internal.invalid'), findsNothing);
+      expect(find.textContaining(_fakeNodeAddress), findsNothing);
       expect(api.imports, isEmpty);
 
       clipboard = 'fixture replacement content';
@@ -315,8 +504,7 @@ void main() {
       final fresh = _LibraryFake()..subscriptions = [_remote];
       await tester.pumpWidget(_workspace(old));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('节点'));
-      await _tap(tester, find.text('导入节点'));
+      await _tap(tester, find.text('本地订阅导入'));
       await _tap(tester, find.text('从剪贴板粘贴'));
       await tester.tap(find.text('预览节点'));
       await tester.pump();
@@ -349,10 +537,12 @@ void main() {
     await _tap(tester, find.byTooltip('编辑订阅'));
     expect(find.byKey(const ValueKey('subscription-url')), findsOneWidget);
     await _tap(tester, find.text('取消'));
+    await _tap(tester, find.text('本地订阅导入'));
+    expect(find.text('从剪贴板粘贴'), findsOneWidget);
+    await _tap(tester, find.text('取消'));
     await _tap(tester, find.text('节点'));
     expect(find.text('Fixture A'), findsOneWidget);
-    await _tap(tester, find.text('导入节点'));
-    expect(find.text('从剪贴板粘贴'), findsOneWidget);
+    expect(find.text('本地订阅导入'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
@@ -361,30 +551,86 @@ Widget _workspace(
   _LibraryFake api, {
   int refreshRevision = 0,
   bool dark = false,
+  bool showNodesFirst = false,
+  LibraryOptionsApi? optionsApi,
 }) => MaterialApp(
   theme: dark
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true),
   home: Scaffold(
-    body: Column(
-      children: [
-        const SizedBox(height: 56),
-        Expanded(
-          child: SourcesPage(
-            key: ObjectKey(api),
-            api: api,
-            refreshRevision: refreshRevision,
-          ),
-        ),
-        const SizedBox(height: 34),
-      ],
+    body: _SourceTestHost(
+      api: api,
+      refreshRevision: refreshRevision,
+      optionsApi: optionsApi,
+      showNodesFirst: showNodesFirst,
     ),
   ),
 );
 
+class _SourceTestHost extends StatefulWidget {
+  const _SourceTestHost({
+    required this.api,
+    required this.refreshRevision,
+    required this.optionsApi,
+    required this.showNodesFirst,
+  });
+
+  final LibraryApi api;
+  final int refreshRevision;
+  final LibraryOptionsApi? optionsApi;
+  final bool showNodesFirst;
+
+  @override
+  State<_SourceTestHost> createState() => _SourceTestHostState();
+}
+
+class _SourceTestHostState extends State<_SourceTestHost> {
+  late bool _showNodes = widget.showNodesFirst;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Row(
+        children: [
+          TextButton(
+            onPressed: () => setState(() => _showNodes = false),
+            child: const Text('订阅'),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _showNodes = true),
+            child: const Text('节点'),
+          ),
+        ],
+      ),
+      Expanded(
+        child: SourcesPage(
+          key: ObjectKey(widget.api),
+          api: widget.api,
+          optionsApi: widget.optionsApi,
+          refreshRevision: widget.refreshRevision,
+          showNodes: _showNodes,
+        ),
+      ),
+      const SizedBox(height: 34),
+    ],
+  );
+}
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
+}
+
+EditableText _editable(WidgetTester tester, Finder field) =>
+    tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+
+Future<void> _choose(WidgetTester tester, String key, String option) async {
+  final dropdown = find.byKey(ValueKey(key));
+  await tester.ensureVisible(dropdown);
+  await _tap(tester, dropdown);
+  await _tap(tester, find.text(option).last);
 }
 
 void _mockClipboard(WidgetTester tester, String Function() contents) {

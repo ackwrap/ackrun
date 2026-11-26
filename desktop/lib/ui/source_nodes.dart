@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../library_options_api.dart';
 import '../management_api.dart';
 import 'shared.dart';
-import 'source_import_dialog.dart';
+import 'source_node_filters.dart';
 import 'source_widgets.dart';
 
 class SourceNodes extends StatefulWidget {
@@ -13,9 +14,11 @@ class SourceNodes extends StatefulWidget {
     required this.api,
     required this.active,
     required this.refreshRevision,
+    this.optionsApi,
   });
 
   final LibraryApi api;
+  final LibraryOptionsApi? optionsApi;
   final bool active;
   final int refreshRevision;
 
@@ -27,58 +30,131 @@ class _SourceNodesState extends State<SourceNodes> {
   static const _pageSize = 50;
   static const _probeLabel = 'TCP 探测（仅检查端口可达，不经代理）';
   final _search = TextEditingController();
-  final _dialogs = SourceDialogScope();
+  final _filters = <SourceNodeFilter, String>{};
 
   int _readVersion = 0;
+  int _listRevision = 0;
+  int _facetReadVersion = 0;
   String _keyword = '';
   int _offset = 0;
   DesktopNodePage? _page;
+  LibraryNodeFacets? _facets;
   bool _loading = true;
   bool _readFailed = false;
+  bool _facetsFailed = false;
   String? _action;
   SourceNotice? _notice;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    if (widget.active) unawaited(_refresh());
   }
 
   @override
   void didUpdateWidget(SourceNodes oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final apiChanged = oldWidget.optionsApi != widget.optionsApi;
+    if (apiChanged) {
+      _readVersion++;
+      _facetReadVersion++;
+      _filters.clear();
+      _facets = null;
+      _facetsFailed = false;
+      _page = null;
+    }
     if (widget.active &&
         (!oldWidget.active ||
-            oldWidget.refreshRevision != widget.refreshRevision)) {
-      unawaited(_load());
+            oldWidget.refreshRevision != widget.refreshRevision ||
+            apiChanged)) {
+      unawaited(_refresh());
     }
   }
 
   @override
   void dispose() {
     _search.dispose();
-    _dialogs.dispose();
     super.dispose();
   }
 
-  Future<void> _load({String? keyword, int? offset}) async {
+  Future<void> _refresh() async {
+    await Future.wait([_load(), _loadFacets()]);
+  }
+
+  Future<void> _loadFacets() async {
+    final api = widget.optionsApi;
+    if (api == null) return;
+    final version = ++_facetReadVersion;
+    if (_facetsFailed) setState(() => _facetsFailed = false);
+    try {
+      final facets = await api.getNodeFacets();
+      if (mounted && version == _facetReadVersion && api == widget.optionsApi) {
+        setState(() => _facets = facets);
+      }
+    } catch (_) {
+      if (mounted && version == _facetReadVersion && api == widget.optionsApi) {
+        setState(() => _facetsFailed = true);
+      }
+    }
+  }
+
+  Future<void> _load({
+    String? keyword,
+    int? offset,
+    (SourceNodeFilter, String)? filter,
+  }) async {
     final version = ++_readVersion;
     final query = keyword ?? _keyword;
     var start = offset ?? _offset;
     setState(() {
-      if (query != _keyword || start != _offset) _page = null;
+      if (query != _keyword || start != _offset || filter != null) {
+        _page = null;
+        _listRevision++;
+      }
+      if (filter case (final key, final value)) {
+        if (value.isEmpty) {
+          _filters.remove(key);
+        } else {
+          _filters[key] = value;
+        }
+      }
       _keyword = query;
       _offset = start;
       _loading = true;
       _readFailed = false;
     });
+    final optionsApi = widget.optionsApi;
+    final subscription = int.tryParse(
+      _filters[SourceNodeFilter.subscription] ?? '',
+    );
+    final protocol = _filters[SourceNodeFilter.protocol] ?? '';
+    final status = LibraryNodeStatus.values
+        .asNameMap()[_filters[SourceNodeFilter.status]];
+    bool? readBool(SourceNodeFilter key) => switch (_filters[key]) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+    final enabled = readBool(SourceNodeFilter.enabled);
+    final preferred = readBool(SourceNodeFilter.preferred);
     try {
       while (true) {
-        final page = await widget.api.listNodes(
-          keyword: query,
-          offset: start,
-          limit: _pageSize,
-        );
+        final page =
+            await (optionsApi?.listNodes(
+                  keyword: query,
+                  subscriptionId: subscription,
+                  protocol: protocol,
+                  status: status,
+                  enabled: enabled,
+                  preferred: preferred,
+                  offset: start,
+                  limit: _pageSize,
+                ) ??
+                widget.api.listNodes(
+                  keyword: query,
+                  offset: start,
+                  limit: _pageSize,
+                ));
         if (!mounted || version != _readVersion) return;
         if (start > 0 && start >= page.total) {
           // A refresh can shrink the result set while on a later page.
@@ -104,15 +180,20 @@ class _SourceNodesState extends State<SourceNodes> {
   }
 
   void _submitSearch() {
+    if (!_canFilter) return;
     final query = _search.text.trim();
     if (query == _keyword && _offset == 0 && !_readFailed) return;
     unawaited(_load(keyword: query, offset: 0));
   }
 
-  bool get _canOpenImport =>
-      widget.active && _action == null && !_dialogs.isOpen;
+  void _setFilter(SourceNodeFilter key, String value) {
+    if (!_canFilter || value == (_filters[key] ?? '')) return;
+    unawaited(_load(offset: 0, filter: (key, value)));
+  }
 
-  bool get _canChange => _canOpenImport && !_loading && !_readFailed;
+  bool get _canFilter => widget.active && _action == null;
+
+  bool get _canChange => _canFilter && !_loading && !_readFailed;
 
   Future<void> _change(
     DesktopNode node, {
@@ -172,27 +253,16 @@ class _SourceNodesState extends State<SourceNodes> {
     },
   );
 
-  Future<void> _openImport() async {
-    if (!_canOpenImport) return;
-    final count = await _dialogs.show<int>(
-      context,
-      (context) => SourceImportDialog(
-        api: widget.api,
-        canUse: () => mounted && widget.active,
-      ),
-    );
-    if (!mounted || count == null) return;
-    setState(() {
-      _notice = (message: '已导入 $count 个节点到手动节点库。', isError: false);
-    });
-    if (widget.active) await _load();
-  }
-
   Widget _buildToolbar() {
+    final theme = Theme.of(context);
     final search = TextField(
       key: const ValueKey('node-search'),
       controller: _search,
+      enabled: _canFilter,
       onSubmitted: (_) => _submitSearch(),
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: '搜索节点',
@@ -223,46 +293,32 @@ class _SourceNodesState extends State<SourceNodes> {
         ),
       ),
     );
-    final tools = Row(
-      mainAxisSize: MainAxisSize.min,
+    return Row(
       children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: search,
+            ),
+          ),
+        ),
+        if (_facets case final facets?) ...[
+          const SizedBox(width: 8),
+          Text(
+            '全部 ${facets.total} 个节点',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
         SourceIconButton(
           label: '刷新节点',
           icon: Icons.refresh,
-          onPressed: _loading ? null : _load,
-        ),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: _canOpenImport ? _openImport : null,
-          icon: const Icon(Icons.download_outlined, size: 17),
-          label: const Text('导入节点'),
+          onPressed: _loading || !_canFilter ? null : _refresh,
         ),
       ],
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth < 400
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                search,
-                Align(alignment: Alignment.centerRight, child: tools),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 380),
-                      child: search,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                tools,
-              ],
-            ),
     );
   }
 
@@ -271,10 +327,29 @@ class _SourceNodesState extends State<SourceNodes> {
     final theme = Theme.of(context);
     final page = _page;
     final hasItems = page != null && page.items.isNotEmpty;
+    final filtered = _keyword.isNotEmpty || _filters.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildToolbar(),
+        if (widget.optionsApi != null) ...[
+          const SizedBox(height: 8),
+          SourceNodeFilters(
+            facets: _facets,
+            selected: _filters,
+            onChanged: _canFilter ? _setFilter : null,
+          ),
+          if (_facetsFailed)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: InlineNotice(
+                message: '无法读取最新筛选统计。',
+                isError: true,
+                actionLabel: '重试统计',
+                onAction: _loadFacets,
+              ),
+            ),
+        ],
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
           child: Text(
@@ -296,11 +371,11 @@ class _SourceNodesState extends State<SourceNodes> {
         Expanded(
           child: SourceListPanel(
             resource: '节点',
-            emptyMessage: _keyword.isEmpty ? '还没有节点。可导入节点或同步订阅。' : '未找到匹配的节点。',
-            emptyIcon: _keyword.isEmpty ? Icons.hub_outlined : Icons.search_off,
+            emptyMessage: filtered ? '未找到匹配的节点。' : '还没有节点。可在「订阅」导入节点或同步订阅。',
+            emptyIcon: filtered ? Icons.search_off : Icons.hub_outlined,
             loading: _loading,
             readFailed: _readFailed,
-            onRetry: _load,
+            onRetry: _refresh,
             list: hasItems ? _buildList(page) : null,
             footer: hasItems ? _buildPagination(page.total) : null,
           ),
@@ -311,14 +386,15 @@ class _SourceNodesState extends State<SourceNodes> {
 
   Widget _buildList(DesktopNodePage page) {
     return ListView.separated(
-      key: ValueKey((_keyword, _offset)),
+      key: ValueKey((_listRevision, _offset)),
       itemCount: page.items.length,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final node = page.items[index];
         return _NodeRow(
-          // The same UID can occur in multiple subscriptions.
-          key: ValueKey('node-${node.uid}-$index'),
+          // A UID can occur in several subscriptions. Do not show it in
+          // widget diagnostics.
+          key: ObjectKey(node),
           node: node,
           onEnabled: _canChange ? (_) => _setEnabled(node) : null,
           onPreferred: _canChange ? () => _setPreferred(node) : null,
@@ -382,14 +458,34 @@ class _NodeRow extends StatelessWidget {
     final protocol = sourceLabel(node.protocol.toUpperCase(), '未知协议');
     final source = sourceLabel(node.source, '未知来源');
     final latency = node.latencyMs;
+    final health = switch (node) {
+      LibraryNode(status: LibraryNodeStatus.available) => const StatusPill(
+        label: '可用',
+        icon: Icons.check_circle_outline,
+        highlight: true,
+      ),
+      LibraryNode(status: LibraryNodeStatus.unavailable) => const StatusPill(
+        label: '不可用',
+        icon: Icons.error_outline,
+        isError: true,
+      ),
+      LibraryNode() => const StatusPill(label: '未知', icon: Icons.help_outline),
+      _ => null,
+    };
     return SourceRow(
       title: sourceLabel(node.name, '未命名节点'),
       subtitle: '$protocol · $source',
       icon: Icons.hub_outlined,
       accent: node.preferred,
-      status: StatusPill(
-        label: latency == null ? '延迟 —' : '$latency ms',
-        icon: Icons.timer_outlined,
+      status: Wrap(
+        spacing: 4,
+        children: [
+          ?health,
+          StatusPill(
+            label: latency == null ? '延迟 —' : '$latency ms',
+            icon: Icons.timer_outlined,
+          ),
+        ],
       ),
       actions: [
         SourceIconButton(

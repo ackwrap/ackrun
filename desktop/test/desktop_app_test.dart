@@ -325,7 +325,7 @@ void main() {
         ),
       );
       expect(find.text('连接中'), findsOneWidget);
-      await _navigate(tester, '配置');
+      await _navigate(tester, '设置');
       await _openSettings(tester);
       await tester.enterText(
         find.byType(TextFormField).first,
@@ -349,6 +349,11 @@ void main() {
   testWidgets('only Selector groups send a runtime member selection', (
     tester,
   ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1180, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     final api = _FakeApi()
       ..runtime = _runtime('running')
       ..groups = const [
@@ -368,7 +373,8 @@ void main() {
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
     expect(api.groupReads, 0);
-    await _navigate(tester, '策略组');
+    await tester.tap(find.byTooltip('查看全部策略组'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Auto'));
     await tester.pumpAndSettle();
@@ -496,6 +502,43 @@ void main() {
     expect(find.text('没有匹配的日志。'), findsOneWidget);
   });
 
+  testWidgets('clears only the confirmed log source, then reads it back', (
+    tester,
+  ) async {
+    final pendingClear = Completer<void>();
+    final api = _FakeApi()
+      ..writeClear = ((_) => pendingClear.future)
+      ..readLogs = (_) async => [_log(1, 'fixture-old')];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _navigate(tester, '日志');
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(find.text('fixture-old'), findsOneWidget);
+    await tester.tap(find.text('清空'));
+    await tester.pumpAndSettle();
+    expect(find.text('清空应用日志？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(api.clearedLogs, isEmpty);
+
+    await tester.tap(find.text('清空'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认清空'));
+    await tester.pumpAndSettle();
+    expect(api.clearedLogs, [LogSource.app]);
+    api.readLogs = (_) async => [_log(3, 'fixture-new')];
+    api.emit(RealtimeEvent(type: 'tool.log', log: _log(2, 'fixture-stale')));
+    await tester.pump();
+    pendingClear.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('fixture-old'), findsNothing);
+    expect(find.text('fixture-stale'), findsNothing);
+    expect(find.text('fixture-new'), findsOneWidget);
+    expect(find.text('已清空应用日志。'), findsOneWidget);
+    expect(api.logReads, [LogSource.core, LogSource.app, LogSource.app]);
+  });
+
   testWidgets(
     'realtime disconnect polls only visible resources and reconnects',
     (tester) async {
@@ -580,16 +623,27 @@ void main() {
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       await tester.pumpWidget(_app(_FakeApi()));
       await tester.pumpAndSettle();
-      expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byTooltip('展开导航'), findsOneWidget);
       expect(
-        Theme.of(tester.element(find.byType(NavigationBar))).brightness,
+        Theme.of(tester.element(find.byTooltip('展开导航'))).brightness,
         Brightness.dark,
       );
-      await _navigate(tester, '日志');
+      await tester.tap(find.byTooltip('展开导航'));
+      await tester.pumpAndSettle();
+      final drawer = find.byType(Drawer);
+      for (final label in ['订阅管理', '节点管理', '规则管理', 'DNS 管理', '配置生成', '设置']) {
+        expect(
+          find.descendant(of: drawer, matching: find.byTooltip(label)),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(
+        find.descendant(of: drawer, matching: find.byTooltip('日志')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('没有日志记录。'), findsOneWidget);
       expect(find.text('连接设置'), findsNothing);
-      await _navigate(tester, '配置');
+      await _navigate(tester, '设置');
       await _openSettings(tester);
       expect(find.text('本机服务连接'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -608,15 +662,14 @@ Future<void> _openSettings(WidgetTester tester) async {
 }
 
 Future<void> _navigate(WidgetTester tester, String label) async {
-  final railItem = find.byTooltip(label);
-  await tester.tap(
-    railItem.evaluate().isNotEmpty
-        ? railItem.first
-        : find.descendant(
-            of: find.byType(NavigationBar),
-            matching: find.text(label),
-          ),
-  );
+  final menu = find.byTooltip('展开导航');
+  if (menu.evaluate().isNotEmpty) {
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+  }
+  final destination = find.byTooltip(label).first;
+  await tester.ensureVisible(destination);
+  await tester.tap(destination);
   await tester.pumpAndSettle();
 }
 
@@ -648,10 +701,12 @@ class _FakeApi implements DesktopApi {
   Future<RuntimeInfo> Function()? readRuntime;
   Future<void> Function(CoreAction)? writeCore;
   Future<List<LogEntry>> Function(LogSource)? readLogs;
+  Future<void> Function(LogSource)? writeClear;
 
   final coreWrites = <CoreAction>[];
   final proxyWrites = <({String group, String member})>[];
   final logReads = <LogSource>[];
+  final clearedLogs = <LogSource>[];
   final logLimits = <int>[];
   final _streams = <StreamController<RealtimeEvent>>[];
   int runtimeReads = 0;
@@ -714,6 +769,12 @@ class _FakeApi implements DesktopApi {
     logReads.add(source);
     logLimits.add(limit);
     return readLogs == null ? [] : await readLogs!(source);
+  }
+
+  @override
+  Future<void> clearLogs(LogSource source) async {
+    clearedLogs.add(source);
+    await writeClear?.call(source);
   }
 
   @override

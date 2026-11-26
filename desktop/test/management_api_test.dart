@@ -493,15 +493,39 @@ void main() {
           bodies.add(await _body(request));
           await _json(request, {
             'valid': valid,
-            'config': {'password': _privateDetail},
+            'config': {
+              'outbounds': [
+                {'password': _privateDetail},
+                {'server': _privateDetail},
+              ],
+              'route': {
+                'rules': [{}, {}, {}],
+              },
+            },
             'error': _privateDetail,
             'file_path': 'C:\\synthetic\\$_privateDetail',
           });
         }
       });
 
-      await api.generateConfiguration();
-      await api.generateConfiguration(mixedPort: 16800);
+      final hints = await api.getGenerationDefaults();
+      expect(
+        hints.outbound,
+        isNull,
+      ); // custom labels are not echoed in the form
+      expect(hints.mixedPort, 7443);
+      expect(hints.logLevel, 'warn');
+      final counts = await api.generateConfiguration();
+      expect(counts[ConfigModule.outbounds], 2);
+      expect(counts[ConfigModule.routingRules], 3);
+      expect('$counts', isNot(contains(_privateDetail)));
+      await api.generateConfiguration(
+        mixedPort: 16800,
+        outbound: 'direct',
+        logLevel: 'info',
+        tunIpv4: '198.18.1.1/30',
+        tunIpv6: 'fd01::1/126',
+      );
       valid = false;
       await expectLater(
         api.generateConfiguration(),
@@ -518,16 +542,25 @@ void main() {
         api.generateConfiguration(mixedPort: 65536),
         throwsA(_safeError()),
       );
+      await expectLater(
+        api.generateConfiguration(tunIpv4: 'fd00::1/126'),
+        throwsA(_safeError()),
+      );
       expect(bodies, [
         {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
         {
           ..._generateDefaults,
           'inbound_listen': '127.0.0.1',
           'inbound_port': 16800,
+          'default_outbound': 'direct',
+          'log_level': 'info',
+          'tun_ipv4_address': '198.18.1.1/30',
+          'tun_ipv6_address': 'fd01::1/126',
         },
         {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
       ]);
       expect(calls, [
+        'GET /api/v1/config/generate',
         for (var i = 0; i < 3; i++) ...[
           'GET /api/v1/config/generate',
           'POST /api/v1/config/generate',

@@ -1,0 +1,446 @@
+import 'management_api.dart';
+import 'workspace_request.dart';
+
+enum SubscriptionSyncMode { off, daily, weekly, monthly }
+
+class LibrarySubscriptionOptions {
+  const LibrarySubscriptionOptions({
+    this.userAgent = defaultUserAgent,
+    this.mode = SubscriptionSyncMode.off,
+    this.time = '',
+    this.day = 0,
+    this.timeoutSeconds = 60,
+  });
+
+  static const defaultUserAgent = 'clash-meta/2.4.0';
+  static const minTimeout = 5;
+  static const maxTimeout = 300;
+
+  final String userAgent;
+  final SubscriptionSyncMode mode;
+  final String time;
+
+  /// ISO weekday for weekly schedules, day of the month for monthly schedules.
+  final int day;
+  final int timeoutSeconds;
+
+  static final _clockTime = RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
+
+  static bool isClockTime(String value) =>
+      value.length == 8 && _clockTime.hasMatch(value);
+
+  static bool isTimeout(int value) =>
+      value >= minTimeout && value <= maxTimeout;
+
+  static bool isUserAgent(String value) =>
+      value.trim().isNotEmpty && !_controlCharacters.hasMatch(value);
+}
+
+class LibrarySubscription extends DesktopSubscription {
+  const LibrarySubscription({
+    required super.id,
+    required super.name,
+    required super.isManual,
+    required super.nodeCount,
+    required super.syncStatus,
+    required super.syncProgress,
+    required super.lastSync,
+    required this.options,
+    required this.trafficUsedBytes,
+    required this.trafficTotalBytes,
+    this.expiresAt,
+  });
+
+  final LibrarySubscriptionOptions options;
+  final int trafficUsedBytes;
+  final int trafficTotalBytes;
+  final DateTime? expiresAt;
+}
+
+typedef LibraryUserAgent = ({String value, String label});
+typedef LibraryNodeFacet = ({String value, String label, int count});
+
+class LibraryNodeFacets {
+  const LibraryNodeFacets({
+    required this.total,
+    required this.protocols,
+    required this.subscriptions,
+  });
+
+  final int total;
+  final List<LibraryNodeFacet> protocols;
+  final List<LibraryNodeFacet> subscriptions;
+}
+
+enum LibraryNodeStatus { unknown, available, unavailable }
+
+class LibraryNode extends DesktopNode {
+  const LibraryNode({
+    required super.uid,
+    required super.name,
+    required super.protocol,
+    required super.source,
+    required super.enabled,
+    required super.preferred,
+    required this.status,
+    super.latencyMs,
+  });
+
+  final LibraryNodeStatus status;
+}
+
+/// Optional source and node management used by the native library panes.
+class LibraryOptionsApi {
+  LibraryOptionsApi(this._request);
+
+  final WorkspaceRequest _request;
+
+  static const _invalidResponse = FormatException('来源管理响应格式有误。');
+  static const _manualSource = 'manual://local';
+  static final _protocol = RegExp(r'^[a-zA-Z0-9_-]{1,32}$');
+  static final _invalidUid = RegExp(r'[/\\\x00-\x1f\x7f-\x9f]');
+  static final _urlScheme = RegExp(r'^https?://', caseSensitive: false);
+  static final _urlWhitespace = RegExp(r'[\x00-\x20\x7f]');
+
+  Future<List<Object?>> _subscriptionRows() async {
+    final data = await _request('GET', ['subscriptions']);
+    if (data is List<Object?>) return data;
+    throw _invalidResponse;
+  }
+
+  Future<List<LibrarySubscription>> listSubscriptions() async =>
+      List.unmodifiable((await _subscriptionRows()).map(_parseSubscription));
+
+  Future<List<LibraryUserAgent>> listUserAgents() async {
+    final data = await _request('GET', ['subscriptions', 'user-agents']);
+    if (data is! List<Object?>) throw _invalidResponse;
+    final presets = <String, LibraryUserAgent>{};
+    for (final item in data) {
+      if (item case {
+        'value': final String value,
+        'label': final String label,
+      } when LibrarySubscriptionOptions.isUserAgent(value)) {
+        presets[value] = (
+          value: value,
+          label: libraryDisplayLabel(label, '预设 ${presets.length + 1}'),
+        );
+      } else {
+        throw _invalidResponse;
+      }
+    }
+    return List.unmodifiable(presets.values);
+  }
+
+  /// Returns whether the backend starts a sync for this creation or URL change.
+  Future<bool> saveSubscription({
+    int? id,
+    required String name,
+    String? url,
+    required LibrarySubscriptionOptions options,
+  }) async {
+    final label = name.trim();
+    final userAgent = options.userAgent.trim();
+    final mode = options.mode;
+    final time = mode == SubscriptionSyncMode.off ? '' : options.time;
+    final day = switch (mode) {
+      SubscriptionSyncMode.weekly ||
+      SubscriptionSyncMode.monthly => options.day,
+      _ => 0,
+    };
+    if (label.isEmpty ||
+        !LibrarySubscriptionOptions.isUserAgent(options.userAgent) ||
+        !LibrarySubscriptionOptions.isTimeout(options.timeoutSeconds) ||
+        (mode != SubscriptionSyncMode.off &&
+            !LibrarySubscriptionOptions.isClockTime(time)) ||
+        (mode == SubscriptionSyncMode.weekly && (day < 1 || day > 7)) ||
+        (mode == SubscriptionSyncMode.monthly && (day < 1 || day > 31))) {
+      throw const FormatException('订阅设置无效。');
+    }
+    if (id != null && id <= 0) throw const FormatException('订阅编号无效。');
+
+    final replacement = url == null ? null : normalizeSubscriptionUrl(url);
+    if ((url != null && replacement == null) ||
+        (id == null && replacement == null)) {
+      throw const FormatException('请输入有效的 HTTP 或 HTTPS 订阅链接。');
+    }
+    // PUT requires a full resource. Re-read hidden fields rather than returning
+    // a URL to the form or overwriting expiry metadata from a completed sync.
+    final current = id == null ? null : await _writableSubscription(id);
+    final targetUrl = replacement ?? current!.url;
+    final saved = await _request(
+      id == null ? 'POST' : 'PUT',
+      ['subscriptions', if (id != null) '$id'],
+      body: {
+        'name': label,
+        'url': targetUrl,
+        'user_agent': userAgent,
+        'sync_mode': mode.name,
+        'sync_time': time,
+        'sync_weekday': day,
+        'sync_timeout_seconds': options.timeoutSeconds,
+        if (current != null) ...{
+          'sync_interval_minutes': current.interval,
+          'expire_at': current.expiry,
+        },
+      },
+    );
+    final item = _parseSubscription(saved);
+    if (item.isManual || (id != null && item.id != id)) throw _invalidResponse;
+    return current == null || current.url != targetUrl;
+  }
+
+  Future<({String url, int interval, int expiry})> _writableSubscription(
+    int id,
+  ) async {
+    for (final item in await _subscriptionRows()) {
+      if (item case {'id': final int currentId} when currentId == id) {
+        if (item case {
+          'url': final String url,
+          'sync_status': final String status,
+          'sync_interval_minutes': final int interval,
+          'expire_at': final int expiry,
+        } when url.isNotEmpty && interval >= 0) {
+          if (url == _manualSource || status == 'syncing') {
+            throw StateError('不可修改本地来源或正在同步的订阅。');
+          }
+          return (url: url, interval: interval, expiry: expiry);
+        }
+        throw _invalidResponse;
+      }
+    }
+    throw StateError('订阅已不存在，请刷新后重试。');
+  }
+
+  /// Lowercase only the scheme; reserializing can invalidate signed links.
+  static String? normalizeSubscriptionUrl(String input) {
+    final url = input.trim();
+    final scheme = _urlScheme.matchAsPrefix(url);
+    final uri = Uri.tryParse(url);
+    if (scheme == null ||
+        uri == null ||
+        uri.host.isEmpty ||
+        _urlWhitespace.hasMatch(url)) {
+      return null;
+    }
+    return '${url.substring(0, scheme.end).toLowerCase()}${url.substring(scheme.end)}';
+  }
+
+  Future<LibraryNodeFacets> getNodeFacets() async {
+    final data = await _request('GET', ['nodes', 'facets']);
+    if (data case {
+      'total': final int total,
+      'types': final List<Object?> protocols,
+      'subscriptions': final List<Object?> subscriptions,
+    } when total >= 0) {
+      return LibraryNodeFacets(
+        total: total,
+        protocols: _parseFacets(protocols, _protocol.hasMatch, '未知协议'),
+        subscriptions: _parseFacets(
+          subscriptions,
+          (value) => (int.tryParse(value) ?? 0) > 0,
+          '未命名订阅',
+        ),
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  Future<DesktopNodePage> listNodes({
+    String keyword = '',
+    int? subscriptionId,
+    String protocol = '',
+    LibraryNodeStatus? status,
+    bool? enabled,
+    bool? preferred,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    if (offset < 0 ||
+        limit < 1 ||
+        limit > 200 ||
+        (subscriptionId != null && subscriptionId <= 0) ||
+        (protocol.isNotEmpty && !_protocol.hasMatch(protocol))) {
+      throw const FormatException('节点筛选或分页参数无效。');
+    }
+    final filter = keyword.trim();
+    final data = await _request(
+      'GET',
+      ['nodes'],
+      query: {
+        if (filter.isNotEmpty) 'keyword': filter,
+        if (subscriptionId != null) 'subscription_id': '$subscriptionId',
+        if (protocol.isNotEmpty) 'type': protocol,
+        if (status != null) 'status': status.name,
+        if (enabled != null) 'enabled': '$enabled',
+        if (preferred != null) 'preferred': '$preferred',
+        'offset': '$offset',
+        'limit': '$limit',
+      },
+    );
+    if (data case {
+      'items': final List<Object?> items,
+      'total': final int total,
+    } when total >= 0 && items.length <= limit) {
+      // Totals and rows are read separately on the server. A concurrent sync
+      // can briefly make them disagree.
+      return DesktopNodePage(
+        items: List.unmodifiable(items.map(_parseNode)),
+        total: total,
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  static List<LibraryNodeFacet> _parseFacets(
+    List<Object?> data,
+    bool Function(String) validValue,
+    String fallback,
+  ) {
+    final seen = <String>{};
+    final facets = <LibraryNodeFacet>[];
+    for (final item in data) {
+      if (item case {
+        'value': final String value,
+        'label': final String label,
+        'count': final int count,
+      } when validValue(value) && count > 0 && seen.add(value)) {
+        facets.add((
+          value: value,
+          label: libraryDisplayLabel(label, fallback),
+          count: count,
+        ));
+      } else {
+        throw _invalidResponse;
+      }
+    }
+    return List.unmodifiable(facets);
+  }
+
+  static LibrarySubscription _parseSubscription(Object? data) {
+    if (data
+        case {
+          'id': final int id,
+          'name': final String name,
+          'url': final String url,
+          'user_agent': final String userAgent,
+          'sync_mode': final String mode,
+          'sync_time': final String time,
+          'sync_weekday': final int day,
+          'sync_timeout_seconds': final int timeout,
+          'sync_status': final String status,
+          'sync_progress': final num progress,
+          'node_count': final int count,
+          'last_sync_at': final int lastSync,
+          'traffic_used_bytes': final int trafficUsed,
+          'traffic_total_bytes': final int trafficTotal,
+          'expire_at': final int expiry,
+        }
+        when id > 0 &&
+            url.isNotEmpty &&
+            progress >= 0 &&
+            progress <= 100 &&
+            count >= 0) {
+      final syncMode = switch (mode) {
+        'daily' => SubscriptionSyncMode.daily,
+        'weekly' => SubscriptionSyncMode.weekly,
+        'monthly' => SubscriptionSyncMode.monthly,
+        _ => SubscriptionSyncMode.off,
+      };
+      return LibrarySubscription(
+        id: id,
+        name: libraryDisplayLabel(name, ''),
+        isManual: url == _manualSource,
+        nodeCount: count,
+        syncStatus: switch (status) {
+          'updated' || 'syncing' || 'failed' || 'idle' || 'pending' => status,
+          _ => 'unknown',
+        },
+        syncProgress: progress.toDouble(),
+        lastSync: _date(lastSync),
+        options: LibrarySubscriptionOptions(
+          userAgent: LibrarySubscriptionOptions.isUserAgent(userAgent)
+              ? userAgent
+              : LibrarySubscriptionOptions.defaultUserAgent,
+          mode: syncMode,
+          time: time,
+          day: day,
+          timeoutSeconds: LibrarySubscriptionOptions.isTimeout(timeout)
+              ? timeout
+              : 60,
+        ),
+        trafficUsedBytes: trafficUsed,
+        trafficTotalBytes: trafficTotal,
+        expiresAt: _date(expiry),
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  static DateTime? _date(int value) {
+    if (value <= 0 || value > 8640000000000000) return null;
+    return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+  }
+
+  static LibraryNode _parseNode(Object? data) {
+    if (data
+        case {
+          'uid': final String uid,
+          'name': final String name,
+          'type': final String protocol,
+          'subscription_name': final String source,
+          'enabled': final bool enabled,
+          'preferred': final bool preferred,
+          'latency_ms': final int latency,
+          'status': final String status,
+        }
+        when uid.isNotEmpty &&
+            uid == uid.trim() &&
+            uid != '.' &&
+            uid != '..' &&
+            !_invalidUid.hasMatch(uid) &&
+            latency >= 0) {
+      final server = data['server'];
+      final nameIsServer =
+          server is String &&
+          name.trim().toLowerCase() == server.trim().toLowerCase();
+      return LibraryNode(
+        uid: uid,
+        name: nameIsServer ? '' : libraryDisplayLabel(name, ''),
+        protocol: _protocol.hasMatch(protocol) ? protocol : '',
+        source: libraryDisplayLabel(source, ''),
+        enabled: enabled,
+        preferred: preferred,
+        latencyMs: latency == 0 ? null : latency,
+        status: switch (status) {
+          'available' => LibraryNodeStatus.available,
+          'unavailable' => LibraryNodeStatus.unavailable,
+          _ => LibraryNodeStatus.unknown,
+        },
+      );
+    }
+    throw _invalidResponse;
+  }
+}
+
+final _controlCharacters = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+final _connectionLabel = RegExp(
+  r'://|@|::|(?:[a-f0-9]{1,4}:){2,}|(?:\d{1,3}\.){3}\d{1,3}'
+  r'|\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*\b|\b[a-z0-9-]+:\d+\b|\blocalhost\b'
+  r'|\b(?:Bearer|Basic)\s+\S+'
+  r'''\b(?:access[_-]?token|(?:ackwrap[_-]?)?api[_-]?(?:token|key)|token|'''
+  r'''password|passwd|secret|private[_-]?key|psk|uuid)["']?\s*[=:]''',
+  caseSensitive: false,
+);
+
+// Parser-generated names can themselves be addresses, credential fragments or
+// links. Keep display metadata separate from the connection payload.
+String libraryDisplayLabel(String value, String fallback) {
+  final label = value.trim();
+  return label.isEmpty ||
+          label.length > 256 ||
+          label.startsWith('{') ||
+          _controlCharacters.hasMatch(label) ||
+          _connectionLabel.hasMatch(label)
+      ? fallback
+      : label;
+}

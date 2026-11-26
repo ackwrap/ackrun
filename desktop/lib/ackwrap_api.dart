@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'management_api.dart';
+import 'workspace_request.dart';
 
 enum CoreAction { start, stop, reload, restart }
 
@@ -82,6 +83,7 @@ abstract interface class DesktopApi {
   Future<List<ProxyGroup>> getGroups();
   Future<void> selectProxy(String group, String member);
   Future<List<LogEntry>> getLogs(LogSource source, {int limit = 200});
+  Future<void> clearLogs(LogSource source);
   Stream<RealtimeEvent> events();
   void close();
 }
@@ -96,8 +98,26 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+bool isConfigCidr(String value, {required bool ipv6}) {
+  if (value.length > 49) return false;
+  if (value.split('/') case [final address, final prefix]
+      when RegExp(r'^[a-fA-F0-9.:]+$').hasMatch(address) &&
+          RegExp(r'^[0-9]{1,3}$').hasMatch(prefix)) {
+    final ip = InternetAddress.tryParse(address);
+    final type = ipv6 ? InternetAddressType.IPv6 : InternetAddressType.IPv4;
+    if (ip?.type != type) return false;
+    return int.parse(prefix) <= (ipv6 ? 128 : 32);
+  }
+  return false;
+}
+
 class AckwrapApi
-    implements DesktopApi, DashboardApi, LibraryApi, DesktopConfigApi {
+    implements
+        DesktopApi,
+        DashboardApi,
+        LibraryApi,
+        DesktopConfigApi,
+        WorkspaceTransport {
   AckwrapApi({required Uri baseUri, String? token})
     : _baseUri = parseBaseUri(baseUri.toString()),
       _token = _parseToken(token);
@@ -331,6 +351,12 @@ class AckwrapApi
     if (data is! List<Object?>) throw _invalidResponse;
     return List.unmodifiable(data.map((entry) => _parseLog(entry, source)));
   }
+
+  @override
+  Future<void> clearLogs(LogSource source) => _action('DELETE', [
+    'logs',
+    if (source == LogSource.core) 'core' else 'tool',
+  ]);
 
   @override
   Stream<RealtimeEvent> events() => _webSocketStream(
@@ -716,11 +742,7 @@ class AckwrapApi
     throw const ApiException('Ackwrap 未确认该配置通过校验并设为当前配置。');
   }
 
-  @override
-  Future<void> generateConfiguration({int? mixedPort}) async {
-    if (mixedPort != null && (mixedPort < 1 || mixedPort > 65535)) {
-      throw const ApiException('Mixed 端口须介于 1 和 65535 之间。');
-    }
+  Future<Map<String, Object?>> _getGenerateRequest() async {
     final defaults = await _request('GET', ['config', 'generate']);
     if (defaults case {
       'default_outbound': String(),
@@ -730,22 +752,88 @@ class AckwrapApi
       'tun_ipv6_address': String(),
       'log_level': String(),
     } when defaultPort >= 0 && defaultPort <= 65535) {
-      final data = await _request(
-        'POST',
-        ['config', 'generate'],
-        body: {
-          ...defaults as Map<String, Object?>,
-          'inbound_listen': '127.0.0.1',
-          'inbound_port': ?mixedPort,
-        },
-        timeout: _configValidationTimeout,
-      );
-      // The response can contain the full config and its credentials. Only the
-      // validation result is needed; never expose config, error or file_path.
-      if (data case {'valid': final bool valid}) {
-        if (valid) return;
-        throw const ApiException('候选配置未通过 sing-box 校验，请检查入站与路由设置。');
-      }
+      return defaults as Map<String, Object?>;
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<ConfigGenerationDefaults> getGenerationDefaults() async {
+    final defaults = await _getGenerateRequest();
+    final port = defaults['inbound_port'] as int;
+    final outbound = defaults['default_outbound'] as String;
+    final level = defaults['log_level'] as String;
+    final ipv4 = defaults['tun_ipv4_address'] as String;
+    final ipv6 = defaults['tun_ipv6_address'] as String;
+    return (
+      outbound: const {'direct', 'proxy'}.contains(outbound) ? outbound : null,
+      mixedPort: port == 0 ? null : port,
+      logLevel: configLogLevels.contains(level) ? level : null,
+      tunIpv4: isConfigCidr(ipv4, ipv6: false) ? ipv4 : null,
+      tunIpv6: isConfigCidr(ipv6, ipv6: true) ? ipv6 : null,
+    );
+  }
+
+  @override
+  Future<Map<ConfigModule, int>> generateConfiguration({
+    int? mixedPort,
+    String? outbound,
+    String? logLevel,
+    String? tunIpv4,
+    String? tunIpv6,
+  }) async {
+    if (mixedPort != null && (mixedPort < 1 || mixedPort > 65535)) {
+      throw const ApiException('Mixed 端口须介于 1 和 65535 之间。');
+    }
+    if ((outbound != null && outbound != 'direct' && outbound != 'proxy') ||
+        (logLevel != null && !configLogLevels.contains(logLevel)) ||
+        (tunIpv4 != null && !isConfigCidr(tunIpv4, ipv6: false)) ||
+        (tunIpv6 != null && !isConfigCidr(tunIpv6, ipv6: true))) {
+      throw const ApiException('配置生成参数无效。');
+    }
+    final defaults = await _getGenerateRequest();
+    final data = await _request(
+      'POST',
+      ['config', 'generate'],
+      body: {
+        ...defaults,
+        'inbound_listen': '127.0.0.1',
+        'default_outbound': ?outbound,
+        'inbound_port': ?mixedPort,
+        'log_level': ?logLevel,
+        'tun_ipv4_address': ?tunIpv4,
+        'tun_ipv6_address': ?tunIpv6,
+      },
+      timeout: _configValidationTimeout,
+    );
+    if (data case {'valid': false}) {
+      throw const ApiException('候选配置未通过 sing-box 校验，请检查入站与路由设置。');
+    }
+    // Project only counts; generated JSON can contain arbitrary node secrets.
+    if (data case {
+      'valid': true,
+      'config': final Map<String, Object?> config,
+    }) {
+      final route = config['route'];
+      final dns = config['dns'];
+      final experimental = config['experimental'];
+      Object? get(Object? value, String key) =>
+          value is Map<String, Object?> ? value[key] : null;
+      int count(Object? value) => value is List<Object?> ? value.length : 0;
+      return Map.unmodifiable({
+        ConfigModule.log: config['log'] is Map ? 1 : 0,
+        ConfigModule.inbounds: count(config['inbounds']),
+        ConfigModule.outbounds: count(config['outbounds']),
+        ConfigModule.endpoints: count(config['endpoints']),
+        ConfigModule.routingRules: count(get(route, 'rules')),
+        ConfigModule.ruleSets: count(get(route, 'rule_set')),
+        ConfigModule.dnsServers: count(get(dns, 'servers')),
+        ConfigModule.dnsRules: count(get(dns, 'rules')),
+        ConfigModule.ntp: config['ntp'] is Map ? 1 : 0,
+        ConfigModule.experimental: experimental is Map
+            ? experimental.length
+            : 0,
+      });
     }
     throw _invalidResponse;
   }
@@ -775,6 +863,23 @@ class AckwrapApi
 
   @override
   Future<void> backupConfig() => _action('POST', ['config', 'backup']);
+
+  @override
+  WorkspaceRequest get workspaceRequest => (method, path, {query, body}) async {
+    if (path.isEmpty ||
+        path.any(
+          (segment) => segment.isEmpty || segment == '.' || segment == '..',
+        )) {
+      throw const ApiException('管理接口路径无效。');
+    }
+    return _request(
+      method,
+      path,
+      query: query,
+      body: body,
+      timeout: method == 'GET' ? _requestTimeout : _configValidationTimeout,
+    );
+  };
 
   Stream<T> _webSocketStream<T>(
     List<String> path,

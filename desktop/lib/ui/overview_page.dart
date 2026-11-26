@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart';
+import '../desktop_settings_api.dart';
 import '../management_api.dart';
 import 'desktop_session.dart';
 import 'proxy_groups_page.dart';
+import 'restart_schedule_dialog.dart';
 import 'shared.dart';
 import 'traffic_panel.dart';
 
@@ -17,9 +19,10 @@ part 'overview_status.dart';
 const _gap = 14.0;
 
 class OverviewPage extends StatelessWidget {
-  const OverviewPage({super.key, required this.session});
+  const OverviewPage({super.key, required this.session, this.settings});
 
   final DesktopSession session;
+  final DesktopSettingsApi? settings;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +37,7 @@ class OverviewPage extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(18, 7, 18, 22),
               children: [
-                _CoreControlPanel(session: session),
+                _CoreControlPanel(session: session, settings: settings),
                 const SizedBox(height: _gap),
                 _PanelPair(
                   wide: wide,
