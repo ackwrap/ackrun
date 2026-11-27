@@ -13,6 +13,7 @@ import 'source_node_filters.dart';
 import 'source_node_groups.dart';
 import 'source_node_inspections.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 
 part 'source_node_commands.dart';
 part 'source_node_dialogs.dart';
@@ -449,12 +450,14 @@ class _SourceNodesState extends State<SourceNodes> {
       key: PageStorageKey(groups ? 'node-groups-scroll' : 'nodes-scroll'),
       controller: controller,
       primary: false,
-      padding: EdgeInsets.fromLTRB(
-        inset,
-        narrow ? 16 : 20,
-        inset + ((groups ? narrow : width < 1200) ? 15 : 0),
-        24,
-      ),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          EdgeInsets.fromLTRB(
+            inset,
+            narrow ? 16 : 20,
+            inset + ((groups ? narrow : width < 1200) ? 15 : 0),
+            24,
+          ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

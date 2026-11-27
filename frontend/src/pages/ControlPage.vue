@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import CreamSticker from "@/components/ui/CreamSticker.vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
-  computed,
-  inject,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  type Ref,
-} from "vue";
-import {
-  ChevronDown,
   LockKeyhole,
   MoreHorizontal,
   Play,
@@ -27,7 +19,6 @@ import type {
   WSEvent,
 } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
 import ControlRuntimeStats from "./control/ControlRuntimeStats.vue";
 import ControlUpdateDialog from "./control/ControlUpdateDialog.vue";
@@ -56,13 +47,12 @@ const panelSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
 const statusGroup = ref<HTMLElement | null>(null);
 const actionsRow = ref<HTMLElement | null>(null);
-const light = inject<Readonly<Ref<boolean>>>("ackwrap-light-theme", ref(false));
-const { actionsCollapsed, actionsOpen, chooseAction } = useAdaptiveActions(
+const { actionsOpen, chooseAction } = useAdaptiveActions(
   headerRow,
   statusGroup,
   actionsRow,
   "control-actions",
-  light,
+  true,
 );
 const message = ref("");
 const messageType = ref<"success" | "error" | "info">("success");
@@ -257,27 +247,18 @@ onBeforeUnmount(() => {
 <template>
   <div class="aw-dashboard space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <PageHeader v-if="!light" title="控制面板">
-      <template #actions
-        ><Button :disabled="busy" :loading="loading" @click="refresh"
-          ><RefreshCw :size="14" />刷新</Button
-        ></template
-      >
-    </PageHeader>
-    <template v-else>
-      <h1 class="sr-only">控制面板</h1>
-      <Teleport to="#control-header-actions">
-        <Button
-          class="aw-dashboard-refresh w-8 !px-0"
-          :disabled="busy"
-          :loading="loading"
-          aria-label="刷新控制面板"
-          title="刷新控制面板"
-          @click="refresh"
-          ><RefreshCw :size="14" aria-hidden="true"
-        /></Button>
-      </Teleport>
-    </template>
+    <h1 class="sr-only">控制面板</h1>
+    <Teleport to="#control-header-actions">
+      <Button
+        class="aw-dashboard-refresh w-8 !px-0"
+        :disabled="busy"
+        :loading="loading"
+        aria-label="刷新控制面板"
+        title="刷新控制面板"
+        @click="refresh"
+        ><RefreshCw :size="14" aria-hidden="true"
+      /></Button>
+    </Teleport>
     <div
       v-if="loadError"
       role="alert"
@@ -301,9 +282,7 @@ onBeforeUnmount(() => {
           class="aw-core-status flex min-w-0 flex-wrap items-center gap-2 sm:gap-3"
         >
           <Power :size="20" class="aw-core-power text-[var(--color-primary)]" />
-          <h2 class="font-semibold">
-            {{ light ? "sing-box" : "内嵌 sing-box" }}
-          </h2>
+          <h2 class="font-semibold">sing-box</h2>
           <span
             role="status"
             :data-running="isRunning"
@@ -331,62 +310,47 @@ onBeforeUnmount(() => {
         <div
           class="aw-core-action-cluster flex flex-wrap items-center justify-end gap-2"
         >
-          <template v-if="light">
-            <Button
-              v-for="command in coreCommands.filter(
-                (item) => item.key !== 'stop',
-              )"
-              :key="command.key"
-              class="aw-core-command"
-              :variant="command.key === 'start' ? 'primary' : 'secondary'"
-              :disabled="command.disabled"
-              :loading="runtimeAction === command.label"
-              @click="action(command.run, command.label)"
-              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-                command.label
-              }}</Button
-            >
-          </template>
           <Button
-            v-if="actionsCollapsed"
+            v-for="command in coreCommands.filter(
+              (item) => item.key !== 'stop',
+            )"
+            :key="command.key"
+            class="aw-core-command"
+            :variant="command.key === 'start' ? 'primary' : 'secondary'"
+            :disabled="command.disabled"
+            :loading="runtimeAction === command.label"
+            @click="action(command.run, command.label)"
+            ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+              command.label
+            }}</Button
+          >
+          <Button
             class="aw-core-command w-8 shrink-0 !px-0"
             :aria-expanded="actionsOpen"
             aria-controls="control-actions"
-            :aria-label="
-              light ? '更多核心操作' : actionsOpen ? '收起操作' : '展开操作'
-            "
-            :title="
-              light ? '更多核心操作' : actionsOpen ? '收起操作' : '展开操作'
-            "
+            aria-label="更多核心操作"
+            title="更多核心操作"
             @click="actionsOpen = !actionsOpen"
           >
-            <ChevronDown
-              v-if="actionsOpen && !light"
-              :size="16"
-              aria-hidden="true"
-            />
-            <MoreHorizontal v-else :size="16" aria-hidden="true" />
+            <MoreHorizontal :size="16" aria-hidden="true" />
           </Button>
           <div
             ref="actionsRow"
             id="control-actions"
             class="aw-core-overflow gap-2 [&>button]:shrink-0"
             :class="
-              actionsCollapsed
-                ? actionsOpen
-                  ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
-                  : 'invisible pointer-events-none absolute inset-x-0 top-0 flex h-0 w-full flex-wrap overflow-hidden'
-                : 'flex flex-nowrap'
+              actionsOpen
+                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
+                : 'hidden'
             "
-            :inert="actionsCollapsed && !actionsOpen"
-            :aria-hidden="actionsCollapsed && !actionsOpen ? true : undefined"
+            :inert="!actionsOpen"
             role="group"
             aria-label="核心操作"
             @click="chooseAction"
           >
             <Button
               v-for="command in coreCommands.filter(
-                (item) => !light || item.key === 'stop',
+                (item) => item.key === 'stop',
               )"
               :key="command.key"
               :data-stop="command.key === 'stop'"
@@ -454,7 +418,7 @@ onBeforeUnmount(() => {
             class="aw-mode-sticker"
           />
           <span
-            v-if="light && isRunning"
+            v-if="isRunning"
             class="absolute end-0 -top-4 text-[var(--text-tertiary)]"
             title="停止核心后可修改模式"
           >

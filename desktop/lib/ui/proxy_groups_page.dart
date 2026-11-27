@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
+import 'workspace_page_insets.dart';
 
 class ProxyGroupsPage extends StatefulWidget {
   const ProxyGroupsPage({super.key, required this.session});
@@ -39,7 +40,9 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
         .where((group) => matches(group.name) || group.members.any(matches))
         .toList(growable: false);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 7, 18, 18),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          const EdgeInsets.fromLTRB(18, 7, 18, 18),
       child: Card(
         margin: EdgeInsets.zero,
         child: Padding(

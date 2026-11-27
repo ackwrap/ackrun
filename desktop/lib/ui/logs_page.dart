@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../ackwrap_api.dart' show LogEntry, LogSource;
 import 'desktop_session.dart';
 import 'source_widgets.dart' show SourceDialogScope;
+import 'workspace_page_insets.dart';
 
 part 'logs_controls.dart';
 part 'logs_viewport.dart';
@@ -138,12 +139,14 @@ class _LogsPageState extends State<LogsPage> {
                   key: const ValueKey('logs-page-scroll'),
                   controller: _pageScroll,
                   primary: false,
-                  padding: EdgeInsets.fromLTRB(
-                    inset,
-                    narrow ? 16 : 20,
-                    inset + (_pageOverflow ? 15 : 0),
-                    28,
-                  ),
+                  padding:
+                      WorkspacePageInsets.maybeOf(context) ??
+                      EdgeInsets.fromLTRB(
+                        inset,
+                        narrow ? 16 : 20,
+                        inset + (_pageOverflow ? 15 : 0),
+                        28,
+                      ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 16,

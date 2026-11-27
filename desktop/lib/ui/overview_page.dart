@@ -15,15 +15,15 @@ import 'restart_schedule_dialog.dart';
 import 'settings_page.dart' show AppUpdateDialog;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'traffic_panel.dart';
+import 'workspace_page_insets.dart';
 
 part 'overview_activity.dart';
 part 'overview_probes.dart';
-part 'overview_probe_texture.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';
 
-const _gap = 16.0;
+const _gap = 13.0;
 
 class OverviewPage extends StatelessWidget {
   const OverviewPage({
@@ -39,23 +39,13 @@ class OverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final t = AckwrapTokens.of(context);
-    final inset = width >= 1024
-        ? (t.dark ? 28.0 : 22.0)
-        : width >= 640
-        ? 24.0
-        : 16.0;
     // Let the dashboard fill the workspace as in the WebUI. These sections
     // retain live state when resizing; only their inner lists are lazy.
     return SingleChildScrollView(
       key: const ValueKey('overview-scroll'),
-      padding: EdgeInsets.fromLTRB(
-        inset,
-        t.dark ? (width >= 640 ? 20 : 16) : (width >= 1024 ? 4 : 8),
-        t.dark ? inset + 15 : inset,
-        24,
-      ),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -64,7 +54,7 @@ class OverviewPage extends StatelessWidget {
             session: session,
             settings: settings,
           ),
-          SizedBox(height: t.dark ? _gap : 13),
+          const SizedBox(height: _gap),
           _DashboardSections(
             session: session,
             probe: probe ?? const DashboardProbeApi().run,
@@ -88,7 +78,7 @@ class _PanelLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: t.dark ? t.tertiary : t.accent),
+        Icon(icon, size: 16, color: t.accent),
         const SizedBox(width: 7),
         Flexible(
           child: Text(
@@ -136,17 +126,15 @@ class _UsageStrip extends StatelessWidget {
       height: 4 / 3,
     );
     final number = theme.textTheme.titleLarge?.copyWith(
-      fontSize: t.dark ? 20 : 28,
-      height: t.dark ? null : 1.12,
+      fontSize: 28,
+      height: 1.12,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final bar = Container(
       height: 6,
       decoration: BoxDecoration(
-        color: ratio == null || !t.dark
-            ? t.inset
-            : Color.alphaBlend(t.warning.withValues(alpha: .24), t.inset),
+        color: t.inset,
         borderRadius: BorderRadius.circular(999),
       ),
       child: ratio == null || ratio == 0
@@ -163,13 +151,6 @@ class _UsageStrip extends StatelessWidget {
                     ],
                   ),
                   borderRadius: BorderRadius.circular(999),
-                  boxShadow: [
-                    if (t.dark)
-                      BoxShadow(
-                        color: t.warning.withValues(alpha: .44),
-                        blurRadius: 8,
-                      ),
-                  ],
                 ),
               ),
             ),
@@ -183,7 +164,7 @@ class _UsageStrip extends StatelessWidget {
           );
     final amounts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: t.dark ? 4 : 3,
+      spacing: 3,
       children: [
         Text('本月已用流量', style: caption),
         Wrap(
@@ -199,7 +180,7 @@ class _UsageStrip extends StatelessWidget {
                   style: number?.copyWith(
                     color: t.tertiary,
                     fontSize: 16,
-                    fontWeight: t.dark ? null : FontWeight.w500,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -215,87 +196,50 @@ class _UsageStrip extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.titleSmall?.copyWith(
-          color: t.dark
-              ? (days != null && days <= 7 ? t.warning : t.text)
-              : (days == null ? t.secondary : t.accentHover),
-          fontSize: t.dark ? null : 12,
+          color: days == null ? t.secondary : t.accentHover,
+          fontSize: 12,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: t.dark ? 8 : 4,
+      spacing: 4,
       children: [
-        if (t.dark)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Expanded(flex: 2, child: amounts),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
-                  decoration: BoxDecoration(
-                    border: BorderDirectional(start: BorderSide(color: t.line)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Text('最近到期订阅', style: caption),
-                      expiryLabel,
-                    ],
-                  ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 5,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          children: [
+            amounts,
+            Semantics(
+              label: '最近到期订阅',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: days == null ? t.inset : t.amberSoft,
+                  borderRadius: BorderRadius.circular(999),
                 ),
+                child: expiryLabel,
               ),
-            ],
-          )
-        else
-          Wrap(
-            spacing: 10,
-            runSpacing: 5,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              amounts,
-              Semantics(
-                label: '最近到期订阅',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: days == null ? t.inset : t.amberSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: expiryLabel,
-                ),
-              ),
-            ],
-          ),
-        if (t.dark)
-          meter
-        else
-          LayoutBuilder(
-            builder: (context, size) => Stack(
-              fit: StackFit.passthrough,
-              clipBehavior: Clip.none,
-              children: [
-                meter,
-                if (size.maxWidth >=
-                    MediaQuery.textScalerOf(context).scale(326))
-                  const PositionedDirectional(
-                    bottom: -9,
-                    end: 21,
-                    child: AckwrapCreamSticker(
-                      CreamSticker.squirrel,
-                      width: 36,
-                    ),
-                  ),
-              ],
             ),
+          ],
+        ),
+        LayoutBuilder(
+          builder: (context, size) => Stack(
+            fit: StackFit.passthrough,
+            clipBehavior: Clip.none,
+            children: [
+              meter,
+              if (size.maxWidth >= MediaQuery.textScalerOf(context).scale(326))
+                const PositionedDirectional(
+                  bottom: -9,
+                  end: 21,
+                  child: AckwrapCreamSticker(CreamSticker.squirrel, width: 36),
+                ),
+            ],
           ),
+        ),
         Text(
           usage != null && (quota == null || quota == 0)
               ? '暂无订阅上报额度。'

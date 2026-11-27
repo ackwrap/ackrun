@@ -16,6 +16,7 @@ import {
   Route,
   ChevronDown,
   SquareTerminal,
+  X,
 } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 const props = withDefaults(
@@ -65,7 +66,7 @@ function toggleAdvanced() {
     :data-collapsed="collapsed && !mobileOpen"
     :class="[
       mobileOpen
-        ? 'fixed inset-y-0 left-0 z-50 flex w-64 shadow-[var(--shadow-xl)]'
+        ? 'fixed inset-y-0 left-0 z-50 flex w-64 shadow-[var(--shadow-xl)] lg:static lg:z-auto lg:shadow-none'
         : 'hidden lg:flex',
       collapsed ? 'lg:w-16' : 'lg:w-56',
     ]"
@@ -74,23 +75,38 @@ function toggleAdvanced() {
       class="aw-sidebar-brand flex h-[62px] items-center justify-center border-b border-[var(--border-light)]"
     >
       <img src="/favicon.png" alt="AckWrap" class="h-9 w-9" /><b
-        v-if="!collapsed"
+        v-if="!collapsed || mobileOpen"
         class="ml-3 text-lg text-[var(--text-primary)]"
         >AckWrap</b
       >
       <CreamSticker
-        v-if="activePath === '/' && (!collapsed || mobileOpen)"
+        v-if="!collapsed || mobileOpen"
         kind="rabbit"
         class="aw-sidebar-rabbit"
       />
+      <button
+        v-if="mobileOpen"
+        id="close-workspace-navigation"
+        type="button"
+        class="focus-ring absolute right-2 top-2 grid size-8 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
+        aria-label="关闭导航"
+        @click="$emit('close')"
+      >
+        <X :size="16" aria-hidden="true" />
+      </button>
     </div>
-    <nav class="aw-sidebar-nav flex-1 space-y-0.5 overflow-y-auto px-4 py-5">
+    <nav
+      id="workspace-navigation"
+      aria-label="主导航"
+      class="aw-sidebar-nav flex-1 space-y-0.5 overflow-y-auto px-4 py-5"
+    >
       <RouterLink
         v-for="[label, icon, path] in items"
         :key="path"
         :to="path"
         class="aw-nav-item focus-ring flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
         :data-active="activePath === path"
+        :aria-label="label"
         :aria-current="activePath === path ? 'page' : undefined"
         :class="[
           activePath !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
@@ -103,6 +119,7 @@ function toggleAdvanced() {
       </RouterLink>
       <div>
         <button
+          type="button"
           class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
           :data-active="$route.path.startsWith('/advanced')"
           :class="[
@@ -110,7 +127,9 @@ function toggleAdvanced() {
               'hover:bg-[var(--bg-sidebar-hover)]',
             collapsed && 'lg:justify-center lg:px-0',
           ]"
-          :aria-expanded="advancedOpen"
+          aria-label="高级功能"
+          aria-controls="advanced-navigation"
+          :aria-expanded="advancedOpen && (!collapsed || mobileOpen)"
           @click="toggleAdvanced"
         >
           <Wrench :size="18" />
@@ -125,13 +144,15 @@ function toggleAdvanced() {
           />
         </button>
         <div
-          v-if="advancedOpen && (!collapsed || mobileOpen)"
+          id="advanced-navigation"
+          v-show="advancedOpen && (!collapsed || mobileOpen)"
           class="mt-1 space-y-1 border-l border-[var(--border-light)] pl-3"
         >
           <RouterLink
             v-for="[label, icon, path] in advancedItems"
             :key="path"
             :to="path"
+            :aria-current="$route.path === path ? 'page' : undefined"
             class="flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-xs text-[var(--text-secondary)]"
             :class="
               $route.path === path
@@ -152,7 +173,9 @@ function toggleAdvanced() {
       class="aw-sidebar-decoration"
     />
     <button
-      class="m-3 hidden h-8 items-center justify-center lg:flex"
+      type="button"
+      :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+      class="focus-ring m-3 hidden h-8 items-center justify-center rounded-[var(--radius-control)] lg:flex"
       @click="$emit('toggle')"
     >
       <ChevronRight v-if="collapsed" :size="16" /><ChevronLeft

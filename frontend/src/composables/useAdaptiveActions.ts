@@ -1,19 +1,23 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type Ref,
+} from "vue";
 
 export function useAdaptiveActions(
   headerRow: Ref<HTMLElement | null>,
   statusGroup: Ref<HTMLElement | null>,
   actionsRow: Ref<HTMLElement | null>,
   actionsId: string,
-  alwaysOverflow?: Readonly<Ref<boolean>>,
+  alwaysOverflow = false,
 ) {
   const constrained = ref(true);
-  const actionsCollapsed = computed(
-    () => alwaysOverflow?.value === true || constrained.value,
-  );
+  const actionsCollapsed = computed(() => alwaysOverflow || constrained.value);
   const actionsOpen = ref(false);
   watch(actionsCollapsed, () => closeActions());
-  if (alwaysOverflow) watch(alwaysOverflow, scheduleMeasure);
   let resizeObserver: ResizeObserver | undefined;
   let mutationObserver: MutationObserver | undefined;
   let frame = 0;
@@ -99,6 +103,10 @@ export function useAdaptiveActions(
 
   onMounted(() => {
     mounted = true;
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    if (alwaysOverflow) return;
     resizeObserver = new ResizeObserver(scheduleMeasure);
     for (const element of [
       headerRow.value,
@@ -116,9 +124,6 @@ export function useAdaptiveActions(
       });
     }
     observeChildren();
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", escape);
     void document.fonts.ready.then(scheduleMeasure);
   });
 

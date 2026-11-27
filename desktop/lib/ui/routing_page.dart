@@ -14,6 +14,7 @@ import 'source_group_members.dart' show SourceGroupPicker;
 import 'source_group_widgets.dart' show SourceGroupChoice;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'table_row_reorder.dart';
+import 'workspace_page_insets.dart';
 
 part 'routing_geo.dart';
 part 'routing_geo_queries.dart';
@@ -571,7 +572,9 @@ class _RoutingPageState extends State<RoutingPage> {
     final view = SingleChildScrollView(
       key: const ValueKey('routing-scroll'),
       controller: _scroll,
-      padding: EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, end, 24),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, end, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

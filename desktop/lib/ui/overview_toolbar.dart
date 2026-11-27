@@ -40,7 +40,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final status = widget.status;
-    final title = t.dark || MediaQuery.sizeOf(context).width < 1024
+    final title = MediaQuery.sizeOf(context).width < workspaceWideWidth
         ? '核心'
         : 'sing-box';
     final version = runtime?.version ?? '';
@@ -108,7 +108,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
       ),
     ];
     final actions = [power, restart, reload, ...secondary];
-    final primary = t.dark ? actions : [if (!running) power, restart, reload];
+    final primary = [if (!running) power, restart, reload];
     final schedule = (
       label: '定时重启',
       icon: Icons.schedule_rounded,
@@ -120,22 +120,24 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             }
           : null,
     );
-    final secondaryStyle = ackwrapButtonStyle(context, size: _buttonSize);
-    final defaultStyle = t.dark
-        ? secondaryStyle
-        : secondaryStyle.copyWith(
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  states.contains(WidgetState.hovered) ? t.rowHover : t.inset,
+    final shape = WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    );
+    final defaultStyle = ackwrapButtonStyle(context, size: _buttonSize)
+        .copyWith(
+          shape: shape,
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) =>
+                states.contains(WidgetState.hovered) ? t.rowHover : t.inset,
+          ),
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(
+              color: states.contains(WidgetState.focused)
+                  ? t.accent
+                  : t.cardBorder,
             ),
-            side: WidgetStateProperty.resolveWith(
-              (states) => BorderSide(
-                color: states.contains(WidgetState.focused)
-                    ? t.accent
-                    : t.cardBorder,
-              ),
-            ),
-          );
+          ),
+        );
     double textWidth(String text, TextStyle? style) {
       final painter = TextPainter(
         text: TextSpan(
@@ -170,7 +172,8 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final actionsWidth =
         primary.fold(0.0, (width, command) => width + buttonWidth(command)) +
         (primary.length - 1) * _gap +
-        (t.dark ? 0 : 32 + _gap);
+        32 +
+        _gap;
 
     Widget button(_CoreCommand command, {bool primary = false}) =>
         OutlinedButton(
@@ -179,7 +182,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                   context,
                   size: _buttonSize,
                   variant: AckwrapButtonVariant.primary,
-                )
+                ).copyWith(shape: shape)
               : defaultStyle,
           onPressed: command.run,
           child: Row(
@@ -196,16 +199,11 @@ class _CoreToolbarState extends State<_CoreToolbar> {
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
         final mascot =
-            !t.dark &&
             constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(690);
         final fits =
             statusWidth + 2 * _gap + actionsWidth + (mascot ? 12 : 0) <=
             constraints.maxWidth;
-        final overflow = !fits
-            ? actions
-            : t.dark
-            ? const <_CoreCommand>[]
-            : [if (running) power, ...secondary];
+        final overflow = fits ? [if (running) power, ...secondary] : actions;
         final toolbar = Row(
           spacing: 2 * _gap,
           children: [
@@ -277,14 +275,14 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                               Icon(
                                 command.icon,
                                 size: _icon,
-                                color: !t.dark && running && command == power
+                                color: running && command == power
                                     ? t.error
                                     : null,
                               ),
                               Flexible(
                                 child: Text(
                                   command.label,
-                                  style: !t.dark && running && command == power
+                                  style: running && command == power
                                       ? TextStyle(color: t.error)
                                       : null,
                                 ),

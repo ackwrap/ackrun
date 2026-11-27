@@ -7,6 +7,7 @@ import '../dns_api.dart';
 import '../reorder_ids.dart';
 import 'source_widgets.dart';
 import 'table_row_reorder.dart';
+import 'workspace_page_insets.dart';
 
 part 'dns_dialogs.dart';
 part 'dns_sections.dart';
@@ -391,7 +392,9 @@ class _DnsPageState extends State<DnsPage> {
         key: const ValueKey('dns-scroll'),
         controller: _scroll,
         primary: false,
-        padding: EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
+        padding:
+            WorkspacePageInsets.maybeOf(context) ??
+            EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,

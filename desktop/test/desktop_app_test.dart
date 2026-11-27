@@ -6,6 +6,7 @@ import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:flutter/material.dart';
@@ -127,6 +128,33 @@ void main() {
       expect(find.text('定时重启'), findsOneWidget);
       expect(find.text('停止核心'), findsNothing);
 
+      final dayRects = [
+        tester.getRect(core),
+        for (final panel in panels) tester.getRect(panel),
+      ];
+      await tester.tap(find.byTooltip('切换深色界面'));
+      await tester.pumpAndSettle();
+      expect([
+        tester.getRect(core),
+        for (final panel in panels) tester.getRect(panel),
+      ], dayRects);
+      expect(find.byType(AckwrapSegmentedTrack), findsNWidgets(2));
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is AckwrapCreamSticker &&
+              widget.sticker == CreamSticker.puppy,
+        ),
+        findsWidgets,
+      );
+      final selected = find.byKey(const ValueKey((ManagedMode.proxy, 'rule')));
+      final button = tester.widget<TextButton>(selected);
+      expect(button.onPressed, isNull);
+      expect(
+        button.style?.textStyle?.resolve({WidgetState.disabled})?.fontWeight,
+        FontWeight.w700,
+      );
+
       tester.view.physicalSize = const Size(637, 780);
       await tester.pumpAndSettle();
       expect(tester.getSize(top).height, 62);
@@ -151,6 +179,63 @@ void main() {
       expect(api.streams, hasLength(1));
     },
   );
+
+  testWidgets('workspace menu changes preserve the shared shell', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1360, 780);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(_app(_FakeApi()));
+    await tester.pumpAndSettle();
+    final header = find.byType(WorkspaceRuntimeBar);
+    final content = find.byType(WorkspacePageInsets);
+    final core = find.byKey(const ValueKey('dashboard-core'));
+
+    for (final width in [1360.0, 637.0]) {
+      tester.view.physicalSize = Size(width, 780);
+      await tester.pumpAndSettle();
+      final headerRect = tester.getRect(header);
+      final contentRect = tester.getRect(content);
+      final insets = tester.widget<WorkspacePageInsets>(content).value;
+      expect(headerRect.left, width >= 1024 ? 174 : 0);
+      expect(
+        tester.getTopLeft(core),
+        contentRect.topLeft + Offset(insets.left, insets.top),
+      );
+
+      for (final themeToggle in ['切换深色界面', '切换浅色界面']) {
+        await tester.tap(find.byTooltip(themeToggle));
+        await tester.pumpAndSettle();
+        for (final title in [
+          '订阅管理',
+          '节点管理',
+          '规则管理',
+          'DNS 管理',
+          '配置生成',
+          '日志',
+          '设置',
+          '控制面板',
+        ]) {
+          await _navigate(tester, title);
+          expect(
+            find.descendant(of: header, matching: find.text(title)),
+            findsOneWidget,
+          );
+          expect(tester.getRect(header), headerRect, reason: title);
+          expect(tester.getRect(content), contentRect, reason: title);
+          expect(tester.widget<WorkspacePageInsets>(content).value, insets);
+          expect(
+            find.byTooltip('展开导航'),
+            width < 650 ? findsOneWidget : findsNothing,
+          );
+        }
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'dashboard uses live rates, resets gaps, and closes the stream off-page',

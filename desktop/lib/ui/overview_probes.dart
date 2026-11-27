@@ -138,78 +138,64 @@ class _ProbeCardState extends State<_ProbeCard> {
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
     final addresses = widget.addresses;
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: t.dark ? 259 : 250),
-        child: CustomPaint(
-          painter: t.dark
-              ? _ProbeTexture(
-                  addresses: addresses,
-                  ink: t.secondary.withValues(alpha: .085),
-                )
-              : null,
-          child: Padding(
-            padding: t.dark
-                ? const EdgeInsets.all(21)
-                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LayoutBuilder(
-                  builder: (context, size) => Row(
-                    spacing: 5,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          spacing: 5,
-                          children: [
-                            Flexible(
-                              child: _PanelLabel(
-                                addresses
-                                    ? Icons.public_rounded
-                                    : Icons.wifi_rounded,
-                                addresses ? 'IP 地址' : '访问检查',
-                              ),
+        constraints: const BoxConstraints(minHeight: 250),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, size) => Row(
+                  spacing: 5,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        spacing: 5,
+                        children: [
+                          Flexible(
+                            child: _PanelLabel(
+                              addresses
+                                  ? Icons.public_rounded
+                                  : Icons.wifi_rounded,
+                              addresses ? 'IP 地址' : '访问检查',
                             ),
-                            if (!t.dark &&
-                                size.maxWidth >=
-                                    MediaQuery.textScalerOf(context).scale(175))
-                              AckwrapCreamSticker(
-                                addresses
-                                    ? CreamSticker.paw
-                                    : CreamSticker.squirrel,
-                                width: addresses ? 19 : 36,
-                              ),
-                          ],
-                        ),
+                          ),
+                          if (size.maxWidth >=
+                              MediaQuery.textScalerOf(context).scale(175))
+                            AckwrapCreamSticker(
+                              addresses
+                                  ? CreamSticker.paw
+                                  : CreamSticker.squirrel,
+                              width: addresses ? 19 : 36,
+                            ),
+                        ],
                       ),
-                      AckwrapIconAction(
-                        label: addresses ? '刷新 IP 地址' : '执行访问检查',
-                        icon: Icons.refresh_rounded,
-                        size: AckwrapButtonSize.small,
-                        variant: AckwrapButtonVariant.ghost,
-                        onPressed: _loading ? null : _refresh,
-                      ),
-                    ],
-                  ),
+                    ),
+                    AckwrapIconAction(
+                      label: addresses ? '刷新 IP 地址' : '执行访问检查',
+                      icon: Icons.refresh_rounded,
+                      size: AckwrapButtonSize.small,
+                      variant: AckwrapButtonVariant.ghost,
+                      onPressed: _loading ? null : _refresh,
+                    ),
+                  ],
                 ),
-                SizedBox(height: t.dark ? 12 : 7),
-                if (addresses)
-                  ..._addressOverview(context)
-                else
-                  Column(
-                    spacing: t.dark ? 6 : 0,
-                    children: [
-                      for (final target in _targets)
-                        _accessRow(context, target),
-                    ],
-                  ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 7),
+              if (addresses)
+                ..._addressOverview(context)
+              else
+                Column(
+                  children: [
+                    for (final target in _targets) _accessRow(context, target),
+                  ],
+                ),
+            ],
           ),
         ),
       ),
@@ -242,7 +228,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         ? details!.summary
         : '归属地暂不可用';
     final hero = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: t.dark ? 100 : 132),
+      constraints: const BoxConstraints(minHeight: 132),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         child: Column(
@@ -252,31 +238,23 @@ class _ProbeCardState extends State<_ProbeCard> {
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 7,
-                children: [
-                  if (t.dark && AckwrapCountryFlag.supports(country))
-                    AckwrapCountryFlag(country, size: 22),
-                  Text(
-                    address ?? (waiting ? '检查中…' : '未获取到出口 IP'),
-                    key: const ValueKey('dashboard-primary-ip'),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: address == null ? t.secondary : t.text,
-                      fontSize: address == null ? 14 : (ipv6 ? 20 : 28),
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      height: 1.18,
-                    ),
-                  ),
-                ],
+              child: Text(
+                address ?? (waiting ? '检查中…' : '未获取到出口 IP'),
+                key: const ValueKey('dashboard-primary-ip'),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: address == null ? t.secondary : t.text,
+                  fontSize: address == null ? 14 : (ipv6 ? 20 : 28),
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  height: 1.18,
+                ),
               ),
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                if (!t.dark && AckwrapCountryFlag.supports(country))
+                if (AckwrapCountryFlag.supports(country))
                   AckwrapCountryFlag(country, size: 20),
                 Flexible(
                   child: Text(
@@ -284,7 +262,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.dark ? t.tertiary : t.secondary,
+                      color: t.secondary,
                     ),
                   ),
                 ),
@@ -294,22 +272,26 @@ class _ProbeCardState extends State<_ProbeCard> {
         ),
       ),
     );
-    final radius = BorderRadius.circular(t.radiusMedium);
-    final highlightedHero = t.dark
-        ? hero
-        : Ink(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [t.inset, const Color(0xfffbf6e7), t.rowHover],
-              ),
-            ),
-            child: hero,
-          );
+    final radius = BorderRadius.circular(10);
+    final highlightedHero = Ink(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            t.inset,
+            t.dark
+                ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
+                : const Color(0xfffbf6e7),
+            t.rowHover,
+          ],
+        ),
+      ),
+      child: hero,
+    );
     final board = Material(
-      color: t.dark ? t.inset : Colors.transparent,
+      color: Colors.transparent,
       borderRadius: radius,
       child: address == null
           ? highlightedHero
@@ -318,34 +300,31 @@ class _ProbeCardState extends State<_ProbeCard> {
               excludeFromSemantics: true,
               child: InkWell(
                 borderRadius: radius,
-                hoverColor: t.dark ? null : t.rowHover,
+                hoverColor: t.rowHover,
                 onTap: () => _copy(address),
                 child: highlightedHero,
               ),
             ),
     );
     return [
-      if (t.dark)
-        board
-      else
-        LayoutBuilder(
-          builder: (context, size) => Stack(
-            fit: StackFit.passthrough,
-            clipBehavior: Clip.none,
-            children: [
-              board,
-              if (size.maxWidth >= MediaQuery.textScalerOf(context).scale(222))
-                const PositionedDirectional(
-                  end: -3,
-                  bottom: -8,
-                  child: AckwrapCreamSticker(CreamSticker.puppy, width: 65),
-                ),
-            ],
-          ),
+      LayoutBuilder(
+        builder: (context, size) => Stack(
+          fit: StackFit.passthrough,
+          clipBehavior: Clip.none,
+          children: [
+            board,
+            if (size.maxWidth >= MediaQuery.textScalerOf(context).scale(222))
+              const PositionedDirectional(
+                end: -3,
+                bottom: -8,
+                child: AckwrapCreamSticker(CreamSticker.puppy, width: 65),
+              ),
+          ],
         ),
+      ),
       const SizedBox(height: 8),
       Wrap(
-        spacing: t.dark ? 6 : 4,
+        spacing: 4,
         runSpacing: 4,
         children: [
           for (final entry in _ipSources.entries)
@@ -359,12 +338,6 @@ class _ProbeCardState extends State<_ProbeCard> {
     final t = AckwrapTokens.of(context);
     final address = result?.address;
     final ready = address != null;
-    final error = result?.error == true;
-    final icon = ready
-        ? Icons.check_circle_rounded
-        : error
-        ? Icons.error_outline_rounded
-        : Icons.more_horiz_rounded;
     final description = ready
         ? '$label：$address，点击复制 IP'
         : '$label：${result?.text ?? (_loading ? '检测中…' : '未检测')}';
@@ -380,32 +353,18 @@ class _ProbeCardState extends State<_ProbeCard> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 24),
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: t.dark ? 7 : 5,
-                vertical: 2,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 4,
                 children: [
-                  if (t.dark)
-                    Icon(
-                      icon,
-                      color: ready
-                          ? t.success
-                          : error
-                          ? t.warning
-                          : t.tertiary,
-                      size: 12,
-                    )
-                  else
-                    Opacity(
-                      opacity: ready ? 1 : .55,
-                      child: const AckwrapCreamSticker(
-                        CreamSticker.paw,
-                        width: 11,
-                      ),
+                  Opacity(
+                    opacity: ready ? 1 : .55,
+                    child: const AckwrapCreamSticker(
+                      CreamSticker.paw,
+                      width: 11,
                     ),
+                  ),
                   Text(
                     label,
                     style: Theme.of(
@@ -426,9 +385,9 @@ class _ProbeCardState extends State<_ProbeCard> {
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
     final (ink, fill) = switch (result?.milliseconds) {
-      final int value when !t.dark && value < 100 => (t.success, t.successWash),
-      final int value when !t.dark && value <= 300 => (t.warning, t.amberSoft),
-      final int _ when !t.dark => (t.error, t.errorWash),
+      final int value when value < 100 => (t.success, t.successWash),
+      final int value when value <= 300 => (t.warning, t.amberSoft),
+      final int _ => (t.error, t.errorWash),
       _ => (
         result == null
             ? t.tertiary
@@ -454,11 +413,10 @@ class _ProbeCardState extends State<_ProbeCard> {
       overflow: TextOverflow.ellipsis,
       style: small?.copyWith(color: t.secondary),
     );
-    final radius = BorderRadius.circular(t.dark ? t.radiusSmall : 999);
     final content = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: t.dark ? 32 : 39),
+      constraints: const BoxConstraints(minHeight: 39),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: t.dark ? 10 : 2, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
         child: LayoutBuilder(
           builder: (_, size) => Row(
             spacing: 8,
@@ -481,9 +439,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                 ),
               Expanded(
                 child:
-                    !t.dark &&
-                        size.maxWidth >=
-                            MediaQuery.textScalerOf(context).scale(208)
+                    size.maxWidth >= MediaQuery.textScalerOf(context).scale(208)
                     ? Row(
                         spacing: 3,
                         children: [
@@ -519,9 +475,6 @@ class _ProbeCardState extends State<_ProbeCard> {
         ),
       ),
     );
-    if (t.dark) {
-      return Material(color: t.inset, borderRadius: radius, child: content);
-    }
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(

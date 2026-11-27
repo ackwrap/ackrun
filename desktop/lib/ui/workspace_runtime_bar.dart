@@ -5,21 +5,28 @@ import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
+import 'workspace_page_insets.dart';
 
 /// Runtime and connection status shared by all workspace pages.
 class WorkspaceRuntimeBar extends StatefulWidget {
   const WorkspaceRuntimeBar({
     super.key,
     required this.session,
+    required this.title,
     required this.changeTheme,
     this.openNavigation,
-    this.refreshOverview,
+    this.goBack,
+    this.refreshLabel,
+    this.onRefresh,
   });
 
   final DesktopSession session;
+  final String title;
   final ValueChanged<Brightness> changeTheme;
   final VoidCallback? openNavigation;
-  final VoidCallback? refreshOverview;
+  final VoidCallback? goBack;
+  final String? refreshLabel;
+  final VoidCallback? onRefresh;
 
   @override
   State<WorkspaceRuntimeBar> createState() => _WorkspaceRuntimeBarState();
@@ -62,62 +69,45 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final session = widget.session;
-    final illustrated = !t.dark && session.page == DesktopPage.overview;
-    final illustratedWide = illustrated && width >= 1024;
-    final showTimes = width >= (illustrated ? 768 : 640);
+    final wide = width >= workspaceWideWidth;
+    final titleWidth = wide ? 132.0 : 112.0;
+    final showTimes = width >= 768;
     final runtime = session.runtime;
     if (!identical(runtime, _sample)) {
       _sample = runtime;
       _clock.reset();
     }
     final times = [
-      (
-        Icons.schedule_rounded,
-        '运行时间',
-        _duration(runtime?.uptimeSeconds),
-        width >= 768,
-      ),
+      (Icons.schedule_rounded, '运行时间', _duration(runtime?.uptimeSeconds)),
       (
         Icons.memory_rounded,
         '核心运行时间',
         runtime != null && !runtime.isRunning
             ? '未运行'
             : _duration(runtime?.coreUptimeSeconds),
-        width >= 1024,
       ),
     ];
-    final fill = t.dark
-        ? Color.alphaBlend(t.card.withValues(alpha: .65), t.base)
-        : Colors.transparent;
-    final shape = StadiumBorder(
-      side: BorderSide(color: t.dark ? t.border : Colors.transparent),
-    );
     final style = ackwrapButtonStyle(context, size: AckwrapButtonSize.large)
         .copyWith(
           shape: WidgetStatePropertyAll(
-            t.dark
-                ? shape
-                : RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(t.radiusButton),
-                  ),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.hovered) ? t.buttonHover : fill,
+            (states) => states.contains(WidgetState.hovered)
+                ? t.buttonHover
+                : Colors.transparent,
           ),
-          side: t.dark
-              ? null
-              : WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.focused)
-                      ? BorderSide(color: t.accent)
-                      : BorderSide.none,
-                ),
+          side: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.focused)
+                ? BorderSide(color: t.accent)
+                : BorderSide.none,
+          ),
           textStyle: WidgetStatePropertyAll(theme.textTheme.bodySmall),
-          padding: WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: t.dark ? 12 : 2, vertical: 2),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 2, vertical: 2),
           ),
         );
-    Widget separated(Widget child, {bool show = true}) => t.dark || !show
+    Widget separated(Widget child, {bool show = true}) => !show
         ? child
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -131,196 +121,185 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
               child,
             ],
           );
-    final bar = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: illustratedWide ? 48 : 62),
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: wide ? 48 : 62),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: illustratedWide ? 22 : 20,
-          vertical: illustratedWide ? 0 : 6,
+          horizontal: wide ? 22 : 20,
+          vertical: wide ? 0 : 6,
         ),
-        child: Row(
-          spacing: 8,
-          children: [
-            if (widget.openNavigation case final open?)
-              AckwrapIconAction(
-                label: '展开导航',
-                icon: Icons.menu_rounded,
-                size: AckwrapButtonSize.large,
-                onPressed: open,
-              ),
-            if (illustrated)
-              Transform.translate(
-                offset: Offset(0, illustratedWide ? -6 : 0),
-                child: Semantics(
-                  header: true,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: illustratedWide ? 176 : 100,
-                    ),
-                    child: Text(
-                      '控制面板',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: illustratedWide ? 24 : 16,
-                        fontWeight: FontWeight.w800,
+        child: LayoutBuilder(
+          builder: (context, space) {
+            final info = Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: width >= 640 ? 12 : 8,
+              runSpacing: 4,
+              children: [
+                if (showTimes)
+                  for (final (index, (icon, label, value)) in times.indexed)
+                    separated(
+                      show: index > 0,
+                      Tooltip(
+                        message: label,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 36),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 8,
+                            children: [
+                              if (wide)
+                                Icon(icon, size: 12, color: t.secondary),
+                              if (width >= 900)
+                                Text(label, style: theme.textTheme.bodySmall),
+                              Text(
+                                value,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
+                    ),
+                separated(
+                  show: showTimes,
+                  Tooltip(
+                    message: t.dark ? '切换浅色界面' : '切换深色界面',
+                    child: OutlinedButton.icon(
+                      style: style,
+                      onPressed: () => widget.changeTheme(t.brightness),
+                      icon: wide
+                          ? Icon(
+                              t.dark
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined,
+                              size: 14,
+                            )
+                          : null,
+                      label: Text(t.dark ? '白天' : '夜间'),
                     ),
                   ),
                 ),
-              ),
-            if (illustratedWide) const Expanded(child: _DashboardSky()),
-            Expanded(
-              flex: illustratedWide && width < 1260 ? 2 : 1,
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: width >= 640 ? 12 : 8,
-                runSpacing: 4,
-                children: [
-                  if (showTimes)
-                    for (final (index, (icon, label, value, showLabel))
-                        in times.indexed)
-                      separated(
-                        show: index > 0,
-                        Tooltip(
-                          message: label,
-                          child: DecoratedBox(
-                            decoration: ShapeDecoration(
-                              color: fill,
-                              shape: shape,
-                            ),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 36),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: t.dark ? 12 : 0,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 8,
-                                  children: [
-                                    if (t.dark || illustratedWide)
-                                      Icon(
-                                        icon,
-                                        size: t.dark ? 15 : 12,
-                                        color: t.secondary,
-                                      ),
-                                    if (showLabel || !t.dark)
-                                      Text(
-                                        label,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    Text(
-                                      value,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontFamily: illustrated
-                                                ? null
-                                                : 'monospace',
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ],
-                                ),
+                if (widget.refreshLabel case final label?)
+                  AckwrapIconAction(
+                    label: label,
+                    icon: Icons.refresh_rounded,
+                    size: AckwrapButtonSize.small,
+                    width: 32,
+                    onPressed: widget.onRefresh,
+                  )
+                else
+                  const SizedBox(width: 32),
+                separated(
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: session.realtimeLive
+                        ? BoxDecoration(
+                            color: t.successWash,
+                            borderRadius: BorderRadius.circular(99),
+                            boxShadow: [
+                              BoxShadow(color: t.successWash, blurRadius: 12),
+                            ],
+                          )
+                        : null,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: session.realtimeLive
+                                ? t.success
+                                : t.disabled,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const SizedBox.square(dimension: 8),
+                        ),
+                        Text(
+                          session.realtimeLive ? '已连接' : '连接中',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: session.realtimeLive
+                                ? t.success
+                                : t.secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+            return Row(
+              spacing: 8,
+              children: [
+                if (widget.openNavigation case final open?)
+                  AckwrapIconAction(
+                    label: '展开导航',
+                    icon: Icons.menu_rounded,
+                    size: AckwrapButtonSize.large,
+                    onPressed: open,
+                  ),
+                SizedBox(
+                  width: titleWidth,
+                  child: Row(
+                    spacing: 4,
+                    children: [
+                      if (widget.goBack case final back?)
+                        AckwrapIconAction(
+                          label: '返回控制面板',
+                          icon: Icons.arrow_back_rounded,
+                          size: AckwrapButtonSize.small,
+                          variant: AckwrapButtonVariant.ghost,
+                          onPressed: back,
+                        ),
+                      Expanded(
+                        child: Transform.translate(
+                          offset: Offset(0, wide ? -6 : 0),
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              widget.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontSize: wide ? 24 : 16,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
                         ),
                       ),
-                  separated(
-                    show: showTimes,
-                    Tooltip(
-                      message: t.dark ? '切换浅色界面' : '切换深色界面',
-                      child: OutlinedButton.icon(
-                        style: style,
-                        onPressed: () => widget.changeTheme(t.brightness),
-                        icon: t.dark || illustratedWide
-                            ? Icon(
-                                t.dark
-                                    ? Icons.light_mode_outlined
-                                    : Icons.dark_mode_outlined,
-                                size: 14,
-                              )
-                            : null,
-                        label: Text(t.dark ? '白天' : '夜间'),
-                      ),
-                    ),
+                    ],
                   ),
-                  if (session.page == DesktopPage.overview)
-                    AckwrapIconAction(
-                      label: '刷新控制面板',
-                      icon: Icons.refresh_rounded,
-                      size: AckwrapButtonSize.small,
-                      onPressed: widget.refreshOverview,
+                ),
+                if (wide) ...[
+                  const Expanded(child: _WorkspaceSky()),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: space.maxWidth - titleWidth - 16,
                     ),
-                  separated(
-                    Container(
-                      padding: illustrated
-                          ? const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 3,
-                            )
-                          : EdgeInsets.zero,
-                      decoration: illustrated && session.realtimeLive
-                          ? BoxDecoration(
-                              color: t.successWash,
-                              borderRadius: BorderRadius.circular(99),
-                              boxShadow: [
-                                BoxShadow(color: t.successWash, blurRadius: 12),
-                              ],
-                            )
-                          : null,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 6,
-                        children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: session.realtimeLive
-                                  ? t.success
-                                  : (t.dark ? t.tertiary : t.disabled),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const SizedBox.square(dimension: 8),
-                          ),
-                          Text(
-                            session.realtimeLive ? '已连接' : '连接中',
-                            style: t.dark
-                                ? null
-                                : theme.textTheme.bodySmall?.copyWith(
-                                    color: session.realtimeLive
-                                        ? t.success
-                                        : t.secondary,
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: info,
                   ),
-                ],
-              ),
-            ),
-          ],
+                ] else
+                  Expanded(child: info),
+              ],
+            );
+          },
         ),
       ),
     );
-    return t.dark || illustrated
-        ? bar
-        : DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.sidebar,
-              border: Border(bottom: BorderSide(color: t.sidebarDivider)),
-            ),
-            child: bar,
-          );
   }
 }
 
-class _DashboardSky extends StatelessWidget {
-  const _DashboardSky();
+class _WorkspaceSky extends StatelessWidget {
+  const _WorkspaceSky();
 
   @override
   Widget build(BuildContext context) => SizedBox(

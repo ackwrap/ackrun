@@ -111,7 +111,7 @@ class AckwrapChoice extends StatelessWidget {
   }
 }
 
-/// Equal-width choices above a single movable thumb in the light theme.
+/// Equal-width choices above a single movable thumb.
 class AckwrapSegmentedTrack extends StatelessWidget {
   const AckwrapSegmentedTrack({
     super.key,
@@ -214,13 +214,14 @@ class AckwrapModeGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final padding = t.dark ? 6.0 : 3.0;
+    final useTrack = outlinedPill || !t.dark;
+    final padding = useTrack ? 3.0 : 6.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked =
             constraints.maxWidth - 2 * padding <
             MediaQuery.textScalerOf(context).scale(176);
-        final animated = !t.dark && !stacked && options.length >= 2;
+        final animated = useTrack && !stacked && options.length >= 2;
         final buttons = [
           for (final option in options.entries)
             _option(context, t, option.key, option.value, animated),
@@ -269,15 +270,17 @@ class AckwrapModeGroup extends StatelessWidget {
     bool animated,
   ) {
     final selected = value == mode;
-    final fill = t.dark
-        ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
-        : animated
+    final fill = animated
         ? Colors.transparent
         : outlinedPill
         ? t.card
+        : t.dark
+        ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
         : t.amberSoft;
     final button = Opacity(
-      opacity: dimLocked && t.dark && onChanged == null ? .5 : 1,
+      opacity: dimLocked && t.dark && !outlinedPill && onChanged == null
+          ? .5
+          : 1,
       child: Semantics(
         selected: selected,
         inMutuallyExclusiveGroup: true,
@@ -295,7 +298,7 @@ class AckwrapModeGroup extends StatelessWidget {
                   TextStyle(
                     fontSize: 12,
                     height: 4 / 3,
-                    fontWeight: selected && !t.dark
+                    fontWeight: selected && (outlinedPill || !t.dark)
                         ? FontWeight.w700
                         : FontWeight.w600,
                   ),
@@ -325,8 +328,8 @@ class AckwrapModeGroup extends StatelessWidget {
                       : Colors.transparent,
                 ),
                 side: WidgetStateProperty.resolveWith((states) {
-                  if ((t.dark && selected) ||
-                      states.contains(WidgetState.focused)) {
+                  if (states.contains(WidgetState.focused) ||
+                      (t.dark && !outlinedPill && selected)) {
                     return BorderSide(color: t.accent, width: 1.5);
                   }
                   if (selected && !animated) return BorderSide(color: t.accent);

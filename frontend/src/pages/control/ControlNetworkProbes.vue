@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  inject,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  type Ref,
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   CircleAlert,
   CircleCheck,
@@ -34,7 +27,6 @@ import youtubeIcon from "@/assets/access-icons/youtube.ico";
 const emit = defineEmits<{
   message: [message: string, type: "success" | "error" | "info"];
 }>();
-const light = inject<Ref<boolean>>("ackwrap-light-theme");
 const sources = [
   {
     label: "IPIFY",
@@ -273,13 +265,6 @@ onBeforeUnmount(() => {
         v-if="primaryIP"
         class="flex w-full items-center justify-center gap-2"
       >
-        <FlagText
-          v-if="!light && primaryIP.details?.flag"
-          :text="primaryIP.details.flag"
-          :title="primaryIP.details.country"
-          class="shrink-0 text-lg"
-          aria-hidden="true"
-        />
         <span
           class="ip-value min-w-0 break-all font-bold tabular-nums"
           :class="{ 'ip-value-v6': primaryIP.value.includes(':') }"
@@ -297,7 +282,7 @@ onBeforeUnmount(() => {
         class="flex min-h-4 max-w-full items-center justify-center gap-1.5 text-xs text-[var(--text-tertiary)]"
       >
         <FlagText
-          v-if="light && primaryIP?.details?.flag"
+          v-if="primaryIP?.details?.flag"
           :text="primaryIP.details.flag"
           :title="primaryIP.details.country"
           class="shrink-0 text-base"

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { inject, type Ref } from "vue";
 import sheet from "@/assets/cream-stickers.svg?url";
-
-const light = inject<Ref<boolean>>("ackwrap-light-theme");
 
 const views = {
   "sleeping-cat": "0 0 192 72",
@@ -28,7 +25,6 @@ defineProps<{ kind: keyof typeof views }>();
 
 <template>
   <svg
-    v-if="light"
     aria-hidden="true"
     focusable="false"
     class="aw-cream-sticker"

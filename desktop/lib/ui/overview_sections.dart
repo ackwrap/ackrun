@@ -21,12 +21,10 @@ class _DashboardSectionsState extends State<_DashboardSections> {
     builder: (context, constraints) {
       final viewport = MediaQuery.sizeOf(context).width;
       final scale = MediaQuery.textScalerOf(context);
-      final dark = AckwrapTokens.of(context).dark;
-      final gap = dark ? _gap : 13.0;
       final full = constraints.maxWidth;
-      final three = viewport >= 1024 && full >= scale.scale(690);
+      final three = viewport >= workspaceWideWidth && full >= scale.scale(690);
       final two = viewport >= 768 && full >= scale.scale(570);
-      final listWidth = two ? (full - gap) / 2 - .01 : full;
+      final listWidth = two ? (full - _gap) / 2 - .01 : full;
       final session = widget.session;
       final ip = _ProbeCard(key: _ipKey, addresses: true, probe: widget.probe);
       final access = _ProbeCard(
@@ -38,9 +36,7 @@ class _DashboardSectionsState extends State<_DashboardSections> {
         key: _trafficKey,
         margin: EdgeInsets.zero,
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: dark ? (three ? 259 : 226) : 250,
-          ),
+          constraints: const BoxConstraints(minHeight: 250),
           child: TrafficPanel(
             source: session.dashboardApi,
             running: session.runtime?.isRunning == true,
@@ -53,14 +49,14 @@ class _DashboardSectionsState extends State<_DashboardSections> {
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: gap,
+        spacing: _gap,
         children: [
           if (three)
             Table(
-              columnWidths: {
-                if (!dark) 0: const FlexColumnWidth(.95),
-                1: FixedColumnWidth(gap),
-                3: FixedColumnWidth(gap),
+              columnWidths: const {
+                0: FlexColumnWidth(.95),
+                1: FixedColumnWidth(_gap),
+                3: FixedColumnWidth(_gap),
               },
               defaultVerticalAlignment:
                   TableCellVerticalAlignment.intrinsicHeight,
@@ -79,12 +75,12 @@ class _DashboardSectionsState extends State<_DashboardSections> {
           else
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: gap,
+              spacing: _gap,
               children: [ip, access, traffic],
             ),
           Wrap(
-            spacing: gap,
-            runSpacing: gap,
+            spacing: _gap,
+            runSpacing: _gap,
             children: [
               SizedBox(
                 width: listWidth,

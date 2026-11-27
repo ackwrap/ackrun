@@ -14,6 +14,7 @@ import '../desktop_settings_api.dart';
 import '../library_label.dart';
 import 'desktop_session.dart' show describeEndpoint, ManagedMode;
 import 'source_widgets.dart' show SourceDialogScope;
+import 'workspace_page_insets.dart';
 
 part 'settings_connectivity.dart';
 part 'settings_forms.dart';
@@ -100,6 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final narrow = screen < 640;
     final inset = screen >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     final endpoint = widget.endpoint;
+    final bottom = _category == SettingsCategory.general ? 28.0 : 0.0;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (note) {
         if (note.depth == 0 && note.metrics.axis == Axis.vertical) {
@@ -115,12 +117,14 @@ class _SettingsPageState extends State<SettingsPage> {
           key: const ValueKey('settings-scroll'),
           controller: _scroll,
           primary: false,
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            narrow ? 16 : 20,
-            inset + (_overflow ? 15 : 0),
-            _category == SettingsCategory.general ? 28 : 0,
-          ),
+          padding:
+              WorkspacePageInsets.maybeOf(context)?.copyWith(bottom: bottom) ??
+              EdgeInsets.fromLTRB(
+                inset,
+                narrow ? 16 : 20,
+                inset + (_overflow ? 15 : 0),
+                bottom,
+              ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

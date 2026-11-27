@@ -9,6 +9,7 @@ import '../ackwrap_api.dart'
     show ApiException, ConfigValidationException, isConfigCidr;
 import '../management_api.dart';
 import 'source_widgets.dart' show SourceDialogScope;
+import 'workspace_page_insets.dart';
 
 part 'configuration_backups.dart';
 part 'configuration_files.dart';
@@ -507,7 +508,9 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         key: const ValueKey('configuration-scroll'),
         controller: _scroll,
         primary: false,
-        padding: EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
+        padding:
+            WorkspacePageInsets.maybeOf(context) ??
+            EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,

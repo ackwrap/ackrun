@@ -9,6 +9,7 @@ import 'source_filter_rules.dart';
 import 'source_import_dialog.dart';
 import 'source_subscription_dialog.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 
 part 'source_subscription_rows.dart';
 
@@ -500,12 +501,14 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     );
     return SingleChildScrollView(
       key: const PageStorageKey('subscriptions-scroll'),
-      padding: EdgeInsets.fromLTRB(
-        inset,
-        narrow ? 16 : 20,
-        inset + (narrow ? 15 : 0),
-        24,
-      ),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          EdgeInsets.fromLTRB(
+            inset,
+            narrow ? 16 : 20,
+            inset + (narrow ? 15 : 0),
+            24,
+          ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

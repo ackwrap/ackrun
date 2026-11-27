@@ -32,23 +32,19 @@ class _CoreControlPanel extends StatelessWidget {
       key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
       child: Container(
-        constraints: BoxConstraints(minHeight: t.dark ? 0 : 166),
-        decoration: t.dark
-            ? null
-            : BoxDecoration(
-                borderRadius: BorderRadius.circular(t.radiusCard),
-                gradient: RadialGradient(
-                  center: Alignment.topLeft,
-                  radius: 1.5,
-                  colors: [
-                    t.amberSoft.withValues(alpha: .20),
-                    t.amberSoft.withValues(alpha: 0),
-                  ],
-                ),
-              ),
-        padding: t.dark
-            ? const EdgeInsets.all(21)
-            : const EdgeInsets.fromLTRB(16, 14, 16, 7),
+        constraints: const BoxConstraints(minHeight: 166),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(t.radiusCard),
+          gradient: RadialGradient(
+            center: Alignment.topLeft,
+            radius: 1.5,
+            colors: [
+              t.amberSoft.withValues(alpha: t.dark ? .09 : .20),
+              t.amberSoft.withValues(alpha: 0),
+            ],
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -76,9 +72,9 @@ class _CoreControlPanel extends StatelessWidget {
                     : null,
               ),
             ],
-            SizedBox(height: t.dark ? 20 : 12),
+            const SizedBox(height: 12),
             const Divider(height: 1),
-            SizedBox(height: t.dark ? 16 : 10),
+            const SizedBox(height: 10),
             LayoutBuilder(
               builder: (context, constraints) {
                 final children = [
@@ -86,7 +82,7 @@ class _CoreControlPanel extends StatelessWidget {
                   for (final mode in ManagedMode.values)
                     _ModeStrip(session: session, mode: mode),
                 ];
-                if (MediaQuery.sizeOf(context).width >= 1024 &&
+                if (MediaQuery.sizeOf(context).width >= workspaceWideWidth &&
                     constraints.maxWidth >=
                         MediaQuery.textScalerOf(context).scale(640)) {
                   return Row(
@@ -176,13 +172,12 @@ class _ModeStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
     final current = session.modeValue(mode);
     final canChange = session.canChangeMode(mode);
     final group = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: t.dark ? 8 : 4,
+      spacing: 4,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -190,12 +185,12 @@ class _ModeStrip extends StatelessWidget {
             Text(
               mode.label,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: t.dark ? colors.onSurfaceVariant : t.text,
+                color: t.text,
                 height: 4 / 3,
-                fontWeight: t.dark ? null : FontWeight.w600,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            if (!t.dark && session.runtime?.isRunning == true)
+            if (session.runtime?.isRunning == true)
               Tooltip(
                 message: '停止核心后可修改模式',
                 child: Icon(
@@ -211,12 +206,10 @@ class _ModeStrip extends StatelessWidget {
           value: current,
           onChanged: canChange ? (value) => _change(context, value) : null,
           optionKey: (value) => ValueKey((mode, value)),
-          outlinedPill: !t.dark,
-          dimLocked: true,
+          outlinedPill: true,
         ),
       ],
     );
-    if (t.dark) return group;
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         clipBehavior: Clip.none,
