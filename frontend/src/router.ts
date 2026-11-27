@@ -17,6 +17,7 @@ const pages = {
     () => import("@/pages/MixedBindingsPage.vue"),
   ],
   "/advanced/ssh": ["SSH 主机", () => import("@/pages/SSHHostsPage.vue")],
+  "/advanced/acktier": ["异地组网", () => import("@/pages/AckTierPage.vue")],
 } as const;
 
 export const router = createRouter({

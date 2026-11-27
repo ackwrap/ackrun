@@ -16,6 +16,7 @@ import {
   Route,
   ChevronDown,
   SquareTerminal,
+  Waypoints,
   X,
 } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
@@ -42,6 +43,7 @@ const items = [
 const advancedItems = [
   ["节点入口", Route, "/advanced/routing"],
   ["SSH 主机", SquareTerminal, "/advanced/ssh"],
+  ["异地组网", Waypoints, "/advanced/acktier"],
 ] as const;
 
 watch(
@@ -153,7 +155,7 @@ function toggleAdvanced() {
             :key="path"
             :to="path"
             :aria-current="$route.path === path ? 'page' : undefined"
-            class="flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-xs text-[var(--text-secondary)]"
+            class="focus-ring flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-xs text-[var(--text-secondary)]"
             :class="
               $route.path === path
                 ? 'bg-[var(--bg-sidebar-hover)] text-[var(--color-primary-hover)]'

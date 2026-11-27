@@ -1,3 +1,16 @@
+export interface AckTierStatus {
+  status: "running" | "stopped" | "reconnecting" | "error" | "unsupported";
+  mode?: "standalone" | "shared";
+  interface_name?: string;
+  error?: string;
+}
+
+export interface AckTierStartRequest {
+  server_url: string;
+  auth_key?: string;
+  owner_trust_file?: string;
+}
+
 export interface NodeExposure {
   id: number;
   name: string;
