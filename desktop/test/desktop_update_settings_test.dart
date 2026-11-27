@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -137,6 +138,34 @@ void main() {
     expect(_state(tester), '检查完成');
     expect(find.text('当前已是最新版本'), findsOneWidget);
     expect(_key('update-install-read-only'), findsNothing);
+    expect(fixture.writes, isEmpty);
+  });
+
+  testWidgets('English updates translate status and preserve safe log lines', (
+    tester,
+  ) async {
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    const milestone = '[2026-11-26T12:00:00+0800] 后台安装进程已启动';
+    const failure = '[2026-11-26T12:00:00+0800] 安装失败，退出码: 12';
+    const privateDetail = 'synthetic private detail';
+    final fixture = _Fixture()
+      ..release['can_install'] = false
+      ..release['message'] = '自动安装目前仅支持 OpenWrt'
+      ..status['install_log'] = '$milestone\n$failure\n$privateDetail';
+    await _open(tester, fixture);
+    expect(find.textContaining(milestone), findsOneWidget);
+    expect(find.textContaining(failure), findsOneWidget);
+    expect(
+      find.textContaining('Some installation log lines are hidden'),
+      findsOneWidget,
+    );
+    expect(find.textContaining(privateDetail), findsNothing);
+    await _tap(tester, _check);
+    expect(
+      find.text('Automatic installation is only available on OpenWrt.'),
+      findsOneWidget,
+    );
     expect(fixture.writes, isEmpty);
   });
 

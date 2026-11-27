@@ -176,11 +176,7 @@ class AckwrapTable extends StatelessWidget {
                           if (index == 0 && firstHeading != null)
                             firstHeading!
                           else
-                            Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            Text(label),
                       ],
                       heading: true,
                       pin: pin,

@@ -70,6 +70,8 @@ enum ManagementRoute {
   putSettingsNtp('PUT', 'settings/ntp'),
   getSettingsGeneral('GET', 'settings/general'),
   putSettingsGeneral('PUT', 'settings/general'),
+  getSettingsLanguage('GET', 'settings/language'),
+  putSettingsLanguage('PUT', 'settings/language'),
   getSettingsMixedInbound('GET', 'settings/mixed-inbound'),
   putSettingsMixedInbound('PUT', 'settings/mixed-inbound'),
   getSettingsDns('GET', 'settings/dns'),

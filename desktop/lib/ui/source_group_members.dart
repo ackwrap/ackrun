@@ -90,17 +90,8 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
               padding: const EdgeInsets.all(13),
               child: LayoutBuilder(
                 builder: (context, size) {
-                  Widget item(String label, String value) => Text.rich(
-                    TextSpan(
-                      text: '$label：',
-                      children: [
-                        TextSpan(
-                          text: value,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  );
+                  Widget item(String label, String value) =>
+                      Text(strings.fieldValue(label, value));
                   final protocol = item(
                     strings.agreement,
                     group.protocols.isEmpty

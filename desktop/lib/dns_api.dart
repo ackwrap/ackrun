@@ -455,8 +455,8 @@ class DnsServer {
       : null;
   String? get strategy =>
       _strategy.isEmpty || dnsStrategies.contains(_strategy) ? _strategy : null;
-  String get clientSubnetLabel =>
-      _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
+  String? get clientSubnet => _readPrefix(_clientSubnet);
+  String get clientSubnetLabel => clientSubnet ?? strings.invalidHidden;
 
   String get addressLabel {
     if (_address.trim().isEmpty) {
@@ -514,8 +514,8 @@ class DnsRule {
   final Map<String, Object?>? _conditions;
 
   bool get hasLegacyOutbound => _conditions?.containsKey('outbound') ?? false;
-  String get clientSubnetLabel =>
-      _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
+  String? get clientSubnet => _readPrefix(_clientSubnet);
+  String get clientSubnetLabel => clientSubnet ?? strings.invalidHidden;
 
   late final Map<String, List<String>>? editableMatches =
       _readEditableMatches();
@@ -626,8 +626,7 @@ class DnsGlobalSettings {
       _prefixLabel(_values['fakeip_inet4_range'] as String);
   String get fakeIpV6Label =>
       _prefixLabel(_values['fakeip_inet6_range'] as String);
-  String get clientSubnetLabel =>
-      _prefixLabel(_values['client_subnet'] as String);
+  String? get clientSubnet => _readPrefix(_values['client_subnet'] as String);
 }
 
 // These UI fields are labels, not URLs, credentials or raw diagnostics.
@@ -656,12 +655,8 @@ bool _validDomain(String value) {
 String? dnsHostDomainError(String value) =>
     _validDomain(value.trim()) ? null : strings.fillInPreciseDomainNameAnd;
 
-String? dnsClientSubnetError(String value) {
-  final text = value.trim();
-  return text.isEmpty || !_prefixLabel(text).startsWith(strings.invalid)
-      ? null
-      : strings.enterValidIpv4OrIpv6Cidr;
-}
+String? dnsClientSubnetError(String value) =>
+    _readPrefix(value.trim()) == null ? strings.enterValidIpv4OrIpv6Cidr : null;
 
 List<String> splitDnsHostAddresses(String value) => value
     .split(RegExp(r'[\n,，]+'))
@@ -718,10 +713,17 @@ bool _hasCredentialsOrSuffix(Uri uri) =>
 InternetAddress? _tryIp(String text) =>
     text.contains('%') ? null : InternetAddress.tryParse(text);
 
-String _prefixLabel(String value) {
-  if (value.isEmpty) return strings.unset;
+String _prefixLabel(String value) => switch (_readPrefix(value)) {
+  null => strings.invalidHidden,
+  '' => strings.unset,
+  final label => label,
+};
+
+// Return a safe CIDR or an empty value. Null marks a hidden, invalid prefix.
+String? _readPrefix(String value) {
+  if (value.isEmpty) return '';
   final parts = value.split('/');
-  if (parts.length != 2) return strings.invalidHidden;
+  if (parts.length != 2) return null;
   if (_tryIp(parts.first) case final ip?) {
     final length = int.tryParse(parts.last, radix: 10);
     if (length != null &&
@@ -730,7 +732,7 @@ String _prefixLabel(String value) {
       return '${parts.first}/$length';
     }
   }
-  return strings.invalidHidden;
+  return null;
 }
 
 Map<String, Object?> _object(Object? value) {

@@ -13,6 +13,7 @@ import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +62,22 @@ void main() {
         arguments: {'open': 'Open Ackwrap', 'quit': 'Exit Ackwrap Desktop'},
       ),
     );
+    await tester.tap(find.byKey(const ValueKey('desktop-nav-configuration')));
+    await tester.pumpAndSettle();
+    final title = find.descendant(
+      of: find.byType(WorkspaceRuntimeBar),
+      matching: find.text('Configuration'),
+    );
+    for (final width in [1280.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+      );
+    }
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('desktop-nav-settings')));
     await tester.pumpAndSettle();
     expect(find.text('Display language'), findsOneWidget);

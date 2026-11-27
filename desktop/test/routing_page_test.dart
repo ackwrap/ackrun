@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/routing_api.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/ui/routing_page.dart';
@@ -9,6 +10,31 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('English labels preserve legacy system rules and custom names', (
+    tester,
+  ) async {
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    _setSize(tester, const Size(1440, 900));
+    final backend = _TestBackend([
+      _rule(1, '广告拦截'),
+      _rule(2, '自定义样例'),
+      {..._rule(3, '最终策略', values: []), 'is_system': true},
+    ]);
+    await tester.pumpWidget(_host(backend.api));
+    await tester.pumpAndSettle();
+    expect(find.text('Ad Blocking'), findsOneWidget);
+    expect(find.text('Final strategy'), findsOneWidget);
+    expect(find.text('Domain Suffix'), findsWidgets);
+    expect(find.text('自定义样例'), findsOneWidget);
+    expect(_key('routing-edit:1'), findsNothing);
+    expect(_key('routing-edit:2'), findsOneWidget);
+    expect(_key('routing-edit:3'), findsNothing);
+    expect(RouteRuleDraft.validateName('广告拦截'), isNotNull);
+    expect(RouteRuleDraft.validateName('Ad Blocking'), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('creates, edits, toggles and confirms deletion of drafts', (
     tester,
   ) async {

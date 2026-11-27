@@ -161,8 +161,10 @@ class _RoutingActionBarState extends State<_RoutingActionBar> {
               builder: (_, menu, _) => Semantics(
                 expanded: menu.isOpen,
                 child: AckwrapIconAction(
-                  label:
-                      '${menu.isOpen ? strings.closeIt : strings.expand}${widget.menuLabel}',
+                  label: strings.menuAction(
+                    menu.isOpen ? strings.closeIt : strings.expand,
+                    widget.menuLabel,
+                  ),
                   icon: menu.isOpen
                       ? Icons.keyboard_arrow_down
                       : Icons.more_horiz,

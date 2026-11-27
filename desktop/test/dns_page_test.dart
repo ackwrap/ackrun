@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:ackwrap_desktop/dns_api.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/ui/dns_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -748,6 +750,52 @@ void main() {
     expect(_key('dns-rule-panel'), findsOneWidget);
     await press(LogicalKeyboardKey.escape);
     expect(fixture.writes, isEmpty);
+  });
+
+  testWidgets('English DNS labels and hidden subnet are correct', (
+    tester,
+  ) async {
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1440, 980);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final fixture = _DnsFixture(
+      rules: [
+        _rules.single,
+        {..._rules.single, 'id': 4, 'disable_cache': false},
+      ],
+    )..global['client_subnet'] = 'legacy-fixture-value';
+    await tester.pumpWidget(_host(DnsApi(fixture.request)));
+    await tester.pumpAndSettle();
+    final heading = find.descendant(
+      of: _key('dns-rules-table'),
+      matching: find.text('Disable Cache'),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(heading).didExceedMaxLines,
+      isFalse,
+    );
+
+    for (final width in [1440.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 980);
+      await tester.pumpAndSettle();
+      for (final (id, value) in [('dns-rule-3', 'Yes'), ('dns-rule-4', 'No')]) {
+        expect(
+          find.descendant(of: _key(id), matching: find.text(value)),
+          findsOneWidget,
+        );
+      }
+    }
+    expect(_textValue(tester, 'dns-global-subnet'), isEmpty);
+    await _tapText(tester, 'Save global settings');
+    expect(
+      fixture.writes.single.body?['client_subnet'],
+      'legacy-fixture-value',
+    );
+    expect(tester.takeException(), isNull);
   });
 }
 

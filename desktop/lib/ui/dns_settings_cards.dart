@@ -75,7 +75,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
     settings.proxyFinalServer,
     settings.strategy,
     settings.cacheCapacity,
-    settings.clientSubnetLabel,
+    settings.clientSubnet,
     settings.disableCache,
     settings.disableExpire,
     settings.independentCache,
@@ -87,8 +87,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
     _proxy = _current.proxyFinalServer;
     _strategy = _current.strategy;
     _capacity.text = '${_current.cacheCapacity}';
-    final subnet = _current.clientSubnetLabel;
-    _subnet.text = dnsClientSubnetError(subnet) == null ? subnet : '';
+    _subnet.text = _current.clientSubnet ?? '';
     _disableCache = _current.disableCache;
     _disableExpire = _current.disableExpire;
     _independent = _current.independentCache;
@@ -120,10 +119,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
           independentCache: mode ? null : _independent,
           reverseMapping: mode ? null : _reverse,
           cacheCapacity: mode ? null : int.parse(_capacity.text.trim()),
-          clientSubnet:
-              mode ||
-                  (subnet.isEmpty &&
-                      current.clientSubnetLabel.startsWith(strings.invalid))
+          clientSubnet: mode || (subnet.isEmpty && current.clientSubnet == null)
               ? null
               : subnet,
         ),

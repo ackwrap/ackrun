@@ -155,7 +155,7 @@ String _scheduleLabel(LibrarySubscriptionOptions options) {
       ? options.time
       : strings.timeNotSet;
   return switch (options.mode) {
-    SubscriptionSyncMode.off => strings.close,
+    SubscriptionSyncMode.off => strings.scheduleOff,
     SubscriptionSyncMode.daily => strings.perDay(time.toString()),
     SubscriptionSyncMode.weekly => strings.perWeek2(
       (subscriptionWeekdays[options.day.clamp(1, 7) - 1]).toString(),

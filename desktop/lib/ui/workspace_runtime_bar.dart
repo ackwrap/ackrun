@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -73,7 +74,10 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     final width = MediaQuery.sizeOf(context).width;
     final session = widget.session;
     final wide = width >= workspaceWideWidth;
-    final titleWidth = wide ? 132.0 : 112.0;
+    final titleStyle = theme.textTheme.titleLarge?.copyWith(
+      fontSize: wide ? 24 : 16,
+      fontWeight: FontWeight.w800,
+    );
     final showTimes = width >= 768;
     final runtime = session.runtime;
     if (!identical(runtime, _sample)) {
@@ -137,6 +141,22 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
         ),
         child: LayoutBuilder(
           builder: (context, space) {
+            final hasBack = widget.goBack != null;
+            final measuredTitle = TextPainter.computeWidth(
+              text: TextSpan(
+                text: widget.title,
+                style: DefaultTextStyle.of(context).style.merge(titleStyle),
+              ),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            ).ceilToDouble();
+            final titleWidth = math.min(
+              space.maxWidth * .45,
+              math.max(
+                wide ? 132.0 : 112.0,
+                measuredTitle + (hasBack ? 36 : 0),
+              ),
+            );
             final info = Wrap(
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -267,23 +287,16 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                           label: strings.backToDashboard,
                           icon: Icons.arrow_back_rounded,
                           size: AckwrapButtonSize.small,
+                          width: 32,
                           variant: AckwrapButtonVariant.ghost,
                           onPressed: back,
                         ),
                       Expanded(
-                        child: Transform.translate(
-                          offset: Offset(0, wide ? -6 : 0),
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: wide ? 12 : 0),
                           child: Semantics(
                             header: true,
-                            child: Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontSize: wide ? 24 : 16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                            child: Text(widget.title, style: titleStyle),
                           ),
                         ),
                       ),

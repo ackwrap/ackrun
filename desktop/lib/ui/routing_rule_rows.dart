@@ -12,8 +12,11 @@ String _manualTypeLabel(ManualRouteType type) => switch (type) {
   ManualRouteType.mixed => strings.mixedRules,
 };
 
-String _ruleName(DesktopRouteRule rule) =>
-    rule.isFinal ? strings.finalStrategy : rule.name;
+String _ruleName(DesktopRouteRule rule) {
+  if (rule.isFinal) return strings.finalStrategy;
+  if (rule.isAdBlock) return strings.adBlocking;
+  return rule.name;
+}
 
 String _ruleTypeLabel(DesktopRouteRule rule) {
   if (rule.isFinal) return strings.finalRules;
@@ -37,6 +40,10 @@ String _ruleActionLabel(String outbound) => switch (outbound) {
   _ => outbound,
 };
 
+// The final rule points to an outbound tag rather than a match action.
+String _ruleOutboundLabel(DesktopRouteRule rule) =>
+    rule.isFinal ? rule.outbound : _ruleActionLabel(rule.outbound);
+
 String _readOnlyLabel(DesktopRouteRule rule) {
   if (rule.isSystemRule) return strings.systemReadOnly;
   if (rule.isDeviceRule) return strings.deviceProtectionReadOnly;
@@ -49,9 +56,7 @@ final _ruleMac = RegExp(
 );
 
 String _tableRuleType(DesktopRouteRule rule) {
-  if (!rule.isDeviceRule) {
-    return rule.isFinal ? strings.finalRules : rule.ruleType;
-  }
+  if (!rule.isDeviceRule) return _ruleTypeLabel(rule);
   final macs = rule.values.any(_ruleMac.hasMatch);
   final ips = rule.values.any((value) => !_ruleMac.hasMatch(value));
   final identity = [if (macs) 'MAC', if (ips) 'IP/CIDR'].join(strings.or);
@@ -104,18 +109,6 @@ class _RoutingTable extends StatelessWidget {
       onToggle,
       onDelete;
   final TableRowReorder? sort;
-
-  // The deployed fixed-layout column widths sum to 1200 px; a narrower
-  // desktop viewport scrolls instead of compressing cells or pinning actions.
-  static final _columns = [
-    (strings.sort, 96),
-    (strings.name, 176),
-    (strings.typeLabel, 144),
-    (strings.matchValue, 288),
-    (strings.actionAfterHit, 128),
-    (strings.status, 80),
-    (strings.operation, 288),
-  ];
 
   Key _rowKey(int index) => ValueKey('routing-rule:${rows[index].$2.id}');
 
@@ -276,14 +269,22 @@ class _RoutingTable extends StatelessWidget {
     ],
   );
 
-  Widget _action(DesktopRouteRule rule) => AckwrapTableText(
-    rule.isFinal ? rule.outbound : _ruleActionLabel(rule.outbound),
-  );
+  Widget _action(DesktopRouteRule rule) =>
+      AckwrapTableText(_ruleOutboundLabel(rule));
 
   @override
   Widget build(BuildContext context) => AckwrapTable(
     key: const ValueKey('routing-table'),
-    columns: _columns,
+    // The 1200 px table scrolls instead of compressing cells.
+    columns: [
+      (strings.sort, 96),
+      (strings.name, 176),
+      (strings.typeLabel, 144),
+      (strings.matchValue, 288),
+      (strings.actionAfterHit, 128),
+      (strings.status, 80),
+      (strings.operation, 288),
+    ],
     minimumWidth: 1200,
     minimumRowHeight: 44,
     cellInset: 12,
@@ -503,19 +504,15 @@ class _RuleDetails extends StatelessWidget {
             columnGap: 16,
             rowGap: 16,
             children: [
-              field(
-                strings.typeLabel,
-                rule.isFinal ? strings.finalRules : rule.ruleType,
-                mono: true,
-              ),
-              field(strings.actionAfterHit, rule.outbound, mono: true),
+              field(strings.typeLabel, _ruleTypeLabel(rule)),
+              field(strings.actionAfterHit, _ruleOutboundLabel(rule)),
               field(
                 strings.status,
                 rule.enabled ? strings.enable : strings.disable,
               ),
               field(
                 strings.sortReverse,
-                '${rule.priority} / ${rule.invert ? strings.yes2 : strings.yes}',
+                '${rule.priority} / ${rule.invert ? strings.yes : strings.no}',
               ),
             ],
           ),

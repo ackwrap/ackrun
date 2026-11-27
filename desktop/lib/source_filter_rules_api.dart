@@ -17,7 +17,7 @@ enum SourceFilterTarget {
     all => strings.allFields,
     name => strings.nodeName,
     type => strings.typeOfAgreement,
-    server => strings.chile,
+    server => strings.serverAddress,
     raw => strings.originalContents,
     rawJson => strings.parsingJson,
   };

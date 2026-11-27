@@ -52,11 +52,10 @@ enum ManualRouteAction {
   bool get isSimple => this == direct || this == block;
 }
 
-final _systemNames = {
-  strings.adBlocking,
-  strings.globalDirectLink,
-  strings.finalStrategy,
-};
+// Older backends identify these reserved rules by their stored names.
+const _adBlockName = '广告拦截';
+const _legacyFinalNames = {'全球直连', '最终策略'};
+const _systemNames = {_adBlockName, ..._legacyFinalNames};
 const _reservedOutbounds = {'direct', 'proxy', 'block', 'reject', 'bypass'};
 
 class DesktopRouteRule {
@@ -89,8 +88,7 @@ class DesktopRouteRule {
       systemKey == 'global_direct' ||
       ruleType == 'fallback' ||
       ruleType == 'final' ||
-      (isSystem &&
-          {strings.globalDirectLink, strings.finalStrategy}.contains(name));
+      (isSystem && _legacyFinalNames.contains(name));
 
   bool get isSystemRule =>
       isSystem ||
@@ -102,8 +100,10 @@ class DesktopRouteRule {
 
   bool get canEditStrategy => !isSystemRule && outbound == 'proxy';
 
-  bool get fixedOrder =>
-      isFinal || systemKey == 'ad_block' || (isSystemRule && name == '广告拦截');
+  bool get isAdBlock =>
+      systemKey == 'ad_block' || (isSystemRule && name.trim() == _adBlockName);
+
+  bool get fixedOrder => isFinal || isAdBlock;
 
   ManualRouteType? get manualType {
     final type = ManualRouteType.fromWireName(ruleType);

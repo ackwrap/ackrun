@@ -92,7 +92,7 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
               columns: 2,
               minViewportWidth: 768,
               children: [
-                Text('UID：${_shortUid(node)}'),
+                Text(strings.nodeUid(_shortUid(node))),
                 Text(strings.addressHidden2),
                 Text(strings.agreement2((_nodeProtocol(node)).toString())),
                 Text(strings.subscriptions6((_nodeSource(node)).toString())),
@@ -115,10 +115,8 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
                       Text(strings.status2((_nodeStatus(node)).toString())),
                       Text(
                         strings.enabledPreferred(
-                          (node.enabled ? strings.yes2 : strings.yes)
-                              .toString(),
-                          (node.preferred ? strings.yes2 : strings.yes)
-                              .toString(),
+                          node.enabled ? strings.yes : strings.no,
+                          node.preferred ? strings.yes : strings.no,
                         ),
                       ),
                       Text(strings.update2((_nodeUpdated(node)).toString())),

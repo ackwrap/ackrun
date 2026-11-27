@@ -96,7 +96,6 @@ extension AppUpdateApi on DesktopSettingsApi {
       'architecture': final String architecture,
     } when _isReleaseVersion(latest)) {
       final published = data['published_at'];
-      final message = data['message'];
       return (
         install: _parseInstall(data),
         latest: latest.replaceFirst(RegExp(r'^v'), ''),
@@ -108,9 +107,7 @@ extension AppUpdateApi on DesktopSettingsApi {
             ? DateTime.tryParse(published)
             : null,
         releaseNotes: _officialReleaseNotes(data['release_url']),
-        message: message is String && _releaseMessages.contains(message)
-            ? message
-            : null,
+        message: _releaseMessage(data['message']),
       );
     }
     throw DesktopSettingsApi._invalid;
@@ -167,35 +164,37 @@ Uri? _officialReleaseNotes(Object? raw) {
 
 // Status notes are fixed by the backend. Do not paint upstream URLs, paths,
 // configuration or credentials from arbitrary diagnostic strings.
-final _releaseMessages = {
-  strings.currentlyBuildingBeingDevelopedAndVersion,
-  strings.currentVersionLatest,
-  strings.currentSystemOrArchitectureHasNot,
-  strings.autoInstallationCurrentlyOnlySupportsOpenwrt,
-  strings.okgNotFoundCannotAutomaticallyInstall,
-  strings.openwrtIpkOfLatestVersionMissing,
-  strings.latestReleaseNotMarkedAsEmbedded,
-  strings.latestPackageLacksValidSha256,
-  strings.sizeOrDownloadAddressOfLatest,
-  strings.newVersionFoundCanBeAutomatically,
+String? _releaseMessage(Object? message) => switch (message) {
+  '当前是开发构建，无法自动判断版本新旧' => strings.currentlyBuildingBeingDevelopedAndVersion,
+  '当前已是最新版本' => strings.currentVersionLatest,
+  '当前系统或架构暂无自动更新包' => strings.currentSystemOrArchitectureHasNot,
+  '自动安装目前仅支持 OpenWrt' => strings.autoInstallationCurrentlyOnlySupportsOpenwrt,
+  '未找到 opkg，无法自动安装' => strings.okgNotFoundCannotAutomaticallyInstall,
+  '最新版本缺少当前架构的 OpenWrt IPK' => strings.openwrtIpkOfLatestVersionMissing,
+  '最新发布未标记为内嵌核心整包，禁止在线安装' => strings.latestReleaseNotMarkedAsEmbedded,
+  '最新整包缺少有效的 SHA-256，禁止在线安装' => strings.latestPackageLacksValidSha256,
+  '最新整包的大小或下载地址无效，禁止在线安装' => strings.sizeOrDownloadAddressOfLatest,
+  '发现新版本，可以自动更新' => strings.newVersionFoundCanBeAutomatically,
+  _ => null,
 };
 
-final _installMilestones = {
-  strings.startCheckingUpdatedVersion,
-  strings.updatePackageDownloadCompletedSizeSha,
-  strings.backstageInstallationProcessStarted,
-  strings.nohupDetected,
-  strings.notDetectedNohupStartOpkgUpdate,
-  strings.softwareIndexingCompletedAndInstallationStarted,
-  strings.coreutilsNohupInstallationCompleted,
-  strings.installScriptStarted,
-  strings.startOpkgInstall,
-  strings.installComplete,
+// Installation logs are read-only diagnostics; preserve the allowed lines.
+const _installMilestones = {
+  '开始检查更新版本',
+  '更新包下载完成，大小、SHA-256 和内嵌核心包标记校验通过',
+  '后台安装进程已启动',
+  '已检测到 nohup',
+  '未检测到 nohup，开始执行 opkg update',
+  '软件索引刷新完成，开始安装 coreutils-nohup',
+  'coreutils-nohup 安装完成',
+  '安装脚本已启动',
+  '开始执行 opkg install',
+  '安装完成',
 };
 final _installTimestamp = RegExp(
   r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4})\] ',
 );
-final _installExit = RegExp(strings.serviceFailedExitCode09);
+final _installExit = RegExp(r'^安装失败，退出码: [0-9]{1,3}$');
 
 String _safeInstallLog(String value) {
   const maxLength = 64 * 1024;

@@ -2,6 +2,8 @@ part of 'overview_page.dart';
 
 enum _ActivityKind { live, recent }
 
+enum _FlowColumn { source, target, outbound, download, upload }
+
 class _ActivityPanel extends StatefulWidget {
   const _ActivityPanel({super.key, required this.session});
 
@@ -257,26 +259,29 @@ class _FlowRow extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final data = flow;
     final columns = [
-      if (!compact) (strings.source, data?.source, 3, false),
-      (strings.objective, data?.target, 5, false),
-      if (!compact) (strings.exports, data?.outbound, 3, false),
+      if (!compact) (_FlowColumn.source, strings.source, data?.source, 3),
+      (_FlowColumn.target, strings.objective, data?.target, 5),
+      if (!compact) (_FlowColumn.outbound, strings.exports, data?.outbound, 3),
       (
+        _FlowColumn.download,
         strings.download,
         data == null ? null : formatDashboardBytes(data.downloadBytes),
         2,
-        true,
       ),
       (
+        _FlowColumn.upload,
         strings.upload,
         data == null ? null : formatDashboardBytes(data.uploadBytes),
         2,
-        true,
       ),
     ];
-    Widget cell(String heading, String? value, bool number) {
+    Widget cell(_FlowColumn column, String heading, String? value) {
       final label = Text(
         data == null ? heading : (value == null || value.isEmpty ? '—' : value),
-        textAlign: number ? TextAlign.end : TextAlign.start,
+        textAlign:
+            column == _FlowColumn.download || column == _FlowColumn.upload
+            ? TextAlign.end
+            : TextAlign.start,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
@@ -285,7 +290,7 @@ class _FlowRow extends StatelessWidget {
         ),
       );
       if (data != null &&
-          heading == (compact ? strings.objective : strings.source)) {
+          column == (compact ? _FlowColumn.target : _FlowColumn.source)) {
         return Row(
           spacing: 3,
           children: [
@@ -294,7 +299,7 @@ class _FlowRow extends StatelessWidget {
           ],
         );
       }
-      if (heading != strings.exports || value == null || value.isEmpty) {
+      if (column != _FlowColumn.outbound || value == null || value.isEmpty) {
         return label;
       }
       return Align(
@@ -327,14 +332,14 @@ class _FlowRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(
           children: [
-            for (final (heading, value, width, number) in columns)
+            for (final (column, heading, value, width) in columns)
               Expanded(
                 flex: width,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: Tooltip(
                     message:
-                        data != null && compact && heading == strings.objective
+                        data != null && compact && column == _FlowColumn.target
                         ? strings.sourceExports(
                             (value ?? '—').toString(),
                             (data.source.isEmpty ? '—' : data.source)
@@ -344,7 +349,7 @@ class _FlowRow extends StatelessWidget {
                           )
                         : value ?? heading,
                     excludeFromSemantics: data == null || !compact,
-                    child: cell(heading, value, number),
+                    child: cell(column, heading, value),
                   ),
                 ),
               ),

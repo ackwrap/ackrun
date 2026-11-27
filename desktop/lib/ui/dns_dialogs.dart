@@ -244,7 +244,7 @@ class _ServerEditorState extends State<_ServerEditor> {
             ),
             _dnsSubnetField(
               key: const ValueKey('dns-server-subnet'),
-              current: existing?.clientSubnetLabel ?? '',
+              current: existing == null ? '' : existing.clientSubnet,
               onSaved: (value) => _clientSubnet = value,
             ),
             Padding(
@@ -607,7 +607,7 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
             ),
             _dnsSubnetField(
               key: const ValueKey('dns-rule-subnet'),
-              current: existing?.clientSubnetLabel ?? '',
+              current: existing == null ? '' : existing.clientSubnet,
               onSaved: (value) => _clientSubnet = value,
             ),
           ],
@@ -652,15 +652,15 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
 
 Widget _dnsSubnetField({
   required Key key,
-  required String current,
+  required String? current,
   required ValueChanged<String?> onSaved,
 }) {
-  final hidden = current.startsWith(strings.invalid);
+  final hidden = current == null;
   return AckwrapField(
     label: strings.clientSubnet,
     child: TextFormField(
       key: key,
-      initialValue: hidden ? '' : current,
+      initialValue: current ?? '',
       decoration: InputDecoration(
         hintText: strings.forExample203113024,
         helperText: hidden ? strings.originalValueHiddenLeavingEmpty : null,
@@ -670,7 +670,7 @@ Widget _dnsSubnetField({
       validator: (value) => dnsClientSubnetError(value ?? ''),
       onSaved: (value) {
         final text = (value ?? '').trim();
-        onSaved(text == current || (hidden && text.isEmpty) ? null : text);
+        onSaved(text == (current ?? '') ? null : text);
       },
     ),
   );

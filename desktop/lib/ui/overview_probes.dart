@@ -348,7 +348,10 @@ class _ProbeCardState extends State<_ProbeCard> {
     final ready = address != null;
     final description = ready
         ? strings.clickCopyIp2(label.toString(), address.toString())
-        : '$label：${result?.text ?? (_loading ? strings.testing : strings.notDetected)}';
+        : strings.fieldValue(
+            label,
+            result?.text ?? (_loading ? strings.testing : strings.notDetected),
+          );
     final radius = BorderRadius.circular(999);
     return Tooltip(
       message: description,

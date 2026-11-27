@@ -229,6 +229,7 @@ Widget _dnsRowAction(
   String label,
   VoidCallback? onPressed, {
   IconData? icon,
+  bool destructive = false,
 }) => AckwrapActionButton(
   key: ValueKey(id),
   label: label,
@@ -236,7 +237,7 @@ Widget _dnsRowAction(
   size: MediaQuery.sizeOf(context).width < 640
       ? AckwrapButtonSize.table
       : AckwrapButtonSize.row,
-  variant: label == strings.delete
+  variant: destructive
       ? AckwrapButtonVariant.dangerAction
       : AckwrapButtonVariant.secondary,
   onPressed: onPressed,
@@ -384,6 +385,7 @@ class _ServerListState extends State<_ServerList> {
               strings.delete,
               widget.onDelete == null ? null : () => widget.onDelete!(server),
               icon: Icons.delete_outline,
+              destructive: true,
             )
           else if (!server.isEditable)
             Text(strings.readOnly, style: TextStyle(color: t.tertiary)),
@@ -537,6 +539,7 @@ class _HostList extends StatelessWidget {
             strings.delete,
             onDelete == null ? null : () => onDelete!(host),
             icon: Icons.delete_outline,
+            destructive: true,
           ),
         ],
       );
@@ -604,18 +607,18 @@ class _RuleList extends StatelessWidget {
   final ValueChanged<DnsRule>? onDelete;
   final void Function(DnsRule, DnsServer)? onToggle;
   final void Function(int id, int delta)? onMove;
-  static final _columns = [
-    (strings.sort, 122),
-    (strings.matchingConditions, 462),
-    (strings.dnsServers, 132),
-    (strings.disableCache, 102),
-    (strings.status, 119),
-    (strings.operation, 165),
-  ];
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final columns = [
+      (strings.sort, 122),
+      (strings.matchingConditions, 462),
+      (strings.dnsServers, 132),
+      (strings.disableCache, 102),
+      (strings.status, 119),
+      (strings.operation, 165),
+    ];
     final available = [
       for (final server in servers ?? const <DnsServer>[])
         if (server.enabled && !server.isFakeIp) server,
@@ -640,9 +643,9 @@ class _RuleList extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: _dnsBadge(context, strings.system, highlight: true),
             ),
-            const AckwrapTableText('query_type: ["A", "AAAA"]'),
+            AckwrapTableText(strings.fieldValue(strings.queryType, 'A, AAAA')),
             const Text('fakeip'),
-            Text(strings.yes),
+            Text(strings.no),
             Text(strings.enableByMode, style: TextStyle(color: t.success)),
           ],
           [Text(strings.readOnly, style: TextStyle(color: t.tertiary))],
@@ -683,7 +686,7 @@ class _RuleList extends StatelessWidget {
           ),
           AckwrapTableText(rule.conditionsLabel),
           AckwrapTableText(_label(rule.server)),
-          Text(rule.disableCache ? strings.yes2 : strings.yes),
+          Text(rule.disableCache ? strings.yes : strings.no),
           legacy
               ? Text(
                   strings.doNotParticipateInGeneration,
@@ -712,6 +715,7 @@ class _RuleList extends StatelessWidget {
               'dns-delete-rule-${rule.id}',
               strings.delete,
               onDelete == null ? null : () => onDelete!(rule),
+              destructive: true,
             )
           else
             Text(strings.readOnly, style: TextStyle(color: t.tertiary)),
@@ -732,7 +736,7 @@ class _RuleList extends StatelessWidget {
       ),
       table: _dnsTable(
         key: const ValueKey('dns-rules-table'),
-        columns: _columns,
+        columns: columns,
         count: visible.length + (showFakeIp ? 1 : 0),
         rowKey: rowKey,
         empty: strings.noDnsRulesAvailable,
@@ -745,7 +749,7 @@ class _RuleList extends StatelessWidget {
         },
         cards: (context, index) {
           final (fields, actions) = row(context, index);
-          Widget field(int i) => AckwrapTableField(_columns[i].$1, fields[i]);
+          Widget field(int i) => AckwrapTableField(columns[i].$1, fields[i]);
           return AckwrapTableCard(
             key: rowKey(index),
             fields: [
