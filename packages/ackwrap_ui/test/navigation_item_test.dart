@@ -53,7 +53,7 @@ void main() {
       });
       expect(
         pixels!.$3,
-        brightness == Brightness.light ? 0x995120ff : 0xffd29dff,
+        brightness == Brightness.light ? 0x8c602fff : 0xffd29dff,
       );
       expect(
         pixels.$1,

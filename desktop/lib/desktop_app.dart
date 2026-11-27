@@ -497,11 +497,16 @@ class _WorkspaceRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
+    final illustrated = !t.dark && selected == DesktopPage.overview;
     return Material(
       color: t.sidebar,
       child: SizedBox(
         width: expanded
-            ? (onToggle == null ? _drawerWidth : _sidebarWidth)
+            ? (onToggle == null
+                  ? _drawerWidth
+                  : illustrated
+                  ? 174
+                  : _sidebarWidth)
             : _railWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -509,38 +514,59 @@ class _WorkspaceRail extends StatelessWidget {
           ),
           child: Column(
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 61),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      'assets/ackwrap.png',
-                      width: 36,
-                      height: 36,
-                      excludeFromSemantics: true,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: illustrated ? 52 : 61,
                     ),
-                    if (expanded) ...[
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          'AckWrap',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: illustrated ? 16 : 0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Image.asset(
+                            'assets/ackwrap.png',
+                            width: 36,
+                            height: 36,
+                            excludeFromSemantics: true,
                           ),
-                        ),
+                          if (expanded) ...[
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                'AckWrap',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                  ],
-                ),
+                    ),
+                  ),
+                  if (illustrated && expanded)
+                    const PositionedDirectional(
+                      end: 10,
+                      bottom: -15,
+                      child: AckwrapCreamSticker(
+                        CreamSticker.rabbit,
+                        width: 39,
+                      ),
+                    ),
+                ],
               ),
-              const Divider(height: 1),
+              if (!illustrated) const Divider(height: 1),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 24, 12, 0),
+                  padding: illustrated
+                      ? const EdgeInsets.fromLTRB(9, 4, 9, 0)
+                      : const EdgeInsets.fromLTRB(12, 24, 12, 0),
                   children: [
                     for (final page in _sidebarPages)
                       Padding(
@@ -549,6 +575,7 @@ class _WorkspaceRail extends StatelessWidget {
                           key: ValueKey('desktop-nav-${page.name}'),
                           label: page.label,
                           icon: page.icon,
+                          height: illustrated ? 35 : 44,
                           showLabel: expanded,
                           selected:
                               page == selected ||
@@ -560,6 +587,10 @@ class _WorkspaceRail extends StatelessWidget {
                   ],
                 ),
               ),
+              if (illustrated &&
+                  expanded &&
+                  MediaQuery.sizeOf(context).height >= 630)
+                const AckwrapCreamSticker(CreamSticker.sidebarSky, width: 140),
               if (onToggle != null)
                 Padding(
                   padding: const EdgeInsets.all(12),

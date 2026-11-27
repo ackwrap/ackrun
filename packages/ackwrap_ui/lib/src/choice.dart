@@ -118,11 +118,13 @@ class AckwrapSegmentedTrack extends StatelessWidget {
     required this.selected,
     required this.children,
     this.emphasizeSelection = false,
+    this.outlinedPill = false,
   }) : assert(children.length >= 2);
 
   final int selected;
   final List<Widget> children;
   final bool emphasizeSelection;
+  final bool outlinedPill;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +132,10 @@ class AckwrapSegmentedTrack extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: t.inset,
-        borderRadius: BorderRadius.circular(t.radiusModeTrack),
+        borderRadius: BorderRadius.circular(
+          outlinedPill ? 99 : t.radiusModeTrack,
+        ),
+        border: outlinedPill ? Border.all(color: t.cardBorder) : null,
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),
@@ -153,11 +158,15 @@ class AckwrapSegmentedTrack extends StatelessWidget {
                       heightFactor: 1,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: emphasizeSelection ? t.amberSoft : t.card,
+                          color: emphasizeSelection && !outlinedPill
+                              ? t.amberSoft
+                              : t.card,
                           border: emphasizeSelection
                               ? Border.all(color: t.accent)
                               : null,
-                          borderRadius: BorderRadius.circular(t.radiusMode),
+                          borderRadius: BorderRadius.circular(
+                            outlinedPill ? 99 : t.radiusMode,
+                          ),
                           boxShadow: AckwrapTokens.thumbShadows,
                         ),
                       ),
@@ -191,6 +200,7 @@ class AckwrapModeGroup extends StatelessWidget {
     this.optionKey,
     this.tooltip,
     this.dimLocked = false,
+    this.outlinedPill = false,
   });
 
   final Map<String, String> options;
@@ -199,6 +209,7 @@ class AckwrapModeGroup extends StatelessWidget {
   final Key Function(String)? optionKey;
   final String Function(String)? tooltip;
   final bool dimLocked;
+  final bool outlinedPill;
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +229,7 @@ class AckwrapModeGroup extends StatelessWidget {
           return AckwrapSegmentedTrack(
             selected: options.keys.toList().indexWhere((mode) => mode == value),
             emphasizeSelection: true,
+            outlinedPill: outlinedPill,
             children: buttons,
           );
         }
@@ -261,6 +273,8 @@ class AckwrapModeGroup extends StatelessWidget {
         ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
         : animated
         ? Colors.transparent
+        : outlinedPill
+        ? t.card
         : t.amberSoft;
     final button = Opacity(
       opacity: dimLocked && t.dark && onChanged == null ? .5 : 1,
@@ -291,14 +305,16 @@ class AckwrapModeGroup extends StatelessWidget {
                 ),
                 shape: WidgetStatePropertyAll(
                   RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(t.radiusMode),
+                    borderRadius: BorderRadius.circular(
+                      outlinedPill ? 99 : t.radiusMode,
+                    ),
                   ),
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
-                      ? (t.dark ? t.text : t.accentHover)
+                      ? (t.dark || outlinedPill ? t.text : t.accentHover)
                       : onChanged == null
-                      ? t.tertiary
+                      ? (outlinedPill ? t.secondary : t.tertiary)
                       : t.secondary,
                 ),
                 backgroundColor: WidgetStateProperty.resolveWith(

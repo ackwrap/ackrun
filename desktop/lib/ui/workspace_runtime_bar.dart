@@ -62,6 +62,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final session = widget.session;
+    final illustrated = !t.dark && session.page == DesktopPage.overview;
+    final illustratedWide = illustrated && width >= 1024;
+    final showTimes = width >= (illustrated ? 768 : 640);
     final runtime = session.runtime;
     if (!identical(runtime, _sample)) {
       _sample = runtime;
@@ -129,9 +132,12 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
             ],
           );
     final bar = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 62),
+      constraints: BoxConstraints(minHeight: illustratedWide ? 48 : 62),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: illustratedWide ? 22 : 20,
+          vertical: illustratedWide ? 0 : 6,
+        ),
         child: Row(
           spacing: 8,
           children: [
@@ -142,45 +148,37 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 size: AckwrapButtonSize.large,
                 onPressed: open,
               ),
-            if (!t.dark && session.page == DesktopPage.overview)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: width >= 1024 ? 252 : 112,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 8,
-                  children: [
-                    Flexible(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          '控制面板',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: width >= 1024 ? 20 : 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+            if (illustrated)
+              Transform.translate(
+                offset: Offset(0, illustratedWide ? -6 : 0),
+                child: Semantics(
+                  header: true,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: illustratedWide ? 176 : 100,
+                    ),
+                    child: Text(
+                      '控制面板',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: illustratedWide ? 24 : 16,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (width >= 1024)
-                      const AckwrapCreamSticker(
-                        CreamSticker.sleepingCat,
-                        width: 128,
-                      ),
-                  ],
+                  ),
                 ),
               ),
+            if (illustratedWide) const Expanded(child: _DashboardSky()),
             Expanded(
+              flex: illustratedWide && width < 1260 ? 2 : 1,
               child: Wrap(
                 alignment: WrapAlignment.end,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: width >= 640 ? 12 : 8,
                 runSpacing: 4,
                 children: [
-                  if (width >= 640)
+                  if (showTimes)
                     for (final (index, (icon, label, value, showLabel))
                         in times.indexed)
                       separated(
@@ -202,8 +200,12 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                                   mainAxisSize: MainAxisSize.min,
                                   spacing: 8,
                                   children: [
-                                    if (t.dark)
-                                      Icon(icon, size: 15, color: t.secondary),
+                                    if (t.dark || illustratedWide)
+                                      Icon(
+                                        icon,
+                                        size: t.dark ? 15 : 12,
+                                        color: t.secondary,
+                                      ),
                                     if (showLabel || !t.dark)
                                       Text(
                                         label,
@@ -213,7 +215,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                                       value,
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
-                                            fontFamily: 'monospace',
+                                            fontFamily: illustrated
+                                                ? null
+                                                : 'monospace',
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
                                             ],
@@ -227,14 +231,19 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                         ),
                       ),
                   separated(
-                    show: width >= 640,
+                    show: showTimes,
                     Tooltip(
                       message: t.dark ? '切换浅色界面' : '切换深色界面',
                       child: OutlinedButton.icon(
                         style: style,
                         onPressed: () => widget.changeTheme(t.brightness),
-                        icon: t.dark
-                            ? const Icon(Icons.light_mode_outlined, size: 15)
+                        icon: t.dark || illustratedWide
+                            ? Icon(
+                                t.dark
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                size: 14,
+                              )
                             : null,
                         label: Text(t.dark ? '白天' : '夜间'),
                       ),
@@ -248,30 +257,47 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                       onPressed: widget.refreshOverview,
                     ),
                   separated(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 8,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: session.realtimeLive
-                                ? t.success
-                                : (t.dark ? t.tertiary : t.disabled),
-                            shape: BoxShape.circle,
+                    Container(
+                      padding: illustrated
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            )
+                          : EdgeInsets.zero,
+                      decoration: illustrated && session.realtimeLive
+                          ? BoxDecoration(
+                              color: t.successWash,
+                              borderRadius: BorderRadius.circular(99),
+                              boxShadow: [
+                                BoxShadow(color: t.successWash, blurRadius: 12),
+                              ],
+                            )
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: session.realtimeLive
+                                  ? t.success
+                                  : (t.dark ? t.tertiary : t.disabled),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const SizedBox.square(dimension: 8),
                           ),
-                          child: const SizedBox.square(dimension: 8),
-                        ),
-                        Text(
-                          session.realtimeLive ? '已连接' : '连接中',
-                          style: t.dark
-                              ? null
-                              : theme.textTheme.bodySmall?.copyWith(
-                                  color: session.realtimeLive
-                                      ? t.success
-                                      : t.secondary,
-                                ),
-                        ),
-                      ],
+                          Text(
+                            session.realtimeLive ? '已连接' : '连接中',
+                            style: t.dark
+                                ? null
+                                : theme.textTheme.bodySmall?.copyWith(
+                                    color: session.realtimeLive
+                                        ? t.success
+                                        : t.secondary,
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -281,7 +307,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
         ),
       ),
     );
-    return t.dark
+    return t.dark || illustrated
         ? bar
         : DecoratedBox(
             decoration: BoxDecoration(
@@ -291,4 +317,31 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
             child: bar,
           );
   }
+}
+
+class _DashboardSky extends StatelessWidget {
+  const _DashboardSky();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: LayoutBuilder(
+      builder: (context, space) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AckwrapCreamSticker(
+            CreamSticker.sky,
+            width: space.maxWidth,
+            height: 44,
+          ),
+          if (space.maxWidth >= 90)
+            const PositionedDirectional(
+              bottom: -8,
+              end: 0,
+              child: AckwrapCreamSticker(CreamSticker.sleepingCat, width: 106),
+            ),
+        ],
+      ),
+    ),
+  );
 }

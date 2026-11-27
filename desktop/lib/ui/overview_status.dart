@@ -32,6 +32,7 @@ class _CoreControlPanel extends StatelessWidget {
       key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
       child: Container(
+        constraints: BoxConstraints(minHeight: t.dark ? 0 : 166),
         decoration: t.dark
             ? null
             : BoxDecoration(
@@ -40,12 +41,14 @@ class _CoreControlPanel extends StatelessWidget {
                   center: Alignment.topLeft,
                   radius: 1.5,
                   colors: [
-                    t.amberSoft.withValues(alpha: .52),
+                    t.amberSoft.withValues(alpha: .20),
                     t.amberSoft.withValues(alpha: 0),
                   ],
                 ),
               ),
-        padding: const EdgeInsets.all(21),
+        padding: t.dark
+            ? const EdgeInsets.all(21)
+            : const EdgeInsets.fromLTRB(16, 14, 16, 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -73,9 +76,9 @@ class _CoreControlPanel extends StatelessWidget {
                     : null,
               ),
             ],
-            const SizedBox(height: 20),
+            SizedBox(height: t.dark ? 20 : 12),
             const Divider(height: 1),
-            const SizedBox(height: 16),
+            SizedBox(height: t.dark ? 16 : 10),
             LayoutBuilder(
               builder: (context, constraints) {
                 final children = [
@@ -177,9 +180,9 @@ class _ModeStrip extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final current = session.modeValue(mode);
     final canChange = session.canChangeMode(mode);
-    return Column(
+    final group = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 8,
+      spacing: t.dark ? 8 : 4,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -187,8 +190,9 @@ class _ModeStrip extends StatelessWidget {
             Text(
               mode.label,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+                color: t.dark ? colors.onSurfaceVariant : t.text,
                 height: 4 / 3,
+                fontWeight: t.dark ? null : FontWeight.w600,
               ),
             ),
             if (!t.dark && session.runtime?.isRunning == true)
@@ -207,9 +211,32 @@ class _ModeStrip extends StatelessWidget {
           value: current,
           onChanged: canChange ? (value) => _change(context, value) : null,
           optionKey: (value) => ValueKey((mode, value)),
+          outlinedPill: !t.dark,
           dimLocked: true,
         ),
       ],
+    );
+    if (t.dark) return group;
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          group,
+          if (constraints.maxWidth >=
+              MediaQuery.textScalerOf(context).scale(202))
+            PositionedDirectional(
+              top: -4,
+              start: mode == ManagedMode.inbound ? 53 : null,
+              end: mode == ManagedMode.inbound ? null : 22,
+              child: AckwrapCreamSticker(
+                mode == ManagedMode.inbound
+                    ? CreamSticker.puppy
+                    : CreamSticker.wavingCat,
+                width: 34,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

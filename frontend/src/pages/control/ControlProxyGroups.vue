@@ -111,13 +111,9 @@ watch(
           class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
           >{{ proxies ? groups.length : "—" }}</span
         >
+        <CreamSticker kind="bag" class="aw-policy-bag" />
       </h2>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
-        <CreamSticker
-          v-if="!groupSearchOpen && !error"
-          kind="panda"
-          class="aw-cream-card-art"
-        />
         <button
           v-if="error"
           class="text-xs text-[var(--color-primary)]"
@@ -160,10 +156,11 @@ watch(
     </div>
     <div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
       <button
-        v-for="group in filteredGroups"
+        v-for="(group, index) in filteredGroups"
         :key="group.name"
         class="aw-proxy-group focus-ring flex w-full min-w-0 items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--bg-inset)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--button-secondary-hover)]"
         :aria-label="`查看策略组 ${group.name}`"
+        :data-direct="group.now?.toLowerCase() === 'direct'"
         @click="openGroup(group.name)"
       >
         <span
@@ -180,6 +177,10 @@ watch(
             >{{ currentNode(group.now) || "尚未选择节点" }}</span
           ></span
         >
+        <CreamSticker
+          :kind="index % 3 === 0 ? 'panda' : 'koala'"
+          class="aw-policy-animal"
+        />
         <ChevronRight :size="15" class="shrink-0 text-[var(--text-tertiary)]" />
       </button>
       <div

@@ -40,8 +40,9 @@ class OverviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final t = AckwrapTokens.of(context);
     final inset = width >= 1024
-        ? 28.0
+        ? (t.dark ? 28.0 : 22.0)
         : width >= 640
         ? 24.0
         : 16.0;
@@ -51,8 +52,8 @@ class OverviewPage extends StatelessWidget {
       key: const ValueKey('overview-scroll'),
       padding: EdgeInsets.fromLTRB(
         inset,
-        width >= 640 ? 20 : 16,
-        inset + 15,
+        t.dark ? (width >= 640 ? 20 : 16) : (width >= 1024 ? 4 : 8),
+        t.dark ? inset + 15 : inset,
         24,
       ),
       child: Column(
@@ -63,7 +64,7 @@ class OverviewPage extends StatelessWidget {
             session: session,
             settings: settings,
           ),
-          const SizedBox(height: _gap),
+          SizedBox(height: t.dark ? _gap : 13),
           _DashboardSections(
             session: session,
             probe: probe ?? const DashboardProbeApi().run,
@@ -135,12 +136,13 @@ class _UsageStrip extends StatelessWidget {
       height: 4 / 3,
     );
     final number = theme.textTheme.titleLarge?.copyWith(
-      fontSize: t.dark ? 20 : 22,
+      fontSize: t.dark ? 20 : 28,
+      height: t.dark ? null : 1.12,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final bar = Container(
-      height: t.dark ? 6 : 4,
+      height: 6,
       decoration: BoxDecoration(
         color: ratio == null || !t.dark
             ? t.inset
@@ -155,7 +157,10 @@ class _UsageStrip extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [t.amber, t.dark ? t.warning : t.buttonPrimary],
+                    colors: [
+                      t.amber,
+                      t.dark ? t.warning : const Color(0xfff0ba51),
+                    ],
                   ),
                   borderRadius: BorderRadius.circular(999),
                   boxShadow: [
@@ -169,9 +174,16 @@ class _UsageStrip extends StatelessWidget {
               ),
             ),
     );
+    final meter = ratio == null
+        ? bar
+        : Semantics(
+            label: '本机已用流量相对订阅上报额度，仅供参考',
+            value: '${(ratio * 100).round()}%',
+            child: bar,
+          );
     final amounts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
+      spacing: t.dark ? 4 : 3,
       children: [
         Text('本月已用流量', style: caption),
         Wrap(
@@ -186,7 +198,8 @@ class _UsageStrip extends StatelessWidget {
                   '/ ${formatDashboardBytes(quota)}',
                   style: number?.copyWith(
                     color: t.tertiary,
-                    fontSize: t.dark ? 16 : 14,
+                    fontSize: 16,
+                    fontWeight: t.dark ? null : FontWeight.w500,
                   ),
                 ),
               ),
@@ -212,7 +225,7 @@ class _UsageStrip extends StatelessWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
+      spacing: t.dark ? 8 : 4,
       children: [
         if (t.dark)
           Row(
@@ -261,13 +274,27 @@ class _UsageStrip extends StatelessWidget {
               ),
             ],
           ),
-        if (ratio == null)
-          bar
+        if (t.dark)
+          meter
         else
-          Semantics(
-            label: '本机已用流量相对订阅上报额度，仅供参考',
-            value: '${(ratio * 100).round()}%',
-            child: bar,
+          LayoutBuilder(
+            builder: (context, size) => Stack(
+              fit: StackFit.passthrough,
+              clipBehavior: Clip.none,
+              children: [
+                meter,
+                if (size.maxWidth >=
+                    MediaQuery.textScalerOf(context).scale(326))
+                  const PositionedDirectional(
+                    bottom: -9,
+                    end: 21,
+                    child: AckwrapCreamSticker(
+                      CreamSticker.squirrel,
+                      width: 36,
+                    ),
+                  ),
+              ],
+            ),
           ),
         Text(
           usage != null && (quota == null || quota == 0)

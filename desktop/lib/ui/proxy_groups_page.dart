@@ -97,34 +97,52 @@ class DesktopProxyGroupRow extends StatelessWidget {
     super.key,
     required this.group,
     required this.onTap,
+    this.mascot,
   });
 
   final ProxyGroup group;
   final VoidCallback onTap;
+  final CreamSticker? mascot;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
-    final radius = BorderRadius.circular(7);
+    final radius = BorderRadius.circular(mascot == null ? 7 : 9);
     return Material(
-      color: Colors.transparent,
+      color: mascot == null ? Colors.transparent : t.inset,
       borderRadius: radius,
       child: InkWell(
         borderRadius: radius,
         hoverColor: t.dark ? null : t.rowHover,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          padding: EdgeInsets.symmetric(
+            horizontal: 9,
+            vertical: mascot == null ? 7 : 4,
+          ),
           child: Row(
             children: [
-              Icon(
-                group.isSelectable
-                    ? Icons.alt_route_rounded
-                    : Icons.auto_mode_rounded,
-                color: colors.outline,
-                size: 18,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: mascot == null
+                      ? null
+                      : group.selected?.toLowerCase() == 'direct'
+                      ? t.successWash
+                      : t.rowHover,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(mascot == null ? 0 : 3),
+                  child: Icon(
+                    group.isSelectable
+                        ? Icons.alt_route_rounded
+                        : Icons.auto_mode_rounded,
+                    color: colors.outline,
+                    size: 18,
+                  ),
+                ),
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -148,6 +166,8 @@ class DesktopProxyGroupRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (mascot case final sticker?)
+                AckwrapCreamSticker(sticker, width: 44, height: 43),
               Icon(
                 Icons.chevron_right_rounded,
                 size: 16,

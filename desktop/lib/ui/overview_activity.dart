@@ -48,27 +48,14 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         _activityTab(context, kind, label, count),
     ];
     return Padding(
-      padding: const EdgeInsets.all(17),
+      padding: EdgeInsets.all(t.dark ? 17 : 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
           Row(
             children: [
-              Expanded(
-                child: t.dark
-                    ? Wrap(spacing: 4, children: buttons)
-                    : Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SizedBox(
-                          width: MediaQuery.textScalerOf(context).scale(232),
-                          child: AckwrapSegmentedTrack(
-                            selected: _kind.index,
-                            children: buttons,
-                          ),
-                        ),
-                      ),
-              ),
+              Expanded(child: Wrap(spacing: 4, children: buttons)),
               IconButton(
                 tooltip: _searching ? '收起搜索' : '搜索连接',
                 icon: Icon(
@@ -92,6 +79,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           if (rows.isEmpty)
             _OverviewEmpty(
               icon: Icons.swap_horiz_rounded,
+              sticker: CreamSticker.fish,
               message: !running
                   ? '启动核心后显示连接'
                   : session.activityUnavailable
@@ -162,13 +150,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
       selected: selected,
       child: TextButton(
         style: style.copyWith(
-          shape: WidgetStatePropertyAll(
-            t.dark
-                ? const StadiumBorder()
-                : RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(t.radiusMode),
-                  ),
-          ),
+          shape: WidgetStatePropertyAll(const StadiumBorder()),
           minimumSize: t.dark
               ? null
               : WidgetStatePropertyAll(Size(0, t.controlHeight(26))),
@@ -178,6 +160,9 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           foregroundColor: t.dark
               ? null
               : WidgetStatePropertyAll(selected ? t.text : t.secondary),
+          backgroundColor: t.dark
+              ? null
+              : WidgetStatePropertyAll(selected ? t.amberSoft : t.inset),
           textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
         ),
         onPressed: () => setState(() => _kind = kind),
@@ -195,7 +180,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                 constraints: const BoxConstraints(minWidth: 18),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
-                  color: t.amberSoft,
+                  color: selected ? const Color(0xfff0bd59) : t.amberSoft,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
@@ -215,10 +200,15 @@ class _ActivityPanelState extends State<_ActivityPanel> {
 }
 
 class _OverviewEmpty extends StatelessWidget {
-  const _OverviewEmpty({required this.message, required this.icon});
+  const _OverviewEmpty({
+    required this.message,
+    required this.icon,
+    this.sticker,
+  });
 
   final String message;
   final IconData icon;
+  final CreamSticker? sticker;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +219,10 @@ class _OverviewEmpty extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         spacing: 7,
         children: [
-          Icon(icon, size: 17, color: theme.colorScheme.outline),
+          if (theme.brightness == Brightness.light && sticker != null)
+            AckwrapCreamSticker(sticker!, width: 31)
+          else
+            Icon(icon, size: 17, color: theme.colorScheme.outline),
           Flexible(
             child: Text(
               message,
@@ -284,6 +277,15 @@ class _FlowRow extends StatelessWidget {
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       );
+      if (!t.dark && data != null && heading == (compact ? '目标' : '来源')) {
+        return Row(
+          spacing: 3,
+          children: [
+            const AckwrapCreamSticker(CreamSticker.fish, width: 20),
+            Expanded(child: label),
+          ],
+        );
+      }
       if (t.dark || heading != '出口' || value == null || value.isEmpty) {
         return label;
       }
@@ -364,7 +366,7 @@ class _PolicyPanelState extends State<_PolicyPanel> {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(17),
+        padding: EdgeInsets.all(t.dark ? 17 : 13),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 6,
@@ -383,15 +385,9 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                 ),
                 if (groups != null)
                   AckwrapStatusPill(label: '${groups.length}'),
-                if (!t.dark && !_searching && session.groupsError == null)
-                  const Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: AckwrapCreamSticker(CreamSticker.panda, width: 38),
-                    ),
-                  )
-                else
-                  const Spacer(),
+                if (!t.dark)
+                  const AckwrapCreamSticker(CreamSticker.bag, width: 19),
+                const Spacer(),
                 IconButton(
                   tooltip: _searching ? '收起策略组搜索' : '搜索策略组',
                   icon: Icon(
@@ -435,10 +431,15 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => t.dark
                       ? const SizedBox(height: 8)
-                      : const Divider(height: 1),
+                      : const SizedBox(height: 6),
                   itemBuilder: (context, index) {
                     final row = DesktopProxyGroupRow(
                       group: visible[index],
+                      mascot: t.dark
+                          ? null
+                          : index % 3 == 0
+                          ? CreamSticker.panda
+                          : CreamSticker.koala,
                       onTap: () => showDesktopProxyMembers(
                         context,
                         session,

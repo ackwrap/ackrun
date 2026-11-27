@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
+import { useRoute } from "vue-router";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
@@ -15,6 +16,8 @@ const mobileOpen = ref(false);
 const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
 );
+const route = useRoute();
+const dashboard = computed(() => ["/", "/control"].includes(route.path));
 provide(
   "ackwrap-light-theme",
   computed(() => theme.value === "light"),
@@ -98,6 +101,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="aw-app flex h-screen bg-[var(--bg-base)] text-[var(--text-primary)]"
+    :data-dashboard="dashboard"
   >
     <Toast
       :message="reconcileError"
@@ -130,14 +134,21 @@ onBeforeUnmount(() => {
           <Menu :size="18" />
         </button>
         <div
-          v-if="theme === 'light' && ['/', '/control'].includes($route.path)"
+          v-if="theme === 'light' && dashboard"
           class="aw-cream-heading"
           aria-hidden="true"
         >
           <span>控制面板</span>
-          <CreamSticker kind="sleeping-cat" class="aw-cream-banner-art" />
         </div>
         <div v-else class="hidden w-5 lg:block" />
+        <div
+          v-if="theme === 'light' && dashboard"
+          class="aw-cream-banner"
+          aria-hidden="true"
+        >
+          <CreamSticker kind="sky" class="aw-cream-banner-sky" />
+          <CreamSticker kind="sleeping-cat" class="aw-cream-banner-cat" />
+        </div>
         <div
           class="aw-header-info ml-auto flex items-center gap-2 text-sm sm:gap-3"
         >
@@ -174,6 +185,7 @@ onBeforeUnmount(() => {
               :size="15"
             />{{ theme === "dark" ? "白天" : "夜间" }}
           </button>
+          <div id="control-header-actions" class="aw-header-actions" />
           <span
             class="aw-header-connection inline-flex items-center gap-2"
             :data-connected="connected"

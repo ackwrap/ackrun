@@ -1,40 +1,53 @@
 :root[data-theme="light"] .aw-dashboard {
   --spotlight-fill: transparent;
   --spotlight-border: transparent;
+  container: dashboard / inline-size;
+  display: grid;
+  gap: 13px;
+
+  > :not(:last-child) {
+    margin-block: 0;
+  }
 
   .aw-card-texture {
     display: none;
   }
 
   .aw-cream-card {
-    container-type: inline-size;
+    container: dashboard-card / inline-size;
+  }
+
+  .aw-dashboard-panels,
+  .aw-dashboard-lists {
+    gap: 13px;
+  }
+
+  .aw-dashboard-panels > * {
+    min-block-size: 250px;
+    padding: 12px 16px;
   }
 
   .aw-cream-card-heading {
-    min-block-size: 32px;
+    min-block-size: 26px;
+    margin-block-end: 9px;
 
     > h2 {
-      font-size: 0.875rem;
+      font-size: 1rem;
+      font-weight: 750;
     }
 
-    > h2 > svg {
+    > h2 > svg:not(.aw-cream-sticker) {
       color: var(--color-primary);
     }
   }
 
-  .aw-cream-card-art {
-    display: none;
-    flex: none;
-    inline-size: 48px;
-    block-size: 32px;
-    margin-inline-start: auto;
-  }
-
   .aw-core-card {
+    min-block-size: 166px;
+    padding: 14px 16px 7px;
     background-image: radial-gradient(
-      600px circle at 0 0,
-      color-mix(in srgb, var(--accent-amber-soft) 52%, transparent),
-      transparent 52%
+      ellipse at 0 0,
+      color-mix(in srgb, var(--accent-amber-soft) 20%, transparent),
+      transparent 69%
     );
 
     &[data-actions-open="true"] {
@@ -47,9 +60,38 @@
     align-items: center;
   }
 
+  .aw-core-mascot,
+  .aw-mode-sticker,
+  .aw-usage-sticker,
+  .aw-ip-puppy,
+  .aw-access-paw,
+  .aw-policy-animal,
+  .aw-rate-bird {
+    display: none;
+  }
+
   .aw-core-status > h2 {
-    font-size: 0.9375rem;
-    font-weight: 700;
+    font-size: 1rem;
+    font-weight: 750;
+  }
+
+  .aw-core-status > [role="status"] {
+    padding: 2px 7px;
+  }
+
+  .aw-core-status > [data-running="true"] {
+    background: var(--color-success-bg);
+  }
+
+  .aw-core-controls {
+    margin-block-start: 12px;
+    padding-block-start: 10px;
+  }
+
+  .aw-mode-field > legend,
+  .aw-usage-grid h2 {
+    color: var(--text-primary);
+    font-weight: 650;
   }
 
   .aw-core-action-cluster {
@@ -58,8 +100,9 @@
   }
 
   .aw-core-command[data-variant="secondary"] {
-    border-color: var(--border-sidebar);
-    background: var(--bg-surface);
+    border-color: var(--border-card);
+    background: var(--bg-subtle);
+    box-shadow: 0 1px 2px #5b44271c;
 
     &:hover:not(:disabled) {
       background: var(--bg-hover);
@@ -96,11 +139,12 @@
   }
 
   .aw-usage-amount {
-    font-size: 1.375rem;
+    font-size: 1.75rem;
   }
 
   .aw-usage-quota {
-    font-size: 0.875rem;
+    font-size: 1rem;
+    font-weight: 500;
   }
 
   .aw-usage-expiry {
@@ -131,16 +175,13 @@
   }
 
   .usage-track {
-    height: 4px;
+    height: 6px;
+    margin-block-end: 4px;
     background: var(--bg-subtle);
   }
 
   .usage-fill {
-    background: linear-gradient(
-      90deg,
-      var(--accent-amber),
-      var(--button-primary-bg)
-    );
+    background: linear-gradient(90deg, var(--accent-amber), #f0ba51);
     box-shadow: none;
   }
 
@@ -205,26 +246,42 @@
     padding-inline: 2px;
     line-height: 1.2;
     text-align: center;
+    font-weight: 550;
     transition: none;
   }
 
+  .aw-control-modes {
+    height: 38px;
+    margin-block-start: 4px;
+    border-radius: var(--radius-pill);
+    box-shadow: inset 0 0 0 1px var(--border-card);
+  }
+
+  .aw-control-modes > label {
+    border-radius: var(--radius-pill);
+  }
+
   .aw-control-modes::before {
-    background: var(--accent-amber-soft);
+    background: var(--bg-surface);
     border: 1px solid var(--color-primary);
+    border-radius: var(--radius-pill);
   }
 
   .aw-control-modes > .aw-control-mode:has(:checked) {
-    color: var(--color-primary-hover);
+    color: var(--text-primary);
     font-weight: 700;
   }
 
+  .aw-control-modes > .aw-control-mode:has(:disabled):not(:has(:checked)) {
+    opacity: 1;
+  }
+
   .ip-hero {
-    background: transparent;
-    background-image: radial-gradient(
-      ellipse at center,
-      var(--bg-hover),
-      transparent 78%
-    );
+    position: relative;
+    min-block-size: 132px;
+    flex: initial;
+    background: linear-gradient(125deg, var(--bg-subtle), #fbf6e7 58%, #f8f1dd);
+    box-shadow: inset 0 1px 5px #977a4920;
 
     &:hover:not(:disabled) {
       background: var(--bg-hover);
@@ -236,29 +293,42 @@
   }
 
   .aw-ip-sources {
-    justify-content: center;
+    justify-content: flex-start;
+  }
+
+  :is(
+    .aw-ip-title-paw,
+    .aw-ip-source-paw,
+    .aw-access-squirrel,
+    .aw-policy-bag,
+    .aw-activity-fish
+  ) {
+    flex: none;
+    aspect-ratio: 1;
+  }
+
+  .aw-ip-title-paw,
+  .aw-policy-bag {
+    inline-size: 19px;
+    block-size: 19px;
+  }
+
+  .aw-ip-source-paw {
+    inline-size: 11px;
+    block-size: 11px;
   }
 
   .aw-ip-source {
-    > svg {
+    > svg:not(.aw-ip-source-paw) {
       display: none;
     }
 
-    &::before {
-      inline-size: 7px;
-      block-size: 7px;
-      border-radius: var(--radius-pill);
-      border: 1px dashed var(--text-tertiary);
-      content: "";
+    &[data-reading="ready"] {
+      color: var(--text-primary);
     }
 
-    &[data-reading="ready"]::before {
-      border: 0;
-      background: var(--color-success);
-    }
-
-    &[data-reading="error"]::before {
-      border: 1px solid var(--color-error);
+    &[data-reading="error"] .aw-ip-source-paw {
+      opacity: 0.55;
     }
   }
 
@@ -271,6 +341,7 @@
   }
 
   .aw-probe-row {
+    min-block-size: 39px;
     border-radius: 0;
     border-block-end: 1px solid var(--border-divider);
     padding-inline: 2px;
@@ -281,7 +352,13 @@
     }
   }
 
+  .aw-access-squirrel {
+    inline-size: 40px;
+    block-size: 32px;
+  }
+
   .aw-probe-latency {
+    min-inline-size: 0;
     border-radius: var(--radius-pill);
     padding: 2px 8px;
     text-align: center;
@@ -304,11 +381,38 @@
 
   .rate-tile {
     --rate-color: var(--accent-blue);
-    background: transparent;
+    min-block-size: 7.9rem;
+    background: linear-gradient(145deg, #f4efdd, #fbf8ee 55%);
+    padding: 7px 8px 3.75rem;
+
+    .rate-chart {
+      block-size: 3.75rem;
+    }
+
+    .aw-chart-trim {
+      display: block;
+      opacity: 0.8;
+      transform: translateY(-3px);
+    }
   }
 
   .rate-upload {
     --rate-color: var(--accent-amber);
+  }
+
+  .aw-stats-heading {
+    position: relative;
+    min-block-size: 30px;
+    padding-inline-end: 47px;
+  }
+
+  .aw-stats-cat {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-end: -6px;
+    z-index: 1;
+    inline-size: 60px;
+    block-size: 48px;
   }
 
   .aw-rate-value {
@@ -317,23 +421,39 @@
   }
 
   .aw-rate-unit {
-    color: var(--text-tertiary);
-    font-size: 0.75rem;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding-inline-start: 0.12em;
   }
 
   .runtime-counts {
-    gap: 0;
-    border-radius: var(--radius-control);
-    background: var(--bg-subtle);
+    gap: 5px;
+    background: transparent;
+  }
 
-    > div {
-      border-radius: 0;
-      background: transparent;
-    }
+  .aw-runtime-counter {
+    position: relative;
+    min-block-size: 53px;
+    background: transparent;
+    padding-block: 10px 5px;
+  }
 
-    > :nth-child(even) {
-      border-inline-start: 1px solid var(--border-sidebar);
-    }
+  .aw-counter-outline {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    z-index: 0;
+  }
+
+  .aw-runtime-counter > :is(dt, dd) {
+    position: relative;
+    color: var(--text-primary);
+  }
+
+  .aw-runtime-counter > dd {
+    font-size: 0.82rem;
   }
 
   .aw-activity-tabs {
@@ -341,10 +461,23 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(max-content, 1fr));
     inline-size: max-content;
+    column-gap: 4px;
+    padding: 0;
+    background: transparent;
+
+    &::before {
+      display: none;
+    }
 
     > button {
       height: 26px;
       padding-inline: 8px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+    }
+
+    > button[aria-selected="true"] {
+      background: var(--accent-amber-soft);
     }
   }
 
@@ -353,7 +486,7 @@
     min-inline-size: 2.5ch;
     padding: 0 5px;
     border-radius: var(--radius-pill);
-    background: var(--accent-amber-soft);
+    background: #f0bd59;
     color: var(--color-primary-hover);
     text-align: center;
     font-size: 0.6875rem;
@@ -379,6 +512,27 @@
     }
   }
 
+  .aw-activity-source-icon {
+    display: none;
+  }
+
+  .aw-activity-fish {
+    inline-size: 24px;
+    block-size: 19px;
+  }
+
+  .aw-activity-table tr:nth-child(3n + 2) .aw-activity-fish {
+    filter: sepia(1) saturate(1.6) hue-rotate(325deg);
+  }
+
+  .aw-empty-fish {
+    display: block;
+    inline-size: 39px;
+    block-size: 29px;
+    margin: 0 auto 6px;
+    opacity: 0.8;
+  }
+
   .aw-activity-outbound[data-present="true"] {
     padding: 2px 7px;
     border-radius: var(--radius-pill);
@@ -401,36 +555,148 @@
   }
 
   .aw-proxy-group {
-    margin-block: 0;
-    border-radius: 0;
-    border-block-end: 1px solid var(--border-divider);
-    background: transparent;
+    min-block-size: 51px;
+    border-radius: 9px;
+    border-block-end: 0;
+    background: linear-gradient(110deg, var(--bg-subtle), #f9f5e6);
+    padding: 5px 8px;
 
     &:hover {
       background: var(--bg-hover);
       box-shadow: none;
     }
+
+    &[data-direct="true"] .aw-proxy-initial {
+      color: var(--color-success);
+      background: var(--color-success-bg);
+    }
   }
 
   .aw-proxy-initial {
-    border-radius: var(--radius-thumb);
+    inline-size: 23px;
+    block-size: 23px;
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-pill);
   }
 }
 
-@container (min-width: 14rem) {
-  :root[data-theme="light"] .aw-dashboard .aw-cream-card-art {
-    display: block;
+@container dashboard (min-width: 46rem) {
+  :root[data-theme="light"] .aw-dashboard {
+    .aw-core-controls,
+    .aw-dashboard-panels {
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .aw-dashboard-lists {
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+    }
+
+    .aw-core-power {
+      display: none;
+    }
+
+    .aw-core-status {
+      padding-inline-start: 28px;
+    }
+
+    .aw-core-mascot {
+      position: absolute;
+      z-index: 1;
+      display: block;
+      inset-inline-start: -16px;
+      inset-block-start: 7px;
+      inline-size: 59px;
+      block-size: 60px;
+    }
+
+    .aw-mode-sticker {
+      position: absolute;
+      display: block;
+      z-index: 1;
+      inset-inline-end: 4%;
+      inset-block-start: -19px;
+      inline-size: 39px;
+      block-size: 27px;
+    }
+
+    .aw-mode-field[data-mode="inbound"] .aw-mode-sticker {
+      inset-inline: 52px auto;
+    }
   }
 }
 
-@container (min-width: 13.25rem) {
-  :root[data-theme="light"] .aw-dashboard .runtime-counts > div + div {
-    border-inline-start: 1px solid var(--border-sidebar);
+@container dashboard (min-width: 66rem) {
+  :root[data-theme="light"] .aw-dashboard {
+    .aw-usage-summary {
+      position: relative;
+    }
+
+    .aw-usage-sticker {
+      position: absolute;
+      display: block;
+      inset-inline-end: 19px;
+      inset-block-end: 0;
+      inline-size: 37px;
+      block-size: 35px;
+    }
+  }
+}
+
+@container dashboard-card (min-width: 14rem) {
+  :root[data-theme="light"] .aw-dashboard {
+    .aw-ip-puppy {
+      position: absolute;
+      display: block;
+      inset-inline-end: -5px;
+      inset-block-end: -9px;
+      inline-size: 65px;
+      block-size: 56px;
+    }
+
+    .aw-access-paw {
+      display: block;
+      align-self: end;
+      flex: none;
+      inline-size: 32px;
+      block-size: 34px;
+      margin-block-end: -6px;
+    }
+
+    .aw-probe-row:nth-child(3n + 2) .aw-access-paw {
+      filter: saturate(1.35);
+    }
+
+    .aw-probe-row:nth-child(3n) .aw-access-paw {
+      filter: saturate(0.7);
+    }
+
+    .aw-policy-animal {
+      display: block;
+      flex: none;
+      inline-size: 53px;
+      block-size: 40px;
+    }
+
+    .aw-rate-bird {
+      position: absolute;
+      display: block;
+      inset-inline-end: 14%;
+      inset-block-end: 2.1rem;
+      inline-size: 29px;
+      block-size: 29px;
+    }
   }
 }
 
 @media (forced-colors: active) {
-  :root[data-theme="light"] .aw-dashboard .aw-segmented::before {
-    border: 1px solid Highlight;
+  :root[data-theme="light"] {
+    .aw-cream-sticker {
+      visibility: hidden;
+    }
+
+    .aw-dashboard .aw-segmented::before,
+    .aw-dashboard .aw-activity-tabs > button[aria-selected="true"] {
+      border: 1px solid Highlight;
+    }
   }
 }

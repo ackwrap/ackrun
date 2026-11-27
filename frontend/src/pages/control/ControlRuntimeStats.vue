@@ -123,7 +123,7 @@ onBeforeUnmount(stop);
   >
     <CardTexture variant="dots" />
     <header
-      class="aw-cream-card-heading mb-3 flex flex-wrap items-center justify-between gap-2"
+      class="aw-cream-card-heading aw-stats-heading mb-3 flex flex-wrap items-center justify-between gap-2"
     >
       <h2 class="flex items-center gap-2 text-sm font-semibold">
         <Gauge :size="15" />运行统计
@@ -140,7 +140,7 @@ onBeforeUnmount(stop);
       >
         <Activity :size="12" />{{ status }}
       </span>
-      <CreamSticker kind="waving-cat" class="aw-cream-card-art" />
+      <CreamSticker kind="waving-cat" class="aw-stats-cat" />
     </header>
     <dl class="grid flex-1 grid-cols-2 gap-2">
       <div
@@ -168,14 +168,16 @@ onBeforeUnmount(stop);
           </AnimatedMetric>
         </dd>
         <MetricSparkline :samples="item.trend" />
+        <CreamSticker v-if="index === 0" kind="bird" class="aw-rate-bird" />
       </div>
     </dl>
     <dl class="runtime-counts mt-2 grid grid-cols-2 gap-2">
       <div
         v-for="item in items"
         :key="item.label"
-        class="flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-1 py-2 text-center"
+        class="aw-runtime-counter flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-1 py-2 text-center"
       >
+        <CreamSticker kind="cat-badge" class="aw-counter-outline" />
         <dt class="text-[11px] text-[var(--text-tertiary)]">
           {{ item.label }}
         </dt>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import {
   computed,
   inject,
@@ -256,13 +257,27 @@ onBeforeUnmount(() => {
 <template>
   <div class="aw-dashboard space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <PageHeader title="控制面板">
+    <PageHeader v-if="!light" title="控制面板">
       <template #actions
         ><Button :disabled="busy" :loading="loading" @click="refresh"
           ><RefreshCw :size="14" />刷新</Button
         ></template
       >
     </PageHeader>
+    <template v-else>
+      <h1 class="sr-only">控制面板</h1>
+      <Teleport to="#control-header-actions">
+        <Button
+          class="aw-dashboard-refresh w-8 !px-0"
+          :disabled="busy"
+          :loading="loading"
+          aria-label="刷新控制面板"
+          title="刷新控制面板"
+          @click="refresh"
+          ><RefreshCw :size="14" aria-hidden="true"
+        /></Button>
+      </Teleport>
+    </template>
     <div
       v-if="loadError"
       role="alert"
@@ -276,6 +291,7 @@ onBeforeUnmount(() => {
       class="aw-core-card aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
       :data-actions-open="actionsOpen"
     >
+      <CreamSticker kind="bear" class="aw-core-mascot" />
       <div
         ref="headerRow"
         class="aw-core-header relative flex flex-wrap items-center justify-between gap-2 sm:gap-4"
@@ -284,10 +300,13 @@ onBeforeUnmount(() => {
           ref="statusGroup"
           class="aw-core-status flex min-w-0 flex-wrap items-center gap-2 sm:gap-3"
         >
-          <Power :size="20" class="text-[var(--color-primary)]" />
-          <h2 class="font-semibold">内嵌 sing-box</h2>
+          <Power :size="20" class="aw-core-power text-[var(--color-primary)]" />
+          <h2 class="font-semibold">
+            {{ light ? "sing-box" : "内嵌 sing-box" }}
+          </h2>
           <span
             role="status"
+            :data-running="isRunning"
             class="text-sm"
             :class="
               isRunning
@@ -412,13 +431,14 @@ onBeforeUnmount(() => {
         >
       </div>
       <div
-        class="mt-5 grid gap-4 border-t border-[var(--border-light)] pt-4 lg:grid-cols-3"
+        class="aw-core-controls mt-5 grid gap-4 border-t border-[var(--border-light)] pt-4 lg:grid-cols-3"
       >
         <ControlUsageSummary ref="usageSummary" />
         <fieldset
           v-for="group in modeGroups"
           :key="group.key"
-          class="relative min-w-0"
+          class="aw-mode-field relative min-w-0"
+          :data-mode="group.key"
           :disabled="
             busy ||
             isRunning ||
@@ -429,6 +449,10 @@ onBeforeUnmount(() => {
           <legend class="h-4 text-xs leading-4 text-[var(--text-secondary)]">
             {{ group.label }}
           </legend>
+          <CreamSticker
+            :kind="group.key === 'proxy' ? 'waving-cat' : 'puppy'"
+            class="aw-mode-sticker"
+          />
           <span
             v-if="light && isRunning"
             class="absolute end-0 -top-4 text-[var(--text-tertiary)]"
@@ -466,7 +490,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="grid items-stretch gap-4 lg:grid-cols-3">
+    <div class="aw-dashboard-panels grid items-stretch gap-4 lg:grid-cols-3">
       <ControlNetworkProbes @message="notify" />
       <ControlRuntimeStats
         :is-running="isRunning"

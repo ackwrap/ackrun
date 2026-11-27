@@ -101,9 +101,10 @@ void main() {
       await tester.pumpAndSettle();
       final top = find.byType(WorkspaceRuntimeBar);
       final core = find.byKey(const ValueKey('dashboard-core'));
-      expect(tester.getSize(top).height, 62);
-      expect(tester.getTopLeft(core), const Offset(252, 82));
-      expect(tester.getSize(core).width, 760);
+      final headerHeight = tester.getSize(top).height;
+      expect(headerHeight, inInclusiveRange(48, 70));
+      expect(tester.getTopLeft(core), Offset(196, headerHeight + 4));
+      expect(tester.getSize(core).width, 837);
 
       final panels = [
         for (final title in ['IP 地址', '访问检查', '运行统计'])
@@ -112,12 +113,14 @@ void main() {
               .first,
       ];
       final panelHeight = tester.getSize(panels.first).height;
-      expect(panelHeight, greaterThanOrEqualTo(259));
+      expect(panelHeight, greaterThanOrEqualTo(250));
       for (final panel in panels) {
-        expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 16);
-        expect(tester.getSize(panel).width, closeTo(243, 1));
+        expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 13);
         expect(tester.getSize(panel).height, panelHeight);
       }
+      expect(tester.getSize(panels[0]).width, closeTo(261, 1));
+      expect(tester.getSize(panels[1]).width, closeTo(275, 1));
+      expect(tester.getSize(panels[2]).width, closeTo(275, 1));
       expect(find.text('从桌面客户端探测，每分钟刷新。'), findsNothing);
       expect(find.text('未检测'), findsNWidgets(4));
       expect(find.text('检查中…'), findsOneWidget);
@@ -127,8 +130,8 @@ void main() {
       tester.view.physicalSize = const Size(637, 780);
       await tester.pumpAndSettle();
       expect(tester.getSize(top).height, 62);
-      expect(tester.getTopLeft(core), const Offset(16, 78));
-      expect(tester.getSize(core).width, 590);
+      expect(tester.getTopLeft(core), const Offset(16, 70));
+      expect(tester.getSize(core).width, 605);
       expect(
         tester.getTopLeft(panels[1]).dy,
         greaterThan(tester.getBottomLeft(panels[0]).dy),
@@ -136,14 +139,15 @@ void main() {
 
       tester.view.physicalSize = const Size(1920, 1014);
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(core), const Offset(252, 82));
-      // Chrome measures 1640 px here; keep a 15 px desktop scrolling gutter.
-      expect(tester.getSize(core).width, 1625);
+      expect(tester.getTopLeft(core), const Offset(196, 52));
+      expect(tester.getSize(core).width, 1702);
       final widePanelHeight = tester.getSize(panels.first).height;
       for (final panel in panels) {
-        expect(tester.getSize(panel).width, closeTo(531, 1));
         expect(tester.getSize(panel).height, widePanelHeight);
       }
+      expect(tester.getSize(panels[0]).width, closeTo(540, 1));
+      expect(tester.getSize(panels[1]).width, closeTo(568, 1));
+      expect(tester.getSize(panels[2]).width, closeTo(568, 1));
       expect(api.streams, hasLength(1));
     },
   );
@@ -565,7 +569,7 @@ void main() {
     final api = _DashboardFakeApi()..runtime = _runtime('running');
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
-    final power = find.text('核心');
+    final power = find.byKey(const ValueKey('dashboard-core'));
     final start = tester.getTopLeft(power);
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();

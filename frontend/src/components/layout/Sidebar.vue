@@ -62,6 +62,7 @@ function toggleAdvanced() {
 <template>
   <aside
     class="aw-sidebar h-screen shrink-0 flex-col bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width] duration-300"
+    :data-collapsed="collapsed && !mobileOpen"
     :class="[
       mobileOpen
         ? 'fixed inset-y-0 left-0 z-50 flex w-64 shadow-[var(--shadow-xl)]'
@@ -70,13 +71,18 @@ function toggleAdvanced() {
     ]"
   >
     <div
-      class="flex h-[62px] items-center justify-center border-b border-[var(--border-light)]"
+      class="aw-sidebar-brand flex h-[62px] items-center justify-center border-b border-[var(--border-light)]"
     >
       <img src="/favicon.png" alt="AckWrap" class="h-9 w-9" /><b
         v-if="!collapsed"
         class="ml-3 text-lg text-[var(--text-primary)]"
         >AckWrap</b
       >
+      <CreamSticker
+        v-if="activePath === '/' && (!collapsed || mobileOpen)"
+        kind="rabbit"
+        class="aw-sidebar-rabbit"
+      />
     </div>
     <nav class="aw-sidebar-nav flex-1 space-y-0.5 overflow-y-auto px-4 py-5">
       <RouterLink
@@ -94,11 +100,6 @@ function toggleAdvanced() {
       >
         <component :is="icon" :size="18" />
         <span :class="collapsed ? 'lg:hidden' : ''">{{ label }}</span>
-        <CreamSticker
-          v-if="activePath === path && (!collapsed || mobileOpen)"
-          kind="paw"
-          class="aw-cream-nav-art"
-        />
       </RouterLink>
       <div>
         <button
@@ -145,6 +146,11 @@ function toggleAdvanced() {
         </div>
       </div>
     </nav>
+    <CreamSticker
+      v-if="!collapsed || mobileOpen"
+      kind="sidebar-sky"
+      class="aw-sidebar-decoration"
+    />
     <button
       class="m-3 hidden h-8 items-center justify-center lg:flex"
       @click="$emit('toggle')"

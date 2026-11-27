@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  type Ref,
+} from "vue";
 import {
   CircleAlert,
   CircleCheck,
@@ -27,6 +34,7 @@ import youtubeIcon from "@/assets/access-icons/youtube.ico";
 const emit = defineEmits<{
   message: [message: string, type: "success" | "error" | "info"];
 }>();
+const light = inject<Ref<boolean>>("ackwrap-light-theme");
 const sources = [
   {
     label: "IPIFY",
@@ -238,8 +246,8 @@ onBeforeUnmount(() => {
     >
       <h2 class="flex items-center gap-2 font-semibold">
         <Globe2 :size="16" class="text-[var(--text-secondary)]" />IP 地址
+        <CreamSticker kind="paw" class="aw-ip-title-paw" />
       </h2>
-      <CreamSticker kind="puppy" class="aw-cream-card-art" />
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingIPs"
@@ -266,7 +274,7 @@ onBeforeUnmount(() => {
         class="flex w-full items-center justify-center gap-2"
       >
         <FlagText
-          v-if="primaryIP.details?.flag"
+          v-if="!light && primaryIP.details?.flag"
           :text="primaryIP.details.flag"
           :title="primaryIP.details.country"
           class="shrink-0 text-lg"
@@ -286,17 +294,25 @@ onBeforeUnmount(() => {
         }}
       </span>
       <span
-        class="min-h-4 max-w-full truncate text-xs text-[var(--text-tertiary)]"
+        class="flex min-h-4 max-w-full items-center justify-center gap-1.5 text-xs text-[var(--text-tertiary)]"
       >
-        {{
+        <FlagText
+          v-if="light && primaryIP?.details?.flag"
+          :text="primaryIP.details.flag"
+          :title="primaryIP.details.country"
+          class="shrink-0 text-base"
+          aria-hidden="true"
+        />
+        <span class="truncate">{{
           primaryIP
             ? primaryIP.details?.summary ||
               (primaryIP.detailsState === "checking"
                 ? "查询归属地…"
                 : "归属地暂不可用")
             : ""
-        }}
+        }}</span>
       </span>
+      <CreamSticker kind="puppy" class="aw-ip-puppy" />
     </button>
     <div class="aw-ip-sources mt-2 flex flex-wrap gap-1.5">
       <button
@@ -328,6 +344,7 @@ onBeforeUnmount(() => {
                 : 'text-[var(--text-tertiary)]'
           "
         />
+        <CreamSticker kind="paw" class="aw-ip-source-paw" />
         {{ item.label }}
       </button>
     </div>
@@ -347,8 +364,8 @@ onBeforeUnmount(() => {
     >
       <h2 class="flex items-center gap-2 font-semibold">
         <Wifi :size="16" class="text-[var(--text-secondary)]" />访问检查
+        <CreamSticker kind="squirrel" class="aw-access-squirrel" />
       </h2>
-      <CreamSticker kind="squirrel" class="aw-cream-card-art" />
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingAccess"
@@ -378,6 +395,7 @@ onBeforeUnmount(() => {
             <img :src="item.icon" alt="" class="h-3.5 w-3.5 object-contain" />
           </span>
           <span class="truncate">{{ item.label }}</span>
+          <CreamSticker kind="reaching-paw" class="aw-access-paw" />
         </span>
         <span
           class="aw-probe-latency min-w-[7ch] whitespace-nowrap text-right tabular-nums transition-colors duration-200"

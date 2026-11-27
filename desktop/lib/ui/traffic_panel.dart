@@ -150,52 +150,76 @@ class _TrafficPanelState extends State<TrafficPanel> {
       ('代理端口', widget.proxyPort?.toString() ?? '--'),
     ];
     return Padding(
-      padding: const EdgeInsets.all(17),
+      padding: t.dark
+          ? const EdgeInsets.all(17)
+          : const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context);
           final columns = constraints.maxWidth >= scale.scale(208) ? 4 : 2;
-          final countGap = t.dark ? _tileGap : 0.0;
+          final countGap = t.dark ? _tileGap : 4.0;
           final tileWidth =
               (constraints.maxWidth - countGap * (columns - 1)) / columns - .01;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+          final cat = !t.dark && constraints.maxWidth >= scale.scale(195);
+          final heading = Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 3,
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 10,
-                runSpacing: 3,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      Icon(
-                        Icons.speed_rounded,
-                        color: t.dark ? null : t.accent,
-                        size: 15,
-                      ),
-                      Text('运行统计', style: theme.textTheme.titleSmall),
-                    ],
+                  Icon(
+                    Icons.speed_rounded,
+                    color: t.dark ? null : t.accent,
+                    size: 15,
                   ),
-                  if (phase != '实时更新')
-                    Text(
-                      phase,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: t.warning,
-                      ),
+                  Text(
+                    '运行统计',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: t.dark ? null : 15,
+                      fontWeight: t.dark ? null : FontWeight.w700,
                     ),
-                  if (!t.dark &&
-                      constraints.maxWidth >=
-                          scale.scale(phase == '实时更新' ? 204 : 260))
-                    const AckwrapCreamSticker(
-                      CreamSticker.wavingCat,
-                      width: 41,
-                    ),
+                  ),
                 ],
               ),
+              if (phase != '实时更新')
+                Text(
+                  phase,
+                  style: theme.textTheme.bodySmall?.copyWith(color: t.warning),
+                ),
+            ],
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: t.dark ? 12 : 6,
+            children: [
+              if (t.dark)
+                heading
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 25),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(end: cat ? 46 : 0),
+                        child: heading,
+                      ),
+                      if (cat)
+                        const PositionedDirectional(
+                          end: 1,
+                          bottom: -9,
+                          child: AckwrapCreamSticker(
+                            CreamSticker.wavingCat,
+                            width: 57,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               Row(
                 spacing: _tileGap,
                 children: [
@@ -206,6 +230,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       total: snapshot?.uploadBytes,
                       trend: [for (final sample in _samples) sample.up],
                       color: t.dark ? const Color(0xffff9c52) : t.amber,
+                      bird: !t.dark && constraints.maxWidth >= scale.scale(222),
                     ),
                   ),
                   Expanded(
@@ -219,26 +244,16 @@ class _TrafficPanelState extends State<TrafficPanel> {
                   ),
                 ],
               ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: t.dark ? Colors.transparent : t.inset,
-                  borderRadius: BorderRadius.circular(t.radiusMedium),
-                ),
-                child: Wrap(
-                  spacing: countGap,
-                  runSpacing: countGap,
-                  children: [
-                    for (final (index, (label, value)) in counts.indexed)
-                      SizedBox(
-                        width: tileWidth,
-                        child: _CountTile(
-                          label: label,
-                          value: value,
-                          divider: !t.dark && index % columns != 0,
-                        ),
-                      ),
-                  ],
-                ),
+              Wrap(
+                spacing: countGap,
+                runSpacing: countGap,
+                children: [
+                  for (final (label, value) in counts)
+                    SizedBox(
+                      width: tileWidth,
+                      child: _CountTile(label: label, value: value),
+                    ),
+                ],
               ),
             ],
           );
@@ -255,12 +270,14 @@ class _RateTile extends StatelessWidget {
     required this.trend,
     required this.total,
     required this.color,
+    this.bird = false,
   });
 
   final String label, value;
   final List<int> trend;
   final int? total;
   final Color color;
+  final bool bird;
 
   @override
   Widget build(BuildContext context) {
@@ -269,8 +286,17 @@ class _RateTile extends StatelessWidget {
     final parts = value.split(' ');
     final tile = ClipRRect(
       borderRadius: BorderRadius.circular(t.radiusMedium),
-      child: ColoredBox(
-        color: t.dark ? t.inset : Colors.transparent,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.dark ? t.inset : null,
+          gradient: t.dark
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [t.inset, const Color(0xfffbf8ee)],
+                ),
+        ),
         child: Stack(
           children: [
             if (trend.length >= 2)
@@ -278,17 +304,27 @@ class _RateTile extends StatelessWidget {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: 42,
+                height: t.dark ? 42 : 61,
                 child: IgnorePointer(
                   child: RepaintBoundary(
-                    child: CustomPaint(painter: _Sparkline(trend, color)),
+                    child: CustomPaint(
+                      painter: _Sparkline(trend, color, trim: !t.dark),
+                    ),
                   ),
                 ),
               ),
+            if (bird)
+              const PositionedDirectional(
+                end: 15,
+                bottom: 33,
+                child: AckwrapCreamSticker(CreamSticker.bird, width: 25),
+              ),
             ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 108),
+              constraints: BoxConstraints(minHeight: t.dark ? 108 : 126),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 10, 10, 42),
+                padding: t.dark
+                    ? const EdgeInsets.fromLTRB(10, 10, 10, 42)
+                    : const EdgeInsets.fromLTRB(7, 7, 7, 61),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -310,8 +346,8 @@ class _RateTile extends StatelessWidget {
                               TextSpan(
                                 text: ' ${parts.last}',
                                 style: TextStyle(
-                                  fontSize: t.dark ? 13 : 12,
-                                  color: t.dark ? t.secondary : t.tertiary,
+                                  fontSize: t.dark ? 13 : 14,
+                                  color: t.dark ? t.secondary : t.text,
                                 ),
                               ),
                           ],
@@ -342,66 +378,78 @@ class _RateTile extends StatelessWidget {
 }
 
 class _CountTile extends StatelessWidget {
-  const _CountTile({
-    required this.label,
-    required this.value,
-    required this.divider,
-  });
+  const _CountTile({required this.label, required this.value});
 
   final String label, value;
-  final bool divider;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.dark ? t.inset : Colors.transparent,
-        borderRadius: BorderRadius.circular(t.radiusSmall),
-        border: divider
-            ? BorderDirectional(start: BorderSide(color: t.border))
-            : null,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: t.tertiary,
-                  ),
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 54),
+      child: Padding(
+        padding: t.dark
+            ? const EdgeInsets.symmetric(horizontal: 4, vertical: 6)
+            : const EdgeInsets.fromLTRB(7, 9, 7, 5),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: t.dark ? t.tertiary : t.text,
                 ),
               ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  value,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
+    return t.dark
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.inset,
+              borderRadius: BorderRadius.circular(t.radiusSmall),
+            ),
+            child: content,
+          )
+        : Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (_, size) => AckwrapCreamSticker(
+                    CreamSticker.catBadge,
+                    width: size.maxWidth,
+                    height: size.maxHeight,
+                  ),
+                ),
+              ),
+              content,
+            ],
+          );
   }
 }
 
 class _Sparkline extends CustomPainter {
-  const _Sparkline(this.samples, this.color);
+  const _Sparkline(this.samples, this.color, {required this.trim});
 
   final List<int> samples;
   final Color color;
+  final bool trim;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -442,9 +490,20 @@ class _Sparkline extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
+    if (trim) {
+      final ink = Paint()..color = color.withValues(alpha: .8);
+      for (final metric in path.computeMetrics()) {
+        for (var distance = 2.0; distance < metric.length; distance += 4) {
+          final point = metric.getTangentForOffset(distance)!.position;
+          canvas.drawCircle(point.translate(0, -3), .6, ink);
+        }
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_Sparkline oldDelegate) =>
-      color != oldDelegate.color || !listEquals(samples, oldDelegate.samples);
+      trim != oldDelegate.trim ||
+      color != oldDelegate.color ||
+      !listEquals(samples, oldDelegate.samples);
 }

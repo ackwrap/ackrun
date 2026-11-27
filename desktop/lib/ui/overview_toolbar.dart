@@ -40,6 +40,9 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final status = widget.status;
+    final title = t.dark || MediaQuery.sizeOf(context).width < 1024
+        ? '核心'
+        : 'sing-box';
     final version = runtime?.version ?? '';
     final ready =
         settings != null && session.isOnline && session.pendingAction == null;
@@ -123,13 +126,13 @@ class _CoreToolbarState extends State<_CoreToolbar> {
         : secondaryStyle.copyWith(
             backgroundColor: WidgetStateProperty.resolveWith(
               (states) =>
-                  states.contains(WidgetState.hovered) ? t.rowHover : t.card,
+                  states.contains(WidgetState.hovered) ? t.rowHover : t.inset,
             ),
             side: WidgetStateProperty.resolveWith(
               (states) => BorderSide(
                 color: states.contains(WidgetState.focused)
                     ? t.accent
-                    : t.border,
+                    : t.cardBorder,
               ),
             ),
           );
@@ -154,7 +157,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
         _iconGap;
     final statusWidth =
         20 +
-        textWidth('核心', theme.textTheme.titleSmall) +
+        textWidth(title, theme.textTheme.titleSmall) +
         textWidth(
           status,
           theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
@@ -192,14 +195,18 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
+        final mascot =
+            !t.dark &&
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(690);
         final fits =
-            statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
+            statusWidth + 2 * _gap + actionsWidth + (mascot ? 12 : 0) <=
+            constraints.maxWidth;
         final overflow = !fits
             ? actions
             : t.dark
             ? const <_CoreCommand>[]
             : [if (running) power, ...secondary];
-        return Row(
+        final toolbar = Row(
           spacing: 2 * _gap,
           children: [
             Expanded(
@@ -208,12 +215,15 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(
-                    Icons.power_settings_new_rounded,
-                    size: 20,
-                    color: theme.colorScheme.primary,
-                  ),
-                  Text('核心', style: theme.textTheme.titleSmall),
+                  if (mascot)
+                    const SizedBox(width: 22)
+                  else
+                    Icon(
+                      Icons.power_settings_new_rounded,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
+                  Text(title, style: theme.textTheme.titleSmall),
                   AckwrapStatusPill(
                     label: status,
                     highlight: running,
@@ -286,6 +296,18 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                     onSelected: (index) => overflow[index].run?.call(),
                   ),
               ],
+            ),
+          ],
+        );
+        if (!mascot) return toolbar;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            toolbar,
+            const PositionedDirectional(
+              top: -7,
+              start: -32,
+              child: AckwrapCreamSticker(CreamSticker.bear, width: 59),
             ),
           ],
         );

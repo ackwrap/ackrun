@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { Search, X } from "lucide-vue-next";
 import type {
@@ -137,7 +138,7 @@ watch(
 </script>
 
 <template>
-  <div class="grid items-stretch gap-4 md:grid-cols-2">
+  <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
     <section
       class="aw-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
       aria-label="连接记录"
@@ -246,11 +247,12 @@ watch(
               >
                 <div class="flex min-w-0 items-center gap-2">
                   <span
-                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--button-secondary-bg)] text-[10px] font-bold"
+                    class="aw-activity-source-icon flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--button-secondary-bg)] text-[10px] font-bold"
                     >{{ activityInitial(connectionSource(connection)) }}</span
-                  ><span class="truncate">{{
-                    connectionSource(connection)
-                  }}</span>
+                  ><CreamSticker kind="fish" class="aw-activity-fish" /><span
+                    class="truncate"
+                    >{{ connectionSource(connection) }}</span
+                  >
                 </div>
               </td>
               <td :title="connectionTarget(connection)">
@@ -284,6 +286,7 @@ watch(
                 colspan="5"
                 class="h-44 text-center text-[var(--text-tertiary)]"
               >
+                <CreamSticker kind="fish" class="aw-empty-fish" />
                 {{ connectionError ? "连接记录暂不可用" : emptyMessage }}
               </td>
             </tr>

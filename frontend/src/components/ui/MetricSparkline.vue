@@ -4,12 +4,14 @@ import { createSparklineTransition } from "@/utils/sparklineMotion";
 const props = defineProps<{ samples: readonly number[] }>();
 const path = ref<SVGPathElement | null>(null);
 const area = ref<SVGPathElement | null>(null);
+const trim = ref<SVGPathElement | null>(null);
 const gradient = useId();
 const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
 const transition = createSparklineTransition(
   (value) => {
     path.value?.setAttribute("d", value);
     area.value?.setAttribute("d", value ? `${value} L 100 12 H 0 Z` : "");
+    trim.value?.setAttribute("d", value);
   },
   {
     now: () => performance.now(),
@@ -56,6 +58,16 @@ onBeforeUnmount(() => {
     </defs>
     <path ref="area" :fill="`url(#${gradient})`" />
     <path
+      ref="trim"
+      class="aw-chart-trim"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1"
+      stroke-dasharray="1 3"
+      stroke-linecap="round"
+      vector-effect="non-scaling-stroke"
+    />
+    <path
       ref="path"
       fill="none"
       stroke="currentColor"
@@ -70,5 +82,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .rate-chart {
   color: var(--rate-color);
+}
+.aw-chart-trim {
+  display: none;
 }
 </style>

@@ -6,6 +6,7 @@ import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { formatBytes } from "@/utils/traffic";
 import { subscriptionExpiry } from "@/utils/subscriptionExpiry";
 import CardTexture from "@/components/ui/CardTexture.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 
 const summary = ref<ControlSummary | null>(null);
 const error = ref("");
@@ -154,6 +155,7 @@ defineExpose({ refresh });
         :style="{ width: `${ratio * 100}%` }"
       />
     </div>
+    <CreamSticker kind="squirrel" class="aw-usage-sticker" />
     <p class="text-xs text-[var(--text-tertiary)]">
       {{
         quotaBytes === null && summary
