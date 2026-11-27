@@ -33,34 +33,35 @@ import (
 )
 
 type SingboxService struct {
-	paths              *paths.Paths
-	realtime           *RealtimeService
-	coreLogs           *CoreLogService
-	store              *store.Store
-	dnsmasq            dnsmasqLifecycle
-	deviceDNS          deviceDNSLifecycle
-	deviceProtection   deviceProtectionFirewall
-	dnsmasqSupported   func() bool
-	embeddedCore       EmbeddedCore
-	ackTier            *acktier.Manager
-	runtimeAPISecret   string
-	embeddedRun        *embeddedRun                          // mu; retained until library close is confirmed
-	wireGuardProbes    map[*wireGuardExitIPProbeRun]struct{} // mu
-	coreStartedAt      time.Time
-	mu                 sync.Mutex
-	lifecycleMu        sync.Mutex
-	networkLifecycleMu sync.Mutex
-	stopping           bool
-	closing            atomic.Bool
-	embeddedCallUntil  atomic.Pointer[time.Time]
-	lastError          string
-	beforeStart        func() error
-	afterStart         func(context.Context) error
-	beforeStop         func()
-	transitionGuard    coreTransitionGuard
-	runningTUN         bool                     // lifecycleMu: capture old mode before config regeneration
-	runningDeviceIPs   []string                 // lifecycleMu: identities from the loaded config
-	runningFakeIPCIDRs atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
+	paths                *paths.Paths
+	realtime             *RealtimeService
+	coreLogs             *CoreLogService
+	store                *store.Store
+	dnsmasq              dnsmasqLifecycle
+	deviceDNS            deviceDNSLifecycle
+	deviceProtection     deviceProtectionFirewall
+	dnsmasqSupported     func() bool
+	embeddedCore         EmbeddedCore
+	ackTier              *acktier.Manager
+	runtimeAPISecret     string
+	embeddedRun          *embeddedRun                          // mu; retained until library close is confirmed
+	wireGuardProbes      map[*wireGuardExitIPProbeRun]struct{} // mu
+	coreStartedAt        time.Time
+	mu                   sync.Mutex
+	lifecycleMu          sync.Mutex
+	networkLifecycleMu   sync.Mutex
+	stopping             bool
+	closing              atomic.Bool
+	embeddedCallUntil    atomic.Pointer[time.Time]
+	lastError            string
+	beforeStart          func() error
+	afterStart           func(context.Context) error
+	beforeStop           func()
+	transitionGuard      coreTransitionGuard
+	localTrafficFirewall localTrafficFirewall
+	runningTUN           bool                     // lifecycleMu: capture old mode before config regeneration
+	runningDeviceIPs     []string                 // lifecycleMu: identities from the loaded config
+	runningFakeIPCIDRs   atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
 }
 
 type coreStartResult struct {
@@ -79,7 +80,7 @@ var (
 
 func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService, s *store.Store) *SingboxService {
 	mesh := acktier.NewManager(p.AckTierStatePath())
-	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{ackTier: mesh}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p)}
+	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{ackTier: mesh}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p), localTrafficFirewall: newLocalTrafficFirewall(p)}
 }
 
 // SetRuleSetContentService wires the shared content service during application
@@ -180,6 +181,11 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 		if err := afterStart(ctx); err != nil {
 			return svc.failStartup(fmt.Errorf("核心运行时同步失败: %w", err), "runtime synchronization failed")
 		}
+	}
+	if err := svc.withNetworkLifecycleLock(func() error {
+		return svc.maintainLocalTrafficProtection(plan.snapshot.Data, true)
+	}); err != nil {
+		return svc.failStartup(err, "local traffic protection failed")
 	}
 	if started.systemDNS != nil {
 		if err := started.systemDNS.start(ctx); err != nil {
@@ -389,6 +395,9 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 	if err := svc.verifyCoreProtection(plan); err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(fmt.Errorf("设备防泄漏启动校验失败: %w", err))
 	}
+	if err := svc.maintainLocalTrafficProtection(plan.snapshot.Data, false); err != nil {
+		return nil, svc.reportEmbeddedFailureLocked(err)
+	}
 	started, err := svc.startEmbeddedLocked(plan, releaseEmbeddedLease)
 	if err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
@@ -434,6 +443,9 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
 			return nil, err
 		}
+		if err := svc.releaseLocalTrafficProtectionAfterStop(); err != nil {
+			return nil, err
+		}
 		svc.reconcileAckTier(false)
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
 	}
@@ -443,6 +455,7 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	response, err := svc.stop("manual stop request")
 	if err == nil {
 		svc.reconcileAckTier(false)
+		err = svc.releaseLocalTrafficProtectionAfterStop()
 	}
 	return response, err
 }
@@ -454,6 +467,14 @@ func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 	meshErr := svc.stopAckTier()
 	if !svc.IsRunning() {
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, meshErr
+	}
+	svc.mu.Lock()
+	config := svc.embeddedRun.config
+	svc.mu.Unlock()
+	if err := svc.withNetworkLifecycleLock(func() error {
+		return svc.maintainLocalTrafficProtection(config, false)
+	}); err != nil {
+		return nil, errors.Join(err, meshErr)
 	}
 	if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
 		return nil, errors.Join(err, meshErr)
@@ -617,6 +638,9 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 			return err
 		}
 		if err := svc.verifyCoreProtection(plan); err != nil {
+			return err
+		}
+		if err := svc.maintainLocalTrafficProtection(plan.snapshot.Data, false); err != nil {
 			return err
 		}
 		return svc.protectCoreTransition(plan.network)

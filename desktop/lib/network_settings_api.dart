@@ -3,7 +3,7 @@ part of 'desktop_settings_api.dart';
 enum NetworkOption {
   dnsmasq('dnsmasq_takeover_enabled'),
   ping('real_ip_ping_bypass_enabled'),
-  protection('device_protection_enabled');
+  protection('enabled');
 
   const NetworkOption(this.field);
   final String field;
@@ -29,36 +29,40 @@ enum NetworkCoreStatus {
       this == stopped || this == noConfig || this == error;
 }
 
-enum DeviceProtectionStatus {
+enum LocalTrafficProtectionState {
+  unsupported('当前后端不支持'),
   disabled('未开启'),
-  protected('常驻规则已核验'),
-  blocked('外网阻断规则已核验'),
+  protected('系统阻断规则已核验'),
+  blocking('正在阻断直连，等待核心恢复'),
+  paused('已手动停止核心，下次启动时恢复保护'),
   error('核验异常');
 
-  const DeviceProtectionStatus(this.label);
+  const LocalTrafficProtectionState(this.label);
   final String label;
 }
+
+typedef LocalTrafficProtection = ({
+  bool supported,
+  bool enabled,
+  bool canEnable,
+  LocalTrafficProtectionState state,
+});
+
+const _localTrafficPath = ['settings', 'local-traffic-protection'];
 
 typedef NetworkPreferences = ({
   bool dnsmasqEnabled,
   bool dnsmasqSupported,
   bool pingEnabled,
-  bool protectionEnabled,
-  bool protectionSupported,
-  DeviceProtectionStatus protectionStatus,
-  int protectionCount,
+  bool openWrtRulesActive,
 });
 
-extension on NetworkPreferences {
-  bool valueOf(NetworkOption option) => switch (option) {
-    NetworkOption.dnsmasq => dnsmasqEnabled,
-    NetworkOption.ping => pingEnabled,
-    NetworkOption.protection => protectionEnabled,
-  };
-}
-
 typedef NetworkCheck = ({String label, bool isError});
-typedef NetworkObservation = ({NetworkCheck tun, NetworkCheck dnsmasq});
+typedef NetworkObservation = ({
+  NetworkCheck tun,
+  NetworkCheck? dnsmasq,
+  NetworkCheck? systemDns,
+});
 
 /// Configured modes and backend-observed state are separate; neither implies
 /// that real LAN traffic was tested.
@@ -69,26 +73,36 @@ class NetworkSnapshot {
     required this.proxy,
     required this.coreStatus,
     required this.observation,
+    required this.platform,
+    required this.protection,
   });
 
   final NetworkPreferences preferences;
   final String inbound, proxy;
   final NetworkCoreStatus? coreStatus;
   final NetworkObservation? observation;
+  final String? platform;
+  final LocalTrafficProtection? protection;
 
-  bool get hasProtectionMode =>
-      proxy == 'rule' && (inbound == 'tun' || inbound == 'tun_mixed');
+  bool get isOpenWrt =>
+      (platform == 'linux' || platform == null) && preferences.dnsmasqSupported;
 
   bool allowsChange(NetworkOption option, bool enabled) {
-    if (coreStatus?.permitsChanges != true ||
-        preferences.protectionStatus == DeviceProtectionStatus.protected) {
+    if (option == NetworkOption.protection) {
+      final local = protection;
+      return local?.supported == true &&
+          (enabled
+              ? local!.canEnable
+              : local!.enabled ||
+                    local.state == LocalTrafficProtectionState.error);
+    }
+    if (coreStatus?.permitsChanges != true || preferences.openWrtRulesActive) {
       return false;
     }
     return switch (option) {
-      NetworkOption.dnsmasq => preferences.dnsmasqSupported,
+      NetworkOption.dnsmasq => isOpenWrt,
       NetworkOption.ping => true,
-      NetworkOption.protection =>
-        !enabled || (preferences.protectionSupported && hasProtectionMode),
+      NetworkOption.protection => false,
     };
   }
 
@@ -96,69 +110,70 @@ class NetworkSnapshot {
       coreStatus == other.coreStatus &&
       inbound == other.inbound &&
       proxy == other.proxy &&
-      preferences == other.preferences;
+      platform == other.platform &&
+      preferences == other.preferences &&
+      protection == other.protection;
 
-  bool confirms(NetworkOption option, bool enabled) {
-    if (preferences.valueOf(option) != enabled) return false;
-    if (option != NetworkOption.protection) return true;
-    return enabled
-        ? switch (preferences.protectionStatus) {
-            DeviceProtectionStatus.protected ||
-            DeviceProtectionStatus.blocked => true,
-            _ => false,
-          }
-        : preferences.protectionStatus == DeviceProtectionStatus.disabled;
-  }
+  bool confirms(NetworkOption option, bool enabled) => switch (option) {
+    NetworkOption.dnsmasq => preferences.dnsmasqEnabled == enabled,
+    NetworkOption.ping => preferences.pingEnabled == enabled,
+    NetworkOption.protection =>
+      protection?.enabled == enabled &&
+          (enabled
+              ? protection?.state == LocalTrafficProtectionState.protected
+              : protection?.state == LocalTrafficProtectionState.disabled),
+  };
 }
 
 extension NetworkSettingsApi on DesktopSettingsApi {
-  Future<NetworkCoreStatus?> getNetworkCoreStatus() async {
-    if (await _request('GET', const ['runtime']) case {
-      'status': final String status,
-    }) {
-      return NetworkCoreStatus.parse(status);
+  Future<NetworkCoreStatus?> getNetworkCoreStatus() async =>
+      (await _networkRuntime()).status;
+
+  Future<({NetworkCoreStatus? status, String? platform})>
+  _networkRuntime() async {
+    final response = await _request('GET', const ['runtime']);
+    if (response case {'status': final String status}) {
+      final platform = response['platform'];
+      return (
+        status: NetworkCoreStatus.parse(status),
+        platform: platform is String ? platform : null,
+      );
     }
     throw DesktopSettingsApi._invalid;
   }
 
   Future<NetworkSnapshot> getNetworkSnapshot() async {
-    final (general, inbound, proxy, core, observation) = await (
+    final (general, inbound, proxy, runtime, observation, protection) = await (
       _request('GET', const ['settings', 'general']),
       _request('GET', const ['settings', 'inbound-mode']),
       _request('GET', const ['settings', 'proxy-mode']),
-      getNetworkCoreStatus(),
+      _networkRuntime(),
       _observeNetwork(),
+      _observeLocalProtection(),
     ).wait;
     if (general case {
       'dnsmasq_takeover_enabled': final bool dnsmasq,
       'dnsmasq_takeover_supported': final bool canTakeOver,
       'real_ip_ping_bypass_enabled': final bool ping,
-      'device_protection_enabled': final bool enabled,
-      'device_protection_supported': final bool supported,
-      'device_protection_status': final String status,
-      'device_protection_count': final int count,
-    } when count >= 0) {
-      final protection = DeviceProtectionStatus.values
-          .where((value) => value.name == status)
-          .firstOrNull;
+    }) {
       if ((inbound, proxy) case (
         {'mode': final String inboundMode},
         {'mode': final String proxyMode},
-      ) when protection != null) {
+      )) {
         return NetworkSnapshot(
           preferences: (
             dnsmasqEnabled: dnsmasq,
             dnsmasqSupported: canTakeOver,
             pingEnabled: ping,
-            protectionEnabled: enabled,
-            protectionSupported: supported,
-            protectionStatus: protection,
-            protectionCount: count,
+            openWrtRulesActive:
+                general['device_protection_status'] == 'protected',
           ),
           inbound: inboundMode,
           proxy: proxyMode,
-          coreStatus: core,
+          coreStatus: runtime.status,
           observation: observation,
+          platform: runtime.platform,
+          protection: protection,
         );
       }
     }
@@ -166,6 +181,12 @@ extension NetworkSettingsApi on DesktopSettingsApi {
   }
 
   Future<void> setNetworkOption(NetworkOption option, bool enabled) async {
+    if (option == NetworkOption.protection) {
+      _parseLocalProtection(
+        await _request('PUT', _localTrafficPath, body: {'enabled': enabled}),
+      );
+      return;
+    }
     final result = await _request(
       'PUT',
       const ['settings', 'general'],
@@ -175,18 +196,59 @@ extension NetworkSettingsApi on DesktopSettingsApi {
     throw DesktopSettingsApi._invalid;
   }
 
+  Future<LocalTrafficProtection?> _observeLocalProtection() async {
+    try {
+      return _parseLocalProtection(await _request('GET', _localTrafficPath));
+    } catch (_) {
+      // Older backends do not provide a local protection API.
+      return null;
+    }
+  }
+
+  LocalTrafficProtection _parseLocalProtection(Object? response) {
+    if (response case {
+      'supported': final bool supported,
+      'enabled': final bool enabled,
+      'can_enable': final bool canEnable,
+      'status': final String status,
+    }) {
+      final state = LocalTrafficProtectionState.values
+          .where((value) => value.name == status)
+          .firstOrNull;
+      if (state != null) {
+        return (
+          supported: supported,
+          enabled: enabled,
+          canEnable: canEnable,
+          state: state,
+        );
+      }
+    }
+    throw DesktopSettingsApi._invalid;
+  }
+
   Future<NetworkObservation?> _observeNetwork() async {
     try {
-      if (await _request('GET', const ['runtime', 'network']) case {
+      final data = await _request('GET', const ['runtime', 'network']);
+      if (data case {
         'tun': {'status': final String tun, 'message': final String tunMessage},
-        'dnsmasq': {
-          'status': final String dnsmasq,
-          'message': final String dnsmasqMessage,
-        },
       }) {
         return (
           tun: _networkCheck(tun, tunMessage, dnsmasq: false),
-          dnsmasq: _networkCheck(dnsmasq, dnsmasqMessage, dnsmasq: true),
+          dnsmasq: switch (data['dnsmasq']) {
+            {'status': final String status, 'message': final String message} =>
+              _networkCheck(status, message, dnsmasq: true),
+            _ => null,
+          },
+          systemDns: switch (data['system_dns']) {
+            {'status': 'verified'} => (
+              label: '本机 TUN DNS 配置已核验',
+              isError: false,
+            ),
+            {'status': 'inactive'} => (label: '当前实例未接管本机 DNS', isError: false),
+            {'status': 'error'} => (label: '无法确认本机 TUN DNS', isError: true),
+            _ => null,
+          },
         );
       }
     } catch (_) {
@@ -221,8 +283,13 @@ extension NetworkSettingsApi on DesktopSettingsApi {
         'dnsmasq 未运行或转发设置已变更，无法确认接管',
         'TUN 策略规则或重定向表与启动记录不一致',
         'TUN 接口不存在或未启用',
+        'TUN 接口未启用或地址与运行配置不一致',
       },
-      'verified': {'dnsmasq 运行中，转发配置与接管记录一致', '内核策略规则与重定向表归属已核验'},
+      'verified': {
+        'dnsmasq 运行中，转发配置与接管记录一致',
+        '内核策略规则与重定向表归属已核验',
+        '本机 TUN 接口和配置地址已核验',
+      },
     };
     return (
       label: safeLabels[status]?.contains(message) == true ? message : fallback,

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -79,6 +80,13 @@ func repairNetwork(p *paths.Paths, force, resetProtection bool) (string, error) 
 	if resetProtection {
 		if err := resetPlatformTransitionGuard(p); err != nil {
 			return "", err
+		}
+		if firewall := newLocalTrafficFirewall(p); firewall != nil {
+			if _, err := os.Stat(p.LocalTrafficProtectionPath()); !errors.Is(err, os.ErrNotExist) {
+				if err := disableLocalTrafficProtection(p, firewall); err != nil {
+					return "", err
+				}
+			}
 		}
 	} else if force {
 		if guard := newCoreTransitionGuard(p); guard != nil {

@@ -74,6 +74,8 @@ func RegisterRoutes(
 		v1.POST("/core/stop", coreH.Stop)
 		v1.POST("/core/restart", coreH.Restart)
 		v1.POST("/core/reload-config", coreH.ReloadConfig)
+		v1.GET("/settings/local-traffic-protection", coreH.GetLocalTrafficProtection)
+		v1.PUT("/settings/local-traffic-protection", coreH.SetLocalTrafficProtection)
 		v1.GET("/acktier", coreH.AckTierStatus)
 		v1.POST("/acktier/start", coreH.StartAckTier)
 		v1.POST("/acktier/stop", coreH.StopAckTier)

@@ -12,6 +12,7 @@ IPK 发布目标为 OpenWrt `x86_64` / `aarch64_generic`。Windows 和 macOS
 | --- | --- | --- | --- |
 | 本机 TUN | Wintun，自动路由 | utun，自动路由 | Linux TUN，nftables 自动重定向 |
 | 本机 TUN 严格路由 | Windows 10 及更新版本使用 sing-box 的 WFP 规则，阻断 TUN 外的普通 DNS。规则随核心实例关闭。 | 当前缺少等价的本机系统防泄漏。 | sing-box 严格路由 |
+| 本机流量防泄露（默认关闭） | 独立的持久 WFP 规则 | 独立 PF 锚点；需固定 IP 的代理上游及可核验的系统规则入口 | 使用路由器的设备防护 |
 | 接口排除、LAN 设备规则、设备 DNS 重定向、设备常驻防泄漏 | 软路由专用 | 软路由专用 | 按现有 nftables 和系统能力启用 |
 | 系统 DNS | 配置并核对 Wintun 接口 DNS | 临时注册系统默认解析器，指向内嵌 TUN DNS | dnsmasq 接管和恢复 |
 
@@ -22,6 +23,14 @@ macOS 在自动路由模式下确认内嵌 TUN DNS 应答后注册临时解析�
 系统防火墙、路由以及实际流量走向需独立验收。TUN 字段见
 [固定版本 sing-box 的配置文档](https://github.com/sagernet/sing-box/blob/v1.14.4/docs/configuration/inbound/tun.md)。
 临时解析器的生命周期见 [Apple SystemConfiguration](https://developer.apple.com/documentation/systemconfiguration/scdynamicstoreaddtemporaryvalue(_:_:_:))。
+
+桌面本机保护通过 `GET/PUT /api/v1/settings/local-traffic-protection` 核验和管理，
+修改只接受本机环回请求。它在重载、服务重启和进程异常退出时保留系统阻断，直到
+重新核验 TUN 或用户明确停核／关闭。内网例外涵盖私有、链路本地与常用本地发现地址，
+排除 FakeIP；常见系统 DNS 端口不随内网例外放行。Windows 允许 Ackwrap 后端进程
+建立上游连接；macOS 只放行配置中的代理上游，现有 PF 状态无法安全核验时拒绝启用。
+后端无法启动时，可用同一数据目录执行已有的 `ackwrap network-repair --force-reset`
+显式解除本机保护。macOS 的 PF 规则只保证在同一次系统开机内保留。
 
 内嵌前的本机调用和各项迁移结果见[核心交互迁移清单](EMBEDDED-RUNTIME-MIGRATION.md)。
 

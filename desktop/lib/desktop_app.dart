@@ -311,7 +311,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       networkCoreOperationPending: session.pendingAction != null,
       bypassCoreStopped: session.coreStopped,
       onOpenOverview: () => session.goTo(DesktopPage.overview),
-      onOpenRules: () => session.goTo(DesktopPage.routing),
     ),
     DesktopPage.nodeEntries => switch ((_nodeEntries, _libraryOptions)) {
       (final api?, final library?) => NodeEntriesPage(

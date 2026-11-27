@@ -28,6 +28,8 @@ enum ManagementRoute {
   postCoreStop('POST', 'core/stop'),
   postCoreRestart('POST', 'core/restart'),
   postCoreReloadConfig('POST', 'core/reload-config'),
+  getLocalTrafficProtection('GET', 'settings/local-traffic-protection'),
+  putLocalTrafficProtection('PUT', 'settings/local-traffic-protection'),
   getAckTier('GET', 'acktier'),
   postAckTierStart('POST', 'acktier/start'),
   postAckTierStop('POST', 'acktier/stop'),

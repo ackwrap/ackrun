@@ -209,6 +209,10 @@ func (p *Paths) CoreTransitionGuardPath() string {
 	return filepath.Join(p.DataDir, ".core-transition-guard")
 }
 
+func (p *Paths) LocalTrafficProtectionPath() string {
+	return filepath.Join(p.DataDir, ".local-traffic-protection")
+}
+
 func (p *Paths) CoreTransitionOffloadPath() string {
 	return filepath.Join(p.DataDir, ".core-transition-offload.json")
 }

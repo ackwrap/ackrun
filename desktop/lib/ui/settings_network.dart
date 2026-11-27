@@ -7,14 +7,13 @@ class _NetworkSettings extends StatefulWidget {
     required this.coreOperationPending,
     required this.events,
     required this.onOpenOverview,
-    required this.onOpenRules,
     required this.onOpenBypass,
   });
 
   final DesktopSettingsApi? api;
   final bool coreOperationPending;
   final Stream<RealtimeEvent>? events;
-  final VoidCallback? onOpenOverview, onOpenRules;
+  final VoidCallback? onOpenOverview;
   final VoidCallback onOpenBypass;
 
   @override
@@ -131,7 +130,7 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
             _eventCore == snapshot?.coreStatus) {
           _eventCore = null;
         }
-        _notice = snapshot == null ? '无法读取 OpenWrt 网络状态，请刷新重试。' : null;
+        _notice = snapshot == null ? '无法读取网络状态，请刷新重试。' : null;
       }
     });
     _flushRefresh();
@@ -143,10 +142,7 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
     if (!_canChange(option, enabled) || snapshot == null || _dialogs.isOpen) {
       return;
     }
-    final configured = snapshot.preferences.protectionEnabled;
-    final title = enabled
-        ? (configured ? '重新应用常驻防泄漏' : '开启常驻防泄漏')
-        : (configured ? '关闭常驻防泄漏' : '解除残留保护');
+    final title = enabled ? '开启流量防泄露' : '关闭流量防泄露';
     final revision = _revision;
     _mayConfirm.value = true;
     final confirmed = await _dialogs.show<bool>(
@@ -199,12 +195,16 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       }
 
       var accepted = false;
+      String? failure;
       try {
         await api.setNetworkOption(option, enabled);
         accepted = true;
-      } catch (_) {
+      } catch (error) {
         // A failed response can still leave state changed. Read back, do not
-        // retry a mutation or show untrusted backend error strings.
+        // retry a mutation. Local protection only returns a bounded reason.
+        if (option == NetworkOption.protection && error is ApiException) {
+          failure = _localTrafficError(error);
+        }
       }
       if (!mounted) return;
       final readRevision = _revision;
@@ -218,16 +218,17 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       setState(() {
         if (current) _snapshot = actual;
         _notice = !accepted
-            ? '$label未能确认保存，请核验当前状态后再试。'
+            ? failure ?? '$label未能确认保存，请核验当前状态后再试。'
             : !verified
             ? '$label已提交，但未能核验结果。'
             : null;
       });
       if (accepted && verified) {
-        final success = option == NetworkOption.protection
-            ? '$label：${actual!.preferences.protectionStatus.label}'
-            : '$label设置已保存';
-        AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
+        AckwrapToastHost.show(
+          context,
+          '$label设置已保存',
+          kind: AckwrapToastKind.success,
+        );
       }
     } finally {
       if (mounted) {
@@ -242,13 +243,15 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
     final t = AckwrapTokens.of(context);
     final snapshot = _snapshot;
     final prefs = snapshot?.preferences;
-    final enableProtection = prefs?.protectionEnabled != true;
+    final local = snapshot?.protection;
+    final isOpenWrt = snapshot?.isOpenWrt == true;
+    final platform = snapshot?.platform;
     final core = _core;
     final coreBusy =
         widget.coreOperationPending ||
         core == NetworkCoreStatus.running ||
         core?.transitioning == true ||
-        prefs?.protectionStatus == DeviceProtectionStatus.protected;
+        prefs?.openWrtRulesActive == true;
     final tun = _TunAndDnsCard(
       snapshot: snapshot,
       core: core,
@@ -263,19 +266,13 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
           ? (enabled) => _save(NetworkOption.ping, enabled, '真实 IP Ping 直连')
           : null,
     );
-    final protection = _DeviceProtectionCard(
-      snapshot: snapshot,
-      waitingForCore:
-          widget.coreOperationPending || core?.transitioning == true,
-      busy: _busy,
-      writing: _writing,
-      onToggle: _canChange(NetworkOption.protection, enableProtection)
-          ? () => _askProtection(enableProtection)
+    final protection = _LocalTrafficProtectionCard(
+      protection: local,
+      platform: platform,
+      waiting: _busy || !_coreObservationCurrent || widget.coreOperationPending,
+      onToggle: _canChange(NetworkOption.protection, local?.enabled != true)
+          ? _askProtection
           : null,
-      onRetry: _canChange(NetworkOption.protection, !enableProtection)
-          ? () => _askProtection(!enableProtection)
-          : null,
-      onOpenRules: widget.onOpenRules,
       onOpenBypass: widget.onOpenBypass,
     );
     return Column(
@@ -283,54 +280,78 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       spacing: 16,
       children: [
         _NetworkHeading(
+          platform: platform,
+          isOpenWrt: isOpenWrt,
           refreshing: _reading,
           onRefresh: widget.api == null || _busy ? null : _refresh,
         ),
         if (widget.api == null) const AckwrapNotice(message: '连接本机服务后可读取网络状态。'),
         if (_notice case final message?)
           AckwrapNotice(message: message, isError: true),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final sideBySide =
-                MediaQuery.sizeOf(context).width >= 1024 &&
-                constraints.maxWidth >=
-                    MediaQuery.textScalerOf(context).scale(696);
-            return sideBySide
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 16,
-                    children: [
-                      Expanded(child: tun),
-                      Expanded(child: protection),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 16,
-                    children: [tun, protection],
-                  );
-          },
-        ),
-        _SettingsCard(
-          key: const ValueKey('network-repair-card'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              const _SettingsHeading(title: '网络恢复', icon: Icons.build_outlined),
-              Text(
-                'DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap → 网络修复」。'
-                ' 强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。'
-                ' 两者都保留节点、订阅和设备规则，修复后服务保持停止。',
-                style: _settingCaption(
-                  context,
-                  color: t.secondary,
-                ).copyWith(height: 20 / 12),
-              ),
-            ],
+        if (platform == 'windows' ||
+            platform == 'darwin' ||
+            local?.supported == true)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide =
+                  MediaQuery.sizeOf(context).width >= 1024 &&
+                  constraints.maxWidth >=
+                      MediaQuery.textScalerOf(context).scale(696);
+              return sideBySide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 16,
+                      children: [
+                        Expanded(child: tun),
+                        Expanded(child: protection),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [tun, protection],
+                    );
+            },
+          )
+        else
+          tun,
+        if (isOpenWrt)
+          _SettingsCard(
+            key: const ValueKey('network-repair-card'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                const _SettingsHeading(
+                  title: '网络恢复',
+                  icon: Icons.build_outlined,
+                ),
+                Text(
+                  'DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap → 网络修复」。'
+                  ' 强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。'
+                  ' 两者都保留节点、订阅和设备规则，修复后服务保持停止。',
+                  style: _settingCaption(
+                    context,
+                    color: t.secondary,
+                  ).copyWith(height: 20 / 12),
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
+}
+
+String? _localTrafficError(ApiException error) {
+  final message = error.message;
+  const reasons = [
+    '请通过本机管理地址修改流量防泄露',
+    '请先启动带自动路由的 TUN 核心',
+    '需要管理员权限',
+    '需要使用明确的代理上游 IP 和端口',
+    '存在其他连接状态',
+  ];
+  final reason = reasons.where(message.contains).firstOrNull;
+  return reason == null ? null : '流量防泄露未能应用：$reason。';
 }

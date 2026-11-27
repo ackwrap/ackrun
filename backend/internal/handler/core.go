@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -59,4 +60,35 @@ func (h *CoreHandler) ReloadConfig(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+func (h *CoreHandler) GetLocalTrafficProtection(c *gin.Context) {
+	c.JSON(http.StatusOK, h.singbox.LocalTrafficProtection())
+}
+
+func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		c.JSON(http.StatusForbidden, model.ErrorResponse{
+			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_LOCAL_ONLY", Message: "请通过本机管理地址修改流量防泄露"},
+		})
+		return
+	}
+	var request struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil || request.Enabled == nil {
+		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+			Error: model.APIError{Code: "INVALID_LOCAL_TRAFFIC_PROTECTION", Message: "请指定流量防泄露开关状态"},
+		})
+		return
+	}
+	status, err := h.singbox.SetLocalTrafficProtection(*request.Enabled)
+	if err != nil {
+		c.JSON(http.StatusConflict, model.ErrorResponse{
+			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_FAILED", Message: err.Error()},
+		})
+		return
+	}
+	c.JSON(http.StatusOK, status)
 }

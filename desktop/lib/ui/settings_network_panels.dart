@@ -4,9 +4,15 @@ TextStyle _networkBody(BuildContext context) =>
     _settingCaption(context).copyWith(height: 20 / 12);
 
 class _NetworkHeading extends StatelessWidget {
-  const _NetworkHeading({required this.refreshing, required this.onRefresh});
+  const _NetworkHeading({
+    required this.platform,
+    required this.isOpenWrt,
+    required this.refreshing,
+    required this.onRefresh,
+  });
 
-  final bool refreshing;
+  final String? platform;
+  final bool isOpenWrt, refreshing;
   final VoidCallback? onRefresh;
 
   @override
@@ -23,12 +29,21 @@ class _NetworkHeading extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              'OpenWrt 网络与防火墙',
+              isOpenWrt
+                  ? 'OpenWrt 网络与防火墙'
+                  : switch (platform) {
+                      'windows' => 'Windows 网络接管',
+                      'darwin' => 'macOS 网络接管',
+                      'linux' => 'Linux 网络接管',
+                      _ => '网络接管',
+                    },
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
           Text(
-            '管理 Ackwrap 的透明代理与设备防护。防火墙区域、端口放行等系统规则仍在 LuCI 管理。',
+            isOpenWrt
+                ? '管理路由器的透明代理与 DNS 接管。系统防火墙规则在 LuCI 管理。'
+                : '管理运行 Ackwrap 服务的电脑上的 TUN 与网络设置。',
             style: _settingCaption(context),
           ),
         ],
@@ -85,6 +100,7 @@ class _TunAndDnsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final prefs = snapshot?.preferences;
+    final isOpenWrt = snapshot?.isOpenWrt == true;
     final observed = showObservation ? snapshot?.observation : null;
     return _SettingsCard(
       key: const ValueKey('network-tun-card'),
@@ -92,10 +108,12 @@ class _TunAndDnsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
-          const _NetworkCardIntro(
+          _NetworkCardIntro(
             Icons.route_outlined,
             'TUN 与 DNS 接管',
-            'Mixed 只提供 HTTP/SOCKS 代理，不接管 LAN。TUN 自动重定向规则由核心按活动配置管理。',
+            isOpenWrt
+                ? 'Mixed 只提供 HTTP/SOCKS 代理，不接管 LAN。TUN 自动重定向规则由核心按活动配置管理。'
+                : 'Mixed 只为明确连接代理的应用提供 HTTP/SOCKS 代理。TUN 可以按活动配置接管本机流量。',
           ),
           _NetworkInset(
             child: AckwrapFormColumns(
@@ -127,13 +145,21 @@ class _TunAndDnsCard extends StatelessWidget {
               rowGap: 8,
               children: [
                 _NetworkVerification('TUN 本机核验', observed?.tun),
-                _NetworkVerification('dnsmasq 本机核验', observed?.dnsmasq),
+                if (isOpenWrt)
+                  _NetworkVerification('dnsmasq 本机核验', observed?.dnsmasq),
+                if (observed?.systemDns case final systemDns?)
+                  _NetworkVerification(
+                    snapshot?.platform == 'darwin' ? '系统解析器核验' : 'TUN DNS 核验',
+                    systemDns,
+                  ),
               ],
             ),
           ),
           Text.rich(
             TextSpan(
-              text: '核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN 实际转发仍需从客户端验证。 ',
+              text: isOpenWrt
+                  ? '核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN 实际转发仍需从客户端验证。 '
+                  : 'TUN 核验反映接口和配置状态，不能单独证明应用流量已经过代理。 ',
               children: [
                 if (onOpenOverview case final open?)
                   WidgetSpan(
@@ -145,18 +171,19 @@ class _TunAndDnsCard extends StatelessWidget {
             ),
             style: _settingCaption(context, color: t.tertiary),
           ),
-          _NetworkToggle(
-            label: '接管 dnsmasq',
-            description:
-                '只在 TUN 入站且启用 DNS 管理时接管；停止核心会还原 dnsmasq，常驻设备防护不随之解除。'
-                '${prefs?.dnsmasqSupported == false ? ' 当前环境不支持 dnsmasq 接管。' : ''}',
-            value: prefs?.dnsmasqEnabled,
-            fieldKey: const ValueKey('network-dnsmasq'),
-            onChanged: onDns,
-          ),
+          if (isOpenWrt)
+            _NetworkToggle(
+              label: '接管 dnsmasq',
+              description: '只在 TUN 入站且启用 DNS 管理时接管；停止核心会还原 dnsmasq。',
+              value: prefs?.dnsmasqEnabled,
+              fieldKey: const ValueKey('network-dnsmasq'),
+              onChanged: onDns,
+            ),
           _NetworkToggle(
             label: '真实 IP Ping 直连',
-            description: '在 TUN 下绕过真实 IP 的 IPv4/IPv6 Ping；设备规则优先，FakeIP 除外。',
+            description: isOpenWrt
+                ? '在 TUN 下绕过真实 IP 的 IPv4/IPv6 Ping；设备规则优先，FakeIP 除外。'
+                : '在 TUN 下让真实 IP 的 IPv4/IPv6 Ping 走直连。FakeIP 除外。',
             value: prefs?.pingEnabled,
             fieldKey: const ValueKey('network-ping'),
             onChanged: onPing,
@@ -167,7 +194,7 @@ class _TunAndDnsCard extends StatelessWidget {
               style: _settingCaption(context, color: t.warning),
             )
           else if (coreBusy)
-            Text('请先停止核心，再修改接管或防火墙设置。', style: _settingCaption(context)),
+            Text('请先停止核心，再修改这张卡中的接管设置。', style: _settingCaption(context)),
         ],
       ),
     );
@@ -308,7 +335,12 @@ class _NetworkToggleState extends State<_NetworkToggle> {
                     key: widget.fieldKey,
                     focusNode: _focus,
                     value: value,
-                    onChanged: change == null ? null : (next) => change(next!),
+                    onChanged: change == null
+                        ? null
+                        : (next) {
+                            _focus.requestFocus();
+                            change(next!);
+                          },
                     visualDensity: t.compact
                         ? VisualDensity.compact
                         : VisualDensity.standard,
@@ -325,138 +357,66 @@ class _NetworkToggleState extends State<_NetworkToggle> {
   }
 }
 
-class _DeviceProtectionCard extends StatelessWidget {
-  const _DeviceProtectionCard({
-    required this.snapshot,
-    required this.waitingForCore,
-    required this.busy,
-    required this.writing,
+class _LocalTrafficProtectionCard extends StatelessWidget {
+  const _LocalTrafficProtectionCard({
+    required this.protection,
+    required this.platform,
+    required this.waiting,
     required this.onToggle,
-    required this.onRetry,
-    required this.onOpenRules,
     required this.onOpenBypass,
   });
 
-  final NetworkSnapshot? snapshot;
-  final bool waitingForCore, busy, writing;
-  final VoidCallback? onToggle, onRetry, onOpenRules;
+  final LocalTrafficProtection? protection;
+  final String? platform;
+  final bool waiting;
+  final ValueChanged<bool>? onToggle;
   final VoidCallback onOpenBypass;
 
   @override
   Widget build(BuildContext context) {
-    final prefs = snapshot?.preferences;
-    final enabled = prefs?.protectionEnabled == true;
-    final status = prefs?.protectionStatus;
-    final count = prefs?.protectionCount ?? 0;
+    final local = protection;
+    final state = local?.state;
     final t = AckwrapTokens.of(context);
-    final summary = _settingLabel(context, large: true);
-    final verification = waitingForCore
-        ? '等待核心操作完成'
-        : busy
-        ? '正在核验…'
-        : status == DeviceProtectionStatus.disabled &&
-              prefs?.protectionSupported == false
-        ? '环境不支持'
-        : status?.label ?? '未核验';
+    final verification = waiting ? '正在核验…' : state?.label ?? '当前后端未提供此功能';
     return _SettingsCard(
-      key: const ValueKey('network-protection-card'),
+      key: const ValueKey('network-local-protection-card'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
+        spacing: 12,
         children: [
-          const _NetworkCardIntro(
-            Icons.verified_user_outlined,
-            '设备常驻防泄漏',
-            '核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。',
+          _NetworkToggle(
+            label: '流量防泄露',
+            description:
+                '核心异常退出、重载配置或重启服务时，继续阻断本机应用的外网直连。默认放行常见内网网段；普通 DNS 仍须经过隧道。手动停止核心会暂停阻断。',
+            value: local?.supported == true ? local!.enabled : null,
+            fieldKey: const ValueKey('network-protection-toggle'),
+            onChanged: onToggle,
           ),
-          _NetworkInset(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Text(
-                  '防泄漏设置：${prefs == null
-                      ? '未读取'
-                      : enabled
-                      ? '已开启'
-                      : '已关闭'}',
-                  style: summary,
-                ),
-                Semantics(
-                  liveRegion: true,
-                  child: Text.rich(
-                    TextSpan(
-                      text: '后端核验：$verification',
-                      children: [
-                        if (count > 0)
-                          TextSpan(
-                            text: ' · 已记录 $count 个 MAC / 地址范围',
-                            style: _settingCaption(context),
-                          ),
-                      ],
-                    ),
-                    style: summary,
-                  ),
-                ),
-                if (status == DeviceProtectionStatus.error)
-                  Text(
-                    '无法核验防火墙规则，请查看后端日志。',
-                    style: _settingCaption(context, color: t.error),
-                  ),
-              ],
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '系统状态：$verification',
+              style: _settingCaption(
+                context,
+                color: state == LocalTrafficProtectionState.error
+                    ? t.error
+                    : null,
+              ),
             ),
           ),
-          Text(
-            '开启前请关闭软硬件流量卸载，并启用至少一条已绑定固定节点的设备规则。MAC 绑定必须开启此保护。',
-            style: _networkBody(context),
-          ),
-          if (prefs?.protectionSupported == false)
+          if (local?.supported == true && !local!.enabled && !local.canEnable)
             Text(
-              '当前环境缺少 OpenWrt/fw4 防护集成，无法开启。',
-              style: _settingCaption(context, color: t.warning),
-            )
-          else if (snapshot != null && !snapshot!.hasProtectionMode)
-            Text(
-              '开启需要选择规则模式与 TUN（或 TUN + Mixed）。',
+              '请先启动带自动路由的 TUN 核心。',
               style: _settingCaption(context, color: t.warning),
             ),
-          if (status == DeviceProtectionStatus.protected)
-            Text('核验的是防火墙规则，不是设备流量是否经过代理。', style: _settingCaption(context)),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(minWidth: enabled ? 119 : 121),
-                child: AckwrapActionButton(
-                  key: const ValueKey('network-protection-toggle'),
-                  label: writing ? '正在核验…' : (enabled ? '关闭常驻防泄漏' : '开启常驻防泄漏'),
-                  variant: enabled
-                      ? AckwrapButtonVariant.danger
-                      : AckwrapButtonVariant.primary,
-                  size: AckwrapButtonSize.regular,
-                  onPressed: onToggle,
-                ),
-              ),
-              if (status == DeviceProtectionStatus.error)
-                AckwrapActionButton(
-                  key: const ValueKey('network-protection-retry'),
-                  label: enabled ? '重新应用防护' : '解除残留保护',
-                  size: AckwrapButtonSize.regular,
-                  onPressed: onRetry,
-                ),
-            ],
-          ),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              Tooltip(
-                message: '前往规则管理；设备规则仍需在 WebUI 编辑。',
-                child: _SettingsLink('管理设备规则', onPressed: onOpenRules),
-              ),
-              _SettingsLink('查看流量排除', onPressed: onOpenBypass),
-            ],
+          if (platform == 'darwin')
+            Text(
+              'macOS 通过 PF 拦截，代理上游需填写固定 IP 和端口。',
+              style: _networkBody(context),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _SettingsLink('查看流量排除', onPressed: onOpenBypass),
           ),
         ],
       ),
@@ -550,8 +510,8 @@ class _ProtectionConfirmation extends StatelessWidget {
                         children: [
                           Text(
                             enabled
-                                ? '这会立即对受保护设备应用外网阻断规则。请确认仍可从局域网管理路由器。'
-                                : '解除常驻阻断后，设备可能恢复外网直连。若仍有启用的 MAC 规则，须先停用这些规则或恢复防护，核心才能启动。',
+                                ? '这会立即启用本机系统防火墙规则。核心异常或切换期间，外网会暂停，常见内网地址仍可访问。'
+                                : '这会解除 Ackwrap 的本机阻断。连接可能恢复外网直连。',
                             style: text,
                           ),
                           if (!allowed)
