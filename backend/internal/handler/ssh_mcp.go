@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/mcpserver"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
@@ -204,5 +205,5 @@ func mcpOriginAllowed(request *http.Request) bool {
 }
 
 func writeMCPError(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: message}})
+	apiresponse.AbortJSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: message}})
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -21,14 +22,17 @@ func NewAppUpdateHandler(updateService *service.AppUpdateService) *AppUpdateHand
 func (handler *AppUpdateHandler) Check(c *gin.Context) {
 	status, err := handler.service.Check(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusBadGateway, model.ErrorResponse{Error: model.APIError{Code: "APP_UPDATE_CHECK_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{Error: model.APIError{Code: "APP_UPDATE_CHECK_FAILED", Message: err.Error()}})
 		return
 	}
+	status.Message = apiresponse.Message(c, status.Message)
 	c.JSON(http.StatusOK, status)
 }
 
 func (handler *AppUpdateHandler) Status(c *gin.Context) {
-	c.JSON(http.StatusOK, handler.service.InstallStatus())
+	status := handler.service.InstallStatus()
+	status.Message = apiresponse.Message(c, status.Message)
+	c.JSON(http.StatusOK, status)
 }
 
 func (handler *AppUpdateHandler) Install(c *gin.Context) {
@@ -47,8 +51,9 @@ func (handler *AppUpdateHandler) Install(c *gin.Context) {
 			status = http.StatusBadRequest
 			code = "APP_UPDATE_UNSUPPORTED"
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
+	response.Message = apiresponse.Message(c, response.Message)
 	c.JSON(http.StatusAccepted, response)
 }

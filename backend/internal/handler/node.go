@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -38,7 +39,7 @@ func (h *NodeHandler) List(c *gin.Context) {
 	}
 	resp, err := h.svc.List(req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -47,7 +48,7 @@ func (h *NodeHandler) List(c *gin.Context) {
 func (h *NodeHandler) Facets(c *gin.Context) {
 	resp, err := h.svc.Facets()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_FACETS_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_FACETS_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -56,7 +57,7 @@ func (h *NodeHandler) Facets(c *gin.Context) {
 func (h *NodeHandler) Share(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_ID_INVALID", Message: "invalid node id"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_ID_INVALID", Message: "invalid node id"}})
 		return
 	}
 	resp, err := h.svc.Share(id)
@@ -68,7 +69,7 @@ func (h *NodeHandler) Share(c *gin.Context) {
 		case errors.Is(err, service.ErrNodeShareUnsupported):
 			status, code = http.StatusBadRequest, "NODE_SHARE_UNSUPPORTED"
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
 	c.Header("Cache-Control", "no-store")
@@ -78,12 +79,12 @@ func (h *NodeHandler) Share(c *gin.Context) {
 func (h *NodeHandler) Import(c *gin.Context) {
 	var req model.NodeImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.Import(req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -92,12 +93,12 @@ func (h *NodeHandler) Import(c *gin.Context) {
 func (h *NodeHandler) ImportPreview(c *gin.Context) {
 	var req model.NodeImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.ImportPreview(req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_PREVIEW_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_IMPORT_PREVIEW_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -114,12 +115,12 @@ func (h *NodeHandler) SetPreferred(c *gin.Context) {
 func (h *NodeHandler) TCPing(c *gin.Context) {
 	var req model.NodeUIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.TCPing(req.UIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_TCPING_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_TCPING_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -128,7 +129,7 @@ func (h *NodeHandler) TCPing(c *gin.Context) {
 func (h *NodeHandler) ExitIP(c *gin.Context) {
 	uid := c.Param("uid")
 	if uid == "" {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
 		return
 	}
 	response, err := h.svc.ExitIP(c.Request.Context(), uid, c.Query("geo_provider"))
@@ -145,7 +146,7 @@ func (h *NodeHandler) ExitIP(c *gin.Context) {
 		} else if details != nil && (details.Reason == "timeout" || details.CoreStatus == http.StatusGatewayTimeout) {
 			status = http.StatusGatewayTimeout
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error(), Details: details}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error(), Details: details}})
 		return
 	}
 	c.JSON(http.StatusOK, response)
@@ -154,12 +155,12 @@ func (h *NodeHandler) ExitIP(c *gin.Context) {
 func (h *NodeHandler) Traceroute(c *gin.Context) {
 	uid := c.Param("uid")
 	if uid == "" {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
 		return
 	}
 	var req model.NodeTracerouteStartRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.StartTraceroute(uid, req.TraceID, req.GeoProvider)
@@ -173,7 +174,7 @@ func (h *NodeHandler) Traceroute(c *gin.Context) {
 			status = http.StatusBadRequest
 			code = "NODE_TRACEROUTE_INVALID"
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusAccepted, resp)
@@ -183,26 +184,26 @@ func (h *NodeHandler) CancelTraceroute(c *gin.Context) {
 	uid := c.Param("uid")
 	traceID := c.Param("traceID")
 	if uid == "" || traceID == "" {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_INVALID", Message: "node uid and trace id are required"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_INVALID", Message: "node uid and trace id are required"}})
 		return
 	}
 	resp, err := h.svc.CancelTraceroute(uid, traceID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_NOT_FOUND", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "NODE_TRACEROUTE_NOT_FOUND", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *NodeHandler) AddEmoji(c *gin.Context) {
 	var req model.NodeUIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.AddEmoji(req.UIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_EMOJI_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_EMOJI_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -211,7 +212,7 @@ func (h *NodeHandler) AddEmoji(c *gin.Context) {
 func (h *NodeHandler) InferFlag(c *gin.Context) {
 	var req model.NodeFlagRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_FLAG_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_FLAG_INVALID", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, h.svc.InferFlag(req))
@@ -220,7 +221,7 @@ func (h *NodeHandler) InferFlag(c *gin.Context) {
 func (h *NodeHandler) InferFlags(c *gin.Context) {
 	var req model.NodeFlagBatchRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_FLAG_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_FLAG_INVALID", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, h.svc.InferFlags(req))
@@ -229,12 +230,12 @@ func (h *NodeHandler) InferFlags(c *gin.Context) {
 func (h *NodeHandler) BatchRename(c *gin.Context) {
 	var req model.NodeBatchRenameRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.BatchRename(req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_RENAME_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_RENAME_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -243,12 +244,12 @@ func (h *NodeHandler) BatchRename(c *gin.Context) {
 func (h *NodeHandler) BatchDelete(c *gin.Context) {
 	var req model.NodeUIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.BatchDelete(req.UIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_DELETE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_DELETE_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -257,12 +258,12 @@ func (h *NodeHandler) BatchDelete(c *gin.Context) {
 func (h *NodeHandler) setNodeBool(c *gin.Context, field string) {
 	uid := c.Param("uid")
 	if uid == "" {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UID_INVALID", Message: "node uid is required"}})
 		return
 	}
 	var req model.NodeToggleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
 	var resp *model.ActionResponse
@@ -273,10 +274,10 @@ func (h *NodeHandler) setNodeBool(c *gin.Context, field string) {
 		resp, err = h.svc.SetPreferred(uid, req.Value)
 	}
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UPDATE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UPDATE_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func parseQueryInt(c *gin.Context, key string, fallback int) int {

@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ackwrap/ackrun/internal/api"
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -161,7 +162,7 @@ func New(options Options) (*Application, error) {
 		gin.LoggerWithWriter(accessTokenRedactingWriter{Writer: gin.DefaultWriter}),
 		gin.RecoveryWithWriter(accessTokenRedactingWriter{Writer: gin.DefaultErrorWriter}),
 	)
-	router.Use(api.SecurityMiddleware(options.APIToken))
+	router.Use(apiresponse.UseLanguage(settingsSvc.GetLanguage), api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
 	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())

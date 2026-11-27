@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -21,7 +22,7 @@ func NewDashboardHandler(dashboardService *service.DashboardService) *DashboardH
 func (handler *DashboardHandler) List(c *gin.Context) {
 	items, err := handler.service.List()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -30,7 +31,7 @@ func (handler *DashboardHandler) List(c *gin.Context) {
 func (handler *DashboardHandler) CheckUpdates(c *gin.Context) {
 	items, err := handler.service.CheckUpdates(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusBadGateway, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_CHECK_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_CHECK_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -45,7 +46,7 @@ func (handler *DashboardHandler) Install(c *gin.Context) {
 			status = http.StatusNotFound
 			code = "DASHBOARD_NOT_FOUND"
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -64,8 +65,8 @@ func (handler *DashboardHandler) Delete(c *gin.Context) {
 			status = http.StatusConflict
 			code = "DASHBOARD_IN_USE"
 		}
-		c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, response)
+	apiresponse.JSON(c, http.StatusOK, response)
 }

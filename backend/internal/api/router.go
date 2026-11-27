@@ -88,6 +88,8 @@ func RegisterRoutes(
 
 		v1.GET("/settings/update", settingsH.GetUpdateSettings)
 		v1.PUT("/settings/update", settingsH.SetUpdateSettings)
+		v1.GET("/settings/language", settingsH.GetLanguage)
+		v1.PUT("/settings/language", settingsH.SetLanguage)
 		v1.GET("/app/update", appUpdateH.Check)
 		v1.GET("/app/update/status", appUpdateH.Status)
 		v1.POST("/app/update", appUpdateH.Install)

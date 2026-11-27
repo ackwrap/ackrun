@@ -57,7 +57,7 @@ func shouldReconcileRequest(method, path string) bool {
 	if strings.HasPrefix(path, "/api/v1/settings/node-filters") {
 		return false
 	}
-	if path == "/api/v1/settings/core-restart" {
+	if path == "/api/v1/settings/core-restart" || path == "/api/v1/settings/language" {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/v1/settings/dashboards") {

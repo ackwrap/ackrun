@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -49,5 +50,5 @@ func (h *CoreHandler) StopAckTier(c *gin.Context) {
 }
 
 func writeAckTierError(c *gin.Context, status int, code, message string) {
-	c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: message}})
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: message}})
 }

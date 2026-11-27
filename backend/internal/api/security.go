@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
@@ -47,7 +48,7 @@ func SecurityMiddleware(apiToken string) gin.HandlerFunc {
 			return
 		}
 
-		c.AbortWithStatusJSON(http.StatusUnauthorized, model.ErrorResponse{Error: model.APIError{
+		apiresponse.AbortJSON(c, http.StatusUnauthorized, model.ErrorResponse{Error: model.APIError{
 			Code:    "UNAUTHORIZED",
 			Message: "需要有效的 API Token",
 		}})

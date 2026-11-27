@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -21,45 +22,45 @@ func NewCoreHandler(s *service.SingboxService) *CoreHandler {
 func (h *CoreHandler) Start(c *gin.Context) {
 	resp, err := h.singbox.Start()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_START_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *CoreHandler) Stop(c *gin.Context) {
 	resp, err := h.singbox.Stop()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_STOP_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *CoreHandler) Restart(c *gin.Context) {
 	resp, err := h.singbox.Restart()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_RESTART_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *CoreHandler) ReloadConfig(c *gin.Context) {
 	resp, err := h.singbox.ReloadConfig()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_RELOAD_CONFIG_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *CoreHandler) GetLocalTrafficProtection(c *gin.Context) {
@@ -69,7 +70,7 @@ func (h *CoreHandler) GetLocalTrafficProtection(c *gin.Context) {
 func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
-		c.JSON(http.StatusForbidden, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusForbidden, model.ErrorResponse{
 			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_LOCAL_ONLY", Message: "请通过本机管理地址修改流量防泄露"},
 		})
 		return
@@ -78,14 +79,14 @@ func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 		Enabled *bool `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil || request.Enabled == nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "INVALID_LOCAL_TRAFFIC_PROTECTION", Message: "请指定流量防泄露开关状态"},
 		})
 		return
 	}
 	status, err := h.singbox.SetLocalTrafficProtection(*request.Enabled)
 	if err != nil {
-		c.JSON(http.StatusConflict, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
 			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_FAILED", Message: err.Error()},
 		})
 		return

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
@@ -21,7 +22,7 @@ func NewNodeExposureHandler(service *service.NodeExposureService) *NodeExposureH
 func (h *NodeExposureHandler) List(c *gin.Context) {
 	items, err := h.service.List()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_EXPOSURE_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_EXPOSURE_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -31,7 +32,7 @@ func (h *NodeExposureHandler) Share(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的端口绑定 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的端口绑定 ID"}})
 		return
 	}
 	resp, err := h.service.Share(id, c.Request.Host)
@@ -45,7 +46,7 @@ func (h *NodeExposureHandler) Share(c *gin.Context) {
 func (h *NodeExposureHandler) Create(c *gin.Context) {
 	var req model.NodeExposureRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
 		return
 	}
 	item, err := h.service.Create(req)
@@ -60,12 +61,12 @@ func (h *NodeExposureHandler) Create(c *gin.Context) {
 func (h *NodeExposureHandler) Update(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的节点暴露 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的节点暴露 ID"}})
 		return
 	}
 	var req model.NodeExposureRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
 		return
 	}
 	item, err := h.service.Update(id, req)
@@ -80,7 +81,7 @@ func (h *NodeExposureHandler) Update(c *gin.Context) {
 func (h *NodeExposureHandler) Delete(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的节点暴露 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的节点暴露 ID"}})
 		return
 	}
 	if err := h.service.Delete(id); err != nil {
@@ -88,7 +89,7 @@ func (h *NodeExposureHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Set(ConfigReconcileContextKey, false)
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "节点暴露已删除"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "节点暴露已删除"})
 }
 
 func writeNodeExposureError(c *gin.Context, fallbackCode string, err error) {
@@ -103,5 +104,5 @@ func writeNodeExposureError(c *gin.Context, fallbackCode string, err error) {
 	case errors.Is(err, service.ErrNodeExposureApply):
 		status, code = http.StatusInternalServerError, "NODE_EXPOSURE_APPLY_FAILED"
 	}
-	c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 }

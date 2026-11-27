@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
@@ -57,7 +58,7 @@ func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
 		case errors.Is(err, service.ErrCoreOutboundNotSelector), errors.Is(err, service.ErrCoreSelectorMember):
 			c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		default:
-			c.JSON(http.StatusBadGateway, model.ErrorResponse{
+			apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
 				Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
 			})
 		}
@@ -73,7 +74,7 @@ func (h *ClashProxyHandler) Read(c *gin.Context) {
 	read, err := h.core.ClashReadHandler()
 	if err != nil {
 		logging.Error("core.clash_read", "%v", err)
-		c.JSON(http.StatusBadGateway, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
 			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
 		})
 		return

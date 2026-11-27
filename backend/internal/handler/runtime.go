@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -20,7 +21,7 @@ func NewRuntimeHandler(svc *service.RuntimeService) *RuntimeHandler {
 func (h *RuntimeHandler) GetStatus(c *gin.Context) {
 	resp, err := h.svc.GetStatus()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "RUNTIME_ERROR", Message: err.Error()},
 		})
 		return
@@ -31,7 +32,7 @@ func (h *RuntimeHandler) GetStatus(c *gin.Context) {
 func (h *RuntimeHandler) GetSummary(c *gin.Context) {
 	resp, err := h.svc.GetSummary()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "SUMMARY_ERROR", Message: "加载流量与订阅概览失败"},
 		})
 		return
@@ -40,5 +41,11 @@ func (h *RuntimeHandler) GetSummary(c *gin.Context) {
 }
 
 func (h *RuntimeHandler) GetNetworkStatus(c *gin.Context) {
-	c.JSON(http.StatusOK, h.svc.NetworkStatus())
+	status := h.svc.NetworkStatus()
+	status.TUN.Message = apiresponse.Message(c, status.TUN.Message)
+	status.DNSMasq.Message = apiresponse.Message(c, status.DNSMasq.Message)
+	if status.SystemDNS != nil {
+		status.SystemDNS.Message = apiresponse.Message(c, status.SystemDNS.Message)
+	}
+	c.JSON(http.StatusOK, status)
 }

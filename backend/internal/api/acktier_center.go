@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/handler"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
@@ -18,7 +19,7 @@ func RegisterAckTierCenterRoutes(r *gin.Engine, center *service.AckTierCenterSer
 	group := r.Group("/api/v1/acktier/center", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		if localAccess && !isLoopbackHost(c.Request.Host) {
-			c.AbortWithStatusJSON(http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
+			apiresponse.AbortJSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
 				Code: "ACKTIER_CENTER_LOCAL_ONLY", Message: "中心管理需要通过本机地址或已认证的 Ackrun 访问",
 			}})
 		}

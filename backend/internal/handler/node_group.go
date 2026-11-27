@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
@@ -21,7 +22,7 @@ func NewNodeGroupHandler(svc *service.NodeGroupService) *NodeGroupHandler {
 func (h *NodeGroupHandler) List(c *gin.Context) {
 	groups, err := h.svc.List()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUPS_LIST_FAILED", Message: err.Error()},
 		})
 		return
@@ -33,7 +34,7 @@ func (h *NodeGroupHandler) Get(c *gin.Context) {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	group, err := h.svc.Get(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUP_NOT_FOUND", Message: err.Error()},
 		})
 		return
@@ -44,7 +45,7 @@ func (h *NodeGroupHandler) Get(c *gin.Context) {
 func (h *NodeGroupHandler) Create(c *gin.Context) {
 	var req model.NodeGroupRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()},
 		})
 		return
@@ -53,12 +54,12 @@ func (h *NodeGroupHandler) Create(c *gin.Context) {
 	group, err := h.svc.Create(&req)
 	if err != nil {
 		if isNodeGroupNameConflict(err) {
-			c.JSON(http.StatusConflict, model.ErrorResponse{
+			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
 				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "节点组名称已存在"},
 			})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUP_CREATE_FAILED", Message: err.Error()},
 		})
 		return
@@ -70,7 +71,7 @@ func (h *NodeGroupHandler) Update(c *gin.Context) {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	var req model.NodeGroupRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()},
 		})
 		return
@@ -78,17 +79,17 @@ func (h *NodeGroupHandler) Update(c *gin.Context) {
 
 	if err := h.svc.Update(id, &req); err != nil {
 		if isNodeGroupNameConflict(err) {
-			c.JSON(http.StatusConflict, model.ErrorResponse{
+			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
 				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "节点组名称已存在"},
 			})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUP_UPDATE_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "Node group updated"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Node group updated"})
 }
 
 func isNodeGroupNameConflict(err error) bool {
@@ -99,47 +100,47 @@ func isNodeGroupNameConflict(err error) bool {
 func (h *NodeGroupHandler) Delete(c *gin.Context) {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err := h.svc.Delete(id); err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUP_DELETE_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "Node group deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Node group deleted"})
 }
 
 func (h *NodeGroupHandler) BatchDelete(c *gin.Context) {
 	var req model.NodeGroupIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()},
 		})
 		return
 	}
 	if err := h.svc.BatchDelete(req.IDs); err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUP_BATCH_DELETE_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups deleted"})
 }
 
 func (h *NodeGroupHandler) Reorder(c *gin.Context) {
 	var ids []int64
 	if err := c.ShouldBindJSON(&ids); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()},
 		})
 		return
 	}
 
 	if err := h.svc.Reorder(ids); err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NODE_GROUPS_REORDER_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups reordered"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups reordered"})
 }
 
 func (h *NodeGroupHandler) PreviewMatches(c *gin.Context) {
@@ -150,7 +151,7 @@ func (h *NodeGroupHandler) PreviewMatches(c *gin.Context) {
 
 	nodes, err := h.svc.PreviewMatches(filterProtocols, filterSubscriptions, filterInclude, filterExclude)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "PREVIEW_FAILED", Message: err.Error()},
 		})
 		return
@@ -184,10 +185,10 @@ func (h *NodeGroupHandler) QuickSetup(c *gin.Context) {
 	var req model.NodeGroupQuickSetupRequest
 	_ = c.ShouldBindJSON(&req)
 	if err := h.svc.QuickSetup(req); err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "QUICK_SETUP_FAILED", Message: err.Error()},
 		})
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups created"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Node groups created"})
 }

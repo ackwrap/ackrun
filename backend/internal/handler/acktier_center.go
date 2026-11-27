@@ -9,7 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/gin-gonic/gin"
@@ -103,7 +105,7 @@ func (h *AckTierCenterHandler) RevokeKey(c *gin.Context) {
 		writeAckTierCenterFailure(c, "key.revoke", err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "申请码已吊销"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "申请码已吊销"})
 }
 
 func (h *AckTierCenterHandler) Publication(c *gin.Context) {
