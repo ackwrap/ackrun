@@ -227,7 +227,7 @@ class _SettingsPageState extends State<SettingsPage> {
               else if (_category == SettingsCategory.update)
                 _AppUpdatePane(key: ObjectKey(widget.api), api: widget.api)
               else if (_category == SettingsCategory.mcp)
-                _McpPane(
+                McpSettingsPane(
                   key: ValueKey((widget.api, endpoint)),
                   api: widget.api,
                   endpoint: endpoint,

@@ -1,9 +1,35 @@
 part of 'desktop_settings_api.dart';
 
+enum McpService {
+  ackrun(
+    ManagementRoute.getMcpSettings,
+    ManagementRoute.putMcpSettings,
+    '/mcp',
+    'ackrun',
+  ),
+  ssh(
+    ManagementRoute.getAdvancedSshMcpSettings,
+    ManagementRoute.putAdvancedSshMcpSettings,
+    '/mcp/ssh',
+    'ackwrap-ssh',
+  );
+
+  const McpService(this.read, this.write, this.path, this.clientName);
+
+  final ManagementRoute read, write;
+  final String path, clientName;
+
+  bool acceptsPath(String value) =>
+      value == path || (this == ackrun && value == '/mcp/');
+}
+
+typedef SshMcpLocal = ({bool enabled, String name});
+
 typedef McpSettings = ({
   bool enabled,
   bool tokenConfigured,
   String endpointPath,
+  SshMcpLocal? local,
 });
 
 /// Keep the one-time credential out of the snapshot and record diagnostics.
@@ -15,10 +41,13 @@ class McpSettingsWrite {
 }
 
 extension McpSettingsApi on DesktopSettingsApi {
-  static const _settingsPath = ['mcp', 'settings'];
-
-  Future<McpSettings> getMcpSettings() async {
-    final result = _parse(await _request('GET', _settingsPath));
+  Future<McpSettings> getMcpSettings({
+    McpService service = McpService.ackrun,
+  }) async {
+    final result = _parse(
+      await _request(service.read.method, service.read.bind(const {})),
+      service,
+    );
     if (result.issuedToken != null) throw DesktopSettingsApi._invalid;
     return result.settings;
   }
@@ -26,32 +55,60 @@ extension McpSettingsApi on DesktopSettingsApi {
   Future<McpSettingsWrite> setMcpSettings({
     required bool enabled,
     required bool generateToken,
+    McpService service = McpService.ackrun,
+    SshMcpLocal? local,
   }) async {
+    if (local != null &&
+        (service != McpService.ssh ||
+            normalizeSshMcpLocalName(local.name) != local.name)) {
+      throw DesktopSettingsApi._invalid;
+    }
     final result = _parse(
       await _request(
-        'PUT',
-        _settingsPath,
-        body: {'enabled': enabled, 'generate_token': generateToken},
+        service.write.method,
+        service.write.bind(const {}),
+        body: {
+          'enabled': enabled,
+          'generate_token': generateToken,
+          if (local != null) ...{
+            'local_enabled': local.enabled,
+            'local_name': local.name,
+          },
+        },
       ),
+      service,
     );
     if (result.settings.enabled != enabled ||
+        (local != null && result.settings.local != local) ||
         (result.issuedToken != null) != generateToken) {
       throw DesktopSettingsApi._invalid;
     }
     return result;
   }
 
-  static McpSettingsWrite _parse(Object? data) {
+  static McpSettingsWrite _parse(Object? data, McpService service) {
     if (data case {
       'enabled': final bool enabled,
       'token_configured': final bool configured,
       'endpoint_path': final String path,
-    } when (!enabled || configured) && _mcpEndpointPaths.contains(path)) {
+    } when (!enabled || configured) && service.acceptsPath(path)) {
+      SshMcpLocal? local;
+      if (service == McpService.ssh) {
+        if (data case {
+          'local_enabled': final bool useLocal,
+          'local_name': final String name,
+        } when normalizeSshMcpLocalName(name) == name) {
+          local = (enabled: useLocal, name: name);
+        } else {
+          throw DesktopSettingsApi._invalid;
+        }
+      }
       final raw = data['token'];
       final settings = (
         enabled: enabled,
         tokenConfigured: configured,
         endpointPath: path,
+        local: local,
       );
       if (raw == null || raw == '') return McpSettingsWrite._(settings, null);
       if (configured &&
@@ -66,11 +123,20 @@ extension McpSettingsApi on DesktopSettingsApi {
   }
 }
 
-const _mcpEndpointPaths = {'/mcp', '/mcp/'};
+String? normalizeSshMcpLocalName(String input) {
+  final name = input.trim();
+  if (name.runes.length > 128 || name.contains(RegExp(r'[\r\n\x00]'))) {
+    return null;
+  }
+  return name.isEmpty ? '本机' : name;
+}
 
 /// Validate an address for clipboard export only. Never resolve or connect to
 /// the address typed in this field; the settings API stays on its own loopback.
-Uri? parseMcpExportAddress(String input) {
+Uri? parseMcpExportAddress(
+  String input, {
+  McpService service = McpService.ackrun,
+}) {
   final text = input.trim();
   // Uri normalizes away an empty user-info marker.
   if (text.contains('@') || !validSettingsUrl(text)) return null;
@@ -78,7 +144,7 @@ Uri? parseMcpExportAddress(String input) {
   if (uri.hasQuery ||
       uri.port < 1 ||
       uri.port > 65535 ||
-      !_mcpEndpointPaths.contains(uri.path)) {
+      !service.acceptsPath(uri.path)) {
     return null;
   }
   if (uri.host == 'localhost') return uri;

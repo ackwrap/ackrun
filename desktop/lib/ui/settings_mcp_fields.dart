@@ -2,15 +2,18 @@ part of 'settings_page.dart';
 
 const _mcpTokenPlaceholder = '<MCP_TOKEN>';
 
-String _formatMcpConfig(String address, String token) =>
-    const JsonEncoder.withIndent('  ').convert({
-      'mcpServers': {
-        'ackrun': {
-          'url': address,
-          'headers': {'Authorization': 'Bearer $token'},
-        },
-      },
-    });
+String _formatMcpConfig(
+  String address,
+  String token, {
+  required McpService service,
+}) => const JsonEncoder.withIndent('  ').convert({
+  'mcpServers': {
+    service.clientName: {
+      'url': address,
+      'headers': {'Authorization': 'Bearer $token'},
+    },
+  },
+});
 
 TextStyle _mcpCodeStyle(BuildContext context, Color color) => _settingCaption(
   context,

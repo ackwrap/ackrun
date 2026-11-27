@@ -105,16 +105,15 @@ void main() {
         await _tap(tester, find.byTooltip('收起侧栏'));
         await _tap(tester, _key('desktop-nav-advanced'));
         await _tap(tester, _key('desktop-nav-sshHosts'));
-        await _wait(tester, find.text('暂无 SSH 主机，请先新建凭据。'));
+        await _wait(tester, find.textContaining('暂无 SSH 主机。'));
         expect(fixture.mutations, isEmpty);
 
-        await _action(tester, '新建凭据');
+        await _action(tester, '新增主机');
         await _enter(tester, '凭据名称', '测试凭据');
         await _enter(tester, 'SSH 密码', 'fixture-password');
         await _action(tester, '保存');
-        await _wait(tester, find.widgetWithText(AckwrapTableText, '测试凭据'));
 
-        await _action(tester, '新增 SSH 主机');
+        await _wait(tester, _field('主机名称'));
         await _enter(tester, '主机名称', '测试主机');
         await _enter(tester, '主机地址', 'fixture.invalid');
         await _enter(tester, 'SSH 用户名', 'fixture-user');
@@ -134,11 +133,12 @@ void main() {
         await _tap(tester, entry);
         await _tap(tester, find.text('可用节点入口').hitTestable());
         await _action(tester, '保存');
-        await _wait(tester, find.text('fixture.invalid:22'));
+        await _wait(tester, find.text('fixture-user@fixture.invalid:22'));
+        expect(find.text('最近检查'), findsOneWidget);
         expect(fixture.mutations.last.body['connection_mode'], 'node_exposure');
         expect(fixture.mutations.last.body['node_exposure_id'], 1);
 
-        await _action(tester, '隐藏主机地址');
+        await _action(tester, '隐藏 IP');
         await _wait(tester, find.text('地址已隐藏'));
         expect(find.textContaining('fixture.invalid'), findsNothing);
         await _tap(tester, find.byTooltip('编辑 SSH 主机'));
@@ -185,6 +185,9 @@ void main() {
         await _wait(tester, find.text('未测试'));
         expect(fixture.trusted, isNull);
 
+        await _tap(tester, _key('ssh-tab-credentials'));
+        expect(find.text('更新时间'), findsOneWidget);
+        expect(find.text('隐藏地址的测试主机'), findsNothing);
         await _tap(tester, find.byTooltip('删除凭据'));
         await _action(tester, '删除');
         await _wait(tester, find.textContaining('仍被 SSH 主机使用，无法删除'));
@@ -193,6 +196,128 @@ void main() {
       });
     },
   );
+
+  testWidgets('bulk share and narrow import keep secrets within the dialog', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 900), (fixture) async {
+      fixture.seedHosts();
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _tap(
+        tester,
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Checkbox && widget.semanticLabel == '选择全部显示的 SSH 主机',
+        ),
+      );
+      await _action(tester, '分享选中（2）');
+      await _enter(tester, '分享密码', _Fixture.sharePassword);
+      await _enter(tester, '确认分享密码', _Fixture.sharePassword);
+      await _action(tester, '生成分享码');
+      await _wait(tester, find.text('分享码已生成，可以复制。'));
+      expect(
+        fixture.mutations.single.body['host_ids'],
+        unorderedEquals([4, 5]),
+      );
+      expect(copied, isNull);
+      await _action(tester, '复制分享码');
+      await _wait(tester, find.text('加密分享码已复制。'));
+      expect(copied == _Fixture.sshShare, isTrue);
+      expect(find.text(_Fixture.sshShare), findsNothing);
+      await _action(tester, '关闭');
+
+      tester.view.physicalSize = const Size(420, 840);
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapTableCard), findsWidgets);
+      await _action(tester, '导入主机');
+      await tester.enterText(_key('ssh-import-code'), _Fixture.sshShare);
+      await _enter(tester, '分享密码', 'incorrect-fixture-password');
+      await _action(tester, '解密并导入');
+      await _wait(tester, find.text('无法解密分享码，请核对分享码和密码。'));
+      expect(find.textContaining(_Fixture.privateError), findsNothing);
+      await _enter(tester, '分享密码', _Fixture.sharePassword);
+      await _action(tester, '解密并导入');
+      await _wait(tester, find.textContaining('其中 1 台已改为直连。'));
+      await _wait(tester, find.text('导入的测试主机'));
+      expect(find.text('分享选中（2）'), findsNothing);
+
+      fixture.loseImportResponse = true;
+      await _action(tester, '导入主机');
+      await tester.enterText(_key('ssh-import-code'), _Fixture.sshShare);
+      await _enter(tester, '分享密码', _Fixture.sharePassword);
+      await _action(tester, '解密并导入');
+      await _wait(tester, find.textContaining('无法确认导入结果'));
+      final submit = tester.widget<AckwrapActionButton>(
+        find.widgetWithText(AckwrapActionButton, '解密并导入'),
+      );
+      expect(submit.onPressed, isNull);
+      await _action(tester, '关闭');
+      await _wait(tester, find.text('回执丢失的测试主机'));
+      expect(
+        fixture.mutations.where((call) => call.path.endsWith('/import')),
+        hasLength(3),
+      );
+    });
+  });
+
+  testWidgets('narrow SSH MCP tab uses its own endpoint and one-time token', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(420, 840), (fixture) async {
+      await _tap(tester, find.byTooltip('展开导航'));
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _tap(tester, _key('ssh-tab-mcp'));
+      await _wait(tester, _key('mcp-address'));
+      expect(fixture.mcpReads, 1);
+      final address = tester.widget<TextField>(_key('mcp-address'));
+      expect(Uri.parse(address.controller!.text).path, '/mcp/ssh');
+      Finder checkbox(String name) =>
+          find.descendant(of: _key(name), matching: find.byType(Checkbox));
+      await _tap(tester, checkbox('mcp-enabled'));
+      await _tap(tester, checkbox('mcp-local-enabled'));
+      await tester.enterText(_key('mcp-local-name'), '测试本机');
+      expect(fixture.mutations, isEmpty);
+      await _tap(tester, _key('mcp-save'));
+      await _wait(tester, _key('mcp-token'));
+      expect(tester.widget<TextField>(_key('mcp-token')).obscureText, isTrue);
+      expect(fixture.mutations.single.path, '${_Fixture.sshPath}/mcp/settings');
+      expect(fixture.mutations.single.body, {
+        'enabled': true,
+        'generate_token': true,
+        'local_enabled': true,
+        'local_name': '测试本机',
+      });
+      await _tap(tester, _key('mcp-details'));
+      final preview = tester.widget<Text>(_key('mcp-preview')).data!;
+      expect(
+        preview.contains('ackwrap-ssh') && preview.contains('<MCP_TOKEN>'),
+        isTrue,
+      );
+      expect(preview.contains(_Fixture.mcpToken), isFalse);
+      await _tap(tester, _key('mcp-issue'));
+      await _wait(tester, find.text('更换 MCP Token？'));
+      await _action(tester, '取消');
+      expect(fixture.mutations, hasLength(1));
+      await _tap(tester, _key('ssh-tab-hosts'));
+      await _tap(tester, _key('ssh-tab-mcp'));
+      await _wait(tester, _key('mcp-address'));
+      expect(find.byKey(const ValueKey('mcp-token')), findsNothing);
+      expect(fixture.mcpReads, 3);
+    });
+  });
 }
 
 Finder _key(String value) => find.byKey(ValueKey(value));
@@ -274,14 +399,27 @@ class _Fixture {
   static const privateError = 'synthetic ignored raw error';
   static const entryPath = '/api/v1/advanced/node-exposures';
   static const sshPath = '/api/v1/advanced/ssh';
+  static const sshShare = 'ackwrap-ssh-v1.Zml4dHVyZQ';
+  static const sharePassword = 'synthetic-share-password';
+  static const mcpToken = 'synthetic-ssh-mcp-token-for-test-only';
   final HttpServer server;
   final mutations =
       <({String method, String path, Map<String, Object?> body})>[];
   final unexpected = <String>[];
   final trustRequests = <String>[];
   Map<String, Object?>? entry, credential, host;
+  final extraHosts = <Map<String, Object?>>[];
+  Map<String, Object?> mcp = {
+    'enabled': false,
+    'token_configured': false,
+    'local_enabled': false,
+    'local_name': '本机',
+    'endpoint_path': '/mcp/ssh',
+  };
   int unauthorized = 0, listReads = 0;
+  int mcpReads = 0;
   bool hide = false, enabledNodesOnly = false;
+  bool loseImportResponse = false;
   String? trusted;
   String observed = firstFingerprint;
   String status = 'unknown';
@@ -342,9 +480,15 @@ class _Fixture {
       },
       ('GET', '$sshPath/credentials') => [?(credential)],
       ('POST', '$sshPath/credentials') => _saveCredential(body),
-      ('GET', '$sshPath/hosts') => [if (host != null) _viewHost()],
+      ('GET', '$sshPath/hosts') => [
+        for (final other in extraHosts) _viewHost(other),
+        if (host != null) _viewHost(),
+      ],
       ('POST', '$sshPath/hosts') ||
       ('PUT', '$sshPath/hosts/4') => _saveHost(body),
+      ('POST', '$sshPath/hosts/share') => _shareHosts(body),
+      ('GET', '$sshPath/mcp/settings') => _readMcp(),
+      ('PUT', '$sshPath/mcp/settings') => _saveMcp(body),
       ('GET', '$sshPath/hosts/4/host-key') => _keyPayload(trusted!),
       ('POST', '$sshPath/hosts/4/host-key/trust') => _trust('trust', body),
       ('POST', '$sshPath/hosts/4/host-key/rotate') => _trust('rotate', body),
@@ -355,6 +499,8 @@ class _Fixture {
       await _reply(request, result);
     } else if (method == 'POST' && path == '$sshPath/hosts/4/test') {
       await _testHost(request);
+    } else if (method == 'POST' && path == '$sshPath/hosts/import') {
+      await _importHosts(request, body);
     } else if (method == 'DELETE' && path == '$sshPath/credentials/3') {
       await _reply(request, {
         'error': {'code': 'SSH_RESOURCE_IN_USE', 'message': privateError},
@@ -413,6 +559,7 @@ class _Fixture {
     'name': body['name'],
     'auth_type': body['auth_type'],
     'has_secret': true,
+    'updated_at': 1760000000000,
   };
 
   Object _saveHost(Map<String, Object?> body) {
@@ -429,13 +576,79 @@ class _Fixture {
     return _viewHost();
   }
 
-  Object _viewHost() => {
-    ...host!,
+  Map<String, Object?> _viewHost([Map<String, Object?>? item]) => {
+    ...(item ?? host!),
     if (hide) ...{'host': '***', 'host_hidden': true},
     'host_key_status': trusted == null ? 'unknown' : 'trusted',
     'last_status': status,
     'last_latency_ms': status == 'available' ? 19 : 0,
+    'last_checked_at': status == 'unknown' ? 0 : 1760000000000,
   };
+
+  void seedHosts() {
+    _saveCredential({'name': '测试凭据', 'auth_type': 'password'});
+    _saveHost({
+      'name': '第一台测试主机',
+      'group_name': '',
+      'host': 'fixture.invalid',
+      'port': 22,
+      'username': 'fixture-user',
+      'credential_id': 3,
+      'terminal_type': 'xterm-256color',
+      'connection_mode': 'direct',
+      'enabled': true,
+      'notes': '',
+    });
+    extraHosts.add({...host!, 'id': 5, 'name': '第二台测试主机'});
+  }
+
+  Object _shareHosts(Map<String, Object?> body) {
+    if (body['password'] != sharePassword) {
+      unexpected.add('Incorrect share input');
+    }
+    return {'code': sshShare, 'host_count': (body['host_ids'] as List).length};
+  }
+
+  Future<void> _importHosts(
+    HttpRequest request,
+    Map<String, Object?> body,
+  ) async {
+    if (body['code'] != sshShare) unexpected.add('Incorrect import input');
+    if (body['password'] != sharePassword) {
+      await _reply(request, {
+        'error': {'code': 'SSH_SHARE_DECRYPT_FAILED', 'message': privateError},
+      }, 400);
+      return;
+    }
+    if (loseImportResponse) {
+      extraHosts.insert(0, {...host!, 'id': 7, 'name': '回执丢失的测试主机'});
+      await _reply(request, null, 502);
+      return;
+    }
+    extraHosts.insert(0, {...host!, 'id': 6, 'name': '导入的测试主机'});
+    await _reply(request, {
+      'success': true,
+      'host_count': 1,
+      'converted_to_direct_count': 1,
+    });
+  }
+
+  Object _readMcp() {
+    mcpReads++;
+    return mcp;
+  }
+
+  Object _saveMcp(Map<String, Object?> body) {
+    final generate = body['generate_token'] == true;
+    mcp = {
+      ...mcp,
+      'enabled': body['enabled'],
+      'local_enabled': body['local_enabled'],
+      'local_name': body['local_name'],
+      if (generate) 'token_configured': true,
+    };
+    return {...mcp, if (generate) 'token': mcpToken};
+  }
 
   Future<void> _testHost(HttpRequest request) async {
     if (observed == trusted) {

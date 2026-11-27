@@ -318,11 +318,13 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         icon: Icons.settings_input_antenna_rounded,
       ),
     },
-    DesktopPage.sshHosts => switch ((_sshHosts, _nodeEntries)) {
-      (final api?, final entries?) => SshHostsPage(
+    DesktopPage.sshHosts => switch ((_sshHosts, _nodeEntries, _settings)) {
+      (final api?, final entries?, final settings?) => SshHostsPage(
         key: ValueKey(session.connectionIdentity),
         api: api,
         entries: entries,
+        settings: settings,
+        endpoint: session.endpoint,
         refreshRevision: _refreshRevision,
       ),
       _ => const AckwrapEmptyState(

@@ -176,6 +176,7 @@ Widget advancedTextField(
     obscureText: secret,
     autocorrect: false,
     enableSuggestions: false,
+    enableIMEPersonalizedLearning: !secret,
     maxLines: lines,
     keyboardType: keyboardType,
     decoration: InputDecoration(hintText: hint),

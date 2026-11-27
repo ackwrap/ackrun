@@ -3,13 +3,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, SshHostKeyChallenge;
+import '../desktop_settings_api.dart' show DesktopSettingsApi, McpService;
 import '../node_entries_api.dart';
 import '../ssh_hosts_api.dart';
 import 'advanced_tool_widgets.dart';
+import 'settings_page.dart' show McpSettingsPane;
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 
 part 'ssh_host_forms.dart';
 part 'ssh_host_keys.dart';
+part 'ssh_host_tables.dart';
+part 'ssh_host_transfer.dart';
+
+enum _SshTab {
+  hosts('主机', Icons.computer_rounded),
+  credentials('凭据', Icons.key_outlined),
+  mcp('MCP 配置', Icons.cable_rounded);
+
+  const _SshTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
 
 typedef _SshWorkspace = ({
   bool hideAddress,
@@ -22,11 +37,15 @@ class SshHostsPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.entries,
+    required this.settings,
+    required this.endpoint,
     required this.refreshRevision,
   });
 
   final SshHostsApi api;
   final NodeEntriesApi entries;
+  final DesktopSettingsApi settings;
+  final Uri? endpoint;
   final int refreshRevision;
 
   @override
@@ -35,10 +54,12 @@ class SshHostsPage extends StatefulWidget {
 
 class _SshHostsPageState extends State<SshHostsPage> {
   final _dialogs = SourceDialogScope();
+  final _search = TextEditingController();
+  final _selectedHosts = <int>{};
   late Future<_SshWorkspace> _workspace = _load();
+  _SshTab _tab = _SshTab.hosts;
   bool _busy = false;
   bool _changingPrivacy = false;
-  String _search = '';
 
   bool _active() => mounted;
 
@@ -66,6 +87,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
   @override
   void dispose() {
     _dialogs.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -104,7 +126,13 @@ class _SshHostsPageState extends State<SshHostsPage> {
     }
   }
 
-  Future<void> _editCredential([SshCredential? credential]) async {
+  Future<void> _createHost(List<SshCredential> credentials) async {
+    if (credentials.isNotEmpty) return _editHost(credentials);
+    final credential = await _editCredential();
+    if (mounted && credential != null) await _editHost([credential]);
+  }
+
+  Future<SshCredential?> _editCredential([SshCredential? credential]) async {
     final result = await _dialogs.show<SshCredential>(
       context,
       (_) => _SshCredentialEditor(
@@ -117,6 +145,31 @@ class _SshHostsPageState extends State<SshHostsPage> {
       _reload();
       _feedback(credential == null ? 'SSH 凭据已创建。' : 'SSH 凭据已更新。');
     }
+    return result;
+  }
+
+  Future<void> _transfer([List<SshHost> hosts = const []]) async {
+    if (hosts.length > maxSshShareHosts) {
+      _feedback('单次最多分享 $maxSshShareHosts 台 SSH 主机。', error: true);
+      return;
+    }
+    final result = await _dialogs.show<SshHostImportResult>(
+      context,
+      (_) => _SshHostTransferDialog(
+        api: widget.api,
+        hosts: hosts,
+        active: _active,
+        onUncertainImport: _reload,
+      ),
+    );
+    if (!mounted || result == null) return;
+    _selectedHosts.clear();
+    _reload();
+    final direct = result.directCount;
+    _feedback(
+      '已导入 ${result.hostCount} 台 SSH 主机。'
+      '${direct == 0 ? '' : '其中 $direct 台已改为直连。'}请测试连接并核验主机指纹。',
+    );
   }
 
   Future<void> _remove({
@@ -226,211 +279,31 @@ class _SshHostsPageState extends State<SshHostsPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: _workspace,
-    builder: (context, snapshot) {
-      final data = snapshot.data;
-      final loaded =
-          !_changingPrivacy && snapshot.connectionState == ConnectionState.done;
-      final editable = loaded && data != null && !_busy;
-      return AdvancedToolScroll(
-        key: const ValueKey('ssh-hosts-page'),
-        children: [
-          AdvancedToolSection(
-            title: '主机列表',
-            description: '通过本机 Ackwrap 管理 SSH 主机和连接路径。',
-            actions: [
-              AckwrapActionButton(
-                label: '刷新列表',
-                icon: Icons.refresh_rounded,
-                onPressed: loaded && !_busy ? _reload : null,
-              ),
-              AckwrapActionButton(
-                label: '新增 SSH 主机',
-                icon: Icons.add_rounded,
-                variant: AckwrapButtonVariant.primary,
-                onPressed: editable && data.credentials.isNotEmpty
-                    ? () => _editHost(data.credentials)
-                    : null,
-              ),
-            ],
-            child: !loaded
-                ? const AckwrapEmptyState(
-                    message: '正在读取 SSH 主机…',
-                    loading: true,
-                  )
-                : data == null
-                ? AckwrapNotice(
-                    message:
-                        '读取 SSH 管理数据失败：${advancedToolError(snapshot.error)}',
-                    isError: true,
-                  )
-                : _hostList(data, editable),
-          ),
-          if (loaded && data != null)
-            AdvancedToolSection(
-              title: 'SSH 凭据',
-              description: '密码和私钥由后端保存，只显示凭据名称和类型。',
-              actions: [
-                AckwrapActionButton(
-                  label: '新建凭据',
-                  icon: Icons.add_rounded,
-                  onPressed: editable ? _editCredential : null,
-                ),
-              ],
-              child: _credentialTable(data.credentials, editable),
-            ),
-        ],
-      );
-    },
-  );
-
-  Widget _hostList(_SshWorkspace data, bool editable) {
-    final query = _search.trim().toLowerCase();
-    final hosts = data.hosts
-        .where(
-          (host) => [
-            host.name,
-            host.group,
-            ...host.tags,
-          ].any((value) => value.toLowerCase().contains(query)),
-        )
-        .toList(growable: false);
-    return Column(
-      spacing: 12,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_busy)
-          const LinearProgressIndicator(
-            minHeight: 2,
-            semanticsLabel: '正在处理 SSH 操作',
-          ),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: 240,
-              child: TextFormField(
-                initialValue: _search,
-                onChanged: (value) => setState(() => _search = value),
-                decoration: const InputDecoration(labelText: '按名称、分组或标签搜索'),
-              ),
-            ),
-            AckwrapActionButton(
-              label: data.hideAddress ? '显示主机地址' : '隐藏主机地址',
-              icon: data.hideAddress
-                  ? Icons.visibility_outlined
-                  : Icons.visibility_off_outlined,
-              onPressed: editable
-                  ? () => _changePrivacy(!data.hideAddress)
-                  : null,
-            ),
-          ],
-        ),
-        if (hosts.isEmpty)
-          AckwrapEmptyState(
-            icon: Icons.terminal_rounded,
-            message: query.isNotEmpty
-                ? '没有匹配的 SSH 主机。'
-                : data.credentials.isEmpty
-                ? '暂无 SSH 主机，请先新建凭据。'
-                : '暂无 SSH 主机。',
-          )
-        else
-          AckwrapTable(
-            columns: const [
-              ('名称 / 分组', 2),
-              ('地址', 2),
-              ('连接路径', 2),
-              ('状态', 2),
-              ('操作', 2),
-            ],
-            rowCount: hosts.length,
-            minimumWidth: 770,
-            shrinkWrap: true,
-            cells: (_, index) {
-              final host = hosts[index];
-              return [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AckwrapTableText(host.name, strong: true),
-                    if (host.group.isNotEmpty) AckwrapTableText(host.group),
-                  ],
-                ),
-                AckwrapTableText(data.hideAddress ? '地址已隐藏' : host.address),
-                AckwrapTableText(host.connectionLabel),
-                _status(host),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: _hostActions(host, data.credentials, editable),
-                ),
-              ];
-            },
-            compactRow: (_, index) {
-              final host = hosts[index];
-              return AckwrapTableCard(
-                title: host.name,
-                trailing: _status(host),
-                fields: [
-                  if (host.group.isNotEmpty)
-                    AckwrapTableField('分组', Text(host.group)),
-                  AckwrapTableField(
-                    '地址',
-                    Text(data.hideAddress ? '地址已隐藏' : host.address),
-                  ),
-                  AckwrapTableField('连接路径', Text(host.connectionLabel)),
-                  AckwrapTableField('凭据', Text(host.credentialName)),
-                ],
-                actions: _hostActions(host, data.credentials, editable),
-              );
-            },
-          ),
-      ],
-    );
-  }
-
-  Widget _status(SshHost host) => AckwrapStatusPill(
-    label: !host.enabled
-        ? '已停用'
-        : switch (host.status) {
-            'available' => '可用 · ${host.latency} ms',
-            'unavailable' => '连接失败',
-            'host_key_pending' => '待确认指纹',
-            _ => '未测试',
-          },
-    highlight: host.enabled && host.status == 'available',
-    isError: host.enabled && host.status == 'unavailable',
-  );
-
   List<Widget> _hostActions(
     SshHost host,
     List<SshCredential> credentials,
     bool editable,
   ) => [
-    AckwrapIconAction(
-      label: '测试 SSH 连接',
-      icon: Icons.network_check_rounded,
-      size: AckwrapButtonSize.row,
-      onPressed: editable && host.enabled ? () => _testHost(host) : null,
-    ),
-    if (host.keyTrusted)
-      AckwrapIconAction(
-        label: '查看主机指纹',
-        icon: Icons.fingerprint_rounded,
+    Tooltip(
+      message: '测试 SSH 连接',
+      child: AckwrapActionButton(
+        label: '测试',
+        icon: Icons.play_arrow_rounded,
         size: AckwrapButtonSize.row,
-        onPressed: editable ? () => _showHostKey(host) : null,
+        onPressed: editable && host.enabled ? () => _testHost(host) : null,
       ),
+    ),
     AckwrapIconAction(
       label: '编辑 SSH 主机',
       icon: Icons.edit_outlined,
       size: AckwrapButtonSize.row,
       onPressed: editable ? () => _editHost(credentials, host) : null,
+    ),
+    AckwrapIconAction(
+      label: '加密分享主机',
+      icon: Icons.share_outlined,
+      size: AckwrapButtonSize.row,
+      onPressed: editable ? () => _transfer([host]) : null,
     ),
     AckwrapIconAction(
       label: '删除 SSH 主机',
@@ -441,71 +314,266 @@ class _SshHostsPageState extends State<SshHostsPage> {
           ? () => _remove(
               title: 'SSH 主机',
               message: '确定删除「${host.name}」？已保存的凭据不会随主机删除。',
-              action: () => widget.api.removeHost(host.id),
+              action: () async {
+                await widget.api.removeHost(host.id);
+                _selectedHosts.remove(host.id);
+              },
             )
           : null,
     ),
   ];
 
-  Widget _credentialTable(List<SshCredential> items, bool editable) {
-    if (items.isEmpty) {
-      return const AckwrapEmptyState(
-        icon: Icons.key_outlined,
-        message: '暂无 SSH 凭据。',
+  List<Widget> _credentialActions(SshCredential item, bool editable) => [
+    AckwrapIconAction(
+      label: '编辑凭据',
+      icon: Icons.edit_outlined,
+      size: AckwrapButtonSize.row,
+      onPressed: editable ? () => _editCredential(item) : null,
+    ),
+    AckwrapIconAction(
+      label: '删除凭据',
+      icon: Icons.delete_outline,
+      size: AckwrapButtonSize.row,
+      variant: AckwrapButtonVariant.danger,
+      onPressed: editable
+          ? () => _remove(
+              title: 'SSH 凭据',
+              message: '确定删除「${item.name}」？仍被主机引用的凭据无法删除。',
+              action: () => widget.api.removeCredential(item.id),
+            )
+          : null,
+    ),
+  ];
+
+  Widget _toolbar(
+    _SshWorkspace? data,
+    List<SshHost> selected, {
+    required bool loaded,
+  }) {
+    final editable = data != null && loaded && !_busy;
+    final hidden = data?.hideAddress == true;
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (_tab != _SshTab.mcp)
+          AckwrapIconAction(
+            label: '刷新列表',
+            icon: Icons.refresh_rounded,
+            size: AckwrapButtonSize.toolbar,
+            onPressed: loaded && !_busy ? _reload : null,
+          ),
+        Semantics(
+          toggled: hidden,
+          child: AckwrapActionButton(
+            label: hidden ? 'IP 已隐藏' : '隐藏 IP',
+            icon: hidden
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            size: AckwrapButtonSize.toolbar,
+            onPressed: editable ? () => _changePrivacy(!hidden) : null,
+          ),
+        ),
+        if (_tab == _SshTab.hosts) ...[
+          AckwrapActionButton(
+            label: '导入主机',
+            icon: Icons.file_upload_outlined,
+            size: AckwrapButtonSize.toolbar,
+            onPressed: editable ? _transfer : null,
+          ),
+          if (selected.isNotEmpty)
+            AckwrapActionButton(
+              label: '分享选中（${selected.length}）',
+              icon: Icons.share_outlined,
+              size: AckwrapButtonSize.toolbar,
+              onPressed: editable ? () => _transfer(selected) : null,
+            ),
+          AckwrapActionButton(
+            label: '新增主机',
+            icon: Icons.add_rounded,
+            size: AckwrapButtonSize.toolbar,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: editable ? () => _createHost(data.credentials) : null,
+          ),
+        ],
+        if (_tab == _SshTab.credentials)
+          AckwrapActionButton(
+            label: '新增凭据',
+            icon: Icons.add_rounded,
+            size: AckwrapButtonSize.toolbar,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: editable ? _editCredential : null,
+          ),
+      ],
+    );
+  }
+
+  Widget _list(
+    _SshWorkspace? data,
+    Object? error,
+    List<SshHost> hosts,
+    bool loaded,
+  ) {
+    if (!loaded) {
+      return const AckwrapEmptyState(message: '正在读取 SSH 列表…', loading: true);
+    }
+    if (data == null) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: AckwrapNotice(
+          message: '读取 SSH 列表失败：${advancedToolError(error)}',
+          isError: true,
+          actionLabel: '重试',
+          onAction: _reload,
+        ),
       );
     }
-    List<Widget> actions(SshCredential item) => [
-      AckwrapIconAction(
-        label: '编辑凭据',
-        icon: Icons.edit_outlined,
-        size: AckwrapButtonSize.row,
-        onPressed: editable ? () => _editCredential(item) : null,
-      ),
-      AckwrapIconAction(
-        label: '删除凭据',
-        icon: Icons.delete_outline,
-        size: AckwrapButtonSize.row,
-        variant: AckwrapButtonVariant.danger,
-        onPressed: editable
-            ? () => _remove(
-                title: 'SSH 凭据',
-                message: '确定删除「${item.name}」？仍被主机引用的凭据无法删除。',
-                action: () => widget.api.removeCredential(item.id),
-              )
-            : null,
-      ),
-    ];
-    return AckwrapTable(
-      columns: const [('名称', 3), ('类型', 1), ('公钥指纹', 4), ('操作', 1)],
-      rowCount: items.length,
-      minimumWidth: 675,
-      shrinkWrap: true,
-      cells: (_, index) {
-        final item = items[index];
-        return [
-          AckwrapTableText(item.name, strong: true),
-          AckwrapTableText(item.authType.label),
-          AckwrapTableText(item.fingerprint ?? '—'),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 4,
-            runSpacing: 4,
-            children: actions(item),
+    if (_tab == _SshTab.credentials) {
+      return _SshCredentialTable(
+        credentials: data.credentials,
+        actions: (item) => _credentialActions(item, !_busy),
+      );
+    }
+    final table = _SshHostTable(
+      hosts: hosts,
+      emptyMessage: _search.text.trim().isNotEmpty
+          ? '没有匹配的 SSH 主机。'
+          : '暂无 SSH 主机。新增主机时可以创建登录凭据。',
+      hidden: data.hideAddress,
+      selected: _selectedHosts,
+      onToggle: _busy
+          ? null
+          : (ids, selected) => setState(() {
+              if (selected) {
+                _selectedHosts.addAll(ids);
+              } else {
+                _selectedHosts.removeAll(ids);
+              }
+            }),
+      onShowKey: _busy ? null : _showHostKey,
+      actions: (host) => _hostActions(host, data.credentials, !_busy),
+    );
+    if (data.hosts.isEmpty && _search.text.isEmpty) return table;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SizedBox(
+            width: 216,
+            child: TextField(
+              key: const ValueKey('ssh-host-search'),
+              controller: _search,
+              onChanged: (_) => setState(_selectedHosts.clear),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search_rounded, size: 16),
+                hintText: '按名称、分组或标签搜索',
+              ),
+            ),
           ),
-        ];
-      },
-      compactRow: (_, index) {
-        final item = items[index];
-        return AckwrapTableCard(
-          title: item.name,
-          trailing: Text(item.authType.label),
-          fields: [
-            if (item.fingerprint case final fingerprint?)
-              AckwrapTableField('公钥指纹', Text(fingerprint)),
-          ],
-          actions: actions(item),
-        );
-      },
+        ),
+        Expanded(child: table),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Padding(
+      key: const ValueKey('ssh-hosts-page'),
+      padding:
+          WorkspacePageInsets.maybeOf(context) ??
+          WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width),
+      child: DefaultTabController(
+        length: _SshTab.values.length,
+        child: FutureBuilder(
+          future: _workspace,
+          builder: (context, snapshot) {
+            final data = snapshot.data;
+            final loaded =
+                !_changingPrivacy &&
+                snapshot.connectionState == ConnectionState.done;
+            final query = _search.text.trim().toLowerCase();
+            final hosts =
+                data?.hosts
+                    .where(
+                      (host) => [
+                        host.name,
+                        host.group,
+                        ...host.tags,
+                      ].any((value) => value.toLowerCase().contains(query)),
+                    )
+                    .toList(growable: false) ??
+                const <SshHost>[];
+            final selected = hosts
+                .where((host) => _selectedHosts.contains(host.id))
+                .toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _toolbar(data, selected, loaded: loaded),
+                const SizedBox(height: 8),
+                ExcludeFocus(
+                  excluding: _busy,
+                  child: IgnorePointer(
+                    ignoring: _busy,
+                    child: TabBar(
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      dividerColor: t.line,
+                      indicatorColor: t.accent,
+                      labelColor: t.accent,
+                      unselectedLabelColor: t.secondary,
+                      onTap: (index) =>
+                          setState(() => _tab = _SshTab.values[index]),
+                      tabs: [
+                        for (final tab in _SshTab.values)
+                          Tab(
+                            key: ValueKey('ssh-tab-${tab.name}'),
+                            height: t.controlHeight(42),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                Icon(tab.icon, size: 15),
+                                Text(tab.label),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: 2,
+                  child: _busy
+                      ? const LinearProgressIndicator(
+                          semanticsLabel: '正在处理 SSH 操作',
+                        )
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: _tab == _SshTab.mcp
+                      ? SingleChildScrollView(
+                          child: McpSettingsPane(
+                            key: ValueKey(widget.refreshRevision),
+                            api: widget.settings,
+                            endpoint: widget.endpoint,
+                            service: McpService.ssh,
+                          ),
+                        )
+                      : _list(data, snapshot.error, hosts, loaded),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }

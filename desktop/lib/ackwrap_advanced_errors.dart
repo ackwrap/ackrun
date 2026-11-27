@@ -99,6 +99,10 @@ Future<ApiException> _advancedHttpError(
         'SSH_CONNECT_FAILED' => '无法连接 SSH 主机，请检查地址、端口和网络。',
         'SSH_CONNECT_TIMEOUT' => 'SSH 连接超时。',
         'SSH_AUTH_FAILED' => 'SSH 认证失败，请检查用户名和凭据。',
+        'SSH_SHARE_INVALID' => 'SSH 主机分享码无效或版本不受支持。',
+        'SSH_SHARE_DECRYPT_FAILED' => '无法解密分享码，请核对分享码和密码。',
+        'SSH_SHARE_PASSWORD_INVALID' => '分享密码至少需要 8 个字符，且不能超过 256 字节。',
+        'SSH_SHARE_TOO_LARGE' || 'SSH_REQUEST_TOO_LARGE' => 'SSH 数据超过大小限制。',
         'SSH_HOST_KEY_UNKNOWN' ||
         'SSH_HOST_KEY_CHANGED' => '无法读取待确认的主机指纹，连接已阻止。',
         'SSH_HOST_KEY_CHALLENGE_INVALID' ||

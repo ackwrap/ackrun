@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'ackwrap_api.dart'
     show ApiException, ManagementRoute, SshHostKeyChallenge;
 import 'workspace_request.dart';
+
+part 'ssh_host_sharing_api.dart';
 
 enum SshAuthType {
   password('password', '密码'),
@@ -16,6 +20,7 @@ typedef SshCredential = ({
   SshAuthType authType,
   bool hasSecret,
   String? fingerprint,
+  DateTime? updatedAt,
 });
 
 typedef SshHostKey = ({String type, String fingerprint});
@@ -41,6 +46,7 @@ class SshHost {
     required this.status,
     required this.latency,
     required this.viaEntry,
+    required this.checkedAt,
   });
 
   final int id, port, credentialId, latency;
@@ -49,15 +55,18 @@ class SshHost {
   final String terminalType, notes, status;
   final bool enabled, addressHidden, keyTrusted, viaEntry;
   final List<String> tags;
+  final DateTime? checkedAt;
 
   String get address {
     if (addressHidden) return '地址已隐藏';
     return '${host.contains(':') && !host.startsWith('[') ? '[$host]' : host}:$port';
   }
 
-  String get connectionLabel => viaEntry
-      ? '节点入口 · ${entryName.isEmpty ? '入口 #$entryId' : entryName}'
-      : '直连';
+  String get connectionLabel {
+    if (!viaEntry) return '直连';
+    if (entryName.isNotEmpty) return '节点入口 · $entryName';
+    return entryId == null ? '节点入口不可用' : '节点入口 #$entryId';
+  }
 }
 
 class SshHostsApi {
@@ -206,6 +215,7 @@ class SshHostsApi {
             : SshAuthType.privateKey,
         hasSecret: hasSecret,
         fingerprint: _optionalText(data['key_fingerprint']),
+        updatedAt: _date(data['updated_at']),
       );
     }
     throw _invalid;
@@ -244,7 +254,7 @@ class SshHostsApi {
         id: id,
         name: name,
         group: group,
-        host: host,
+        host: data['host_hidden'] == true ? '' : host,
         addressHidden: data['host_hidden'] == true,
         port: port,
         username: username,
@@ -265,6 +275,7 @@ class SshHostsApi {
         status: status,
         latency: latency,
         viaEntry: mode == 'node_exposure',
+        checkedAt: _date(data['last_checked_at']),
       );
     }
     throw _invalid;
@@ -289,4 +300,10 @@ class SshHostsApi {
   }
 
   static String? _optionalText(Object? value) => value is String ? value : null;
+
+  static DateTime? _date(Object? value) => switch (value) {
+    final int ms when ms > 0 && ms <= 8640000000000000 =>
+      DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+    _ => null,
+  };
 }
