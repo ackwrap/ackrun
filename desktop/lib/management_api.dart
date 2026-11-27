@@ -1,3 +1,5 @@
+import 'config_preview_values.dart';
+
 class TrafficSample {
   const TrafficSample({required this.up, required this.down});
 
@@ -205,17 +207,42 @@ enum ConfigModule {
   experimental,
 }
 
-/// A safe projection of a validated candidate, not the generated JSON.
+/// Read-only details of the validated candidate for local preview and copy.
 class ConfigGenerationPreview {
-  const ConfigGenerationPreview(
-    this.counts, {
-    this.logLevel,
-    this.logTimestamp,
+  ConfigGenerationPreview(
+    Map<String, Object?> config, {
+    String? managementToken,
+  }) : config = configPreviewValues(config, managementToken: managementToken);
+
+  final Map<String, Object?> config;
+
+  late final counts = Map<ConfigModule, int>.unmodifiable({
+    for (final module in ConfigModule.values)
+      module: switch (moduleData(module)) {
+        List<Object?> values => values.length,
+        Map<String, Object?> values =>
+          module == ConfigModule.experimental ? values.length : 1,
+        _ => 0,
+      },
   });
 
-  final Map<ConfigModule, int> counts;
-  final String? logLevel;
-  final bool? logTimestamp;
+  Object? moduleData(ConfigModule module) => switch (module) {
+    ConfigModule.routingRules => _field('route', 'rules'),
+    ConfigModule.ruleSets => _field('route', 'rule_set'),
+    ConfigModule.dnsServers => _field('dns', 'servers'),
+    ConfigModule.dnsRules => _field('dns', 'rules'),
+    _ => config[module.name],
+  };
+
+  Object? _field(String section, String key) => switch (config[section]) {
+    final Map<String, Object?> value => value[key],
+    _ => null,
+  };
+
+  String? get logLevel => switch (_field('log', 'level')) {
+    final String level when configLogLevels.contains(level) => level,
+    _ => null,
+  };
 }
 
 abstract interface class DesktopConfigApi implements ModeSettingsApi {

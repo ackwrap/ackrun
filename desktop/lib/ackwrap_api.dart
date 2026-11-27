@@ -876,41 +876,11 @@ class AckwrapApi
     if (data case {'valid': false}) {
       throw const ConfigValidationException();
     }
-    // Only fixed fields and counts cross into the UI. Neither errors nor
-    // generated values like names, addresses, paths or secrets are retained.
     if (data case {
       'valid': true,
       'config': final Map<String, Object?> config,
     }) {
-      final route = config['route'];
-      final dns = config['dns'];
-      final log = config['log'];
-      final experimental = config['experimental'];
-      Object? get(Object? value, String key) =>
-          value is Map<String, Object?> ? value[key] : null;
-      int count(Object? value) => value is List<Object?> ? value.length : 0;
-      final level = get(log, 'level');
-      final timestamp = get(log, 'timestamp');
-      return ConfigGenerationPreview(
-        Map.unmodifiable({
-          ConfigModule.log: log is Map ? 1 : 0,
-          ConfigModule.inbounds: count(config['inbounds']),
-          ConfigModule.outbounds: count(config['outbounds']),
-          ConfigModule.endpoints: count(config['endpoints']),
-          ConfigModule.routingRules: count(get(route, 'rules')),
-          ConfigModule.ruleSets: count(get(route, 'rule_set')),
-          ConfigModule.dnsServers: count(get(dns, 'servers')),
-          ConfigModule.dnsRules: count(get(dns, 'rules')),
-          ConfigModule.ntp: config['ntp'] is Map ? 1 : 0,
-          ConfigModule.experimental: experimental is Map
-              ? experimental.length
-              : 0,
-        }),
-        logLevel: level is String && configLogLevels.contains(level)
-            ? level
-            : null,
-        logTimestamp: timestamp is bool ? timestamp : null,
-      );
+      return ConfigGenerationPreview(config, managementToken: _token);
     }
     throw _invalidResponse;
   }

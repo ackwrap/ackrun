@@ -534,108 +534,171 @@ void main() {
     },
   );
 
-  test(
-    'generates a loopback candidate without saving or reloading it',
-    () async {
-      final calls = <String>[];
-      final bodies = <Map<String, Object?>>[];
-      var valid = true;
-      var defaults = _generateDefaults;
-      var candidateLevel = 'warn';
-      final DesktopConfigApi api = await _serve((request) async {
-        calls.add('${request.method} ${request.uri}');
-        expect(request.uri.path, '/api/v1/config/generate');
-        if (request.method == 'GET') {
-          await _json(request, defaults);
-        } else {
-          expect(request.method, 'POST');
-          bodies.add(await _body(request));
-          await _json(request, {
-            'valid': valid,
-            'config': {
-              'log': {
-                'level': candidateLevel,
-                'timestamp': true,
-                'output': _privateDetail,
-              },
-              'outbounds': [
-                {'password': _privateDetail},
-                {'server': _privateDetail},
-              ],
-              'route': {
-                'rules': [{}, {}, {}],
-              },
+  test('generates a loopback candidate without saving or reloading it', () async {
+    final calls = <String>[];
+    final bodies = <Map<String, Object?>>[];
+    var valid = true;
+    var defaults = _generateDefaults;
+    var candidateLevel = 'warn';
+    final DesktopConfigApi api = await _serve((request) async {
+      calls.add('${request.method} ${request.uri}');
+      expect(request.uri.path, '/api/v1/config/generate');
+      if (request.method == 'GET') {
+        await _json(request, defaults);
+      } else {
+        expect(request.method, 'POST');
+        bodies.add(await _body(request));
+        await _json(request, {
+          'valid': valid,
+          'config': {
+            'log': {
+              'level': candidateLevel,
+              'timestamp': true,
+              'output': 'logs/fixture.log',
             },
-            'error': _privateDetail,
-            'file_path': 'C:\\synthetic\\$_privateDetail',
-          });
-        }
-      });
+            'outbounds': [
+              {
+                'tag': 'fixture-node',
+                'server': 'edge.fixture.invalid',
+                'server_port': 443,
+                'password': _privateDetail,
+                'uuid': _privateDetail,
+                'transport': {
+                  'headers': {'Authorization': 'Bearer $_token'},
+                },
+              },
+              {
+                'type': 'selector',
+                'tag': 'proxy',
+                'outbounds': ['fixture-node'],
+              },
+            ],
+            'route': {
+              'rules': [
+                {
+                  'domain_suffix': ['fixture.invalid'],
+                  'outbound': 'proxy',
+                },
+                {'network': 'udp', 'outbound': 'direct'},
+                {'action': 'sniff'},
+                {
+                  'type': 'logical',
+                  'rules': [
+                    {
+                      'source_ip_cidr': ['192.0.2.7/32'],
+                    },
+                  ],
+                  'outbound': 'direct',
+                },
+              ],
+              'rule_set': [
+                {
+                  'type': 'remote',
+                  'url':
+                      'https://fixture:$_privateDetail@rules.fixture.invalid/set.srs?token=$_token',
+                },
+              ],
+              'final': 'proxy',
+            },
+          },
+          'error': _privateDetail,
+          'file_path': 'C:\\synthetic\\$_privateDetail',
+        });
+      }
+    });
 
-      final hints = await api.getGenerationDefaults();
-      expect(
-        hints.outbound,
-        isNull,
-      ); // custom labels are not echoed in the form
-      expect(hints.mixedPort, 7443);
-      expect(hints.logLevel, 'warn');
-      final preview = await api.generateConfiguration();
-      expect(preview.counts[ConfigModule.outbounds], 2);
-      expect(preview.counts[ConfigModule.routingRules], 3);
-      expect(preview.logLevel, 'warn');
-      expect(preview.logTimestamp, isTrue);
-      candidateLevel = _privateDetail;
-      final sanitized = await api.generateConfiguration(
-        mixedPort: 16800,
-        outbound: 'direct',
-        logLevel: 'info',
-        tunIpv4: '198.18.1.1/30',
-        tunIpv6: 'fd01::1/126',
-      );
-      expect(sanitized.logLevel, isNull);
-      valid = false;
-      await expectLater(
-        api.generateConfiguration(),
-        throwsA(_safeError(message: '未通过 sing-box 校验')),
-      );
-      // Unexpected values for known fields must not be sent back for generation.
-      defaults = {..._generateDefaults, 'inbound_port': '7443'};
-      await expectLater(api.generateConfiguration(), throwsA(_safeError()));
-      await expectLater(
-        api.generateConfiguration(mixedPort: 0),
-        throwsA(_safeError()),
-      );
-      await expectLater(
-        api.generateConfiguration(mixedPort: 65536),
-        throwsA(_safeError()),
-      );
-      await expectLater(
-        api.generateConfiguration(tunIpv4: 'fd00::1/126'),
-        throwsA(_safeError()),
-      );
-      expect(bodies, [
-        {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
-        {
-          ..._generateDefaults,
-          'inbound_listen': '127.0.0.1',
-          'inbound_port': 16800,
-          'default_outbound': 'direct',
-          'log_level': 'info',
-          'tun_ipv4_address': '198.18.1.1/30',
-          'tun_ipv6_address': 'fd01::1/126',
+    final hints = await api.getGenerationDefaults();
+    expect(hints.outbound, isNull); // custom labels are not echoed in the form
+    expect(hints.mixedPort, 7443);
+    expect(hints.logLevel, 'warn');
+    final preview = await api.generateConfiguration();
+    expect(preview.counts[ConfigModule.outbounds], 2);
+    expect(preview.counts[ConfigModule.routingRules], 3);
+    expect(preview.logLevel, 'warn');
+    expect(preview.moduleData(ConfigModule.log), {
+      'level': 'warn',
+      'timestamp': true,
+      'output': 'logs/fixture.log',
+    });
+    expect(preview.moduleData(ConfigModule.outbounds), [
+      {
+        'tag': 'fixture-node',
+        'server': 'edge.fixture.invalid',
+        'server_port': 443,
+        'password': '[REDACTED]',
+        'uuid': '[REDACTED]',
+        'transport': {
+          'headers': {'Authorization': '[REDACTED]'},
         },
-        {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
-      ]);
-      expect(calls, [
+      },
+      {
+        'type': 'selector',
+        'tag': 'proxy',
+        'outbounds': ['fixture-node'],
+      },
+    ]);
+    expect(preview.moduleData(ConfigModule.ruleSets), [
+      {
+        'type': 'remote',
+        'url': 'https://rules.fixture.invalid/set.srs?[REDACTED]',
+      },
+    ]);
+    final details = jsonEncode(preview.config);
+    expect(details, contains('"final":"proxy"'));
+    expect(details, isNot(contains('192.0.2.7/32')));
+    expect(details, isNot(contains(_privateDetail)));
+    expect(details, isNot(contains(_token)));
+    candidateLevel = _privateDetail;
+    final sanitized = await api.generateConfiguration(
+      mixedPort: 16800,
+      outbound: 'direct',
+      logLevel: 'info',
+      tunIpv4: '198.18.1.1/30',
+      tunIpv6: 'fd01::1/126',
+    );
+    expect(sanitized.logLevel, isNull);
+    valid = false;
+    await expectLater(
+      api.generateConfiguration(),
+      throwsA(_safeError(message: '未通过 sing-box 校验')),
+    );
+    // Unexpected values for known fields must not be sent back for generation.
+    defaults = {..._generateDefaults, 'inbound_port': '7443'};
+    await expectLater(api.generateConfiguration(), throwsA(_safeError()));
+    await expectLater(
+      api.generateConfiguration(mixedPort: 0),
+      throwsA(_safeError()),
+    );
+    await expectLater(
+      api.generateConfiguration(mixedPort: 65536),
+      throwsA(_safeError()),
+    );
+    await expectLater(
+      api.generateConfiguration(tunIpv4: 'fd00::1/126'),
+      throwsA(_safeError()),
+    );
+    expect(bodies, [
+      {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
+      {
+        ..._generateDefaults,
+        'inbound_listen': '127.0.0.1',
+        'inbound_port': 16800,
+        'default_outbound': 'direct',
+        'log_level': 'info',
+        'tun_ipv4_address': '198.18.1.1/30',
+        'tun_ipv6_address': 'fd01::1/126',
+      },
+      {..._generateDefaults, 'inbound_listen': '127.0.0.1'},
+    ]);
+    expect(calls, [
+      'GET /api/v1/config/generate',
+      for (var i = 0; i < 3; i++) ...[
         'GET /api/v1/config/generate',
-        for (var i = 0; i < 3; i++) ...[
-          'GET /api/v1/config/generate',
-          'POST /api/v1/config/generate',
-        ],
-        'GET /api/v1/config/generate',
-      ]);
-    },
-  );
+        'POST /api/v1/config/generate',
+      ],
+      'GET /api/v1/config/generate',
+    ]);
+  });
 
   test(
     'selects, saves and backs up config with Go-compatible filenames',

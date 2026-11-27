@@ -425,24 +425,25 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     }
   }
 
-  void _showSummary(ConfigGenerationPreview preview) {
+  void _showFinalPreview(ConfigGenerationPreview preview) {
     if (_dialogs.isOpen) return;
     unawaited(
       _dialogs.show<void>(
         context,
-        (_) => _ConfigSummaryDialog(preview: preview, onCopy: _copySummary),
+        (_) =>
+            _FinalConfigPreviewDialog(preview: preview, onCopy: _copyPreview),
         dismissible: true,
       ),
     );
   }
 
-  Future<void> _copySummary(String text) async {
+  Future<void> _copyPreview(String text) async {
     try {
       await Clipboard.setData(ClipboardData(text: text));
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '已复制脱敏摘要。',
+          '已复制配置预览。',
           kind: AckwrapToastKind.success,
         );
       }
@@ -545,8 +546,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
               generating: _generating,
               onPreview: _busy || preview == null
                   ? null
-                  : () => _showSummary(preview),
-              onCopy: _copySummary,
+                  : () => _showFinalPreview(preview),
+              onCopy: _copyPreview,
             ),
             _ConfigSurface(
               child: Column(

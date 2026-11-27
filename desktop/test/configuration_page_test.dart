@@ -527,56 +527,77 @@ void main() {
     });
   }
 
-  testWidgets('paired modules and final dialog copy only the safe summary', (
-    tester,
-  ) async {
-    _setDesktopSize(tester);
-    final copied = <String>[];
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied.add((call.arguments as Map)['text'] as String);
-      }
-      return null;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    await tester.pumpWidget(_host(_FakeConfigApi()));
-    await tester.pumpAndSettle();
-    await _tap(tester, '生成完整配置');
-    final log = _key('config-module-toggle-log');
-    await _reveal(tester, log);
-    await tester.tap(log);
-    await tester.pumpAndSettle();
-    expect(_key('config-module-copy-log'), findsOneWidget);
-    expect(_key('config-module-copy-inbounds'), findsOneWidget);
-    expect(_key('config-module-copy-outbounds'), findsNothing);
-    expect(copied, isEmpty);
-    await _reveal(tester, _key('config-module-copy-log'));
-    await tester.tap(_key('config-module-copy-log'));
-    await tester.pumpAndSettle();
-    expect(copied.single, contains('"level": "info"'));
-    expect(copied.single, isNot(contains('inbounds')));
-    expect(_key('config-module-copy-inbounds'), findsOneWidget);
+  testWidgets(
+    'paired modules and final dialog show and copy sanitized details',
+    (tester) async {
+      _setDesktopSize(tester);
+      final copied = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(_host(_FakeConfigApi()));
+      await tester.pumpAndSettle();
+      await _tap(tester, '生成完整配置');
+      final log = _key('config-module-toggle-log');
+      await _reveal(tester, log);
+      await tester.tap(log);
+      await tester.pumpAndSettle();
+      expect(_key('config-module-copy-log'), findsOneWidget);
+      expect(_key('config-module-copy-inbounds'), findsOneWidget);
+      expect(_key('config-module-copy-outbounds'), findsNothing);
+      expect(copied, isEmpty);
+      await _reveal(tester, _key('config-module-copy-log'));
+      await tester.tap(_key('config-module-copy-log'));
+      await tester.pumpAndSettle();
+      expect(copied.single, contains('"level": "info"'));
+      expect(copied.single, isNot(contains('inbounds')));
+      expect(_key('config-module-copy-inbounds'), findsOneWidget);
 
-    await _tap(tester, '预览最终配置文件');
-    final panel = _key('config-summary-panel');
-    expect(panel, findsOneWidget);
-    expect(find.textContaining('不可作为 sing-box 配置使用'), findsOneWidget);
-    await _tap(tester, '复制摘要');
-    expect(copied.last, contains('"route"'));
-    expect(copied.last, contains('"servers": 2'));
-    expect(copied.last, isNot(contains('address')));
-    expect(copied.last, isNot(contains('password')));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(panel, findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(panel, findsOneWidget);
-  });
+      final outbounds = _key('config-module-toggle-outbounds');
+      await _reveal(tester, outbounds);
+      await tester.tap(outbounds);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: _key('config-module-code-outbounds'),
+          matching: find.textContaining('"server_port": 443'),
+        ),
+        findsOneWidget,
+      );
+      await _reveal(tester, _key('config-module-copy-outbounds'));
+      await tester.tap(_key('config-module-copy-outbounds'));
+      await tester.pumpAndSettle();
+      expect(copied.last, contains('"server": "edge.fixture.invalid"'));
+      expect(copied.last, contains('"password": "[REDACTED]"'));
+      expect(copied.last, isNot(contains('synthetic-preview-password')));
+
+      await _tap(tester, '预览最终配置文件');
+      final panel = _key('config-preview-panel');
+      expect(panel, findsOneWidget);
+      expect(find.textContaining('不可作为 sing-box 配置使用'), findsOneWidget);
+      await _tap(tester, '复制预览');
+      expect(copied.last, contains('"route"'));
+      expect(copied.last, contains('"domain_suffix"'));
+      expect(copied.last, contains('"listen_port": 7890'));
+      expect(copied.last, contains('"servers": ['));
+      expect(copied.last, contains('"server": "edge.fixture.invalid"'));
+      expect(copied.last, isNot(contains('synthetic-preview-password')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+    },
+  );
 
   testWidgets('exposes a safe validation failure and prevents a stale save', (
     tester,
@@ -814,16 +835,43 @@ class _FakeConfigApi implements DesktopConfigApi {
     generatedOutbounds.add(outbound);
     generatedTunIpv4.add(tunIpv4);
     if (generateError case final error?) throw error;
-    return ConfigGenerationPreview(
-      const {
-        ConfigModule.log: 1,
-        ConfigModule.routingRules: 3,
-        ConfigModule.dnsServers: 2,
-        ConfigModule.dnsRules: 1,
+    return ConfigGenerationPreview({
+      'log': {'level': ?logLevel, 'timestamp': true},
+      'inbounds': [
+        {'type': 'mixed', 'listen': '127.0.0.1', 'listen_port': mixedPort},
+      ],
+      'outbounds': [
+        {
+          'tag': 'fixture-node',
+          'server': 'edge.fixture.invalid',
+          'server_port': 443,
+          'password': 'synthetic-preview-password',
+        },
+      ],
+      'route': {
+        'rules': [
+          {
+            'domain_suffix': ['fixture.invalid'],
+            'outbound': 'proxy',
+          },
+          {'network': 'udp', 'outbound': 'direct'},
+          {'action': 'sniff'},
+        ],
+        'final': 'proxy',
       },
-      logLevel: logLevel,
-      logTimestamp: true,
-    );
+      'dns': {
+        'servers': [
+          {'tag': 'dns-fixture', 'type': 'local'},
+          {'tag': 'dns-system', 'type': 'local'},
+        ],
+        'rules': [
+          {
+            'domain': ['fixture.invalid'],
+            'server': 'dns-fixture',
+          },
+        ],
+      },
+    });
   }
 
   @override

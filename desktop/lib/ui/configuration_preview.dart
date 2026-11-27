@@ -88,26 +88,19 @@ enum _PreviewModule {
     log when preview.logLevel != null => 'level=${preview.logLevel}',
     dns when count(preview) > 0 =>
       '${preview.counts[ConfigModule.dnsRules] ?? 0} 条 DNS 规则',
-    ntp when count(preview) > 0 => '已启用（地址隐藏）',
+    ntp => switch (data(preview)) {
+      {'server': final String server} when server.isNotEmpty => server,
+      _ => description,
+    },
     _ => description,
   };
 
-  Object? summary(ConfigGenerationPreview preview) => switch (this) {
-    log =>
-      count(preview) == 0
-          ? null
-          : {'level': ?preview.logLevel, 'timestamp': ?preview.logTimestamp},
-    dns => {
-      'servers': count(preview),
-      'rules': preview.counts[ConfigModule.dnsRules] ?? 0,
-    },
-    ntp => {'enabled': count(preview) > 0},
-    _ => {'count': count(preview)},
-  };
+  Object? data(ConfigGenerationPreview preview) =>
+      this == dns ? preview.config['dns'] : preview.moduleData(module);
 }
 
 const _prettyJson = JsonEncoder.withIndent('  ');
-typedef _CopyConfigSummary = Future<void> Function(String);
+typedef _CopyConfigPreview = Future<void> Function(String);
 
 class _ConfigPreviewPanel extends StatefulWidget {
   const _ConfigPreviewPanel({
@@ -123,7 +116,7 @@ class _ConfigPreviewPanel extends StatefulWidget {
   final ({String message, bool invalid})? failure;
   final bool generating;
   final VoidCallback? onPreview;
-  final _CopyConfigSummary onCopy;
+  final _CopyConfigPreview onCopy;
 
   @override
   State<_ConfigPreviewPanel> createState() => _ConfigPreviewPanelState();
@@ -233,7 +226,7 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
         final action = SizedBox(
           width: actionWidth * scaled,
           child: OutlinedButton(
-            key: const ValueKey('config-summary-open'),
+            key: const ValueKey('config-preview-open'),
             focusNode: _previewFocus,
             style: ackwrapButtonStyle(context).copyWith(
               minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(22))),
@@ -353,7 +346,7 @@ class _ConfigModuleCard extends StatelessWidget {
   final ConfigGenerationPreview preview;
   final bool paired, expanded;
   final VoidCallback onToggle;
-  final _CopyConfigSummary onCopy;
+  final _CopyConfigPreview onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -380,8 +373,8 @@ class _ConfigModuleCard extends StatelessWidget {
                 ))
             .ceilToDouble()
             .clamp(24.0, double.infinity);
-    final summary = expanded
-        ? _prettyJson.convert({module.jsonKey: module.summary(preview)})
+    final code = expanded
+        ? _prettyJson.convert({module.jsonKey: module.data(preview)})
         : null;
     final copyWidth = scaler.scale(48);
     return Container(
@@ -453,7 +446,7 @@ class _ConfigModuleCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (summary != null)
+              if (code != null)
                 PositionedDirectional(
                   end: badgeWidth + 32, // Chevron (16) and two gaps (8 each).
                   top: 0,
@@ -462,15 +455,15 @@ class _ConfigModuleCard extends StatelessWidget {
                     key: ValueKey('config-module-copy-${module.jsonKey}'),
                     label: '复制',
                     size: AckwrapButtonSize.table,
-                    onPressed: () => onCopy(summary),
+                    onPressed: () => onCopy(code),
                   ),
                 ),
             ],
           ),
-          if (summary != null)
+          if (code != null)
             _ConfigCodePreview(
               key: ValueKey('config-module-code-${module.jsonKey}'),
-              code: summary,
+              code: code,
               minHeight: paired ? 234 : 154,
               maxHeight: 320,
             ),
@@ -514,43 +507,36 @@ class _ConfigDisclosure extends StatelessWidget {
   }
 }
 
-class _ConfigSummaryDialog extends StatelessWidget {
-  const _ConfigSummaryDialog({required this.preview, required this.onCopy});
+class _FinalConfigPreviewDialog extends StatelessWidget {
+  const _FinalConfigPreviewDialog({
+    required this.preview,
+    required this.onCopy,
+  });
 
   final ConfigGenerationPreview preview;
-  final _CopyConfigSummary onCopy;
+  final _CopyConfigPreview onCopy;
 
   @override
   Widget build(BuildContext context) {
-    final data = {
-      for (final module in _PreviewModule.values)
-        if (module != _PreviewModule.routingRules &&
-            module != _PreviewModule.ruleSets)
-          module.jsonKey: module.summary(preview),
-      'route': {
-        'rules': _PreviewModule.routingRules.summary(preview),
-        'rule_set': _PreviewModule.ruleSets.summary(preview),
-      },
-    };
-    final summary = _prettyJson.convert(data);
+    final code = _prettyJson.convert(preview.config);
     return AckwrapDialog(
-      panelKey: const ValueKey('config-summary-panel'),
-      title: const Text('最终配置文件（脱敏摘要）'),
+      panelKey: const ValueKey('config-preview-panel'),
+      title: const Text('最终配置文件（脱敏预览）'),
       width: 1152,
       focusClose: true,
       headerActions: [
-        AckwrapActionButton(label: '复制摘要', onPressed: () => onCopy(summary)),
+        AckwrapActionButton(label: '复制预览', onPressed: () => onCopy(code)),
       ],
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
           const _ConfigCaption(
-            '仅包含已校验配置的模块和计数，不含节点地址、凭据或文件路径，不可作为 sing-box 配置使用。',
+            '这是已校验配置的只读详情。凭据已遮蔽，设备规则请在 WebUI 查看；不可作为 sing-box 配置使用。',
           ),
           SizedBox(
             height: MediaQuery.sizeOf(context).height * .68,
-            child: _ConfigCodePreview(code: summary),
+            child: _ConfigCodePreview(code: code),
           ),
         ],
       ),
