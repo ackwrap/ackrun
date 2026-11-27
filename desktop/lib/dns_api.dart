@@ -413,7 +413,8 @@ class DnsException implements Exception {
   String toString() => message;
 }
 
-final _invalidResponse = DnsException(strings.dnsResponseFormatDoesNotMatch);
+DnsException get _invalidResponse =>
+    DnsException(strings.dnsResponseFormatDoesNotMatch);
 
 const dnsRemoteTypes = {'udp', 'tcp', 'tls', 'https', 'quic', 'h3'};
 const dnsEditableTypes = {...dnsRemoteTypes, 'local'};

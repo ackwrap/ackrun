@@ -39,9 +39,8 @@ class SourceFilterRulesApi {
 
   final WorkspaceRequest _request;
   static const _path = ['settings', 'node-filters'];
-  static final _invalidResponse = FormatException(
-    strings.nodeFilterRulesRespondInIncorrect,
-  );
+  static FormatException get _invalidResponse =>
+      FormatException(strings.nodeFilterRulesRespondInIncorrect);
 
   Future<List<SourceFilterRule>> list() async =>
       List.unmodifiable((await _rows()).map((row) => row.rule));

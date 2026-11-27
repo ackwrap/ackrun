@@ -29,7 +29,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
   final _path = TextEditingController();
   SshSftpDirectory? _directory;
   SshSftpEntry? _selected;
-  String? _pending, _notice, _error;
+  String Function()? _pending, _notice, _error;
 
   bool _active() => mounted && widget.active();
   bool get _busy => _pending != null;
@@ -47,7 +47,10 @@ class _SshSftpPaneState extends State<SshSftpPane> {
     super.dispose();
   }
 
-  Future<void> _operate(String label, Future<void> Function() action) async {
+  Future<void> _operate(
+    String Function() label,
+    Future<void> Function() action,
+  ) async {
     if (!_active() || _busy) return;
     setState(() {
       _pending = label;
@@ -57,7 +60,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
     try {
       await action();
     } catch (error) {
-      if (_active()) setState(() => _error = advancedToolError(error));
+      if (_active()) setState(() => _error = () => advancedToolError(error));
     } finally {
       if (_active()) setState(() => _pending = null);
     }
@@ -74,9 +77,9 @@ class _SshSftpPaneState extends State<SshSftpPane> {
   }
 
   Future<void> _navigate(String path) =>
-      _operate(strings.readingDirectory, () => _readDirectory(path));
+      _operate(() => strings.readingDirectory, () => _readDirectory(path));
 
-  Future<void> _updated(String path, String message) async {
+  Future<void> _updated(String path, String Function() message) async {
     if (!_active()) return;
     setState(() {
       _notice = message;
@@ -89,9 +92,9 @@ class _SshSftpPaneState extends State<SshSftpPane> {
         setState(() {
           _notice = null;
           _directory = null;
-          _error = strings.directoryRefresherFailed(
-            message.toString(),
-            (advancedToolError(error)).toString(),
+          _error = () => strings.directoryRefresherFailed(
+            message(),
+            advancedToolError(error),
           );
         });
       }
@@ -99,29 +102,29 @@ class _SshSftpPaneState extends State<SshSftpPane> {
   }
 
   Future<void> _nameAction({
-    required String title,
+    required String Function() title,
     required String directory,
     required Future<void> Function(String) apply,
     String initial = '',
-  }) => _operate(strings.processingSftpOperations, () async {
+  }) => _operate(() => strings.processingSftpOperations, () async {
     final changed = await _dialogs.show<bool>(
       context,
       (_) => _SftpNameDialog(
-        title: title,
+        title: title(),
         initial: initial,
         active: _active,
         apply: (name) => apply(sftpChildPath(directory, name)),
       ),
     );
     if (changed == true) {
-      await _updated(directory, strings.successful(title.toString()));
+      await _updated(directory, () => strings.successful(title()));
     }
   });
 
   void _create(String directory, {required bool folder}) {
     unawaited(
       _nameAction(
-        title: folder ? strings.newDirectory : strings.newFile,
+        title: () => folder ? strings.newDirectory : strings.newFile,
         directory: directory,
         apply: (path) => widget.api.create(path, directory: folder),
       ),
@@ -129,7 +132,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
   }
 
   Future<void> _remove(String directory, SshSftpEntry entry) => _operate(
-    strings.processingDeletion,
+    () => strings.processingDeletion,
     () async {
       final removed = await _dialogs.show<bool>(
         context,
@@ -153,12 +156,14 @@ class _SshSftpPaneState extends State<SshSftpPane> {
           },
         ),
       );
-      if (removed == true) await _updated(directory, strings.remoteFileDeleted);
+      if (removed == true) {
+        await _updated(directory, () => strings.remoteFileDeleted);
+      }
     },
   );
 
   Future<void> _editText(String directory, SshSftpEntry entry) =>
-      _operate(strings.readingText, () async {
+      _operate(() => strings.readingText, () async {
         final original = await widget.api.readText(entry.path);
         if (!mounted || !_active()) return;
         final saved = await _dialogs.show<bool>(
@@ -171,11 +176,13 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                 widget.api.writeText(entry.path, text, original.sha256),
           ),
         );
-        if (saved == true) await _updated(directory, strings.remoteTextSaved);
+        if (saved == true) {
+          await _updated(directory, () => strings.remoteTextSaved);
+        }
       });
 
   Future<void> _upload(SshSftpDirectory directory) =>
-      _operate(strings.uploadingFile, () async {
+      _operate(() => strings.uploadingFile, () async {
         final source = await FilePicker.pickFile(
           dialogTitle: strings.selectHostFileToUpload,
           windowsOptions: const WindowsOptions(lockParentWindow: true),
@@ -209,49 +216,48 @@ class _SshSftpPaneState extends State<SshSftpPane> {
         );
         await _updated(
           directory.path,
-          strings.uploaded((_sftpSize(written)).toString()),
+          () => strings.uploaded(_sftpSize(written)),
         );
       });
 
-  Future<void> _download(SshSftpEntry entry) =>
-      _operate(strings.downloadingFiles, () async {
-        final name = _sftpDownloadName(entry.name);
-        final folder = await FilePicker.pickDirectory(
-          dialogTitle: strings.selectToSaveFolder(name.toString()),
-          windowsOptions: const WindowsOptions(lockParentWindow: true),
-        );
-        if (!_active() || folder == null) return;
-        if (folder.scheme != 'file') {
-          throw ApiException(strings.selectYourOwnDirectory);
-        }
-        final destination = File.fromUri(
-          Directory.fromUri(folder).uri.resolveUri(Uri(pathSegments: [name])),
-        );
-        final original = await _fileState(destination);
-        if (!_active()) return;
-        if (original != null && !await _confirmReplace(name, remote: false)) {
-          return;
-        }
-        if (!_active()) return;
-        final written = await _downloadSftpFile(
-          widget.api,
-          entry,
-          destination,
-          original,
-          _active,
-        );
-        if (_active()) {
-          setState(
-            () => _notice = strings.downloaded((_sftpSize(written)).toString()),
-          );
-        }
-      });
+  Future<void> _download(SshSftpEntry entry) => _operate(
+    () => strings.downloadingFiles,
+    () async {
+      final name = _sftpDownloadName(entry.name);
+      final folder = await FilePicker.pickDirectory(
+        dialogTitle: strings.selectToSaveFolder(name.toString()),
+        windowsOptions: const WindowsOptions(lockParentWindow: true),
+      );
+      if (!_active() || folder == null) return;
+      if (folder.scheme != 'file') {
+        throw ApiException(strings.selectYourOwnDirectory);
+      }
+      final destination = File.fromUri(
+        Directory.fromUri(folder).uri.resolveUri(Uri(pathSegments: [name])),
+      );
+      final original = await _fileState(destination);
+      if (!_active()) return;
+      if (original != null && !await _confirmReplace(name, remote: false)) {
+        return;
+      }
+      if (!_active()) return;
+      final written = await _downloadSftpFile(
+        widget.api,
+        entry,
+        destination,
+        original,
+        _active,
+      );
+      if (_active()) {
+        setState(() => _notice = () => strings.downloaded(_sftpSize(written)));
+      }
+    },
+  );
 
   Future<bool> _confirmReplace(String name, {required bool remote}) async {
-    final target = remote ? strings.remote : strings.host;
-    return await _dialogs.show<bool>(
-          context,
-          (context) => AckwrapDialog(
+    return await _dialogs.show<bool>(context, (context) {
+          final target = remote ? strings.remote : strings.host;
+          return AckwrapDialog(
             size: AckwrapDialogSize.small,
             title: Text(strings.overwriteFiles(target.toString())),
             content: Text(
@@ -268,8 +274,8 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                 onPressed: () => Navigator.pop(context, true),
               ),
             ],
-          ),
-        ) ==
+          );
+        }) ==
         true;
   }
 
@@ -406,7 +412,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                       Icons.content_copy_outlined,
                       ready && selected != null && !selected.symlink
                           ? () => _nameAction(
-                              title: strings.copy,
+                              title: () => strings.copy,
                               initial: '${selected.name}.copy',
                               directory: directory.path,
                               apply: (path) =>
@@ -419,7 +425,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                       Icons.drive_file_rename_outline,
                       ready && selected != null
                           ? () => _nameAction(
-                              title: strings.rename,
+                              title: () => strings.rename,
                               initial: selected.name,
                               directory: directory.path,
                               apply: (path) =>
@@ -440,10 +446,10 @@ class _SshSftpPaneState extends State<SshSftpPane> {
             ),
           ),
           if (_error case final error?)
-            AckwrapNotice(message: error, isError: true),
-          if (_notice case final notice?) AckwrapNotice(message: notice),
+            AckwrapNotice(message: error(), isError: true),
+          if (_notice case final notice?) AckwrapNotice(message: notice()),
           if (_pending case final status?)
-            LinearProgressIndicator(minHeight: 2, semanticsLabel: status),
+            LinearProgressIndicator(minHeight: 2, semanticsLabel: status()),
           DecoratedBox(
             decoration: BoxDecoration(color: tokens.inset),
             child: Padding(
@@ -511,7 +517,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
               ),
               _ => AckwrapEmptyState(
                 message:
-                    _pending ??
+                    _pending?.call() ??
                     (directory == null
                         ? strings.displaysFilesAfterReadingDirectory
                         : strings.thisDirectoryEmpty),

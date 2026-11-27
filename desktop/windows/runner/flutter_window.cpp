@@ -85,7 +85,7 @@ bool FlutterWindow::OnCreate() {
           std::exchange(workbench_launch_, flutter::EncodableValue()));
       return;
     }
-    if (method == "setTrayLabels" && !main_window_) {
+    if (method == "setDesktopLanguage" && !main_window_) {
       const auto* arguments = call.arguments();
       const auto* labels = arguments
                                ? std::get_if<flutter::EncodableMap>(arguments)
@@ -96,6 +96,23 @@ bool FlutterWindow::OnCreate() {
       }
       tray_.SetLabels(Utf16Label(StringArgument(*labels, "open")),
                       Utf16Label(StringArgument(*labels, "quit")));
+      const auto locale = StringArgument(*labels, "locale");
+      if (!locale.empty()) {
+        for (const auto& entry : workbenches_) {
+          entry.second->SetWorkbenchLocale(locale);
+        }
+      }
+      result->Success();
+      return;
+    }
+    if (method == "setSshWorkbenchTitle" && main_window_) {
+      const auto* argument = call.arguments();
+      const auto* text =
+          argument ? std::get_if<std::string>(argument) : nullptr;
+      if (window && text) {
+        const auto title = Utf16Label(*text);
+        if (!title.empty()) SetWindowTextW(window, title.c_str());
+      }
       result->Success();
       return;
     }
@@ -175,6 +192,20 @@ bool FlutterWindow::OpenSshWorkbench(const flutter::EncodableValue& launch) {
   const HWND window = workbench->GetHandle();
   workbenches_.emplace(window, std::move(workbench));
   return true;
+}
+
+void FlutterWindow::SetWorkbenchLocale(const std::string& locale) {
+  if (closing_ || !window_channel_) return;
+  // A window that has not taken its launch data will read the latest locale
+  // even if its Flutter method handler has not started yet.
+  if (auto* launch = std::get_if<flutter::EncodableMap>(&workbench_launch_)) {
+    launch->insert_or_assign(flutter::EncodableValue("locale"),
+                             flutter::EncodableValue(locale));
+    return;
+  }
+  window_channel_->InvokeMethod(
+      "setSshWorkbenchLocale",
+      std::make_unique<flutter::EncodableValue>(locale));
 }
 
 void FlutterWindow::PrepareWorkbenchClose(HWND window) {

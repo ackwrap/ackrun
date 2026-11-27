@@ -77,6 +77,15 @@ class _CoreControlPanel extends StatelessWidget {
                     : null,
               ),
             ],
+            if (session.modeChangeBlockReason case final reason?) ...[
+              const SizedBox(height: 12),
+              AckwrapNotice(
+                message: reason,
+                isError: true,
+                actionLabel: strings.settings,
+                onAction: () => session.goTo(DesktopPage.settings),
+              ),
+            ],
             const SizedBox(height: 12),
             const Divider(height: 1),
             const SizedBox(height: 10),
@@ -192,9 +201,12 @@ class _ModeStrip extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (session.runtime?.isRunning == true)
+            if (session.runtime?.isRunning == true ||
+                session.modeChangeBlockReason != null)
               Tooltip(
-                message: strings.modeCanBeModifiedWhenCore,
+                message:
+                    session.modeChangeBlockReason ??
+                    strings.modeCanBeModifiedWhenCore,
                 child: Icon(
                   Icons.lock_outline_rounded,
                   size: 12,

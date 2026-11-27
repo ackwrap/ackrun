@@ -26,7 +26,7 @@ class DnsPage extends StatefulWidget {
 
 typedef _DnsCommit = Future<void> Function(Future<void> Function(DnsApi) write);
 
-final _writeNotice = strings.afterWritingHostAckwrapMayAutomatically;
+String get _writeNotice => strings.afterWritingHostAckwrapMayAutomatically;
 
 class _DnsPageState extends State<DnsPage> {
   final _scroll = ScrollController();

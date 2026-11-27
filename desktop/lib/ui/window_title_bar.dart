@@ -7,14 +7,15 @@ const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
 const windowsCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
 
-Future<void> setWindowsTrayLabels(String open, String quit) async {
+Future<void> syncWindowsDesktopLanguage() async {
   try {
-    await ackwrapWindowChannel.invokeMethod<void>('setTrayLabels', {
-      'open': open,
-      'quit': quit,
+    await ackwrapWindowChannel.invokeMethod<void>('setDesktopLanguage', {
+      'locale': desktopLocale.toLanguageTag(),
+      'open': strings.trayOpen,
+      'quit': strings.trayQuit,
     });
   } on PlatformException {
-    // The native caption still controls the window without a tray menu.
+    // Flutter's window language is available without the native runner.
   }
 }
 

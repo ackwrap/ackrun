@@ -18,13 +18,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('English desktop saves the next launch language locally', (
+  testWidgets('desktop changes language in place and persists the preference', (
     tester,
   ) async {
     final directory = Directory.systemTemp.createTempSync('ackwrap-language-');
     addTearDown(() => directory.deleteSync(recursive: true));
     final file = File('${directory.path}/language');
     final preference = DesktopLanguagePreference(file);
+    final dispatcher = tester.binding.platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('en', 'GB')];
+    addTearDown(dispatcher.clearLocalesTestValue);
     initializeDesktopLanguage(const [Locale('en', 'GB')]);
     addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
     final windowCalls = <MethodCall>[];
@@ -42,10 +45,14 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final api = _DashboardFakeApi();
+    var connections = 0;
     await tester.pumpWidget(
       AckwrapDesktopApp(
         initialEndpoint: 'http://127.0.0.1:18080',
-        apiFactory: (_, _) => api,
+        apiFactory: (_, _) {
+          connections++;
+          return api;
+        },
         languagePreference: preference,
         requestCustomCaption: true,
         probe: (_) async => (address: null, details: null, milliseconds: null),
@@ -58,8 +65,12 @@ void main() {
     expect(
       windowCalls.first,
       isMethodCall(
-        'setTrayLabels',
-        arguments: {'open': 'Open Ackwrap', 'quit': 'Exit Ackwrap Desktop'},
+        'setDesktopLanguage',
+        arguments: {
+          'locale': 'en',
+          'open': 'Open Ackwrap',
+          'quit': 'Exit Ackwrap Desktop',
+        },
       ),
     );
     await tester.tap(find.byKey(const ValueKey('desktop-nav-configuration')));
@@ -82,32 +93,91 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Display language'), findsOneWidget);
     final language = find.byKey(const ValueKey('desktop-language'));
-    await tester.ensureVisible(language);
-    await tester.tap(language);
-    await tester.pumpAndSettle();
-    expect(find.text('English'), findsWidgets);
-    await tester.tap(find.text('简体中文').hitTestable().last);
-    for (
-      var attempt = 0;
-      attempt < 25 && preference.preferred == null;
-      attempt++
-    ) {
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+    Future<void> selectLanguage(
+      String label,
+      Locale? expected,
+      String expectedHeading,
+    ) async {
+      await tester.ensureVisible(language);
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).hitTestable().last);
+      for (
+        var attempt = 0;
+        attempt < 50 && find.text(expectedHeading).evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final reloaded = DesktopLanguagePreference(file);
+        await reloaded.load();
+        expect(reloaded.preferred, expected);
+      });
     }
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      final reloaded = DesktopLanguagePreference(file);
-      await reloaded.load();
-      expect(reloaded.preferred, const Locale('zh'));
-    });
-    await tester.pumpAndSettle();
+
+    await selectLanguage('简体中文', const Locale('zh'), '显示语言');
+    expect(find.text('显示语言'), findsOneWidget);
+    expect(find.text('控制面板'), findsOneWidget);
+    expect(find.text('Display language'), findsNothing);
+    expect(
+      windowCalls.last,
+      isMethodCall(
+        'setDesktopLanguage',
+        arguments: {'locale': 'zh', 'open': '打开 Ackwrap', 'quit': '退出桌面端'},
+      ),
+    );
+    await selectLanguage('跟随系统', null, 'Display language');
     expect(find.text('Display language'), findsOneWidget);
+    expect((windowCalls.last.arguments as Map)['locale'], 'en');
+    dispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    await tester.pumpAndSettle();
+    expect(find.text('显示语言'), findsOneWidget);
+    expect((windowCalls.last.arguments as Map)['locale'], 'zh');
+    expect(connections, 1);
+    expect(api.eventAttempts, 1);
+    expect(api.closed, isFalse);
     tester.view.physicalSize = const Size(430, 820);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline language setting keeps the old choice if save fails', (
+    tester,
+  ) async {
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _FakeApi()
+      ..readRuntime = () async => throw const ApiException('fixture offline');
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:18080',
+        apiFactory: (_, _) => api,
+        languagePreference: DesktopLanguagePreference(null),
+        probe: _offlineProbe,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-nav-settings')));
+    await tester.pumpAndSettle();
+    final language = find.byKey(const ValueKey('desktop-language'));
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('简体中文').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not save the display language.'), findsOneWidget);
+    expect(tester.state<FormFieldState<String>>(language).value, '');
+    expect(find.text('Display language'), findsOneWidget);
+    expect(find.text('显示语言'), findsNothing);
   });
 
   test(
@@ -491,6 +561,49 @@ void main() {
     await tester.tap(find.text('确认切换'));
     await tester.pumpAndSettle();
     expect(api.modeWrites.last, (ManagedMode.inbound, 'tun'));
+    expect(api.coreWrites, isEmpty);
+  });
+
+  testWidgets('Windows TUN conflicts block mode changes until the core stops', (
+    tester,
+  ) async {
+    final api = _DashboardFakeApi()
+      ..runtime = _runtime('error')
+      ..inbound = 'tun_mixed'
+      ..inboundError = const ApiException(
+        'fixture backend detail',
+        statusCode: 409,
+      );
+    final mixed = find.byKey(const ValueKey((ManagedMode.inbound, 'mixed')));
+    final global = find.byKey(const ValueKey((ManagedMode.proxy, 'global')));
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final before = api.runtimeReads;
+    await tester.tap(mixed);
+    await tester.pumpAndSettle();
+    expect(api.modeWrites, [(ManagedMode.inbound, 'mixed')]);
+    expect(api.runtimeReads, greaterThan(before));
+    expect(api.inbound, 'tun_mixed');
+    expect(find.text(strings.windowsTunModeChangeBlocked), findsOneWidget);
+    expect(find.textContaining('fixture backend detail'), findsNothing);
+    expect(tester.widget<TextButton>(mixed).onPressed, isNull);
+    expect(tester.widget<TextButton>(global).onPressed, isNull);
+    await tester.tap(mixed);
+    await tester.pumpAndSettle();
+    expect(api.modeWrites, hasLength(1));
+
+    api
+      ..runtime = _runtime('stopped')
+      ..inboundError = null;
+    api.emit(const RealtimeEvent(type: 'core.status'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text(strings.windowsTunModeChangeBlocked), findsNothing);
+    await tester.tap(mixed);
+    await tester.pumpAndSettle();
+    expect(api.inbound, 'mixed');
+    expect(api.modeWrites, hasLength(2));
     expect(api.coreWrites, isEmpty);
   });
 
@@ -1394,6 +1507,7 @@ class _DashboardFakeApi extends _FakeApi
   int usageReads = 0;
   String inbound = 'mixed';
   String proxy = 'rule';
+  ApiException? inboundError;
   DashboardConnections connections = const DashboardConnections(
     activeCount: 0,
     uploadBytes: 0,
@@ -1411,6 +1525,7 @@ class _DashboardFakeApi extends _FakeApi
   @override
   Future<void> setInboundMode(String mode) async {
     modeWrites.add((ManagedMode.inbound, mode));
+    if (inboundError case final error?) throw error;
     inbound = mode;
   }
 

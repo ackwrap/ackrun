@@ -27,7 +27,7 @@ Future<void> showRestartSchedule(
   }
 }
 
-final _weekdays = [
+List<String> get _weekdays => [
   strings.sunday,
   strings.monday,
   strings.tuesday,

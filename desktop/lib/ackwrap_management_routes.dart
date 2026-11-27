@@ -6,9 +6,8 @@ typedef SshTerminalSend = void Function(String type, Map<String, Object?> data);
 /// Direct access to registered `/api/v1` routes. Existing feature APIs still
 /// own their form validation and DTOs; this facade owns the wire protocol.
 extension AckwrapManagementRoutes on AckwrapApi {
-  static final _badCall = ApiException(
-    strings.managementInterfaceNotValidForCall,
-  );
+  static ApiException get _badCall =>
+      ApiException(strings.managementInterfaceNotValidForCall);
   static const _sshTextLimit = 13 << 20;
   static const _uploadLimit = 512 << 20;
   static const _contentLimit = 32 << 20;

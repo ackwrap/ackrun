@@ -26,7 +26,11 @@ class SourceDialogScope {
     final route = DialogRoute<T>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
-      builder: builder,
+      builder: (context) {
+        // Rebuild the contents of an open dialog without replacing its route.
+        Localizations.localeOf(context);
+        return builder(context);
+      },
       barrierDismissible: dismissible,
       barrierColor: AckwrapTokens.of(context).overlay,
     );

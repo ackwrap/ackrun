@@ -20,9 +20,8 @@ class SshSessionsApi {
   final AckwrapApi _api;
   static final _id = RegExp(r'^[a-f0-9]{48}$');
   static final _sessionToken = RegExp(r'^[a-f0-9]{64}$');
-  static final _invalid = ApiException(
-    strings.sshSessionReturnsInvalidFormatting,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.sshSessionReturnsInvalidFormatting);
 
   Future<SshSession> create(int hostId, int columns, int rows) async {
     final data = await _api.callManagement(

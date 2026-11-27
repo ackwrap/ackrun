@@ -1,16 +1,18 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'generated/app_localizations.dart';
 
 export 'generated/app_localizations.dart' show AppLocalizations;
 
-final supportedDesktopLocales = AppLocalizations.supportedLocales;
-var _locale = supportedDesktopLocales.first;
-var _strings = lookupAppLocalizations(_locale);
+const supportedDesktopLocales = AppLocalizations.supportedLocales;
+final _locale = ValueNotifier(supportedDesktopLocales.first);
+var _strings = lookupAppLocalizations(_locale.value);
 
-Locale get desktopLocale => _locale;
+Locale get desktopLocale => _locale.value;
+ValueListenable<Locale> get desktopLocaleChanges => _locale;
 AppLocalizations get strings => _strings;
 String desktopLanguageName(Locale locale) =>
     lookupAppLocalizations(locale).languageName;
@@ -22,18 +24,17 @@ Locale? desktopLocaleForTag(String? tag) {
   return null;
 }
 
-/// One language for the lifetime of a desktop window's Flutter engine.
-///
-/// This also lets non-widget code format local validation errors without
-/// depending on a BuildContext or on the language of a server response.
+/// Select the language for this engine, including validation outside widgets.
 void initializeDesktopLanguage(
   List<Locale> systemLocales, {
   Locale? preferred,
 }) {
-  _locale =
+  final locale =
       preferred ??
       basicLocaleListResolution(systemLocales, supportedDesktopLocales);
-  _strings = lookupAppLocalizations(_locale);
+  if (locale == _locale.value) return;
+  _strings = lookupAppLocalizations(locale);
+  _locale.value = locale;
 }
 
 File? _preferenceFile() {

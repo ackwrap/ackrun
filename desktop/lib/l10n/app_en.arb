@@ -570,6 +570,7 @@
   "coreActivatedAutomatically": "The core is activated automatically.",
   "coreAndGeoSettings": "Core and Geo Settings",
   "coreAnomaly": "Core error",
+  "coreErrorModeChangeBlocked": "The backend blocked this mode change while the core is in an error state. Check the logs and try again once the core has stopped.",
   "coreErrorTunUnverified": "Core error; TUN has not been verified",
   "coreHasBeenStoppedAndMode": "The core has been stopped and the mode can be changed.",
   "coreLogs": "Core Logs",
@@ -1620,7 +1621,6 @@
   "keyWordExcludedAndSubsequentlyIncluded": "The key word is excluded and subsequently included in the key word at random.",
   "keywordsCannotContainConnectionAddressOr": "Keywords cannot contain a connection address or supporting documents.",
   "languageName": "English",
-  "languageRestart": "Restart Ackwrap Desktop to apply the language change.",
   "languageSaveFailed": "Could not save the display language.",
   "languageSetting": "Display language",
   "languageSystem": "Follow system",
@@ -3518,6 +3518,7 @@
   },
   "wildcardsNotSupportedInternationalizedDomainNames": "wildcards are not supported; internationalized domain names are filled in Ponycode.",
   "windowFailed": "Window action failed.",
+  "windowsTunModeChangeBlocked": "The backend blocked mode changes after a core error. If Windows denied TUN startup, turn off core auto-start under Settings → General, exit the backend normally, and start it again before switching to Mixed. TUN on Windows requires administrator privileges.",
   "windowsNetworkTakeover": "Windows Network Takeover",
   "wireAccessWillManage": "Wire access will manage {arg0}.",
   "@wireAccessWillManage": {

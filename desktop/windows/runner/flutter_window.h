@@ -8,6 +8,7 @@
 
 #include <map>
 #include <memory>
+#include <string>
 
 #include "desktop_tray.h"
 #include "win32_window.h"
@@ -32,6 +33,7 @@ class FlutterWindow : public Win32Window {
 
  private:
   bool OpenSshWorkbench(const flutter::EncodableValue& launch);
+  void SetWorkbenchLocale(const std::string& locale);
   void PrepareWorkbenchClose(HWND window);
 
   // The project to run.

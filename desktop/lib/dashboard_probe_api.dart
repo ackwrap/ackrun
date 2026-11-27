@@ -164,4 +164,5 @@ class DashboardProbeApi {
   }
 }
 
-final _invalidAddress = FormatException(strings.unrecognizedIpResponse);
+FormatException get _invalidAddress =>
+    FormatException(strings.unrecognizedIpResponse);

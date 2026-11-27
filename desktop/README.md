@@ -27,7 +27,7 @@ This preview connects to the backend for TUN and requires its configuration and 
 
 The native layout follows the [WebUI](../frontend/) with components from [ackwrap_ui](../packages/ackwrap_ui/). Narrow windows reflow the dashboard and subscription form. Wide subscription lists scroll horizontally and narrow lists use cards. Existing subscription links and filter patterns remain hidden. Blank edits preserve saved values. Bundled Twemoji render flags, and rule icons can be selected, searched, or pasted. Transient notifications leave controls clickable. Form and connection errors stay in place.
 
-The desktop follows the system language when possible and falls back to English. Choose **Settings > General > Display language** to use English or Simplified Chinese regardless of the system setting. Restart the desktop to apply the choice. The tray and separate SSH Workbench use the same language. The desktop localizes labels for recognized statuses and built-in rules. Log contents, user-defined names, and backend data keep their original language.
+The desktop follows the system language when possible and falls back to English. Choose **Settings > General > Display language** to use English or Simplified Chinese regardless of the system setting. The choice applies immediately to the desktop, tray, and open SSH Workbench windows without reconnecting. The desktop localizes labels for recognized statuses and built-in rules. Log contents, user-defined names, and backend data keep their original language.
 
 ## Development
 

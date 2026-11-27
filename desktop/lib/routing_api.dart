@@ -268,9 +268,8 @@ class RoutingApi {
 
   final WorkspaceRequest _request;
   static const _rulesPath = ['rules'];
-  static final _invalidResponse = ApiException(
-    strings.responseDoesNotMatchAciFormat,
-  );
+  static ApiException get _invalidResponse =>
+      ApiException(strings.responseDoesNotMatchAciFormat);
 
   Future<List<DesktopRouteRule>> listRules() async {
     final data = await _request('GET', _rulesPath);

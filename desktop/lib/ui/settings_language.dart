@@ -13,6 +13,7 @@ class _DesktopLanguageSetting extends StatefulWidget {
 class _DesktopLanguageSettingState extends State<_DesktopLanguageSetting> {
   bool _saving = false;
   bool _failed = false;
+  int _selectionRevision = 0;
 
   Future<void> _save(String? tag) async {
     if (_saving || tag == null) return;
@@ -24,8 +25,13 @@ class _DesktopLanguageSettingState extends State<_DesktopLanguageSetting> {
     });
     try {
       await widget.preference.save(locale);
+      initializeDesktopLanguage(
+        WidgetsBinding.instance.platformDispatcher.locales,
+        preferred: locale,
+      );
     } on FileSystemException {
       _failed = true;
+      _selectionRevision++;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -44,6 +50,7 @@ class _DesktopLanguageSettingState extends State<_DesktopLanguageSetting> {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),
           child: AckwrapSelect<String>(
+            key: ValueKey(_selectionRevision),
             fieldKey: const ValueKey('desktop-language'),
             label: strings.languageSetting,
             showLabel: false,
@@ -59,7 +66,6 @@ class _DesktopLanguageSettingState extends State<_DesktopLanguageSetting> {
             onChanged: _saving ? null : _save,
           ),
         ),
-        Text(strings.languageRestart, style: _settingCaption(context)),
         if (_failed)
           AckwrapNotice(message: strings.languageSaveFailed, isError: true),
       ],

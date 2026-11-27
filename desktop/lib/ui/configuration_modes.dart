@@ -40,6 +40,7 @@ enum _ModeKind {
 class _ModesPanel extends StatelessWidget {
   const _ModesPanel({
     required this.coreStopped,
+    required this.blockedReason,
     required this.enabled,
     required this.proxy,
     required this.inbound,
@@ -47,6 +48,7 @@ class _ModesPanel extends StatelessWidget {
   });
 
   final bool coreStopped;
+  final String? blockedReason;
   final bool enabled;
   final _ConfigRead<String>? proxy;
   final _ConfigRead<String>? inbound;
@@ -61,13 +63,16 @@ class _ModesPanel extends StatelessWidget {
       title: strings.modeSettings,
       description: strings.storageValueOfServiceDoesNot,
       children: [
-        _ConfigHint(
-          icon: coreStopped ? Icons.lock_open_outlined : Icons.lock_outline,
-          message: coreStopped
-              ? strings.coreHasBeenStoppedAndMode
-              : strings.modeCanBeChangedOnlyAfter,
-          highlight: coreStopped,
-        ),
+        if (blockedReason case final reason?)
+          AckwrapNotice(message: reason, isError: true)
+        else
+          _ConfigHint(
+            icon: coreStopped ? Icons.lock_open_outlined : Icons.lock_outline,
+            message: coreStopped
+                ? strings.coreHasBeenStoppedAndMode
+                : strings.modeCanBeChangedOnlyAfter,
+            highlight: coreStopped,
+          ),
         const SizedBox(height: 12),
         _ModeSelector(
           kind: _ModeKind.proxy,

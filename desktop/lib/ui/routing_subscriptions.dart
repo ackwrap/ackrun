@@ -21,7 +21,7 @@ class _RoutingSubscriptionsSection extends StatefulWidget {
 
 class _RoutingSubscriptionsSectionState
     extends State<_RoutingSubscriptionsSection> {
-  static final _columns = [
+  static List<AckwrapTableColumn> get _columns => [
     (strings.nameAddress, 248),
     (strings.setOfRulesTag, 169),
     (strings.formatDownload, 107),

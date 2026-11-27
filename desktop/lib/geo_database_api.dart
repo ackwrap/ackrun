@@ -103,9 +103,8 @@ bool validGeoTagQuery(String value) => _geoTagQuery.hasMatch(value.trim());
 typedef GeoRuleTags = ({List<String> tags, String? notice});
 
 extension GeoDatabaseApi on RoutingApi {
-  static final _invalid = ApiException(
-    strings.geoDatabaseInterfaceDoesNotMatch,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.geoDatabaseInterfaceDoesNotMatch);
 
   Future<List<DesktopGeoAsset>> listGeoAssets() async {
     final data = await _geo(ManagementRoute.getRulesGeo);

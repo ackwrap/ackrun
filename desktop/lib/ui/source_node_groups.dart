@@ -29,8 +29,9 @@ class SourceNodeGroups extends StatefulWidget {
 }
 
 class _SourceNodeGroupsState extends State<SourceNodeGroups> {
-  static final _directText = strings.fixedDirectOutstationWithoutProxyNode;
-  static final _columns = [
+  static String get _directText =>
+      strings.fixedDirectOutstationWithoutProxyNode;
+  static List<AckwrapTableColumn> get _columns => [
     ('', 43),
     (strings.name, 148),
     (strings.typeLabel, 56),

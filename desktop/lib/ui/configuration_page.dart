@@ -26,12 +26,16 @@ class ConfigurationPage extends StatefulWidget {
     required this.canReload,
     required this.onReload,
     required this.onChanged,
+    this.modeChangeBlockReason,
+    this.onModeConflict,
     this.refreshRevision = 0,
   });
 
   final DesktopConfigApi api;
   final bool coreStopped;
   final bool canReload;
+  final String? modeChangeBlockReason;
+  final VoidCallback? onModeConflict;
   final VoidCallback onReload;
   final VoidCallback onChanged;
   final int refreshRevision;
@@ -67,6 +71,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   String _lastSaveName = '';
 
   bool get _busy => _reading || _pending != null;
+  bool get _canChangeMode =>
+      widget.coreStopped && widget.modeChangeBlockReason == null;
 
   DesktopConfigFile? get _selectedFile =>
       _files?.value?.where((file) => file.active).firstOrNull;
@@ -162,6 +168,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     required Future<String?> Function(DesktopConfigApi) action,
     String? conflict,
     bool readBack = false,
+    VoidCallback? onConflict,
     void Function(String message, Object error)? onFailure,
   }) async {
     if (_busy) return;
@@ -179,9 +186,15 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       }
     } catch (error) {
       if (mounted) {
-        final message = _safeError(error, failure, conflict: conflict);
-        onFailure?.call(message, error);
-        AckwrapToastHost.show(context, message, kind: AckwrapToastKind.error);
+        if (onConflict != null &&
+            error is ApiException &&
+            error.statusCode == 409) {
+          onConflict();
+        } else {
+          final message = _safeError(error, failure, conflict: conflict);
+          onFailure?.call(message, error);
+          AckwrapToastHost.show(context, message, kind: AckwrapToastKind.error);
+        }
       }
     } finally {
       if (mounted && shouldRead) await _readSnapshot();
@@ -475,7 +488,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   }
 
   Future<void> _changeMode(_ModeKind kind, String mode) async {
-    if (_busy || !widget.coreStopped || !kind.options.containsKey(mode)) return;
+    if (_busy || !_canChangeMode || !kind.options.containsKey(mode)) return;
     final current = kind == _ModeKind.proxy
         ? _proxyMode?.value
         : _inboundMode?.value;
@@ -486,6 +499,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         kind.label.toString(),
       ),
       conflict: strings.serviceDenialModeConfirmThatCore,
+      onConflict: widget.onModeConflict,
       readBack: true,
       action: (api) async {
         if (kind == _ModeKind.inbound) {
@@ -494,7 +508,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           );
           if (!mounted || confirmed != true) return null;
         }
-        if (!widget.coreStopped) {
+        if (!_canChangeMode) {
           AckwrapToastHost.show(
             context,
             strings.coreStatusHasChangedConfirmThat,
@@ -614,7 +628,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                       children: [
                         _ModesPanel(
                           coreStopped: widget.coreStopped,
-                          enabled: !_busy && widget.coreStopped,
+                          blockedReason: widget.modeChangeBlockReason,
+                          enabled: !_busy && _canChangeMode,
                           proxy: _proxyMode,
                           inbound: _inboundMode,
                           onModeChanged: _changeMode,

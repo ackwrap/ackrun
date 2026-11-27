@@ -48,7 +48,7 @@ class SourceNodes extends StatefulWidget {
 }
 
 class _SourceNodesState extends State<SourceNodes> {
-  static final _probeLabel = strings.nodeSpeedMeasurementExecutedByBack;
+  static String get _probeLabel => strings.nodeSpeedMeasurementExecutedByBack;
   final _search = TextEditingController();
   final _scroll = ScrollController();
   final _groupsScroll = ScrollController();

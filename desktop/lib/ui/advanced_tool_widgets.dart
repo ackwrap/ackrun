@@ -164,6 +164,7 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
 Widget advancedTextField(
   String label,
   TextEditingController controller, {
+  Key? key,
   required bool enabled,
   String? hint,
   bool secret = false,
@@ -172,7 +173,7 @@ Widget advancedTextField(
 }) => AckwrapField(
   label: label,
   child: TextField(
-    key: ValueKey('advanced-field-$label'),
+    key: key ?? ValueKey('advanced-field-$label'),
     controller: controller,
     enabled: enabled,
     obscureText: secret,

@@ -45,6 +45,8 @@ class SshWorkbenchWindow extends StatefulWidget {
 class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
   final _session = GlobalKey<SshSessionViewState>();
   final _visible = ValueNotifier(true);
+  late final SshHostsApi _hosts;
+  late final SshSessionsApi _sessions;
   AckwrapApi? _api;
   int? _hostId;
   String _hostName = '';
@@ -52,11 +54,17 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
   bool _customCaption = false;
   bool _failed = false;
   bool _closing = false;
+  bool _receivedLocale = false;
+
+  String get _title => _hostName.isEmpty
+      ? strings.sshWorkbench
+      : strings.workbenchTitle(_hostName);
 
   @override
   void initState() {
     super.initState();
     ackwrapWindowChannel.setMethodCallHandler(_windowCommand);
+    desktopLocaleChanges.addListener(_languageChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_load()));
   }
 
@@ -73,11 +81,16 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
         'hostName': final String hostName,
         'dark': final bool dark,
       } when hostId > 0 && hostName.isNotEmpty) {
+        if (config case {'locale': final String tag} when !_receivedLocale) {
+          _applyLocale(tag);
+        }
         final api = AckwrapApi(
           baseUri: AckwrapApi.parseBaseUri(endpoint),
           token: token,
         );
         _api = api;
+        _hosts = SshHostsApi(api.workspaceRequest);
+        _sessions = SshSessionsApi(api);
         final caption = await enableCustomWindowsCaption();
         if (!mounted || _closing) return;
         setState(() {
@@ -86,6 +99,7 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
           _dark = dark;
           _customCaption = caption;
         });
+        unawaited(_syncNativeTitle());
         return;
       }
     } on ApiException {
@@ -97,6 +111,13 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
   }
 
   Future<void> _windowCommand(MethodCall call) async {
+    if (call.method == 'setSshWorkbenchLocale' && call.arguments is String) {
+      if (mounted && !_closing) {
+        _receivedLocale = true;
+        _applyLocale(call.arguments as String);
+      }
+      return;
+    }
     if (call.method == 'setSshWorkbenchVisible' && call.arguments is bool) {
       if (mounted && !_closing) _visible.value = call.arguments as bool;
       return;
@@ -114,8 +135,31 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
     }
   }
 
+  void _applyLocale(String tag) {
+    if (desktopLocaleForTag(tag) case final locale?) {
+      initializeDesktopLanguage(const [], preferred: locale);
+    }
+  }
+
+  void _languageChanged() {
+    setState(() {});
+    if (_hostName.isNotEmpty) unawaited(_syncNativeTitle());
+  }
+
+  Future<void> _syncNativeTitle() async {
+    try {
+      await ackwrapWindowChannel.invokeMethod<void>(
+        'setSshWorkbenchTitle',
+        _title,
+      );
+    } on PlatformException {
+      // Keep the Flutter caption even if the native window has closed.
+    }
+  }
+
   @override
   void dispose() {
+    desktopLocaleChanges.removeListener(_languageChanged);
     ackwrapWindowChannel.setMethodCallHandler(null);
     _visible.dispose();
     _api?.close();
@@ -124,10 +168,7 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _hostName.isEmpty
-        ? strings.sshWorkbench
-        : strings.workbenchTitle(_hostName);
-    final api = _api;
+    final title = _title;
     final hostId = _hostId;
     return MaterialApp(
       title: title,
@@ -143,13 +184,13 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
             : child!,
       ),
       home: Scaffold(
-        body: !_closing && api != null && hostId != null
+        body: !_closing && hostId != null
             ? SshSessionView(
                 key: _session,
                 hostId: hostId,
                 hostName: _hostName,
-                hosts: SshHostsApi(api.workspaceRequest),
-                sessions: SshSessionsApi(api),
+                hosts: _hosts,
+                sessions: _sessions,
                 windowVisible: _visible,
               )
             : AckwrapEmptyState(

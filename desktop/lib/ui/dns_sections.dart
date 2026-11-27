@@ -13,7 +13,7 @@ typedef _DnsPreset = (
 
 // Same built-in presets as DNSPage.vue. Selecting a preset pre-fills the
 // editor; only its Save button sends a request.
-final _dnsPresets = <_DnsPreset>[
+List<_DnsPreset> get _dnsPresets => [
   (strings.aliDoh, 'dns_ali', 'https', 'https://dns.alidns.com/dns-query', ''),
   (strings.aliDnsUdp, 'dns_ali_udp', 'udp', '223.5.5.5', ''),
   (strings.aliDnsUdpStandby, 'dns_ali_udp_2', 'udp', '223.6.6.6', ''),
@@ -268,7 +268,7 @@ class _ServerList extends StatefulWidget {
 }
 
 class _ServerListState extends State<_ServerList> {
-  static final _columns = [
+  static List<AckwrapTableColumn> get _columns => [
     (strings.sort, 82),
     (strings.dnsTag, 164),
     (strings.typeLabel, 88),
@@ -475,7 +475,7 @@ class _HostList extends StatelessWidget {
   final List<DnsHost> hosts;
   final VoidCallback? onAdd;
   final ValueChanged<DnsHost>? onEdit, onDelete, onToggle;
-  static final _columns = [
+  static List<AckwrapTableColumn> get _columns => [
     (strings.accurateDomainName, 226),
     (strings.returnToAddress, 355),
     (strings.remarks, 128),

@@ -70,9 +70,8 @@ class NodeGroupsApi {
 
   final WorkspaceRequest _request;
   static const _path = ['node-groups'];
-  static final _invalid = FormatException(
-    strings.nodeGroupingRespondedInIncorrectFormat,
-  );
+  static FormatException get _invalid =>
+      FormatException(strings.nodeGroupingRespondedInIncorrectFormat);
   static final _protocol = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_+-]{0,31}$');
   static final _subscription = RegExp(r'^[1-9][0-9]{0,18}$');
 

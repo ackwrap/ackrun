@@ -1,6 +1,6 @@
 part of 'dns_api.dart';
 
-final dnsDomainConditions = {
+Map<String, String> get dnsDomainConditions => {
   'domain': strings.accurateDomainName,
   'domain_suffix': strings.domainSuffix,
 };

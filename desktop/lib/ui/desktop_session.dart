@@ -45,17 +45,21 @@ enum ManagedMode {
   };
 }
 
-class EndpointError implements Exception {
-  const EndpointError(this.message);
+enum EndpointError implements Exception {
+  invalidAddress,
+  missingPort;
 
-  final String message;
+  String get message => switch (this) {
+    invalidAddress => strings.enterManagementAddress,
+    missingPort => strings.enterManagementPort,
+  };
 }
 
 Uri parseDesktopEndpoint(String input) {
   final value = input.trim();
   final address = value.contains('://') ? value : 'http://$value';
   final uri = Uri.tryParse(address);
-  final invalid = EndpointError(strings.enterManagementAddress);
+  const invalid = EndpointError.invalidAddress;
   if (uri == null || uri.host.isEmpty) throw invalid;
 
   // The Uri object can normalize an explicitly entered default port away.
@@ -68,7 +72,7 @@ Uri parseDesktopEndpoint(String input) {
       ? hostAndPort.substring(hostAndPort.indexOf(']') + 1)
       : hostAndPort;
   if (!portPart.contains(':') || portPart.endsWith(':')) {
-    throw EndpointError(strings.enterManagementPort);
+    throw EndpointError.missingPort;
   }
 
   try {
@@ -101,7 +105,7 @@ class DesktopSession extends ChangeNotifier {
   final ValueChanged<OperationResult>? onOperation;
   final _workspaceUpdates = StreamController<RealtimeEvent>.broadcast();
   _Connection? _connection;
-  String? _setupError;
+  String Function()? _setupError;
   bool _windowVisible = true;
   int _viewRevision = 0;
   DesktopPage _page = DesktopPage.overview;
@@ -133,10 +137,10 @@ class DesktopSession extends ChangeNotifier {
   bool get hasSeenRealtime => _connection?.hasSeenEvents ?? false;
   late final Stream<RealtimeEvent> workspaceUpdates = _workspaceUpdates.stream;
   int get nodeGroupRevision => _connection?.nodeGroupRevision ?? 0;
-  String? get connectionError => _connection?.error ?? _setupError;
+  String? get connectionError => (_connection?.error ?? _setupError)?.call();
   RuntimeInfo? get runtime => _connection?.runtime;
   ConfigInfo? get config => _connection?.config;
-  String? get configError => _connection?.configError;
+  String? get configError => _connection?.configError?.call();
   String? get proxyMode => _connection?.proxyMode;
   String? get inboundMode => _connection?.inboundMode;
   DashboardUsage? get usage => _connection?.usage;
@@ -145,9 +149,9 @@ class DesktopSession extends ChangeNotifier {
   List<DesktopFlow> get recentFlows => _connection?.recentFlows ?? const [];
   bool get activityUnavailable => _connection?.activityUnavailable ?? false;
   List<ProxyGroup>? get groups => _connection?.groups;
-  String? get groupsError => _connection?.groupsError;
+  String? get groupsError => _connection?.groupsError?.call();
   bool get logsLoaded => _connection?.logsLoaded ?? false;
-  String? get logsError => _connection?.logsError;
+  String? get logsError => _connection?.logsError?.call();
   List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
   bool get clearingVisibleLogs => switch (_connection?.write) {
     _ClearLogsWrite(:final source) => source == logSource,
@@ -162,6 +166,16 @@ class DesktopSession extends ChangeNotifier {
   bool get coreStopped =>
       isOnline && pendingAction == null && _isStopped(runtime);
 
+  String? get modeChangeBlockReason {
+    if (_connection?.modeChangeRejected != true || !isOnline) return null;
+    if (runtime?.status != 'error') return strings.modeCanBeModifiedWhenCore;
+    if (runtime?.platform == 'windows' &&
+        (inboundMode == 'tun' || inboundMode == 'tun_mixed')) {
+      return strings.windowsTunModeChangeBlocked;
+    }
+    return strings.coreErrorModeChangeBlocked;
+  }
+
   static bool _isStopped(RuntimeInfo? runtime) => switch (runtime?.status) {
     'stopped' || 'no_config' || 'error' => true,
     _ => false,
@@ -171,7 +185,7 @@ class DesktopSession extends ChangeNotifier {
     try {
       connect(parseDesktopEndpoint(address), token);
     } on EndpointError catch (error) {
-      _setupError = error.message;
+      _setupError = () => error.message;
       notifyListeners();
     }
   }
@@ -200,7 +214,7 @@ class DesktopSession extends ChangeNotifier {
       );
       _requestVisible(connection, includeConfig: true);
     } catch (_) {
-      _setupError = strings.couldNotUseCurrentConnectionSettings;
+      _setupError = () => strings.couldNotUseCurrentConnectionSettings;
     }
     notifyListeners();
   }
@@ -363,8 +377,17 @@ class DesktopSession extends ChangeNotifier {
 
   bool canChangeMode(ManagedMode mode) =>
       coreStopped &&
+      modeChangeBlockReason == null &&
       _modeApi != null &&
       mode.options.containsKey(modeValue(mode));
+
+  void noteModeChangeConflict(Object? owner) {
+    final connection = _connection;
+    if (connection == null || !identical(connection, owner)) return;
+    connection.modeChangeRejected = true;
+    notifyListeners();
+    _request(connection, const [_Read.runtime]);
+  }
 
   void changeMode(Object? owner, ManagedMode mode, String value) {
     final connection = _connection;
@@ -480,6 +503,7 @@ class DesktopSession extends ChangeNotifier {
         connection.clearActivity();
       }
       connection.runtime = runtime;
+      if (runtime.status != 'error') connection.modeChangeRejected = false;
       connection.status = ConnectionStatus.online;
       connection.error = null;
       if (!wasOnline) {
@@ -502,7 +526,7 @@ class DesktopSession extends ChangeNotifier {
       connection.status = ConnectionStatus.offline;
       connection.error = _errorMessage(
         error,
-        strings.unableToReadAckwrapStateConfirm,
+        () => strings.unableToReadAckwrapStateConfirm,
       );
       connection.runtime = null;
       connection.config = null;
@@ -532,7 +556,7 @@ class DesktopSession extends ChangeNotifier {
       connection.config = null;
       connection.configError = _errorMessage(
         error,
-        strings.failedToReadActiveConfigurationRefresh,
+        () => strings.failedToReadActiveConfigurationRefresh,
       );
     }
     notifyListeners();
@@ -629,7 +653,7 @@ class DesktopSession extends ChangeNotifier {
       connection.groups = null;
       connection.groupsError = _errorMessage(
         error,
-        strings.readProxyGroupFailedRefreshRetry,
+        () => strings.readProxyGroupFailedRefreshRetry,
       );
     }
     notifyListeners();
@@ -654,7 +678,7 @@ class DesktopSession extends ChangeNotifier {
       if (!currentView()) return;
       connection.logsError = _errorMessage(
         error,
-        strings.failedToReadLogHistoryRefresh,
+        () => strings.failedToReadLogHistoryRefresh,
       );
     } finally {
       if (identical(connection.duringHistory, arrivedDuringHistory)) {
@@ -666,6 +690,7 @@ class DesktopSession extends ChangeNotifier {
 
   Future<void> _applyWrite(_Connection connection, _Write write) async {
     var succeeded = false;
+    var modeConflict = false;
     String message;
     try {
       switch (write) {
@@ -722,10 +747,16 @@ class DesktopSession extends ChangeNotifier {
     } on _StaleWrite {
       message = strings.serviceStatusHasChangedRefreshAnd;
     } catch (error) {
-      message = strings.failed(
-        write.label.toString(),
-        (_errorMessage(error, strings.readLogOrRefreshItAgain)).toString(),
-      );
+      modeConflict =
+          write is _ModeWrite &&
+          error is ApiException &&
+          error.statusCode == 409;
+      message = modeConflict
+          ? strings.modeCanBeModifiedWhenCore
+          : strings.failed(
+              write.label,
+              _errorMessage(error, () => strings.readLogOrRefreshItAgain)(),
+            );
     }
     if (!_current(connection)) return;
 
@@ -756,6 +787,12 @@ class DesktopSession extends ChangeNotifier {
         connection.pending.add(_Read.activity);
       }
     } else if (write is _ModeWrite) {
+      if (modeConflict) {
+        connection.modeChangeRejected = true;
+        connection.pending.remove(_Read.runtime);
+        await _readRuntime(connection);
+        if (!_current(connection)) return;
+      }
       connection.pending.removeAll([_Read.config, _Read.modes]);
       await _readModes(connection, readback: true);
       if (!_current(connection)) return;
@@ -777,7 +814,9 @@ class DesktopSession extends ChangeNotifier {
     }
     if (!_current(connection)) return;
     connection.write = null;
-    onOperation?.call((message: message, succeeded: succeeded));
+    if (!modeConflict || modeChangeBlockReason == null) {
+      onOperation?.call((message: message, succeeded: succeeded));
+    }
     notifyListeners();
   }
 
@@ -948,16 +987,17 @@ class DesktopSession extends ChangeNotifier {
   }
 }
 
-String _errorMessage(Object error, String fallback) {
+String Function() _errorMessage(Object error, String Function() fallback) {
   // Even server-supplied error summaries and FormatException strings can
   // include secrets. Only use locally authored messages.
   return switch (error) {
     ApiException(statusCode: 401 || 403) =>
-      strings.accessDeniedCheckTotokenInConnection,
+      () => strings.accessDeniedCheckTotokenInConnection,
     ApiException(statusCode: 404) =>
-      strings.resourceRequirementsNotFoundCheckManagement,
-    ApiException(statusCode: 409) => strings.requestConflictsWithServiceState,
-    TimeoutException() => strings.thisServerHasRespondedLateAnd,
+      () => strings.resourceRequirementsNotFoundCheckManagement,
+    ApiException(statusCode: 409) =>
+      () => strings.requestConflictsWithServiceState,
+    TimeoutException() => () => strings.thisServerHasRespondedLateAnd,
     _ => fallback,
   };
 }
@@ -1070,14 +1110,15 @@ class _Connection {
   final pending = <_Read>{};
   final eventReads = <_Read>{};
   ConnectionStatus status = ConnectionStatus.checking;
-  String? error;
+  String Function()? error;
   RuntimeInfo? runtime;
   ConfigInfo? config;
-  String? configError;
+  String Function()? configError;
   String? proxyMode;
   String? inboundMode;
+  bool modeChangeRejected = false;
   List<ProxyGroup>? groups;
-  String? groupsError;
+  String Function()? groupsError;
   DashboardUsage? usage;
   bool usageUnavailable = false;
   DashboardConnections? activity;
@@ -1088,7 +1129,7 @@ class _Connection {
   _LogBuffer? duringHistory;
   LogSource? clearingLogs;
   bool logsLoaded = false;
-  String? logsError;
+  String Function()? logsError;
 
   _Write? write;
   bool writeQueued = false;

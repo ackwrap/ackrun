@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -56,7 +58,8 @@ class AckwrapDesktopApp extends StatefulWidget {
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
 }
 
-class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
+class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
+    with WidgetsBindingObserver {
   late final DesktopSession _session;
   late final AppLifecycleListener _lifecycle;
   late final _lightTheme = ackwrapTheme(Brightness.light);
@@ -84,10 +87,13 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     _session.connectInitial(widget.initialEndpoint, widget.initialToken);
     _toastOwner = _session.connectionIdentity;
     _session.addListener(_clearStaleToasts);
+    WidgetsBinding.instance.addObserver(this);
+    desktopLocaleChanges.addListener(_languageChanged);
     if (widget.requestCustomCaption) {
       // The runner's platform handler is registered by the first frame.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await setWindowsTrayLabels(strings.trayOpen, strings.trayQuit);
+        if (!mounted) return;
+        await syncWindowsDesktopLanguage();
         if (!mounted) return;
         final enabled = await enableCustomWindowsCaption();
         if (mounted && enabled) {
@@ -95,6 +101,20 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
         }
       });
     }
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    initializeDesktopLanguage(
+      locales ?? const [],
+      preferred: widget.languagePreference?.preferred,
+    );
+  }
+
+  void _languageChanged() {
+    _toastHost.currentState?.clear();
+    setState(() {});
+    if (widget.requestCustomCaption) unawaited(syncWindowsDesktopLanguage());
   }
 
   void _updateWindowVisibility(AppLifecycleState? state) {
@@ -114,6 +134,8 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
 
   @override
   void dispose() {
+    desktopLocaleChanges.removeListener(_languageChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     _session.dispose();
     super.dispose();
@@ -312,6 +334,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         key: ValueKey(session.connectionIdentity),
         api: api,
         coreStopped: session.coreStopped,
+        modeChangeBlockReason: session.modeChangeBlockReason,
+        onModeConflict: _noteModeConflictFor(session.connectionIdentity),
         canReload: session.canRunCoreAction(CoreAction.reload),
         onReload: () => session.runCoreAction(CoreAction.reload),
         onChanged: session.refresh,
@@ -379,12 +403,16 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     },
   };
 
+  VoidCallback _noteModeConflictFor(Object? owner) =>
+      () => session.noteModeChangeConflict(owner);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
         _bindWorkspace();
+        final text = AppLocalizations.of(context) ?? strings;
         final page = session.page;
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
@@ -404,10 +432,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             page == DesktopPage.logs ||
             inSettings;
         final refreshLabel = inOverview
-            ? strings.refreshDashboard
+            ? text.refreshDashboard
             : usesPageActions
             ? null
-            : strings.refreshCurrentPage;
+            : text.refreshCurrentPage;
         return Scaffold(
           drawer: hasRail
               ? null

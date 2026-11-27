@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ssh_workbench_window.dart';
 import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
@@ -639,6 +640,7 @@ void main() {
       fixture.failNextMonitor = true;
       final messenger = tester.binding.defaultBinaryMessenger;
       final launches = <Object?>[];
+      final titles = <Object?>[];
       messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
         switch (call.method) {
           case 'openSshWorkbench':
@@ -648,6 +650,9 @@ void main() {
             return launches.first;
           case 'enableCustomCaption':
             return true;
+          case 'setSshWorkbenchTitle':
+            titles.add(call.arguments);
+            return null;
           default:
             throw MissingPluginException();
         }
@@ -655,6 +660,13 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
       );
+      addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+      Future<ByteData?> native(MethodCall call) =>
+          messenger.handlePlatformMessage(
+            ackwrapWindowChannel.name,
+            ackwrapWindowChannel.codec.encodeMethodCall(call),
+            null,
+          );
       await _tap(tester, _key('desktop-nav-advanced'));
       await _tap(tester, _key('desktop-nav-sshHosts'));
       await _action(tester, '工作台');
@@ -712,7 +724,25 @@ void main() {
       await _tap(tester, find.byTooltip('编辑文本'));
       await _wait(tester, _key('ssh-sftp-text'));
       await tester.enterText(_key('ssh-sftp-text'), 'edited fixture content');
-      await _action(tester, '保存');
+      await native(const MethodCall('setSshWorkbenchLocale', 'en'));
+      await tester.pump();
+      expect(titles.last, startsWith('SSH Workbench · '));
+      expect(find.text('Edit fixture.txt'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(_key('ssh-sftp-text')).controller!.text,
+        'edited fixture content',
+      );
+      expect(fixture.openedSessions, 1);
+      expect(fixture.closedSessions, 0);
+      expect(
+        tester.widget<TerminalView>(terminal).terminal,
+        same(view.terminal),
+      );
+      await _action(tester, 'Save');
+      await _wait(tester, find.text('Remote text saved.'));
+      expect(find.text('Terminal connected'), findsOneWidget);
+      await native(const MethodCall('setSshWorkbenchLocale', 'zh'));
+      await tester.pump();
       await _wait(tester, find.text('远端文本已保存。'));
       expect(fixture.textSaved, 'edited fixture content');
       await _until(tester, () => fixture.fileReads >= 2);
@@ -733,21 +763,17 @@ void main() {
       expect(terminal.hitTestable(), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyG, character: 'g');
       await _until(tester, () => fixture.sessionInputs.contains('g'));
-      Future<ByteData?> native(MethodCall call) =>
-          messenger.handlePlatformMessage(
-            ackwrapWindowChannel.name,
-            ackwrapWindowChannel.codec.encodeMethodCall(call),
-            null,
-          );
       await native(const MethodCall('setSshWorkbenchVisible', false));
       final beforeMinimize = fixture.monitorReads;
       await tester.pump(const Duration(seconds: 6));
       expect(fixture.monitorReads, beforeMinimize);
       await native(const MethodCall('setSshWorkbenchVisible', true));
       await _until(tester, () => fixture.monitorReads > beforeMinimize);
-      final closing = native(const MethodCall('prepareSshWorkbenchClose'));
-      await _until(tester, () => fixture.closedSessions == 1);
-      await closing;
+      await _waitForWorkbenchClose(
+        tester,
+        fixture,
+        native(const MethodCall('prepareSshWorkbenchClose')),
+      );
       expect(find.byType(TerminalView), findsNothing);
       final monitorReads = fixture.monitorReads;
       await tester.pump(const Duration(seconds: 6));
@@ -889,8 +915,7 @@ void main() {
           ),
           null,
         );
-        await _until(tester, () => fixture.closedSessions == 1);
-        await closing;
+        await _waitForWorkbenchClose(tester, fixture, closing);
       });
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
@@ -978,6 +1003,22 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 Future<void> _wait(WidgetTester tester, Finder finder) =>
     _until(tester, () => finder.evaluate().isNotEmpty, 'Missing $finder');
+
+Future<void> _waitForWorkbenchClose(
+  WidgetTester tester,
+  _Fixture fixture,
+  Future<ByteData?> closing,
+) async {
+  var replied = false;
+  final response = closing.then((result) {
+    replied = true;
+    return result;
+  });
+  // The server observes the DELETE before its reply reaches Dart. Keep
+  // pumping both clocks until the close channel acknowledges shutdown.
+  await _until(tester, () => fixture.closedSessions == 1 && replied);
+  ackwrapWindowChannel.codec.decodeEnvelope((await response)!);
+}
 
 Future<void> _until(
   WidgetTester tester,

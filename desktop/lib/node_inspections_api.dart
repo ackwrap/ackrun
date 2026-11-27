@@ -113,9 +113,8 @@ class NodeInspectionsApi {
   final WorkspaceRequest _request;
 
   static const geoDisabled = 'disable-geoip';
-  static final _invalid = FormatException(
-    strings.nodeDiagnosticResponseFormatWasWrong,
-  );
+  static FormatException get _invalid =>
+      FormatException(strings.nodeDiagnosticResponseFormatWasWrong);
   static final _traceId = RegExp(r'^[A-Za-z0-9-]{8,64}$');
   static final _providerId = RegExp(r'^[a-zA-Z0-9_-]{1,96}$');
   static final _shareScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://\S+$');

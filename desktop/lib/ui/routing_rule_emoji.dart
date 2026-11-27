@@ -1,25 +1,45 @@
 part of 'routing_page.dart';
 
+enum _EmojiGroup {
+  common,
+  network,
+  recreation,
+  security,
+  region,
+  symbol,
+  more;
+
+  String get label => switch (this) {
+    common => strings.common,
+    network => strings.network,
+    recreation => strings.recreation,
+    security => strings.security,
+    region => strings.region,
+    symbol => strings.symbol,
+    more => strings.more,
+  };
+}
+
 // Keep the same categories and familiar choices as the WebUI picker.
-final _emojiLists = {
-  strings.common:
+const _emojiLists = {
+  _EmojiGroup.common:
       '🌐 🤖 🎬 📺 🎮 💬 🛡️ 🚫 🇨🇳 ✈️ ⚡ 🚀 ✨ 🔎 🧠 ☁️ 🔗 📡 🛰️ 🛜 🧭 🔒 🔑 📍 🎯 🌍 🧩 🛠️',
-  strings.network:
+  _EmojiGroup.network:
       '🌐 🛜 📡 🛰️ ☁️ 🔗 🧭 🧬 🧠 🤖 💬 📨 📧 🔎 💻 📱 🖥️ ⌨️ 🖱️ 🧰 🧪 📦 📁 🗂️ 📶 🔌 🕸️ 🗺️ '
       '💾 💿 🔋 🪫 📲 ☎️ 🖨️ 💡 🔧 🔩 🛠️ 🧑‍💻 👾',
-  strings.recreation:
+  _EmojiGroup.recreation:
       '🎬 📺 🎵 🎧 🎤 🎮 🕹️ 📹 📷 🎞️ 🎥 🍿 🎭 🎨 📚 📰 🏀 ⚽ 🏈 🎾 🎲 🧩 🎸 🎹 🥁 🎻 🎷 🎺 '
       '📻 🎙️ 🎼 🎟️ 🎫 🎪 🖼️ 🎁 🏆 🥇 🏅 🏓 🏸 🏐 ⚾ 🥊 ⛳ 🎳 🛹 🎿 🏂 🪁',
-  strings.security:
+  _EmojiGroup.security:
       '🛡️ 🚫 🔒 🔓 🔐 🔑 🧱 ⚠️ ✅ ❌ ⛔ 🧯 🚨 👁️ 🕵️ 🧹 🗑️ 📛 🔞 ☢️ ☣️ 🧿 ⚔️ 🗝️ 🔏 📜 🧾 '
       '📝 🛑 🚧 🆘 ‼️ ❗ ❓ 👮 🦺 🩹 💊 🏥',
-  strings.region:
+  _EmojiGroup.region:
       '🇨🇳 🇭🇰 🇲🇴 🇹🇼 🇯🇵 🇰🇷 🇸🇬 🇺🇸 🇬🇧 🇩🇪 🇫🇷 🇳🇱 🇨🇦 🇦🇺 🇮🇳 🇷🇺 🇧🇷 🇪🇺 🇹🇭 🇻🇳 🇲🇾 🇵🇭 '
       '🇮🇩 🇹🇷 🇵🇱 🇮🇹 🇪🇸 🇵🇹 🇨🇭 🇸🇪 🇳🇴 🇫🇮 🇩🇰 🇳🇿 🇲🇽 🇦🇷 🇨🇱 🇵🇪 🇨🇴 🇪🇬 🇿🇦 🇦🇪 🇮🇱 🇺🇳',
-  strings.symbol:
+  _EmojiGroup.symbol:
       '⭐ 🌟 ✨ 🔥 ⚡ 💎 🎯 📌 📍 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 ⬆️ ⬇️ ⬅️ ➡️ '
       '↗️ ↘️ ↙️ ↖️ 💠 🔘 ⭕ ❌ ✔️ ➕ ➖ ✖️ ➗ ♻️ ♾️ ©️ ®️ ™️',
-  strings.more:
+  _EmojiGroup.more:
       '😀 😄 😁 😎 🤔 😺 🐶 🐱 🦊 🐼 🐳 🦄 🌈 ☀️ 🌙 ⭐ 🌍 🏠 🏢 🚗 🚄 ✈️ 🚢 ⏱️ 📅 💰 💡 🔧 🧲 🪄 '
       '😊 😂 🤣 😍 🤩 🥳 😴 😇 🤝 👍 👎 👏 🙏 💪 👀 🫡 🐭 🐹 🐰 🐻 🐨 🐯 🦁 🐸 🐵 🦉 🦋 🐝 🌸 🌺 🌻 '
       '🌲 🍀 🍎 🍔 🍕 🍜 ☕ 🍺 🎉 🎊 🛒 🎒 🧳 📬 📮 ⏰ 🔔 💬 ❤️ 💔 💯',
@@ -207,7 +227,7 @@ class _RuleEmojiPanelState extends State<_RuleEmojiPanel> {
             children: [
               for (final group in _ruleEmojiGroups.keys)
                 AckwrapChoice(
-                  label: group,
+                  label: group.label,
                   minimumHeight: 26,
                   selected: query.isEmpty && _group == group,
                   onPressed: () => setState(() {

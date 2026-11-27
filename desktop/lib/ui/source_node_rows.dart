@@ -195,7 +195,7 @@ class _NodeRow extends StatelessWidget {
     ),
   );
 
-  static final _actionLabels = [
+  static List<(_NodeView, String, IconData, double)> get _actionLabels => [
     (_NodeView.trace, strings.routeTracking, Icons.route_outlined, 85.0),
     (_NodeView.exit, strings.iP, Icons.language_outlined, 74.0),
     (_NodeView.details, strings.details, Icons.visibility_outlined, 61.0),

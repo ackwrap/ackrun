@@ -81,9 +81,8 @@ class SshHostsApi {
   const SshHostsApi(this._request);
 
   final WorkspaceRequest _request;
-  static final _invalid = ApiException(
-    strings.sshManagementResponseFormatNotSupported,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.sshManagementResponseFormatNotSupported);
 
   Future<List<SshHost>> listHosts() async {
     final data = await _call(ManagementRoute.getAdvancedSshHosts);

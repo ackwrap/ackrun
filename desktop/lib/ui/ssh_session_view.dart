@@ -65,8 +65,8 @@ class SshSessionViewState extends State<SshSessionView> {
   int _generation = 0;
   bool _ending = false;
   var _state = _SshTerminalState.connecting;
-  var _message = strings.creatingSshSessions;
-  String? _inputError;
+  String Function() _message = () => strings.creatingSshSessions;
+  String Function()? _inputError;
 
   bool get _workbench => widget.onClose == null;
   bool get _active => mounted && !_ending;
@@ -142,7 +142,7 @@ class SshSessionViewState extends State<SshSessionView> {
       _challenge = null;
       _inputError = null;
       _state = _SshTerminalState.connecting;
-      _message = strings.creatingSshSessions;
+      _message = () => strings.creatingSshSessions;
     });
     try {
       await _closing;
@@ -160,7 +160,7 @@ class SshSessionViewState extends State<SshSessionView> {
       _session = session;
       final remaining = session.expiresAt.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        _finish(strings.sshSessionExpiredReconnect);
+        _finish(() => strings.sshSessionExpiredReconnect);
         return;
       }
       final output = StreamController<List<int>>(sync: true);
@@ -171,7 +171,7 @@ class SshSessionViewState extends State<SshSessionView> {
       const timeout = Duration(seconds: 20);
       _attachDeadline = Timer(remaining < timeout ? remaining : timeout, () {
         if (_current(generation)) {
-          _finish(strings.connectionToRemoteTerminalTimedOut);
+          _finish(() => strings.connectionToRemoteTerminalTimedOut);
         }
       });
       _events = widget.sessions
@@ -191,21 +191,21 @@ class SshSessionViewState extends State<SshSessionView> {
             },
             onError: (Object _) {
               if (_current(generation)) {
-                _finish(strings.terminalChannelConnectionFailed);
+                _finish(() => strings.terminalChannelConnectionFailed);
               }
             },
             onDone: () {
               if (_current(generation)) {
-                _finish(strings.terminalAccessDisconnectedReconnect);
+                _finish(() => strings.terminalAccessDisconnectedReconnect);
               }
             },
           );
     } on SshHostKeyChallenge catch (challenge) {
       if (!_current(generation)) return;
       setState(() => _challenge = challenge);
-      _finish(strings.checkMainframeFingerprintsFirst);
+      _finish(() => strings.checkMainframeFingerprintsFirst);
     } catch (error) {
-      if (_current(generation)) _finish(advancedToolError(error));
+      if (_current(generation)) _finish(() => advancedToolError(error));
     }
   }
 
@@ -214,7 +214,9 @@ class SshSessionViewState extends State<SshSessionView> {
     const maxInput = 64 << 10;
     final bytes = input.length <= maxInput ? utf8.encode(input) : null;
     if (bytes == null || bytes.length > maxInput) {
-      setState(() => _inputError = strings.singleTerminalInputCannotExceed64);
+      setState(
+        () => _inputError = () => strings.singleTerminalInputCannotExceed64,
+      );
       return;
     }
     if (_inputError != null) setState(() => _inputError = null);
@@ -235,7 +237,7 @@ class SshSessionViewState extends State<SshSessionView> {
     try {
       _send?.call(type, {'session_id': session.id, ...fields});
     } catch (_) {
-      _finish(strings.terminalAccessDisconnectedReconnect);
+      _finish(() => strings.terminalAccessDisconnectedReconnect);
     }
   }
 
@@ -250,7 +252,7 @@ class SshSessionViewState extends State<SshSessionView> {
         _attachDeadline?.cancel();
         setState(() {
           _state = _SshTerminalState.connected;
-          _message = strings.terminalConnected;
+          _message = () => strings.terminalConnected;
           if (_workbench) _files = widget.sessions.files(session);
         });
         _focusTerminal();
@@ -261,27 +263,29 @@ class SshSessionViewState extends State<SshSessionView> {
         try {
           _output?.add(base64Decode(content));
         } on FormatException {
-          _finish(strings.terminalOutputFormatNotValidReconnect);
+          _finish(() => strings.terminalOutputFormatNotValidReconnect);
         }
       case 'ssh.session.closed':
         final message = switch (data['error_code']) {
-          'SSH_SESSION_IDLE_TIMEOUT' => strings.sshChatTimedOut,
-          'SSH_SESSION_MAX_AGE' => strings.sshSessionHasReachedItsMaximum,
-          _ => strings.sshSessionClosed,
+          'SSH_SESSION_IDLE_TIMEOUT' => () => strings.sshChatTimedOut,
+          'SSH_SESSION_MAX_AGE' => () => strings.sshSessionHasReachedItsMaximum,
+          _ => () => strings.sshSessionClosed,
         };
         _finish(message, closed: data['result'] != 'error');
       case 'ssh.session.error':
         if (!_connected) {
-          _finish(strings.unableToStartRemoteTerminalReconnect);
+          _finish(() => strings.unableToStartRemoteTerminalReconnect);
         } else {
           setState(
-            () => _inputError = strings.remoteDidNotAcceptTerminalOperations,
+            () =>
+                _inputError = () =>
+                    strings.remoteDidNotAcceptTerminalOperations,
           );
         }
     }
   }
 
-  void _finish(String message, {bool closed = false}) {
+  void _finish(String Function() message, {bool closed = false}) {
     if (!_active) return;
     _generation++;
     _closing = _release();
@@ -307,7 +311,7 @@ class SshSessionViewState extends State<SshSessionView> {
     if (!_active || accepted != true) return;
     setState(() {
       _challenge = null;
-      _message = strings.hostFingerprintConfirmedAndReconnectable;
+      _message = () => strings.hostFingerprintConfirmedAndReconnectable;
       _state = _SshTerminalState.closed;
     });
   }
@@ -324,6 +328,7 @@ class SshSessionViewState extends State<SshSessionView> {
   @override
   Widget build(BuildContext context) {
     final reconnect = _state == _SshTerminalState.connecting ? null : _connect;
+    final message = _message();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -338,7 +343,7 @@ class SshSessionViewState extends State<SshSessionView> {
           ),
         if (_challenge != null || _inputError != null)
           AckwrapNotice(
-            message: _challenge != null ? _message : _inputError!,
+            message: _challenge != null ? message : _inputError!(),
             isError: true,
             actionLabel: _challenge != null
                 ? strings.checkHostSFingerprints2
@@ -360,7 +365,7 @@ class SshSessionViewState extends State<SshSessionView> {
         ),
         SshMonitorBar(
           hostName: widget.hostName,
-          status: _message,
+          status: message,
           statusColor: switch (_state) {
             _SshTerminalState.failed => AckwrapTokens.of(context).error,
             _SshTerminalState.connected => AckwrapTokens.of(context).success,

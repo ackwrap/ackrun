@@ -111,9 +111,8 @@ class LibraryOptionsApi {
   late final nodeGroups = NodeGroupsApi(_request);
   late final nodeInspections = NodeInspectionsApi(_request);
 
-  static final _invalidResponse = FormatException(
-    strings.sourceManagementResponseFormatWasWrong,
-  );
+  static FormatException get _invalidResponse =>
+      FormatException(strings.sourceManagementResponseFormatWasWrong);
   static const _manualSource = 'manual://local';
   static final _protocol = RegExp(r'^[a-zA-Z0-9_-]{1,32}$');
   static final _invalidUid = RegExp(r'[/\\\x00-\x1f\x7f-\x9f]');

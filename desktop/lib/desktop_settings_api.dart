@@ -31,9 +31,8 @@ class DesktopSettingsApi {
   final WorkspaceRequest _request;
   static const _restart = ['settings', 'core-restart'];
   static const _ntp = ['settings', 'ntp'];
-  static final _invalid = ApiException(
-    strings.configurationFormatReturnedByServerNot,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.configurationFormatReturnedByServerNot);
 
   Future<CoreRestartSchedule> getRestartSchedule() async =>
       _readSchedule(await _request('GET', _restart));

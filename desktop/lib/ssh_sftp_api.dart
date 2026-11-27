@@ -33,7 +33,8 @@ class SshSftpApi {
   final SshSession _session;
   static const maxTextBytes = 2 << 20;
   static const maxTransferBytes = 512 << 20;
-  static final _invalid = ApiException(strings.sftpReturnsInvalidFormat);
+  static ApiException get _invalid =>
+      ApiException(strings.sftpReturnsInvalidFormat);
   static final _sha256 = RegExp(r'^[a-f0-9]{64}$');
 
   Future<SshSftpDirectory> list([String path = '']) async {

@@ -126,6 +126,10 @@ class ConfigValidationException extends ApiException {
   ConfigValidationException() : super(strings.candidateConfigInvalid);
 }
 
+class _InvalidApiResponse extends ApiException {
+  _InvalidApiResponse() : super(strings.responseDoesNotMatchAckwrapApi);
+}
+
 bool isConfigCidr(String value, {required bool ipv6}) {
   if (value.length > 49) return false;
   if (value.split('/') case [final address, final prefix]
@@ -177,18 +181,17 @@ class AckwrapApi
     'error',
   };
 
-  static final _invalidBase = ApiException(strings.enterHttpRingbackAddressEG);
-  static final _invalidResponse = ApiException(
-    strings.responseDoesNotMatchAckwrapApi,
-  );
-  static final _transportError = ApiException(
-    strings.localAckwrapApiUnavailable,
-  );
-  static final _closedClient = ApiException(strings.ackwrapApiClientClosed);
-  static final _requestTooLarge = ApiException(strings.ackwrapApiRequestTooBig);
-  static final _manualSubscription = ApiException(
-    strings.localManualImportSourceCannotBe,
-  );
+  static ApiException get _invalidBase =>
+      ApiException(strings.enterHttpRingbackAddressEG);
+  static ApiException get _invalidResponse => _InvalidApiResponse();
+  static ApiException get _transportError =>
+      ApiException(strings.localAckwrapApiUnavailable);
+  static ApiException get _closedClient =>
+      ApiException(strings.ackwrapApiClientClosed);
+  static ApiException get _requestTooLarge =>
+      ApiException(strings.ackwrapApiRequestTooBig);
+  static ApiException get _manualSubscription =>
+      ApiException(strings.localManualImportSourceCannotBe);
   static const _manualSubscriptionUrl = 'manual://local';
 
   // Check the original string as Uri.parse normalizes away some forbidden
@@ -915,7 +918,7 @@ class AckwrapApi
       );
     } on ApiException catch (error) {
       if (error.statusCode != HttpStatus.internalServerError &&
-          !identical(error, _invalidResponse)) {
+          error is! _InvalidApiResponse) {
         rethrow;
       }
       throw ApiException(

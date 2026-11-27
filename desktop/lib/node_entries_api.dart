@@ -40,9 +40,8 @@ class NodeEntriesApi {
   const NodeEntriesApi(this._request);
 
   final WorkspaceRequest _request;
-  static final _invalid = ApiException(
-    strings.nodeEntranceResponseFormatNotSupported,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.nodeEntranceResponseFormatNotSupported);
 
   Future<List<NodeEntry>> list() async {
     final data = await _call(ManagementRoute.getAdvancedNodeExposures);

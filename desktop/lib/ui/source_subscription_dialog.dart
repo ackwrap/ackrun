@@ -377,14 +377,14 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
   }
 }
 
-final _syncModes = {
+Map<SubscriptionSyncMode, String> get _syncModes => {
   SubscriptionSyncMode.off: strings.closeAutosync,
   SubscriptionSyncMode.daily: strings.everyDay,
   SubscriptionSyncMode.weekly: strings.weekly,
   SubscriptionSyncMode.monthly: strings.monthly,
 };
 
-final subscriptionWeekdays = [
+List<String> get subscriptionWeekdays => [
   strings.monday,
   strings.tuesday,
   strings.wednesday,

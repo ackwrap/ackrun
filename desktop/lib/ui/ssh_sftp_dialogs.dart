@@ -30,8 +30,12 @@ class _SftpNameDialogState extends State<_SftpNameDialog> {
     title: widget.title,
     size: AckwrapDialogSize.small,
     active: widget.active,
-    content: (saving) =>
-        advancedTextField(strings.name, _name, enabled: !saving),
+    content: (saving) => advancedTextField(
+      strings.name,
+      _name,
+      key: const ValueKey('ssh-sftp-item-name'),
+      enabled: !saving,
+    ),
     submit: () async {
       final name = _name.text.trim();
       if (!validSftpName(name) || name.contains(r'\')) {

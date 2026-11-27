@@ -99,9 +99,8 @@ typedef RuleSubscriptionPreview = ({String json, bool partial});
 
 extension RuleSubscriptionsApi on RoutingApi {
   static const _subscriptionPath = ['rules', 'subscriptions'];
-  static final _invalid = ApiException(
-    strings.formatOfRuleSubscriptionInterfaceResponse,
-  );
+  static ApiException get _invalid =>
+      ApiException(strings.formatOfRuleSubscriptionInterfaceResponse);
 
   /// Metadata only. This neither downloads nor previews a subscription.
   Future<List<DesktopRouteSubscription>> listRuleSubscriptions() async {
