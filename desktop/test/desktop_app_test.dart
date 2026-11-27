@@ -176,6 +176,26 @@ void main() {
       expect(tester.getSize(panels[0]).width, closeTo(540, 1));
       expect(tester.getSize(panels[1]).width, closeTo(568, 1));
       expect(tester.getSize(panels[2]).width, closeTo(568, 1));
+
+      for (final viewport in [1920.0, 2560.0]) {
+        tester.view.physicalSize = Size(viewport, 1014);
+        await tester.pumpAndSettle();
+        for (final (kind, width) in [
+          (CreamSticker.sky, 206.0),
+          (CreamSticker.sleepingCat, 106.0),
+        ]) {
+          final artwork = find.descendant(
+            of: top,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is AckwrapCreamSticker && widget.sticker == kind,
+            ),
+          );
+          final size = tester.getRect(artwork).size;
+          expect(size.width, closeTo(width, .01));
+          expect(size.aspectRatio, closeTo(kind.width / kind.height, .01));
+        }
+      }
       expect(api.streams, hasLength(1));
     },
   );

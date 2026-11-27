@@ -420,28 +420,28 @@
     }
 
     .aw-cream-banner {
-      position: relative;
-      display: block;
+      display: flex;
       flex: 1;
       min-inline-size: 0;
-      align-self: stretch;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 8px;
       margin-inline: 12px 5px;
     }
 
+    :is(.aw-cream-banner-sky, .aw-cream-banner-cat) {
+      min-inline-size: 0;
+      block-size: auto;
+    }
+
     .aw-cream-banner-sky {
-      position: absolute;
-      inset: 0;
-      inline-size: 100%;
-      block-size: 100%;
+      inline-size: 206px;
+      aspect-ratio: 308 / 70;
     }
 
     .aw-cream-banner-cat {
-      position: absolute;
-      z-index: 1;
-      inset-inline-end: 0;
-      inset-block-end: -7px;
-      inline-size: min(106px, 58%);
-      block-size: 48px;
+      inline-size: 106px;
+      aspect-ratio: 192 / 72;
     }
 
     :is(.aw-header-pill, .aw-theme-toggle) > svg {

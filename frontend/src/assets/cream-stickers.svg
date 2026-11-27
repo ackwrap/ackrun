@@ -105,7 +105,7 @@
       </g>
     </symbol>
 
-    <symbol id="sky" viewBox="0 0 308 70" preserveAspectRatio="none">
+    <symbol id="sky" viewBox="0 0 308 70">
       <g stroke="#8b795e" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round">
         <path fill="#f8d989" d="m32 21 2 5 5 1-4 3v5l-4-3-4 2 1-5-3-3 5-1Zm78 20 2 3 4 1-3 2v4l-4-2-3 2 1-4-3-3 4-1Z"/>
         <path fill="#fffaf0" d="M49 53c-4-2-2-6 2-6 1-7 7-9 11-5 5-4 9-1 10 3 8 1 7 8 0 8Zm31-16c-4 0-5-4-1-5 1-4 6-5 8-2 4-2 8 0 8 3 4 2 1 4-2 4Zm187-8c-3 0-4-3-1-4 1-4 5-4 7-2 3-2 7 1 6 3 4 2 1 4-2 4Z"/>

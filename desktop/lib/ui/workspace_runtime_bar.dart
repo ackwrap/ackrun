@@ -302,24 +302,20 @@ class _WorkspaceSky extends StatelessWidget {
   const _WorkspaceSky();
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => const SizedBox(
     height: 48,
-    child: LayoutBuilder(
-      builder: (context, space) => Stack(
-        clipBehavior: Clip.none,
-        children: [
-          AckwrapCreamSticker(
-            CreamSticker.sky,
-            width: space.maxWidth,
-            height: 44,
-          ),
-          if (space.maxWidth >= 90)
-            const PositionedDirectional(
-              bottom: -8,
-              end: 0,
-              child: AckwrapCreamSticker(CreamSticker.sleepingCat, width: 106),
-            ),
-        ],
+    child: Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 8,
+          children: [
+            AckwrapCreamSticker(CreamSticker.sky, width: 206),
+            AckwrapCreamSticker(CreamSticker.sleepingCat, width: 106),
+          ],
+        ),
       ),
     ),
   );
