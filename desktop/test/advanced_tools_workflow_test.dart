@@ -406,9 +406,27 @@ void main() {
       await _tap(tester, find.widgetWithText(MenuItemButton, '粘贴'));
       await _until(tester, () => fixture.sessionInputs.length == 6);
       expect(fixture.sessionInputs.last, '\x1b[200~synthetic paste\x1b[201~');
+      terminal.write(
+        '\r\n'
+        '${List.filled(terminal.viewHeight + 5, 'old output\r\n').join()}'
+        '\x1b[32mfixture> \x1b[0mpending\x1b[2D',
+      );
+      await tester.pump();
+      expect(terminal.buffer.scrollBack, greaterThan(0));
+      final cursorColumn = terminal.buffer.cursorX;
+      final promptColor = terminal.buffer.currentLine.getForeground(0);
+      final terminalView = tester.widget<TerminalView>(view);
+      terminalView.scrollController!.jumpTo(0);
+      await tester.pump();
       await _rightClick(tester, view);
       await _tap(tester, find.widgetWithText(MenuItemButton, '清屏'));
-      expect(terminal.buffer.getText(), isNot(contains('示例终端')));
+      expect(terminal.buffer.scrollBack, 0);
+      expect(terminal.buffer.cursorY, 0);
+      expect(terminal.buffer.cursorX, cursorColumn);
+      expect(terminal.buffer.lines[0].getText(), 'fixture> pending');
+      expect(terminal.buffer.lines[0].getForeground(0), promptColor);
+      expect(terminal.buffer.getText(), isNot(contains('old output')));
+      expect(terminalView.scrollController!.offset, 0);
       expect(fixture.sessionInputs, hasLength(6));
       await _rightClick(tester, view);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -417,6 +435,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
       await _until(tester, () => fixture.sessionInputs.length >= 7);
       expect(fixture.sessionInputs.skip(6), ['q']);
+      terminal.write('q'); // The synthetic remote's next echo.
+      expect(
+        terminal.buffer.lines[0].getCodePoint(cursorColumn),
+        'q'.codeUnitAt(0),
+      );
 
       final initialSize = fixture.terminalSizes.last;
       tester.view.physicalSize = const Size(620, 570);
@@ -434,6 +457,108 @@ void main() {
       await _until(tester, () => fixture.closedSessions == 2);
       expect(find.byType(TerminalView), findsNothing);
       expect(fixture.fileReads, 0);
+    });
+  });
+
+  testWidgets('terminal selection follows text after remote and local clear', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 900), (fixture) async {
+      fixture.seedHosts();
+      fixture.extraHosts.clear();
+      fixture.terminalEnabled = true;
+      fixture.trusted = _Fixture.firstFingerprint;
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _action(tester, 'Shell');
+      await _wait(tester, find.text('终端已连接'));
+
+      final finder = find.byType(TerminalView);
+      final view = tester.widget<TerminalView>(finder);
+      final terminal = view.terminal;
+      final controller = view.controller!;
+      final render = tester.state<TerminalViewState>(finder).renderTerminal;
+      final alpha = view.theme.selection.a;
+      expect(alpha, greaterThan(0));
+      expect(alpha, lessThan(1));
+
+      terminal.write(
+        '\r\n${List.filled(terminal.viewHeight + 8, 'history\r\n').join()}',
+      );
+      await tester.pump();
+      expect(terminal.buffer.scrollBack, greaterThan(0));
+      terminal.write('\x1b[H\x1b[2J\x1b[3Jfirst hello\r\n第二 abcd\r\n\r\nlast');
+      await tester.pump();
+      expect(terminal.buffer.scrollBack, 0);
+
+      Future<void> drag(CellOffset from, CellOffset to) async {
+        Offset center(CellOffset cell) => render.localToGlobal(
+          render.getOffset(cell) + render.cellSize.center(Offset.zero),
+        );
+        final start = center(from);
+        final end = center(to);
+        final gesture = await tester.startGesture(
+          start,
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveTo(Offset.lerp(start, end, .5)!);
+        await tester.pump();
+        await gesture.moveTo(end);
+        await gesture.up();
+        await tester.pump();
+      }
+
+      await drag(const CellOffset(2, 7), const CellOffset(28, 13));
+      expect(controller.selection, isNull);
+      for (final reversed in [false, true]) {
+        const from = CellOffset(6, 0);
+        const to = CellOffset(1, 1); // The second half of 第.
+        await drag(reversed ? to : from, reversed ? from : to);
+        final range = controller.selection!;
+        expect(terminal.buffer.getText(range), 'hello\n第');
+        expect(
+          range.toSegments().map(
+            (segment) => (segment.line, segment.start, segment.end),
+          ),
+          [(0, 6, 11), (1, 0, 2)],
+        );
+      }
+      await drag(const CellOffset(6, 0), const CellOffset(28, 13));
+      expect(
+        terminal.buffer.getText(controller.selection),
+        'hello\n第二 abcd\n\nlast',
+      );
+      expect(controller.selection!.end, const CellOffset(4, 3));
+      await _rightClick(tester, finder);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '全选'));
+      expect(
+        terminal.buffer.getText(controller.selection),
+        'first hello\n第二 abcd\n\nlast',
+      );
+
+      final wrapped = 'w' * terminal.viewWidth;
+      terminal.write('\r\n$wrapped续行\x1b[1A');
+      await tester.pump();
+      await _rightClick(tester, finder);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '清屏'));
+      expect(controller.selection, isNull);
+      expect(terminal.buffer.cursorY, 0);
+      expect(terminal.buffer.lines[0].getText(), wrapped);
+      expect(terminal.buffer.lines[1].getText(), '续行');
+      expect(terminal.buffer.lines[1].isWrapped, isTrue);
+
+      terminal.write('\x1b[?1049hfullscreen');
+      await tester.pump();
+      await _rightClick(tester, finder);
+      final clear = find.widgetWithText(MenuItemButton, '清屏');
+      expect(tester.widget<MenuItemButton>(clear).onPressed, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(terminal.buffer.getText(), contains('fullscreen'));
+      expect(fixture.sessionInputs, isEmpty);
+
+      await _tap(tester, find.byTooltip('关闭 Shell'));
+      await _until(tester, () => fixture.closedSessions == 1);
     });
   });
 

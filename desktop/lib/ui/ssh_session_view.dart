@@ -17,7 +17,9 @@ import 'ssh_monitor_bar.dart';
 import 'ssh_sftp_pane.dart';
 
 part 'ssh_session_layout.dart';
+part 'ssh_terminal_buffer.dart';
 part 'ssh_terminal_pane.dart';
+part 'ssh_terminal_selection.dart';
 
 enum _SshTerminalState { connecting, connected, closed, failed }
 
@@ -46,7 +48,7 @@ class SshSessionView extends StatefulWidget {
 class SshSessionViewState extends State<SshSessionView> {
   final _dialogs = SourceDialogScope();
   late GlobalKey<_SshTerminalPaneState> _view;
-  late Terminal _terminal;
+  late _SshTerminal _terminal;
   StreamController<List<int>>? _output;
   StreamSubscription<Map<String, Object?>>? _events;
   SshTerminalSend? _send;
@@ -122,16 +124,15 @@ class SshSessionViewState extends State<SshSessionView> {
   Future<void> _open() async {
     final generation = ++_generation;
     if (_session != null) _closing = _release();
-    final terminal =
-        Terminal(maxLines: 5000, mouseHandler: const _SshTerminalMouseHandler())
-          ..onResize = (_, _, _, _) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (_current(generation) && _connected) _sendSize();
-            });
-          }
-          ..onOutput = (input) {
-            if (_current(generation) && _connected) _sendInput(input);
-          };
+    final terminal = _SshTerminal()
+      ..onResize = (_, _, _, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_current(generation) && _connected) _sendSize();
+        });
+      }
+      ..onOutput = (input) {
+        if (_current(generation) && _connected) _sendInput(input);
+      };
     setState(() {
       _terminal = terminal;
       _view = GlobalKey<_SshTerminalPaneState>();

@@ -7,7 +7,7 @@ class _SshTerminalPane extends StatefulWidget {
     required this.connected,
   });
 
-  final Terminal terminal;
+  final _SshTerminal terminal;
   final bool connected;
 
   @override
@@ -18,7 +18,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   final _view = GlobalKey<TerminalViewState>();
   final _focus = FocusNode(debugLabel: 'SSH 终端');
   final _scroll = ScrollController();
-  final _selection = TerminalController();
+  late final _selection = _SshTerminalSelection(widget.terminal);
   final _menu = MenuController();
   final _copyFocus = FocusNode();
   final _pasteFocus = FocusNode();
@@ -74,9 +74,10 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   }
 
   void _clearScreen() {
+    if (!widget.terminal.canClearScreen) return;
     _selection.clearSelection();
-    // Clear the viewport and scrollback locally, preserving the PTY cursor.
-    widget.terminal.write('\x1b[2J\x1b[3J');
+    widget.terminal.clearScreen();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
@@ -89,6 +90,15 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
       return KeyEventResult.handled;
     }
     final keyboard = HardwareKeyboard.instance;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyA &&
+        keyboard.isControlPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed) {
+      _selection.selectAll();
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.contextMenu ||
             (keyboard.isShiftPressed &&
@@ -174,15 +184,16 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
             LogicalKeyboardKey.keyA,
             control: true,
           ),
-          onPressed: () =>
-              _invoke(const SelectAllTextIntent(SelectionChangedCause.toolbar)),
+          onPressed: _selection.selectAll,
           child: const Text('全选'),
         ),
         Divider(height: 9, color: tokens.line),
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.cleaning_services_outlined, size: 16),
-          onPressed: _clearScreen,
-          child: const Text('清屏'),
+        Builder(
+          builder: (_) => MenuItemButton(
+            leadingIcon: const Icon(Icons.cleaning_services_outlined, size: 16),
+            onPressed: widget.terminal.canClearScreen ? _clearScreen : null,
+            child: const Text('清屏'),
+          ),
         ),
       ],
       child: TerminalView(
@@ -225,7 +236,7 @@ TerminalTheme _sshTerminalTheme(AckwrapTokens tokens) {
     background: color(0xff141519, 0xfff9f6ee),
     foreground: color(0xffe4e6eb, 0xff292923),
     cursor: tokens.accent,
-    selection: color(0xff4b362a, 0xffe9d6ba),
+    selection: color(0x46f5a367, 0x50b37940),
     black: color(0xff17181c, 0xff292923),
     red: color(0xffeb8790, 0xffa43138),
     green: color(0xffa9d28e, 0xff376339),
