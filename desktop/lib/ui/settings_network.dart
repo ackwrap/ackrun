@@ -7,13 +7,14 @@ class _NetworkSettings extends StatefulWidget {
     required this.coreOperationPending,
     required this.events,
     required this.onOpenOverview,
+    required this.onOpenCoreLogs,
     required this.onOpenBypass,
   });
 
   final DesktopSettingsApi? api;
   final bool coreOperationPending;
   final Stream<RealtimeEvent>? events;
-  final VoidCallback? onOpenOverview;
+  final VoidCallback? onOpenOverview, onOpenCoreLogs;
   final VoidCallback onOpenBypass;
 
   @override
@@ -258,6 +259,7 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       coreBusy: coreBusy,
       showObservation: _coreObservationCurrent && !_reading,
       onOpenOverview: widget.onOpenOverview,
+      onOpenCoreLogs: widget.onOpenCoreLogs,
       onDns:
           _canChange(NetworkOption.dnsmasq, !(prefs?.dnsmasqEnabled ?? false))
           ? (enabled) => _save(NetworkOption.dnsmasq, enabled, '接管 dnsmasq')

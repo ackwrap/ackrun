@@ -245,6 +245,29 @@ void main() {
       expect(fixture.writes, isEmpty);
     },
   );
+
+  testWidgets('TUN verification shows the result or links to core logs', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..status = 'error';
+    await _open(tester, fixture, const Size(1360, 860));
+    expect(find.text('TUN 接口与地址'), findsOneWidget);
+    expect(find.text('核心异常，TUN 尚未核验'), findsOneWidget);
+    expect(find.textContaining('下方网络恢复说明'), findsNothing);
+    await _tap(tester, find.text('查看核心日志'));
+    expect(fixture.openedNetworkViews, ['core logs']);
+
+    fixture
+      ..status = 'running'
+      ..tunVerified = true;
+    await _tap(tester, _key('network-refresh'));
+    expect(find.text('核心异常，TUN 尚未核验'), findsNothing);
+    expect(find.text('查看核心日志'), findsNothing);
+    expect(find.text('网卡已启用，地址与运行配置一致'), findsOneWidget);
+    await _tap(tester, find.text('去控制面板查看出口 IP'));
+    expect(fixture.openedNetworkViews, ['core logs', 'overview']);
+    expect(fixture.writes, isEmpty);
+  });
 }
 
 Finder _key(String key) => find.byKey(ValueKey(key));
@@ -291,7 +314,8 @@ Widget _app(_Fixture fixture, {Stream<RealtimeEvent>? events}) => MaterialApp(
           endpoint: Uri.parse('http://127.0.0.1:18080'),
           onConnection: () {},
           networkEvents: events,
-          onOpenOverview: () {},
+          onOpenOverview: () => fixture.openedNetworkViews.add('overview'),
+          onOpenCoreLogs: () => fixture.openedNetworkViews.add('core logs'),
         ),
       ),
     ),
@@ -304,10 +328,12 @@ class _Fixture {
   var inbound = 'tun_mixed';
   var proxy = 'rule';
   var networkAvailable = true;
+  var tunVerified = false;
   var protectionEnabled = false;
   var protectionVerification = 'protected';
   Completer<void>? runtimeGate;
   final reads = <String>[];
+  final openedNetworkViews = <String>[];
   final writes = <Map<String, Object?>>[];
   final general = <String, Object?>{
     'geo_source': 'sagernet',
@@ -334,7 +360,9 @@ class _Fixture {
         'runtime' => {'status': status, 'platform': platform},
         'settings/local-traffic-protection' => protection,
         'runtime/network' when networkAvailable => {
-          'tun': {'status': 'unknown', 'message': '核心未就绪'},
+          'tun': tunVerified
+              ? {'status': 'verified', 'message': '本机 TUN 接口和配置地址已核验'}
+              : {'status': 'unknown', 'message': '核心未就绪'},
           'dnsmasq': {'status': 'unknown', 'message': '核心未就绪'},
         },
         _ => throw const ApiException('private-fixture-error'),

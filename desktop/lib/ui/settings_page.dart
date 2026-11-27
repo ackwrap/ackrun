@@ -59,6 +59,7 @@ class SettingsPage extends StatefulWidget {
     this.networkCoreOperationPending = false,
     this.bypassCoreStopped = false,
     this.onOpenOverview,
+    this.onOpenCoreLogs,
   });
 
   final DesktopSettingsApi? api;
@@ -69,7 +70,7 @@ class SettingsPage extends StatefulWidget {
   final Stream<RealtimeEvent>? networkEvents;
   final bool networkCoreOperationPending;
   final bool bypassCoreStopped;
-  final VoidCallback? onOpenOverview;
+  final VoidCallback? onOpenOverview, onOpenCoreLogs;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -211,6 +212,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   coreOperationPending: widget.networkCoreOperationPending,
                   events: widget.networkEvents,
                   onOpenOverview: widget.onOpenOverview,
+                  onOpenCoreLogs: widget.onOpenCoreLogs,
                   onOpenBypass: () => _select(SettingsCategory.bypass),
                 )
               else if (_category == SettingsCategory.bypass)

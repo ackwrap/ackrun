@@ -86,6 +86,7 @@ class _TunAndDnsCard extends StatelessWidget {
     required this.coreBusy,
     required this.showObservation,
     required this.onOpenOverview,
+    required this.onOpenCoreLogs,
     required this.onDns,
     required this.onPing,
   });
@@ -93,15 +94,22 @@ class _TunAndDnsCard extends StatelessWidget {
   final NetworkSnapshot? snapshot;
   final NetworkCoreStatus? core;
   final bool coreBusy, showObservation;
-  final VoidCallback? onOpenOverview;
+  final VoidCallback? onOpenOverview, onOpenCoreLogs;
   final ValueChanged<bool>? onDns, onPing;
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
     final prefs = snapshot?.preferences;
     final isOpenWrt = snapshot?.isOpenWrt == true;
     final observed = showObservation ? snapshot?.observation : null;
+    final tun = core == NetworkCoreStatus.error
+        ? (label: '核心异常，TUN 尚未核验', isError: true)
+        : observed?.tun;
+    final (actionLabel, action) = switch (core) {
+      NetworkCoreStatus.error => ('查看核心日志', onOpenCoreLogs),
+      NetworkCoreStatus.running => ('去控制面板查看出口 IP', onOpenOverview),
+      _ => ('', null),
+    };
     return _SettingsCard(
       key: const ValueKey('network-tun-card'),
       child: Column(
@@ -144,7 +152,10 @@ class _TunAndDnsCard extends StatelessWidget {
               columnGap: 8,
               rowGap: 8,
               children: [
-                _NetworkVerification('TUN 本机核验', observed?.tun),
+                _NetworkVerification(
+                  isOpenWrt ? 'TUN 路由与重定向' : 'TUN 接口与地址',
+                  tun,
+                ),
                 if (isOpenWrt)
                   _NetworkVerification('dnsmasq 本机核验', observed?.dnsmasq),
                 if (observed?.systemDns case final systemDns?)
@@ -155,22 +166,11 @@ class _TunAndDnsCard extends StatelessWidget {
               ],
             ),
           ),
-          Text.rich(
-            TextSpan(
-              text: isOpenWrt
-                  ? '核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN 实际转发仍需从客户端验证。 '
-                  : 'TUN 核验反映接口和配置状态，不能单独证明应用流量已经过代理。 ',
-              children: [
-                if (onOpenOverview case final open?)
-                  WidgetSpan(
-                    alignment: PlaceholderAlignment.baseline,
-                    baseline: TextBaseline.alphabetic,
-                    child: _SettingsLink('去控制面板', onPressed: open),
-                  ),
-              ],
+          if (action != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _SettingsLink(actionLabel, onPressed: action),
             ),
-            style: _settingCaption(context, color: t.tertiary),
-          ),
           if (isOpenWrt)
             _NetworkToggle(
               label: '接管 dnsmasq',
@@ -188,12 +188,7 @@ class _TunAndDnsCard extends StatelessWidget {
             fieldKey: const ValueKey('network-ping'),
             onChanged: onPing,
           ),
-          if (core == NetworkCoreStatus.error)
-            Text(
-              '核心异常不代表网络资源已清理；若无法正常停止，请查看下方网络恢复说明。',
-              style: _settingCaption(context, color: t.warning),
-            )
-          else if (coreBusy)
+          if (coreBusy && core != NetworkCoreStatus.error)
             Text('请先停止核心，再修改这张卡中的接管设置。', style: _settingCaption(context)),
         ],
       ),

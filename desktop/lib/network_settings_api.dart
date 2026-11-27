@@ -262,11 +262,14 @@ extension NetworkSettingsApi on DesktopSettingsApi {
     String message, {
     required bool dnsmasq,
   }) {
+    if (!dnsmasq && status == 'verified' && message == '本机 TUN 接口和配置地址已核验') {
+      return (label: '网卡已启用，地址与运行配置一致', isError: false);
+    }
     // Only fixed backend messages are safe to show. Never echo raw firewall
     // errors, device addresses, interface names, or request details.
     final fallback = switch (status) {
       'inactive' => dnsmasq ? '当前实例未接管 dnsmasq' : '当前实例没有 TUN 入站',
-      'verified' => dnsmasq ? '后端已核验 dnsmasq 转发配置' : '后端已核验 TUN 接管',
+      'verified' => dnsmasq ? '后端已核验 dnsmasq 转发配置' : 'TUN 检查通过',
       'error' => dnsmasq ? '无法确认 dnsmasq 接管' : '无法确认 TUN 接管',
       _ => '未核验，可刷新网络状态',
     };
@@ -285,11 +288,7 @@ extension NetworkSettingsApi on DesktopSettingsApi {
         'TUN 接口不存在或未启用',
         'TUN 接口未启用或地址与运行配置不一致',
       },
-      'verified': {
-        'dnsmasq 运行中，转发配置与接管记录一致',
-        '内核策略规则与重定向表归属已核验',
-        '本机 TUN 接口和配置地址已核验',
-      },
+      'verified': {'dnsmasq 运行中，转发配置与接管记录一致', '内核策略规则与重定向表归属已核验'},
     };
     return (
       label: safeLabels[status]?.contains(message) == true ? message : fallback,
