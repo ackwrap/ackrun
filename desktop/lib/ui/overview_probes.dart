@@ -1,7 +1,7 @@
 part of 'overview_page.dart';
 
 class _ProbeCard extends StatefulWidget {
-  const _ProbeCard({required this.addresses, required this.probe});
+  const _ProbeCard({super.key, required this.addresses, required this.probe});
 
   final bool addresses;
   final DashboardProbe probe;
@@ -119,7 +119,6 @@ class _ProbeCardState extends State<_ProbeCard> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final small = Theme.of(context).textTheme.bodySmall;
     final addresses = widget.addresses;
     return Card(
       margin: EdgeInsets.zero,
@@ -164,11 +163,6 @@ class _ProbeCardState extends State<_ProbeCard> {
                         _accessRow(context, target),
                     ],
                   ),
-                const SizedBox(height: 12),
-                Text(
-                  '从桌面客户端探测，每分钟刷新。',
-                  style: small?.copyWith(color: t.tertiary),
-                ),
               ],
             ),
           ),

@@ -110,15 +110,14 @@ void main() {
               .ancestor(of: find.text(title), matching: find.byType(Card))
               .first,
       ];
-      for (final (index, panel) in panels.indexed) {
+      final panelHeight = tester.getSize(panels.first).height;
+      expect(panelHeight, greaterThanOrEqualTo(259));
+      for (final panel in panels) {
         expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 16);
         expect(tester.getSize(panel).width, closeTo(243, 1));
-        expect(
-          tester.getSize(panel).height,
-          greaterThanOrEqualTo(259),
-          reason: 'diagnostic panel $index',
-        );
+        expect(tester.getSize(panel).height, panelHeight);
       }
+      expect(find.text('从桌面客户端探测，每分钟刷新。'), findsNothing);
       expect(find.text('未检测'), findsNWidgets(4));
       expect(find.text('检查中…'), findsOneWidget);
       expect(find.text('定时重启'), findsOneWidget);
@@ -139,8 +138,10 @@ void main() {
       expect(tester.getTopLeft(core), const Offset(252, 82));
       // Chrome measures 1640 px here; keep a 15 px desktop scrolling gutter.
       expect(tester.getSize(core).width, 1625);
+      final widePanelHeight = tester.getSize(panels.first).height;
       for (final panel in panels) {
         expect(tester.getSize(panel).width, closeTo(531, 1));
+        expect(tester.getSize(panel).height, widePanelHeight);
       }
       expect(api.streams, hasLength(1));
     },
