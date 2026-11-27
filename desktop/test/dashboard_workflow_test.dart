@@ -95,7 +95,7 @@ void main() {
       tester.view.physicalSize = const Size(480, 800);
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('更多核心操作'));
-      await _tap(tester, find.text('检查 Ackwrap 更新'));
+      await _tap(tester, find.text('检查更新'));
       await _until(tester, 'v1.2.3');
       expect(fixture.calls, isNot(contains('GET app/update')));
       await _tap(tester, _key('update-check'));

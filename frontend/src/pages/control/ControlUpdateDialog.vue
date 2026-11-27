@@ -21,7 +21,7 @@ function setUpdating(value: boolean) {
 
 <template>
   <Button :disabled="disabled || updating" @click="open = true">
-    <Download :size="14" />检查 Ackwrap 更新
+    <Download :size="14" />检查更新
   </Button>
   <Modal
     :open="open"

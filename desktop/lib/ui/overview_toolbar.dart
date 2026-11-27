@@ -70,7 +70,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
       core(CoreAction.restart, '重启核心', Icons.restart_alt_rounded),
       core(CoreAction.reload, '重载配置', Icons.sync_rounded),
       (
-        label: '检查 Ackwrap 更新',
+        label: '检查更新',
         icon: Icons.system_update_alt_rounded,
         run: ready
             ? () {
