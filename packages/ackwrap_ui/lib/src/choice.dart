@@ -117,10 +117,12 @@ class AckwrapSegmentedTrack extends StatelessWidget {
     super.key,
     required this.selected,
     required this.children,
+    this.emphasizeSelection = false,
   }) : assert(children.length >= 2);
 
   final int selected;
   final List<Widget> children;
+  final bool emphasizeSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +153,10 @@ class AckwrapSegmentedTrack extends StatelessWidget {
                       heightFactor: 1,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: t.card,
+                          color: emphasizeSelection ? t.amberSoft : t.card,
+                          border: emphasizeSelection
+                              ? Border.all(color: t.accent)
+                              : null,
                           borderRadius: BorderRadius.circular(t.radiusMode),
                           boxShadow: AckwrapTokens.thumbShadows,
                         ),
@@ -212,6 +217,7 @@ class AckwrapModeGroup extends StatelessWidget {
         if (animated) {
           return AckwrapSegmentedTrack(
             selected: options.keys.toList().indexWhere((mode) => mode == value),
+            emphasizeSelection: true,
             children: buttons,
           );
         }
@@ -255,7 +261,7 @@ class AckwrapModeGroup extends StatelessWidget {
         ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
         : animated
         ? Colors.transparent
-        : t.card;
+        : t.amberSoft;
     final button = Opacity(
       opacity: dimLocked && t.dark && onChanged == null ? .5 : 1,
       child: Semantics(
@@ -271,11 +277,13 @@ class AckwrapModeGroup extends StatelessWidget {
                 context,
                 variant: AckwrapButtonVariant.ghost,
               ).copyWith(
-                textStyle: const WidgetStatePropertyAll(
+                textStyle: WidgetStatePropertyAll(
                   TextStyle(
                     fontSize: 12,
                     height: 4 / 3,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: selected && !t.dark
+                        ? FontWeight.w700
+                        : FontWeight.w600,
                   ),
                 ),
                 padding: const WidgetStatePropertyAll(
@@ -288,7 +296,7 @@ class AckwrapModeGroup extends StatelessWidget {
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
-                      ? t.text
+                      ? (t.dark ? t.text : t.accentHover)
                       : onChanged == null
                       ? t.tertiary
                       : t.secondary,
@@ -305,6 +313,7 @@ class AckwrapModeGroup extends StatelessWidget {
                       states.contains(WidgetState.focused)) {
                     return BorderSide(color: t.accent, width: 1.5);
                   }
+                  if (selected && !animated) return BorderSide(color: t.accent);
                   return BorderSide.none;
                 }),
               ),

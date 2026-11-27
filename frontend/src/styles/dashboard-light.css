@@ -172,6 +172,17 @@
     padding-inline: 2px;
     line-height: 1.2;
     text-align: center;
+    transition: none;
+  }
+
+  .aw-control-modes::before {
+    background: var(--accent-amber-soft);
+    border: 1px solid var(--color-primary);
+  }
+
+  .aw-control-modes > .aw-control-mode:has(:checked) {
+    color: var(--color-primary-hover);
+    font-weight: 700;
   }
 
   .ip-hero {
