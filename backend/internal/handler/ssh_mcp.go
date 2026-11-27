@@ -24,9 +24,37 @@ type SSHMCPHandler struct {
 }
 
 func NewSSHMCPHandler(settings *service.SSHMCPService, hosts *service.SSHHostService) *SSHMCPHandler {
-	server := mcpserver.NewSSHServer(hosts, settings)
-	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	shared := sshMCPTransport(mcpserver.NewSSHServer(hosts, settings, false))
+	transport := shared
+	if service.SSHMCPDesktopUploadSupported {
+		desktop := sshMCPTransport(mcpserver.NewSSHServer(hosts, settings, true))
+		transport = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sshMCPDirectLoopback(r) {
+				desktop.ServeHTTP(w, r)
+				return
+			}
+			shared.ServeHTTP(w, r)
+		})
+	}
 	return &SSHMCPHandler{service: settings, hosts: hosts, transport: transport, requests: make(chan struct{}, 16)}
+}
+
+func sshMCPTransport(server *mcp.Server) http.Handler {
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+}
+
+func sshMCPDirectLoopback(request *http.Request) bool {
+	peer, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err != nil || !mcpLoopbackIP(peer) {
+		return false
+	}
+	host := mcpAuthorityHost(request.Host)
+	return strings.EqualFold(host, "localhost") || mcpLoopbackIP(strings.Trim(host, "[]"))
+}
+
+func mcpLoopbackIP(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.Unmap().IsLoopback()
 }
 
 func (h *SSHMCPHandler) GetSettings(c *gin.Context) {
@@ -147,11 +175,16 @@ func mcpLANAddress(host string) bool {
 }
 
 func mcpHostAllowed(authority string) bool {
+	host := mcpAuthorityHost(authority)
+	return strings.EqualFold(host, "localhost") || mcpLANAddress(strings.Trim(host, "[]"))
+}
+
+func mcpAuthorityHost(authority string) string {
 	host := authority
 	if value, _, err := net.SplitHostPort(authority); err == nil {
 		host = value
 	}
-	return strings.EqualFold(host, "localhost") || mcpLANAddress(strings.Trim(host, "[]"))
+	return host
 }
 
 func mcpOriginAllowed(request *http.Request) bool {

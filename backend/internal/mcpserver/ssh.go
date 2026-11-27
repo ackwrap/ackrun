@@ -18,9 +18,15 @@ type hostInput struct {
 	HostID int64 `json:"host_id" jsonschema:"SSH host ID from ssh_list_servers"`
 }
 
-func NewSSHServer(svc *service.SSHHostService, uploads *service.SSHMCPService) *mcp.Server {
+func NewSSHServer(svc *service.SSHHostService, uploads *service.SSHMCPService, desktopUpload bool) *mcp.Server {
+	desktopUpload = desktopUpload && service.SSHMCPDesktopUploadSupported
+	instructions := "Operate hosts returned by ssh_list_servers. When local access is enabled in the AckWrap MCP settings, the built-in host_id=-1 (connection_mode=local) is the machine RUNNING ACKWRAP, not the MCP caller. It executes commands and file operations directly as the AckWrap process account, without SSH credentials, host-key trust, SFTP or packet probing. Unix commands use /bin/sh; Windows commands use PowerShell. Local relative paths resolve from that service account's home; prefer absolute paths. This built-in target is configured only through MCP settings and cannot be added, updated or deleted using SSH host CRUD tools. Saved SSH hosts reuse existing credentials and connection paths. Unknown or changed SSH host keys must be confirmed by the user in Ackwrap."
+	if desktopUpload {
+		instructions += " For a file on a local drive of this same Windows machine, use ssh_upload_local with its absolute source_path after enabling local access."
+	}
+	instructions += " For other files on the MCP caller's machine, first call upload_file with the target host_id and destination path, then run curl/Bash, PowerShell or Python ON THE CALLER'S MACHINE to PUT the local file's raw binary stream to the returned upload_url using ALL returned headers. OpenWrt cannot open the caller's desktop paths. Upload file checksums use SHA-1: the optional sha1 argument and returned sha1 contain 40 hexadecimal characters. This is a scoped single-attempt URL: use its temporary Authorization header, not the MCP token. Never use ssh_exec to read a file on the caller's machine: ssh_exec runs on the selected target. Do not put large file contents in MCP arguments, Base64, JSON or multipart. ready means no bytes have been uploaded; report completion only after the upload returns success=true, bytes and sha1. Request a fresh URL after a failed PUT attempt or expiry. ssh_upload without content/source_url is an alias of upload_file. For a publicly hosted source, ssh_upload with source_url streams it through Ackwrap instead. For download, call ssh_download and use a local HTTP/file tool to save its HTTP GET response with the MCP bearer token."
 	server := mcp.NewServer(&mcp.Implementation{Name: "ackwrap-ssh", Version: buildinfo.Version}, &mcp.ServerOptions{
-		Instructions: "Operate hosts returned by ssh_list_servers. When local access is enabled in the AckWrap MCP settings, the built-in host_id=-1 (connection_mode=local) is the machine RUNNING ACKWRAP, not the MCP caller. It executes commands and file operations directly as the AckWrap process account, without SSH credentials, host-key trust, SFTP or packet probing. Unix commands use /bin/sh; Windows commands use PowerShell. Local relative paths resolve from that service account's home; prefer absolute paths. This built-in target is configured only through MCP settings and cannot be added, updated or deleted using SSH host CRUD tools. Saved SSH hosts reuse existing credentials and connection paths. Unknown or changed SSH host keys must be confirmed by the user in Ackwrap. All paths refer to the selected target. For a file on the MCP caller's machine, first call upload_file with the target host_id and destination path, then run curl/Bash, PowerShell or Python ON THE CALLER'S MACHINE to PUT the local file's raw binary stream to the returned upload_url using ALL returned headers. Upload file checksums use SHA-1: the optional sha1 argument and returned sha1 contain 40 hexadecimal characters. This is a scoped single-attempt URL: use its temporary Authorization header, not the MCP token. Never use ssh_exec to read a file on the caller's machine: ssh_exec runs on the selected target. Do not put large file contents in MCP arguments, Base64, JSON or multipart. ready means no bytes have been uploaded; report completion only after the PUT response succeeds with success=true, bytes and sha1. Request a fresh URL after a failed attempt or expiry. ssh_upload without content/source_url is an alias of upload_file. For a publicly hosted source, ssh_upload with source_url streams it through Ackwrap instead. For download, call ssh_download and use a local HTTP/file tool to save its HTTP GET response with the MCP bearer token.",
+		Instructions: instructions,
 	})
 	addTool(server, "ssh_list_servers", "列出可操作的主机，不返回密码或私钥；启用本机访问后包含内置 host_id=-1、connection_mode=local 的本机目标，指 AckWrap 服务所在设备。启用地址隐藏时远程主机只返回脱敏地址。", func(_ context.Context, _ struct{}) (any, error) {
 		return svc.ListMCPHosts()
@@ -94,6 +100,11 @@ func NewSSHServer(svc *service.SSHHostService, uploads *service.SSHMCPService) *
 		}
 		return svc.UploadMCP(ctx, input)
 	})
+	if desktopUpload {
+		addTool(server, "ssh_upload_local", "把同机 Windows 本地磁盘上的普通文件流式上传到所选目标。source_path 是运行 Ackwrap 的电脑上的绝对路径，path 是所选目标上的目的路径。需要启用本机 MCP 访问；网络共享或其他设备上的文件请用 upload_file。返回 success、bytes 和 SHA-1。", func(ctx context.Context, input model.SSHMCPDesktopUploadRequest) (any, error) {
+			return svc.UploadMCPFromDesktop(ctx, input)
+		})
+	}
 	addTool(server, "ssh_download", "返回大文件流式 HTTP GET 地址，无总大小限制；客户端需使用同一个 MCP Bearer Token 将响应保存到本地。ready 不表示已下载。仅小文件可用 inline=true 返回 Base64（最大 1 MiB）。", func(ctx context.Context, input model.SSHMCPDownloadRequest) (any, error) {
 		if input.Inline {
 			return svc.ReadMCPFile(ctx, model.SSHMCPFileRequest{HostID: input.HostID, Path: input.Path}, "download")
