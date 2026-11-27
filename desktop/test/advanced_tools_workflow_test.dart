@@ -700,7 +700,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows IME follows the terminal caret and yields to the SFTP input',
+    'Windows IME registers the workbench view and sends only committed text',
     (tester) async {
       await _withApp(tester, const Size(1360, 900), (fixture) async {
         fixture.terminalEnabled = true;
@@ -735,6 +735,60 @@ void main() {
           view.globalCursorRect.left,
           greaterThan(tester.getTopRight(path).dx),
         );
+        final registration =
+            tester.testTextInput.log
+                    .lastWhere((call) => call.method == 'TextInput.setClient')
+                    .arguments
+                as List;
+        expect((registration[1] as Map)['viewId'], tester.view.viewId);
+        Future<void> ime(TextEditingValue value) async {
+          await messenger.handlePlatformMessage(
+            SystemChannels.textInput.name,
+            SystemChannels.textInput.codec.encodeMethodCall(
+              MethodCall('TextInputClient.updateEditingState', [
+                registration[0],
+                value.toJSON(),
+              ]),
+            ),
+            null,
+          );
+          await tester.pump();
+        }
+
+        await ime(
+          const TextEditingValue(
+            text: 'nihao',
+            selection: TextSelection.collapsed(offset: 5),
+            composing: TextRange(start: 0, end: 5),
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit1, character: '1');
+        await tester.sendKeyEvent(LogicalKeyboardKey.space, character: ' ');
+        expect(fixture.sessionInputs, isEmpty);
+        await ime(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await _until(tester, () => fixture.sessionInputs.isNotEmpty);
+        expect(fixture.sessionInputs, ['你好']);
+        await ime(
+          const TextEditingValue(
+            text: 'shijie',
+            selection: TextSelection.collapsed(offset: 6),
+            composing: TextRange(start: 0, end: 6),
+          ),
+        );
+        await ime(TextEditingValue.empty);
+        await ime(
+          const TextEditingValue(
+            text: '世界',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await _until(tester, () => fixture.sessionInputs.length >= 2);
+        expect(fixture.sessionInputs, ['你好', '世界']);
 
         final initial = view.globalCursorRect;
         view.widget.terminal.write('\r\nfixture> ');

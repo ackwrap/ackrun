@@ -1,8 +1,8 @@
 part of 'ssh_session_view.dart';
 
-class _SshTerminalIme with WidgetsBindingObserver {
+class _SshTerminalIme with WidgetsBindingObserver, TextInputClient {
   _SshTerminalIme(this._view, this._focus, this._scroll, this._terminal) {
-    if (!_enabled) return;
+    if (!enabled) return;
     _focus.addListener(_focusChanged);
     _scroll.addListener(schedule);
     _terminal.addListener(schedule);
@@ -13,44 +13,79 @@ class _SshTerminalIme with WidgetsBindingObserver {
   final FocusNode _focus;
   final ScrollController _scroll;
   final Terminal _terminal;
-  final _enabled = defaultTargetPlatform == TargetPlatform.windows;
+  final enabled = defaultTargetPlatform == TargetPlatform.windows;
   bool _disposed = false;
   bool _scheduled = false;
-  ({Rect caret, double scale})? _sent;
+  TextInputConnection? _connection;
+  static const _empty = TextEditingValue(
+    selection: TextSelection.collapsed(offset: 0),
+  );
+  TextEditingValue _editing = _empty;
+
+  bool get composing =>
+      _editing.isComposingRangeValid && !_editing.composing.isCollapsed;
 
   void dispose() {
     _disposed = true;
-    if (!_enabled) return;
+    if (!enabled) return;
     WidgetsBinding.instance.removeObserver(this);
     _focus.removeListener(_focusChanged);
     _scroll.removeListener(schedule);
     _terminal.removeListener(schedule);
+    close();
+  }
+
+  void close() {
+    final connection = _connection;
+    _connection = null;
+    _editing = _empty;
+    if (connection?.attached == true) connection!.close();
   }
 
   void _focusChanged() {
-    _sent = null;
-    schedule();
+    if (_focus.hasPrimaryFocus) {
+      schedule();
+    } else {
+      close();
+    }
   }
 
   @override
   void didChangeMetrics() => schedule();
 
   void schedule() {
-    if (!_enabled || _disposed || _scheduled || !_focus.hasPrimaryFocus) return;
+    if (!enabled || _disposed || _scheduled || !_focus.hasPrimaryFocus) return;
     final binding = WidgetsBinding.instance;
     _scheduled = true;
     binding.addPostFrameCallback((_) {
       _scheduled = false;
-      if (!_disposed && _focus.hasPrimaryFocus) _reportCaret();
+      if (!_disposed && _focus.hasPrimaryFocus) _updateConnection();
     });
     binding.ensureVisualUpdate();
   }
 
-  void _reportCaret() {
+  void _updateConnection() {
     final view = _view.currentState;
-    if (view == null || view.widget.readOnly || !view.hasInputConnection) {
-      _sent = null;
-      return;
+    if (view == null || view.widget.readOnly) return;
+    var connection = _connection;
+    if (connection == null || !connection.attached) {
+      // xterm 4 omits the view ID, so current Flutter Windows engines reject
+      // its text client and never deliver the IME's committed characters.
+      _editing = _empty;
+      connection = TextInput.attach(
+        this,
+        TextInputConfiguration(
+          viewId: View.of(view.context).viewId,
+          inputAction: TextInputAction.newline,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+        ),
+      );
+      _connection = connection;
+      connection
+        ..setEditingState(_empty)
+        ..show();
     }
     final render = view.renderTerminal;
     final viewport = render.localToGlobal(Offset.zero) & render.size;
@@ -66,47 +101,48 @@ class _SshTerminalIme with WidgetsBindingObserver {
       width,
       height,
     );
-    final geometry = (
-      caret: caret,
-      scale: View.of(view.context).devicePixelRatio,
-    );
-    if (_sent == geometry) return;
-    final newClient = _sent == null;
-    _sent = geometry;
-    unawaited(_sendGeometry(geometry, viewport.size, newClient: newClient));
+    connection
+      ..setEditableSizeAndTransform(viewport.size, Matrix4.identity())
+      ..setComposingRect(caret);
   }
 
-  Future<void> _sendGeometry(
-    ({Rect caret, double scale}) geometry,
-    Size viewport, {
-    required bool newClient,
-  }) async {
-    final caret = geometry.caret;
-    try {
-      // xterm 4 only sends setCaretRect, which Windows does not consume.
-      // Its connection is private; supplement it on the same channel while
-      // it is attached. Use the same view-space coordinates as xterm.
-      await Future.wait<void>([
-        if (newClient)
-          SystemChannels.textInput
-              .invokeMethod<void>('TextInput.setEditableSizeAndTransform', {
-                'width': viewport.width,
-                'height': viewport.height,
-                'transform': Matrix4.identity().storage,
-              }),
-        SystemChannels.textInput.invokeMethod<void>(
-          'TextInput.setMarkedTextRect',
-          {
-            'x': caret.left,
-            'y': caret.top,
-            'width': caret.width,
-            'height': caret.height,
-          },
-        ),
-      ]);
-    } on PlatformException {
-      // The native view may have closed or lost its input client.
-      if (_sent == geometry) _sent = null;
+  @override
+  TextEditingValue get currentTextEditingValue => _editing;
+
+  @override
+  AutofillScope? get currentAutofillScope => null;
+
+  @override
+  void updateEditingValue(TextEditingValue value) {
+    final connection = _connection;
+    if (connection == null || !connection.attached || !_focus.hasPrimaryFocus) {
+      return;
     }
+    _editing = value;
+    if (composing || value.text.isEmpty) return;
+    // The platform stores transient input, not the remote shell's edit line.
+    _editing = _empty;
+    connection.setEditingState(_empty);
+    _terminal.textInput(value.text);
+    if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
   }
+
+  @override
+  void connectionClosed() {
+    _connection?.connectionClosedReceived();
+    _connection = null;
+    _editing = _empty;
+  }
+
+  @override
+  void performAction(TextInputAction action) {} // Enter is a terminal key.
+
+  @override
+  void performPrivateCommand(String action, Map<String, dynamic> data) {}
+
+  @override
+  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+
+  @override
+  void showAutocorrectionPromptRect(int start, int end) {}
 }

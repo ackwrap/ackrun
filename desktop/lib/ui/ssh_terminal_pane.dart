@@ -32,6 +32,17 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   }
 
   @override
+  void didUpdateWidget(_SshTerminalPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connected == widget.connected) return;
+    if (widget.connected) {
+      _ime.schedule();
+    } else {
+      _ime.close();
+    }
+  }
+
+  @override
   void dispose() {
     _ime.dispose();
     _focus.dispose();
@@ -45,8 +56,12 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
 
   void requestKeyboard() {
     if (!_focus.canRequestFocus) return;
-    _view.currentState?.requestKeyboard();
-    _ime.schedule();
+    if (_ime.enabled) {
+      _focus.requestFocus();
+      _ime.schedule();
+    } else {
+      _view.currentState?.requestKeyboard();
+    }
   }
 
   void _showMenu(TapUpDetails details) {
@@ -91,6 +106,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   }
 
   KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
+    if (_ime.composing) return KeyEventResult.skipRemainingHandlers;
     if (_menu.isOpen) {
       // A key can reach the terminal before the menu draws its first frame.
       if (event is KeyDownEvent &&
@@ -226,6 +242,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
               onKeyEvent: _onKeyEvent,
               onSecondaryTapUp: (details, _) => _showMenu(details),
               readOnly: !widget.connected,
+              hardwareKeyboardOnly: _ime.enabled,
               theme: _sshTerminalTheme(tokens),
               textStyle: const TerminalStyle(
                 fontFamily: 'Cascadia Mono',
