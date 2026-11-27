@@ -9,6 +9,7 @@ import 'library_options_api.dart';
 import 'node_entries_api.dart';
 import 'routing_api.dart';
 import 'ssh_hosts_api.dart';
+import 'ssh_sessions_api.dart';
 import 'workspace_request.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
@@ -193,6 +194,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   DesktopSettingsApi? _settings;
   NodeEntriesApi? _nodeEntries;
   SshHostsApi? _sshHosts;
+  SshSessionsApi? _sshSessions;
 
   void _bindWorkspace() {
     final request = session.workspaceRequest;
@@ -206,6 +208,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     _settings = request == null ? null : DesktopSettingsApi(request);
     _nodeEntries = request == null ? null : NodeEntriesApi(request);
     _sshHosts = request == null ? null : SshHostsApi(request);
+    _sshSessions = switch (session.sshTransport) {
+      final api? => SshSessionsApi(api),
+      null => null,
+    };
   }
 
   Future<void> _editConnection() async {
@@ -324,6 +330,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         api: api,
         entries: entries,
         settings: settings,
+        sessions: _sshSessions,
         endpoint: session.endpoint,
         refreshRevision: _refreshRevision,
       ),

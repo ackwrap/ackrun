@@ -73,7 +73,7 @@ Future<ApiException> _advancedHttpError(
         'ssh',
         'hosts',
         _,
-        'test',
+        'test' || 'sessions',
       ] when status == HttpStatus.conflict) {
         final challenge = SshHostKeyChallenge._parse(code, error['details']);
         if (challenge != null) return challenge;
@@ -99,6 +99,18 @@ Future<ApiException> _advancedHttpError(
         'SSH_CONNECT_FAILED' => '无法连接 SSH 主机，请检查地址、端口和网络。',
         'SSH_CONNECT_TIMEOUT' => 'SSH 连接超时。',
         'SSH_AUTH_FAILED' => 'SSH 认证失败，请检查用户名和凭据。',
+        'SSH_SESSION_LIMIT' => '已达到 SSH 会话数量上限，请先关闭其他会话。',
+        'SSH_SESSION_NOT_FOUND' || 'SSH_SESSION_CLOSED' => 'SSH 会话已关闭，请重连。',
+        'SSH_SFTP_INVALID_PATH' => 'SFTP 路径无效。',
+        'SSH_SFTP_EXISTS' => '目标已存在，请检查名称或确认覆盖。',
+        'SSH_SFTP_NOT_FOUND' => '远端文件或目录已不存在，请刷新。',
+        'SSH_SFTP_CONFLICT' => '远端文件已变化，请重新打开后再编辑。',
+        'SSH_SFTP_BINARY' => '该文件不是 UTF-8 文本，请下载后查看。',
+        'SSH_SFTP_TEXT_TOO_LARGE' => '文本文件超过 2 MiB，请下载后查看。',
+        'SSH_SFTP_UPLOAD_TOO_LARGE' => '上传文件超过 512 MiB。',
+        'SSH_SFTP_PERMISSION_DENIED' => '远端没有此 SFTP 操作所需的权限。',
+        'SSH_SFTP_UNSUPPORTED' => '远端 SFTP 服务不支持此操作。',
+        'SSH_SFTP_UNAVAILABLE' => '无法打开 SFTP，终端仍可使用。',
         'SSH_SHARE_INVALID' => 'SSH 主机分享码无效或版本不受支持。',
         'SSH_SHARE_DECRYPT_FAILED' => '无法解密分享码，请核对分享码和密码。',
         'SSH_SHARE_PASSWORD_INVALID' => '分享密码至少需要 8 个字符，且不能超过 256 字节。',

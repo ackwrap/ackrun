@@ -6,6 +6,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm/xterm.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -318,6 +319,108 @@ void main() {
       expect(fixture.mcpReads, 3);
     });
   });
+
+  testWidgets('quick Shell confirms the key and closes each terminal session', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 900), (fixture) async {
+      fixture.seedHosts();
+      fixture.extraHosts.clear();
+      fixture.terminalEnabled = true;
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _action(tester, 'Shell');
+      await _tap(tester, find.text('核对主机指纹'));
+      expect(find.text(_Fixture.firstFingerprint), findsOneWidget);
+      expect(find.textContaining(_Fixture.privateError), findsNothing);
+      await _action(tester, '确认信任');
+      await _wait(tester, find.text('主机指纹已确认，可重连。'));
+      expect(fixture.openedSessions, 0);
+      await _tap(tester, find.byTooltip('重连'));
+      await _wait(tester, find.text('终端已连接'));
+      final view = find.byType(TerminalView);
+      final terminal = tester.widget<TerminalView>(view).terminal;
+      await _until(tester, () => terminal.buffer.getText().contains('示例终端'));
+      expect(
+        terminal.buffer.getText().contains('other-session-output'),
+        isFalse,
+      );
+      expect(terminal.buffer.getText().contains('\uFFFD'), isFalse);
+      expect(find.text('SFTP 文件'), findsNothing);
+      await tester.tap(view);
+      await tester.pump();
+      terminal.textInput('fixture');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _until(tester, () => fixture.sessionInputs.length == 3);
+      expect(fixture.sessionInputs, ['fixture', '\x1b', '\r']);
+      expect(find.text('快速 Shell'), findsOneWidget);
+      final initialSize = fixture.terminalSizes.last;
+      tester.view.physicalSize = const Size(620, 570);
+      await _until(
+        tester,
+        () => fixture.terminalSizes.last.$1 < initialSize.$1,
+      );
+      await _tap(tester, find.byTooltip('重连'));
+      await _until(
+        tester,
+        () => fixture.openedSessions == 2 && fixture.closedSessions == 1,
+      );
+      await _wait(tester, find.text('终端已连接'));
+      await _tap(tester, find.byTooltip('关闭 Shell'));
+      await _until(tester, () => fixture.closedSessions == 2);
+      expect(find.byType(TerminalView), findsNothing);
+      expect(fixture.fileReads, 0);
+    });
+  });
+
+  testWidgets('workbench lays out SFTP and saves a versioned edit', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 900), (fixture) async {
+      fixture.seedHosts();
+      fixture.extraHosts.clear();
+      fixture.terminalEnabled = true;
+      fixture.trusted = _Fixture.firstFingerprint;
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _action(tester, '工作台');
+      final path = _key('ssh-sftp-path');
+      final terminal = find.byType(TerminalView);
+      await _wait(tester, find.text('fixture.txt'));
+      expect(
+        tester.getTopLeft(path).dx,
+        lessThan(tester.getTopLeft(terminal).dx),
+      );
+      expect(tester.widget<TextField>(path).controller!.text, '/home/fixture');
+      await _tap(tester, _key('ssh-sftp-entry-fixture.txt'));
+      await _tap(tester, find.byTooltip('编辑文本'));
+      await _wait(tester, _key('ssh-sftp-text'));
+      await tester.enterText(_key('ssh-sftp-text'), 'edited fixture content');
+      await _action(tester, '保存');
+      await _wait(tester, find.text('远端文本已保存。'));
+      expect(fixture.textSaved, 'edited fixture content');
+      await _until(tester, () => fixture.fileReads >= 2);
+
+      tester.view.physicalSize = const Size(420, 780);
+      await tester.pump(const Duration(milliseconds: 350));
+      final segments = find.byType(SegmentedButton<bool>);
+      await _tap(
+        tester,
+        find.descendant(of: segments, matching: find.text('SFTP 文件')),
+      );
+      expect(path.hitTestable(), findsOneWidget);
+      expect(fixture.openedSessions, 1);
+      await _tap(
+        tester,
+        find.descendant(of: segments, matching: find.text('终端')),
+      );
+      expect(terminal.hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('关闭工作台'));
+      await _until(tester, () => fixture.closedSessions == 1);
+      expect(find.byType(TerminalView), findsNothing);
+    });
+  });
 }
 
 Finder _key(String value) => find.byKey(ValueKey(value));
@@ -350,6 +453,10 @@ Future<void> _withApp(
   } finally {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(fixture.close);
+    if (fixture.terminalEnabled) {
+      // A widget test runs dart:io's WebSocket close handshake on a fake clock.
+      await tester.pump(const Duration(seconds: 6));
+    }
   }
 }
 
@@ -372,10 +479,17 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.pump(const Duration(milliseconds: 320));
 }
 
-Future<void> _wait(WidgetTester tester, Finder finder) async {
+Future<void> _wait(WidgetTester tester, Finder finder) =>
+    _until(tester, () => finder.evaluate().isNotEmpty, 'Missing $finder');
+
+Future<void> _until(
+  WidgetTester tester,
+  bool Function() condition, [
+  String failure = 'Loopback result did not arrive.',
+]) async {
   for (var i = 0; i < 160; i++) {
     await tester.pump(const Duration(milliseconds: 16));
-    if (finder.evaluate().isNotEmpty) {
+    if (condition()) {
       await tester.pump(const Duration(milliseconds: 280));
       return;
     }
@@ -383,7 +497,7 @@ Future<void> _wait(WidgetTester tester, Finder finder) async {
       () => Future<void>.delayed(const Duration(milliseconds: 8)),
     );
   }
-  fail('Missing $finder');
+  fail(failure);
 }
 
 class _Fixture {
@@ -425,6 +539,15 @@ class _Fixture {
   String status = 'unknown';
   String? challengeId;
   int _challengeCount = 0;
+  bool terminalEnabled = false;
+  int openedSessions = 0, closedSessions = 0, fileReads = 0;
+  String? sessionId, textSaved;
+  final sessionInputs = <String>[];
+  final terminalSizes = <(int, int)>[];
+  final _sockets = <WebSocket>{};
+  static final _attach = ''.padLeft(64, 'a');
+  static final _sftp = ''.padLeft(64, 'b');
+  static final _textHash = ''.padLeft(64, 'c');
 
   static Future<_Fixture> start() async {
     final fixture = _Fixture(
@@ -434,7 +557,12 @@ class _Fixture {
     return fixture;
   }
 
-  Future<void> close() async => server.close(force: true);
+  Future<void> close() async {
+    for (final socket in _sockets.toList()) {
+      await socket.close();
+    }
+    await server.close(force: true);
+  }
 
   Future<void> _handle(HttpRequest request) async {
     final path = request.uri.path;
@@ -446,7 +574,11 @@ class _Fixture {
       return;
     }
     if (path == '/api/v1/realtime/ws') {
-      await _reply(request, null, 503);
+      if (terminalEnabled) {
+        await _terminal(request);
+      } else {
+        await _reply(request, null, 503);
+      }
       return;
     }
     final raw = await utf8.decoder.bind(request).join();
@@ -455,6 +587,26 @@ class _Fixture {
         : (jsonDecode(raw) as Map<String, dynamic>);
     if (method != 'GET') {
       mutations.add((method: method, path: path, body: body));
+    }
+    if (terminalEnabled && path == '$sshPath/hosts/4/sessions') {
+      if (trusted == null) {
+        await _testHost(request);
+      } else {
+        sessionId = (++openedSessions).toRadixString(16).padLeft(48, '0');
+        await _reply(request, {
+          'session_id': sessionId,
+          'attach_token': _attach,
+          'sftp_token': _sftp,
+          'expires_at': DateTime.now()
+              .add(const Duration(minutes: 1))
+              .millisecondsSinceEpoch,
+        });
+      }
+      return;
+    }
+    if (terminalEnabled && path.startsWith('$sshPath/sessions/')) {
+      await _sessionRequest(request, body);
+      return;
     }
     final result = switch ((method, path)) {
       ('GET', '/api/v1/runtime') => {
@@ -636,6 +788,107 @@ class _Fixture {
   Object _readMcp() {
     mcpReads++;
     return mcp;
+  }
+
+  Future<void> _terminal(HttpRequest request) async {
+    final socket = await WebSocketTransformer.upgrade(request);
+    _sockets.add(socket);
+    void send(String type, Map<String, Object?> data) {
+      socket.add(jsonEncode({'type': type, 'data': data}));
+    }
+
+    socket.listen((message) {
+      final command = jsonDecode(message as String) as Map<String, dynamic>;
+      final data = command['data'] as Map<String, dynamic>;
+      final id = data['session_id'];
+      if (id != sessionId || id == null) {
+        unexpected.add('commands to a stale terminal session');
+        return;
+      }
+      switch (command['type']) {
+        case 'ssh.session.attach':
+          if (data['attach_token'] != _attach) {
+            unexpected.add('missing attach authorization');
+          }
+          send('ssh.session.status', {'session_id': id, 'status': 'attached'});
+          send('ssh.session.output', {
+            'session_id': 'other',
+            'content': base64Encode(utf8.encode('other-session-output')),
+          });
+          final output = utf8.encode('示例终端\x1b[32m!\x1b[0m');
+          for (final chunk in [
+            output.take(2).toList(),
+            output.skip(2).toList(),
+          ]) {
+            send('ssh.session.output', {
+              'session_id': id,
+              'content': base64Encode(chunk),
+            });
+          }
+        case 'ssh.session.input':
+          sessionInputs.add(
+            utf8.decode(base64Decode(data['content'] as String)),
+          );
+        case 'ssh.session.resize':
+          terminalSizes.add((data['columns'] as int, data['rows'] as int));
+        default:
+          unexpected.add('unsupported terminal command');
+      }
+    }, onDone: () => _sockets.remove(socket));
+  }
+
+  Future<void> _sessionRequest(
+    HttpRequest request,
+    Map<String, Object?> body,
+  ) async {
+    final path = request.uri.path;
+    final session = '$sshPath/sessions/$sessionId';
+    if (path == session && request.method == 'DELETE') {
+      closedSessions++;
+      await _reply(request, {'success': true});
+      return;
+    }
+    if (request.headers.value('X-SSH-Session-Token') != _sftp ||
+        request.uri.queryParameters.keys.any((key) => key.contains('token'))) {
+      unauthorized++;
+      await _reply(request, null, 401);
+      return;
+    }
+    if (path == '$session/sftp') {
+      fileReads++;
+      await _reply(request, {
+        'path': '/home/fixture',
+        'parent': '/home',
+        'home': '/home/fixture',
+        'entries': [
+          {
+            'name': 'fixture.txt',
+            'path': '/home/fixture/fixture.txt',
+            'is_dir': false,
+            'is_symlink': false,
+            'size': 17,
+            'modified_at': 1760000000000,
+          },
+        ],
+      });
+      return;
+    }
+    if (path == '$session/sftp/text') {
+      if (request.method == 'PUT') {
+        if (body['expected_sha256'] != _textHash ||
+            body['path'] != '/home/fixture/fixture.txt') {
+          unexpected.add('invalid SFTP version or path');
+        }
+        textSaved = body['content'] as String?;
+      }
+      await _reply(request, {
+        'content': textSaved ?? 'synthetic content',
+        'sha256': _textHash,
+      });
+      return;
+    }
+    unexpected.add('${request.method} $path');
+    await _reply(request, null, 404);
   }
 
   Object _saveMcp(Map<String, Object?> body) {

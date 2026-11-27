@@ -84,7 +84,7 @@ class _SshHostTable extends StatelessWidget {
         ('凭据 / 指纹', 7),
         ('状态', 5),
         ('最近检查', 6),
-        ('操作', 10),
+        ('操作', 14),
       ],
       firstHeading: SizedBox(height: 28, child: selectAll),
       cardHeading: Row(children: [selectAll, const Text('选择全部主机')]),

@@ -9,8 +9,10 @@ environment:
 dependencies:
   ackwrap_ui:
     path: ../packages/ackwrap_ui
+  file_picker: 13.4.1
   flutter:
     sdk: flutter
+  xterm: 4.0.0
 
 dev_dependencies:
   flutter_test:

@@ -107,6 +107,7 @@ class DesktopSession extends ChangeNotifier {
       isOnline ? _connection?.workspaceRequest : null;
   WorkspaceManagementCall? get managementCall =>
       _capability<WorkspaceTransport>()?.managementCall;
+  AckwrapApi? get sshTransport => _capability<AckwrapApi>();
   ModeSettingsApi? get _modeApi => _capability<ModeSettingsApi>();
 
   T? _capability<T>() {

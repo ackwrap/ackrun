@@ -1,20 +1,29 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart';
 
-import '../ackwrap_api.dart' show ApiException, SshHostKeyChallenge;
+import '../ackwrap_api.dart'
+    show ApiException, SshHostKeyChallenge, SshTerminalSend;
 import '../desktop_settings_api.dart' show DesktopSettingsApi, McpService;
 import '../node_entries_api.dart';
 import '../ssh_hosts_api.dart';
+import '../ssh_sessions_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'settings_page.dart' show McpSettingsPane;
 import 'source_widgets.dart';
+import 'ssh_sftp_pane.dart';
 import 'workspace_page_insets.dart';
 
 part 'ssh_host_forms.dart';
 part 'ssh_host_keys.dart';
 part 'ssh_host_tables.dart';
 part 'ssh_host_transfer.dart';
+part 'ssh_session_dialog.dart';
+part 'ssh_session_layout.dart';
 
 enum _SshTab {
   hosts('主机', Icons.computer_rounded),
@@ -40,11 +49,13 @@ class SshHostsPage extends StatefulWidget {
     required this.settings,
     required this.endpoint,
     required this.refreshRevision,
+    this.sessions,
   });
 
   final SshHostsApi api;
   final NodeEntriesApi entries;
   final DesktopSettingsApi settings;
+  final SshSessionsApi? sessions;
   final Uri? endpoint;
   final int refreshRevision;
 
@@ -279,6 +290,22 @@ class _SshHostsPageState extends State<SshHostsPage> {
     }
   }
 
+  Future<void> _openSession(SshHost host, {required bool workbench}) async {
+    final sessions = widget.sessions;
+    if (sessions == null || _busy || _dialogs.isOpen || !host.enabled) return;
+    await _dialogs.show<void>(
+      context,
+      (_) => _SshSessionDialog(
+        host: host,
+        hosts: widget.api,
+        sessions: sessions,
+        workbench: workbench,
+        active: _active,
+      ),
+    );
+    if (mounted) _reload();
+  }
+
   List<Widget> _hostActions(
     SshHost host,
     List<SshCredential> credentials,
@@ -292,6 +319,23 @@ class _SshHostsPageState extends State<SshHostsPage> {
         size: AckwrapButtonSize.row,
         onPressed: editable && host.enabled ? () => _testHost(host) : null,
       ),
+    ),
+    AckwrapActionButton(
+      label: 'Shell',
+      icon: Icons.terminal_rounded,
+      size: AckwrapButtonSize.row,
+      variant: AckwrapButtonVariant.primary,
+      onPressed: editable && host.enabled && widget.sessions != null
+          ? () => _openSession(host, workbench: false)
+          : null,
+    ),
+    AckwrapActionButton(
+      label: '工作台',
+      icon: Icons.space_dashboard_outlined,
+      size: AckwrapButtonSize.row,
+      onPressed: editable && host.enabled && widget.sessions != null
+          ? () => _openSession(host, workbench: true)
+          : null,
     ),
     AckwrapIconAction(
       label: '编辑 SSH 主机',

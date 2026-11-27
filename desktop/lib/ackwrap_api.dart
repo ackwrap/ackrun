@@ -987,6 +987,7 @@ class AckwrapApi
     Map<String, String>? query,
     int maxFrameChars = _maxRealtimeChars,
     Duration? pingInterval,
+    void Function(WebSocket)? onConnected,
   }) {
     late final StreamController<T> stream;
     HttpClient? handshake;
@@ -1021,6 +1022,7 @@ class AckwrapApi
         activeSocket = socket;
         _sockets.add(socket);
         if (pingInterval != null) socket.pingInterval = pingInterval;
+        onConnected?.call(socket);
         await stream.addStream(
           socket.transform(
             StreamTransformer<dynamic, T>.fromHandlers(
@@ -1554,6 +1556,7 @@ class AckwrapApi
 
   static Future<void> _closeSocket(WebSocket socket) async {
     try {
+      socket.pingInterval = null;
       await socket.close(WebSocketStatus.goingAway);
     } catch (_) {
       // The socket may already have been disconnected by the peer.

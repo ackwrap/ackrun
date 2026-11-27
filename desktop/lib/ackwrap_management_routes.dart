@@ -1,6 +1,7 @@
 part of 'ackwrap_api.dart';
 
 typedef ManagementContent = ({String mediaType, Uint8List bytes});
+typedef SshTerminalSend = void Function(String type, Map<String, Object?> data);
 
 /// Direct access to registered `/api/v1` routes. Existing feature APIs still
 /// own their form validation and DTOs; this facade owns the wire protocol.
@@ -68,6 +69,21 @@ extension AckwrapManagementRoutes on AckwrapApi {
     );
   }
 
+  /// A separate authenticated socket owns each terminal session.
+  Stream<Map<String, Object?>> sshTerminalEvents(
+    void Function(SshTerminalSend send) onReady,
+  ) => _webSocketStream(
+    ManagementRoute.getRealtimeWs.bind(const {}),
+    (message) => message is Map<String, Object?> ? message : null,
+    pingInterval: const Duration(seconds: 20),
+    onConnected: (socket) => onReady((type, data) {
+      if (socket.readyState != WebSocket.open) {
+        throw AckwrapApi._transportError;
+      }
+      socket.add(jsonEncode({'type': type, 'data': data}));
+    }),
+  );
+
   /// JSON and binary rule-set content share the Go content endpoints.
   Future<ManagementContent> readManagementContent(
     ManagementRoute route, {
@@ -128,7 +144,7 @@ extension AckwrapManagementRoutes on AckwrapApi {
       request.headers.contentType = ContentType.binary;
       request.contentLength = length;
       await request.addStream(_exactLength(bytes, length));
-      final response = await AckwrapApi._checkedResponse(request);
+      final response = await AckwrapApi._checkedResponse(request, path: path);
       final data = AckwrapApi._decodeJson(
         await AckwrapApi._readResponseBytes(
           response,
@@ -167,7 +183,7 @@ extension AckwrapManagementRoutes on AckwrapApi {
         sshSessionToken: token,
         accept: 'application/octet-stream',
       );
-      final response = await AckwrapApi._checkedResponse(request);
+      final response = await AckwrapApi._checkedResponse(request, path: path);
       final length = response.contentLength;
       if (length < 0 ||
           response.headers.contentType?.mimeType !=

@@ -1,0 +1,513 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../ackwrap_api.dart' show ApiException;
+import '../ssh_sessions_api.dart';
+import 'advanced_tool_widgets.dart';
+import 'source_widgets.dart';
+
+part 'ssh_sftp_dialogs.dart';
+part 'ssh_sftp_transfers.dart';
+
+class SshSftpPane extends StatefulWidget {
+  const SshSftpPane({super.key, required this.api, required this.active});
+
+  final SshSftpApi api;
+  final bool Function() active;
+
+  @override
+  State<SshSftpPane> createState() => _SshSftpPaneState();
+}
+
+class _SshSftpPaneState extends State<SshSftpPane> {
+  final _dialogs = SourceDialogScope();
+  final _path = TextEditingController();
+  SshSftpDirectory? _directory;
+  SshSftpEntry? _selected;
+  String? _pending, _notice, _error;
+
+  bool _active() => mounted && widget.active();
+  bool get _busy => _pending != null;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_navigate(''));
+  }
+
+  @override
+  void dispose() {
+    _dialogs.dispose();
+    _path.dispose();
+    super.dispose();
+  }
+
+  Future<void> _operate(String label, Future<void> Function() action) async {
+    if (!_active() || _busy) return;
+    setState(() {
+      _pending = label;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await action();
+    } catch (error) {
+      if (_active()) setState(() => _error = advancedToolError(error));
+    } finally {
+      if (_active()) setState(() => _pending = null);
+    }
+  }
+
+  Future<void> _readDirectory(String path) async {
+    final result = await widget.api.list(path);
+    if (!_active()) return;
+    setState(() {
+      _path.text = result.path;
+      _directory = result;
+      _selected = null;
+    });
+  }
+
+  Future<void> _navigate(String path) =>
+      _operate('正在读取目录…', () => _readDirectory(path));
+
+  Future<void> _updated(String path, String message) async {
+    if (!_active()) return;
+    setState(() {
+      _notice = message;
+      _selected = null;
+    });
+    try {
+      await _readDirectory(path);
+    } catch (error) {
+      if (_active()) {
+        setState(() {
+          _notice = null;
+          _directory = null;
+          _error = '$message 目录刷新失败：${advancedToolError(error)}';
+        });
+      }
+    }
+  }
+
+  Future<void> _nameAction({
+    required String title,
+    required String directory,
+    required Future<void> Function(String) apply,
+    String initial = '',
+  }) => _operate('正在处理 SFTP 操作…', () async {
+    final changed = await _dialogs.show<bool>(
+      context,
+      (_) => _SftpNameDialog(
+        title: title,
+        initial: initial,
+        active: _active,
+        apply: (name) => apply(sftpChildPath(directory, name)),
+      ),
+    );
+    if (changed == true) await _updated(directory, '$title成功。');
+  });
+
+  void _create(String directory, {required bool folder}) {
+    unawaited(
+      _nameAction(
+        title: folder ? '新建目录' : '新建文件',
+        directory: directory,
+        apply: (path) => widget.api.create(path, directory: folder),
+      ),
+    );
+  }
+
+  Future<void> _remove(String directory, SshSftpEntry entry) =>
+      _operate('正在处理删除…', () async {
+        final removed = await _dialogs.show<bool>(
+          context,
+          (_) => AdvancedEditDialog<bool>(
+            title: '删除远端${entry.directory ? '目录' : '文件'}？',
+            label: '删除',
+            variant: AckwrapButtonVariant.danger,
+            size: AckwrapDialogSize.small,
+            active: _active,
+            content: (_) => Text(
+              entry.directory && !entry.symlink
+                  ? '确定删除「${entry.name}」及其所有内容？'
+                  : '确定删除「${entry.name}」？',
+            ),
+            submit: () async {
+              await widget.api.remove(entry);
+              return true;
+            },
+          ),
+        );
+        if (removed == true) await _updated(directory, '远端文件已删除。');
+      });
+
+  Future<void> _editText(String directory, SshSftpEntry entry) =>
+      _operate('正在读取文本…', () async {
+        final original = await widget.api.readText(entry.path);
+        if (!mounted || !_active()) return;
+        final saved = await _dialogs.show<bool>(
+          context,
+          (_) => _SftpTextDialog(
+            name: entry.name,
+            original: original.content,
+            active: _active,
+            save: (text) =>
+                widget.api.writeText(entry.path, text, original.sha256),
+          ),
+        );
+        if (saved == true) await _updated(directory, '远端文本已保存。');
+      });
+
+  Future<void> _upload(SshSftpDirectory directory) =>
+      _operate('正在上传文件…', () async {
+        final source = await FilePicker.pickFile(
+          dialogTitle: '选择要上传的本机文件',
+          windowsOptions: const WindowsOptions(lockParentWindow: true),
+        );
+        if (!mounted || !_active() || source == null) return;
+        final name = source.name;
+        final uri = source.uri;
+        if (uri.scheme != 'file' || !validSftpName(name)) {
+          throw const ApiException('请选择有效的本机文件。');
+        }
+        final file = File.fromUri(uri);
+        final length = await file.length();
+        if (length > SshSftpApi.maxTransferBytes) {
+          throw const ApiException('上传文件不能超过 512 MiB。');
+        }
+        if (!mounted || !_active()) return;
+        final existing = directory.entries
+            .where((entry) => entry.name == name)
+            .firstOrNull;
+        if (existing != null) {
+          if (existing.directory || existing.symlink) {
+            throw const ApiException('不能覆盖同名目录或符号链接。');
+          }
+          if (!await _confirmReplace(name, remote: true) || !_active()) return;
+        }
+        final written = await widget.api.upload(
+          sftpChildPath(directory.path, name),
+          length,
+          file.openRead(),
+          overwrite: existing != null,
+        );
+        await _updated(directory.path, '已上传 ${_sftpSize(written)}。');
+      });
+
+  Future<void> _download(SshSftpEntry entry) => _operate('正在下载文件…', () async {
+    final name = _sftpDownloadName(entry.name);
+    final folder = await FilePicker.pickDirectory(
+      dialogTitle: '选择保存「$name」的文件夹',
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+    );
+    if (!_active() || folder == null) return;
+    if (folder.scheme != 'file') {
+      throw const ApiException('请选择本机保存目录。');
+    }
+    final destination = File.fromUri(
+      Directory.fromUri(folder).uri.resolveUri(Uri(pathSegments: [name])),
+    );
+    final original = await _fileState(destination);
+    if (!_active()) return;
+    if (original != null && !await _confirmReplace(name, remote: false)) return;
+    if (!_active()) return;
+    final written = await _downloadSftpFile(
+      widget.api,
+      entry,
+      destination,
+      original,
+      _active,
+    );
+    if (_active()) setState(() => _notice = '已下载 ${_sftpSize(written)}。');
+  });
+
+  Future<bool> _confirmReplace(String name, {required bool remote}) async {
+    final target = remote ? '远端' : '本机';
+    return await _dialogs.show<bool>(
+          context,
+          (context) => AckwrapDialog(
+            size: AckwrapDialogSize.small,
+            title: Text('覆盖$target文件？'),
+            content: Text('$target已存在「$name」，是否替换？'),
+            actions: [
+              AckwrapActionButton(
+                label: '取消',
+                onPressed: () => Navigator.pop(context, false),
+              ),
+              AckwrapActionButton(
+                label: '确认覆盖',
+                variant: AckwrapButtonVariant.danger,
+                onPressed: () => Navigator.pop(context, true),
+              ),
+            ],
+          ),
+        ) ==
+        true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AckwrapTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final directory = _directory;
+    final selected = _selected;
+    final ready = !_busy && directory != null;
+    final file = selected != null && !selected.directory && !selected.symlink;
+    AckwrapIconAction button(
+      String name,
+      IconData icon,
+      VoidCallback? action,
+    ) => AckwrapIconAction(
+      label: name,
+      icon: icon,
+      size: AckwrapButtonSize.row,
+      onPressed: action,
+    );
+    void open(SshSftpEntry entry) {
+      if (entry.directory) {
+        unawaited(_navigate(entry.path));
+      } else if (!entry.symlink && entry.size <= SshSftpApi.maxTextBytes) {
+        unawaited(_editText(directory!.path, entry));
+      }
+    }
+
+    return ColoredBox(
+      color: tokens.card,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                Row(
+                  spacing: 4,
+                  children: [
+                    Icon(Icons.folder_outlined, size: 17, color: tokens.accent),
+                    Expanded(child: Text('SFTP 文件', style: text.titleSmall)),
+                    button(
+                      '主目录',
+                      Icons.home_outlined,
+                      ready ? () => _navigate(directory.home) : null,
+                    ),
+                    button(
+                      '上一级',
+                      Icons.arrow_upward,
+                      ready && directory.parent != directory.path
+                          ? () => _navigate(directory.parent)
+                          : null,
+                    ),
+                    button(
+                      '刷新目录',
+                      Icons.refresh_rounded,
+                      _busy
+                          ? null
+                          : () =>
+                                _navigate(directory?.path ?? _path.text.trim()),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 6,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('ssh-sftp-path'),
+                        controller: _path,
+                        enabled: !_busy,
+                        onSubmitted: (path) => _navigate(path.trim()),
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        enableIMEPersonalizedLearning: false,
+                        decoration: const InputDecoration(hintText: '远端路径'),
+                      ),
+                    ),
+                    AckwrapActionButton(
+                      label: '转到',
+                      size: AckwrapButtonSize.row,
+                      onPressed: _busy
+                          ? null
+                          : () => _navigate(_path.text.trim()),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    button(
+                      '上传文件',
+                      Icons.upload_file_outlined,
+                      ready ? () => _upload(directory) : null,
+                    ),
+                    button(
+                      '下载文件',
+                      Icons.download_outlined,
+                      ready && file ? () => _download(selected) : null,
+                    ),
+                    button(
+                      '新建文件',
+                      Icons.note_add_outlined,
+                      ready
+                          ? () => _create(directory.path, folder: false)
+                          : null,
+                    ),
+                    button(
+                      '新建目录',
+                      Icons.create_new_folder_outlined,
+                      ready
+                          ? () => _create(directory.path, folder: true)
+                          : null,
+                    ),
+                    button(
+                      '编辑文本',
+                      Icons.edit_note_rounded,
+                      ready && file && selected.size <= SshSftpApi.maxTextBytes
+                          ? () => _editText(directory.path, selected)
+                          : null,
+                    ),
+                    button(
+                      '复制文件或目录',
+                      Icons.content_copy_outlined,
+                      ready && selected != null && !selected.symlink
+                          ? () => _nameAction(
+                              title: '复制',
+                              initial: '${selected.name}.copy',
+                              directory: directory.path,
+                              apply: (path) =>
+                                  widget.api.copy(selected.path, path),
+                            )
+                          : null,
+                    ),
+                    button(
+                      '重命名',
+                      Icons.drive_file_rename_outline,
+                      ready && selected != null
+                          ? () => _nameAction(
+                              title: '重命名',
+                              initial: selected.name,
+                              directory: directory.path,
+                              apply: (path) =>
+                                  widget.api.rename(selected.path, path),
+                            )
+                          : null,
+                    ),
+                    button(
+                      '删除文件或目录',
+                      Icons.delete_outline,
+                      ready && selected != null
+                          ? () => _remove(directory.path, selected)
+                          : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_error case final error?)
+            AckwrapNotice(message: error, isError: true),
+          if (_notice case final notice?) AckwrapNotice(message: notice),
+          if (_pending case final status?)
+            LinearProgressIndicator(minHeight: 2, semanticsLabel: status),
+          DecoratedBox(
+            decoration: BoxDecoration(color: tokens.inset),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text('名称')),
+                  SizedBox(
+                    width: 68,
+                    child: Text('大小', textAlign: TextAlign.right),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: switch (directory?.entries) {
+              final entries? when entries.isNotEmpty => ListView.separated(
+                itemCount: entries.length,
+                separatorBuilder: (_, _) =>
+                    Divider(height: 1, color: tokens.line),
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  final active = selected?.path == entry.path;
+                  return Material(
+                    color: active
+                        ? Color.alphaBlend(tokens.accentWash, tokens.card)
+                        : Colors.transparent,
+                    child: InkWell(
+                      key: ValueKey('ssh-sftp-entry-${entry.name}'),
+                      onTap: _busy
+                          ? null
+                          : () => setState(() => _selected = entry),
+                      onDoubleTap: _busy ? null : () => open(entry),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            Icon(
+                              entry.directory
+                                  ? Icons.folder_outlined
+                                  : entry.symlink
+                                  ? Icons.link_rounded
+                                  : Icons.insert_drive_file_outlined,
+                              size: 16,
+                              color: entry.directory
+                                  ? tokens.accent
+                                  : tokens.secondary,
+                            ),
+                            Expanded(child: AckwrapTableText(entry.name)),
+                            Text(
+                              entry.directory ? '—' : _sftpSize(entry.size),
+                              style: text.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              _ => AckwrapEmptyState(
+                message:
+                    _pending ?? (directory == null ? '读取目录后显示文件。' : '此目录为空。'),
+                icon: Icons.folder_outlined,
+              ),
+            },
+          ),
+          if (directory != null)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                '${directory.entries.length} 项 · 双击打开目录或文本',
+                style: text.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _sftpSize(int size) {
+  if (size < 1024) return '$size B';
+  if (size < 1024 * 1024) return '${(size / 1024).toStringAsFixed(1)} KiB';
+  if (size < 1024 * 1024 * 1024) {
+    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MiB';
+  }
+  return '${(size / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB';
+}
