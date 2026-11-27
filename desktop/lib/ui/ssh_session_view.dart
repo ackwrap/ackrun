@@ -1,30 +1,51 @@
-part of 'ssh_hosts_page.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart';
+
+import '../ackwrap_api.dart' show SshHostKeyChallenge, SshTerminalSend;
+import '../ssh_hosts_api.dart';
+import '../ssh_sessions_api.dart';
+import 'advanced_tool_widgets.dart';
+import 'source_widgets.dart';
+import 'ssh_host_keys.dart';
+import 'ssh_monitor_bar.dart';
+import 'ssh_sftp_pane.dart';
+
+part 'ssh_session_layout.dart';
+part 'ssh_terminal_pane.dart';
 
 enum _SshTerminalState { connecting, connected, closed, failed }
 
-class _SshSessionDialog extends StatefulWidget {
-  const _SshSessionDialog({
-    required this.host,
+class SshSessionView extends StatefulWidget {
+  const SshSessionView({
+    super.key,
+    required this.hostId,
+    required this.hostName,
     required this.hosts,
     required this.sessions,
-    required this.workbench,
-    required this.active,
+    this.onClose,
+    this.windowVisible,
   });
 
-  final SshHost host;
+  final int hostId;
+  final String hostName;
   final SshHostsApi hosts;
   final SshSessionsApi sessions;
-  final bool workbench;
-  final bool Function() active;
+  final VoidCallback? onClose;
+  final ValueListenable<bool>? windowVisible;
 
   @override
-  State<_SshSessionDialog> createState() => _SshSessionDialogState();
+  SshSessionViewState createState() => SshSessionViewState();
 }
 
-class _SshSessionDialogState extends State<_SshSessionDialog> {
+class SshSessionViewState extends State<SshSessionView> {
   final _dialogs = SourceDialogScope();
-  final _focus = FocusNode();
-  final _layout = GlobalKey();
+  late GlobalKey<_SshTerminalPaneState> _view;
   late Terminal _terminal;
   StreamController<List<int>>? _output;
   StreamSubscription<Map<String, Object?>>? _events;
@@ -32,7 +53,9 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
   SshSession? _session;
   SshSftpApi? _files;
   Timer? _attachDeadline;
+  Future<void>? _opening;
   Future<void>? _closing;
+  Future<void>? _shutdown;
   SshHostKeyChallenge? _challenge;
   int _generation = 0;
   bool _ending = false;
@@ -40,23 +63,32 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
   var _message = '正在建立 SSH 会话…';
   String? _inputError;
 
-  bool get _active => mounted && !_ending && widget.active();
+  bool get _workbench => widget.onClose == null;
+  bool get _active => mounted && !_ending;
   bool get _connected => _state == _SshTerminalState.connected;
   bool _current(int generation) => _active && _generation == generation;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_connect());
+    _connect();
   }
 
   @override
   void dispose() {
+    unawaited(shutdown());
+    super.dispose();
+  }
+
+  Future<void> shutdown() {
+    if (_shutdown case final pending?) return pending;
     _ending = true;
     _dialogs.dispose();
-    unawaited(_release());
-    _focus.dispose();
-    super.dispose();
+    return _shutdown = Future.wait<void>([
+      _release(),
+      ?_closing,
+      ?_opening,
+    ]).then((_) {});
   }
 
   Future<void> _release() async {
@@ -82,21 +114,27 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
     rows: _terminal.viewHeight.clamp(2, 200),
   );
 
-  Future<void> _connect() async {
+  void _connect() {
     if (!_active || _dialogs.isOpen) return;
+    _opening = _open();
+  }
+
+  Future<void> _open() async {
     final generation = ++_generation;
     if (_session != null) _closing = _release();
-    final terminal = Terminal(maxLines: 5000)
-      ..onResize = (_, _, _, _) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_current(generation) && _connected) _sendSize();
-        });
-      }
-      ..onOutput = (input) {
-        if (_current(generation) && _connected) _sendInput(input);
-      };
+    final terminal =
+        Terminal(maxLines: 5000, mouseHandler: const _SshTerminalMouseHandler())
+          ..onResize = (_, _, _, _) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (_current(generation) && _connected) _sendSize();
+            });
+          }
+          ..onOutput = (input) {
+            if (_current(generation) && _connected) _sendInput(input);
+          };
     setState(() {
       _terminal = terminal;
+      _view = GlobalKey<_SshTerminalPaneState>();
       _challenge = null;
       _inputError = null;
       _state = _SshTerminalState.connecting;
@@ -107,12 +145,12 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
       if (!_current(generation)) return;
       final size = _size;
       final session = await widget.sessions.create(
-        widget.host.id,
+        widget.hostId,
         size.columns,
         size.rows,
       );
       if (!_current(generation)) {
-        unawaited(widget.sessions.close(session.id));
+        await widget.sessions.close(session.id);
         return;
       }
       _session = session;
@@ -203,9 +241,9 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
         setState(() {
           _state = _SshTerminalState.connected;
           _message = '终端已连接';
-          if (widget.workbench) _files = widget.sessions.files(session);
+          if (_workbench) _files = widget.sessions.files(session);
         });
-        _focus.requestFocus();
+        _focusTerminal();
         _sendSize();
       case 'ssh.session.output':
         final content = data['content'];
@@ -247,11 +285,11 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
     if (!_active || challenge == null) return;
     final accepted = await _dialogs.show<bool>(
       context,
-      (_) => _SshTrustDialog(
-        hostName: widget.host.name,
+      (_) => SshTrustDialog(
+        hostName: widget.hostName,
         challenge: challenge,
         active: () => _active,
-        submit: () => widget.hosts.trustHostKey(widget.host.id, challenge),
+        submit: () => widget.hosts.trustHostKey(widget.hostId, challenge),
       ),
     );
     if (!_active || accepted != true) return;
@@ -262,26 +300,30 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
     });
   }
 
-  void _closeDialog() {
-    if (!_active) return;
-    _ending = true;
-    unawaited(_release());
-    Navigator.of(context).pop();
+  void _focusTerminal() {
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_current(generation) && _connected) {
+        _view.currentState?.requestKeyboard();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final content = Column(
+    final reconnect = _state == _SshTerminalState.connecting ? null : _connect;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SshSessionHeader(
-          name: widget.host.name,
-          workbench: widget.workbench,
-          message: _message,
-          state: _state,
-          onReconnect: _state == _SshTerminalState.connecting ? null : _connect,
-          onClose: _closeDialog,
-        ),
+        if (widget.onClose case final close?)
+          _SshSessionHeader(
+            name: widget.hostName,
+            onReconnect: reconnect,
+            onClose: () {
+              unawaited(shutdown());
+              close();
+            },
+          ),
         if (_challenge != null || _inputError != null)
           AckwrapNotice(
             message: _challenge != null ? _message : _inputError!,
@@ -291,43 +333,32 @@ class _SshSessionDialogState extends State<_SshSessionDialog> {
           ),
         Expanded(
           child: _SshSessionLayout(
-            key: _layout,
-            workbench: widget.workbench,
+            workbench: _workbench,
             files: _files,
             active: () => _active && _connected,
-            terminal: TerminalView(
-              _terminal,
-              key: ObjectKey(_terminal),
-              focusNode: _focus,
-              readOnly: !_connected,
-              theme: TerminalThemes.defaultTheme,
-              textStyle: const TerminalStyle(
-                fontFamily: 'Cascadia Mono',
-                fontFamilyFallback: [
-                  'Consolas',
-                  'Microsoft YaHei',
-                  'monospace',
-                ],
-                fontSize: 13,
-              ),
-              padding: const EdgeInsets.all(10),
+            focusTerminal: _focusTerminal,
+            terminal: _SshTerminalPane(
+              key: _view,
+              terminal: _terminal,
+              connected: _connected,
             ),
           ),
         ),
+        SshMonitorBar(
+          hostName: widget.hostName,
+          status: _message,
+          statusColor: switch (_state) {
+            _SshTerminalState.failed => AckwrapTokens.of(context).error,
+            _SshTerminalState.connected => AckwrapTokens.of(context).success,
+            _ => AckwrapTokens.of(context).secondary,
+          },
+          sessions: widget.sessions,
+          session: _connected ? _session : null,
+          onReconnect: _workbench ? reconnect : null,
+          showReconnect: _workbench,
+          windowVisible: widget.windowVisible,
+        ),
       ],
-    );
-    return PopScope<void>(
-      canPop: false,
-      child: widget.workbench
-          ? Dialog.fullscreen(child: content)
-          : Dialog(
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 24,
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(width: 1024, height: 650, child: content),
-            ),
     );
   }
 }

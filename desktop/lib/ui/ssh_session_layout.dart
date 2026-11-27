@@ -1,18 +1,13 @@
-part of 'ssh_hosts_page.dart';
+part of 'ssh_session_view.dart';
 
 class _SshSessionHeader extends StatelessWidget {
   const _SshSessionHeader({
     required this.name,
-    required this.workbench,
-    required this.message,
-    required this.state,
     required this.onReconnect,
     required this.onClose,
   });
 
-  final String name, message;
-  final bool workbench;
-  final _SshTerminalState state;
+  final String name;
   final VoidCallback? onReconnect;
   final VoidCallback onClose;
 
@@ -41,23 +36,7 @@ class _SshSessionHeader extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    workbench ? 'SSH 工作台 · 独立会话' : '快速 Shell',
-                    style: theme.bodySmall,
-                  ),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      message,
-                      style: theme.bodySmall?.copyWith(
-                        color: switch (state) {
-                          _SshTerminalState.failed => tokens.error,
-                          _SshTerminalState.connected => tokens.success,
-                          _ => tokens.secondary,
-                        },
-                      ),
-                    ),
-                  ),
+                  Text('快速 Shell', style: theme.bodySmall),
                 ],
               ),
             ),
@@ -68,7 +47,7 @@ class _SshSessionHeader extends StatelessWidget {
               onPressed: onReconnect,
             ),
             AckwrapIconAction(
-              label: workbench ? '关闭工作台' : '关闭 Shell',
+              label: '关闭 Shell',
               icon: Icons.close_rounded,
               size: AckwrapButtonSize.toolbar,
               onPressed: onClose,
@@ -82,16 +61,17 @@ class _SshSessionHeader extends StatelessWidget {
 
 class _SshSessionLayout extends StatefulWidget {
   const _SshSessionLayout({
-    super.key,
     required this.workbench,
     required this.files,
     required this.active,
+    required this.focusTerminal,
     required this.terminal,
   });
 
   final bool workbench;
   final SshSftpApi? files;
   final bool Function() active;
+  final VoidCallback focusTerminal;
   final Widget terminal;
 
   @override
@@ -135,8 +115,10 @@ class _SshSessionLayoutState extends State<_SshSessionLayout> {
                     ),
                   ],
                   selected: {_showFiles},
-                  onSelectionChanged: (selection) =>
-                      setState(() => _showFiles = selection.single),
+                  onSelectionChanged: (selection) {
+                    setState(() => _showFiles = selection.single);
+                    if (!_showFiles) widget.focusTerminal();
+                  },
                 ),
               ),
             Expanded(

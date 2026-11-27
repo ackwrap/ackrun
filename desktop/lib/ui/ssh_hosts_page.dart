@@ -1,13 +1,8 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:xterm/xterm.dart';
 
-import '../ackwrap_api.dart'
-    show ApiException, SshHostKeyChallenge, SshTerminalSend;
+import '../ackwrap_api.dart' show ApiException, SshHostKeyChallenge;
 import '../desktop_settings_api.dart' show DesktopSettingsApi, McpService;
 import '../node_entries_api.dart';
 import '../ssh_hosts_api.dart';
@@ -15,15 +10,13 @@ import '../ssh_sessions_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'settings_page.dart' show McpSettingsPane;
 import 'source_widgets.dart';
-import 'ssh_sftp_pane.dart';
+import 'ssh_host_keys.dart';
+import 'ssh_session_view.dart';
 import 'workspace_page_insets.dart';
 
 part 'ssh_host_forms.dart';
-part 'ssh_host_keys.dart';
 part 'ssh_host_tables.dart';
 part 'ssh_host_transfer.dart';
-part 'ssh_session_dialog.dart';
-part 'ssh_session_layout.dart';
 
 enum _SshTab {
   hosts('主机', Icons.computer_rounded),
@@ -50,12 +43,14 @@ class SshHostsPage extends StatefulWidget {
     required this.endpoint,
     required this.refreshRevision,
     this.sessions,
+    this.openWorkbench,
   });
 
   final SshHostsApi api;
   final NodeEntriesApi entries;
   final DesktopSettingsApi settings;
   final SshSessionsApi? sessions;
+  final Future<void> Function(SshHost)? openWorkbench;
   final Uri? endpoint;
   final int refreshRevision;
 
@@ -240,7 +235,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
       if (!mounted) return;
       final trusted = await _dialogs.show<bool>(
         context,
-        (_) => _SshTrustDialog(
+        (_) => SshTrustDialog(
           hostName: host.name,
           challenge: challenge,
           active: _active,
@@ -270,7 +265,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
       if (!mounted) return;
       final removed = await _dialogs.show<bool>(
         context,
-        (_) => _SshSavedKeyDialog(
+        (_) => SshSavedKeyDialog(
           hostName: host.name,
           hostKey: key,
           active: _active,
@@ -290,20 +285,44 @@ class _SshHostsPageState extends State<SshHostsPage> {
     }
   }
 
-  Future<void> _openSession(SshHost host, {required bool workbench}) async {
+  Future<void> _openShell(SshHost host) async {
     final sessions = widget.sessions;
     if (sessions == null || _busy || _dialogs.isOpen || !host.enabled) return;
     await _dialogs.show<void>(
       context,
-      (_) => _SshSessionDialog(
-        host: host,
-        hosts: widget.api,
-        sessions: sessions,
-        workbench: workbench,
-        active: _active,
+      (context) => PopScope<void>(
+        canPop: false, // Escape belongs to the PTY.
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: 1024,
+            height: 650,
+            child: SshSessionView(
+              hostId: host.id,
+              hostName: host.name,
+              hosts: widget.api,
+              sessions: sessions,
+              onClose: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
       ),
     );
     if (mounted) _reload();
+  }
+
+  Future<void> _openWorkbench(SshHost host) async {
+    final open = widget.openWorkbench;
+    if (open == null || _busy || _dialogs.isOpen || !host.enabled) return;
+    try {
+      await open(host);
+    } catch (error) {
+      if (mounted) _feedback(advancedToolError(error), error: true);
+    }
   }
 
   List<Widget> _hostActions(
@@ -326,15 +345,15 @@ class _SshHostsPageState extends State<SshHostsPage> {
       size: AckwrapButtonSize.row,
       variant: AckwrapButtonVariant.primary,
       onPressed: editable && host.enabled && widget.sessions != null
-          ? () => _openSession(host, workbench: false)
+          ? () => _openShell(host)
           : null,
     ),
     AckwrapActionButton(
       label: '工作台',
       icon: Icons.space_dashboard_outlined,
       size: AckwrapButtonSize.row,
-      onPressed: editable && host.enabled && widget.sessions != null
-          ? () => _openSession(host, workbench: true)
+      onPressed: editable && host.enabled && widget.openWorkbench != null
+          ? () => _openWorkbench(host)
           : null,
     ),
     AckwrapIconAction(

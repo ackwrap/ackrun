@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'ackwrap_api.dart';
 
+part 'ssh_monitor_api.dart';
 part 'ssh_sftp_api.dart';
 
 class SshSession {
@@ -58,6 +59,15 @@ class SshSessionsApi {
   ) => _api.sshTerminalEvents(ready);
 
   SshSftpApi files(SshSession session) => SshSftpApi._(_api, session);
+
+  Future<SshMonitorSnapshot> monitor(SshSession session) async =>
+      SshMonitorSnapshot._parse(
+        await _api.callManagement(
+          ManagementRoute.getAdvancedSshSessionsBySessionIdMonitor,
+          path: {'sessionID': session.id},
+          sshSessionToken: session.sftpToken,
+        ),
+      );
 }
 
 DateTime? _sshDate(int milliseconds) =>

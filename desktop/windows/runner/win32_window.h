@@ -32,8 +32,10 @@ class Win32Window {
 
   // Creates a hidden, maximized window. |origin| selects the monitor; |origin|
   // and |size| determine the normal bounds after a restore, scaled for that
-  // monitor's DPI. Returns true if the window was created successfully.
-  bool Create(const std::wstring& title, const Point& origin, const Size& size);
+  // monitor's DPI. If |monitor| is supplied, |origin| is relative to its
+  // work area. Returns true if the window was created successfully.
+  bool Create(const std::wstring& title, const Point& origin, const Size& size,
+              HMONITOR monitor = nullptr);
 
   // Show the window in its current state, without restoring its normal bounds.
   void Show();

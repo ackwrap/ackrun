@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/ssh_workbench_window.dart';
+import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -349,12 +352,72 @@ void main() {
       expect(find.text('SFTP 文件'), findsNothing);
       await tester.tap(view);
       await tester.pump();
-      terminal.textInput('fixture');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF, character: 'f');
+      await tester.sendKeyEvent(LogicalKeyboardKey.space, character: ' ');
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '示',
+          selection: TextSelection.collapsed(offset: 1),
+          composing: TextRange(start: 0, end: 1),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX, character: 'x');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '示例',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await _until(tester, () => fixture.sessionInputs.length == 3);
-      expect(fixture.sessionInputs, ['fixture', '\x1b', '\r']);
+      await _until(tester, () => fixture.sessionInputs.length >= 5);
+      expect(fixture.sessionInputs, ['f', ' ', '示例', '\x1b', '\r']);
       expect(find.text('快速 Shell'), findsOneWidget);
+      await _wait(tester, find.text('fixture-linux'));
+      final theme = tester.widget<TerminalView>(view).theme;
+      expect(theme.background.computeLuminance(), greaterThan(.8));
+
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        switch (call.method) {
+          case 'Clipboard.getData':
+            return {'text': 'synthetic paste'};
+          case 'Clipboard.setData':
+            copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _rightClick(tester, view);
+      final copy = find.widgetWithText(MenuItemButton, '复制');
+      expect(tester.widget<MenuItemButton>(copy).onPressed, isNull);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '全选'));
+      await _rightClick(tester, view);
+      await _tap(tester, copy);
+      expect(copied, contains('示例终端'));
+      terminal.write('\x1b[?2004h');
+      await _rightClick(tester, view);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '粘贴'));
+      await _until(tester, () => fixture.sessionInputs.length == 6);
+      expect(fixture.sessionInputs.last, '\x1b[200~synthetic paste\x1b[201~');
+      await _rightClick(tester, view);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '清屏'));
+      expect(terminal.buffer.getText(), isNot(contains('示例终端')));
+      expect(fixture.sessionInputs, hasLength(6));
+      await _rightClick(tester, view);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(copy, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
+      await _until(tester, () => fixture.sessionInputs.length >= 7);
+      expect(fixture.sessionInputs.skip(6), ['q']);
+
       final initialSize = fixture.terminalSizes.last;
       tester.view.physicalSize = const Size(620, 570);
       await _until(
@@ -374,25 +437,82 @@ void main() {
     });
   });
 
-  testWidgets('workbench lays out SFTP and saves a versioned edit', (
+  testWidgets('workbench uses a separate window with SFTP and live metrics', (
     tester,
   ) async {
+    tester.binding.platformDispatcher.platformBrightnessTestValue =
+        Brightness.dark;
+    addTearDown(
+      tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+    );
     await _withApp(tester, const Size(1360, 900), (fixture) async {
       fixture.seedHosts();
       fixture.extraHosts.clear();
       fixture.terminalEnabled = true;
       fixture.trusted = _Fixture.firstFingerprint;
+      fixture.failNextMonitor = true;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final launches = <Object?>[];
+      messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+        switch (call.method) {
+          case 'openSshWorkbench':
+            launches.add(call.arguments);
+            return true;
+          case 'takeSshWorkbenchLaunch':
+            return launches.first;
+          case 'enableCustomCaption':
+            return true;
+          default:
+            throw MissingPluginException();
+        }
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+      );
       await _tap(tester, _key('desktop-nav-advanced'));
       await _tap(tester, _key('desktop-nav-sshHosts'));
       await _action(tester, '工作台');
+      expect(launches, hasLength(1));
+      expect((launches.single as Map)['hostId'], 4);
+      expect(find.byType(TerminalView), findsNothing);
+      expect(fixture.openedSessions, 0);
+      await _tap(tester, _key('ssh-tab-credentials'));
+      await _tap(tester, _key('ssh-tab-hosts'));
+      await _action(tester, '工作台');
+      expect(
+        launches,
+        hasLength(2),
+      ); // Opening twice requests two native windows.
+
+      await tester.pumpWidget(const SshWorkbenchWindow());
       final path = _key('ssh-sftp-path');
       final terminal = find.byType(TerminalView);
       await _wait(tester, find.text('fixture.txt'));
+      expect(find.byType(Dialog), findsNothing);
       expect(
         tester.getTopLeft(path).dx,
         lessThan(tester.getTopLeft(terminal).dx),
       );
+      expect(tester.getTopRight(terminal), const Offset(1360, 34));
+      expect(tester.getBottomRight(terminal), const Offset(1360, 864));
+      final view = tester.widget<TerminalView>(terminal);
+      expect(view.theme.background.computeLuminance(), lessThan(.05));
+      expect(view.theme.foreground.computeLuminance(), greaterThan(.7));
+      view.terminal.write('\x1b[?1000h');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await _rightClick(tester, terminal);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(find.widgetWithText(MenuItemButton, '复制'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(MenuItemButton, '清屏'));
+      view.terminal.write('\x1b[?1000l');
       expect(tester.widget<TextField>(path).controller!.text, '/home/fixture');
+      await _wait(tester, find.text('监控不可用'));
+      await tester.pump(const Duration(seconds: 5));
+      await _wait(tester, find.text('fixture-linux'));
+      await tester.pump(const Duration(seconds: 3));
+      await _wait(tester, find.text('CPU 25.0%'));
+      expect(find.text('1.0 KiB/s'), findsOneWidget);
+      expect(find.text('2.0 KiB/s'), findsOneWidget);
       await _tap(tester, _key('ssh-sftp-entry-fixture.txt'));
       await _tap(tester, find.byTooltip('编辑文本'));
       await _wait(tester, _key('ssh-sftp-text'));
@@ -416,9 +536,27 @@ void main() {
         find.descendant(of: segments, matching: find.text('终端')),
       );
       expect(terminal.hitTestable(), findsOneWidget);
-      await _tap(tester, find.byTooltip('关闭工作台'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG, character: 'g');
+      await _until(tester, () => fixture.sessionInputs.contains('g'));
+      Future<ByteData?> native(MethodCall call) =>
+          messenger.handlePlatformMessage(
+            ackwrapWindowChannel.name,
+            ackwrapWindowChannel.codec.encodeMethodCall(call),
+            null,
+          );
+      await native(const MethodCall('setSshWorkbenchVisible', false));
+      final beforeMinimize = fixture.monitorReads;
+      await tester.pump(const Duration(seconds: 6));
+      expect(fixture.monitorReads, beforeMinimize);
+      await native(const MethodCall('setSshWorkbenchVisible', true));
+      await _until(tester, () => fixture.monitorReads > beforeMinimize);
+      final closing = native(const MethodCall('prepareSshWorkbenchClose'));
       await _until(tester, () => fixture.closedSessions == 1);
+      await closing;
       expect(find.byType(TerminalView), findsNothing);
+      final monitorReads = fixture.monitorReads;
+      await tester.pump(const Duration(seconds: 6));
+      expect(fixture.monitorReads, monitorReads);
     });
   });
 }
@@ -462,6 +600,15 @@ Future<void> _withApp(
 
 Future<void> _action(WidgetTester tester, String label) =>
     _tap(tester, find.widgetWithText(AckwrapActionButton, label));
+
+Future<void> _rightClick(WidgetTester tester, Finder terminal) async {
+  await tester.tapAt(
+    tester.getTopLeft(terminal) + const Offset(60, 60),
+    buttons: kSecondaryMouseButton,
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pump(const Duration(milliseconds: 250));
+}
 
 Future<void> _enter(WidgetTester tester, String label, String value) async {
   final field = _field(label);
@@ -540,6 +687,8 @@ class _Fixture {
   String? challengeId;
   int _challengeCount = 0;
   bool terminalEnabled = false;
+  bool failNextMonitor = false;
+  int monitorReads = 0;
   int openedSessions = 0, closedSessions = 0, fileReads = 0;
   String? sessionId, textSaved;
   final sessionInputs = <String>[];
@@ -852,6 +1001,38 @@ class _Fixture {
         request.uri.queryParameters.keys.any((key) => key.contains('token'))) {
       unauthorized++;
       await _reply(request, null, 401);
+      return;
+    }
+    if (path == '$session/monitor' && request.method == 'GET') {
+      final sample = ++monitorReads;
+      if (failNextMonitor) {
+        failNextMonitor = false;
+        await _reply(request, {
+          'error': {'code': 'SSH_MONITOR_UNAVAILABLE', 'message': privateError},
+        }, 503);
+        return;
+      }
+      await _reply(request, {
+        'hostname': 'fixture-linux',
+        'username': 'fixture',
+        'cpu_total': 1000 + sample * 100,
+        'cpu_idle': 800 + sample * 75,
+        'memory_total_bytes': 8 << 30,
+        'memory_available_bytes': 5 << 30,
+        'network_received_bytes': sample * 3 * 1024,
+        'network_transmitted_bytes': sample * 6 * 1024,
+        'uptime_seconds': 3600,
+        'login_sessions': 2,
+        'collected_at': 1760000000000 + sample * 3000,
+        'disks': [
+          {
+            'mount_point': '/',
+            'total_bytes': 10 << 30,
+            'used_bytes': 4 << 30,
+            'usage_percent': 40,
+          },
+        ],
+      });
       return;
     }
     if (path == '$session/sftp') {

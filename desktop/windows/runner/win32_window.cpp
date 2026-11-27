@@ -120,21 +120,31 @@ Win32Window::~Win32Window() {
 
 bool Win32Window::Create(const std::wstring& title,
                          const Point& origin,
-                         const Size& size) {
+                         const Size& size, HMONITOR monitor) {
   Destroy();
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+  POINT offset{};
+  if (monitor) {
+    MONITORINFO bounds{};
+    bounds.cbSize = sizeof(bounds);
+    if (GetMonitorInfoW(monitor, &bounds)) {
+      offset = {bounds.rcWork.left, bounds.rcWork.top};
+    }
+  } else {
+    const POINT target_point = {static_cast<LONG>(origin.x),
+                                static_cast<LONG>(origin.y)};
+    monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+  }
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW | WS_MAXIMIZE,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
+      offset.x + Scale(origin.x, scale_factor),
+      offset.y + Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
@@ -209,7 +219,7 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (child_content_ != nullptr && LOWORD(wparam) != WA_INACTIVE) {
         SetFocus(child_content_);
       }
       return 0;
@@ -219,10 +229,11 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
   }
 
-  return DefWindowProc(window_handle_, message, wparam, lparam);
+  return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
 void Win32Window::Destroy() {
+  child_content_ = nullptr;
   OnDestroy();
 
   if (window_handle_) {

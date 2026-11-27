@@ -1,7 +1,13 @@
-part of 'ssh_hosts_page.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/material.dart';
 
-class _SshTrustDialog extends StatelessWidget {
-  const _SshTrustDialog({
+import '../ackwrap_api.dart' show SshHostKeyChallenge;
+import '../ssh_hosts_api.dart';
+import 'advanced_tool_widgets.dart';
+
+class SshTrustDialog extends StatelessWidget {
+  const SshTrustDialog({
+    super.key,
     required this.hostName,
     required this.challenge,
     required this.active,
@@ -42,8 +48,9 @@ class _SshTrustDialog extends StatelessWidget {
   );
 }
 
-class _SshSavedKeyDialog extends StatelessWidget {
-  const _SshSavedKeyDialog({
+class SshSavedKeyDialog extends StatelessWidget {
+  const SshSavedKeyDialog({
+    super.key,
     required this.hostName,
     required this.hostKey,
     required this.active,

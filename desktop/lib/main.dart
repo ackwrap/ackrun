@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'desktop_app.dart';
+import 'ssh_workbench_window.dart';
 
 void main() {
   final endpoint = Platform.environment['ACKWRAP_DESKTOP_URL']?.trim();
@@ -16,3 +17,6 @@ void main() {
     ),
   );
 }
+
+@pragma('vm:entry-point')
+void sshWorkbenchMain() => runApp(const SshWorkbenchWindow());

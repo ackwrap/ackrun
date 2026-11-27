@@ -1,16 +1,52 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <utility>
 
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+
+constexpr UINT kWorkbenchDestroyed = WM_APP + 3;
+constexpr UINT kFinishWorkbenchClose = WM_APP + 4;
+constexpr UINT_PTR kWorkbenchCloseTimer = 1;
+constexpr UINT kWorkbenchCloseTimeoutMs = 12000;
+
+std::wstring WorkbenchTitle(const flutter::EncodableValue& launch) {
+  const auto& config = std::get<flutter::EncodableMap>(launch);
+  const auto name = config.find(flutter::EncodableValue("hostName"));
+  const auto* text = name == config.end()
+                         ? nullptr
+                         : std::get_if<std::string>(&name->second);
+  std::wstring title = L"SSH \u5DE5\u4F5C\u53F0";
+  if (text && !text->empty() && text->size() <= 1024) {
+    const int bytes = static_cast<int>(text->size());
+    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          text->data(), bytes, nullptr, 0);
+    if (length > 0) {
+      std::wstring host(static_cast<size_t>(length), L'\0');
+      MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text->data(), bytes,
+                          host.data(), length);
+      title += L" \u00B7 " + host;
+    }
+  }
+  return title;
+}
+
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             HWND main_window,
+                             flutter::EncodableValue workbench_launch)
+    : project_(project),
+      main_window_(main_window),
+      workbench_launch_(std::move(workbench_launch)) {}
 
 FlutterWindow::~FlutterWindow() {
-  tray_.Stop();
+  Destroy();
 }
 
 bool FlutterWindow::OnCreate() {
@@ -38,6 +74,17 @@ bool FlutterWindow::OnCreate() {
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
     const HWND window = GetHandle();
+    if (method == "openSshWorkbench" && !main_window_) {
+      const auto* launch = call.arguments();
+      result->Success(flutter::EncodableValue(
+          launch && OpenSshWorkbench(*launch)));
+      return;
+    }
+    if (method == "takeSshWorkbenchLaunch" && main_window_) {
+      result->Success(
+          std::exchange(workbench_launch_, flutter::EncodableValue()));
+      return;
+    }
     if (method == "enableCustomCaption") {
       const bool enabled = window && (chrome_.enabled() || chrome_.Attach(
           window, flutter_controller_->view()->GetNativeWindow()));
@@ -47,7 +94,7 @@ bool FlutterWindow::OnCreate() {
     UINT message = WM_SYSCOMMAND;
     WPARAM command = 0;
     if (method == "close") {
-      // Use the same tray behavior as Alt+F4 and the native system menu.
+      // Follow the same close path as Alt+F4 and the native system menu.
       message = WM_CLOSE;
     } else if (method == "minimize") {
       command = SC_MINIMIZE;
@@ -63,10 +110,12 @@ bool FlutterWindow::OnCreate() {
       result->Error("window_unavailable");
     }
   });
-  tray_.Start(GetHandle());
+  if (!main_window_) {
+    tray_.Start(GetHandle());
+  }
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    if (!closing_) Show();
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -78,6 +127,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  workbenches_.clear();
   tray_.Stop();
   chrome_.Detach();
   if (window_channel_) {
@@ -91,12 +141,95 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+bool FlutterWindow::OpenSshWorkbench(const flutter::EncodableValue& launch) {
+  const HWND main = GetHandle();
+  if (!main || closing_ ||
+      !std::holds_alternative<flutter::EncodableMap>(launch)) {
+    return false;
+  }
+  auto project = project_;
+  project.set_dart_entrypoint("sshWorkbenchMain");
+  project.set_dart_entrypoint_arguments({});
+  auto workbench = std::make_unique<FlutterWindow>(project, main, launch);
+  const HMONITOR monitor = MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST);
+  if (!workbench->Create(WorkbenchTitle(launch), Point(56, 48),
+                         Size(1120, 720), monitor)) {
+    return false;
+  }
+  const HWND window = workbench->GetHandle();
+  workbenches_.emplace(window, std::move(workbench));
+  return true;
+}
+
+void FlutterWindow::PrepareWorkbenchClose(HWND window) {
+  if (closing_) return;
+  closing_ = true;
+  if (!window_channel_ ||
+      !SetTimer(window, kWorkbenchCloseTimer, kWorkbenchCloseTimeoutMs,
+                nullptr)) {
+    PostMessageW(window, kFinishWorkbenchClose, 0, 0);
+    return;
+  }
+  window_channel_->InvokeMethod(
+      "prepareSshWorkbenchClose", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [window](const auto*) {
+            PostMessageW(window, kFinishWorkbenchClose, 0, 0);
+          },
+          nullptr, nullptr));
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (auto result = tray_.HandleMessage(message, lparam)) {
     return *result;
+  }
+  if (main_window_) {
+    if (message == WM_CLOSE) {
+      PrepareWorkbenchClose(hwnd);
+      return 0;
+    }
+    if (message == kFinishWorkbenchClose ||
+        (message == WM_TIMER && wparam == kWorkbenchCloseTimer)) {
+      KillTimer(hwnd, kWorkbenchCloseTimer);
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    if (message == WM_DESTROY) {
+      PostMessageW(main_window_, kWorkbenchDestroyed,
+                   reinterpret_cast<WPARAM>(hwnd), 0);
+    }
+    if (message == WM_SIZE && window_channel_ &&
+        (wparam == SIZE_MINIMIZED || wparam == SIZE_RESTORED ||
+         wparam == SIZE_MAXIMIZED)) {
+      const bool visible = wparam != SIZE_MINIMIZED;
+      if (visible != workbench_visible_) {
+        workbench_visible_ = visible;
+        window_channel_->InvokeMethod(
+            "setSshWorkbenchVisible",
+            std::make_unique<flutter::EncodableValue>(visible));
+      }
+    }
+  } else {
+    if (message == kWorkbenchDestroyed) {
+      const auto it = workbenches_.find(reinterpret_cast<HWND>(wparam));
+      if (it != workbenches_.end() && !it->second->GetHandle()) {
+        workbenches_.erase(it);
+      }
+      if (closing_ && workbenches_.empty()) {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      }
+      return 0;
+    }
+    if (message == WM_CLOSE && !workbenches_.empty()) {
+      closing_ = true;
+      for (const auto& entry : workbenches_) {
+        PostMessageW(entry.first, WM_CLOSE, 0, 0);
+      }
+      return 0;
+    }
   }
   if (auto result = chrome_.HandleMessage(hwnd, message, wparam, lparam)) {
     return *result;

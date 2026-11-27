@@ -230,6 +230,12 @@ class AckwrapApi
   final _sockets = <WebSocket>{};
   bool _closed = false;
 
+  /// Hand off the validated local connection to a new in-process window.
+  Future<void> handOffSshWorkbench(Future<void> Function(Uri, String?) open) {
+    if (_closed) throw _closedClient;
+    return open(_baseUri, _token);
+  }
+
   /// Accepts only HTTP on numeric IPv4 (127/8) or IPv6 (::1) loopback.
   /// `localhost` is rewritten to `127.0.0.1` without a DNS lookup.
   /// Only an optional port and a single trailing slash are allowed.

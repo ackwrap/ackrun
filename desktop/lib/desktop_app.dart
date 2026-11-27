@@ -26,6 +26,7 @@ import 'ui/ssh_hosts_page.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_page_insets.dart';
 import 'ui/workspace_runtime_bar.dart';
+import 'ssh_workbench_window.dart';
 
 const _sidebarWidth = 174.0;
 const _railWidth = 64.0;
@@ -331,6 +332,14 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         entries: entries,
         settings: settings,
         sessions: _sshSessions,
+        openWorkbench: switch (session.sshTransport) {
+          final api? => (host) => openSshWorkbenchWindow(
+            api,
+            host,
+            Theme.of(context).brightness,
+          ),
+          null => null,
+        },
         endpoint: session.endpoint,
         refreshRevision: _refreshRevision,
       ),

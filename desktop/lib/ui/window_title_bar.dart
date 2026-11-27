@@ -2,14 +2,16 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const _windowChannel = OptionalMethodChannel('ackwrap/window');
+const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
 const windowsCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
 
 /// The native runner keeps its standard caption if custom chrome is unavailable.
 Future<bool> enableCustomWindowsCaption() async {
   try {
-    return await _windowChannel.invokeMethod<bool>('enableCustomCaption') ??
+    return await ackwrapWindowChannel.invokeMethod<bool>(
+          'enableCustomCaption',
+        ) ??
         false;
   } on PlatformException {
     return false;
@@ -17,9 +19,10 @@ Future<bool> enableCustomWindowsCaption() async {
 }
 
 class WindowsFramedContent extends StatelessWidget {
-  const WindowsFramedContent({super.key, required this.child});
+  const WindowsFramedContent({super.key, required this.child, this.title});
 
   final Widget child;
+  final String? title;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -29,13 +32,20 @@ class WindowsFramedContent extends StatelessWidget {
         padding: const EdgeInsets.only(top: windowsCaptionHeight),
         child: child,
       ),
-      const Positioned(top: 0, left: 0, right: 0, child: _WindowTitleBar()),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: _WindowTitleBar(title: title),
+      ),
     ],
   );
 }
 
 class _WindowTitleBar extends StatefulWidget {
-  const _WindowTitleBar();
+  const _WindowTitleBar({this.title});
+
+  final String? title;
 
   @override
   State<_WindowTitleBar> createState() => _WindowTitleBarState();
@@ -46,7 +56,7 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
 
   Future<void> _command(String method) async {
     try {
-      await _windowChannel.invokeMethod<void>(method);
+      await ackwrapWindowChannel.invokeMethod<void>(method);
     } on PlatformException {
       if (mounted) {
         AckwrapToastHost.show(context, '窗口操作失败。', kind: AckwrapToastKind.error);
@@ -63,44 +73,63 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
       child: SizedBox(
         height: windowsCaptionHeight,
         width: double.infinity,
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox(
-            width: _controlsWidth,
-            child: MouseRegion(
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(
-                  children: [
-                    for (final (method, label, color, icon) in const [
-                      (
-                        'minimize',
-                        '最小化',
-                        Color(0xffffbd2e),
-                        Icons.remove_rounded,
+        child: Row(
+          children: [
+            Expanded(
+              child: widget.title == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 13, right: 8),
+                      child: Text(
+                        widget.title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
-                      (
-                        'toggleMaximize',
-                        '最大化 / 还原',
-                        Color(0xff29ca42),
-                        Icons.open_in_full_rounded,
-                      ),
-                      ('close', '关闭窗口', Color(0xffff6058), Icons.close_rounded),
-                    ])
-                      _WindowButton(
-                        label: label,
-                        color: color,
-                        icon: icon,
-                        showGlyph: _hovered,
-                        onPressed: () => _command(method),
-                      ),
-                  ],
+                    ),
+            ),
+            SizedBox(
+              width: _controlsWidth,
+              child: MouseRegion(
+                onEnter: (_) => setState(() => _hovered = true),
+                onExit: (_) => setState(() => _hovered = false),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    children: [
+                      for (final (method, label, color, icon) in const [
+                        (
+                          'minimize',
+                          '最小化',
+                          Color(0xffffbd2e),
+                          Icons.remove_rounded,
+                        ),
+                        (
+                          'toggleMaximize',
+                          '最大化 / 还原',
+                          Color(0xff29ca42),
+                          Icons.open_in_full_rounded,
+                        ),
+                        (
+                          'close',
+                          '关闭窗口',
+                          Color(0xffff6058),
+                          Icons.close_rounded,
+                        ),
+                      ])
+                        _WindowButton(
+                          label: label,
+                          color: color,
+                          icon: icon,
+                          showGlyph: _hovered,
+                          onPressed: () => _command(method),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
