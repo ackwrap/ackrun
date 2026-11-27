@@ -429,9 +429,15 @@ void main() {
       expect(terminalView.scrollController!.offset, 0);
       expect(fixture.sessionInputs, hasLength(6));
       await _rightClick(tester, view);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(copy, findsNothing);
+      expect(copy, findsOneWidget);
+      final click = await tester.startGesture(
+        tester.getBottomRight(view) - const Offset(24, 24),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      final openOnPointerDown = copy.evaluate().isNotEmpty;
+      await click.up();
+      expect(openOnPointerDown, isFalse);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
       await _until(tester, () => fixture.sessionInputs.length >= 7);
       expect(fixture.sessionInputs.skip(6), ['q']);
@@ -630,6 +636,14 @@ void main() {
       expect(find.widgetWithText(MenuItemButton, '复制'), findsOneWidget);
       await _tap(tester, find.widgetWithText(MenuItemButton, '清屏'));
       view.terminal.write('\x1b[?1000l');
+      await _rightClick(tester, terminal);
+      final copy = find.widgetWithText(MenuItemButton, '复制');
+      expect(copy, findsOneWidget);
+      final fileReads = fixture.fileReads;
+      await tester.tap(find.byTooltip('刷新目录'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(copy, findsNothing);
+      expect(fixture.fileReads, fileReads);
       expect(tester.widget<TextField>(path).controller!.text, '/home/fixture');
       await _wait(tester, find.text('监控不可用'));
       await tester.pump(const Duration(seconds: 5));

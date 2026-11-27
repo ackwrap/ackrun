@@ -128,7 +128,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   @override
   Widget build(BuildContext context) {
     final tokens = AckwrapTokens.of(context);
-    return MenuAnchor(
+    final menu = MenuAnchor(
       controller: _menu,
       childFocusNode: _focus,
       useRootOverlay: true,
@@ -196,23 +196,32 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
           ),
         ),
       ],
-      child: TerminalView(
-        widget.terminal,
-        key: _view,
-        controller: _selection,
-        focusNode: _focus,
-        scrollController: _scroll,
-        onKeyEvent: _onKeyEvent,
-        onSecondaryTapUp: (details, _) => _showMenu(details),
-        readOnly: !widget.connected,
-        theme: _sshTerminalTheme(tokens),
-        textStyle: const TerminalStyle(
-          fontFamily: 'Cascadia Mono',
-          fontFamilyFallback: ['Consolas', 'Microsoft YaHei', 'monospace'],
-          fontSize: 13,
+      child: const SizedBox.shrink(),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        TerminalView(
+          widget.terminal,
+          key: _view,
+          controller: _selection,
+          focusNode: _focus,
+          scrollController: _scroll,
+          onKeyEvent: _onKeyEvent,
+          onSecondaryTapUp: (details, _) => _showMenu(details),
+          readOnly: !widget.connected,
+          theme: _sshTerminalTheme(tokens),
+          textStyle: const TerminalStyle(
+            fontFamily: 'Cascadia Mono',
+            fontFamilyFallback: ['Consolas', 'Microsoft YaHei', 'monospace'],
+            fontSize: 13,
+          ),
+          padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
         ),
-        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-      ),
+        // Position relative to the terminal, but only count the popup as
+        // inside the menu when deciding whether an outside press dismisses it.
+        Positioned(top: 0, left: 0, child: menu),
+      ],
     );
   }
 }
