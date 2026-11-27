@@ -123,8 +123,8 @@ func (svc *SSHHostService) GetSessionMonitor(ctx context.Context, sessionID, tok
 	}
 	snapshot, err := parseSSHMonitorOutput(output, svc.now())
 	if err != nil {
-		logging.Error("ssh_monitor.collect", "解析 SSH 主机监控失败: host_id=%d code=SSH_MONITOR_UNSUPPORTED", managed.host.ID)
-		return nil, sshError("SSH_MONITOR_UNSUPPORTED", "远端主机不支持 Linux 监控数据采集", err)
+		logging.Error("ssh_monitor.collect", "Parsing SSH host monitoring failed: host_id=%d code=SSH_MONITOR_UNSUPPORTED", managed.host.ID)
+		return nil, sshError("SSH_MONITOR_UNSUPPORTED", "Remote host does not support Linux monitoring data acquisition", err)
 	}
 	return snapshot, nil
 }
@@ -136,10 +136,10 @@ func (svc *SSHHostService) GetSessionDetails(ctx context.Context, sessionID, tok
 	}
 	details, err := parseSSHDeviceDetailsOutput(output, svc.now())
 	if err != nil {
-		logging.Error("ssh_device.details", "解析 SSH 设备详情失败: host_id=%d code=SSH_MONITOR_UNSUPPORTED", managed.host.ID)
-		return nil, sshError("SSH_MONITOR_UNSUPPORTED", "远端主机不支持设备详情采集", err)
+		logging.Error("ssh_device.details", "Could not parse SSH device details: host_id=%d code=SSH_MONITOR_UNSUPPORTED", managed.host.ID)
+		return nil, sshError("SSH_MONITOR_UNSUPPORTED", "Remote host does not support device acquisition", err)
 	}
-	logging.Info("ssh_device.details", "读取 SSH 设备详情: host_id=%d", managed.host.ID)
+	logging.Info("ssh_device.details", "Read SSH device details: host_id=%d", managed.host.ID)
 	return details, nil
 }
 
@@ -150,7 +150,7 @@ func (svc *SSHHostService) collectSessionOutput(ctx context.Context, sessionID, 
 	}
 	if !managed.monitorMu.TryLock() {
 		managed.sftpOps.Done()
-		return nil, managed, sshError("SSH_MONITOR_BUSY", "远端主机数据采集正在进行", nil)
+		return nil, managed, sshError("SSH_MONITOR_BUSY", "Remote host data acquisition is ongoing", nil)
 	}
 	var releaseOnce sync.Once
 	release := func() {
@@ -177,11 +177,11 @@ func (svc *SSHHostService) collectSessionOutput(ctx context.Context, sessionID, 
 		}()
 	}
 	if err != nil {
-		code, message := "SSH_MONITOR_UNAVAILABLE", "读取远端主机监控数据失败"
+		code, message := "SSH_MONITOR_UNAVAILABLE", "Failed to read remote host surveillance data"
 		if errors.Is(err, context.DeadlineExceeded) {
-			code, message = "SSH_MONITOR_TIMEOUT", "读取远端主机监控数据超时"
+			code, message = "SSH_MONITOR_TIMEOUT", "Read remote host surveillance data timed out"
 		}
-		logging.Error(action, "读取 SSH 远端数据失败: host_id=%d code=%s", managed.host.ID, code)
+		logging.Error(action, "Reading SSH remote data failed: host_id=%d code=%s", managed.host.ID, code)
 		return nil, managed, sshError(code, message, err)
 	}
 	managed.lastActive.Store(svc.now().UnixMilli())
@@ -190,19 +190,19 @@ func (svc *SSHHostService) collectSessionOutput(ctx context.Context, sessionID, 
 
 func (svc *SSHHostService) monitorClient(sessionID, token string) (*managedSSHSession, *ssh.Client, error) {
 	if sessionID == "" || token == "" {
-		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH 会话不存在或授权无效", nil)
+		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH session not found or authorization is invalid", nil)
 	}
 	svc.sessionMu.Lock()
 	managed := svc.sessions[sessionID]
 	svc.sessionMu.Unlock()
 	if managed == nil {
-		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH 会话不存在或授权无效", nil)
+		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH session not found or authorization is invalid", nil)
 	}
 	tokenHash := sha256.Sum256([]byte(token))
 	managed.mu.Lock()
 	defer managed.mu.Unlock()
 	if managed.terminated || subtle.ConstantTimeCompare(managed.sftpToken[:], tokenHash[:]) != 1 {
-		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH 会话不存在或授权无效", nil)
+		return nil, nil, sshError("SSH_SESSION_NOT_FOUND", "SSH session not found or authorization is invalid", nil)
 	}
 	managed.sftpOps.Add(1)
 	return managed, managed.client, nil

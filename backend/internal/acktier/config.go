@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var ErrUnsupported = errors.New("AckTier 组网支持 Linux（含 OpenWrt）、Windows 和 macOS")
+var ErrUnsupported = errors.New("AckTier mesh networking supports Linux (including OpenWrt), Windows, and macOS")
 
 // InterfaceName identifies the dedicated Windows and Linux mesh adapter.
 const InterfaceName = "acktier"
@@ -32,18 +32,18 @@ func (cfg *Config) Validate() error {
 	cfg.ServerURL = strings.TrimRight(strings.TrimSpace(cfg.ServerURL), "/")
 	u, err := url.Parse(cfg.ServerURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return errors.New("AckTier server_url 必须是控制服务 URL")
+		return errors.New("AckTier server_url must be a control service URL")
 	}
 	hostIP, _ := netip.ParseAddr(u.Hostname())
 	loopback := hostIP.IsLoopback() || strings.EqualFold(u.Hostname(), "localhost")
 	if u.Scheme != "https" && (u.Scheme != "http" || !(loopback || cfg.AllowInsecureHTTP)) {
-		return errors.New("AckTier 控制服务需要 HTTPS，本机回环或显式启用 allow_insecure_http 时可用 HTTP")
+		return errors.New("The AckTier control service requires HTTPS. HTTP is allowed for loopback addresses or when allow_insecure_http is enabled")
 	}
 	if cfg.UDPListen == "" {
 		cfg.UDPListen = "0.0.0.0:0"
 	}
 	if _, err := netip.ParseAddrPort(cfg.UDPListen); err != nil {
-		return errors.New("AckTier udp_listen 必须是 IP 地址和端口")
+		return errors.New("AckTier udp_listen must be an IP address and port")
 	}
 	return nil
 }

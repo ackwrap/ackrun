@@ -44,7 +44,7 @@ func TestURLTestNodeReportsMissingActiveOutbound(t *testing.T) {
 		return 0, ErrCoreOutboundNotFound
 	}}
 	result := svc.urlTestNode(node, "udp-test")
-	if result.Success || !strings.Contains(result.Error, "未载入当前运行配置") {
+	if result.Success || !strings.Contains(result.Error, "not loaded in the running configuration") {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }

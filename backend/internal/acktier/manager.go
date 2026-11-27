@@ -57,7 +57,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	}
 	m.session = session
 	m.lastError = ""
-	logging.Info("core.acktier", "AckTier 已启动，独立网卡 %s", session.name)
+	logging.Info("core.acktier", "AckTier has been activated. Independent card. %s", session.name)
 	return m.statusLocked(), nil
 }
 
@@ -74,7 +74,7 @@ func (m *Manager) Stop() error {
 		m.recordErrorLocked(err)
 		return err
 	}
-	logging.Info("core.acktier", "AckTier 已停止，独立网卡 %s", session.name)
+	logging.Info("core.acktier", "AckTier has stopped. Independent card. %s", session.name)
 	return nil
 }
 

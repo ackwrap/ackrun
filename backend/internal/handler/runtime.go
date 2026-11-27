@@ -33,7 +33,7 @@ func (h *RuntimeHandler) GetSummary(c *gin.Context) {
 	resp, err := h.svc.GetSummary()
 	if err != nil {
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
-			Error: model.APIError{Code: "SUMMARY_ERROR", Message: "加载流量与订阅概览失败"},
+			Error: model.APIError{Code: "SUMMARY_ERROR", Message: "Could not load the traffic and subscription overview"},
 		})
 		return
 	}

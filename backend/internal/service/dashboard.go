@@ -30,9 +30,9 @@ const (
 )
 
 var (
-	ErrDashboardNotFound     = errors.New("控制面板不存在")
-	ErrDashboardInUse        = errors.New("当前控制面板正在使用，不能删除")
-	ErrDashboardNotInstalled = errors.New("控制面板尚未安装")
+	ErrDashboardNotFound     = errors.New("Dashboard not found")
+	ErrDashboardInUse        = errors.New("The control panel is currently in use and cannot be deleted")
+	ErrDashboardNotInstalled = errors.New("Control panel not installed")
 )
 
 type dashboardCatalogItem struct {
@@ -45,9 +45,9 @@ type dashboardCatalogItem struct {
 }
 
 var dashboardCatalog = []dashboardCatalogItem{
-	{ID: "metacubexd", Name: "MetaCubeXD", Description: "现代化 Mihomo/sing-box 控制面板", Owner: "MetaCubeX", Repository: "metacubexd", Branch: "gh-pages"},
-	{ID: "yacd", Name: "Yacd-meta", Description: "轻量经典控制面板", Owner: "MetaCubeX", Repository: "Yacd-meta", Branch: "gh-pages"},
-	{ID: "zashboard", Name: "Zashboard", Description: "面向桌面与移动端的现代控制面板", Owner: "Zephyruso", Repository: "zashboard", Branch: "gh-pages"},
+	{ID: "metacubexd", Name: "MetaCubeXD", Description: "Modern dashboard for Mihomo and sing-box", Owner: "MetaCubeX", Repository: "metacubexd", Branch: "gh-pages"},
+	{ID: "yacd", Name: "Yacd-meta", Description: "Lightweight classic dashboard", Owner: "MetaCubeX", Repository: "Yacd-meta", Branch: "gh-pages"},
+	{ID: "zashboard", Name: "Zashboard", Description: "Modern dashboard for desktop and mobile", Owner: "Zephyruso", Repository: "zashboard", Branch: "gh-pages"},
 }
 
 type dashboardVersion struct {
@@ -117,7 +117,7 @@ func (svc *DashboardService) CheckUpdates(ctx context.Context) ([]model.Dashboar
 	}
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取更新代理设置失败: %w", err)
+		return nil, fmt.Errorf("Could not read the update proxy settings: %w", err)
 	}
 	for i := range items {
 		catalogItem := findDashboardCatalogItem(items[i].ID)
@@ -142,7 +142,7 @@ func (svc *DashboardService) Install(ctx context.Context, id string) (*model.Das
 	}
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取更新代理设置失败: %w", err)
+		return nil, fmt.Errorf("Could not read the update proxy settings: %w", err)
 	}
 	version, err := fetchLatestDashboardVersion(ctx, settings, catalogItem)
 	if err != nil {
@@ -160,7 +160,7 @@ func (svc *DashboardService) Install(ctx context.Context, id string) (*model.Das
 	}
 	archive, err := os.CreateTemp(svc.paths.DownloadsDir, "dashboard-*.zip")
 	if err != nil {
-		return nil, fmt.Errorf("创建控制面板临时文件失败: %w", err)
+		return nil, fmt.Errorf("Could not create a temporary dashboard file: %w", err)
 	}
 	archivePath := archive.Name()
 	if err := archive.Close(); err != nil {
@@ -210,7 +210,7 @@ func (svc *DashboardService) Delete(id string) (*model.ActionResponse, error) {
 		return nil, err
 	}
 	if err := os.RemoveAll(targetPath); err != nil {
-		return nil, fmt.Errorf("删除控制面板失败: %w", err)
+		return nil, fmt.Errorf("Could not remove the dashboard: %w", err)
 	}
 	logging.Info("dashboard.delete", "dashboard deleted id=%s", catalogItem.ID)
 	return &model.ActionResponse{Success: true, Message: "dashboard deleted"}, nil
@@ -260,7 +260,7 @@ func downloadDashboardArchive(ctx context.Context, attempts []updateRequestAttem
 		}
 	}
 	if lastErr == nil {
-		lastErr = errors.New("没有可用的控制面板下载代理")
+		lastErr = errors.New("No control panel download agent available")
 	}
 	return lastErr
 }
@@ -273,11 +273,11 @@ func downloadDashboardArchiveOnce(ctx context.Context, client *http.Client, rawU
 	httpclient.SetBrowserUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("下载控制面板失败: %w", err)
+		return fmt.Errorf("Download control panel failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("下载控制面板返回 HTTP %d", resp.StatusCode)
+		return fmt.Errorf("Download Control Panel returns HTTP %d", resp.StatusCode)
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
@@ -286,13 +286,13 @@ func downloadDashboardArchiveOnce(ctx context.Context, client *http.Client, rawU
 	written, copyErr := io.Copy(file, io.LimitReader(resp.Body, dashboardArchiveMaxSize+1))
 	closeErr := file.Close()
 	if copyErr != nil {
-		return fmt.Errorf("保存控制面板失败: %w", copyErr)
+		return fmt.Errorf("Save control panel failed: %w", copyErr)
 	}
 	if closeErr != nil {
 		return closeErr
 	}
 	if written > dashboardArchiveMaxSize {
-		return fmt.Errorf("控制面板归档超过 %d 字节限制", dashboardArchiveMaxSize)
+		return fmt.Errorf("Control Panel Archive Over %d  Byte Limit", dashboardArchiveMaxSize)
 	}
 	return nil
 }
@@ -300,7 +300,7 @@ func downloadDashboardArchiveOnce(ctx context.Context, client *http.Client, rawU
 func (svc *DashboardService) installArchive(id, archivePath string, version *dashboardVersion) error {
 	workDir, err := os.MkdirTemp(svc.paths.DashboardsDir, "."+id+"-tmp-")
 	if err != nil {
-		return fmt.Errorf("创建控制面板解压目录失败: %w", err)
+		return fmt.Errorf("Could not create a directory for the extracted dashboard: %w", err)
 	}
 	keepWorkDir := false
 	defer func() {
@@ -312,7 +312,7 @@ func (svc *DashboardService) installArchive(id, archivePath string, version *das
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(workDir, "index.html")); err != nil {
-		return fmt.Errorf("控制面板归档缺少 index.html")
+		return fmt.Errorf("Control panel archive missing index.html")
 	}
 	metadata := dashboardMetadata{Commit: version.Commit, UpdatedAt: version.UpdatedAt.UTC().Format(time.RFC3339), InstalledAt: time.Now().Unix()}
 	metadataData, err := json.Marshal(metadata)
@@ -320,7 +320,7 @@ func (svc *DashboardService) installArchive(id, archivePath string, version *das
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(workDir, ".ackwrap-dashboard.json"), metadataData, 0644); err != nil {
-		return fmt.Errorf("写入控制面板版本信息失败: %w", err)
+		return fmt.Errorf("Failed to write control panel version information: %w", err)
 	}
 
 	targetPath := filepath.Join(svc.paths.DashboardsDir, id)
@@ -331,7 +331,7 @@ func (svc *DashboardService) installArchive(id, archivePath string, version *das
 	hadTarget := false
 	if _, err := os.Stat(targetPath); err == nil {
 		if err := os.Rename(targetPath, backupPath); err != nil {
-			return fmt.Errorf("备份旧控制面板失败: %w", err)
+			return fmt.Errorf("Could not back up the previous dashboard: %w", err)
 		}
 		hadTarget = true
 	} else if !os.IsNotExist(err) {
@@ -341,7 +341,7 @@ func (svc *DashboardService) installArchive(id, archivePath string, version *das
 		if hadTarget {
 			os.Rename(backupPath, targetPath)
 		}
-		return fmt.Errorf("应用控制面板失败: %w", err)
+		return fmt.Errorf("Application control panel failed: %w", err)
 	}
 	keepWorkDir = true
 	if err := os.RemoveAll(backupPath); err != nil {
@@ -384,17 +384,17 @@ func fetchLatestDashboardVersion(ctx context.Context, settings *model.UpdateSett
 		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("GitHub 提交接口返回 HTTP %d", resp.StatusCode)
+			lastErr = fmt.Errorf("GitHub Submission Interface returns HTTP %d", resp.StatusCode)
 			continue
 		}
 		if decodeErr != nil || len(payload.SHA) < 7 {
-			lastErr = fmt.Errorf("解析控制面板版本失败")
+			lastErr = fmt.Errorf("Failed to parse control panel version")
 			continue
 		}
 		return &dashboardVersion{Commit: payload.SHA, UpdatedAt: payload.Commit.Committer.Date}, nil
 	}
 	if lastErr == nil {
-		lastErr = errors.New("没有可用的控制面板版本检查代理")
+		lastErr = errors.New("No control panel version check agent available")
 	}
 	return nil, lastErr
 }
@@ -431,11 +431,11 @@ func sameDashboardPath(left, right string) bool {
 func extractDashboardArchive(archivePath, destination string) error {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
-		return fmt.Errorf("打开控制面板归档失败: %w", err)
+		return fmt.Errorf("Could not open the dashboard archive: %w", err)
 	}
 	defer reader.Close()
 	if len(reader.File) == 0 || len(reader.File) > dashboardMaxFiles {
-		return fmt.Errorf("控制面板归档文件数量无效")
+		return fmt.Errorf("Invalid number of control panel archive files")
 	}
 	root := dashboardArchiveRoot(reader.File)
 	var extracted int64
@@ -443,7 +443,7 @@ func extractDashboardArchive(archivePath, destination string) error {
 		archiveName := strings.ReplaceAll(item.Name, "\\", "/")
 		cleanArchiveName := pathpkg.Clean(archiveName)
 		if pathpkg.IsAbs(cleanArchiveName) || cleanArchiveName == ".." || strings.HasPrefix(cleanArchiveName, "../") {
-			return fmt.Errorf("控制面板归档包含非法路径")
+			return fmt.Errorf("Control Panel Archive contains invalid path")
 		}
 		name := strings.TrimPrefix(item.Name, root)
 		name = strings.TrimPrefix(name, "/")
@@ -452,10 +452,10 @@ func extractDashboardArchive(archivePath, destination string) error {
 		}
 		cleanName := filepath.Clean(filepath.FromSlash(name))
 		if cleanName == "." || filepath.IsAbs(cleanName) || cleanName == ".." || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("控制面板归档包含非法路径")
+			return fmt.Errorf("Control Panel Archive contains invalid path")
 		}
 		if item.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("控制面板归档不允许符号链接")
+			return fmt.Errorf("Control panel archive does not allow symbolic links")
 		}
 		targetPath := filepath.Join(destination, cleanName)
 		if item.FileInfo().IsDir() {
@@ -466,7 +466,7 @@ func extractDashboardArchive(archivePath, destination string) error {
 		}
 		extracted += int64(item.UncompressedSize64)
 		if extracted > dashboardExtractedMaxSize {
-			return fmt.Errorf("控制面板解压后超过 %d 字节限制", dashboardExtractedMaxSize)
+			return fmt.Errorf("Control panel decompressed and exceeded %d  Byte Limit", dashboardExtractedMaxSize)
 		}
 		if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
 			return err

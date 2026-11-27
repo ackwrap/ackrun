@@ -32,7 +32,7 @@ func (h *AckTierCenterHandler) RequireConfigured(c *gin.Context) {
 		writeAckTierError(c, http.StatusServiceUnavailable, "ACKTIER_CENTER_CONFIG", h.setupErr.Error())
 		c.Abort()
 	case h.center == nil:
-		writeAckTierError(c, http.StatusForbidden, "ACKTIER_CENTER_UNCONFIGURED", "本机尚未配置 AckTier 控制端")
+		writeAckTierError(c, http.StatusForbidden, "ACKTIER_CENTER_UNCONFIGURED", "AckTier center access has not been configured on this device")
 		c.Abort()
 	}
 }
@@ -79,12 +79,12 @@ func (h *AckTierCenterHandler) CreateKey(c *gin.Context) {
 		Reusable bool   `json:"reusable"`
 	}
 	if !readAckTierCenterJSON(c, 8<<10, &req) {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "申请码请求必须是有效的 JSON")
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "The join key request must contain valid JSON")
 		return
 	}
 	req.Label = strings.TrimSpace(req.Label)
 	if req.Label == "" || utf8.RuneCountInString(req.Label) > 64 || req.TTLHours < 1 || req.TTLHours > 720 {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "请输入 1 到 64 字的备注和 1 到 720 小时的有效期")
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Enter a 1 to 64 character label and a lifetime of 1 to 720 hours")
 		return
 	}
 	item, err := h.center.CreateKey(c.Request.Context(), req.Label, req.Reusable, req.TTLHours)
@@ -98,14 +98,14 @@ func (h *AckTierCenterHandler) CreateKey(c *gin.Context) {
 func (h *AckTierCenterHandler) RevokeKey(c *gin.Context) {
 	id := c.Param("id")
 	if len(id) > 128 || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "申请码 ID 无效")
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid join key ID")
 		return
 	}
 	if err := h.center.RevokeKey(c.Request.Context(), id); err != nil {
 		writeAckTierCenterFailure(c, "key.revoke", err)
 		return
 	}
-	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "申请码已吊销"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Join key revoked"})
 }
 
 func (h *AckTierCenterHandler) Publication(c *gin.Context) {
@@ -134,7 +134,7 @@ func readAckTierCenterAuthorization(c *gin.Context) (types.OwnerAuthorization, b
 	var env types.OwnerAuthorization
 	if !readAckTierCenterJSON(c, 1<<20, &env) ||
 		len(env.Payload) == 0 || len(env.Payload) > 512<<10 || len(env.Signature) != ed25519.SignatureSize {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "请选择有效的所有者签名授权 JSON 文件，大小不能超过 1 MiB")
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Select a valid owner-signed authorization JSON file of at most 1 MiB")
 		return types.OwnerAuthorization{}, false
 	}
 	return env, true
@@ -152,27 +152,27 @@ func readAckTierCenterJSON(c *gin.Context, limit int64, out any) bool {
 func writeAckTierCenterFailure(c *gin.Context, action string, err error) {
 	status := http.StatusBadGateway
 	code := "ACKTIER_CENTER_UNAVAILABLE"
-	message := "无法完成中心操作，请检查管理地址、证书和中心服务"
+	message := "If you cannot complete the centre operation, check the management address, certificate and central services"
 	var upstream service.AckTierCenterHTTPError
 	if errors.As(err, &upstream) {
 		switch upstream {
 		case http.StatusUnauthorized, http.StatusForbidden:
-			status, code, message = http.StatusForbidden, "ACKTIER_CENTER_FORBIDDEN", "中心未授权当前控制端，请检查中心的 API 委托"
+			status, code, message = http.StatusForbidden, "ACKTIER_CENTER_FORBIDDEN", "Center does not authorize the current control end, please check the Center 's API commission"
 		case http.StatusNotFound:
-			status, code, message = http.StatusNotFound, "ACKTIER_CENTER_NOT_FOUND", "中心找不到该资源，请刷新后重试"
+			status, code, message = http.StatusNotFound, "ACKTIER_CENTER_NOT_FOUND", "The center can't find the resource. Please refresh it and try again."
 			switch action {
 			case "policy.active", "policy.list_drafts", "policy.preview_publication", "policy.publication_history":
-				code, message = "ACKTIER_CENTER_POLICY_UNSUPPORTED", "中心没有提供策略委托接口，请更新 AckTier 中心并检查管理地址"
+				code, message = "ACKTIER_CENTER_POLICY_UNSUPPORTED", "The Center does not provide a strategic commission interface. Please update the AckTier Center and check the management address."
 			}
 		case http.StatusConflict:
-			status, code, message = http.StatusConflict, "ACKTIER_CENTER_CONFLICT", "请求与中心的当前状态冲突，请检查授权版本后重试"
+			status, code, message = http.StatusConflict, "ACKTIER_CENTER_CONFLICT", "Request to conflict with the Centre's current status. Check the authorized version and try again"
 		case http.StatusBadRequest, http.StatusUnprocessableEntity:
-			status, code, message = http.StatusBadRequest, "ACKTIER_CENTER_REJECTED", "中心拒绝了请求，请检查提交内容"
+			status, code, message = http.StatusBadRequest, "ACKTIER_CENTER_REJECTED", "The center denied the request. Check for submission."
 			if action == "authorization.publish" {
-				message = "中心拒绝了该授权，请核对所属组网、签名、有效期和授权内容"
+				message = "The Center has denied the authorization. Check the network, sign, validity and content of the authorization."
 			}
 		}
 	}
-	logging.Error("acktier.center."+action, "中心操作失败 (%s)", code)
+	logging.Error("acktier.center."+action, "AckTier center operation failed (%s)", code)
 	writeAckTierError(c, status, code, message)
 }

@@ -25,24 +25,24 @@ func (svc *SSHHostService) dial(ctx context.Context, host *model.SSHHost, target
 		return conn, nil
 	}
 	if host.NodeExposureID == nil {
-		return nil, sshError("SSH_NODE_EXPOSURE_NOT_FOUND", "SSH 主机未配置节点入口", nil)
+		return nil, sshError("SSH_NODE_EXPOSURE_NOT_FOUND", "SSH host not configured node entry", nil)
 	}
 	exposure, err := svc.store.GetNodeExposure(*host.NodeExposureID)
 	if err != nil {
-		return nil, sshError("SSH_NODE_EXPOSURE_NOT_FOUND", "节点入口不存在", err)
+		return nil, sshError("SSH_NODE_EXPOSURE_NOT_FOUND", "Node entrance does not exist", err)
 	}
 	if !exposure.Enabled {
-		return nil, sshError("SSH_NODE_EXPOSURE_DISABLED", "节点入口已停用", nil)
+		return nil, sshError("SSH_NODE_EXPOSURE_DISABLED", "Node entrance disabled", nil)
 	}
 	if !exposure.NodeExists || !exposure.NodeEnabled {
-		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "节点入口目标不可用", nil)
+		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "Node entrance target not available", nil)
 	}
 	if svc.core == nil || !svc.core.IsRunning() {
-		return nil, sshError("SSH_CORE_NOT_RUNNING", "sing-box 核心未运行", nil)
+		return nil, sshError("SSH_CORE_NOT_RUNNING", "sing-box core not running", nil)
 	}
 	proxyHost, err := localExposureAddress(exposure.Listen)
 	if err != nil {
-		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "节点入口监听地址不可供后端连接", err)
+		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "The listening address at the node entrance is not available for backend connection", err)
 	}
 	proxyAddress := net.JoinHostPort(proxyHost, fmt.Sprintf("%d", exposure.ListenPort))
 	switch exposure.InboundType {
@@ -51,7 +51,7 @@ func (svc *SSHHostService) dial(ctx context.Context, host *model.SSHHost, target
 	case "http":
 		return dialSSHThroughHTTP(ctx, proxyAddress, targetAddress, exposure.Username, exposure.Password)
 	default:
-		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "节点入口协议不支持 SSH 连接", nil)
+		return nil, sshError("SSH_NODE_EXPOSURE_UNAVAILABLE", "Node Access Protocol does not support SSH connection", nil)
 	}
 }
 
@@ -62,11 +62,11 @@ func dialSSHThroughSOCKS(ctx context.Context, proxyAddress, targetAddress, usern
 	}
 	dialer, err := proxy.SOCKS5("tcp", proxyAddress, auth, &net.Dialer{})
 	if err != nil {
-		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "无法初始化 SOCKS5 节点入口", err)
+		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "Could not initialize SOCKS5 node entrance", err)
 	}
 	contextDialer, ok := dialer.(proxy.ContextDialer)
 	if !ok {
-		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "SOCKS5 节点入口不支持取消", nil)
+		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "SocKS5 node entry unsupported", nil)
 	}
 	conn, err := contextDialer.DialContext(ctx, "tcp", targetAddress)
 	if err != nil {
@@ -112,13 +112,13 @@ func dialSSHThroughHTTP(ctx context.Context, proxyAddress, targetAddress, userna
 		if response.Body != nil {
 			_ = response.Body.Close()
 		}
-		return nil, sshError("SSH_PROXY_AUTH_FAILED", "节点入口认证失败", nil)
+		return nil, sshError("SSH_PROXY_AUTH_FAILED", "Node entrance authentication failed", nil)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		if response.Body != nil {
 			_ = response.Body.Close()
 		}
-		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "节点入口拒绝 SSH 目标连接", nil)
+		return nil, sshError("SSH_PROXY_CONNECT_FAILED", "Node entrance denied SSH target connection", nil)
 	}
 	_ = conn.SetDeadline(time.Time{})
 	closeOnError = false
@@ -172,7 +172,7 @@ func classifySSHDialError(ctx context.Context, err error) error {
 	if contextErr := classifySSHContextError(ctx, err, "tcp_connect"); contextErr != nil {
 		return contextErr
 	}
-	return sshError("SSH_CONNECT_FAILED", "无法连接 SSH 主机", err)
+	return sshError("SSH_CONNECT_FAILED", "Could not connect SSH host", err)
 }
 
 func classifySSHProxyError(ctx context.Context, err error) error {
@@ -181,7 +181,7 @@ func classifySSHProxyError(ctx context.Context, err error) error {
 	}
 	lower := strings.ToLower(err.Error())
 	if strings.Contains(lower, "authentication") || strings.Contains(lower, "auth") {
-		return sshError("SSH_PROXY_AUTH_FAILED", "节点入口认证失败", err)
+		return sshError("SSH_PROXY_AUTH_FAILED", "Node entrance authentication failed", err)
 	}
-	return sshError("SSH_PROXY_CONNECT_FAILED", "无法通过节点入口连接 SSH 主机", err)
+	return sshError("SSH_PROXY_CONNECT_FAILED", "Could not connect SSH host via node entrance", err)
 }

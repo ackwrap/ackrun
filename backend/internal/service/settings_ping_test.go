@@ -21,11 +21,11 @@ func TestPingBypassSettingRejectsRunningCoreAndMixedProtectionUpdate(t *testing.
 			}
 			running := &SingboxService{embeddedRun: &embeddedRun{}}
 			svc.SetModeDependencies(running, nil)
-			if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled}); err == nil || !strings.Contains(err.Error(), "请先停止核心") {
+			if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled}); err == nil || !strings.Contains(err.Error(), "stop the core") {
 				t.Fatalf("running core accepted a Ping policy change: %v", err)
 			}
 			protection := true
-			if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled, DeviceProtectionEnabled: &protection}); err == nil || !strings.Contains(err.Error(), "单独保存") {
+			if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled, DeviceProtectionEnabled: &protection}); err == nil || !strings.Contains(err.Error(), "Save the device protection setting separately") {
 				t.Fatalf("combined protection update accepted: %v", err)
 			}
 			got, err := db.GetGeneralSettings()
@@ -54,7 +54,7 @@ func TestPingBypassSettingReconcilesAndRollsBack(t *testing.T) {
 			svc.SetModeDependencies(&SingboxService{paths: p}, generator)
 			enabled := true
 			err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{RealIPPingBypassEnabled: &enabled})
-			if outcome == "success" && err != nil || outcome != "success" && (err == nil || !strings.Contains(err.Error(), "已回滚")) {
+			if outcome == "success" && err != nil || outcome != "success" && (err == nil || !strings.Contains(err.Error(), "rolled back")) {
 				t.Fatalf("unexpected save result: %v", err)
 			}
 			got, err := db.GetGeneralSettings()

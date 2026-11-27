@@ -50,13 +50,13 @@ func (svc *SingboxService) StartProcdWatchdog() func() {
 				stop()
 				healthy = err == nil
 				if !healthy && !unhealthy && ctx.Err() == nil {
-					logging.Error("core.watchdog", "无法向 OpenWrt procd 发送心跳: %v", err)
+					logging.Error("core.watchdog", "Unable to send a heartbeat to OpenWrt program: %v", err)
 				}
 			} else if !unhealthy {
-				logging.Error("core.watchdog", "内嵌核心生命周期操作长时间未返回，停止 procd 心跳")
+				logging.Error("core.watchdog", "Embedded core life cycle operation has not returned for long periods, stopping procd heart beats")
 			}
 			if healthy && unhealthy {
-				logging.Info("core.watchdog", "已恢复 procd 心跳")
+				logging.Info("core.watchdog", "Resumed heart beat")
 			}
 			unhealthy = !healthy
 			select {

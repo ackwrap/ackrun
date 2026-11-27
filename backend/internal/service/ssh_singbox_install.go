@@ -118,18 +118,18 @@ func (svc *SSHHostService) InstallSingbox(ctx context.Context, hostID int64) (*m
 		return nil, normalizeSSHStoreError(err)
 	}
 	if !host.Enabled {
-		return nil, sshError("SSH_HOST_DISABLED", "SSH 主机已停用", nil)
+		return nil, sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
 	installCtx, cancel := context.WithTimeout(ctx, sshSingboxDeployTimeout)
 	if !svc.beginSingboxDeploy(hostID, cancel) {
 		cancel()
-		return nil, sshError("SSH_SINGBOX_DEPLOY_BUSY", "该主机正在执行 sing-box 操作", nil)
+		return nil, sshError("SSH_SINGBOX_DEPLOY_BUSY", "This host is performing a sing-box operation", nil)
 	}
 	defer svc.endSingboxDeploy(hostID)
 	defer cancel()
 
-	logging.Info("ssh_singbox.install", "开始安装远端 sing-box: host_id=%d", hostID)
-	svc.broadcastSingboxDeploy(hostID, "installing", "正在连接远端主机并安装 sing-box", "")
+	logging.Info("ssh_singbox.install", "Start installation of remote sing-box: host_id=%d", hostID)
+	svc.broadcastSingboxDeploy(hostID, "installing", "Connecting remote hosts and installing sing-box", "")
 	client, _, _, _, err := svc.connect(installCtx, host)
 	if err != nil {
 		svc.finishSingboxInstallAudit(host, started, err)
@@ -140,11 +140,11 @@ func (svc *SSHHostService) InstallSingbox(ctx context.Context, hostID int64) (*m
 	privilegeOutput, privilegeErr := runSSHSingboxCommand(installCtx, client, sshSingboxPrivilegeCommand, nil)
 	privilege := parseSSHSingboxPrivilege(privilegeOutput)
 	if errors.Is(privilegeErr, context.DeadlineExceeded) {
-		err = sshError("SSH_SINGBOX_INSTALL_TIMEOUT", "远端 sing-box 安装超时", privilegeErr)
+		err = sshError("SSH_SINGBOX_INSTALL_TIMEOUT", "Remote sing-box installation timed out", privilegeErr)
 	} else if privilegeErr != nil || privilege == "" {
-		err = sshError("SSH_SINGBOX_PREFLIGHT_FAILED", "无法检查远端安装权限", privilegeErr)
+		err = sshError("SSH_SINGBOX_PREFLIGHT_FAILED", "Could not check remote installation permissions", privilegeErr)
 	} else if privilege == "unsupported" {
-		err = sshError("SSH_SINGBOX_ROOT_REQUIRED", "安装 sing-box 需要 root 用户或免密 sudo 权限", nil)
+		err = sshError("SSH_SINGBOX_ROOT_REQUIRED", "Installing sing-box requires root user or no secret sudo privileges", nil)
 	}
 	if err != nil {
 		svc.finishSingboxInstallAudit(host, started, err)
@@ -164,21 +164,21 @@ func (svc *SSHHostService) InstallSingbox(ctx context.Context, hostID int64) (*m
 
 	_ = svc.store.TouchSSHHostKey(hostID)
 	svc.audit(host, "singbox_install", "success", "", svc.now().Sub(started), "")
-	logging.Info("ssh_singbox.install", "远端 sing-box 安装完成: host_id=%d", hostID)
-	svc.broadcastSingboxDeploy(hostID, "installed", "sing-box 安装完成", "")
-	return &model.SSHSingboxInstallResponse{Success: true, Message: "sing-box 已安装，未写入或覆盖服务配置", Version: version}, nil
+	logging.Info("ssh_singbox.install", "Remote sing-box installation complete: host_id=%d", hostID)
+	svc.broadcastSingboxDeploy(hostID, "installed", "sing-box installation complete", "")
+	return &model.SSHSingboxInstallResponse{Success: true, Message: "sing-box installed, not written or overwrite service configuration", Version: version}, nil
 }
 
 func (svc *SSHHostService) finishSingboxInstallAudit(host *model.SSHHost, started time.Time, err error) {
 	code, _ := sshErrorInfo(err)
 	svc.audit(host, "singbox_install", "error", code, svc.now().Sub(started), "")
-	logging.Error("ssh_singbox.install", "远端 sing-box 安装失败: host_id=%d code=%s", host.ID, code)
-	svc.broadcastSingboxDeploy(host.ID, "error", "sing-box 安装失败", code)
+	logging.Error("ssh_singbox.install", "Remote sing-box installation failed: host_id=%d code=%s", host.ID, code)
+	svc.broadcastSingboxDeploy(host.ID, "error", "sing-box installation failed", code)
 }
 
 func parseSSHSingboxInstallOutput(output []byte, runErr error) (string, error) {
 	if errors.Is(runErr, context.DeadlineExceeded) {
-		return "", sshError("SSH_SINGBOX_INSTALL_TIMEOUT", "远端 sing-box 安装超时", runErr)
+		return "", sshError("SSH_SINGBOX_INSTALL_TIMEOUT", "Remote sing-box installation timed out", runErr)
 	}
 	for _, line := range strings.Split(string(output), "\n") {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
@@ -189,19 +189,19 @@ func parseSSHSingboxInstallOutput(output []byte, runErr error) (string, error) {
 			return monitorText(fields[1]), nil
 		}
 	}
-	return "", sshError("SSH_SINGBOX_INSTALL_FAILED", "远端 sing-box 安装失败，未收到有效结果", runErr)
+	return "", sshError("SSH_SINGBOX_INSTALL_FAILED", "Remote sing-box installation failed, no valid results received", runErr)
 }
 
 func sshSingboxInstallStepError(step string, cause error) error {
 	if step == "interrupted" {
-		return &SSHServiceError{Code: "SSH_SINGBOX_INSTALL_FAILED", Message: "sing-box 安装已取消，已有服务状态已恢复", Details: map[string]interface{}{"step": step}, Cause: cause}
+		return &SSHServiceError{Code: "SSH_SINGBOX_INSTALL_FAILED", Message: "sing-box installation cancelled, service status restored", Details: map[string]interface{}{"step": step}, Cause: cause}
 	}
 	stepErr := sshSingboxStepError(step, cause)
 	var serviceErr *SSHServiceError
 	if errors.As(stepErr, &serviceErr) && serviceErr.Code == "SSH_SINGBOX_DEPLOY_BUSY" {
 		return stepErr
 	}
-	message := "远端 sing-box 安装步骤失败"
+	message := "Remote sing-box installation step failed"
 	var details any = map[string]interface{}{"step": monitorText(step)}
 	if errors.As(stepErr, &serviceErr) {
 		message, details = serviceErr.Message, serviceErr.Details

@@ -82,10 +82,10 @@ func TestCollectionHealthSettingsValidation(t *testing.T) {
 
 func TestCollectionHealthCheckReportsCoreFailure(t *testing.T) {
 	svc := &ProxyCollectionService{probeDelay: func(string, string) (int, error) {
-		return 0, errors.New("合成测速失败")
+		return 0, errors.New("composite latency test failed")
 	}}
 	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
-	if result.Success || !strings.Contains(result.Error, "合成测速失败") {
+	if result.Success || !strings.Contains(result.Error, "composite latency test failed") {
 		t.Fatalf("unexpected failure result: %+v", result)
 	}
 }
@@ -95,7 +95,7 @@ func TestCollectionHealthCheckExplainsMissingActiveOutbound(t *testing.T) {
 		return 0, ErrCoreOutboundNotFound
 	}}
 	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
-	if result.Success || !strings.Contains(result.Error, "尚未载入当前运行配置") {
+	if result.Success || !strings.Contains(result.Error, "not loaded in the running configuration") {
 		t.Fatalf("unexpected missing outbound result: %+v", result)
 	}
 }

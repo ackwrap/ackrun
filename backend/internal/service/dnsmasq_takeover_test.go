@@ -92,7 +92,7 @@ func TestDNSMasqReadinessAcceptsSlowLocalReply(t *testing.T) {
 
 func TestDNSMasqReadinessRejectsMissingLifecycle(t *testing.T) {
 	err := (&SingboxService{}).syncDNSMasq(context.Background(), false)
-	if err == nil || !strings.Contains(err.Error(), "生命周期服务不可用") {
+	if err == nil || !strings.Contains(err.Error(), "life cycle service not available") {
 		t.Fatalf("error = %v, want unavailable lifecycle", err)
 	}
 }
@@ -167,7 +167,7 @@ func TestParseDNSMasqSnapshotPreservesManagedOptions(t *testing.T) {
 
 func TestParseDNSMasqSnapshotRejectsMultipleEnabledInstances(t *testing.T) {
 	_, err := parseDNSMasqSnapshot("dhcp.first=dnsmasq\ndhcp.second=dnsmasq\n")
-	if err == nil || !strings.Contains(err.Error(), "2 个") {
+	if err == nil || !strings.Contains(err.Error(), "2 enabled dnsmasq instances") {
 		t.Fatalf("error = %v", err)
 	}
 }

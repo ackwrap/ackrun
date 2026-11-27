@@ -33,7 +33,7 @@ func planDesktopTUNDNS(platform string, config option.Options) *desktopTUNDNS {
 	if platform != "darwin" && platform != "windows" {
 		return nil
 	}
-	dns := &desktopTUNDNS{platform: platform, inactive: "当前配置未启用本机 TUN DNS"}
+	dns := &desktopTUNDNS{platform: platform, inactive: "Current configuration is not enabled TUN DNS"}
 	var selected *option.TunInboundOptions
 	for _, inbound := range config.Inbounds {
 		options, ok := inbound.Options.(*option.TunInboundOptions)
@@ -45,7 +45,7 @@ func planDesktopTUNDNS(platform string, config option.Options) *desktopTUNDNS {
 			continue
 		}
 		if selected != nil {
-			dns.inactive = "多个 TUN 入站配置了 DNS，无法确定本机解析器使用的网卡"
+			dns.inactive = "Multiple TUN entry stations configured DNS, unable to determine the webcards used by this solver"
 			return dns
 		}
 		selected = options
@@ -55,12 +55,12 @@ func planDesktopTUNDNS(platform string, config option.Options) *desktopTUNDNS {
 	}
 	if platform == "darwin" {
 		if !selected.AutoRoute || config.DNS == nil || len(config.DNS.Servers) == 0 || len(selected.DNSAddress) != 0 {
-			dns.inactive = "macOS 本机 DNS 接管需要自动路由和内嵌 DNS，且由 TUN 自动选择 DNS 地址"
+			dns.inactive = "MacOS Thistome DNS take-over requires automatic route and embedded DNS, and an automatic DNS address is selected by TUN"
 			return dns
 		}
 		for _, server := range config.DNS.Servers {
 			if server.Type == "local" {
-				dns.inactive = "配置使用系统 DNS 作为上游，接管本机解析器会形成循环"
+				dns.inactive = "The configuration uses system DNS upstream. Taking over the system resolver would create a DNS loop"
 				return dns
 			}
 		}
@@ -73,7 +73,7 @@ func planDesktopTUNDNS(platform string, config option.Options) *desktopTUNDNS {
 			options.Inet6Address = append(options.Inet6Address, prefix)
 		}
 	}
-	dns.inactive = "TUN 配置没有可用的 DNS 地址"
+	dns.inactive = "TUN configuration has no DNS address available"
 	if len(options.DNSAddress) == 0 {
 		// An implicit DNS server needs a peer address in at least one family.
 		ipv4 := len(options.Inet4Address) > 0 && tun.HasNextAddress(options.Inet4Address[0], 1)
@@ -111,7 +111,7 @@ func (d *desktopTUNDNS) start(ctx context.Context) error {
 		return err
 	}
 	d.release = release
-	logging.Info("core.system_dns", "macOS 本机 DNS 已接管")
+	logging.Info("core.system_dns", "MacOS, this is DNS, has taken over.")
 	return nil
 }
 
@@ -121,7 +121,7 @@ func (d *desktopTUNDNS) close() {
 	if d.release != nil {
 		d.release()
 		d.release = nil
-		logging.Info("core.system_dns", "macOS 本机 DNS 已恢复")
+		logging.Info("core.system_dns", "MacOS Current DNS Restored")
 	}
 }
 
@@ -132,24 +132,24 @@ func (d *desktopTUNDNS) status(ctx context.Context) model.RuntimeNetworkCheck {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.platform == "darwin" && d.release == nil {
-		return model.RuntimeNetworkCheck{Status: "error", Message: "macOS 本机解析器接管未完成"}
+		return model.RuntimeNetworkCheck{Status: "error", Message: "macOS resolver takeover is incomplete"}
 	}
 	if err := verifyDesktopTUNDNS(ctx, d); err != nil {
 		return model.RuntimeNetworkCheck{Status: "error", Message: err.Error()}
 	}
-	return model.RuntimeNetworkCheck{Status: "verified", Message: "本机 TUN DNS 配置已核验"}
+	return model.RuntimeNetworkCheck{Status: "verified", Message: "Local TUN DNS configuration verified"}
 }
 
 func (d *desktopTUNDNS) tunInterface() (net.Interface, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return net.Interface{}, errors.New("无法读取本机网卡")
+		return net.Interface{}, errors.New("Could not list local network interfaces")
 	}
 	iface, found, err := findNativeTUNInterface(d.platform, d.interfaceName, d.addresses, interfaces, func(iface net.Interface) ([]net.Addr, error) {
 		return iface.Addrs()
 	})
 	if err != nil || !found {
-		return net.Interface{}, errors.New("找不到配置地址匹配的活动 TUN 网卡")
+		return net.Interface{}, errors.New("Cannot find configuration address matching activity TUN netcard")
 	}
 	return iface, nil
 }

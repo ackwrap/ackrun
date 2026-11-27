@@ -32,7 +32,7 @@ func (s *Store) GetTrafficBypassSettings() (*model.TrafficBypassSettings, error)
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(raw), &settings.Rules); err != nil {
-		return nil, fmt.Errorf("解析流量排除设置失败: %w", err)
+		return nil, fmt.Errorf("Could not parse traffic exclusion settings: %w", err)
 	}
 	if settings.Rules == nil {
 		settings.Rules = []model.TrafficBypassRule{}
@@ -364,10 +364,10 @@ func (s *Store) RestoreGeneralSettingsWithGeoAssets(settings *model.GeneralSetti
 
 func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings, assets []model.GeoAsset, restore bool) error {
 	if settings == nil {
-		return fmt.Errorf("通用设置不能为空")
+		return fmt.Errorf("Universal Settings cannot be empty")
 	}
 	if assets != nil && len(assets) != 2 {
-		return fmt.Errorf("切换 Geo 来源需要同时准备 GeoIP 和 GeoSite")
+		return fmt.Errorf("Toggle Geo source needs to prepare GeoIP and GeoSite simultaneously")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -391,14 +391,14 @@ func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings,
 		}
 	}
 	if source != currentSource && assets == nil {
-		return fmt.Errorf("切换 Geo 来源需要同时准备 GeoIP 和 GeoSite")
+		return fmt.Errorf("Toggle Geo source needs to prepare GeoIP and GeoSite simultaneously")
 	}
 	if assets != nil {
 		seen := make(map[string]bool, 2)
 		for _, item := range assets {
 			itemSource, err := model.NormalizeGeoSource(item.Source)
 			if err != nil || itemSource != source || (item.Type != "geoip" && item.Type != "geosite") || seen[item.Type] || strings.TrimSpace(item.URL) == "" || (!restore && strings.TrimSpace(item.LocalPath) == "") {
-				return fmt.Errorf("Geo 资源来源、类型或本地文件无效")
+				return fmt.Errorf("Geo resource source, type or local file invalid")
 			}
 			seen[item.Type] = true
 		}
@@ -421,7 +421,7 @@ func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings,
 				return err
 			}
 			if !changed {
-				return fmt.Errorf("Geo 资源在切换来源前已变更，请重试")
+				return fmt.Errorf("Geo Resource Changed Before Switching Source. Please try again")
 			}
 		}
 	}

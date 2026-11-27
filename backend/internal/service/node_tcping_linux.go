@@ -21,7 +21,7 @@ func resolveTCPingServer(ctx context.Context, server string) ([]net.IP, error) {
 	}
 	nameServers := controlPlaneNameServers()
 	if len(nameServers) == 0 {
-		return nil, errors.New("未找到可用于直连测速的非回环系统 DNS 服务器")
+		return nil, errors.New("No non-loopback system DNS server is available for the direct latency test")
 	}
 	var lastErr error
 	for _, nameServer := range nameServers {
@@ -39,9 +39,9 @@ func resolveTCPingServer(ctx context.Context, server string) ([]net.IP, error) {
 		lastErr = err
 	}
 	if lastErr != nil {
-		return nil, fmt.Errorf("直连 DNS 解析节点地址失败: %w", lastErr)
+		return nil, fmt.Errorf("Direct DNS lookup failed for the node address: %w", lastErr)
 	}
-	return nil, errors.New("直连 DNS 未返回节点服务器地址")
+	return nil, errors.New("Direct connection DNS failed to return node server address")
 }
 
 func orderedTCPingIPs(addresses []net.IP, err error) ([]net.IP, error) {

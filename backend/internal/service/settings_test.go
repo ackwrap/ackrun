@@ -147,7 +147,7 @@ func TestSetInboundModeRollsBackWhenConfigIsInvalid(t *testing.T) {
 	generator := &modeConfigGeneratorStub{result: &model.ConfigGenerateResponse{Valid: false, Error: "invalid mode config"}}
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(nil, generator)
-	if err := svc.SetInboundMode("mixed"); err == nil || !strings.Contains(err.Error(), "已回滚") {
+	if err := svc.SetInboundMode("mixed"); err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("error = %v, want rollback error", err)
 	}
 	if generator.calls != 1 {
@@ -200,7 +200,7 @@ func TestSetMixedInboundSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(nil, generator)
 	err = svc.SetMixedInboundSettings(&model.MixedInboundSettings{Username: "new-user", Password: "new-pass"})
-	if err == nil || !strings.Contains(err.Error(), "已回滚") {
+	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("error = %v, want rollback error", err)
 	}
 	settings, getErr := svc.GetMixedInboundSettings()
@@ -305,7 +305,7 @@ func TestSetExperimentalSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 	svc := NewSettingsService(db)
 	svc.SetModeDependencies(nil, generator)
 	err = svc.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIPort: "9091", CacheFileEnabled: true})
-	if err == nil || !strings.Contains(err.Error(), "已回滚") {
+	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("error = %v, want rollback error", err)
 	}
 	if generator.calls != 1 {
@@ -454,7 +454,7 @@ func TestSetGeneralSettingsRejectsDNSMasqChangeWhileCoreRuns(t *testing.T) {
 	svc.SetModeDependencies(runningCore, nil)
 	disabled := false
 	err = svc.SetGeneralSettings(&model.GeneralSettingsRequest{DNSMasqTakeoverEnabled: &disabled})
-	if err == nil || !strings.Contains(err.Error(), "请先停止核心") {
+	if err == nil || !strings.Contains(err.Error(), "Stop the core") {
 		t.Fatalf("error = %v, want running-core rejection", err)
 	}
 	settings, err := db.GetGeneralSettings()

@@ -33,7 +33,7 @@ func TestStartupRecoveryKeepsProtectionWhenCleanupFails(t *testing.T) {
 		stopped = true
 		return nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "清理 sing-box 网络残留失败") || !blocked || !stopped {
+	if err == nil || !strings.Contains(err.Error(), "Could not clean up sing-box network changes") || !blocked || !stopped {
 		t.Fatalf("blocked=%t stopped=%t error=%v", blocked, stopped, err)
 	}
 	if data, err := os.ReadFile(svc.routeTableStatePath()); err != nil || string(data) != string(marker) {

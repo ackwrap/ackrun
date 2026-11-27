@@ -178,7 +178,7 @@ func TestOpenWrtDNSMasqLifecycleRollsBackRestartFailure(t *testing.T) {
 	manager := newFakeOpenWrtDNSMasqLifecycle(t, fake)
 
 	err := manager.Activate()
-	if err == nil || !strings.Contains(err.Error(), "重启 dnsmasq 失败") {
+	if err == nil || !strings.Contains(err.Error(), "Could not restart dnsmasq") {
 		t.Fatalf("activate error = %v", err)
 	}
 	if !dnsmasqSnapshotsEqual(fake.snapshot, original) {
@@ -201,7 +201,7 @@ func TestOpenWrtDNSMasqLifecycleRejectsExternalChanges(t *testing.T) {
 	fake.snapshot.Servers = []string{"127.0.0.1#1053", "192.168.9.1"}
 
 	restored, err := manager.Restore()
-	if err == nil || restored || !strings.Contains(err.Error(), "外部修改") {
+	if err == nil || restored || !strings.Contains(err.Error(), "externally") {
 		t.Fatalf("restore = %t, %v", restored, err)
 	}
 	if _, exists, readErr := readDNSMasqTakeoverState(manager.statePath); readErr != nil || !exists {
@@ -217,7 +217,7 @@ func TestOpenWrtDNSMasqLifecycleRejectsPendingDHCPChanges(t *testing.T) {
 	manager := newFakeOpenWrtDNSMasqLifecycle(t, fake)
 
 	err := manager.Activate()
-	if err == nil || !strings.Contains(err.Error(), "未提交") {
+	if err == nil || !strings.Contains(err.Error(), "uncommitted") {
 		t.Fatalf("activate error = %v", err)
 	}
 	if fake.restartCalls != 0 {
@@ -262,7 +262,7 @@ func TestOpenWrtDNSMasqLifecycleRollsBackOrphanCleanupCommitFailure(t *testing.T
 	manager := newFakeOpenWrtDNSMasqLifecycle(t, fake)
 
 	restored, err := manager.Restore()
-	if err == nil || restored || !strings.Contains(err.Error(), "清理无状态") {
+	if err == nil || restored || !strings.Contains(err.Error(), "stateless dnsmasq takeover") {
 		t.Fatalf("restore = %t, %v", restored, err)
 	}
 	if !dnsmasqSnapshotsEqual(fake.snapshot, managed) {

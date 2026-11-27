@@ -19,7 +19,7 @@ func (h *CoreHandler) AckTierStatus(c *gin.Context) {
 func (h *CoreHandler) StartAckTier(c *gin.Context) {
 	var cfg acktier.Config
 	if err := c.ShouldBindJSON(&cfg); err != nil {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "AckTier 请求体必须是 JSON 对象")
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "The AckTier request body must be a JSON object")
 		return
 	}
 	if err := cfg.Validate(); err != nil {

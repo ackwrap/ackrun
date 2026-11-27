@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	ErrGeoIPProviderInvalid     = errors.New("GeoIP Provider 设置无效")
-	ErrSettingsResourceNotFound = errors.New("设置资源不存在")
+	ErrGeoIPProviderInvalid     = errors.New("GeoIPProvider Settings Invalid")
+	ErrSettingsResourceNotFound = errors.New("Set Resource does not exist")
 	jsonPathPattern             = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$`)
 	queryParameterPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
@@ -26,10 +26,10 @@ var geoIPProviderTemplates = []model.GeoIPProviderTemplate{
 		Mapping: model.GeoIPFieldMapping{ASN: "asn", CountryCode: "country_code", Country: "country", Province: "region", City: "city", Latitude: "latitude", Longitude: "longitude", ISP: "isp", Owner: "organization"},
 	},
 	{
-		Key: "baidu", Name: "百度 IP", URL: "https://opendata.baidu.com/api.php?resource_id=6006&oe=utf8", IPParameter: "query",
+		Key: "baidu", Name: "Baidu IP", URL: "https://opendata.baidu.com/api.php?resource_id=6006&oe=utf8", IPParameter: "query",
 		Mapping: model.GeoIPFieldMapping{Country: "data.0.location"},
 	},
-	{Key: "custom", Name: "自定义 JSON 接口"},
+	{Key: "custom", Name: "Custom JSON endpoint"},
 }
 
 func (svc *SettingsService) ListGeoIPProviders() (*model.GeoIPProviderListResponse, error) {
@@ -46,7 +46,7 @@ func (svc *SettingsService) CreateGeoIPProvider(req *model.GeoIPProviderRequest)
 	}
 	item, err := svc.store.CreateGeoIPProvider(req)
 	if err == nil {
-		logging.Info("settings.geoip_provider", "GeoIP Provider 已创建 id=%d template=%s", item.ID, item.Template)
+		logging.Info("settings.geoip_provider", "GeoIPProvider created id=%d template=%s", item.ID, item.Template)
 	}
 	return item, err
 }
@@ -69,14 +69,14 @@ func (svc *SettingsService) UpdateGeoIPProvider(id int64, req *model.GeoIPProvid
 		return nil, err
 	}
 	if existing.IsDefault && (!req.Enabled || !req.IsDefault) {
-		return nil, fmt.Errorf("%w: 默认 Provider 必须保持启用；请先将其他 Provider 设为默认", ErrGeoIPProviderInvalid)
+		return nil, fmt.Errorf("%w: DefaultProvider must be enabled; please set otherProviders as default first", ErrGeoIPProviderInvalid)
 	}
 	item, err := svc.store.UpdateGeoIPProvider(id, req)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrSettingsResourceNotFound
 	}
 	if err == nil {
-		logging.Info("settings.geoip_provider", "GeoIP Provider 已更新 id=%d enabled=%v default=%v", id, req.Enabled, req.IsDefault)
+		logging.Info("settings.geoip_provider", "GeoIPProvider updated id=%d enabled=%v default=%v", id, req.Enabled, req.IsDefault)
 	}
 	return item, err
 }
@@ -90,15 +90,15 @@ func (svc *SettingsService) DeleteGeoIPProvider(id int64) (*model.ActionResponse
 		return nil, err
 	}
 	if item.Builtin {
-		return nil, fmt.Errorf("%w: 内置 Provider 不能删除，可将其停用", ErrGeoIPProviderInvalid)
+		return nil, fmt.Errorf("%w: InternalProvider cannot be deleted and can be disabled", ErrGeoIPProviderInvalid)
 	}
 	if item.IsDefault {
-		return nil, fmt.Errorf("%w: 默认 Provider 不能删除", ErrGeoIPProviderInvalid)
+		return nil, fmt.Errorf("%w: DefaultProvider cannot be deleted", ErrGeoIPProviderInvalid)
 	}
 	if err := svc.store.DeleteGeoIPProvider(id); err != nil {
 		return nil, err
 	}
-	logging.Info("settings.geoip_provider", "GeoIP Provider 已删除 id=%d", id)
+	logging.Info("settings.geoip_provider", "GeoIPProvider deleted id=%d", id)
 	return &model.ActionResponse{Success: true, Message: "GeoIP provider deleted"}, nil
 }
 
@@ -108,13 +108,13 @@ func applyAndValidateGeoIPProvider(req *model.GeoIPProviderRequest, applyTemplat
 	req.URL = strings.TrimSpace(req.URL)
 	req.IPParameter = strings.TrimSpace(req.IPParameter)
 	if req.Name == "" {
-		return fmt.Errorf("%w: 名称不能为空", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: Name cannot be empty", ErrGeoIPProviderInvalid)
 	}
 	if req.Template == "" {
 		req.Template = "custom"
 	}
 	if req.IsDefault && !req.Enabled {
-		return fmt.Errorf("%w: 默认 Provider 必须启用", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: DefaultProvider must be enabled", ErrGeoIPProviderInvalid)
 	}
 	if !applyTemplate && req.Template == "builtin" {
 		return nil
@@ -128,27 +128,27 @@ func applyAndValidateGeoIPProvider(req *model.GeoIPProviderRequest, applyTemplat
 			}
 		}
 		if found == nil {
-			return fmt.Errorf("%w: 未知预置模板", ErrGeoIPProviderInvalid)
+			return fmt.Errorf("%w: Unknown preset template", ErrGeoIPProviderInvalid)
 		}
 		req.URL, req.IPParameter, req.Mapping = found.URL, found.IPParameter, found.Mapping
 	}
 	parsed, err := url.ParseRequestURI(req.URL)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return fmt.Errorf("%w: 自定义接口必须是无凭据和片段的 HTTPS URL", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: Custom interfaces must be unsupported and partial HTTPS URLs", ErrGeoIPProviderInvalid)
 	}
 	if ip := net.ParseIP(parsed.Hostname()); ip != nil && !isPublicGeoIP(ip) {
-		return fmt.Errorf("%w: 自定义接口不能指向本机或私有网络", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: Custom interfaces cannot point to the machine or private network", ErrGeoIPProviderInvalid)
 	}
 	if !strings.Contains(req.URL, "{ip}") && !queryParameterPattern.MatchString(req.IPParameter) {
-		return fmt.Errorf("%w: URL 必须包含 {ip}，或提供有效的 IP 查询参数名", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: URL must contain {ip} or provide a valid IP query parameter name", ErrGeoIPProviderInvalid)
 	}
 	paths := []string{req.Mapping.ASN, req.Mapping.Country, req.Mapping.CountryCode, req.Mapping.CountryEn, req.Mapping.Province, req.Mapping.ProvinceEn, req.Mapping.City, req.Mapping.CityEn, req.Mapping.District, req.Mapping.Owner, req.Mapping.ISP, req.Mapping.Domain, req.Mapping.Whois, req.Mapping.Latitude, req.Mapping.Longitude, req.Mapping.Prefix}
 	if req.Mapping.Country == "" && req.Mapping.CountryCode == "" {
-		return fmt.Errorf("%w: JSON 映射至少需要 country 或 country_code", ErrGeoIPProviderInvalid)
+		return fmt.Errorf("%w: JSON map requires at least country or country_code", ErrGeoIPProviderInvalid)
 	}
 	for _, path := range paths {
 		if path != "" && !jsonPathPattern.MatchString(path) {
-			return fmt.Errorf("%w: JSON 字段路径 %q 无效", ErrGeoIPProviderInvalid, path)
+			return fmt.Errorf("%w: JSON Field Path %q  Invalid", ErrGeoIPProviderInvalid, path)
 		}
 	}
 	return nil
@@ -163,13 +163,13 @@ func (svc *SettingsService) CreateConnectivityTarget(req *model.ConnectivityTarg
 		return nil, err
 	}
 	if _, err := svc.store.GetConnectivityTargetByURL(req.URL); err == nil {
-		return nil, fmt.Errorf("%w: 该连通性 URL 已存在", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: This connection URL already exists", ErrConnectivitySettingsInvalid)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	item, err := svc.store.CreateConnectivityTarget(req)
 	if err == nil {
-		logging.Info("settings.connectivity_target", "连通性地址已创建 id=%d", item.ID)
+		logging.Info("settings.connectivity_target", "Connected address created id=%d", item.ID)
 	}
 	return item, err
 }
@@ -189,7 +189,7 @@ func (svc *SettingsService) UpdateConnectivityTarget(id int64, req *model.Connec
 		req.URL = existing.URL
 	}
 	if duplicate, err := svc.store.GetConnectivityTargetByURL(req.URL); err == nil && duplicate.ID != id {
-		return nil, fmt.Errorf("%w: 该连通性 URL 已存在", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: This connection URL already exists", ErrConnectivitySettingsInvalid)
 	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -198,16 +198,16 @@ func (svc *SettingsService) UpdateConnectivityTarget(id int64, req *model.Connec
 		return nil, err
 	}
 	if settings.TestURL == existing.URL && !req.Enabled {
-		return nil, fmt.Errorf("%w: 当前使用的连通性地址不能停用", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: The connection address currently in use cannot be disabled", ErrConnectivitySettingsInvalid)
 	}
 	if settings.TestURL == existing.URL && req.URL != existing.URL {
-		return nil, fmt.Errorf("%w: 当前使用的连通性地址不能修改 URL，请先切换到其他地址", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: URL cannot be modified from the currently used connection address, switch to another address", ErrConnectivitySettingsInvalid)
 	}
 	item, err := svc.store.UpdateConnectivityTarget(id, req)
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("settings.connectivity_target", "连通性地址已更新 id=%d enabled=%v", id, req.Enabled)
+	logging.Info("settings.connectivity_target", "Connected address updated id =%d enabled=%v", id, req.Enabled)
 	return item, nil
 }
 
@@ -220,19 +220,19 @@ func (svc *SettingsService) DeleteConnectivityTarget(id int64) (*model.ActionRes
 		return nil, err
 	}
 	if item.Builtin {
-		return nil, fmt.Errorf("%w: 内置连通性地址不能删除，可将其停用", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: Inline connectivity address cannot be deleted and can be disabled", ErrConnectivitySettingsInvalid)
 	}
 	settings, err := svc.store.GetConnectivitySettings()
 	if err != nil {
 		return nil, err
 	}
 	if settings.TestURL == item.URL {
-		return nil, fmt.Errorf("%w: 当前使用的连通性地址不能删除", ErrConnectivitySettingsInvalid)
+		return nil, fmt.Errorf("%w: The currently used connectivity address cannot be deleted", ErrConnectivitySettingsInvalid)
 	}
 	if err := svc.store.DeleteConnectivityTarget(id); err != nil {
 		return nil, err
 	}
-	logging.Info("settings.connectivity_target", "连通性地址已删除 id=%d", id)
+	logging.Info("settings.connectivity_target", "Connected address deleted id=%d", id)
 	return &model.ActionResponse{Success: true, Message: "connectivity target deleted"}, nil
 }
 
@@ -240,9 +240,9 @@ func validateConnectivityTarget(req *model.ConnectivityTargetRequest) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.URL = strings.TrimSpace(req.URL)
 	if req.Name == "" {
-		return fmt.Errorf("%w: 连通性地址名称不能为空", ErrConnectivitySettingsInvalid)
+		return fmt.Errorf("%w: Connectivity address name cannot be empty", ErrConnectivitySettingsInvalid)
 	}
-	if err := validateUpdateURL(req.URL, "连通性地址"); err != nil {
+	if err := validateUpdateURL(req.URL, "Connectivity Address"); err != nil {
 		return fmt.Errorf("%w: %v", ErrConnectivitySettingsInvalid, err)
 	}
 	return nil

@@ -128,7 +128,7 @@ func (h *SSHHostHandler) WriteSFTPText(c *gin.Context) {
 	}
 	if c.Request.ContentLength > maxSSHSFTPTextBody {
 		apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
-			Code: "SSH_REQUEST_TOO_LARGE", Message: "SSH 文本编辑请求体过大",
+			Code: "SSH_REQUEST_TOO_LARGE", Message: "The SSH text edit request is too large",
 		}})
 		return
 	}
@@ -210,7 +210,7 @@ func (h *SSHHostHandler) DownloadSFTP(c *gin.Context) {
 	_, copyErr := io.Copy(c.Writer, download.Reader)
 	closeErr := download.Reader.Close()
 	if copyErr != nil || closeErr != nil {
-		logging.Error("ssh_sftp.download", "SFTP 下载流中断")
+		logging.Error("ssh_sftp.download", "SFTP download stream aborted")
 	}
 }
 
@@ -219,7 +219,7 @@ func parseSSHSFTPSession(c *gin.Context) (string, string, bool) {
 	token := c.GetHeader(sshSFTPTokenHeader)
 	if sessionID == "" || token == "" {
 		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{
-			Code: "SSH_SESSION_NOT_FOUND", Message: "SSH 会话不存在或授权无效",
+			Code: "SSH_SESSION_NOT_FOUND", Message: "SSH session not found or authorization is invalid",
 		}})
 		return "", "", false
 	}
@@ -228,6 +228,6 @@ func parseSSHSFTPSession(c *gin.Context) (string, string, bool) {
 
 func writeSSHSFTPUploadTooLarge(c *gin.Context) {
 	apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
-		Code: "SSH_SFTP_UPLOAD_TOO_LARGE", Message: fmt.Sprintf("上传文件不能超过 %d MiB", maxSSHSFTPUploadBody>>20),
+		Code: "SSH_SFTP_UPLOAD_TOO_LARGE", Message: fmt.Sprintf("Upload file cannot exceed %d MiB", maxSSHSFTPUploadBody>>20),
 	}})
 }

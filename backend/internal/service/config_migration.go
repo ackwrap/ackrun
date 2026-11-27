@@ -27,7 +27,7 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 
 	var config map[string]interface{}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Parsing configuration failed: %w", err)
 	}
 	migrated := migrateInlineACME(config)
 	if migrated == 0 {
@@ -36,7 +36,7 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 
 	result, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
-		return nil, 0, fmt.Errorf("序列化迁移配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Sequenced migration configuration failed: %w", err)
 	}
 	return result, migrated, nil
 }
@@ -44,10 +44,10 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 func migrateManagedConfigData(data []byte) ([]byte, int, error) {
 	var config map[string]interface{}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Parsing configuration failed: %w", err)
 	}
 	if config == nil {
-		return nil, 0, fmt.Errorf("活动配置必须是 JSON 对象，不能为 null")
+		return nil, 0, fmt.Errorf("The active configuration must be a JSON object, not a nuld")
 	}
 	migrated, err := migrateManagedConfig(config)
 	if err != nil {
@@ -58,7 +58,7 @@ func migrateManagedConfigData(data []byte) ([]byte, int, error) {
 	}
 	result, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
-		return nil, 0, fmt.Errorf("序列化 Ackwrap 配置迁移失败: %w", err)
+		return nil, 0, fmt.Errorf("Sequencing Ackwrap configuration migration failed: %w", err)
 	}
 	return result, migrated, nil
 }
@@ -70,7 +70,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		inbounds, ok = rawInbounds.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 inbounds 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Activity configuration is invalid inbounds format, cannot execute Ackwrap configuration migration")
 		}
 	}
 	var outbounds []interface{}
@@ -78,7 +78,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		outbounds, ok = rawOutbounds.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 outbounds 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Active configuration outbounds format invalid, unable to execute Ackwrap configuration migration")
 		}
 	}
 	if !hasTaggedConfigItem(outbounds, "direct") {
@@ -94,7 +94,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		members, exists := proxyOutbound["outbounds"]
 		memberCount, valid := configStringListLength(members)
 		if exists && !valid {
-			return 0, fmt.Errorf("活动配置 proxy outbound 成员格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("The active configuration program outbound member format is invalid and cannot execute the Ackwrap configuration migration")
 		}
 		if !exists || memberCount == 0 {
 			outbounds = replaceTaggedConfigItem(outbounds, "proxy", map[string]interface{}{
@@ -110,7 +110,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		route, ok = rawRoute.(map[string]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 route 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Active configuration route format is invalid, cannot execute the Ackwrap configuration migration")
 		}
 	} else {
 		route = make(map[string]interface{})
@@ -146,7 +146,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		rules, ok = rawRules.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 route.rules 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("The active configuration route.rules format is not valid and the Ackwrap configuration migration cannot be executed")
 		}
 	}
 	filteredRules := make([]interface{}, 0, len(rules))
@@ -749,24 +749,24 @@ func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 	}
 	configPath, exists, err := svc.paths.ActiveConfigPath()
 	if err != nil {
-		return false, fmt.Errorf("获取活动配置失败: %w", err)
+		return false, fmt.Errorf("Could not access the active configuration: %w", err)
 	}
 	if !exists {
 		return false, nil
 	}
 	permissionsUpdated := false
 	if info, err := os.Stat(configPath); err != nil {
-		return false, fmt.Errorf("检查活动配置权限失败: %w", err)
+		return false, fmt.Errorf("Could not check permissions on the active configuration: %w", err)
 	} else if info.Mode().Perm() != 0600 {
 		if err := os.Chmod(configPath, 0600); err != nil {
-			return false, fmt.Errorf("保护活动配置失败: %w", err)
+			return false, fmt.Errorf("Protection activity configuration failed: %w", err)
 		}
 		permissionsUpdated = true
 	}
 
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return false, fmt.Errorf("读取活动配置失败: %w", err)
+		return false, fmt.Errorf("Reading activity configuration failed: %w", err)
 	}
 	migratedData, migrated, err := migrateCoreCompatibilityData(data, version)
 	if err != nil {
@@ -778,28 +778,28 @@ func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 
 	stagedFile, err := os.CreateTemp(filepath.Dir(configPath), ".ackwrap-config-migration-*.tmp")
 	if err != nil {
-		return false, fmt.Errorf("创建配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Could not create a temporary configuration migration file: %w", err)
 	}
 	stagedPath := stagedFile.Name()
 	defer os.Remove(stagedPath)
 	if _, err := stagedFile.Write(migratedData); err != nil {
 		stagedFile.Close()
-		return false, fmt.Errorf("写入配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Failed to write to configuration migration suspense file: %w", err)
 	}
 	if err := stagedFile.Close(); err != nil {
-		return false, fmt.Errorf("关闭配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Could not close the configuration migration file: %w", err)
 	}
 	if err := svc.validateFile(stagedPath); err != nil {
-		return false, fmt.Errorf("迁移配置校验失败: %w", err)
+		return false, fmt.Errorf("Organisation %w", err)
 	}
 
 	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, configPath, time.Now()); err != nil {
-		return false, fmt.Errorf("备份迁移前配置失败: %w", err)
+		return false, fmt.Errorf("Could not back up the configuration before migration: %w", err)
 	}
 	if err := atomicReplaceFile(stagedPath, configPath); err != nil {
-		return false, fmt.Errorf("应用配置迁移失败，旧配置保持不变: %w", err)
+		return false, fmt.Errorf("Application of configuration migration failed and the old configuration remained unchanged: %w", err)
 	}
 
-	logging.Info("config.migrate", "已完成 %d 项活动配置兼容迁移，核心版本: %s", migrated, version)
+	logging.Info("config.migrate", "Completed %d  Activity configuration compatible migration, core version: %s", migrated, version)
 	return true, nil
 }

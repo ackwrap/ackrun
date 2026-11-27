@@ -39,7 +39,7 @@ func (svc *SingboxService) localTrafficProtectionMode() (string, error) {
 	}
 	mode := string(data)
 	if err != nil || (mode != "armed\n" && mode != "paused\n") {
-		return "armed\n", errors.New("无法读取本机流量防泄露设置")
+		return "armed\n", errors.New("Unable to read current traffic leakproof settings")
 	}
 	return mode, nil
 }
@@ -89,10 +89,10 @@ func (svc *SingboxService) SetLocalTrafficProtection(enabled bool) (LocalTraffic
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	if svc.localTrafficFirewall == nil {
-		return LocalTrafficProtectionStatus{}, errors.New("当前平台不支持本机流量防泄露")
+		return LocalTrafficProtectionStatus{}, errors.New("The current platform does not support this traffic to prevent leakage")
 	}
 	if svc.closing.Load() {
-		return LocalTrafficProtectionStatus{}, errors.New("Ackwrap 正在关闭")
+		return LocalTrafficProtectionStatus{}, errors.New("Ackwrap is closing")
 	}
 	err := svc.withNetworkLifecycleLock(func() error {
 		path := svc.paths.LocalTrafficProtectionPath()
@@ -105,7 +105,7 @@ func (svc *SingboxService) SetLocalTrafficProtection(enabled bool) (LocalTraffic
 		run := svc.readyEmbeddedRunLocked()
 		svc.mu.Unlock()
 		if run == nil {
-			return errors.New("请先启动带自动路由的 TUN 核心")
+			return errors.New("Start the TUN core with automatic route")
 		}
 		previousMode, err := svc.localTrafficProtectionMode()
 		if err != nil {
@@ -113,7 +113,7 @@ func (svc *SingboxService) SetLocalTrafficProtection(enabled bool) (LocalTraffic
 		}
 		if previousMode != "armed\n" {
 			if err := writePrivateStateFile(path, []byte("armed\n")); err != nil {
-				return errors.New("无法保存本机防泄露设置")
+				return errors.New("Could not save local traffic protection settings")
 			}
 		}
 		err = svc.applyLocalTrafficProtection(run.config, true)
@@ -122,14 +122,14 @@ func (svc *SingboxService) SetLocalTrafficProtection(enabled bool) (LocalTraffic
 			// place. Retain its intent unless absence can be verified.
 			if active, checkErr := svc.localTrafficFirewall.IsInstalled(); checkErr == nil && !active {
 				if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-					err = errors.Join(err, errors.New("无法清除未完成的本机防泄露设置"))
+					err = errors.Join(err, errors.New("Unable to clear incomplete HID leak-proof settings"))
 				}
 			}
 		}
 		return err
 	})
 	if err != nil {
-		logging.Error("network.local_protection", "本机流量防泄露设置未完成: %v", err)
+		logging.Error("network.local_protection", "The leak-proof configuration of the current traffic was not completed: %v", err)
 		return LocalTrafficProtectionStatus{}, err
 	}
 	return svc.localTrafficProtectionStatus(), nil
@@ -137,12 +137,12 @@ func (svc *SingboxService) SetLocalTrafficProtection(enabled bool) (LocalTraffic
 
 func disableLocalTrafficProtection(p *paths.Paths, firewall localTrafficFirewall) error {
 	if err := firewall.Remove(); err != nil {
-		return fmt.Errorf("解除本机阻断失败: %w", err)
+		return fmt.Errorf("This post is part of our special coverage Syria Protests 2011. %w", err)
 	}
 	if err := os.Remove(p.LocalTrafficProtectionPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("无法保存关闭本机防泄露的设置")
+		return errors.New("Could not save the settings to disable local traffic protection")
 	}
-	logging.Info("network.local_protection", "已关闭本机流量防泄露")
+	logging.Info("network.local_protection", "We've shut down our traffic to prevent leakage.")
 	return nil
 }
 
@@ -164,18 +164,18 @@ func (svc *SingboxService) maintainLocalTrafficProtection(config []byte, allowTu
 func (svc *SingboxService) applyLocalTrafficProtection(config []byte, allowTunnel bool) error {
 	state, err := parseActiveTUNState(config)
 	if err != nil || state.RouteManagingInbounds != 1 || state.AutoRedirect {
-		return errors.New("本机流量防泄露需要一个启用自动路由的 TUN 入站")
+		return errors.New("The current traffic-proof leak requires an automatic router-enabled TUN entry station")
 	}
 	fakeIPs, err := svc.deviceFakeIPCIDRsFrom(nil, state.FakeIPCIDRs)
 	if err != nil {
-		return fmt.Errorf("无法核对 FakeIP 例外: %w", err)
+		return fmt.Errorf("Unable to check FakeIP exception: %w", err)
 	}
 	if applied, err := readAppliedCoreConfig(svc.paths); err != nil {
-		return errors.New("无法核对上次应用的配置")
+		return errors.New("Could not check last applied configuration")
 	} else if applied != nil {
 		previous, err := configDeviceFakeIPCIDRs(applied.Data)
 		if err != nil {
-			return errors.New("无法核对上次应用的 FakeIP")
+			return errors.New("Could not verify last applied FakeIP")
 		}
 		fakeIPs = appendUniqueStrings(fakeIPs, previous...)
 	}
@@ -188,13 +188,13 @@ func (svc *SingboxService) applyLocalTrafficProtection(config []byte, allowTunne
 		lan = append(lan, netip.MustParsePrefix(network))
 	}
 	if err := svc.localTrafficFirewall.Apply(config, allowTunnel, lan); err != nil {
-		return fmt.Errorf("无法应用本机流量防泄露: %w", err)
+		return fmt.Errorf("This is not possible to use the current traffic to prevent leakage: %w", err)
 	}
 	active, err := svc.localTrafficFirewall.IsInstalled()
 	if err != nil || !active {
-		return errors.New("无法核验本机流量阻断规则")
+		return errors.New("Unable to verify log-block rules.")
 	}
-	logging.Info("network.local_protection", "已核验本机流量阻断，允许已核验 TUN: %t", allowTunnel)
+	logging.Info("network.local_protection", "Verifying this machine traffic block to allow verified TUN: %t", allowTunnel)
 	return nil
 }
 
@@ -205,12 +205,12 @@ func (svc *SingboxService) releaseLocalTrafficProtectionAfterStop() error {
 	}
 	return svc.withNetworkLifecycleLock(func() error {
 		if err := svc.localTrafficFirewall.Remove(); err != nil {
-			return fmt.Errorf("核心已停止，但解除本机阻断失败: %w", err)
+			return fmt.Errorf("The core has stopped, but it has failed to stop: %w", err)
 		}
 		if err := writePrivateStateFile(svc.paths.LocalTrafficProtectionPath(), []byte("paused\n")); err != nil {
-			return errors.New("无法记录手动停核后的防泄露状态")
+			return errors.New("Unable to record the leak-proof post-manual de-nuclear.")
 		}
-		logging.Info("network.local_protection", "手动停核后暂停本机保护，下次启动将重新启用")
+		logging.Info("network.local_protection", "We're suspending our protection after we're manual. Next launch will be restarted.")
 		return nil
 	})
 }
@@ -225,7 +225,7 @@ func localTrafficTunnel(config []byte) (net.Interface, []netip.Prefix, error) {
 		} `json:"inbounds"`
 	}
 	if err := json.Unmarshal(config, &options); err != nil {
-		return net.Interface{}, nil, errors.New("无法读取 TUN 配置")
+		return net.Interface{}, nil, errors.New("Unable to read TUN configuration")
 	}
 	for _, inbound := range options.Inbounds {
 		if inbound.Type != "tun" || !inbound.AutoRoute || len(inbound.Addresses) == 0 {
@@ -246,5 +246,5 @@ func localTrafficTunnel(config []byte) (net.Interface, []netip.Prefix, error) {
 		}
 		break
 	}
-	return net.Interface{}, nil, errors.New("未找到与运行配置一致的 TUN 接口")
+	return net.Interface{}, nil, errors.New("No TUN interface was found to match the configuration of running")
 }

@@ -12,7 +12,7 @@ import (
 // Recovery must not initialize a missing database or run unrelated migrations.
 func DisableDeviceProtectionForRepair(dbPath string) error {
 	if strings.TrimSpace(dbPath) == "" {
-		return errors.New("防泄漏设置数据库路径为空")
+		return errors.New("The leak-proof settings database path is empty")
 	}
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		return nil

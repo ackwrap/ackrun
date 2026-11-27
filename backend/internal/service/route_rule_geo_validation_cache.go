@@ -63,7 +63,7 @@ func (svc *RouteRuleService) validateEmbeddedGeoRuleSet(ctx context.Context, dat
 	}
 	compat, err := srs.Read(bytes.NewReader(data), false)
 	if err != nil {
-		return fmt.Errorf("sing-box 解析 Geo 规则集失败: %w", err)
+		return fmt.Errorf("sing-box parsing Geo set failed: %w", err)
 	}
 	plain, err := compat.Upgrade()
 	if err != nil {
@@ -74,7 +74,7 @@ func (svc *RouteRuleService) validateEmbeddedGeoRuleSet(ctx context.Context, dat
 			return err
 		}
 		if _, err := rule.NewHeadlessRule(ctx, item); err != nil {
-			return fmt.Errorf("Geo 规则集第 %d 条规则无效: %w", i+1, err)
+			return fmt.Errorf("Geo Rulebook Number 1 %d The rule is invalid: %w", i+1, err)
 		}
 	}
 	return ctx.Err()

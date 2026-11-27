@@ -86,7 +86,7 @@ func TestGenerateOutboundsRejectsDisabledChainDependencyAcrossSubscriptions(t *t
 		t.Fatal(err)
 	}
 	_, _, err = NewConfigGeneratorService(db, nil).generateOutbounds()
-	if err == nil || !strings.Contains(err.Error(), "代理链依赖") {
+	if err == nil || !strings.Contains(err.Error(), "proxy chain dependency") {
 		t.Fatalf("expected a missing/disabled dependency error, got %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestNodeFiltersAlsoExcludeDependentChains(t *testing.T) {
 	if err := NewSubscriptionService(db, nil).applyNodeFilters(result); err != nil {
 		t.Fatal(err)
 	}
-	if result.NodeCount != 2 || len(result.ExcludedNodes) != 2 || !strings.Contains(result.ExcludedNodes[1].Reason, "代理链") {
+	if result.NodeCount != 2 || len(result.ExcludedNodes) != 2 || !strings.Contains(result.ExcludedNodes[1].Reason, "proxy chain") {
 		t.Fatal("filtering an upstream must also exclude its dependent, with a reason")
 	}
 	preview, err := NewNodeService(db).ImportPreview(model.NodeImportRequest{Content: clashCompatibilitySubscription})

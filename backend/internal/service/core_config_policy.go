@@ -149,7 +149,7 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 	if applied == nil || applied.Manifest == nil {
 		// A legacy/custom file has no recorded policy inputs. Keep its actual
 		// bytes; treat the database as drafts until a generated file is loaded.
-		logging.Info("config_generator.reconcile", "没有已应用的受管配置，保留原文件；可生成、保存并重载配置")
+		logging.Info("config_generator.reconcile", "No managed configuration applied, keep original file; generate, save and reload configuration")
 		return &model.ConfigGenerateResponse{Valid: true}, nil
 	}
 	if applied.Manifest.Legacy || applied.NarrowAfterStart {
@@ -181,7 +181,7 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 		return result, err
 	}
 	if settings.DeviceProtectionEnabled && !slices.Equal(manifest.Sources, applied.Manifest.Sources) {
-		return result, fmt.Errorf("自动配置协调不能改变已应用的设备防泄漏范围")
+		return result, fmt.Errorf("Automatic configuration coordination does not change the leak-proof range of the equipment that has been used")
 	}
 	if bytes.Equal(data, applied.Data) {
 		return result, nil
@@ -195,7 +195,7 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 	}
 	if current == nil || current.BaseDigest != applied.BaseDigest || current.NarrowAfterStart != applied.NarrowAfterStart ||
 		!bytes.Equal(current.Data, applied.Data) {
-		return result, fmt.Errorf("已应用配置在协调期间发生变化，请重试")
+		return result, fmt.Errorf("Apply configuration changes during coordination, please try again")
 	}
 	applied.Data, applied.Manifest = data, manifest
 	return result, writeAppliedCoreConfig(s.paths, applied)
@@ -210,15 +210,15 @@ func readAppliedCoreConfig(p *paths.Paths) (*coreConfigSnapshot, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取已应用配置快照: %w", err)
+		return nil, fmt.Errorf("Read applied configuration snapshots: %w", err)
 	}
 	var snapshot coreConfigSnapshot
 	if err := json.Unmarshal(data, &snapshot); err != nil {
-		return nil, fmt.Errorf("读取已应用配置快照: %w", err)
+		return nil, fmt.Errorf("Read applied configuration snapshots: %w", err)
 	}
 	if len(snapshot.Data) == 0 || snapshot.BaseDigest == "" ||
 		(snapshot.Manifest != nil && snapshot.Manifest.Digest != coreConfigDigest(snapshot.Data)) {
-		return nil, fmt.Errorf("已应用配置快照不完整，拒绝使用未确认的候选配置")
+		return nil, fmt.Errorf("Profile snapshot incomplete applied and unrecognized candidate profile rejected")
 	}
 	return &snapshot, nil
 }
@@ -229,7 +229,7 @@ func writeAppliedCoreConfig(p *paths.Paths, snapshot *coreConfigSnapshot) error 
 		return err
 	}
 	if err := writePrivateStateFile(p.AppliedCoreConfigPath(), data); err != nil {
-		return fmt.Errorf("保存已应用配置快照失败: %w", err)
+		return fmt.Errorf("Failed to save applied configuration snapshots: %w", err)
 	}
 	return nil
 }
@@ -243,7 +243,7 @@ func (svc *SingboxService) readSelectedCoreConfig() (*coreConfigSnapshot, error)
 		return nil, ErrConfigFileNotFound
 	}
 	if err := os.Chmod(path, 0600); err != nil {
-		return nil, fmt.Errorf("限制配置文件访问权限: %w", err)
+		return nil, fmt.Errorf("Limit access to profile: %w", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -259,7 +259,7 @@ func (svc *SingboxService) readSelectedCoreConfig() (*coreConfigSnapshot, error)
 		if len(data) > 0 {
 			var manifest coreConfigManifest
 			if err := json.Unmarshal(data, &manifest); err != nil {
-				return nil, fmt.Errorf("读取候选配置策略: %w", err)
+				return nil, fmt.Errorf("Read candidate configuration policy: %w", err)
 			}
 			if manifest.Digest == digest && manifest.Policy != nil {
 				snapshot.Manifest = &manifest

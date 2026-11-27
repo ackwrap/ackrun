@@ -120,7 +120,7 @@ func (svc *SingboxService) stageCorePublication(plan *coreLaunchConfig) (prior [
 			return err
 		}
 		if len(prior) == 0 {
-			return errors.New("已开启的常驻防泄漏缺少持久范围，拒绝重载")
+			return errors.New("Opened Permanent Leaks Without Last Range Refusal to Reload")
 		}
 		if slices.Equal(prior, plan.network.DeviceSources) {
 			if err := svc.restoreDeviceProtection(plan.network.FakeIPCIDRs...); err != nil {
@@ -131,10 +131,10 @@ func (svc *SingboxService) stageCorePublication(plan *coreLaunchConfig) (prior [
 		union := appendUniqueStrings(append([]string(nil), prior...), plan.network.DeviceSources...)
 		union, err = normalizeDeviceSources(union)
 		if err != nil {
-			return fmt.Errorf("新旧保护范围无法合并，请分批应用设备变更: %w", err)
+			return fmt.Errorf("The old and new areas of protection cannot be merged. %w", err)
 		}
 		if svc.transitionGuard == nil {
-			return errors.New("缺少切换防泄漏服务，拒绝改变设备保护范围")
+			return errors.New("Lack of leak-proofing services and refusal to change the scope of equipment protection")
 		}
 		if err := svc.protectCoreTransition(plan.network); err != nil {
 			return err
@@ -144,10 +144,10 @@ func (svc *SingboxService) stageCorePublication(plan *coreLaunchConfig) (prior [
 			return err
 		}
 		if err := svc.deviceProtection.Apply(union, excluded, fakeIPs...); err != nil {
-			return fmt.Errorf("扩大常驻防泄漏范围失败，保留原实例与切换防护: %w", err)
+			return fmt.Errorf("The extension of the permanent leak protection has failed to preserve the original example and switch protection: %w", err)
 		}
 		plan.switchProtection = true
-		logging.Info("device_protection.apply", "切换前已保护新旧合计 %d 个设备范围", len(union))
+		logging.Info("device_protection.apply", "Old and new totals protected before switching %d  Scope of equipment", len(union))
 		return nil
 	})
 	return prior, err
@@ -164,18 +164,18 @@ func (svc *SingboxService) verifyCoreProtection(plan *coreLaunchConfig) error {
 	}
 	if !enabled {
 		if len(persisted) != 0 {
-			return errors.New("存在未完成的设备防泄漏操作，请先在设置中处理")
+			return errors.New("There are incomplete equipment leak-proof operations, please process them in settings first")
 		}
 		return svc.deviceProtection.VerifyDisabled()
 	}
 	desired := plan.network.DeviceSources
 	if !slices.Equal(persisted, desired) {
 		if !plan.switchProtection {
-			return errors.New("持久防泄漏范围与已应用配置不一致，已保留阻断；请重试重载配置")
+			return errors.New("Enduring leak range inconsistent with the applied configuration; blockage retained; please retry reload configuration")
 		}
 		for _, source := range desired {
 			if !slices.Contains(persisted, source) {
-				return errors.New("持久防泄漏未覆盖新配置，拒绝启动核心")
+				return errors.New("Protracted leaks did not cover the new configuration and refused to activate the core")
 			}
 		}
 	}
@@ -221,9 +221,9 @@ func (svc *SingboxService) finishCoreLaunch(plan *coreLaunchConfig) error {
 					return err
 				}
 				if err := svc.deviceProtection.Narrow(plan.network.DeviceSources, excluded, fakeIPs...); err != nil {
-					return fmt.Errorf("新配置已就绪，但收窄设备防护失败；保留切换阻断: %w", err)
+					return fmt.Errorf("Could not narrow device protection after applying the new configuration. The transition was aborted: %w", err)
 				}
-				logging.Info("device_protection.apply", "核心就绪，已切换至 %d 个设备范围", len(plan.network.DeviceSources))
+				logging.Info("device_protection.apply", "Core ready. Switched to %d  Scope of equipment", len(plan.network.DeviceSources))
 			}
 			plan.snapshot.NarrowAfterStart = false
 			if err := writeAppliedCoreConfig(svc.paths, plan.snapshot); err != nil {
@@ -245,23 +245,23 @@ func (svc *SingboxService) validateDeviceConfig(plan *coreLaunchConfig) (bool, e
 	state := plan.network
 	if !settings.DeviceProtectionEnabled {
 		if state.DeviceMAC {
-			return false, errors.New("MAC 设备绑定需要先开启常驻防泄漏保护")
+			return false, errors.New("MAC device binding requires permanent leak protection first.")
 		}
 		return false, nil
 	}
 	if svc.deviceProtection == nil {
-		return false, errors.New("当前平台不支持已开启的设备防泄漏")
+		return false, errors.New("The current platform does not support leakproofing of open devices")
 	}
 	if plan.snapshot.Manifest == nil {
-		return false, errors.New("设备防泄漏需要经过校验的受管配置，请重新生成、保存并重载")
+		return false, errors.New("Device protection requires a verified managed configuration. Regenerate, save, and reload it")
 	}
 	if len(state.DeviceSources) == 0 {
-		return false, errors.New("防泄漏已开启，不能应用没有设备规则的配置；请先明确关闭保护")
+		return false, errors.New("The configuration requires device rules while protection is enabled. Disable protection before applying it")
 	}
 	cidrs, macs := splitDeviceSources(state.DeviceSources)
 	slices.Sort(state.DeviceDNSCIDRs)
 	if !state.AutoRedirect || !slices.Equal(state.DeviceDNSCIDRs, cidrs) || state.DeviceMAC != (len(macs) > 0) {
-		return false, errors.New("配置的 TUN 或 DNS 入口未覆盖受保护设备")
+		return false, errors.New("The configured TUN or DNS entry does not cover protected devices")
 	}
 	excluded, err := deviceExcludedInterfaces(svc.store)
 	if err != nil {
@@ -280,14 +280,14 @@ func (svc *SingboxService) validateDeviceConfig(plan *coreLaunchConfig) (bool, e
 	for _, inbound := range config.Inbounds {
 		if inbound.Type == "tun" {
 			if inbound.InterfaceName != "tun0" {
-				return false, errors.New("设备防泄漏仅支持受管 tun0 接口")
+				return false, errors.New("Device protection requires the managed tun0 interface")
 			}
 			actual, err := normalizeExcludedInterfaces(inbound.ExcludedInterfaces)
 			if err != nil {
 				return false, err
 			}
 			if !slices.Equal(actual, excluded) {
-				return false, errors.New("配置的接口排除与防泄漏策略不一致，请重新生成并重载")
+				return false, errors.New("The configured interface exclusions do not match the device protection policy. Regenerate and reload the configuration")
 			}
 		}
 	}

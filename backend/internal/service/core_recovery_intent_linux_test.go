@@ -69,7 +69,7 @@ func TestEmbeddedRecoveryWithoutSnapshotCannotApplyDraft(t *testing.T) {
 	if err := core.PreserveSelectedCoreConfig(); err == nil {
 		t.Fatal("startup blessed the candidate as applied after losing the snapshot")
 	}
-	if err := core.StartIfConfigured(true); err == nil || !strings.Contains(err.Error(), "已应用配置快照") {
+	if err := core.StartIfConfigured(true); err == nil || !strings.Contains(err.Error(), "applied configuration snapshot") {
 		t.Fatalf("missing applied snapshot did not fail closed: %v", err)
 	}
 	if status, _, _ := core.embeddedRuntimeStatus(); status != model.RuntimeError {

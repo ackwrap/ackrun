@@ -26,7 +26,7 @@ func (s *AckTierCenterService) Policy(ctx context.Context, op client.ControllerP
 	switch op {
 	case client.PolicyCreateDraft, client.PolicyUpdateDraft, client.PolicyDeleteDraft, client.PolicySaveACL,
 		client.PolicyAddMember, client.PolicyRemoveMember, client.PolicyExportDraft, client.PolicyPublish:
-		logging.Info("acktier.center.policy."+string(op), "中心策略操作已完成")
+		logging.Info("acktier.center.policy."+string(op), "Center policy operation complete")
 	}
 	return result, nil
 }

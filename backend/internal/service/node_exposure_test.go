@@ -50,7 +50,7 @@ func TestNodeExposureServiceValidatesAuthenticationAndListenerConflicts(t *testi
 		ListenPort:     18081,
 		Enabled:        true,
 	})
-	if !errors.Is(err, ErrNodeExposureInvalid) || !strings.Contains(err.Error(), "非回环地址") {
+	if !errors.Is(err, ErrNodeExposureInvalid) || !strings.Contains(err.Error(), "non-loopback listener") {
 		t.Fatalf("remote listener error = %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestNodeExposureServiceValidatesAuthenticationAndListenerConflicts(t *testi
 		Password:       " ",
 		Enabled:        true,
 	})
-	if !errors.Is(err, ErrNodeExposureInvalid) || !strings.Contains(err.Error(), "空白字符") {
+	if !errors.Is(err, ErrNodeExposureInvalid) || !strings.Contains(err.Error(), "whitespace") {
 		t.Fatalf("blank password error = %v", err)
 	}
 

@@ -23,7 +23,7 @@ func activateDesktopTUNDNS(ctx context.Context, d *desktopTUNDNS) (func(), error
 	for _, server := range d.servers {
 		// Confirm that the running TUN answers before switching macOS to it.
 		if err := probeLocalDNS(ctx, netip.AddrPortFrom(server, 53).String()); err != nil {
-			return nil, fmt.Errorf("TUN DNS 未应答: %w", err)
+			return nil, fmt.Errorf("TUN DNS did not answer: %w", err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -56,10 +56,10 @@ func verifyDesktopTUNDNS(ctx context.Context, d *desktopTUNDNS) error {
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "/usr/sbin/scutil", "--dns").Output()
 	if err != nil {
-		return errors.New("无法读取 macOS 系统解析器配置")
+		return errors.New("Could not read macOS system solver configuration")
 	}
 	if !sameDNSServers(primaryDarwinNameservers(string(output)), d.servers) {
-		return errors.New("macOS 默认 DNS 解析器未使用 TUN")
+		return errors.New("The MacOS default DNS solver is not used TUN")
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ var loadDarwinResolverAPI = sync.OnceValues(func() (darwinResolverAPI, error) {
 func publishDarwinResolver(servers []netip.Addr) (func(), error) {
 	api, err := loadDarwinResolverAPI()
 	if err != nil {
-		return nil, fmt.Errorf("加载 macOS SystemConfiguration 失败: %w", err)
+		return nil, fmt.Errorf("Failed to load MacOS SystemConfiguration: %w", err)
 	}
 	const utf8 = 0x08000100 // kCFStringEncodingUTF8
 	label := api.stringCreate(0, "Ackwrap TUN DNS", utf8)
@@ -123,19 +123,19 @@ func publishDarwinResolver(servers []netip.Addr) (func(), error) {
 				api.release(stringRef)
 			}
 		}
-		return nil, errors.New("无法构造 macOS DNS 配置键")
+		return nil, errors.New("Could not construct MacOS DNS configuration key")
 	}
 	defer api.release(label)
 	defer api.release(key)
 	plist := darwinResolverPlist(servers)
 	data := api.dataCreate(0, &plist[0], len(plist))
 	if data == 0 {
-		return nil, errors.New("无法创建 macOS DNS 配置数据")
+		return nil, errors.New("Could not create macOS DNS profile data")
 	}
 	defer api.release(data)
 	resolver := api.plistCreate(0, data, 0, 0, 0)
 	if resolver == 0 {
-		return nil, errors.New("无法解析 macOS DNS 配置数据")
+		return nil, errors.New("Could not parse macOS DNS configuration data")
 	}
 	defer api.release(resolver)
 	// SCError reports the last failure on the calling thread.
@@ -143,14 +143,14 @@ func publishDarwinResolver(servers []netip.Addr) (func(), error) {
 	defer runtime.UnlockOSThread()
 	store := api.storeCreate(0, label, 0, 0)
 	if store == 0 {
-		return nil, fmt.Errorf("无法创建 macOS DNS 会话 (SCError %d)", api.storeError())
+		return nil, fmt.Errorf("Unable to create MacOS DNS Session (SCError) %d)", api.storeError())
 	}
 	// A temporary key belongs to the open session. Closing it or exiting
 	// removes only this entry, with no changes to existing network services.
 	if api.storeAddTemp(store, key, resolver) == 0 {
 		code := api.storeError()
 		api.release(store)
-		return nil, fmt.Errorf("无法注册 macOS 临时 DNS 解析器 (SCError %d)", code)
+		return nil, fmt.Errorf("Could not register MacOS temporary DNS parser (SCError) %d)", code)
 	}
 	return sync.OnceFunc(func() { api.release(store) }), nil
 }

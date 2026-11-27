@@ -18,14 +18,14 @@ func forceCleanupSingboxState(statePath, includePath string, command func(string
 		_, err := command(name, args...)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", action, err))
-			logging.Error("network.repair", "强制清理命令失败: action=%s error=%v", action, err)
+			logging.Error("network.repair", "Compulsory cleanup command failed: action=%s error=%v", action, err)
 			return
 		}
 		result.Cleaned = true
 	}
 	state, _, stateErr := readSingboxRouteTableState(statePath)
 	if stateErr != nil {
-		logging.Info("network.repair", "强制清理忽略不可用的网络所有权记录: %v", stateErr)
+		logging.Info("network.repair", "Force clean-up ignores unusable network ownership records: %v", stateErr)
 	}
 	stalePath := includePath + ".ackwrap-stale"
 	markerPresent := false

@@ -44,7 +44,7 @@ func (svc *RouteRuleService) geoCategoryCatalog(assets []model.GeoAsset) (*geoCa
 func (catalog *geoCategoryCatalog) addDatabase(asset model.GeoAsset) error {
 	codes, err := cachedGeoAssetCodes(asset.Type, asset.LocalPath)
 	if err != nil {
-		return fmt.Errorf("读取 %s %s 分类失败: %w", asset.Source, asset.Type, err)
+		return fmt.Errorf("Read %s %s  Organisation %w", asset.Source, asset.Type, err)
 	}
 	if asset.Source == model.GeoSourceSagerNet && asset.Type == "geoip" {
 		// Published as a separate native SRS, outside the country database.
@@ -66,7 +66,7 @@ func (catalog *geoCategoryCatalog) addFallback(kind string) error {
 	}
 	path, err := catalog.svc.sagerNetFallbackDatabase(kind, asset.UseProxy)
 	if err != nil {
-		return fmt.Errorf("SagerNet %s 回退数据未就绪: %w", kind, err)
+		return fmt.Errorf("SagerNet %s  Backup data not ready: %w", kind, err)
 	}
 	if err := catalog.addDatabase(model.GeoAsset{Type: kind, Source: model.GeoSourceSagerNet, LocalPath: path}); err != nil {
 		return err
@@ -81,16 +81,16 @@ func (catalog *geoCategoryCatalog) resolve(tag string) (geoCategorySource, error
 	}
 	kind, _, _ := strings.Cut(tag, "-")
 	if err := catalog.addFallback(kind); err != nil {
-		return geoCategorySource{}, fmt.Errorf("无法解析 Geo 分类 %s: %w", tag, err)
+		return geoCategorySource{}, fmt.Errorf("Could not parse Geo Category %s: %w", tag, err)
 	}
 	if selected, ok := catalog.entries[tag]; ok {
-		logging.Info("geo.fallback", "Loyalsoldier 缺少分类 %s，使用 SagerNet 同名分类", tag)
+		logging.Info("geo.fallback", "Loyalsoldier is missing category %s. Using the SagerNet category with the same name", tag)
 		return selected, nil
 	}
 	if catalog.assets[kind].Source == model.GeoSourceLoyalsoldier {
-		return geoCategorySource{}, fmt.Errorf("Loyalsoldier 和 SagerNet 均不存在 Geo 分类: %s", tag)
+		return geoCategorySource{}, fmt.Errorf("The Geo category is missing from both Loyalsoldier and SagerNet: %s", tag)
 	}
-	return geoCategorySource{}, fmt.Errorf("SagerNet 不存在 Geo 分类: %s", tag)
+	return geoCategorySource{}, fmt.Errorf("SageNet does not exist for Geo Category: %s", tag)
 }
 
 func (catalog *geoCategoryCatalog) codes(kind string) []string {
@@ -114,7 +114,7 @@ func (svc *RouteRuleService) selectedGeoAsset(kind string) (model.GeoAsset, erro
 			return asset, nil
 		}
 	}
-	return model.GeoAsset{}, fmt.Errorf("%s 数据库未配置", kind)
+	return model.GeoAsset{}, fmt.Errorf("%s  Database not configured", kind)
 }
 
 func (svc *RouteRuleService) loyalsoldierGeoTags(kind string) ([]string, bool, error) {
@@ -133,7 +133,7 @@ func (svc *RouteRuleService) loyalsoldierGeoTags(kind string) ([]string, bool, e
 		return nil, false, err
 	}
 	if err := catalog.addFallback(kind); err != nil {
-		logging.Error("geo.fallback", "回退分类暂不可用，保留 Loyalsoldier 分类列表: %v", err)
+		logging.Error("geo.fallback", "Backclass is not available for the time being, keep the Loyalsoldier category list: %v", err)
 		return catalog.codes(kind), true, err
 	}
 	return catalog.codes(kind), true, nil
@@ -168,7 +168,7 @@ func (svc *RouteRuleService) validateLoyalsoldierCategories(kind string, codes [
 		return true, nil
 	}
 	if !asset.Available {
-		return true, fmt.Errorf("Loyalsoldier %s 数据库未就绪，请先同步 Geo 数据", kind)
+		return true, fmt.Errorf("Loyalsoldier %s  Database is not ready, please sync Geo data first", kind)
 	}
 	catalog, err := svc.geoCategoryCatalog([]model.GeoAsset{asset})
 	if err != nil {

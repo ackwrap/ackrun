@@ -152,7 +152,7 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	busy := reserveEmbeddedTestPort(t)
 	writeConfig(busy.Addr().(*net.TCPAddr).Port, "")
 	body := request(http.MethodPost, "/core/reload-config", http.StatusInternalServerError)
-	if !strings.Contains(body, "已恢复旧实例") {
+	if !strings.Contains(body, "The previous core instance was restored") {
 		t.Fatal("port-conflict reload did not restore the running snapshot")
 	}
 	assertRunning()

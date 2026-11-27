@@ -74,7 +74,7 @@ func TestEmbeddedRejectsNaiveCertificatePins(t *testing.T) {
 	} {
 		config := fmt.Appendf(nil, `{"outbounds":[{"type":"naive","server":"127.0.0.1","server_port":443,
 			"tls":{"enabled":true,%s}}]}`, pin)
-		if err := checkEmbeddedConfig(NewEmbeddedCore(), config); err == nil || !strings.Contains(err.Error(), "NaiveProxy 出站不支持证书固定") {
+		if err := checkEmbeddedConfig(NewEmbeddedCore(), config); err == nil || !strings.Contains(err.Error(), "NaiveProxy does not support certificate pinning") {
 			t.Fatalf("NaiveProxy certificate pin must be rejected during validation: %v", err)
 		}
 	}
@@ -85,11 +85,11 @@ func TestEmbeddedRejectsVPNHostHelpers(t *testing.T) {
 		endpoint, message string
 	}{
 		{`"type":"tailscale","ssh_server":true`, "Tailscale ssh_server"},
-		{`"type":"openconnect","csd":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
-		{`"type":"openconnect","hip":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
-		{`"type":"openconnect","tncc":{"wrapper_path":"/test-helper"}`, "OpenConnect 外部校验脚本"},
-		{`"type":"openvpn-client","netns":"test-namespace"`, "端点 netns 或 protect_path"},
-		{`"type":"tailscale","protect_path":"/test-socket"`, "端点 netns 或 protect_path"},
+		{`"type":"openconnect","csd":{"wrapper_path":"/test-helper"}`, "OpenConnect external verification scripts"},
+		{`"type":"openconnect","hip":{"wrapper_path":"/test-helper"}`, "OpenConnect external verification scripts"},
+		{`"type":"openconnect","tncc":{"wrapper_path":"/test-helper"}`, "OpenConnect external verification scripts"},
+		{`"type":"openvpn-client","netns":"test-namespace"`, "netns or protect_path on endpoints"},
+		{`"type":"tailscale","protect_path":"/test-socket"`, "netns or protect_path on endpoints"},
 	} {
 		config := fmt.Appendf(nil, `{"endpoints":[{%s}]}`, test.endpoint)
 		if err := checkEmbeddedConfig(NewEmbeddedCore(), config); err == nil || !strings.Contains(err.Error(), test.message) {

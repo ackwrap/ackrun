@@ -28,17 +28,17 @@ func (svc *SettingsService) checkDeviceProtectionMode(compatible bool) error {
 		return err
 	}
 	if settings.DeviceProtectionEnabled && !compatible {
-		return errors.New("流量防泄漏已开启，请先关闭保护再切换到此模式")
+		return errors.New("Flow protection is open. Please turn off protection before switching to this mode.")
 	}
 	return nil
 }
 
 func (svc *SingboxService) desiredProtectedSources() ([]string, error) {
 	if svc.store == nil {
-		return nil, errors.New("设备防泄漏设置存储不可用")
+		return nil, errors.New("Storage for device protection settings is unavailable")
 	}
 	if svc.store.GetProxyMode() != "rule" || svc.store.GetInboundMode() == "mixed" {
-		return nil, errors.New("设备防泄漏需要规则模式和 TUN 接管，请先关闭保护再切换模式")
+		return nil, errors.New("Device protection requires Rule mode and TUN takeover. Disable protection before switching modes")
 	}
 	rules, err := enabledDeviceRules(svc.store)
 	if err != nil {
@@ -50,10 +50,10 @@ func (svc *SingboxService) desiredProtectedSources() ([]string, error) {
 func protectedDeviceSources(rules []model.RouteRule) ([]string, error) {
 	cidrs := deviceRuleCIDRs(rules)
 	if len(cidrs) == 0 {
-		return nil, errors.New("请先配置并启用至少一条设备固定节点规则")
+		return nil, errors.New("Please configure and activate at least one stationary node rule")
 	}
 	if len(cidrs) > 128 {
-		return nil, errors.New("设备防泄漏最多支持 128 个地址范围")
+		return nil, errors.New("Maximum 128 address range supported by equipment protection from leakage")
 	}
 	slices.Sort(cidrs)
 	return cidrs, nil
@@ -68,7 +68,7 @@ func (svc *SingboxService) restoreDeviceProtection(extraFakeIPs ...string) error
 				return err
 			}
 			if settings.DeviceProtectionEnabled {
-				return errors.New("当前平台无法执行已开启的设备防泄漏保护")
+				return errors.New("The current platform cannot perform leak protection of open equipment")
 			}
 		}
 		return nil
@@ -89,7 +89,7 @@ func (svc *SingboxService) restoreDeviceProtection(extraFakeIPs ...string) error
 		return nil
 	}
 	if enabled && len(persisted) == 0 {
-		return errors.New("常驻防泄漏已开启，但缺少已安装的保护范围；请先核验防火墙并重新启用保护")
+		return errors.New("Permanent leak protection is open, but there is a lack of installed protection; please check the firewall first and re-enact the protection")
 	}
 	excluded, err := deviceExcludedInterfaces(svc.store)
 	if err != nil {
@@ -105,7 +105,7 @@ func (svc *SingboxService) restoreDeviceProtection(extraFakeIPs ...string) error
 	if err := svc.deviceProtection.Apply(persisted, excluded, fakeIPs...); err != nil {
 		return err
 	}
-	logging.Info("device_protection.restore", "已恢复 %d 个地址范围的常驻防泄漏保护", len(persisted))
+	logging.Info("device_protection.restore", "Restored %d  Permanent leak protection within a single address range", len(persisted))
 	return nil
 }
 
@@ -113,7 +113,7 @@ func (svc *SettingsService) deviceProtectionStatus(settings *model.GeneralSettin
 	settings.DeviceProtectionStatus = "disabled"
 	if svc.singbox == nil || svc.singbox.deviceProtection == nil {
 		if settings.DeviceProtectionEnabled {
-			settings.DeviceProtectionStatus, settings.DeviceProtectionError = "error", "当前平台不支持已开启的设备防泄漏保护"
+			settings.DeviceProtectionStatus, settings.DeviceProtectionError = "error", "The current platform does not support leak protection of open equipment"
 		}
 		return
 	}
@@ -131,7 +131,7 @@ func (svc *SettingsService) deviceProtectionStatus(settings *model.GeneralSettin
 		}
 	}
 	if err == nil && !settings.DeviceProtectionEnabled {
-		err = errors.New("存在未完成的防泄漏操作，请重试启用或明确解除保护")
+		err = errors.New("A traffic protection operation is pending. Retry enabling protection or explicitly disable it")
 	}
 	if err == nil {
 		var fakeIPs, excluded []string
@@ -160,15 +160,15 @@ func (svc *SettingsService) deviceProtectionStatus(settings *model.GeneralSettin
 func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.GeneralSettings) (resultErr error) {
 	defer func() {
 		if resultErr != nil {
-			logging.Error("device_protection.update", "更新设备防泄漏失败，目标状态: %t: %v", enabled, resultErr)
+			logging.Error("device_protection.update", "Upgrading equipment leakproof failure, target state: %t: %v", enabled, resultErr)
 		}
 	}()
 	core := svc.singbox
 	if core == nil || core.deviceProtection == nil {
-		return errors.New("当前平台不支持设备防泄漏")
+		return errors.New("The current platform does not support equipment leakproofing")
 	}
 	if core.IsRunning() {
-		return errors.New("请先停止核心，再切换流量防泄漏")
+		return errors.New("Please stop the core and switch the flow to protect the leak.")
 	}
 	release, err := acquireNetworkLifecycleFileLock(core.paths.NetworkLifecycleLockPath())
 	if err != nil {
@@ -179,7 +179,7 @@ func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.Ge
 	next.DeviceProtectionEnabled = enabled
 	if enabled {
 		if svc.store.GetProxyMode() != "rule" || svc.store.GetInboundMode() == "mixed" {
-			return errors.New("设备防泄漏需要规则模式和 TUN 接管")
+			return errors.New("Equipment leak prevention requires a rule model and TUN take over")
 		}
 		sources, err := core.deviceProtection.Sources()
 		if err != nil {
@@ -223,7 +223,7 @@ func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.Ge
 			return err
 		}
 		if err := svc.store.SetGeneralSettings(&next); err != nil {
-			return fmt.Errorf("防护已安装但设置保存失败，保持阻断: %w", err)
+			return fmt.Errorf("The protection has been installed but the setup has failed to save and the blockage is maintained: %w", err)
 		}
 	} else {
 		// Explicit opt-out only. If persistence fails, do not touch the guard.
@@ -234,6 +234,6 @@ func (svc *SettingsService) setDeviceProtection(enabled bool, previous *model.Ge
 			return errors.Join(err, svc.store.SetGeneralSettings(previous))
 		}
 	}
-	logging.Info("device_protection.update", "设备流量防泄漏开关: %t", enabled)
+	logging.Info("device_protection.update", "Updated device protection: enabled=%t", enabled)
 	return nil
 }

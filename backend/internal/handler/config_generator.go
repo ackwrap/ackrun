@@ -78,5 +78,5 @@ func (h *ConfigGeneratorHandler) Apply(c *gin.Context) {
 		return
 	}
 
-	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "候选配置已保存；替换已应用配置需要显式重载"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Candidate configuration saved. Reload to replace the applied configuration"})
 }

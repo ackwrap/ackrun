@@ -19,14 +19,14 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 		return model.RuntimeNetworkStatus{TUN: check, DNSMasq: check}
 	}
 	if run == nil {
-		return result("unknown", "核心未就绪")
+		return result("unknown", "The core is not ready")
 	}
 	status := model.RuntimeNetworkStatus{
-		TUN:     model.RuntimeNetworkCheck{Status: "inactive", Message: "当前实例没有 TUN 入站"},
-		DNSMasq: model.RuntimeNetworkCheck{Status: "inactive", Message: "当前实例未接管 dnsmasq"},
+		TUN:     model.RuntimeNetworkCheck{Status: "inactive", Message: "The current core instance has no TUN inbound"},
+		DNSMasq: model.RuntimeNetworkCheck{Status: "inactive", Message: "The current core instance has not taken over dnsmasq forwarding"},
 	}
 	if run.tun {
-		status.TUN = model.RuntimeNetworkCheck{Status: "unknown", Message: "当前 TUN 没有可核验的自动接管记录"}
+		status.TUN = model.RuntimeNetworkCheck{Status: "unknown", Message: "No TUN takeover record is available for verification"}
 		if run.ownership != nil {
 			status.TUN = verifyCoreTUNOwnership(core.routeTableStatePath(), run.tunInterface)
 		} else {
@@ -34,12 +34,12 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 		}
 	}
 	if run.dnsmasqTakeover {
-		status.DNSMasq = model.RuntimeNetworkCheck{Status: "unknown", Message: "当前平台不能核验 dnsmasq 转发设置"}
+		status.DNSMasq = model.RuntimeNetworkCheck{Status: "unknown", Message: "The current platform cannot verify dnsmasq forwarding"}
 		if manager, ok := core.dnsmasq.(dnsmasqTakeoverVerifier); ok {
 			if err := manager.verifyTakeover(); err != nil {
-				status.DNSMasq = model.RuntimeNetworkCheck{Status: "error", Message: "dnsmasq 未运行或转发设置已变更，无法确认接管"}
+				status.DNSMasq = model.RuntimeNetworkCheck{Status: "error", Message: "Could not verify dnsmasq takeover. The service has stopped or its forwarding settings have changed"}
 			} else {
-				status.DNSMasq = model.RuntimeNetworkCheck{Status: "verified", Message: "dnsmasq 运行中，转发配置与接管记录一致"}
+				status.DNSMasq = model.RuntimeNetworkCheck{Status: "verified", Message: "dnsmasq is running and its forwarding configuration matches the takeover record"}
 			}
 		}
 	}
@@ -50,7 +50,7 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 	core.mu.Lock()
 	defer core.mu.Unlock()
 	if core.readyEmbeddedRunLocked() != run {
-		return result("unknown", "核心在核验期间已切换，请重新核验")
+		return result("unknown", "The core instance changed during verification. Check again")
 	}
 	return status
 }

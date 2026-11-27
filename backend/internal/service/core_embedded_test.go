@@ -190,7 +190,7 @@ func TestEmbeddedTUNStartupFailureRetainsOwnership(t *testing.T) {
 		return embeddedInstanceFixture{startErr: errors.New("synthetic TUN start failure")}, nil
 	}}
 	svc := newEmbeddedServiceFixture(t, embeddedTUNFixtureConfig, core)
-	if _, err := svc.Start(); err == nil || !strings.Contains(err.Error(), "无法确认内嵌 TUN") {
+	if _, err := svc.Start(); err == nil || !strings.Contains(err.Error(), "Could not verify that embedded TUN was cleaned up") {
 		t.Fatalf("unexpected TUN start error: %v", err)
 	}
 	assertEmbeddedOwnershipRetained(t, svc)

@@ -64,7 +64,7 @@ func (svc *SingboxService) nodeExposureController(startup bool) (*boxapi.Service
 	}
 	core, ok := run.instance.(*embeddedLibraryInstance)
 	if !ok || core.nodeExposures == nil {
-		return nil, errors.New("当前核心实例没有可用的节点暴露服务")
+		return nil, errors.New("No node exposure service available for the current core example")
 	}
 	return core.nodeExposures, nil
 }
@@ -92,7 +92,7 @@ func syncNodeExposureRuntime(ctx context.Context, controller nodeExposureControl
 	for _, value := range ids {
 		id, err := strconv.ParseInt(value, 10, 64)
 		if err != nil || id <= 0 {
-			return fmt.Errorf("核心返回无效的节点暴露 ID: %q", value)
+			return fmt.Errorf("Core returns invalid node exposure ID: %q", value)
 		}
 		activeIDs[id] = true
 	}
@@ -102,16 +102,16 @@ func syncNodeExposureRuntime(ctx context.Context, controller nodeExposureControl
 			continue
 		}
 		if !item.NodeExists || !item.NodeEnabled {
-			return fmt.Errorf("节点暴露 %q 的目标节点不存在或已停用", item.Name)
+			return fmt.Errorf("Node Exposure %q  Target node does not exist or is disabled", item.Name)
 		}
 		if err := upsertNodeExposure(ctx, controller, item); err != nil {
-			return fmt.Errorf("同步节点暴露 %d 失败: %w", item.ID, err)
+			return fmt.Errorf("Sync node exposure %d  Failed: %w", item.ID, err)
 		}
 		delete(activeIDs, item.ID)
 	}
 	for id := range activeIDs {
 		if err := deleteNodeExposure(ctx, controller, id); err != nil {
-			return fmt.Errorf("清理节点暴露 %d 失败: %w", id, err)
+			return fmt.Errorf("Cleanup Node Exposure %d  Failed: %w", id, err)
 		}
 	}
 	return context.Cause(ctx)
@@ -131,11 +131,11 @@ func upsertNodeExposure(ctx context.Context, controller nodeExposureController, 
 	}
 	outboundTag := nodeExposureOutboundTag(item)
 	if outboundTag == "" {
-		return errors.New("目标节点无法生成出站标签")
+		return errors.New("Target node cannot generate station tabs")
 	}
 	addr, err := netip.ParseAddr(item.Listen)
 	if err != nil || item.ListenPort < 1 || item.ListenPort > 65535 || item.InboundType != "mixed" {
-		return errors.New("节点暴露必须使用有效的 Mixed 监听地址和端口")
+		return errors.New("Node exposure must use valid Mixed listening addresses and ports")
 	}
 	var users []auth.User
 	if item.Username != "" && item.Password != "" {

@@ -12,7 +12,7 @@ import (
 
 func TestEmbeddedStartupReportsTUNPermissionFailure(t *testing.T) {
 	message := embeddedStartupErrorMessage("start inbound/tun[tun-in]: configure tun interface: Access is denied.")
-	if !strings.Contains(message, "管理员身份") {
+	if !strings.Contains(message, "administrator") {
 		t.Fatalf("unexpected TUN error message: %s", message)
 	}
 }

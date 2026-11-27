@@ -68,10 +68,10 @@ func TestSSHHostShareRoundTripAndRejectsWrongPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if imported.Host.ID == host.ID || imported.Host.Name != "shared host (导入)" {
+	if imported.Host.ID == host.ID || imported.Host.Name != "shared host (imported)" {
 		t.Fatalf("unexpected imported host identity: id=%d name=%q", imported.Host.ID, imported.Host.Name)
 	}
-	if imported.Host.CredentialName != "shared credential (导入)" || imported.Host.HostKeyStatus != "unknown" {
+	if imported.Host.CredentialName != "shared credential (imported)" || imported.Host.HostKeyStatus != "unknown" {
 		t.Fatalf("unexpected imported credential or Host Key status: %+v", imported.Host)
 	}
 	if imported.Host.Host != host.Host || imported.Host.Port != host.Port || imported.Host.Username != host.Username ||
@@ -229,7 +229,7 @@ func TestSSHHostBatchShareDeduplicatesCredentialsAndImportsAtomically(t *testing
 		t.Fatalf("credential references were not preserved: %+v", imported.Hosts)
 	}
 	for _, host := range imported.Hosts {
-		if !strings.Contains(host.Name, "(导入)") || !strings.Contains(host.CredentialName, "(导入)") {
+		if !strings.Contains(host.Name, "(imported)") || !strings.Contains(host.CredentialName, "(imported)") {
 			t.Fatalf("batch import did not resolve name conflicts: host=%q credential=%q", host.Name, host.CredentialName)
 		}
 	}

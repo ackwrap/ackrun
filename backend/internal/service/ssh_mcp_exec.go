@@ -36,7 +36,7 @@ func (svc *SSHHostService) withMCPOperation(ctx context.Context, hostID int64, t
 		return err
 	}
 	if !host.Enabled {
-		return sshError("SSH_HOST_DISABLED", "SSH 主机已停用", nil)
+		return sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
 	if err := svc.reserveSessionSlot(hostID); err != nil {
 		return err
@@ -47,7 +47,7 @@ func (svc *SSHHostService) withMCPOperation(ctx context.Context, hostID int64, t
 	if svc.closed {
 		svc.sessionMu.Unlock()
 		cancel()
-		return sshError("SSH_SESSION_CLOSED", "SSH 会话服务已停止", nil)
+		return sshError("SSH_SESSION_CLOSED", "SSH Session Service stopped", nil)
 	}
 	if svc.mcpCancels == nil {
 		svc.mcpCancels = make(map[context.Context]context.CancelFunc)
@@ -66,14 +66,14 @@ func (svc *SSHHostService) withMCPOperation(ctx context.Context, hostID int64, t
 		if resultErr != nil {
 			result = "error"
 			code, _ = sshErrorInfo(resultErr)
-			logging.Error("ssh_mcp.operation", "SSH MCP 操作失败: host_id=%d action=%s code=%s", hostID, action, code)
+			logging.Error("ssh_mcp.operation", "SSH MCP operation failed: host_id=%d action=%s code=%s", hostID, action, code)
 		} else {
-			logging.Info("ssh_mcp.operation", "SSH MCP 操作完成: host_id=%d action=%s", hostID, action)
+			logging.Info("ssh_mcp.operation", "SSH MCP operation completed: host_id=%d action=%s", hostID, action)
 		}
 		svc.audit(host, "mcp_"+action, result, code, svc.now().Sub(started), "")
 	}()
 	if err := ctx.Err(); err != nil {
-		return sshError("SSH_MCP_CANCELLED", "MCP 操作已取消或超时", err)
+		return sshError("SSH_MCP_CANCELLED", "MCP operation cancelled or timed out", err)
 	}
 	err = run(ctx, host)
 	if ctx.Err() != nil {
@@ -84,11 +84,11 @@ func (svc *SSHHostService) withMCPOperation(ctx context.Context, hostID int64, t
 			(serviceErr.Code == "SSH_CONNECT_TIMEOUT" || serviceErr.Code == "SSH_SESSION_OPEN_TIMEOUT") {
 			return err
 		}
-		message := "SSH MCP 操作已取消"
+		message := "SSH MCP operation canceled"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			message = "SSH MCP 操作超时"
+			message = "SSH MCP operation timed out"
 			if action == "exec" {
-				message = "SSH 命令执行超时"
+				message = "SSH command execution timeout"
 			}
 		}
 		return sshError("SSH_MCP_CANCELLED", message, ctx.Err())
@@ -114,13 +114,13 @@ func (output *sshMCPOutput) Write(data []byte) (int, error) {
 
 func (svc *SSHHostService) ExecuteMCP(ctx context.Context, request model.SSHMCPExecRequest) (*model.SSHMCPExecResult, error) {
 	if strings.TrimSpace(request.Command) == "" || len(request.Command) > 64<<10 || strings.ContainsRune(request.Command, 0) {
-		return nil, sshError("SSH_MCP_INVALID", "命令不能为空或超过 64 KiB，且不能包含 NUL", nil)
+		return nil, sshError("SSH_MCP_INVALID", "Command cannot be empty or more than 64 KiB and cannot contain NUL", nil)
 	}
 	if request.Timeout == 0 {
 		request.Timeout = 30
 	}
 	if request.Timeout < 1 || request.Timeout > 600 {
-		return nil, sshError("SSH_MCP_INVALID", "超时必须为 1 到 600 秒", nil)
+		return nil, sshError("SSH_MCP_INVALID", "Timeout must be 1 to 600 seconds", nil)
 	}
 	if request.HostID == SSHMCPLocalHostID {
 		return svc.executeMCPLocal(ctx, request)
@@ -152,9 +152,9 @@ func (svc *SSHHostService) ExecuteMCP(ctx context.Context, request model.SSHMCPE
 		var exit *ssh.ExitError
 		if errors.As(err, &exit) {
 			result.ExitCode = exit.ExitStatus()
-			return sshError("SSH_MCP_COMMAND_FAILED", "远程命令返回非零退出码", nil)
+			return sshError("SSH_MCP_COMMAND_FAILED", "Remote command returns non-zero exit code", nil)
 		}
-		return sshError("SSH_MCP_EXEC_FAILED", "SSH 命令执行失败", err)
+		return sshError("SSH_MCP_EXEC_FAILED", "SSH command execution failed", err)
 	})
 	return result, err
 }

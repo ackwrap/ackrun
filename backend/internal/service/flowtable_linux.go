@@ -11,14 +11,14 @@ import (
 	"strings"
 )
 
-var errFlowtableConflict = errors.New("检测到 flowtable 流量卸载")
+var errFlowtableConflict = errors.New("nftables flow offloading detected")
 
 // Inventory every flowtable without reading unrelated TUN rules or set
 // elements. An empty but valid inventory is different from a failed query.
 func readNFTFlowtables(run func(string, ...string) ([]byte, error)) ([]byte, error) {
 	data, err := run("", "-j", "list", "flowtables")
 	if err != nil {
-		return nil, fmt.Errorf("无法读取 nftables 流量卸载清单: %w", err)
+		return nil, fmt.Errorf("Could not list nftables flowtable offloading: %w", err)
 	}
 	return data, nil
 }
@@ -55,7 +55,7 @@ func checkNFTFlowtables(data []byte, sources []string) error {
 		NFTables []map[string]json.RawMessage `json:"nftables"`
 	}
 	if json.Unmarshal(data, &state) != nil || state.NFTables == nil {
-		return fmt.Errorf("无法解析 flowtable 检查所需的 nftables 状态")
+		return fmt.Errorf("Could not parse currentable check for nftables status")
 	}
 	var conflicts []string
 	for _, entry := range state.NFTables {
@@ -71,29 +71,29 @@ func checkNFTFlowtables(data []byte, sources []string) error {
 			Flags  []string `json:"flags"`
 		}
 		if json.Unmarshal(raw, &table) != nil {
-			return fmt.Errorf("flowtable 信息不完整，无法确认与保护范围隔离；请关闭流量卸载并重载防火墙后重试")
+			return fmt.Errorf("Flowtable information is incomplete to confirm isolation from protection; please close the flow unloading and reload the firewall and try again")
 		}
 		if table.Family == "ip" && !v4 || table.Family == "ip6" && !v6 {
 			continue
 		}
-		kind := "软件卸载"
+		kind := "software flow offloading"
 		if slices.Contains(table.Flags, "offload") {
-			kind = "已启用硬件卸载"
+			kind = "hardware flow offloading"
 		} else if table.Family != "ip" && table.Family != "ip6" && table.Family != "inet" {
-			kind = "卸载范围未知"
+			kind = "unknown offloading scope"
 		}
-		devices := "接口未知"
+		devices := "unknown interfaces"
 		if len(table.Dev) > 0 {
-			devices = fmt.Sprintf("接口 %q", table.Dev)
+			devices = fmt.Sprintf("interfaces %q", table.Dev)
 		}
-		conflicts = append(conflicts, fmt.Sprintf("%q/%q/%q（%s，%s）", table.Family, table.Table, table.Name, kind, devices))
+		conflicts = append(conflicts, fmt.Sprintf("%q/%q/%q (%s, %s)", table.Family, table.Table, table.Name, kind, devices))
 	}
 	if len(conflicts) == 0 {
 		return nil
 	}
-	scope := "指定设备"
+	scope := "the specified devices"
 	if len(sources) == 0 {
-		scope = "当前全局 TUN 保护范围"
+		scope = "the current global TUN protection scope"
 	}
-	return fmt.Errorf("%w: %s 无法确认与%s隔离：已有卸载连接可能绕过防泄漏规则，仅修改加入条件或接口排除不足以确认安全；请关闭相关流量卸载并重载防火墙后重试", errFlowtableConflict, strings.Join(conflicts, "、"), scope)
+	return fmt.Errorf("%w: %s. Could not verify isolation from %s. Existing offloaded connections may bypass traffic protection. Changing match conditions or interface exclusions alone cannot verify isolation. Disable the affected flow offloading, reload the firewall, and try again", errFlowtableConflict, strings.Join(conflicts, ", "), scope)
 }

@@ -96,7 +96,7 @@ func (svc *NodeService) Import(req model.NodeImportRequest) (*model.NodeImportRe
 	logging.Info("node.import", "imported %d nodes into manual subscription %d", len(nodes), manual.ID)
 	response := &model.NodeImportResponse{Imported: len(nodes), SubscriptionID: manual.ID}
 	if err := svc.syncRegionalGroups(); err != nil {
-		response.Warning = "节点已导入，但自动地域分组失败: " + err.Error()
+		response.Warning = "Node imported, but automatic geographical grouping failed:" + err.Error()
 	}
 	return response, nil
 }
@@ -104,7 +104,7 @@ func (svc *NodeService) Import(req model.NodeImportRequest) (*model.NodeImportRe
 func (svc *NodeService) syncRegionalGroups() error {
 	created, err := NewNodeGroupService(svc.store).AutoGroup()
 	if err != nil {
-		logging.Error("node_group.auto_group", "节点变更后自动地域分组失败: %v", err)
+		logging.Error("node_group.auto_group", "Auto-geographic grouping after node change failed: %v", err)
 		return err
 	}
 	if svc.realtime != nil {
@@ -477,7 +477,7 @@ func (svc *NodeService) tcpingNode(node model.Node) model.NodeTCPingResult {
 	cancel()
 	if err != nil || len(addresses) == 0 {
 		if err == nil {
-			err = errors.New("未解析到节点服务器地址")
+			err = errors.New("Could not resolve the node server address")
 		}
 		return model.NodeTCPingResult{UID: node.UID, Success: false, Error: err.Error()}
 	}

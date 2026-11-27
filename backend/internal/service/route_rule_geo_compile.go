@@ -59,7 +59,7 @@ func (svc *RouteRuleService) compiledGeoRuleSetContent(ctx context.Context, tag,
 	if err := atomicReplaceFile(tmpPath, cachePath); err != nil {
 		return nil, "", err
 	}
-	logging.Info("route_rule_geo.compile", "已编译 Geo 分类为 SRS: %s，%d -> %d 字节", tag, len(data), len(binary))
+	logging.Info("route_rule_geo.compile", "_Other Organiser %s,%d -> %d  Bytes", tag, len(data), len(binary))
 	return binary, "application/octet-stream", nil
 }
 
@@ -74,7 +74,7 @@ func (svc *RouteRuleService) compileGeoRuleSet(ctx context.Context, source []byt
 	}
 	plain, err := json.UnmarshalExtended[option.PlainRuleSetCompat](source)
 	if err != nil {
-		return fmt.Errorf("解析 Geo 规则集源文件失败: %w", err)
+		return fmt.Errorf("Could not parse the source Geo rule set: %w", err)
 	}
 	file, err := os.OpenFile(outputPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
@@ -82,7 +82,7 @@ func (svc *RouteRuleService) compileGeoRuleSet(ctx context.Context, source []byt
 	}
 	writeErr := srs.Write(file, plain.Options, plain.Version)
 	if err := errors.Join(writeErr, file.Close(), compileCtx.Err()); err != nil {
-		return fmt.Errorf("sing-box 编译 Geo 规则集失败: %w", err)
+		return fmt.Errorf("sing-box could not compile the Geo rule set: %w", err)
 	}
 	return nil
 }

@@ -11,15 +11,15 @@ import (
 )
 
 func verifyCoreTUNOwnership(path, name string) model.RuntimeNetworkCheck {
-	failure := model.RuntimeNetworkCheck{Status: "error", Message: "TUN 策略规则或重定向表与启动记录不一致"}
-	unknown := model.RuntimeNetworkCheck{Status: "unknown", Message: "无法读取当前 TUN 接管状态"}
+	failure := model.RuntimeNetworkCheck{Status: "error", Message: "TUN policy rules or the redirect table differ from the startup record"}
+	unknown := model.RuntimeNetworkCheck{Status: "unknown", Message: "Could not read the current TUN takeover status"}
 	state, present, err := readSingboxRouteTableState(path)
 	if err != nil || !present || state.Phase != singboxOwnershipReady {
 		return unknown
 	}
 	if name != "" {
 		if device, err := net.InterfaceByName(name); err != nil || device.Flags&net.FlagUp == 0 {
-			return model.RuntimeNetworkCheck{Status: "error", Message: "TUN 接口不存在或未启用"}
+			return model.RuntimeNetworkCheck{Status: "error", Message: "The TUN interface is missing or disabled"}
 		}
 	}
 	ipPath, err := exec.LookPath("ip")
@@ -63,7 +63,7 @@ func verifyCoreTUNOwnership(path, name string) model.RuntimeNetworkCheck {
 	if !exists || handle != state.NFTTableHandle {
 		return failure
 	}
-	return model.RuntimeNetworkCheck{Status: "verified", Message: "内核策略规则与重定向表归属已核验"}
+	return model.RuntimeNetworkCheck{Status: "verified", Message: "Kernel policy rules and redirect table ownership verified"}
 }
 
 func matchesCoreTUNRules(observed ipRuleSnapshot, tables, rules []string) bool {

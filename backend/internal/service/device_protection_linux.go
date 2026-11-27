@@ -43,13 +43,13 @@ func newDeviceProtection(p *paths.Paths) deviceProtectionFirewall {
 		defer cancel()
 		data, err := exec.CommandContext(ctx, "fw4", "print").CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("无法检查 fw4 开机加载配置: %w", err)
+			return fmt.Errorf("Could not check fw4 load configuration: %w", err)
 		}
 		if !strings.Contains(string(data), `include "`+deviceProtectionInclude+`"`) {
-			return fmt.Errorf("fw4 未加载设备防泄漏文件，请启用防火墙自动 includes")
+			return fmt.Errorf("fw4 did not load the device protection file. Enable automatic firewall includes")
 		}
 		if strings.Contains(string(data), "flowtable ") {
-			return fmt.Errorf("fw4 开机配置含 flowtable 流量卸载，无法确认与指定设备隔离；请关闭相关软/硬件流量卸载并重载防火墙")
+			return fmt.Errorf("fw4 opener configuration with flow unmounted flow cannot confirm isolation from specified equipment; please close the associated software/hardware flow offload and load the firewall")
 		}
 		return nil
 	}, run: func(input string, args ...string) ([]byte, error) {
@@ -103,7 +103,7 @@ func renderDeviceProtectionRules(values []string, version string, excluded []str
 	owner := fmt.Sprintf("%s %x", version, sha256.Sum256(digestData))
 	cidrs, macs := splitDeviceSources(values)
 	if len(macs) > 0 && (version != deviceProtectionOwner || len(excluded) > 0) {
-		return "", "", fmt.Errorf("MAC 防泄漏不支持旧格式或接口排除")
+		return "", "", fmt.Errorf("MAC-based protection does not support the legacy format or interface exclusions")
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n# sources %s\n", version, data)
@@ -219,24 +219,24 @@ func (g *nftDeviceProtection) readPolicy() ([]string, []string, []string, error)
 	}
 	lines := strings.SplitN(string(data), "\n", 5)
 	if len(lines) != 5 || !strings.HasPrefix(lines[1], "# sources ") {
-		return nil, nil, nil, fmt.Errorf("设备防泄漏持久文件损坏，拒绝解除保护")
+		return nil, nil, nil, fmt.Errorf("The device protection state file is corrupt. Protection remains enabled")
 	}
 	version := strings.TrimPrefix(lines[0], "# ")
 	if version != deviceProtectionOwner && version != localDeviceProtectionOwner && version != legacyDeviceProtectionOwner {
-		return nil, nil, nil, fmt.Errorf("设备防泄漏持久文件版本无效")
+		return nil, nil, nil, fmt.Errorf("The device protection state file has an invalid version")
 	}
 	var values, fakeIPs, excluded []string
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[1], "# sources ")), &values); err != nil {
-		return nil, nil, nil, fmt.Errorf("设备防泄漏来源记录无效")
+		return nil, nil, nil, fmt.Errorf("The equipment's leak-proof source log is invalid.")
 	}
 	if version != legacyDeviceProtectionOwner {
 		if !strings.HasPrefix(lines[2], "# fakeip ") || json.Unmarshal([]byte(strings.TrimPrefix(lines[2], "# fakeip ")), &fakeIPs) != nil {
-			return nil, nil, nil, fmt.Errorf("设备防泄漏 FakeIP 记录无效")
+			return nil, nil, nil, fmt.Errorf("FakeIP record invalid")
 		}
 	}
 	if version == deviceProtectionOwner {
 		if !strings.HasPrefix(lines[3], "# interfaces ") || json.Unmarshal([]byte(strings.TrimPrefix(lines[3], "# interfaces ")), &excluded) != nil {
-			return nil, nil, nil, fmt.Errorf("设备防泄漏接口排除记录无效")
+			return nil, nil, nil, fmt.Errorf("The device protection interface exclusion record is invalid")
 		}
 	}
 	rules, _, err := renderDeviceProtectionRules(values, version, excluded, fakeIPs...)
@@ -244,7 +244,7 @@ func (g *nftDeviceProtection) readPolicy() ([]string, []string, []string, error)
 		return nil, nil, nil, err
 	}
 	if !bytes.Equal(data, []byte(rules)) {
-		return nil, nil, nil, fmt.Errorf("设备防泄漏持久规则与来源记录不一致")
+		return nil, nil, nil, fmt.Errorf("Enduring rules for equipment protection from leakage are inconsistent with source records")
 	}
 	values, err = protectionSources(values)
 	return values, fakeIPs, excluded, err
@@ -253,7 +253,7 @@ func (g *nftDeviceProtection) readPolicy() ([]string, []string, []string, error)
 func (g *nftDeviceProtection) inspectOwner() (string, error) {
 	data, err := g.run("", "-j", "list", "tables")
 	if err != nil {
-		return "", fmt.Errorf("无法读取设备防泄漏规则，请检查 nftables 和权限: %w", err)
+		return "", fmt.Errorf("Unable to read the device's leakproof rules. Check the nftables and permissions: %w", err)
 	}
 	var state struct {
 		NFTables []struct {
@@ -261,12 +261,12 @@ func (g *nftDeviceProtection) inspectOwner() (string, error) {
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(data, &state); err != nil || state.NFTables == nil {
-		return "", fmt.Errorf("无法解析设备防泄漏规则")
+		return "", fmt.Errorf("Could not parse device protection rules")
 	}
 	for _, entry := range state.NFTables {
 		if table := entry.Table; table != nil && table.Family == "inet" && table.Name == deviceProtectionTable {
 			if !strings.HasPrefix(table.Comment, deviceProtectionOwner+" ") && !strings.HasPrefix(table.Comment, localDeviceProtectionOwner+" ") && !strings.HasPrefix(table.Comment, legacyDeviceProtectionOwner+" ") {
-				return "", fmt.Errorf("设备防泄漏表被其他程序占用")
+				return "", fmt.Errorf("Equipment leak-proofing forms were occupied by other procedures")
 			}
 			return table.Comment, nil
 		}
@@ -283,7 +283,7 @@ func (g *nftDeviceProtection) VerifyDisabled() error {
 		return err
 	}
 	if owner != "" {
-		return fmt.Errorf("内核中仍有设备防泄漏规则，请重新启用或解除残留保护")
+		return fmt.Errorf("There are still leak-proof rules in the kernel. Re-enactment or release of residual protection.")
 	}
 	return nil
 }
@@ -299,7 +299,7 @@ func (g *nftDeviceProtection) Verify(values, excluded []string, fakeIPs ...strin
 		return err
 	}
 	if !g.Supported() {
-		return fmt.Errorf("设备防泄漏需要 OpenWrt fw4 及新版 Ackwrap 防火墙加载文件")
+		return fmt.Errorf("Device protection requires OpenWrt fw4 and an up-to-date Ackwrap firewall include")
 	}
 	if g.bootCheck != nil {
 		if err := g.bootCheck(); err != nil {
@@ -316,7 +316,7 @@ func (g *nftDeviceProtection) Verify(values, excluded []string, fakeIPs ...strin
 	}
 	data, err := os.ReadFile(g.path)
 	if err != nil || !bytes.Equal(data, []byte(rules)) {
-		return fmt.Errorf("设备防泄漏持久规则尚未同步")
+		return fmt.Errorf("Enduring rules for equipment protection from leakage are not synchronized")
 	}
 	return g.verifyInstalled(values, excluded, expected)
 }
@@ -353,7 +353,7 @@ func (g *nftDeviceProtection) Narrow(values, excluded []string, fakeIPs ...strin
 	}
 	for _, value := range values {
 		if !slices.Contains(previous, value) {
-			return errors.New("收窄防泄漏不能引入未保护的来源")
+			return errors.New("Shrink-proof leaks can't introduce unprotected sources.")
 		}
 	}
 	if err := g.apply(values, excluded, false, fakeIPs...); err != nil {
@@ -373,7 +373,7 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 		return err
 	}
 	if !g.Supported() {
-		return fmt.Errorf("设备防泄漏需要 OpenWrt fw4 及新版 Ackwrap 防火墙加载文件")
+		return fmt.Errorf("Device protection requires OpenWrt fw4 and an up-to-date Ackwrap firewall include")
 	}
 	if g.bootCheck != nil {
 		if err := g.bootCheck(); err != nil {
@@ -397,9 +397,9 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 	}
 	if _, err := g.run(rules, "-c", "-f", "-"); err != nil {
 		if _, macs := splitDeviceSources(values); len(macs) > 0 {
-			return fmt.Errorf("MAC 设备入口规则校验失败，请确认 nft TProxy 内核支持可用（OpenWrt: kmod-nft-tproxy）: %w", err)
+			return fmt.Errorf("The MAC device entry rule has failed to verify that the kernel support is available (OpenWrt: kmod-nft-proxy): %w", err)
 		}
-		return fmt.Errorf("设备防泄漏规则校验失败: %w", err)
+		return fmt.Errorf("The equipment leak control rules failed to verify: %w", err)
 	}
 	// Durable intent precedes activation. A failed apply retains the intended
 	// boot policy, and must never be reported as an enabled/healthy switch.
@@ -410,16 +410,16 @@ func (g *nftDeviceProtection) apply(values, excluded []string, durableFirst bool
 	}
 	echo, err := g.run(rules, "-j", "-e", "-f", "-")
 	if err != nil {
-		return fmt.Errorf("设备防泄漏规则安装失败，已保留持久阻断记录: %w", err)
+		return fmt.Errorf("The installation of the equipment leak-proof rules failed, and a permanent blockage record has been kept: %w", err)
 	}
 	if err := g.recordKernelPolicy(echo, owner); err != nil {
-		return fmt.Errorf("设备防泄漏已安装，但记录内核规则校验基线失败: %w", err)
+		return fmt.Errorf("Device protection was installed. Recording the kernel rule verification baseline failed: %w", err)
 	}
 	if _, macs := splitDeviceSources(values); len(macs) > 0 {
 		if err := g.macRoutes("apply"); err != nil {
 			return err
 		}
-		logging.Info("device_protection.mac", "已安装 %d 个 MAC 的独立流量与 DNS 入口，未识别身份保持拒绝", len(macs))
+		logging.Info("device_protection.mac", "Installed %d  Individual MAC traffic and DNS portal, unidentified and denied", len(macs))
 	} else if err := g.macRoutes("remove"); err != nil {
 		return err
 	}
@@ -478,7 +478,7 @@ func (g *nftDeviceProtection) ForceDisable() error {
 			if len(previous) > 0 {
 				restoreErr = writeProtectionFile(g.path, previous)
 			}
-			return errors.Join(fmt.Errorf("解除设备防泄漏失败，请重试: %w", err), restoreErr)
+			return errors.Join(fmt.Errorf("Could not disable device protection. Try again: %w", err), restoreErr)
 		}
 	}
 	return nil

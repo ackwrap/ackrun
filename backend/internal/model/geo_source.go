@@ -18,7 +18,7 @@ func NormalizeGeoSource(source string) (string, error) {
 	case GeoSourceLoyalsoldier:
 		return source, nil
 	default:
-		return "", fmt.Errorf("不支持的 Geo 数据来源: %s", source)
+		return "", fmt.Errorf("Unsupported Geo data source: %s", source)
 	}
 }
 

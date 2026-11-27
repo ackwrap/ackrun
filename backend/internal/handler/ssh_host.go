@@ -184,7 +184,7 @@ func (h *SSHHostHandler) CreateSession(c *gin.Context) {
 func (h *SSHHostHandler) DeleteSession(c *gin.Context) {
 	sessionID := c.Param("sessionID")
 	if sessionID == "" {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "SSH_SESSION_INVALID", Message: "SSH 会话 ID 无效"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "SSH_SESSION_INVALID", Message: "Invalid SSH session ID"}})
 		return
 	}
 	if err := h.service.CloseSession(sessionID); err != nil {
@@ -205,7 +205,7 @@ func (h *SSHHostHandler) GetHostKey(c *gin.Context) {
 		return
 	}
 	if item == nil {
-		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "SSH_HOST_KEY_NOT_TRUSTED", Message: "主机尚未信任 Host Key"}})
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "SSH_HOST_KEY_NOT_TRUSTED", Message: "The SSH host key is not trusted yet"}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -307,7 +307,7 @@ func (h *SSHHostHandler) DeleteCredential(c *gin.Context) {
 func parseSSHID(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的 SSH 资源 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid SSH resource ID"}})
 		return 0, false
 	}
 	return id, true
@@ -316,7 +316,7 @@ func parseSSHID(c *gin.Context) (int64, bool) {
 func writeSSHInvalidRequest(c *gin.Context, err error) {
 	var maxBytesError *http.MaxBytesError
 	if errors.As(err, &maxBytesError) {
-		apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "SSH_REQUEST_TOO_LARGE", Message: "SSH 请求体过大"}})
+		apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "SSH_REQUEST_TOO_LARGE", Message: "The SSH request is too large"}})
 		return
 	}
 	apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
@@ -324,7 +324,7 @@ func writeSSHInvalidRequest(c *gin.Context, err error) {
 
 func writeSSHError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
-	apiError := model.APIError{Code: "SSH_INTERNAL_ERROR", Message: "SSH 操作失败"}
+	apiError := model.APIError{Code: "SSH_INTERNAL_ERROR", Message: "The SSH operation failed"}
 	var serviceError *service.SSHServiceError
 	if !errors.As(err, &serviceError) {
 		apiresponse.JSON(c, status, model.ErrorResponse{Error: apiError})

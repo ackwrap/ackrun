@@ -41,7 +41,7 @@ func (svc *SingboxService) prepareExitIPWireGuard(ctx context.Context, cancel co
 		var err error
 		configured, err = wireGuardExitIPPeersFromConfig(run.config)
 		if err != nil {
-			return ctx, nil, exitIPProbeSetupError(ctx, "probe_config", "无法核对运行中的 WireGuard 对等端", err)
+			return ctx, nil, exitIPProbeSetupError(ctx, "probe_config", "Unable to check running WireGuard peer", err)
 		}
 		if svc.readyEmbeddedRunLocked() == run {
 			live, _ = run.instance.(*embeddedLibraryInstance)
@@ -53,7 +53,7 @@ func (svc *SingboxService) prepareExitIPWireGuard(ctx context.Context, cancel co
 		options := endpoint.Options.(*option.WireGuardEndpointOptions)
 		peers, err := wireGuardExitIPPeers(options)
 		if err != nil {
-			return ctx, nil, exitIPProbeSetupError(ctx, "probe_config", "WireGuard 节点密钥配置无效", err)
+			return ctx, nil, exitIPProbeSetupError(ctx, "probe_config", "WireGuard Node Key Configuration Invalid", err)
 		}
 		activeTag, conflict := matchExitIPWireGuard(endpoint.Tag, peers, configured)
 		if !conflict {
@@ -66,11 +66,11 @@ func (svc *SingboxService) prepareExitIPWireGuard(ctx context.Context, cancel co
 				continue
 			}
 		}
-		return ctx, nil, wireGuardExitIPBusy("运行中的核心已占用该 WireGuard 对等端，无法建立独立探测隧道")
+		return ctx, nil, wireGuardExitIPBusy("The core in operation is already occupying the WireGuard peer, unable to create an independent detection tunnel")
 	}
 	for probe := range svc.wireGuardProbes {
 		if wireGuardExitIPPeersOverlap(probe.peers, newPeers) {
-			return ctx, nil, wireGuardExitIPBusy("该 WireGuard 对等端正在进行出口 IP 探测")
+			return ctx, nil, wireGuardExitIPBusy("The WireGuard peer is in the process of export IP detection.")
 		}
 	}
 	releaseBorrowed := func() {}
@@ -108,7 +108,7 @@ func (svc *SingboxService) closeConflictingWireGuardProbesLocked(config []byte) 
 	}
 	endpoints, err := wireGuardExitIPPeersFromConfig(config)
 	if err != nil {
-		return errors.New("无法核对新配置中的 WireGuard 对等端")
+		return errors.New("Unable to check WireGuard peer in the new configuration")
 	}
 	var closing []*wireGuardExitIPProbeRun
 	for probe := range svc.wireGuardProbes {
@@ -129,7 +129,7 @@ func (svc *SingboxService) closeConflictingWireGuardProbesLocked(config []byte) 
 		select {
 		case <-probe.done:
 		case <-timeout.C:
-			return errors.New("等待 WireGuard 出口 IP 探测关闭超时")
+			return errors.New("Waiting for WireGuard to exit IP detection off timeout")
 		}
 	}
 	return nil

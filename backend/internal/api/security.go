@@ -50,7 +50,7 @@ func SecurityMiddleware(apiToken string) gin.HandlerFunc {
 
 		apiresponse.AbortJSON(c, http.StatusUnauthorized, model.ErrorResponse{Error: model.APIError{
 			Code:    "UNAUTHORIZED",
-			Message: "需要有效的 API Token",
+			Message: "A valid API token is required",
 		}})
 	}
 }

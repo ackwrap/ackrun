@@ -33,8 +33,8 @@ type configValidationCacheEntry struct {
 }
 
 var (
-	ErrConfigFileNotFound = errors.New("配置文件不存在")
-	ErrConfigFileInvalid  = errors.New("配置文件校验失败")
+	ErrConfigFileNotFound = errors.New("Configuration file not found")
+	ErrConfigFileInvalid  = errors.New("Profile verification failed")
 )
 
 var configFileMu sync.Mutex
@@ -191,7 +191,7 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 		return nil, fmt.Errorf("%w: %s", ErrConfigFileNotFound, requestedName)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取配置文件失败: %w", err)
+		return nil, fmt.Errorf("Failed to read profile: %w", err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s", ErrConfigFileNotFound, requestedName)
@@ -200,7 +200,7 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 		return nil, fmt.Errorf("%w: %v", ErrConfigFileInvalid, err)
 	}
 	if err := writeActiveConfigMarker(svc.paths, targetPath); err != nil {
-		return nil, fmt.Errorf("设置当前配置失败: %w", err)
+		return nil, fmt.Errorf("Setting the current configuration failed: %w", err)
 	}
 	status := &model.ConfigStatusResponse{
 		HasConfig: true,
@@ -209,7 +209,7 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 		FileName:  requestedName,
 		UpdatedAt: info.ModTime().UnixMilli(),
 	}
-	logging.Info("config.active", "当前配置已切换: %s", requestedName)
+	logging.Info("config.active", "Current configuration has been changed: %s", requestedName)
 	if svc.realtime != nil {
 		svc.realtime.Broadcast("config.status", status)
 	}
@@ -353,7 +353,7 @@ func (svc *ConfigService) RestoreLatestBackup() (*model.ActionResponse, error) {
 		return nil, fmt.Errorf("migrate backup config: %w", err)
 	}
 	if migrated > 0 {
-		logging.Info("config.migrate", "恢复备份时已迁移 %d 个 inline ACME 配置，核心版本: %s", migrated, version)
+		logging.Info("config.migrate", "Moved when Backup Restored %d Inline ACME configuration, core version: %s", migrated, version)
 	}
 	if err := os.MkdirAll(svc.paths.ConfigDir, 0755); err != nil {
 		return nil, fmt.Errorf("create config dir: %w", err)

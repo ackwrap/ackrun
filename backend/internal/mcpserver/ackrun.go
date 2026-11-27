@@ -69,13 +69,13 @@ func addAPITool[Input any](server *mcp.Server, api *apiExecutor, name, descripti
 		}
 		result, failed, err := api.call(ctx, method, call)
 		if err != nil {
-			logging.Error("mcp.tool", "MCP 工具调用失败: tool=%s", name)
+			logging.Error("mcp.tool", "MCP tool call failed: tool=%s", name)
 			return nil, nil, err
 		}
 		if failed {
-			logging.Error("mcp.tool", "MCP 工具调用失败: tool=%s", name)
+			logging.Error("mcp.tool", "MCP tool call failed: tool=%s", name)
 		} else {
-			logging.Info("mcp.tool", "MCP 工具调用完成: tool=%s", name)
+			logging.Info("mcp.tool", "MCP tool call complete: tool=%s", name)
 		}
 		return &mcp.CallToolResult{IsError: failed}, result, nil
 	})
@@ -93,13 +93,13 @@ func (api *apiExecutor) call(ctx context.Context, method string, call apiCall) (
 	if call.body != nil {
 		encoded, err := json.Marshal(call.body)
 		if err != nil {
-			return nil, true, errors.New("无法编码操作参数")
+			return nil, true, errors.New("Could not encode operating parameters")
 		}
 		body = bytes.NewReader(encoded)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, baseURL+"/api/v1"+call.path, body)
 	if err != nil {
-		return nil, true, errors.New("无法构造操作请求")
+		return nil, true, errors.New("Could not construct operation request")
 	}
 	request.URL.RawQuery = call.query.Encode()
 	request.RemoteAddr = "127.0.0.1:0"
@@ -113,13 +113,13 @@ func (api *apiExecutor) call(ctx context.Context, method string, call apiCall) (
 	response := &apiResponse{headers: make(http.Header)}
 	api.handler.ServeHTTP(response, request)
 	if response.overflow {
-		return nil, true, errors.New("操作响应超过 4 MiB，请缩小查询范围")
+		return nil, true, errors.New("Operation response exceeding 4 MiB, please narrow the query range")
 	}
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(response.body.Bytes()))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil {
-		return nil, true, errors.New("操作未返回有效的 JSON 响应")
+		return nil, true, errors.New("Operation did not return valid JSON response")
 	}
 	redactCredentials(value)
 	failed := response.status >= http.StatusBadRequest
@@ -197,7 +197,7 @@ type idInput struct {
 
 func idPath(path string, id int64) (string, error) {
 	if id <= 0 {
-		return "", errors.New("id 必须是有效的正整数")
+		return "", errors.New("id Must be a valid positive integer")
 	}
 	return strings.Replace(path, ":id", strconv.FormatInt(id, 10), 1), nil
 }
@@ -210,7 +210,7 @@ func idTool(server *mcp.Server, api *apiExecutor, name, description, method, pat
 }
 
 func updateTool[Body any](server *mcp.Server, api *apiExecutor, name, description, path string) {
-	addAPITool(server, api, name, description+" 完整更新，先读取现有配置并保留其余字段。", http.MethodPut, false, func(input struct {
+	addAPITool(server, api, name, description+"Complete update, first read the current configuration and keep the remaining fields.", http.MethodPut, false, func(input struct {
 		ID     int64 `json:"id"`
 		Config Body  `json:"config"`
 	}) (apiCall, error) {

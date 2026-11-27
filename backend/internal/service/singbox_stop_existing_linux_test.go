@@ -107,7 +107,7 @@ func TestStopExistingSingboxRejectsNewProcessDuringRecovery(t *testing.T) {
 	respawned, comm := recoveryProcess(t, root, "not-yet-singbox", "graceful", "")
 	recoveryProcess(t, root, "sing-box", "graceful", comm)
 	err := stopLinuxSingboxProcesses(root, 200*time.Millisecond, 200*time.Millisecond)
-	if err == nil || !strings.Contains(err.Error(), "重新拉起") {
+	if err == nil || !strings.Contains(err.Error(), "restarted") {
 		t.Fatalf("new process was ignored: %v", err)
 	}
 	if err := respawned.Process.Signal(syscall.Signal(0)); err != nil {
@@ -138,7 +138,7 @@ func TestVerifyLinuxSingboxStoppedDetectsRespawnAfterCleanup(t *testing.T) {
 	}
 	// Model a supervisor creating a process after the cleanup check passed.
 	recoveryProcess(t, root, "sing-box", "graceful", "")
-	if err := verify(); err == nil || !strings.Contains(err.Error(), "再次运行") {
+	if err := verify(); err == nil || !strings.Contains(err.Error(), "running again") {
 		t.Fatalf("respawn after cleanup was ignored: %v", err)
 	}
 	if err := stopLinuxSingboxProcesses(root, time.Second, time.Second); err != nil {

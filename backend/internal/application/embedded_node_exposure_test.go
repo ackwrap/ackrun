@@ -73,7 +73,7 @@ func TestEmbeddedNodeExposureSyncAndRollback(t *testing.T) {
 	// The entry is saved before start. A real bind failure during sync must
 	// prevent readiness, close the partially started core and allow retry.
 	body = f.api(http.MethodPost, "/core/start", nil, bridgeAdminToken, http.StatusInternalServerError)
-	if !strings.Contains(string(body), "核心运行时同步失败") || f.app.singbox.IsRunning() {
+	if !strings.Contains(string(body), "Could not synchronize the running core") || f.app.singbox.IsRunning() {
 		t.Fatal("failed exposure sync did not roll back core startup")
 	}
 	assertListenerReleased(t, bridgeRuntimeAddr)

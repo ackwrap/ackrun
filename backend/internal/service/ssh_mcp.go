@@ -48,33 +48,33 @@ func (svc *SSHMCPService) UpdateSettings(request model.SSHMCPSettingsRequest) (*
 	if request.LocalName != nil {
 		name := strings.TrimSpace(*request.LocalName)
 		if utf8.RuneCountInString(name) > 128 || strings.ContainsAny(name, "\x00\r\n") {
-			return nil, errors.New("本机名称不能超过 128 个字符或包含换行、NUL")
+			return nil, errors.New("This machine name cannot exceed 128 characters or contain line breaks, NUL")
 		}
 		if name == "" {
-			name = "本机"
+			name = "Local device"
 		}
 		cfg.LocalName = name
 	}
 	if request.GenerateToken && request.Token != "" {
-		return nil, errors.New("自动生成和自定义 Token 不能同时选择")
+		return nil, errors.New("Automatically Generate and Customise Token")
 	}
 	token := request.Token
 	if request.GenerateToken {
 		var random [32]byte
 		if _, err := rand.Read(random[:]); err != nil {
-			return nil, errors.New("生成 MCP Token 失败")
+			return nil, errors.New("Failed to generate MCP Token")
 		}
 		token = base64.RawURLEncoding.EncodeToString(random[:])
 	}
 	if token != "" {
 		if len(token) < 32 || len(token) > 256 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-			return nil, errors.New("Token 必须为 32 到 256 位非空白 ASCII 字符")
+			return nil, errors.New("Token must be 32 to 256 bits of ASCII characters")
 		}
 		hash := sha256.Sum256([]byte(token))
 		cfg.TokenHash = hex.EncodeToString(hash[:])
 	}
 	if request.Enabled && cfg.TokenHash == "" {
-		return nil, errors.New("启用 MCP 前请生成或设置 Token")
+		return nil, errors.New("Please generate or set up Token before enabling MCP")
 	}
 	cfg.Enabled = request.Enabled
 	localDisabled := cfg.LocalEnabled && request.LocalEnabled != nil && !*request.LocalEnabled
@@ -93,7 +93,7 @@ func (svc *SSHMCPService) UpdateSettings(request model.SSHMCPSettingsRequest) (*
 			}
 		}
 	}
-	logging.Info("ssh_mcp.settings", "更新 SSH MCP 配置: enabled=%t local_enabled=%t token_changed=%t", cfg.Enabled, cfg.LocalEnabled, token != "")
+	logging.Info("ssh_mcp.settings", "Update SSH MCP configuration: availabled=%t local_enabled=%t token_changed=%t", cfg.Enabled, cfg.LocalEnabled, token != "")
 	return &model.SSHMCPSettings{Enabled: cfg.Enabled, LocalEnabled: cfg.LocalEnabled, LocalName: cfg.LocalName, TokenConfigured: cfg.TokenHash != "", EndpointPath: SSHMCPEndpoint, Token: token}, nil
 }
 

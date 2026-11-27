@@ -23,11 +23,11 @@ func TestCoreExitIPFailureDetails(t *testing.T) {
 		stage, reason, wantStage, wantReason, message string
 		status, upstream                              int
 	}{
-		{"outbound_connect", "tls_handshake", "outbound_connect", "tls_handshake", "TLS 握手失败", 502, 0},
+		{"outbound_connect", "tls_handshake", "outbound_connect", "tls_handshake", "TLS handshake failed", 502, 0},
 		{"http_status", "upstream_http_status", "http_status", "upstream_http_status", "HTTP 403", 502, 403},
-		{"invalid_response", "", "invalid_response", "invalid_response", "响应格式无效", 502, 0},
-		{"address_family", "address_family", "address_family", "address_family", "地址族", 502, 0},
-		{"timeout", "timeout", "timeout", "timeout", "检测超时", 504, 0},
+		{"invalid_response", "", "invalid_response", "invalid_response", "invalid response format", 502, 0},
+		{"address_family", "address_family", "address_family", "address_family", "address family", 502, 0},
+		{"timeout", "timeout", "timeout", "timeout", "timed out", 504, 0},
 	} {
 		t.Run(tc.stage, func(t *testing.T) {
 			err := describeCoreExitIPFailure(tc.stage, tc.reason, tc.status, tc.upstream)

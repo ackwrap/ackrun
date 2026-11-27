@@ -90,7 +90,7 @@ func (svc *SingboxService) canRetainDNSMasq(next activeTUNState) (bool, error) {
 			return err
 		}
 		if err := svc.verifyDNSMasqTakeover(); err != nil {
-			logging.Info("dnsmasq.takeover", "dnsmasq 当前接管无法核验，重载将走常规接管流程")
+			logging.Info("dnsmasq.takeover", "Dnsmasq cannot verify current takeover, reloading will follow the routine takeover process")
 			return nil
 		}
 		retain = true
@@ -102,7 +102,7 @@ func (svc *SingboxService) canRetainDNSMasq(next activeTUNState) (bool, error) {
 func (svc *SingboxService) verifyDNSMasqTakeover() error {
 	manager, ok := svc.dnsmasq.(dnsmasqTakeoverVerifier)
 	if !ok {
-		return errors.New("当前平台不能核验 dnsmasq 接管")
+		return errors.New("The current platform cannot verify dnsmasq takeover")
 	}
 	return manager.verifyTakeover()
 }
@@ -131,7 +131,7 @@ func (svc *SingboxService) restoreDNSMasqAfterFailedReload() error {
 		return flushSystemDNS()
 	})
 	if err != nil {
-		return fmt.Errorf("重载失败后的 dnsmasq 恢复未完成: %w", err)
+		return fmt.Errorf("Restored dnsmasq after reloading failed: %w", err)
 	}
 	return nil
 }

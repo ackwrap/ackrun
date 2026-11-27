@@ -71,7 +71,7 @@ func TestAckrunToolMappingAndErrorResults(t *testing.T) {
 			applyDescription = tool.Description
 		}
 	}
-	if !strings.Contains(applyDescription, "不会重载") || !strings.Contains(applyDescription, "reload_core_config") {
+	if !strings.Contains(applyDescription, "does not reload the core") || !strings.Contains(applyDescription, "reload_core_config") {
 		t.Fatal("save tool does not explain explicit reload")
 	}
 	for _, tc := range []struct {

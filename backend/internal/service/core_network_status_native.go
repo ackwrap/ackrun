@@ -15,13 +15,13 @@ import (
 )
 
 func verifyNativeCoreTUN(config []byte) model.RuntimeNetworkCheck {
-	unknown := model.RuntimeNetworkCheck{Status: "unknown", Message: "当前 TUN 没有可核验的自动接管记录"}
+	unknown := model.RuntimeNetworkCheck{Status: "unknown", Message: "No TUN takeover record is available for verification"}
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		return unknown
 	}
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return model.RuntimeNetworkCheck{Status: "unknown", Message: "无法读取本机 TUN 接口"}
+		return model.RuntimeNetworkCheck{Status: "unknown", Message: "Could not read the local TUN interface"}
 	}
 	return checkNativeTUNInterfaces(runtime.GOOS, config, interfaces, func(iface net.Interface) ([]net.Addr, error) {
 		return iface.Addrs()
@@ -38,7 +38,7 @@ func checkNativeTUNInterfaces(platform string, data []byte, interfaces []net.Int
 		} `json:"inbounds"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return model.RuntimeNetworkCheck{Status: "unknown", Message: "无法读取运行实例的 TUN 设置"}
+		return model.RuntimeNetworkCheck{Status: "unknown", Message: "Could not read TUN settings from the running core instance"}
 	}
 	checked := false
 	for _, inbound := range config.Inbounds {
@@ -50,21 +50,21 @@ func checkNativeTUNInterfaces(platform string, data []byte, interfaces []net.Int
 			name = ""
 		}
 		if len(inbound.Address) == 0 {
-			return model.RuntimeNetworkCheck{Status: "unknown", Message: "TUN 设置缺少可匹配的地址"}
+			return model.RuntimeNetworkCheck{Status: "unknown", Message: "No addresses to verify in the TUN settings"}
 		}
 		_, found, err := findNativeTUNInterface(platform, name, inbound.Address, interfaces, addresses)
 		if err != nil {
-			return model.RuntimeNetworkCheck{Status: "unknown", Message: "无法读取 TUN 接口地址"}
+			return model.RuntimeNetworkCheck{Status: "unknown", Message: "Could not read the TUN interface addresses"}
 		}
 		if !found {
-			return model.RuntimeNetworkCheck{Status: "error", Message: "TUN 接口未启用或地址与运行配置不一致"}
+			return model.RuntimeNetworkCheck{Status: "error", Message: "The TUN interface is disabled or its addresses differ from the running configuration"}
 		}
 		checked = true
 	}
 	if !checked {
-		return model.RuntimeNetworkCheck{Status: "unknown", Message: "运行配置中缺少 TUN 入站"}
+		return model.RuntimeNetworkCheck{Status: "unknown", Message: "The running configuration has no TUN inbound"}
 	}
-	return model.RuntimeNetworkCheck{Status: "verified", Message: "本机 TUN 接口和配置地址已核验"}
+	return model.RuntimeNetworkCheck{Status: "verified", Message: "Local TUN interface and configured addresses verified"}
 }
 
 func findNativeTUNInterface(platform, name string, wanted []netip.Prefix, interfaces []net.Interface, addresses func(net.Interface) ([]net.Addr, error)) (net.Interface, bool, error) {

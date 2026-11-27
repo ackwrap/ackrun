@@ -104,27 +104,27 @@ func parseSingboxEndpoint(endpoint map[string]any) (model.ParsedNode, bool) {
 	}
 	unsupportedReason := ""
 	if len(stringList(endpoint["address"])) == 0 || getString(endpoint, "private_key") == "" {
-		unsupportedReason = "WireGuard endpoint 缺少 address 或 private_key"
+		unsupportedReason = "WireGuard endpoint missing address or private_key"
 	}
 	peers, ok := endpoint["peers"].([]any)
 	if !ok || len(peers) == 0 {
-		unsupportedReason = "WireGuard endpoint 缺少 peers"
+		unsupportedReason = "WireGuard endpoint Missing people"
 	}
 	server := ""
 	port := 0
 	for index, value := range peers {
 		peer, ok := value.(map[string]any)
 		if !ok {
-			unsupportedReason = fmt.Sprintf("WireGuard peer %d 格式无效", index+1)
+			unsupportedReason = fmt.Sprintf("WireGuard peer %d  Format Invalid", index+1)
 			continue
 		}
 		peerAddress := getString(peer, "address")
 		peerPort := getInt(peer, "port")
 		if getString(peer, "public_key") == "" {
-			unsupportedReason = fmt.Sprintf("WireGuard peer %d 缺少 public_key", index+1)
+			unsupportedReason = fmt.Sprintf("WireGuard peer %d  Missing public_key", index+1)
 		}
 		if (peerAddress == "") != (peerPort == 0) || peerPort < 0 || peerPort > 65535 {
-			unsupportedReason = fmt.Sprintf("WireGuard peer %d address 或 port 无效", index+1)
+			unsupportedReason = fmt.Sprintf("WireGuard peer %d  Invalid letter or port", index+1)
 		}
 		if server == "" && peerAddress != "" && peerPort > 0 {
 			server = peerAddress
@@ -132,7 +132,7 @@ func parseSingboxEndpoint(endpoint map[string]any) (model.ParsedNode, bool) {
 		}
 	}
 	if server == "" || port == 0 {
-		unsupportedReason = "WireGuard endpoint 没有可连接的 peer"
+		unsupportedReason = "WireGuard endpoint no connectable Peer"
 	}
 	normalized := make(map[string]any, len(endpoint))
 	for key, value := range endpoint {

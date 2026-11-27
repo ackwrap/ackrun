@@ -109,14 +109,14 @@ func (svc *SSHHostService) ShareHost(hostID int64, password string) (*model.SSHH
 	}
 	secret, err := svc.cipher.decrypt(credential.SecretContext, "secret", credential.SecretCiphertext, credential.SecretNonce)
 	if err != nil {
-		return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "解密 SSH 凭据失败", err)
+		return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "Could not decrypt the SSH credential", err)
 	}
 	defer clearBytes(secret)
 	var passphrase []byte
 	if len(credential.PassphraseCiphertext) > 0 {
 		passphrase, err = svc.cipher.decrypt(credential.SecretContext, "passphrase", credential.PassphraseCiphertext, credential.PassphraseNonce)
 		if err != nil {
-			return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "解密 SSH 私钥口令失败", err)
+			return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "Decrypt SSH private key password failed", err)
 		}
 		defer clearBytes(passphrase)
 	}
@@ -134,7 +134,7 @@ func (svc *SSHHostService) ShareHost(hostID int64, password string) (*model.SSHH
 	}
 	plaintext, err := json.Marshal(payload)
 	if err != nil {
-		return nil, sshError("SSH_SHARE_INVALID", "生成 SSH 主机分享内容失败", err)
+		return nil, sshError("SSH_SHARE_INVALID", "Failed to generate SSH host share content", err)
 	}
 	defer clearBytes(plaintext)
 	code, err := encryptSSHHostShare(plaintext, password)
@@ -145,7 +145,7 @@ func (svc *SSHHostService) ShareHost(hostID int64, password string) (*model.SSHH
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("ssh_host.share", "生成 SSH 主机加密分享码: host_id=%d", hostID)
+	logging.Info("ssh_host.share", "Generate encryption sharing code for SSH hosts: host_id=%d", hostID)
 	return &model.SSHHostShareResponse{Code: code, HostName: visible.Name, HostCount: 1}, nil
 }
 
@@ -180,14 +180,14 @@ func (svc *SSHHostService) ShareHosts(hostIDs []int64, password string) (*model.
 			}
 			secret, err := svc.cipher.decrypt(credential.SecretContext, "secret", credential.SecretCiphertext, credential.SecretNonce)
 			if err != nil {
-				return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "解密 SSH 凭据失败", err)
+				return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "Could not decrypt the SSH credential", err)
 			}
 			var passphrase []byte
 			if len(credential.PassphraseCiphertext) > 0 {
 				passphrase, err = svc.cipher.decrypt(credential.SecretContext, "passphrase", credential.PassphraseCiphertext, credential.PassphraseNonce)
 				if err != nil {
 					clearBytes(secret)
-					return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "解密 SSH 私钥口令失败", err)
+					return nil, sshError("SSH_SECRET_DECRYPT_FAILED", "Decrypt SSH private key password failed", err)
 				}
 			}
 			credentialRef = fmt.Sprintf("credential-%d", len(payload.Credentials)+1)
@@ -210,14 +210,14 @@ func (svc *SSHHostService) ShareHosts(hostIDs []int64, password string) (*model.
 	}
 	plaintext, err := json.Marshal(payload)
 	if err != nil {
-		return nil, sshError("SSH_SHARE_INVALID", "生成 SSH 主机批量分享内容失败", err)
+		return nil, sshError("SSH_SHARE_INVALID", "Failed to generate SSH host batch share content", err)
 	}
 	defer clearBytes(plaintext)
 	code, err := encryptSSHHostShare(plaintext, password)
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("ssh_host.share", "生成 SSH 主机批量加密分享码: host_count=%d credential_count=%d", len(payload.Hosts), len(payload.Credentials))
+	logging.Info("ssh_host.share", "Generate SSH host batch encryption sharing code: host_count=%d credential_count=%d", len(payload.Hosts), len(payload.Credentials))
 	return &model.SSHHostShareResponse{Code: code, HostCount: len(payload.Hosts)}, nil
 }
 
@@ -262,10 +262,10 @@ func (svc *SSHHostService) ImportHost(request model.SSHHostImportRequest) (*mode
 		item := &payload.Credentials[index]
 		item.Ref = strings.TrimSpace(item.Ref)
 		if item.Ref == "" || utf8.RuneCountInString(item.Ref) > 64 || strings.ContainsAny(item.Ref, "\x00\r\n") {
-			return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码包含无效凭据引用", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "The SSH host share code contains an invalid credential reference", nil)
 		}
 		if _, exists := credentialIndexes[item.Ref]; exists {
-			return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码包含重复凭据引用", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "SSH Host Sharing Code contains duplicate references", nil)
 		}
 		item.Credential.Name = uniqueSSHImportedName(item.Credential.Name, credentialNames)
 		credentialNames[strings.ToLower(item.Credential.Name)] = true
@@ -274,7 +274,7 @@ func (svc *SSHHostService) ImportHost(request model.SSHHostImportRequest) (*mode
 			Secret: string(item.Credential.Secret), Passphrase: string(item.Credential.Passphrase),
 		}, nil)
 		if err != nil {
-			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH 主机分享码中的第 %d 个凭据无效", index+1), err)
+			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("The first of the SSH host share codes %d The certificate is invalid.", index+1), err)
 		}
 		credentialIndexes[item.Ref] = len(builtCredentials)
 		builtCredentials = append(builtCredentials, credential)
@@ -288,11 +288,11 @@ func (svc *SSHHostService) ImportHost(request model.SSHHostImportRequest) (*mode
 		item := &payload.Hosts[index]
 		credentialIndex, exists := credentialIndexes[strings.TrimSpace(item.CredentialRef)]
 		if !exists {
-			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH 主机分享码中的第 %d 台主机引用了不存在的凭据", index+1), nil)
+			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("The first of the SSH host share codes %d The host quoted non-existent evidence.", index+1), nil)
 		}
 		usedCredentialRefs[strings.TrimSpace(item.CredentialRef)] = true
 		if item.Host.ConnectionMode != "direct" && item.Host.ConnectionMode != "node_exposure" {
-			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH 主机分享码中的第 %d 台主机连接模式无效", index+1), nil)
+			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("The first of the SSH host share codes %d  Host connection mode is invalid", index+1), nil)
 		}
 		if item.Host.ConnectionMode != "direct" {
 			convertedCount++
@@ -306,13 +306,13 @@ func (svc *SSHHostService) ImportHost(request model.SSHHostImportRequest) (*mode
 			Tags: item.Host.Tags, Notes: item.Host.Notes,
 		})
 		if err != nil {
-			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH 主机分享码中的第 %d 台主机配置无效", index+1), err)
+			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("The first of the SSH host share codes %d  Host Configuration Invalid", index+1), err)
 		}
 		builtHosts = append(builtHosts, host)
 		hostCredentialIndexes = append(hostCredentialIndexes, credentialIndex)
 	}
 	if len(usedCredentialRefs) != len(builtCredentials) {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码包含未使用的凭据", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "SSH Host Sharing Code contains unused documents", nil)
 	}
 	if err := svc.store.CreateSSHHostsWithCredentials(builtCredentials, builtHosts, hostCredentialIndexes); err != nil {
 		return nil, normalizeSSHStoreError(err)
@@ -329,9 +329,9 @@ func (svc *SSHHostService) ImportHost(request model.SSHHostImportRequest) (*mode
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("ssh_host.import", "导入 SSH 主机加密分享码: host_count=%d credential_count=%d converted_to_direct=%d", len(created), len(builtCredentials), convertedCount)
+	logging.Info("ssh_host.import", "Importing encryption sharing code for SSH hosts: host_count=%d credential_count=%d converted_to_direct=%d", len(created), len(builtCredentials), convertedCount)
 	return &model.SSHHostImportResponse{
-		Success: true, Message: fmt.Sprintf("已导入 %d 台 SSH 主机", len(created)),
+		Success: true, Message: fmt.Sprintf("Imported %d  Desktop SSH Host", len(created)),
 		Host: created[0], Hosts: created, HostCount: len(created), CredentialCount: len(builtCredentials),
 		ConvertedToDirect: convertedCount > 0, ConvertedToDirectCount: convertedCount,
 	}, nil
@@ -343,18 +343,18 @@ func decodeSSHHostSharePayload(plaintext []byte) (*sshHostShareBundlePayload, er
 		Version int    `json:"version"`
 	}
 	if err := json.Unmarshal(plaintext, &metadata); err != nil {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码内容无效", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "The SSH host share code content is invalid", nil)
 	}
 	switch metadata.Format {
 	case sshHostShareFormat:
 		var legacy sshHostSharePayload
 		if metadata.Version != sshHostShareVersion {
-			return nil, sshError("SSH_SHARE_INVALID", "不支持的 SSH 主机分享码格式或版本", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "Unsupported SSH Host Share Code Format or Version", nil)
 		}
 		if err := json.Unmarshal(plaintext, &legacy); err != nil {
 			clearBytes(legacy.Credential.Secret)
 			clearBytes(legacy.Credential.Passphrase)
-			return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码内容无效", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "The SSH host share code content is invalid", nil)
 		}
 		return &sshHostShareBundlePayload{
 			Format: sshHostShareBundleFormat, Version: sshHostShareBundleVersion,
@@ -364,32 +364,32 @@ func decodeSSHHostSharePayload(plaintext []byte) (*sshHostShareBundlePayload, er
 	case sshHostShareBundleFormat:
 		var payload sshHostShareBundlePayload
 		if metadata.Version != sshHostShareBundleVersion {
-			return nil, sshError("SSH_SHARE_INVALID", "不支持的 SSH 主机批量分享码格式或版本", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "Unsupported SSH host batch share code format or version", nil)
 		}
 		if err := json.Unmarshal(plaintext, &payload); err != nil {
 			clearSSHHostShareBundle(&payload)
-			return nil, sshError("SSH_SHARE_INVALID", "SSH 主机批量分享码内容无效", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "Invalid batch share code content for SSH host", nil)
 		}
 		if len(payload.Hosts) == 0 || len(payload.Hosts) > model.MaxSSHHostShareHosts ||
 			len(payload.Credentials) == 0 || len(payload.Credentials) > len(payload.Hosts) {
 			clearSSHHostShareBundle(&payload)
-			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH 主机批量分享码必须包含 1 到 %d 台主机", model.MaxSSHHostShareHosts), nil)
+			return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("SSH host batch sharing code must contain 1 to %d  Host", model.MaxSSHHostShareHosts), nil)
 		}
 		return &payload, nil
 	default:
-		return nil, sshError("SSH_SHARE_INVALID", "不支持的 SSH 主机分享码格式或版本", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "Unsupported SSH Host Share Code Format or Version", nil)
 	}
 }
 
 func normalizeSSHHostShareIDs(values []int64) ([]int64, error) {
 	if len(values) == 0 || len(values) > model.MaxSSHHostShareHosts {
-		return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("请选择 1 到 %d 台 SSH 主机", model.MaxSSHHostShareHosts), nil)
+		return nil, sshError("SSH_SHARE_INVALID", fmt.Sprintf("Please choose 1 to %d  Desktop SSH Host", model.MaxSSHHostShareHosts), nil)
 	}
 	result := make([]int64, 0, len(values))
 	seen := make(map[int64]bool, len(values))
 	for _, id := range values {
 		if id <= 0 {
-			return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享列表包含无效 ID", nil)
+			return nil, sshError("SSH_SHARE_INVALID", "SSH Host Sharing List contains invalid IDs", nil)
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -412,20 +412,20 @@ func clearSSHHostShareBundle(payload *sshHostShareBundlePayload) {
 func encryptSSHHostShare(plaintext []byte, password string) (string, error) {
 	salt := make([]byte, sshHostShareSaltSize)
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
-		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "生成 SSH 主机分享盐失败", err)
+		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "Failed to generate SSH host share salt", err)
 	}
 	key, err := scrypt.Key([]byte(password), salt, sshHostShareScryptN, sshHostShareScryptR, sshHostShareScryptP, sshHostShareKeySize)
 	if err != nil {
-		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "派生 SSH 主机分享密钥失败", err)
+		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "Could not derive the SSH host sharing key", err)
 	}
 	defer clearBytes(key)
 	aead, err := newSSHHostShareAEAD(key)
 	if err != nil {
-		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "初始化 SSH 主机分享加密失败", err)
+		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "Initializing SSH Host Sharing Encryption failed", err)
 	}
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "生成 SSH 主机分享随机数失败", err)
+		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "Failed to generate SSH host share random numbers", err)
 	}
 	envelope := sshHostShareEnvelope{
 		Format: sshHostShareFormat, Version: sshHostShareVersion, KDF: "scrypt",
@@ -435,50 +435,50 @@ func encryptSSHHostShare(plaintext []byte, password string) (string, error) {
 	}
 	encoded, err := json.Marshal(envelope)
 	if err != nil {
-		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "编码 SSH 主机分享码失败", err)
+		return "", sshError("SSH_SHARE_ENCRYPT_FAILED", "Encoding SSH host share code failed", err)
 	}
 	defer clearBytes(encoded)
 	code := sshHostShareCodePrefix + base64.RawURLEncoding.EncodeToString(encoded)
 	if len(code) > model.MaxSSHHostShareCodeSize {
-		return "", sshError("SSH_SHARE_TOO_LARGE", "SSH 主机分享码超过大小限制", nil)
+		return "", sshError("SSH_SHARE_TOO_LARGE", "SSH host share code exceeding size limit", nil)
 	}
 	return code, nil
 }
 
 func decryptSSHHostShare(code, password string) ([]byte, error) {
 	if len(code) > model.MaxSSHHostShareCodeSize {
-		return nil, sshError("SSH_SHARE_TOO_LARGE", "SSH 主机分享码超过大小限制", nil)
+		return nil, sshError("SSH_SHARE_TOO_LARGE", "SSH host share code exceeding size limit", nil)
 	}
 	code = strings.TrimSpace(code)
 	if code == "" || !strings.HasPrefix(code, sshHostShareCodePrefix) {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码无效", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "SSH Host Sharing Code Invalid", nil)
 	}
 	encoded, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(code, sshHostShareCodePrefix))
 	if err != nil {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码编码无效", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "The SSH host share code code is invalid", nil)
 	}
 	var envelope sshHostShareEnvelope
 	if err := json.Unmarshal(encoded, &envelope); err != nil {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码结构无效", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "The SSH host share code structure is invalid", nil)
 	}
 	if envelope.Format != sshHostShareFormat || envelope.Version != sshHostShareVersion ||
 		envelope.KDF != "scrypt" || envelope.ScryptN != sshHostShareScryptN ||
 		envelope.ScryptR != sshHostShareScryptR || envelope.ScryptP != sshHostShareScryptP ||
 		envelope.AEAD != "aes-256-gcm" || len(envelope.Salt) != sshHostShareSaltSize {
-		return nil, sshError("SSH_SHARE_INVALID", "不支持的 SSH 主机分享码加密参数", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "Unsupported SSH Host Sharing Code encryption parameters", nil)
 	}
 	key, err := scrypt.Key([]byte(password), envelope.Salt, envelope.ScryptN, envelope.ScryptR, envelope.ScryptP, sshHostShareKeySize)
 	if err != nil {
-		return nil, sshError("SSH_SHARE_DECRYPT_FAILED", "SSH 主机分享码解密失败，请检查密码", nil)
+		return nil, sshError("SSH_SHARE_DECRYPT_FAILED", "SSH Host Sharing Code Decryption Failed, please check password", nil)
 	}
 	defer clearBytes(key)
 	aead, err := newSSHHostShareAEAD(key)
 	if err != nil || len(envelope.Nonce) != aead.NonceSize() || len(envelope.Ciphertext) < aead.Overhead() {
-		return nil, sshError("SSH_SHARE_INVALID", "SSH 主机分享码加密数据无效", nil)
+		return nil, sshError("SSH_SHARE_INVALID", "Invalid encryption data for SSH host share code", nil)
 	}
 	plaintext, err := aead.Open(nil, envelope.Nonce, envelope.Ciphertext, sshHostShareAAD)
 	if err != nil {
-		return nil, sshError("SSH_SHARE_DECRYPT_FAILED", "SSH 主机分享码解密失败，请检查密码", nil)
+		return nil, sshError("SSH_SHARE_DECRYPT_FAILED", "SSH Host Sharing Code Decryption Failed, please check password", nil)
 	}
 	return plaintext, nil
 }
@@ -493,7 +493,7 @@ func newSSHHostShareAEAD(key []byte) (cipher.AEAD, error) {
 
 func validateSSHHostSharePassword(password string) error {
 	if utf8.RuneCountInString(password) < sshHostShareMinPassword || len(password) > sshHostShareMaxPassword {
-		return sshError("SSH_SHARE_PASSWORD_INVALID", fmt.Sprintf("分享密码至少需要 %d 个字符且不能超过 %d 字节", sshHostShareMinPassword, sshHostShareMaxPassword), nil)
+		return sshError("SSH_SHARE_PASSWORD_INVALID", fmt.Sprintf("The sharing password must be at least %d characters and at most %d bytes", sshHostShareMinPassword, sshHostShareMaxPassword), nil)
 	}
 	return nil
 }
@@ -504,9 +504,9 @@ func uniqueSSHImportedName(name string, used map[string]bool) string {
 		return name
 	}
 	for index := 1; ; index++ {
-		suffix := " (导入)"
+		suffix := " (imported)"
 		if index > 1 {
-			suffix = fmt.Sprintf(" (导入 %d)", index)
+			suffix = fmt.Sprintf(" (imported %d)", index)
 		}
 		base := []rune(name)
 		limit := sshHostNameLimit - utf8.RuneCountInString(suffix)

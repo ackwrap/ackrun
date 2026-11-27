@@ -85,7 +85,7 @@ func (s *ConfigGeneratorService) exitIPProbeNodes(target model.Node) ([]model.No
 	for index := 0; index < len(nodes); index++ {
 		var options map[string]any
 		if err := json.Unmarshal([]byte(nodes[index].RawJSON), &options); err != nil || options == nil {
-			return nil, fmt.Errorf("探测节点配置无效")
+			return nil, fmt.Errorf("The detection node configuration is invalid")
 		}
 		chain, err := model.DecodeNodeChain(options)
 		if err != nil {
@@ -115,7 +115,7 @@ func (s *ConfigGeneratorService) exitIPProbeNodes(target model.Node) ([]model.No
 			}
 			node, ok := subscriptionNodes[uid]
 			if !ok {
-				return nil, fmt.Errorf("探测节点的前置代理不存在")
+				return nil, fmt.Errorf("The upstream proxy for the probe node does not exist")
 			}
 			included[uid] = true
 			nodes = append(nodes, node)
@@ -158,7 +158,7 @@ func (s *ConfigGeneratorService) exitIPProbeDNS(explicitResolvers []string) (map
 		}
 		server, ok := available[tag]
 		if !ok {
-			return fmt.Errorf("探测节点指定的 DNS 服务器不可用")
+			return fmt.Errorf("The DNS server specified by the detection node is not available")
 		}
 		config, err := generateDNSServerConfig(server, bootstrap, servers)
 		if err != nil {

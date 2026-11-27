@@ -83,7 +83,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		options.Log = &option.LogOptions{Level: "info"}
 	}
 	if options.Log.Output != "" && options.Log.Output != "stdout" && options.Log.Output != "stderr" {
-		return nil, errors.New("内嵌核心的日志由 Ackwrap 收集，不支持写入 log.output 文件")
+		return nil, errors.New("Embedded core logs are collected by Ackwrap and not supported for writing log.output files")
 	}
 	// Attach after construction; Box.Options.PlatformLogWriter enables the
 	// cache and traffic tracker even if neither is configured.
@@ -123,7 +123,7 @@ func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) erro
 			continue
 		}
 		if inbound.AutoRedirect {
-			return fmt.Errorf("inbounds[%d].auto_redirect 需要 Linux nftables", index)
+			return fmt.Errorf("inbounds[%d].auto_redirect requires Linux nftables", index)
 		}
 		// Older generated desktop configs included Linux-only interface
 		// exclusions, including the built-in easytier-tun default.
@@ -131,13 +131,13 @@ func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) erro
 			inbound.ExcludeInterface = nil
 		}
 		if len(inbound.IncludeInterface)+len(inbound.ExcludeInterface) > 0 {
-			return fmt.Errorf("inbounds[%d] 的 TUN 入接口筛选需要 Linux", index)
+			return fmt.Errorf("inbounds[%d_Other Organiser The TUN interface filter needs Linux", index)
 		}
 		if len(inbound.IncludeMACAddress)+len(inbound.ExcludeMACAddress) > 0 {
-			return fmt.Errorf("inbounds[%d] 的 TUN MAC 地址筛选需要 Linux nftables", index)
+			return fmt.Errorf("inbounds[%d_Other Organiser The TUN MAC address filter requires Linux nftables", index)
 		}
 		if len(inbound.IncludeUID)+len(inbound.ExcludeUID)+len(inbound.IncludeUIDRange)+len(inbound.ExcludeUIDRange) > 0 {
-			return fmt.Errorf("inbounds[%d] 的 TUN UID 筛选需要 Linux", index)
+			return fmt.Errorf("inbounds[%d_Other Organiser The TUN UID filter requires Linux", index)
 		}
 		if platform != "darwin" {
 			continue
@@ -149,10 +149,10 @@ func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) erro
 			inbound.StrictRoute = false
 		}
 		if inbound.InterfaceName != "" && !isAutoNamedTUN("darwin", inbound.InterfaceName) {
-			return fmt.Errorf("inbounds[%d].interface_name 在 macOS 上应留空或使用 utun 加数字", index)
+			return fmt.Errorf("inbounds[%d]. interface_name should leave space on MacOS or use utun plus numbers", index)
 		}
 		if inbound.StrictRoute {
-			return fmt.Errorf("inbounds[%d].strict_route 当前支持 Windows 和 Linux", index)
+			return fmt.Errorf("inbounds[%d...strict_route currently supports Windows and Linux", index)
 		}
 	}
 	return nil
@@ -160,33 +160,33 @@ func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) erro
 
 func checkEmbeddedOptions(options option.Options) error {
 	if options.Experimental != nil && options.Experimental.Debug != nil {
-		return errors.New("内嵌核心不允许影响整个 Ackwrap 进程的 experimental.debug")
+		return errors.New("Embedded core does not allow influence over the entire Ackwrap process")
 	}
 	if len(options.NetworkNamespaces) > 0 || options.NTP != nil && options.NTP.WriteToSystem {
-		return errors.New("内嵌核心不支持自定义网络命名空间或 NTP 写入系统时钟")
+		return errors.New("Embedded core does not support custom network naming spaces or NTP writing system clocks")
 	}
 	for _, item := range options.Inbounds {
 		if inbound, ok := item.Options.(*option.HTTPMixedInboundOptions); ok && inbound.SetSystemProxy {
-			return errors.New("内嵌核心不接管系统代理设置")
+			return errors.New("Do not take over system proxy settings from embedded core")
 		}
 	}
 	for _, item := range options.Endpoints {
 		switch endpoint := item.Options.(type) {
 		case *option.TailscaleEndpointOptions:
 			if endpoint.SSHServer != nil && endpoint.SSHServer.Enabled {
-				return errors.New("内嵌核心不支持 Tailscale ssh_server")
+				return errors.New("The embedded core does not support Tailscale ssh_server")
 			}
 		case *option.OpenConnectEndpointOptions:
 			if endpoint.CSD != nil && endpoint.CSD.WrapperPath != "" ||
 				endpoint.HIP != nil && endpoint.HIP.WrapperPath != "" ||
 				endpoint.TNCC != nil && endpoint.TNCC.WrapperPath != "" {
-				return errors.New("内嵌核心不支持 OpenConnect 外部校验脚本（wrapper_path）")
+				return errors.New("The embedded core does not support OpenConnect external verification scripts (wrapper_path)")
 			}
 		}
 		if dialer, ok := item.Options.(option.DialerOptionsWrapper); ok {
 			dialOptions := dialer.TakeDialerOptions()
 			if dialOptions.NetNs != "" || dialOptions.ProtectPath != "" {
-				return errors.New("内嵌核心不支持端点 netns 或 protect_path")
+				return errors.New("The embedded core does not support netns or protect_path on endpoints")
 			}
 		}
 	}
@@ -195,12 +195,12 @@ func checkEmbeddedOptions(options option.Options) error {
 		// verifier. Don't accept a configuration whose pins would be ignored.
 		if naive, ok := item.Options.(*option.NaiveOutboundOptions); ok && naive.TLS != nil &&
 			(len(naive.TLS.CertificateSHA256) > 0 || len(naive.TLS.CertificatePublicKeySHA256) > 0) {
-			return errors.New("NaiveProxy 出站不支持证书固定（tls.certificate_sha256 / tls.certificate_public_key_sha256）")
+			return errors.New("NaiveProxy does not support certificate pinning (tls.certificate_sha256 or tls.certificate_public_key_sha256)")
 		}
 		if dialer, ok := item.Options.(option.DialerOptionsWrapper); ok {
 			dialOptions := dialer.TakeDialerOptions()
 			if dialOptions.NetNs != "" || dialOptions.ProtectPath != "" {
-				return errors.New("内嵌核心不支持出站 netns 或 protect_path")
+				return errors.New("The embedded core does not support netns or protect_path on outbounds")
 			}
 		}
 	}

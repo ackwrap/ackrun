@@ -54,18 +54,18 @@ var (
 
 func (svc *SSHHostService) UploadMCP(ctx context.Context, request model.SSHMCPUploadRequest) (any, error) {
 	if request.Content != nil && request.SourceURL != "" {
-		return nil, sshError("SSH_MCP_INVALID", "content 和 source_url 不能同时提供", nil)
+		return nil, sshError("SSH_MCP_INVALID", "Grant and source_url cannot be supplied simultaneously", nil)
 	}
 	if request.Content != nil {
 		if len(*request.Content) > base64.StdEncoding.EncodedLen(sshMCPMaxContent) {
-			return nil, sshError("SSH_MCP_FILE_LIMIT", "内联文件超过 1 MiB，请使用流式 HTTP 上传或 source_url", nil)
+			return nil, sshError("SSH_MCP_FILE_LIMIT", "Inline files exceeding 1 MiB, use current HTTP to upload or source_url", nil)
 		}
 		content, err := base64.StdEncoding.DecodeString(*request.Content)
 		if err != nil {
-			return nil, sshError("SSH_MCP_INVALID", "content 必须为有效 Base64", nil)
+			return nil, sshError("SSH_MCP_INVALID", "Contact must be effective", nil)
 		}
 		if len(content) > sshMCPMaxContent {
-			return nil, sshError("SSH_MCP_FILE_LIMIT", "内联文件超过 1 MiB，请使用流式 HTTP 上传或 source_url", nil)
+			return nil, sshError("SSH_MCP_FILE_LIMIT", "Inline files exceeding 1 MiB, use current HTTP to upload or source_url", nil)
 		}
 		return svc.UploadMCPStream(ctx, request.SSHMCPTransferRequest, io.NopCloser(bytes.NewReader(content)), int64(len(content)))
 	}
@@ -83,7 +83,7 @@ func validateMCPTransfer(request model.SSHMCPTransferRequest) (string, error) {
 	if request.SHA1 != "" {
 		decoded, err := hex.DecodeString(request.SHA1)
 		if err != nil || len(decoded) != sha1.Size {
-			return "", sshError("SSH_MCP_INVALID", "SHA-1 必须为 40 位十六进制字符串", nil)
+			return "", sshError("SSH_MCP_INVALID", "SHA-1 must be a 40-bit hexadecimal string", nil)
 		}
 	}
 	return remote, nil
@@ -99,7 +99,7 @@ func (svc *SSHHostService) PrepareMCPTransfer(request model.SSHMCPTransferReques
 		return nil, err
 	}
 	if !host.Enabled {
-		return nil, sshError("SSH_HOST_DISABLED", "SSH 主机已停用", nil)
+		return nil, sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
 	method := http.MethodGet
 	headers := map[string]string{"X-SSH-Path": remote}
@@ -190,23 +190,23 @@ func isDisallowedMCPSourceAddress(address netip.Addr) bool {
 
 func (svc *SSHHostService) uploadMCPFromURL(ctx context.Context, request model.SSHMCPTransferRequest, source string, client *http.Client) (*model.SSHMCPTransferResult, error) {
 	if !validMCPSourceURL(source) {
-		return nil, sshError("SSH_MCP_INVALID", "下载来源必须是 HTTP(S) 地址，不能包含用户信息或 fragment", nil)
+		return nil, sshError("SSH_MCP_INVALID", "Download must be from an HTTP(S) address and cannot contain user information or description", nil)
 	}
 	return svc.uploadMCPStream(ctx, request, func(ctx context.Context) (io.ReadCloser, int64, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 		if err != nil {
-			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", "无法创建文件下载请求", nil)
+			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", "Could not create file download request", nil)
 		}
 		response, err := client.Do(req)
 		if err != nil {
 			if errors.Is(err, errMCPSourceAddressDenied) {
-				return nil, 0, sshError("SSH_MCP_INVALID", "source_url 只能解析到公网 IP 地址", nil)
+				return nil, 0, sshError("SSH_MCP_INVALID", "Only public web IP addresses can be parsed for source_url", nil)
 			}
-			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", "无法下载源文件", nil)
+			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", "Could not download source file", nil)
 		}
 		if response.StatusCode != http.StatusOK {
 			_ = response.Body.Close()
-			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", fmt.Sprintf("文件下载返回 HTTP %d", response.StatusCode), nil)
+			return nil, 0, sshError("SSH_MCP_SOURCE_FAILED", fmt.Sprintf("File Download returns HTTP %d", response.StatusCode), nil)
 		}
 		return response.Body, response.ContentLength, nil
 	})
@@ -233,23 +233,23 @@ func (svc *SSHHostService) uploadMCPStream(ctx context.Context, request model.SS
 		files, err := sftp.NewClient(client, sftp.MaxPacketUnchecked(packetSize), sftp.MaxConcurrentRequestsPerFile(concurrency))
 		if err != nil {
 			reprobe = shouldReprobeSFTP(err)
-			return sshError("SSH_MCP_SFTP_FAILED", "无法启动 SFTP", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not start SFTP", err)
 		}
 		defer files.Close()
 		info, err := files.Lstat(remote)
 		if err != nil && !os.IsNotExist(err) {
 			reprobe = shouldReprobeSFTP(err)
-			return sshError("SSH_MCP_SFTP_FAILED", "无法检查远程文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not check remote file", err)
 		}
 		if info != nil && (!request.Overwrite || !info.Mode().IsRegular()) {
-			return sshError("SSH_MCP_FILE_EXISTS", "目标已存在；仅允许显式覆盖普通文件", nil)
+			return sshError("SSH_MCP_FILE_EXISTS", "Target already exists; only visible coverage of normal files is allowed", nil)
 		}
 		extension := "hardlink@openssh.com"
 		if request.Overwrite {
 			extension = "posix-rename@openssh.com"
 		}
 		if _, supported := files.HasExtension(extension); !supported {
-			return sshError("SSH_MCP_SFTP_UNSUPPORTED", "远端 SFTP 不支持安全提交文件所需的 "+extension, nil)
+			return sshError("SSH_MCP_SFTP_UNSUPPORTED", "Remote SFTP does not support secure file submission requirements"+extension, nil)
 		}
 		content, expectedSize, err := openSource(ctx)
 		if err != nil {
@@ -266,14 +266,14 @@ func (svc *SSHHostService) uploadMCPStream(ctx context.Context, request model.SS
 		file, err := files.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
 			reprobe = shouldReprobeSFTP(err)
-			return sshError("SSH_MCP_SFTP_FAILED", "无法创建远程临时文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Cannot create remote temporary file", err)
 		}
 		committed := false
 		defer func() {
 			_ = file.Close()
 			if !committed || !request.Overwrite {
 				if err := files.Remove(temporary); err != nil {
-					logging.Error("ssh_mcp.upload_cleanup", "远程临时文件清理失败: host_id=%d", request.HostID)
+					logging.Error("ssh_mcp.upload_cleanup", "Remote temporary file cleanup failed: host_id=%d", request.HostID)
 				}
 			}
 		}()
@@ -283,7 +283,7 @@ func (svc *SSHHostService) uploadMCPStream(ctx context.Context, request model.SS
 		}
 		if err := file.Chmod(mode); err != nil {
 			reprobe = shouldReprobeSFTP(err)
-			return sshError("SSH_MCP_SFTP_FAILED", "无法设置远程文件权限", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not set remote file permissions", err)
 		}
 		hash := sha1.New()
 		source := &sshMCPUploadSource{Reader: io.TeeReader(content, hash)}
@@ -293,14 +293,14 @@ func (svc *SSHHostService) uploadMCPStream(ctx context.Context, request model.SS
 		closeErr := file.Close()
 		if err != nil || closeErr != nil {
 			reprobe = source.err == nil && ctx.Err() == nil && shouldReprobeSFTP(errors.Join(writeErr, closeErr))
-			return sshError("SSH_MCP_TRANSFER_FAILED", "流式上传中断，原文件未替换", errors.Join(err, closeErr))
+			return sshError("SSH_MCP_TRANSFER_FAILED", "Stream upload aborted, original file not replaced", errors.Join(err, closeErr))
 		}
 		if expectedSize >= 0 && result.Bytes != expectedSize {
-			return sshError("SSH_MCP_TRANSFER_INCOMPLETE", "上传长度不符，原文件未替换", nil)
+			return sshError("SSH_MCP_TRANSFER_INCOMPLETE", "Upload length does not match, original file is not replaced", nil)
 		}
 		result.SHA1 = hex.EncodeToString(hash.Sum(nil))
 		if request.SHA1 != "" && !strings.EqualFold(request.SHA1, result.SHA1) {
-			return sshError("SSH_MCP_CHECKSUM_MISMATCH", "SHA-1 校验失败，原文件未替换", nil)
+			return sshError("SSH_MCP_CHECKSUM_MISMATCH", "SHA-1 verification failed, original file not replaced", nil)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -312,10 +312,10 @@ func (svc *SSHHostService) uploadMCPStream(ctx context.Context, request model.SS
 		}
 		if err != nil {
 			reprobe = shouldReprobeSFTP(err)
-			return sshError("SSH_MCP_SFTP_FAILED", "提交远程文件失败，目标可能已存在", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not commit the remote file. The destination might already exist", err)
 		}
 		committed, result.Success = true, true
-		logging.Info("ssh_mcp.upload", "流式上传完成: host_id=%d bytes=%d", request.HostID, result.Bytes)
+		logging.Info("ssh_mcp.upload", "Fluid upload complete: host_id=%d bytes=%d", request.HostID, result.Bytes)
 		return nil
 	})
 	if reprobe && ctx.Err() == nil && profile != nil && profile.Status != "probing" {
@@ -335,22 +335,22 @@ func (svc *SSHHostService) DownloadMCPStream(ctx context.Context, request model.
 	return svc.withMCPHost(ctx, request.HostID, SSHMCPTransferTimeout, "download", func(ctx context.Context, client *ssh.Client) error {
 		files, err := sftp.NewClient(client)
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法启动 SFTP", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not start SFTP", err)
 		}
 		defer files.Close()
 		file, err := files.Open(remote)
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法打开远程文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not open remote file", err)
 		}
 		defer file.Close()
 		info, err := file.Stat()
 		if err != nil || !info.Mode().IsRegular() || info.Size() < 0 {
-			return sshError("SSH_MCP_SFTP_FAILED", "只能下载普通文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Only regular files can be downloaded", err)
 		}
 		if err := consume(ctx, io.LimitReader(file, info.Size()), info); err != nil {
-			return sshError("SSH_MCP_TRANSFER_FAILED", "流式下载中断", err)
+			return sshError("SSH_MCP_TRANSFER_FAILED", "Stream download aborted", err)
 		}
-		logging.Info("ssh_mcp.download", "流式下载完成: host_id=%d bytes=%d", request.HostID, info.Size())
+		logging.Info("ssh_mcp.download", "Stream download complete: host_id=%d bytes=%d", request.HostID, info.Size())
 		return nil
 	})
 }

@@ -59,7 +59,7 @@ func (h *RouteRuleHandler) Import(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
-			apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_TOO_LARGE", Message: "规则分享码请求体过大"}})
+			apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_TOO_LARGE", Message: "The rule sharing request is too large"}})
 			return
 		}
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_INVALID", Message: err.Error()}})
@@ -309,6 +309,7 @@ func (h *RouteRuleHandler) GeoLookup(c *gin.Context) {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_LOOKUP_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -326,6 +327,7 @@ func (h *RouteRuleHandler) GeoTags(c *gin.Context) {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_TAGS_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -348,6 +350,7 @@ func (h *RouteRuleHandler) GeoDomains(c *gin.Context) {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_DOMAINS_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 

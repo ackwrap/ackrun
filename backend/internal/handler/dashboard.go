@@ -25,6 +25,9 @@ func (handler *DashboardHandler) List(c *gin.Context) {
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_LIST_FAILED", Message: err.Error()}})
 		return
 	}
+	for i := range items {
+		items[i].Description = apiresponse.Message(c, items[i].Description)
+	}
 	c.JSON(http.StatusOK, items)
 }
 
@@ -33,6 +36,9 @@ func (handler *DashboardHandler) CheckUpdates(c *gin.Context) {
 	if err != nil {
 		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{Error: model.APIError{Code: "DASHBOARD_CHECK_FAILED", Message: err.Error()}})
 		return
+	}
+	for i := range items {
+		items[i].Description = apiresponse.Message(c, items[i].Description)
 	}
 	c.JSON(http.StatusOK, items)
 }
@@ -49,6 +55,7 @@ func (handler *DashboardHandler) Install(c *gin.Context) {
 		apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 		return
 	}
+	item.Description = apiresponse.Message(c, item.Description)
 	c.JSON(http.StatusOK, item)
 }
 

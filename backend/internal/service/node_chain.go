@@ -60,7 +60,7 @@ func filterUnavailableNodeChains(nodes []model.ParsedNode) ([]model.ParsedNode, 
 				}
 			}
 			if !valid {
-				reasons[index] = "代理链的前置节点已被过滤或依赖无效，不能降级为直连"
+				reasons[index] = "The upstream node in the proxy chain was filtered or its dependency is invalid. Direct fallback is disabled"
 				available[store.StableNodeUID(node)]--
 				changed = true
 			}
@@ -104,7 +104,7 @@ func applySubscriptionNodeChains(nodes []model.Node, generatedTags map[string]st
 		}
 		chain, err := model.DecodeNodeChain(options)
 		if err != nil {
-			return nil, fmt.Errorf("节点 %s 的代理链元数据无效", node.Name)
+			return nil, fmt.Errorf("Nodes %s  Invalid proxy chain metadata", node.Name)
 		}
 		if chain == nil {
 			continue
@@ -132,11 +132,11 @@ func applySubscriptionNodeChains(nodes []model.Node, generatedTags map[string]st
 					return groupTag(ref), nil
 				}
 			}
-			return "", fmt.Errorf("节点 %s 的代理链依赖缺失、已停用或生成失败", node.Name)
+			return "", fmt.Errorf("Node %s has a missing, disabled, or invalid proxy chain dependency", node.Name)
 		}
 		outbound := byTag[generatedTags[node.UID]]
 		if outbound == nil {
-			return nil, fmt.Errorf("链式节点 %s 未能生成，不能丢弃代理链", node.Name)
+			return nil, fmt.Errorf("Chain Nodes %s  Could not generate, can't discard the agency chain", node.Name)
 		}
 		outbound["detour"], err = resolve(chain.Detour)
 		if err != nil {
@@ -144,7 +144,7 @@ func applySubscriptionNodeChains(nodes []model.Node, generatedTags map[string]st
 		}
 		for _, group := range chain.Groups {
 			if group.Type != "selector" && group.Type != "urltest" || len(group.Outbounds) == 0 {
-				return nil, fmt.Errorf("节点 %s 的代理链分组无效", node.Name)
+				return nil, fmt.Errorf("Nodes %s  Invalid proxy chain group", node.Name)
 			}
 			tag := groupTag(group.ID)
 			if _, exists := groups[tag]; exists {

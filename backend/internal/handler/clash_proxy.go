@@ -51,7 +51,7 @@ func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
 		return
 	}
 	if err := h.core.SelectProxy(group, req.Name); err != nil {
-		logging.Error("core.proxy_selection", "策略组切换失败: %s", err)
+		logging.Error("core.proxy_selection", "Policy group switch failed: %s", err)
 		switch {
 		case errors.Is(err, service.ErrCoreOutboundNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
@@ -64,7 +64,7 @@ func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
 		}
 		return
 	}
-	logging.Info("core.proxy_selection", "核心策略组节点已切换")
+	logging.Info("core.proxy_selection", "Core Policy Group Node Switched")
 	c.Status(http.StatusNoContent)
 }
 

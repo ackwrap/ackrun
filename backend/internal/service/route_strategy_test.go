@@ -119,7 +119,7 @@ func TestRuleModeSkipsOrphanCollectionsAndFailsOnUnconfiguredProxyRule(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := generator.generateOutbounds(); err == nil || !strings.Contains(err.Error(), rule.Name) || !strings.Contains(err.Error(), "策略组") {
+	if _, _, err := generator.generateOutbounds(); err == nil || !strings.Contains(err.Error(), rule.Name) || !strings.Contains(err.Error(), "policy group") {
 		t.Fatalf("expected actionable missing collection error, got %v", err)
 	}
 	if err := db.CreateProxyCollection(&model.ProxyCollection{Name: rule.Name, Type: "selector", SourceType: "manual", ReferencedGroupIDs: "[]", RouteRuleID: rule.ID, RouteRuleIDs: "[" + fmt.Sprint(rule.ID) + "]", NodeUIDs: `["direct"]`, Enabled: false}); err != nil {
@@ -142,7 +142,7 @@ func TestRouteRuleOutboundNameValidation(t *testing.T) {
 	svc := newTestRouteRuleService(t, db)
 
 	for _, name := range []string{"direct", "proxy", "block", "reject", "bypass", "DIRECT"} {
-		if _, err := svc.Create(&model.RouteRuleRequest{Name: name, Enabled: true, RuleType: "domain", Values: []string{"reserved.example"}, Outbound: "direct"}); err == nil || !strings.Contains(err.Error(), "保留") {
+		if _, err := svc.Create(&model.RouteRuleRequest{Name: name, Enabled: true, RuleType: "domain", Values: []string{"reserved.example"}, Outbound: "direct"}); err == nil || !strings.Contains(err.Error(), "reserved outbound tag") {
 			t.Fatalf("reserved name %q was accepted: %v", name, err)
 		}
 	}
@@ -150,20 +150,20 @@ func TestRouteRuleOutboundNameValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Create(&model.RouteRuleRequest{Name: first.Name, Enabled: true, RuleType: "domain", Values: []string{"second.example"}, Outbound: "block"}); err == nil || !strings.Contains(err.Error(), "已存在") {
+	if _, err := svc.Create(&model.RouteRuleRequest{Name: first.Name, Enabled: true, RuleType: "domain", Values: []string{"second.example"}, Outbound: "block"}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("duplicate route rule name was accepted: %v", err)
 	}
 
 	if _, err := db.CreateNodeGroup(&model.NodeGroupRequest{Name: "Group Collision", Type: "selector", FilterInclude: ".*", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Create(&model.RouteRuleRequest{Name: "Group Collision", Enabled: true, RuleType: "domain", Values: []string{"group.example"}, Outbound: "direct"}); err == nil || !strings.Contains(err.Error(), "节点组") {
+	if _, err := svc.Create(&model.RouteRuleRequest{Name: "Group Collision", Enabled: true, RuleType: "domain", Values: []string{"group.example"}, Outbound: "direct"}); err == nil || !strings.Contains(err.Error(), "node group") {
 		t.Fatalf("enabled node-group collision was accepted: %v", err)
 	}
 	if err := db.CreateProxyCollection(&model.ProxyCollection{Name: "Collection Collision", Type: "selector", SourceType: "manual", ReferencedGroupIDs: "[]", RouteRuleIDs: "[]", NodeUIDs: `["direct"]`, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Create(&model.RouteRuleRequest{Name: "Collection Collision", Enabled: true, RuleType: "domain", Values: []string{"collection.example"}, Outbound: "proxy"}); err == nil || !strings.Contains(err.Error(), "策略组") {
+	if _, err := svc.Create(&model.RouteRuleRequest{Name: "Collection Collision", Enabled: true, RuleType: "domain", Values: []string{"collection.example"}, Outbound: "proxy"}); err == nil || !strings.Contains(err.Error(), "policy group") {
 		t.Fatalf("enabled collection collision was accepted: %v", err)
 	}
 }
@@ -183,7 +183,7 @@ func TestProxyCollectionUsesForcedRuleNameForCollisionValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collectionSvc.Create(model.ProxyCollectionRequest{Name: "Ignored", RouteRuleID: collidingRule.ID, Type: "selector", SourceType: "manual", NodeUIDs: []string{"direct"}, Enabled: true}); err == nil || !strings.Contains(err.Error(), "节点组") {
+	if _, err := collectionSvc.Create(model.ProxyCollectionRequest{Name: "Ignored", RouteRuleID: collidingRule.ID, Type: "selector", SourceType: "manual", NodeUIDs: []string{"direct"}, Enabled: true}); err == nil || !strings.Contains(err.Error(), "node group") {
 		t.Fatalf("forced node-group collision was accepted: %v", err)
 	}
 }
@@ -293,7 +293,7 @@ func TestRuleModeGeneratesDirectSelectorRejectAndFallbackFinal(t *testing.T) {
 	if !foundDirect || !foundReject {
 		t.Fatalf("direct/reject route output missing: %+v", rules)
 	}
-	if _, err := generator.appendDirectStrategyOutbounds([]interface{}{map[string]interface{}{"tag": directRule.Name}}, nil); err == nil || !strings.Contains(err.Error(), "冲突") {
+	if _, err := generator.appendDirectStrategyOutbounds([]interface{}{map[string]interface{}{"tag": directRule.Name}}, nil); err == nil || !strings.Contains(err.Error(), "conflict") {
 		t.Fatalf("expected clear direct strategy tag collision, got %v", err)
 	}
 }

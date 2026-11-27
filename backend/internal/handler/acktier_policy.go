@@ -27,7 +27,7 @@ func (h *AckTierCenterHandler) Policy(op client.ControllerPolicyOperation, param
 			body, _ = json.Marshal(env)
 		case c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut:
 			if !readAckTierCenterJSON(c, 512<<10, &body) {
-				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "请提交大小合规的策略 JSON")
+				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Provide a policy JSON document within the size limit")
 				return
 			}
 		}
@@ -35,7 +35,7 @@ func (h *AckTierCenterHandler) Policy(op client.ControllerPolicyOperation, param
 		for i, param := range params {
 			key := c.Param(param)
 			if key == "" || len(key) > 128 || key == "." || key == ".." || strings.ContainsAny(key, "/\\") {
-				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "策略资源标识无效")
+				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid policy resource identifier")
 				return
 			}
 			keys[i] = key
@@ -43,7 +43,7 @@ func (h *AckTierCenterHandler) Policy(op client.ControllerPolicyOperation, param
 		revision := c.Query("revision")
 		if revision != "" {
 			if _, err := time.Parse(time.RFC3339Nano, revision); err != nil {
-				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "草稿版本无效，请刷新后重试")
+				writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid draft version. Refresh and try again")
 				return
 			}
 		}
@@ -52,7 +52,7 @@ func (h *AckTierCenterHandler) Policy(op client.ControllerPolicyOperation, param
 		var upstream *service.AckTierCenterPolicyError
 		switch {
 		case errors.As(err, &upstream):
-			logging.Error("acktier.center."+action, "中心策略操作失败 (%d)", upstream.Status)
+			logging.Error("acktier.center."+action, "AckTier center policy operation failed (%d)", upstream.Status)
 			c.JSON(int(upstream.Status), upstream.Response)
 		case err != nil:
 			writeAckTierCenterFailure(c, action, err)

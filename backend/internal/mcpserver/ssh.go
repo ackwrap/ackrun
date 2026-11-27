@@ -28,40 +28,40 @@ func NewSSHServer(svc *service.SSHHostService, uploads *service.SSHMCPService, d
 	server := mcp.NewServer(&mcp.Implementation{Name: "ackwrap-ssh", Version: buildinfo.Version}, &mcp.ServerOptions{
 		Instructions: instructions,
 	})
-	addTool(server, "ssh_list_servers", "列出可操作的主机，不返回密码或私钥；启用本机访问后包含内置 host_id=-1、connection_mode=local 的本机目标，指 AckWrap 服务所在设备。启用地址隐藏时远程主机只返回脱敏地址。", func(_ context.Context, _ struct{}) (any, error) {
+	addTool(server, "ssh_list_servers", "List available hosts without passwords or private keys. When local access is enabled, host_id=-1 and connection_mode=local identify the device running Ackwrap. When address hiding is enabled, remote host addresses are redacted.", func(_ context.Context, _ struct{}) (any, error) {
 		return svc.ListMCPHosts()
 	})
-	addTool(server, "ssh_list_credentials", "列出可用于主机配置的凭据 ID 和元数据，不返回凭据内容。", func(_ context.Context, _ struct{}) (any, error) {
+	addTool(server, "ssh_list_credentials", "Lists the documented IDs and metadata that can be used for host configurations, without returning the supporting content.", func(_ context.Context, _ struct{}) (any, error) {
 		return svc.ListCredentials()
 	})
-	addTool(server, "ssh_add_server", "添加主机，credential_id 引用已保存凭据；需要启用时设置 enabled=true。", func(_ context.Context, input model.SSHHostRequest) (any, error) {
+	addTool(server, "ssh_add_server", "Add host, credential_id references saved; set enabled = True.", func(_ context.Context, input model.SSHHostRequest) (any, error) {
 		return svc.CreateHost(input)
 	})
-	addTool(server, "ssh_update_server", "完整更新主机配置，先从 ssh_list_servers 获取现有字段；地址已隐藏时设置 keep_host_address=true 并留空 host，保留原地址。其余省略字段会恢复默认值。", func(_ context.Context, input struct {
+	addTool(server, "ssh_update_server", "Replace the host configuration. Read the existing fields with ssh_list_servers first. If the address is hidden, set keep_host_address=true and leave host empty to keep it. Other omitted fields revert to their defaults.", func(_ context.Context, input struct {
 		HostID int64                `json:"host_id"`
 		Config model.SSHHostRequest `json:"config"`
 	}) (any, error) {
 		return svc.UpdateHost(input.HostID, input.Config)
 	})
-	addTool(server, "ssh_delete_server", "删除指定 SSH 主机。", func(_ context.Context, input hostInput) (any, error) {
+	addTool(server, "ssh_delete_server", "Deletes the specified SSH host.", func(_ context.Context, input hostInput) (any, error) {
 		err := svc.DeleteHost(input.HostID)
 		return map[string]any{"success": err == nil}, err
 	})
-	addTool(server, "ssh_test_connection", "测试目标是否可用；本机 host_id=-1 检查本机访问开关，远程主机测试 SSH 连通性，未知 Host Key 需要在 Ackwrap 页面确认。", func(ctx context.Context, input hostInput) (any, error) {
+	addTool(server, "ssh_test_connection", "Test if the target is available; host_id=1 check the access switch, remote host test SSH connectivity, unknown Host Key needs confirmation on the Ackwrap page.", func(ctx context.Context, input hostInput) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		return svc.TestMCPHost(ctx, input.HostID)
 	})
-	addTool(server, "ssh_exec", "在指定主机执行命令，返回 stdout、stderr 和退出码；非零退出码表示失败。timeout 是连接、代理、SSH 握手、创建会话及命令执行共用的总时限，默认 30 秒，最大 600 秒；调用方取消或更早的截止时间仍优先。", func(ctx context.Context, input model.SSHMCPExecRequest) (any, error) {
+	addTool(server, "ssh_exec", "The specified host executes the command, returns the stdout, stderr and exit codes; non-zero exit code means failure. timeout is connected, agent, SSH shakes, creates a common total time for the session and command execution, default 30 seconds, maximum 600 seconds; caller cancels or the earlier deadline still prevails.", func(ctx context.Context, input model.SSHMCPExecRequest) (any, error) {
 		return svc.ExecuteMCP(ctx, input)
 	})
-	addTool(server, "ssh_exec_multi", "逐个在最多 10 台主机执行相同命令，单台失败不影响其余主机。timeout 为每台主机连接至命令结束的总时限，默认 30 秒，最大 600 秒；整次调用仍受调用方截止时间约束。", func(ctx context.Context, input struct {
+	addTool(server, "ssh_exec_multi", "Execute the same command on a case-by-case basis at up to 10 hosts, without prejudice to the remaining hosts.timeout is the total time frame for each host to connect to the end of the command, default 30 seconds, maximum 600 seconds; the call is still subject to the caller's deadline.", func(ctx context.Context, input struct {
 		HostIDs []int64 `json:"host_ids"`
 		Command string  `json:"command"`
 		Timeout int     `json:"timeout,omitempty" jsonschema:"Per-host total timeout in seconds, shared by connection, SSH handshake, session creation and command execution; default 30, maximum 600. The caller's earlier deadline still takes precedence across the entire multi-host call"`
 	}) (any, error) {
 		if len(input.HostIDs) == 0 || len(input.HostIDs) > 10 {
-			return nil, errors.New("必须选择 1 到 10 台 SSH 主机")
+			return nil, errors.New("Must select 1 to 10 SSH hosts")
 		}
 		results := make([]any, 0, len(input.HostIDs))
 		for _, id := range input.HostIDs {
@@ -79,33 +79,33 @@ func NewSSHServer(svc *service.SSHHostService, uploads *service.SSHMCPService, d
 	})
 	for _, action := range []string{"read_file", "list_dir", "stat"} {
 		descriptions := map[string]string{
-			"read_file": "读取所选目标上的 UTF-8 文本，最大 1 MiB。",
-			"list_dir":  "列出所选目标上的目录，最多返回 1000 项，更多时标记 truncated。",
-			"stat":      "读取所选目标上的文件大小、权限和修改时间。",
+			"read_file": "Read UTF-8 text on the selected target, max 1 MiB.",
+			"list_dir":  "Lists the directory on the selected target, returns up to 1000 items, marked more times.",
+			"stat":      "Read the file size, privileges and modification times on the selected target.",
 		}
 		addTool(server, "ssh_"+action, descriptions[action], func(ctx context.Context, input model.SSHMCPFileRequest) (any, error) {
 			return svc.ReadMCPFile(ctx, input, action)
 		})
 	}
-	addTool(server, "ssh_write_file", "在所选目标上写入 UTF-8 文本，最大 1 MiB；覆盖已有文件需要 overwrite=true。", func(ctx context.Context, input model.SSHMCPWriteRequest) (any, error) {
+	addTool(server, "ssh_write_file", "Write UTF-8 text to the selected target, max. 1 MiB; overwrite = True.", func(ctx context.Context, input model.SSHMCPWriteRequest) (any, error) {
 		err := svc.WriteMCPFile(ctx, input, false)
 		return map[string]any{"success": err == nil}, err
 	})
 	addTool(server, "upload_file", sshUploadFileDescription, func(ctx context.Context, input model.SSHMCPTransferRequest) (any, error) {
 		return prepareSSHUpload(ctx, uploads, input)
 	})
-	addTool(server, "ssh_upload", sshUploadFileDescription+" 不传 content/source_url 时与 upload_file 相同。已有公网文件可传 source_url，由 Ackwrap 拉取后流式写入 SSH 主机，私网来源会被拒绝。content 仅为兼容旧客户端的小文件 Base64，解码后最多 1 MiB，大文件禁止使用。", func(ctx context.Context, input model.SSHMCPUploadRequest) (any, error) {
+	addTool(server, "ssh_upload", sshUploadFileDescription+"The same as upload_file when you leave contact/source_url. There are already public files available, source_url, backed by Ackwrap to write to SSH hosts, and private sources will be rejected.content is only small files that fit old clients. Base64, coded up to 1 miB, big files are banned.", func(ctx context.Context, input model.SSHMCPUploadRequest) (any, error) {
 		if input.Content == nil && input.SourceURL == "" {
 			return prepareSSHUpload(ctx, uploads, input.SSHMCPTransferRequest)
 		}
 		return svc.UploadMCP(ctx, input)
 	})
 	if desktopUpload {
-		addTool(server, "ssh_upload_local", "把同机 Windows 本地磁盘上的普通文件流式上传到所选目标。source_path 是运行 Ackwrap 的电脑上的绝对路径，path 是所选目标上的目的路径。需要启用本机 MCP 访问；网络共享或其他设备上的文件请用 upload_file。返回 success、bytes 和 SHA-1。", func(ctx context.Context, input model.SSHMCPDesktopUploadRequest) (any, error) {
+		addTool(server, "ssh_upload_local", "Upload normal file stream from the local Windows disk to the selected target. source_path is the absolute path on the computer that runs Ackwrap, which is the destination path on the selected target. This machine needs MCP access; web-sharing or other device files should be enabled. return to access, bytes and SHA-1.", func(ctx context.Context, input model.SSHMCPDesktopUploadRequest) (any, error) {
 			return svc.UploadMCPFromDesktop(ctx, input)
 		})
 	}
-	addTool(server, "ssh_download", "返回大文件流式 HTTP GET 地址，无总大小限制；客户端需使用同一个 MCP Bearer Token 将响应保存到本地。ready 不表示已下载。仅小文件可用 inline=true 返回 Base64（最大 1 MiB）。", func(ctx context.Context, input model.SSHMCPDownloadRequest) (any, error) {
+	addTool(server, "ssh_download", "Returns the large file stream HTTP GET address, no total size limit; the client needs to save the response to local.ready does not mean downloaded. Only small files can be used inline=true back to Base64 (maximum 1 MiB).", func(ctx context.Context, input model.SSHMCPDownloadRequest) (any, error) {
 		if input.Inline {
 			return svc.ReadMCPFile(ctx, model.SSHMCPFileRequest{HostID: input.HostID, Path: input.Path}, "download")
 		}
@@ -120,13 +120,13 @@ func addTool[Input any](server *mcp.Server, name, description string, call func(
 		payload := map[string]any{"data": value}
 		if err != nil {
 			payload["error"] = toolError(err)
-			logging.Error("ssh_mcp.tool", "MCP 工具调用失败: tool=%s", name)
+			logging.Error("ssh_mcp.tool", "MCP tool call failed: tool=%s", name)
 		} else {
-			logging.Info("ssh_mcp.tool", "MCP 工具调用完成: tool=%s", name)
+			logging.Info("ssh_mcp.tool", "MCP tool call complete: tool=%s", name)
 		}
 		text, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
-			return nil, nil, errors.New("无法编码 MCP 工具结果")
+			return nil, nil, errors.New("Unable to encode MCP tool result")
 		}
 		return &mcp.CallToolResult{IsError: err != nil, Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, payload, nil
 	})
@@ -138,7 +138,7 @@ func toolError(err error) string {
 		return sshErr.Code + ": " + sshErr.Message
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return "MCP 操作已取消或超时"
+		return "MCP operation cancelled or timed out"
 	}
-	return "MCP 操作失败，请检查参数和 Ackwrap 服务状态"
+	return "MCP operation failed, check parameters and Ackwrap service state"
 }

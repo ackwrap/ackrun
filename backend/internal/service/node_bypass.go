@@ -129,11 +129,11 @@ func (s *ConfigGeneratorService) resolveNodeServerBypass(ctx context.Context) (*
 		}
 	}
 	slices.Sort(targets.ipCIDRs)
-	logging.Info("config_generator.node_bypass", "节点服务器排除已更新: 域名 %d，IP %d，未取得真实地址 %d", len(targets.domains), len(targets.ipCIDRs), unresolved)
+	logging.Info("config_generator.node_bypass", "Node server exclusion updated: Domain name %d,IP %d, no real address obtained %d", len(targets.domains), len(targets.ipCIDRs), unresolved)
 	if unresolved > 0 {
 		// Do not make one unreachable subscription endpoint prevent core startup.
 		// The real-DNS rule and domain pre-match bypass remain effective on retry.
-		logging.Error("config_generator.node_bypass", "%d 个节点域名暂未取得真实 IP，保留域名绕过并在下次生成时重试", unresolved)
+		logging.Error("config_generator.node_bypass", "%d Node domain name is not yet acquired IP, keep domain name bypassed and try again at next generation", unresolved)
 	}
 	return targets, nil
 }

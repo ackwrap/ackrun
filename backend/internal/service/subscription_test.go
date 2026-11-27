@@ -123,7 +123,7 @@ func TestApplyNodeFilters(t *testing.T) {
 	if result.NodeCount != 1 || result.Nodes[0].Name != "JP-01" {
 		t.Fatalf("unexpected filtered result: %+v", result)
 	}
-	if len(result.ExcludedNodes) != 1 || result.ExcludedNodes[0].Name != "HK-01" || result.ExcludedNodes[0].Reason != `命中节点过滤规则 "filter hk" (target=name)` {
+	if len(result.ExcludedNodes) != 1 || result.ExcludedNodes[0].Name != "HK-01" || result.ExcludedNodes[0].Reason != `Matched node filter "filter hk" (target=name)` {
 		t.Fatalf("unexpected excluded node records: %+v", result.ExcludedNodes)
 	}
 }

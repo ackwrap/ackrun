@@ -53,7 +53,7 @@ func embeddedRuleSetResolver(content *RouteRuleService, legacyManaged bool) rule
 		}
 		return func(ctx context.Context) ([]byte, error) {
 			if content == nil {
-				return nil, errors.New("内嵌规则集内容服务不可用")
+				return nil, errors.New("Embedded ruleset content service not available")
 			}
 			return ref.load(ctx, content)
 		}, nil
@@ -68,7 +68,7 @@ func parseEmbeddedRuleSetRef(tag, rawURL string, options option.RemoteRuleSet, l
 	parsed, err := url.Parse(rawURL)
 	invalid := func() (embeddedRuleSetRef, bool, error) {
 		if internal {
-			return embeddedRuleSetRef{}, true, errors.New("无效的 Ackwrap 内嵌规则集引用")
+			return embeddedRuleSetRef{}, true, errors.New("Invalid Ackwrap Embedded Ruleset Reference")
 		}
 		return embeddedRuleSetRef{}, false, nil
 	}
@@ -131,10 +131,10 @@ func (ref embeddedRuleSetRef) load(ctx context.Context, svc *RouteRuleService) (
 	var err error
 	var description string
 	if ref.subscriptionID > 0 {
-		description = fmt.Sprintf("规则订阅 %d", ref.subscriptionID)
+		description = fmt.Sprintf("Rule Subscriptions %d", ref.subscriptionID)
 		data, _, err = svc.SubscriptionContent(ctx, ref.subscriptionID)
 	} else {
-		description = "Geo 规则集 " + ref.tag
+		description = "Geo Rulebook" + ref.tag
 		data, _, err = svc.GeneratedGeoRuleSetContentForSource(ctx, ref.tag, ref.source, ref.version, ref.format)
 	}
 	if cause := context.Cause(ctx); cause != nil {
@@ -143,8 +143,8 @@ func (ref embeddedRuleSetRef) load(ctx context.Context, svc *RouteRuleService) (
 	if err != nil {
 		// Upstream download errors may include a private subscription URL.
 		// The old core fetch only exposed the HTTP status, not that body.
-		logging.Error("core.rule_set_content", "无法读取%s", description)
-		return nil, fmt.Errorf("无法读取%s", description)
+		logging.Error("core.rule_set_content", "Unable to read %s", description)
+		return nil, fmt.Errorf("Unable to read %s", description)
 	}
 	return data, nil
 }

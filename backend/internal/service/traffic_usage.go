@@ -49,7 +49,7 @@ func (svc *TrafficUsageService) Start() {
 			}
 		}
 	}()
-	logging.Info("traffic.recording", "本月流量后台统计已启动，采样间隔 30 分钟")
+	logging.Info("traffic.recording", "This month's traffic backstage statistics are active. Sampling time is 30 minutes away.")
 }
 
 func (svc *TrafficUsageService) Close() {
@@ -89,16 +89,16 @@ func (svc *TrafficUsageService) sample(ctx context.Context) {
 	current := svc.lastError
 	svc.mu.Unlock()
 	if current != "" && current != previous {
-		logging.Error("traffic.recording", "本月流量记录失败: %s", current)
+		logging.Error("traffic.recording", "This month's traffic log failed: %s", current)
 	} else if current == "" && previous != "" {
-		logging.Info("traffic.recording", "本月流量记录已恢复")
+		logging.Info("traffic.recording", "This month's traffic log has been restored.")
 	}
 }
 
 func (svc *TrafficUsageService) collect(ctx context.Context) error {
 	now := time.Now().In(svc.location)
 	if err := svc.store.EnsureTrafficMonth(now); err != nil {
-		return fmt.Errorf("初始化本月统计失败: %w", err)
+		return fmt.Errorf("Initialization of this month's statistics failed: %w", err)
 	}
 	if svc.core == nil || ctx.Err() != nil {
 		return nil
@@ -111,7 +111,7 @@ func (svc *TrafficUsageService) collect(ctx context.Context) error {
 		return nil
 	}
 	if err := svc.store.RecordTrafficSample(sample, time.Now().In(svc.location)); err != nil {
-		return fmt.Errorf("保存本月流量失败: %w", err)
+		return fmt.Errorf("Could not save this month's traffic usage: %w", err)
 	}
 	return nil
 }

@@ -8,9 +8,9 @@ import (
 )
 
 func activateDesktopTUNDNS(context.Context, *desktopTUNDNS) (func(), error) {
-	return nil, errors.New("当前平台不支持桌面 TUN DNS")
+	return nil, errors.New("The current platform does not support desktop TUN DNS")
 }
 
 func verifyDesktopTUNDNS(context.Context, *desktopTUNDNS) error {
-	return errors.New("当前平台不支持桌面 TUN DNS")
+	return errors.New("The current platform does not support desktop TUN DNS")
 }

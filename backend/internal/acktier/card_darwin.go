@@ -25,11 +25,11 @@ func runDarwinNetworkCommand(path string, args ...string) error {
 func configureStandaloneCard(name string, self types.PeerNode) error {
 	iface, err := net.InterfaceByName(name)
 	if err != nil {
-		return errors.New("无法定位 AckTier 创建的独立 utun")
+		return errors.New("Unable to locate independent utun created by AckTier")
 	}
 	addrs, err := iface.Addrs()
 	if err != nil {
-		return errors.New("无法读取 AckTier 独立 utun 的地址")
+		return errors.New("Unable to read AckTier address for independent utun")
 	}
 	has := func(wanted netip.Addr) bool {
 		return slices.ContainsFunc(addrs, func(addr net.Addr) bool {
@@ -38,12 +38,12 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 		})
 	}
 	if !self.IPv4.Is4() || !has(self.IPv4) {
-		return errors.New("AckTier 独立 utun 未配置组网 IPv4 地址")
+		return errors.New("AckTier Independent utun Unconfigured Group Network IPv4 Address")
 	}
 	if self.IPv6.IsValid() && !has(self.IPv6) {
 		prefix := netip.PrefixFrom(self.IPv6, types.OverlayIPv6Prefix.Bits())
 		if err := runDarwinNetworkCommand("/sbin/ifconfig", name, "inet6", prefix.Addr().String(), "prefixlen", strconv.Itoa(prefix.Bits()), "alias"); err != nil {
-			return fmt.Errorf("无法添加 AckTier 独立 utun 的 IPv6 地址: %w", err)
+			return fmt.Errorf("Could not add IPv6 address for AckTier standalone utun: %w", err)
 		}
 	}
 	return nil
@@ -51,7 +51,7 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 
 func standaloneDeviceError(err error) error {
 	if strings.Contains(err.Error(), "utun") {
-		return errors.New("AckTier 无法创建 utun 网卡，请检查 Ackwrap 的 root 权限")
+		return errors.New("AckTier could not create the utun interface. Check Ackwrap's root permissions")
 	}
 	return nil
 }

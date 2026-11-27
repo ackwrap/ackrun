@@ -42,7 +42,7 @@ func (svc *NodeGroupService) Update(id int64, req *model.NodeGroupRequest) error
 
 func validateNodeGroupType(groupType string) error {
 	if !isSupportedGroupType(groupType) {
-		return fmt.Errorf("无效的节点组类型: %s", groupType)
+		return fmt.Errorf("Invalid node group type: %s", groupType)
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func (svc *NodeGroupService) setupNodeGroups(req model.NodeGroupQuickSetupReques
 	if manual {
 		action = "node_group.quick_setup"
 	}
-	logging.Info(action, "地域分组开始，参与匹配的启用节点数: %d，订阅筛选: %s，协议筛选: %s", len(allNodes), req.FilterSubscriptions, req.FilterProtocols)
+	logging.Info(action, "Geographical grouping starts with the number of enabled nodes that are matched: %d, Subscription Filter: %s, protocol filter: %s", len(allNodes), req.FilterSubscriptions, req.FilterProtocols)
 
 	// 预设节点组模板（覆盖世界各地）
 	templates := []model.NodeGroupRequest{
@@ -191,7 +191,7 @@ func (svc *NodeGroupService) setupNodeGroups(req model.NodeGroupQuickSetupReques
 		}
 	}
 
-	logging.Info(action, "地域分组完成，创建节点组数: %d，更新节点组数: %d，已存在跳过: %d，创建默认策略组数: %d，默认策略组已存在跳过: %d，参与匹配的启用节点数: %d，订阅筛选: %s，协议筛选: %s", createdCount, updatedCount, skippedExistingCount, strategyCreatedCount, strategySkippedCount, len(allNodes), req.FilterSubscriptions, req.FilterProtocols)
+	logging.Info(action, "Geographical grouping complete, creating nodes: %d, update the node group: %d, Skipped: %d, create the default policy group: %d, the default policy group already exists: %d, the number of enabled nodes that are involved in matching: %d, Subscription Filter: %s, protocol filter: %s", createdCount, updatedCount, skippedExistingCount, strategyCreatedCount, strategySkippedCount, len(allNodes), req.FilterSubscriptions, req.FilterProtocols)
 	return createdCount, nil
 }
 
@@ -330,7 +330,7 @@ func (svc *NodeGroupService) ensureAdBlockRouteRule() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	logging.Info("node_group.quick_setup", "创建系统默认广告拦截规则: %s (geosite category-ads-all)", SystemAdBlockRouteRuleName)
+	logging.Info("node_group.quick_setup", "Create a system default for advertising interception rules: %s (geosite category-ads-all)", SystemAdBlockRouteRuleName)
 	return created.ID, nil
 }
 

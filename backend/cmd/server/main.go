@@ -37,17 +37,17 @@ func loadServerConfig() (serverConfig, error) {
 
 	host, port, err := net.SplitHostPort(config.ListenAddr)
 	if err != nil || port == "" {
-		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR 必须是 host:port 格式: %q", config.ListenAddr)
+		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR must use the host:port format: %q", config.ListenAddr)
 	}
 	if host == "localhost" {
 		return config, nil
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR 主机必须是 IP 地址或 localhost: %q", host)
+		return serverConfig{}, fmt.Errorf("The host in ACKWRAP_LISTEN_ADDR must be an IP address or localhost: %q", host)
 	}
 	if !ip.IsLoopback() && config.APIToken == "" {
-		return serverConfig{}, errors.New("非回环地址监听必须设置 ACKWRAP_API_TOKEN")
+		return serverConfig{}, errors.New("Set ACKWRAP_API_TOKEN to listen on a non-loopback address")
 	}
 	return config, nil
 }
@@ -57,20 +57,20 @@ func main() {
 		force := len(os.Args) == 3 && (os.Args[2] == "--force" || os.Args[2] == "--force-reset")
 		reset := len(os.Args) == 3 && os.Args[2] == "--force-reset"
 		if len(os.Args) != 2 && !force {
-			fmt.Fprintln(os.Stderr, "用法：ackwrap network-repair [--force | --force-reset]")
+			fmt.Fprintln(os.Stderr, "Usage: ackwrap network-repair [--force | --force-reset]")
 			os.Exit(1)
 		}
 		var message string
 		var err error
-		action := "网络修复"
+		action := "Network repair"
 		if reset {
-			action = "强制重置"
+			action = "Forced reset"
 			message, err = service.ResetNetwork(paths.Default())
 		} else {
 			message, err = service.RepairNetwork(paths.Default(), force)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s失败：%s\n", action, strings.Join(strings.Fields(err.Error()), " "))
+			fmt.Fprintf(os.Stderr, "%s Failed:%s", action, strings.Join(strings.Fields(err.Error()), " "))
 			if errors.Is(err, service.ErrNetworkRepairCoreRunning) {
 				os.Exit(2)
 			}

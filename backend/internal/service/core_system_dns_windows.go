@@ -19,14 +19,14 @@ func verifyDesktopTUNDNS(_ context.Context, d *desktopTUNDNS) error {
 	}
 	luid, err := winipcfg.LUIDFromIndex(uint32(iface.Index))
 	if err != nil {
-		return errors.New("无法定位 Windows TUN 网卡的 DNS 配置")
+		return errors.New("Unable to locate DNS configuration for Windows TUN cards")
 	}
 	servers, err := luid.DNS()
 	if err != nil {
-		return errors.New("无法读取 Windows TUN 网卡的 DNS 配置")
+		return errors.New("Unable to read DNS configuration for Windows TUN cards")
 	}
 	if !sameDNSServers(servers, d.servers) {
-		return errors.New("Windows TUN 网卡 DNS 与运行配置不一致")
+		return errors.New("Windows TUN card DNS does not match running configuration")
 	}
 	return nil
 }

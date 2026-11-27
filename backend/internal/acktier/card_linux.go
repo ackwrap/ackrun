@@ -28,12 +28,12 @@ func openStandalonePacketDevice() (client.PacketDevice, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("找不到 /dev/net/tun，OpenWrt 需要安装 kmod-tun")
+			return nil, errors.New("/dev/net/tun was not found. Install kmod-tun on OpenWrt")
 		}
 		if errors.Is(err, os.ErrPermission) {
-			return nil, errors.New("AckTier 无法打开 TUN 网卡，请检查 root 或 CAP_NET_ADMIN 权限")
+			return nil, errors.New("AckTier could not open the TUN interface. Check root or CAP_NET_ADMIN permissions")
 		}
-		return nil, errors.New("无法打开 AckTier 的 Linux TUN 设备")
+		return nil, errors.New("Unable to open Linux TUN device for AckTier")
 	}
 	request, err := unix.NewIfreq(InterfaceName)
 	if err == nil {
@@ -44,12 +44,12 @@ func openStandalonePacketDevice() (client.PacketDevice, error) {
 	if err != nil {
 		_ = unix.Close(fd)
 		if errors.Is(err, syscall.EBUSY) {
-			return nil, errors.New("AckTier 网卡名称已被占用，请先检查同名网卡")
+			return nil, errors.New("The AckTier interface name is already in use")
 		}
 		if errors.Is(err, os.ErrPermission) {
-			return nil, errors.New("AckTier 无法创建 TUN 网卡，请检查 root 或 CAP_NET_ADMIN 权限")
+			return nil, errors.New("AckTier could not create the TUN interface. Check root or CAP_NET_ADMIN permissions")
 		}
-		return nil, errors.New("无法创建 AckTier 的 Linux TUN 网卡")
+		return nil, errors.New("Could not create Linux TUN card for AckTier")
 	}
 	return &linuxPacketDevice{file: os.NewFile(uintptr(fd), path)}, nil
 }
@@ -61,14 +61,14 @@ func (*linuxPacketDevice) MTU() int     { return meshMTU }
 // advertisements must not replace the router's own connected routes.
 func (*linuxPacketDevice) Configure(ipv4, ipv6 netip.Prefix, _ []netip.Prefix) error {
 	if ipv4.Masked() != types.OverlayIPv4Prefix || ipv6.IsValid() && ipv6.Masked() != types.OverlayIPv6Prefix {
-		return errors.New("AckTier 分配了无效的组网地址")
+		return errors.New("AckTier assigns invalid group address")
 	}
 	link, err := netlink.LinkByName(InterfaceName)
 	if err != nil {
-		return errors.New("无法定位 AckTier 独立网卡")
+		return errors.New("Unable to locate AckTier independent web card")
 	}
 	if err := netlink.LinkSetMTU(link, meshMTU); err != nil {
-		return errors.New("无法设置 AckTier 独立网卡的 MTU")
+		return errors.New("Unable to set MTU for AckTier standalone card")
 	}
 	for _, prefix := range []netip.Prefix{ipv4, ipv6} {
 		if !prefix.IsValid() {
@@ -76,17 +76,17 @@ func (*linuxPacketDevice) Configure(ipv4, ipv6 netip.Prefix, _ []netip.Prefix) e
 		}
 		address, err := netlink.ParseAddr(prefix.String())
 		if err != nil {
-			return errors.New("无法解析 AckTier 组网地址")
+			return errors.New("Could not parse the AckTier mesh address")
 		}
 		if prefix.Addr().Is6() {
 			address.Flags = unix.IFA_F_NODAD
 		}
 		if err := netlink.AddrAdd(link, address); err != nil && !errors.Is(err, os.ErrExist) {
-			return errors.New("无法添加 AckTier 组网网卡地址")
+			return errors.New("Unable to add AckTier Group Webcard address")
 		}
 	}
 	if err := netlink.LinkSetUp(link); err != nil {
-		return errors.New("无法启用 AckTier 独立网卡")
+		return errors.New("Unable to enable AckTier independent webcard")
 	}
 	return nil
 }
@@ -110,11 +110,11 @@ func (d *linuxPacketDevice) Close() error {
 func configureStandaloneCard(name string, self types.PeerNode) error {
 	iface, err := net.InterfaceByName(name)
 	if err != nil || iface.Flags&net.FlagUp == 0 || iface.MTU != meshMTU {
-		return errors.New("AckTier 独立网卡未就绪，请检查 TUN 权限")
+		return errors.New("The dedicated AckTier interface is not ready. Check TUN permissions")
 	}
 	addresses, err := iface.Addrs()
 	if err != nil {
-		return errors.New("无法读取 AckTier 独立网卡地址")
+		return errors.New("Could not read addresses from the AckTier interface")
 	}
 	hasOverlay := func(addr netip.Addr, network netip.Prefix) bool {
 		return slices.ContainsFunc(addresses, func(local net.Addr) bool {
@@ -123,10 +123,10 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 		})
 	}
 	if !hasOverlay(self.IPv4, types.OverlayIPv4Prefix) {
-		return errors.New("AckTier 独立网卡未配置组网 IPv4 地址")
+		return errors.New("AckTier Independent Card Unconfigured Group Network IPv4 Address")
 	}
 	if self.IPv6.IsValid() && !hasOverlay(self.IPv6, types.OverlayIPv6Prefix) {
-		return errors.New("AckTier 独立网卡未配置组网 IPv6 地址")
+		return errors.New("AckTier Independent Card Unconfigured Group Network IPv6 Address")
 	}
 	return nil
 }

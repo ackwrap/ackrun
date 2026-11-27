@@ -169,7 +169,7 @@ func TestProtectedPublicationRejectsLastDeviceRemoval(t *testing.T) {
 		}
 	}
 	savePolicyCandidate(t, g)
-	if _, err := core.ReloadConfig(); err == nil || !strings.Contains(err.Error(), "不能应用没有设备规则") {
+	if _, err := core.ReloadConfig(); err == nil || !strings.Contains(err.Error(), "requires device rules") {
 		t.Fatalf("reload silently removed the last device scope: %v", err)
 	}
 	requireGuardSources(t, firewall, initial)
@@ -191,7 +191,7 @@ func TestProtectedPublicationPreservesUnionOnNarrowFailure(t *testing.T) {
 		t.Fatalf("explicit stopped reload lost pending switch: %v", err)
 	}
 	nft.failApply = true
-	if err := core.finishCoreLaunch(plan); err == nil || !strings.Contains(err.Error(), "收窄设备防护失败") {
+	if err := core.finishCoreLaunch(plan); err == nil || !strings.Contains(err.Error(), "Could not narrow device protection") {
 		t.Fatalf("narrowing failure hidden: %v", err)
 	}
 	requireGuardSources(t, firewall, prior)

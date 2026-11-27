@@ -93,10 +93,10 @@ func (svc *NodeService) ExitIP(ctx context.Context, uid string, geoProvider stri
 	nodeIP, err := traceroute.ResolveTarget(lookupCtx, node.Server)
 	if err != nil {
 		reason := "dns_resolution"
-		message := "节点地址解析失败，请检查节点域名和 DNS 设置"
+		message := "The node address resolution failed. Check the node domain name and DNS settings"
 		if isNodeExitIPTimeout(err) {
 			reason = "timeout"
-			message = "节点地址解析超时，请检查 DNS 和网络连接"
+			message = "Node Address Parsing Timeout, check DNS and Network Connection"
 		}
 		return nil, newNodeExitIPFailure("node_resolution", reason, message, 0, 0, err)
 	}
@@ -111,7 +111,7 @@ func (svc *NodeService) ExitIP(ctx context.Context, uid string, geoProvider stri
 
 	exitIP, err := svc.probeExitIP(lookupCtx, node, nodeIP.To4() == nil)
 	if err != nil {
-		return nil, fmt.Errorf("通过节点查询出口 IP 失败: %w", err)
+		return nil, fmt.Errorf("Could not look up the exit IP through the node: %w", err)
 	}
 	matched := nodeIP.Equal(exitIP)
 	response := &model.NodeExitIPResponse{
@@ -145,7 +145,7 @@ func (svc *NodeService) lookupLocalExitGeo(ip net.IP) (traceroute.GeoData, error
 	}
 	assets, err := svc.store.ListGeoAssets()
 	if err != nil {
-		return traceroute.GeoData{}, errors.New("读取本地 GeoIP 状态失败")
+		return traceroute.GeoData{}, errors.New("Failed to read local GeoIP status")
 	}
 	for _, asset := range assets {
 		if asset.Type != "geoip" || strings.TrimSpace(asset.LocalPath) == "" {
@@ -153,41 +153,41 @@ func (svc *NodeService) lookupLocalExitGeo(ip net.IP) (traceroute.GeoData, error
 		}
 		reader, err := geoquery.OpenGeoIP(asset.LocalPath)
 		if err != nil {
-			return traceroute.GeoData{}, errors.New("本地 GeoIP 数据库无法读取，请重新同步")
+			return traceroute.GeoData{}, errors.New("Local GeoIP database not readable, please resynchronise")
 		}
 		address, parseErr := netip.ParseAddr(ip.String())
 		if parseErr != nil {
 			reader.Close()
-			return traceroute.GeoData{}, errors.New("本地 GeoIP 查询地址无效")
+			return traceroute.GeoData{}, errors.New("Invalid local GeoIP query address")
 		}
 		countryCode := reader.Lookup(address.Unmap())
 		reader.Close()
 		if countryCode == "unknown" {
-			return traceroute.GeoData{}, errors.New("本地 GeoIP 数据库未匹配到归属")
+			return traceroute.GeoData{}, errors.New("Local GeoIP database does not match attribution")
 		}
-		source := "geoip.db（本地回退）"
+		source := "(local retreat)"
 		if asset.Source == model.GeoSourceLoyalsoldier {
-			source = "Loyalsoldier GeoIP（本地回退）"
+			source = "Loyalsoldier GeoIP (local fallback)"
 		}
 		return traceroute.GeoDataFromCountryCode(countryCode, source), nil
 	}
-	return traceroute.GeoData{}, errors.New("本地 GeoIP 数据库不可用，请先在规则管理中同步 GeoIP")
+	return traceroute.GeoData{}, errors.New("Local GeoIP database is not available, please sync it with the rule management")
 }
 
 func onlineGeoErrorMessage(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "在线 Geo 查询超时"
+		return "Online Geo queries timed out"
 	}
 	var networkError net.Error
 	if errors.As(err, &networkError) && networkError.Timeout() {
-		return "在线 Geo 查询超时"
+		return "Online Geo queries timed out"
 	}
-	return "在线 Geo 查询失败"
+	return "Online Geo query failed"
 }
 
 func describeCoreExitIPFailure(stage string, reason string, coreStatus int, upstreamStatus int) error {
 	if coreStatus == http.StatusGatewayTimeout {
-		return newNodeExitIPFailure("timeout", "timeout", "sing-box 出口 IP 检测超时", coreStatus, 0, nil)
+		return newNodeExitIPFailure("timeout", "timeout", "sing-box exit IP check timed out", coreStatus, 0, nil)
 	}
 	stage = normalizeNodeExitIPStage(stage)
 	reason, message := describeNodeExitIPReason(stage, reason, upstreamStatus)
@@ -206,50 +206,50 @@ func normalizeNodeExitIPStage(stage string) string {
 func describeNodeExitIPReason(stage string, reason string, upstreamStatus int) (string, string) {
 	switch reason {
 	case "dns_resolution":
-		return reason, "目标节点无法解析所需域名，请检查节点 DNS 和网络设置"
+		return reason, "The target node cannot resolve the required domain name. Please check the node DNS and the network settings"
 	case "tls_certificate":
-		return reason, "目标节点连接出口 IP 服务时 TLS 证书校验失败，请检查系统时间和证书链"
+		return reason, "Check system time and certificate chain when target node connects to export IP service"
 	case "tls_handshake":
-		return reason, "目标节点连接出口 IP 服务时 TLS 握手失败，可能存在协议干扰或 TLS 不兼容"
+		return reason, "TLS handshake failed when the node connected to the exit IP service. Check for protocol interference or TLS incompatibility"
 	case "connection_refused":
-		return reason, "目标节点的连接被远端拒绝"
+		return reason, "The connection to the target node was rejected at a remote end"
 	case "network_unreachable":
-		return reason, "目标节点返回网络不可达或无可用路由"
+		return reason, "Target node returned to network unreachable or no available route"
 	case "connection_reset":
-		return reason, "目标节点的连接被远端重置"
+		return reason, "The connection to the target node has been reset at a remote end"
 	case "connection_closed":
-		return reason, "目标节点的连接被意外关闭"
+		return reason, "The connection to the target node was unexpectedly closed"
 	case "outbound_authentication":
-		return reason, "目标节点认证失败，请检查节点凭据和协议参数"
+		return reason, "Target node authentication failed, check the node certificate and protocol parameters"
 	case "protocol_handshake":
-		return reason, "目标节点协议握手失败，请检查节点协议参数"
+		return reason, "Target node protocol handshake failed. Check the node protocol parameters"
 	case "timeout":
-		return reason, "目标节点出口 IP 检测超时"
+		return reason, "The node exit IP check timed out"
 	case "upstream_http_status":
 		if upstreamStatus >= 100 && upstreamStatus <= 599 {
-			return reason, fmt.Sprintf("出口 IP 服务通过该节点返回 HTTP %d", upstreamStatus)
+			return reason, fmt.Sprintf("The exit IP service returned HTTP %d through this node", upstreamStatus)
 		}
-		return reason, "出口 IP 服务通过该节点返回异常 HTTP 状态"
+		return reason, "Export IP service returns abnormal HTTP status by this node"
 	case "read_response":
-		return reason, "读取出口 IP 服务响应失败"
+		return reason, "Failed to read export IP service response"
 	case "response_too_large":
-		return reason, "出口 IP 服务响应超过大小限制"
+		return reason, "Export IP service response exceeding size limit"
 	case "invalid_response":
-		return reason, "出口 IP 服务响应格式无效，未找到有效 IP"
+		return reason, "The exit IP service returned an invalid response format without a valid IP address"
 	case "address_family":
-		return reason, "出口 IP 服务返回的 IPv4/IPv6 地址族与节点不一致"
+		return reason, "The exit IP service returned an address family that differs from the node's requested family"
 	case "connection_failed":
-		return reason, "目标节点无法连接出口 IP 服务，核心未识别出更具体的网络错误"
+		return reason, "The target node cannot connect to the export IP service, the core does not recognize more specific network errors"
 	}
 	switch stage {
 	case "http_status":
-		return "upstream_http_status", "出口 IP 服务通过该节点返回异常 HTTP 状态"
+		return "upstream_http_status", "Export IP service returns abnormal HTTP status by this node"
 	case "read_response", "response_too_large", "invalid_response", "address_family":
 		return describeNodeExitIPReason(stage, stage, upstreamStatus)
 	case "timeout":
-		return "timeout", "目标节点出口 IP 检测超时"
+		return "timeout", "The node exit IP check timed out"
 	default:
-		return "connection_failed", "sing-box 无法通过目标节点访问出口 IP 服务，当前核心未返回具体原因"
+		return "connection_failed", "sing-box cannot access export IP services via target node, the current core does not return for specific reasons"
 	}
 }
 

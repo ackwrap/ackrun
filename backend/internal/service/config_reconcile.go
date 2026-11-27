@@ -57,7 +57,7 @@ func (svc *ConfigReconcileService) Trigger(reason string) {
 		svc.timer.Stop()
 	}
 	svc.timer = time.AfterFunc(svc.debounce, svc.runPending)
-	logging.Info("config.reconcile", "已安排配置协调: %s", reason)
+	logging.Info("config.reconcile", "Configuration coordination has been arranged: %s", reason)
 }
 
 func (svc *ConfigReconcileService) runPending() {
@@ -82,18 +82,18 @@ func (svc *ConfigReconcileService) reconcile(reason string) {
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
 
-	logging.Info("config.reconcile", "开始配置协调: %s", reason)
+	logging.Info("config.reconcile", "Starting configuration reconciliation: %s", reason)
 	svc.broadcast("started", reason, "")
 	result, err := svc.generator.ReconcileCurrent()
 	if err != nil {
-		svc.fail(reason, fmt.Errorf("配置协调失败: %w", err))
+		svc.fail(reason, fmt.Errorf("Configuration coordination failed: %w", err))
 		return
 	}
 	if !result.Valid {
-		svc.fail(reason, fmt.Errorf("配置校验失败: %s", result.Error))
+		svc.fail(reason, fmt.Errorf("Configuration verification failed: %s", result.Error))
 		return
 	}
-	logging.Info("config.reconcile", "配置协调完成: %s", reason)
+	logging.Info("config.reconcile", "Configuration coordination completed: %s", reason)
 	svc.broadcast("succeeded", reason, "")
 }
 

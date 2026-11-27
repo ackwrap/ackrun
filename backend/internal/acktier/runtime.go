@@ -23,7 +23,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		return nil, err
 	}
 	if statePath == "" {
-		return nil, errors.New("缺少 AckTier 节点状态路径")
+		return nil, errors.New("Missing AckTier Node Status Path")
 	}
 	dialer, closeUnderlay, err := prepareUnderlay(baseDialer)
 	if err != nil {
@@ -32,7 +32,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	listener := net.ListenConfig{Control: dialer.Control}
 	conn, err := listener.ListenPacket(ctx, "udp", cfg.UDPListen)
 	if err != nil {
-		return nil, errors.Join(errors.New("无法打开 AckTier 的 UDP 传输套接字"), closeUnderlay())
+		return nil, errors.Join(errors.New("Unable to open UDP transfer package for AckTier"), closeUnderlay())
 	}
 	transport := &http.Transport{
 		DialContext:           dialer.DialContext,
@@ -78,7 +78,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		if deviceErr := standaloneDeviceError(err); deviceErr != nil {
 			return nil, errors.Join(deviceErr, cleanupErr)
 		}
-		return nil, errors.Join(errors.New("无法初始化 AckTier 节点状态或所有者信任"), cleanupErr)
+		return nil, errors.Join(errors.New("Could not initialize AckTier node state or owner trust"), cleanupErr)
 	}
 	closeNode := func() error {
 		closeErr := node.Close()
@@ -100,7 +100,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		if joinCtx.Err() != nil {
 			return nil, errors.Join(joinCtx.Err(), closeNode())
 		}
-		return nil, errors.Join(errors.New("AckTier 控制服务连接、组网授权或网卡配置失败"), closeNode())
+		return nil, errors.Join(errors.New("AckTier Control Service Connection, Group Authorization or Card Configuration Failed"), closeNode())
 	}
 	if err := joinCtx.Err(); err != nil {
 		return nil, errors.Join(err, closeNode())

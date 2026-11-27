@@ -20,6 +20,6 @@ func (h *InstallerHandler) GetStatus(c *gin.Context) {
 
 func (h *InstallerHandler) Install(c *gin.Context) {
 	apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
-		Error: model.APIError{Code: "INSTALL_FAILED", Message: "内嵌核心无法独立安装或更新，请更新 Ackwrap"},
+		Error: model.APIError{Code: "INSTALL_FAILED", Message: "Update Ackwrap to update its embedded core"},
 	})
 }

@@ -11,7 +11,7 @@ const (
 	coreReadinessProbeInterval  = 100 * time.Millisecond
 )
 
-var errCoreExitedDuringStartup = errors.New("sing-box 在启动就绪前退出")
+var errCoreExitedDuringStartup = errors.New("sing-box exit before start-up readiness")
 
 func coreStartupContext(processExited <-chan struct{}) (context.Context, context.CancelFunc) {
 	deadlineContext, cancelDeadline := context.WithTimeout(context.Background(), coreStartupReadinessTimeout)

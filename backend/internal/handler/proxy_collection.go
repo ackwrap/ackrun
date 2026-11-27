@@ -42,13 +42,13 @@ func (h *ProxyCollectionHandler) Create(c *gin.Context) {
 func (h *ProxyCollectionHandler) Get(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的集合 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid collection ID"}})
 		return
 	}
 
 	result, err := h.service.Get(id)
 	if err != nil {
-		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "NOT_FOUND", Message: "集合不存在"}})
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "NOT_FOUND", Message: "Collection not found"}})
 		return
 	}
 
@@ -83,7 +83,7 @@ func (h *ProxyCollectionHandler) Reorder(c *gin.Context) {
 func (h *ProxyCollectionHandler) Update(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的集合 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid collection ID"}})
 		return
 	}
 
@@ -98,7 +98,7 @@ func (h *ProxyCollectionHandler) Update(c *gin.Context) {
 		return
 	}
 
-	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "代理集合已更新"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Proxy collection updated"})
 }
 
 func writeProxyCollectionMutationError(c *gin.Context, fallbackCode string, err error) {
@@ -122,7 +122,7 @@ func writeProxyCollectionMutationError(c *gin.Context, fallbackCode string, err 
 func (h *ProxyCollectionHandler) Delete(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的集合 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid collection ID"}})
 		return
 	}
 
@@ -131,14 +131,14 @@ func (h *ProxyCollectionHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "代理集合已删除"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Proxy collection deleted"})
 }
 
 // ToggleEnabled 切换启用状态
 func (h *ProxyCollectionHandler) ToggleEnabled(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的集合 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid collection ID"}})
 		return
 	}
 
@@ -147,13 +147,13 @@ func (h *ProxyCollectionHandler) ToggleEnabled(c *gin.Context) {
 		return
 	}
 
-	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "状态已更新"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Status updated"})
 }
 
 func (h *ProxyCollectionHandler) Test(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
-		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的集合 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid collection ID"}})
 		return
 	}
 	result, err := h.service.Test(id)

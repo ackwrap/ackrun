@@ -128,7 +128,7 @@ func TestDeviceOffloadChecksAgreeAcrossLifecycles(t *testing.T) {
 	}
 	n.flowtables[0]["family"] = "inet"
 	for _, err := range []error{g.Verify(sources, nil), g.Apply(sources, nil), dns.Activate(sources)} {
-		if err == nil || !strings.Contains(err.Error(), "已有卸载连接") {
+		if err == nil || !strings.Contains(err.Error(), "offloaded connections") {
 			t.Fatalf("lifecycle missed a conflicting flowtable: %v", err)
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
-var errTransitionProtectionUnsupported = errors.New("当前环境不支持自动重启防泄漏保护")
+var errTransitionProtectionUnsupported = errors.New("The current environment does not support automatic re-launching of leak protection")
 
 // The independent firewall table must outlive sing-box's own route/fw4 cleanup.
 // Callers hold lifecycleMu. Without a ready recovered core, it remains in place.
@@ -57,12 +57,12 @@ func (svc *SingboxService) protectCoreTransition(candidate activeTUNState) error
 				return checkErr
 			}
 			if !required {
-				logging.Info("core.network_guard.skip", "跳过当前环境不支持的临时防泄漏保护，继续核心操作（不保证切换期间阻断）: %v", err)
+				logging.Info("core.network_guard.skip", "Skip interim leak protection not supported by the current environment and continue core operations (no guaranteed cut-off during switching): %v", err)
 				return nil
 			}
 		}
-		logging.Error("core.network_guard", "无法启用防泄漏保护，取消停止核心: %v", err)
-		return fmt.Errorf("启用重启防泄漏保护失败，核心未停止: %w", err)
+		logging.Error("core.network_guard", "Unable to activate leak protection and cancel core: %v", err)
+		return fmt.Errorf("Enabled to restart leak protection failed, core not stopped: %w", err)
 	}
 	return nil
 }
@@ -103,8 +103,8 @@ func (svc *SingboxService) releaseCoreTransition() error {
 		return nil
 	}
 	if err := svc.transitionGuard.Disable(); err != nil {
-		logging.Error("core.network_guard", "核心已就绪，但解除防泄漏保护失败: %v", err)
-		return fmt.Errorf("解除重启防泄漏保护失败: %w", err)
+		logging.Error("core.network_guard", "The core is ready, but the leak protection has failed: %v", err)
+		return fmt.Errorf("Unable to restart leak protection: %w", err)
 	}
 	return nil
 }

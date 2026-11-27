@@ -55,7 +55,7 @@ func (h *NodeGroupHandler) Create(c *gin.Context) {
 	if err != nil {
 		if isNodeGroupNameConflict(err) {
 			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
-				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "节点组名称已存在"},
+				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "A node group with this name already exists"},
 			})
 			return
 		}
@@ -80,7 +80,7 @@ func (h *NodeGroupHandler) Update(c *gin.Context) {
 	if err := h.svc.Update(id, &req); err != nil {
 		if isNodeGroupNameConflict(err) {
 			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
-				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "节点组名称已存在"},
+				Error: model.APIError{Code: "NODE_GROUP_NAME_EXISTS", Message: "A node group with this name already exists"},
 			})
 			return
 		}

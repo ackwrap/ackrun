@@ -20,7 +20,7 @@ func RegisterAckTierCenterRoutes(r *gin.Engine, center *service.AckTierCenterSer
 		c.Header("Cache-Control", "no-store")
 		if localAccess && !isLoopbackHost(c.Request.Host) {
 			apiresponse.AbortJSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
-				Code: "ACKTIER_CENTER_LOCAL_ONLY", Message: "中心管理需要通过本机地址或已认证的 Ackrun 访问",
+				Code: "ACKTIER_CENTER_LOCAL_ONLY", Message: "Center management requires local access or authentication with Ackrun",
 			}})
 		}
 	})

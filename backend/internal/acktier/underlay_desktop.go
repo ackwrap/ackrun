@@ -22,20 +22,20 @@ func prepareUnderlay(dialer net.Dialer) (net.Dialer, func() error, error) {
 	log := logger.NOP()
 	monitor, err := tun.NewNetworkUpdateMonitor(log)
 	if err != nil {
-		return net.Dialer{}, nil, errors.New("AckTier 无法监控系统网络接口")
+		return net.Dialer{}, nil, errors.New("AckTier cannot monitor system network interfaces")
 	}
 	defaultRoute, err := tun.NewDefaultInterfaceMonitor(monitor, log, tun.DefaultInterfaceMonitorOptions{
 		InterfaceFinder: new(control.DefaultInterfaceFinder),
 	})
 	if err != nil {
-		return net.Dialer{}, nil, errors.Join(errors.New("AckTier 无法查找系统默认网卡"), monitor.Close())
+		return net.Dialer{}, nil, errors.Join(errors.New("AckTier cannot find system default netcards"), monitor.Close())
 	}
 	closeMonitor := func() error { return errors.Join(defaultRoute.Close(), monitor.Close()) }
 	if err := monitor.Start(); err != nil {
-		return net.Dialer{}, nil, errors.Join(errors.New("AckTier 无法启动系统网络监控"), closeMonitor())
+		return net.Dialer{}, nil, errors.Join(errors.New("AckTier cannot initiate system network monitoring"), closeMonitor())
 	}
 	if err := defaultRoute.Start(); err != nil {
-		return net.Dialer{}, nil, errors.Join(errors.New("AckTier 无法查找系统默认网卡"), closeMonitor())
+		return net.Dialer{}, nil, errors.Join(errors.New("AckTier cannot find system default netcards"), closeMonitor())
 	}
 	dialer.Control = func(network, address string, conn syscall.RawConn) error {
 		endpoint, _ := netip.ParseAddrPort(address)

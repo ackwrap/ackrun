@@ -47,11 +47,11 @@ func NewAckTierCenterService(cfg AckTierCenterConfig) (*AckTierCenterService, er
 		return nil, nil
 	}
 	if cfg.URL == "" || cfg.ControllerDir == "" {
-		return nil, errors.New("请同时配置 ACKWRAP_ACKTIER_CENTER_URL 和 ACKWRAP_ACKTIER_CONTROLLER_DIR")
+		return nil, errors.New("Please configure ACKWRAP_ACKTIER_CENTER_URL and ACKWRAP_ACKTIER_CONTROLLER_DIR")
 	}
 	endpoint := acktier.Config{ServerURL: cfg.URL}
 	if err := endpoint.Validate(); err != nil {
-		return nil, fmt.Errorf("中心管理地址无效：%w", err)
+		return nil, fmt.Errorf("The management address of the centre is invalid:%w", err)
 	}
 
 	// Read the two files emitted by `acktier owner controller-init`.
@@ -63,7 +63,7 @@ func NewAckTierCenterService(cfg AckTierCenterConfig) (*AckTierCenterService, er
 	}
 	defer clear(signer.Seed)
 	if len(signer.Seed) != ed25519.SeedSize {
-		return nil, errors.New("控制端签名文件无效")
+		return nil, errors.New("The control-end signature file is invalid")
 	}
 	var trust struct {
 		NetworkID string `json:"networkId"`
@@ -74,7 +74,7 @@ func NewAckTierCenterService(cfg AckTierCenterConfig) (*AckTierCenterService, er
 	}
 	privateKey := ed25519.NewKeyFromSeed(signer.Seed)
 	if strings.TrimSpace(trust.NetworkID) == "" || trust.PublicKey != hex.EncodeToString(privateKey.Public().(ed25519.PublicKey)) {
-		return nil, errors.New("控制端信任文件与签名文件不匹配")
+		return nil, errors.New("Control-end trust file does not match signed file")
 	}
 	httpClient, err := newAckTierCenterHTTPClient(cfg.TLSCAFile)
 	if err != nil {
@@ -90,17 +90,17 @@ func readControllerFile(dir, name string, out any) error {
 	path := filepath.Join(dir, name)
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return fmt.Errorf("无法读取控制端凭证文件 %s", name)
+		return fmt.Errorf("Could not read control-end voucher file %s", name)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("无法打开控制端凭证文件 %s", name)
+		return fmt.Errorf("Could not open control document file %s", name)
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	defer clear(raw)
 	if err != nil || len(raw) > limit || json.Unmarshal(raw, out) != nil {
-		return fmt.Errorf("控制端凭证文件 %s 格式无效", name)
+		return fmt.Errorf("Controlend voucher file %s  Format Invalid", name)
 	}
 	return nil
 }
@@ -142,11 +142,11 @@ func newAckTierCenterHTTPClient(caFile string) (*http.Client, error) {
 	if caFile != "" {
 		pem, err := os.ReadFile(caFile)
 		if err != nil {
-			return nil, errors.New("无法读取中心 TLS CA 文件")
+			return nil, errors.New("Could not read centre TLS CA file")
 		}
 		tlsConfig.RootCAs = x509.NewCertPool()
 		if !tlsConfig.RootCAs.AppendCertsFromPEM(pem) {
-			return nil, errors.New("中心 TLS CA 文件没有有效证书")
+			return nil, errors.New("Center TLS CA file without valid certificate")
 		}
 	}
 	return &http.Client{
@@ -216,7 +216,7 @@ func (s *AckTierCenterService) CreateKey(ctx context.Context, label string, reus
 	if key.ID == "" || key.Key == "" {
 		return model.AckTierCenterNewKey{}, errors.New("center did not return the created enrollment key")
 	}
-	logging.Info("acktier.center.key.create", "已创建入网申请码")
+	logging.Info("acktier.center.key.create", "Created an online application code")
 	return model.AckTierCenterNewKey{AckTierCenterKey: ackTierCenterKey(key), Key: key.Key}, nil
 }
 
@@ -224,7 +224,7 @@ func (s *AckTierCenterService) RevokeKey(ctx context.Context, id string) error {
 	if err := s.client.RevokeKey(ctx, id); err != nil {
 		return err
 	}
-	logging.Info("acktier.center.key.revoke", "已吊销入网申请码")
+	logging.Info("acktier.center.key.revoke", "Revocation of online application code")
 	return nil
 }
 
@@ -254,6 +254,6 @@ func (s *AckTierCenterService) Publish(ctx context.Context, signed types.OwnerAu
 	if err != nil {
 		return "", err
 	}
-	logging.Info("acktier.center.authorization.publish", "已发布组网授权 v%d", version)
+	logging.Info("acktier.center.authorization.publish", "Grouping Authorisations Issued v %d", version)
 	return strconv.FormatUint(version, 10), nil
 }

@@ -251,7 +251,7 @@ func TestParseSSHSingboxDeployOutput(t *testing.T) {
 		t.Fatalf("unexpected conflict result: %v", err)
 	}
 	_, _, err = parseSSHSingboxDeployOutput([]byte("ACKWRAP_DEPLOY_ERROR\trestart_service\n"), errors.New("exit status 1"))
-	if !errors.As(err, &serviceError) || serviceError.Code != "SSH_SINGBOX_DEPLOY_FAILED" || !strings.Contains(serviceError.Message, "原配置已恢复") {
+	if !errors.As(err, &serviceError) || serviceError.Code != "SSH_SINGBOX_DEPLOY_FAILED" || !strings.Contains(serviceError.Message, "original configuration restored") {
 		t.Fatalf("unexpected rollback failure result: %v", err)
 	}
 	_, _, err = parseSSHSingboxDeployOutput([]byte("ACKWRAP_DEPLOY_ERROR\trestart_service\n"), context.DeadlineExceeded)
@@ -259,7 +259,7 @@ func TestParseSSHSingboxDeployOutput(t *testing.T) {
 		t.Fatalf("unexpected deployment timeout result: %v", err)
 	}
 	_, _, err = parseSSHSingboxDeployOutput([]byte("ACKWRAP_DEPLOY_ERROR\trollback_failed\n"), errors.New("exit status 1"))
-	if !errors.As(err, &serviceError) || !strings.Contains(serviceError.Message, "人工检查") {
+	if !errors.As(err, &serviceError) || !strings.Contains(serviceError.Message, "manually") {
 		t.Fatalf("unexpected failed rollback result: %v", err)
 	}
 	_, _, err = parseSSHSingboxDeployOutput([]byte("ACKWRAP_DEPLOY_ERROR\tdeploy_locked\n"), errors.New("exit status 1"))
@@ -271,7 +271,7 @@ func TestParseSSHSingboxDeployOutput(t *testing.T) {
 		t.Fatalf("unexpected missing installation result: %v", err)
 	}
 	_, _, err = parseSSHSingboxDeployOutput([]byte("ACKWRAP_DEPLOY_OK\tsing-box version 1.13.14\t\nACKWRAP_DEPLOY_ERROR\trollback_failed\n"), errors.New("exit status 130"))
-	if !errors.As(err, &serviceError) || !strings.Contains(serviceError.Message, "人工检查") {
+	if !errors.As(err, &serviceError) || !strings.Contains(serviceError.Message, "manually") {
 		t.Fatalf("successful marker hid a later rollback failure: %v", err)
 	}
 }

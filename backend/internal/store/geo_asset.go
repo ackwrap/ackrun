@@ -92,7 +92,7 @@ func (s *Store) UpdateGeoAssetSyncResult(id int64, localPath string) (*model.Geo
 // SetGeoAssetSyncStateIfCurrent ignores work started for a superseded source or URL.
 func (s *Store) SetGeoAssetSyncStateIfCurrent(item *model.GeoAsset, status, syncError string) (bool, error) {
 	if item == nil {
-		return false, fmt.Errorf("Geo 资源不能为空")
+		return false, fmt.Errorf("Geo resources cannot be empty")
 	}
 	source, err := model.NormalizeGeoSource(item.Source)
 	if err != nil {
@@ -104,7 +104,7 @@ func (s *Store) SetGeoAssetSyncStateIfCurrent(item *model.GeoAsset, status, sync
 
 func (s *Store) UpdateGeoAssetSyncResultIfCurrent(item *model.GeoAsset, localPath string) (bool, error) {
 	if item == nil {
-		return false, fmt.Errorf("Geo 资源不能为空")
+		return false, fmt.Errorf("Geo resources cannot be empty")
 	}
 	source, err := model.NormalizeGeoSource(item.Source)
 	if err != nil {

@@ -30,14 +30,14 @@ func (svc *SSHHostService) ReadMCPFile(ctx context.Context, request model.SSHMCP
 	err = svc.withMCPHost(ctx, request.HostID, 60*time.Second, action, func(ctx context.Context, client *ssh.Client) error {
 		files, err := sftp.NewClient(client)
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法启动 SFTP", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not start SFTP", err)
 		}
 		defer files.Close()
 		switch action {
 		case "list_dir":
 			entries, err := files.ReadDirContext(ctx, remote)
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法列出远程目录", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not list remote directory", err)
 			}
 			sort.Slice(entries, func(i, j int) bool {
 				if entries[i].IsDir() != entries[j].IsDir() {
@@ -57,31 +57,31 @@ func (svc *SSHHostService) ReadMCPFile(ctx context.Context, request model.SSHMCP
 		case "stat":
 			info, err := files.Lstat(remote)
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法读取远程文件信息", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not read remote file metadata", err)
 			}
 			result = mcpFileInfo(info)
 		case "read_file", "download":
 			file, err := files.Open(remote)
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法打开远程文件", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not open remote file", err)
 			}
 			defer file.Close()
 			content, err := io.ReadAll(io.LimitReader(file, sshMCPMaxContent+1))
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "读取远程文件失败", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Failed to read remote files", err)
 			}
 			if len(content) > sshMCPMaxContent {
-				return sshError("SSH_MCP_FILE_LIMIT", "MCP 单次文件传输最大为 1 MiB", nil)
+				return sshError("SSH_MCP_FILE_LIMIT", "MCP single file transfer maximum of 1 MiB", nil)
 			}
 			encoding, text := "utf-8", string(content)
 			if action == "download" {
 				encoding, text = "base64", base64.StdEncoding.EncodeToString(content)
 			} else if !utf8.Valid(content) {
-				return sshError("SSH_MCP_FILE_ENCODING", "文件不是 UTF-8 文本，请使用 ssh_download", nil)
+				return sshError("SSH_MCP_FILE_ENCODING", "File is not UTF-8 text, please use ssh_download", nil)
 			}
 			result = map[string]any{"content": text, "encoding": encoding, "size": len(content)}
 		default:
-			return sshError("SSH_MCP_INVALID", "不支持的文件操作", nil)
+			return sshError("SSH_MCP_INVALID", "Unsupported file operation", nil)
 		}
 		return nil
 	})
@@ -98,17 +98,17 @@ func (svc *SSHHostService) WriteMCPFile(ctx context.Context, request model.SSHMC
 		return err
 	}
 	if len(request.Content) > base64.StdEncoding.EncodedLen(sshMCPMaxContent) {
-		return sshError("SSH_MCP_FILE_LIMIT", "MCP 单次文件传输最大为 1 MiB", nil)
+		return sshError("SSH_MCP_FILE_LIMIT", "MCP single file transfer maximum of 1 MiB", nil)
 	}
 	content := []byte(request.Content)
 	if binary {
 		content, err = base64.StdEncoding.DecodeString(request.Content)
 		if err != nil {
-			return sshError("SSH_MCP_INVALID", "上传内容必须是标准 Base64 编码", nil)
+			return sshError("SSH_MCP_INVALID", "Upload content must be standard Base64 encoding", nil)
 		}
 	}
 	if len(content) > sshMCPMaxContent {
-		return sshError("SSH_MCP_FILE_LIMIT", "MCP 单次文件传输最大为 1 MiB", nil)
+		return sshError("SSH_MCP_FILE_LIMIT", "MCP single file transfer maximum of 1 MiB", nil)
 	}
 	if request.HostID == SSHMCPLocalHostID {
 		_, err := svc.uploadMCPLocal(ctx, model.SSHMCPTransferRequest{HostID: request.HostID, Path: remote, Overwrite: request.Overwrite}, remote, func(context.Context) (io.ReadCloser, int64, error) {
@@ -119,15 +119,15 @@ func (svc *SSHHostService) WriteMCPFile(ctx context.Context, request model.SSHMC
 	return svc.withMCPHost(ctx, request.HostID, 60*time.Second, "write_file", func(_ context.Context, client *ssh.Client) error {
 		files, err := sftp.NewClient(client)
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法启动 SFTP", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not start SFTP", err)
 		}
 		defer files.Close()
 		info, err := files.Lstat(remote)
 		if err != nil && !os.IsNotExist(err) {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法检查远程文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not check remote file", err)
 		}
 		if err == nil && (!request.Overwrite || !info.Mode().IsRegular()) {
-			return sshError("SSH_MCP_FILE_EXISTS", "目标已存在；仅允许显式覆盖普通文件", nil)
+			return sshError("SSH_MCP_FILE_EXISTS", "Target already exists; only visible coverage of normal files is allowed", nil)
 		}
 		suffix, err := randomHex(16)
 		if err != nil {
@@ -136,7 +136,7 @@ func (svc *SSHHostService) WriteMCPFile(ctx context.Context, request model.SSHMC
 		temporary := path.Join(path.Dir(remote), ".ackwrap-mcp-"+suffix)
 		file, err := files.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法创建远程临时文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Cannot create remote temporary file", err)
 		}
 		defer files.Remove(temporary)
 		mode := os.FileMode(0o600)
@@ -145,12 +145,12 @@ func (svc *SSHHostService) WriteMCPFile(ctx context.Context, request model.SSHMC
 		}
 		if err := file.Chmod(mode); err != nil {
 			_ = file.Close()
-			return sshError("SSH_MCP_SFTP_FAILED", "无法设置远程文件权限", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not set remote file permissions", err)
 		}
 		_, writeErr := io.Copy(file, strings.NewReader(string(content)))
 		closeErr := file.Close()
 		if err := errors.Join(writeErr, closeErr); err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "写入远程临时文件失败，原文件未替换", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Writing to a remote temporary file failed, the original file was not replaced", err)
 		}
 		if request.Overwrite {
 			err = files.PosixRename(temporary, remote)
@@ -158,7 +158,7 @@ func (svc *SSHHostService) WriteMCPFile(ctx context.Context, request model.SSHMC
 			err = files.Rename(temporary, remote)
 		}
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "提交远程文件失败，覆盖操作需要服务器支持原子替换", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Failed to submit remote files, overlaying requires server support for atomic replacement", err)
 		}
 		return nil
 	})

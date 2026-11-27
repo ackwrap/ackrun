@@ -29,10 +29,10 @@ func getSSHMCPHost(db *store.Store, hostID int64) (*model.SSHHost, error) {
 		return nil, err
 	}
 	if !cfg.Enabled || !cfg.LocalEnabled {
-		return nil, sshError("SSH_MCP_LOCAL_DISABLED", "本机 MCP 访问未启用，请在 MCP 配置中启用", nil)
+		return nil, sshError("SSH_MCP_LOCAL_DISABLED", "This machine MCP access is not enabled, please enable in the MCP configuration", nil)
 	}
 	host := &model.SSHHost{ID: SSHMCPLocalHostID, Name: cfg.LocalName, ConnectionMode: "local", Enabled: true,
-		HostKeyStatus: "not_required", Tags: []string{}, Notes: "AckWrap 服务所在设备；以 AckWrap 进程用户执行，无需 SSH"}
+		HostKeyStatus: "not_required", Tags: []string{}, Notes: "AckWrap server device; executed as an AckWrap process user without SSH"}
 	if current, err := user.Current(); err == nil {
 		host.Username = current.Username
 	}
@@ -72,18 +72,18 @@ func normalizeMCPPath(hostID int64, value string, allowCurrent bool) (string, er
 	}
 	value = strings.TrimSpace(value)
 	if len(value) > sshMaximumSFTPPathSize || strings.ContainsAny(value, "\x00\r\n") || (value == "" && !allowCurrent) {
-		return "", sshError("SSH_SFTP_INVALID_PATH", "本机路径无效或为空", nil)
+		return "", sshError("SSH_SFTP_INVALID_PATH", "This path is invalid or empty", nil)
 	}
 	if !filepath.IsAbs(value) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", sshError("SSH_SFTP_INVALID_PATH", "无法确定本机主目录，请使用绝对路径", err)
+			return "", sshError("SSH_SFTP_INVALID_PATH", "Could not determine the owner directory, use absolute path", err)
 		}
 		value = filepath.Join(home, value)
 	}
 	value = filepath.Clean(value)
 	if !allowCurrent && filepath.Dir(value) == value {
-		return "", sshError("SSH_SFTP_INVALID_PATH", "目标必须是文件路径", nil)
+		return "", sshError("SSH_SFTP_INVALID_PATH", "Target must be the file path", nil)
 	}
 	return value, nil
 }
@@ -112,9 +112,9 @@ func (svc *SSHHostService) executeMCPLocal(ctx context.Context, request model.SS
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			result.ExitCode = exit.ExitCode()
-			return sshError("SSH_MCP_COMMAND_FAILED", "本机命令返回非零退出码", nil)
+			return sshError("SSH_MCP_COMMAND_FAILED", "This machine commands the return of non-zero exit codes.", nil)
 		}
-		return sshError("SSH_MCP_EXEC_FAILED", "本机命令执行失败", err)
+		return sshError("SSH_MCP_EXEC_FAILED", "The command of this machine failed.", err)
 	})
 	return result, err
 }

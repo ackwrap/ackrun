@@ -16,7 +16,7 @@ func (svc *SingboxService) ClashReadHandler() (http.Handler, error) {
 	}
 	core, ok := run.instance.(*embeddedLibraryInstance)
 	if !ok || core.clashReads == nil {
-		return nil, errors.New("当前核心实例未启用 Clash API")
+		return nil, errors.New("The current core instance is not enabled")
 	}
 	return core.clashReads, nil
 }

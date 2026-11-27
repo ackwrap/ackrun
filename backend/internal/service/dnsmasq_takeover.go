@@ -99,7 +99,7 @@ func parseDNSMasqSnapshot(output string) (dnsmasqOptionsSnapshot, error) {
 		}
 		left, raw, found := strings.Cut(line, "=")
 		if !found {
-			return dnsmasqOptionsSnapshot{}, fmt.Errorf("无法解析 UCI 输出")
+			return dnsmasqOptionsSnapshot{}, fmt.Errorf("Could not parse UCI output")
 		}
 		parts := strings.Split(left, ".")
 		if len(parts) == 2 && parts[0] == "dhcp" && raw == "dnsmasq" {
@@ -116,7 +116,7 @@ func parseDNSMasqSnapshot(output string) (dnsmasqOptionsSnapshot, error) {
 		}
 		values, err := parseUCIWords(raw)
 		if err != nil {
-			return dnsmasqOptionsSnapshot{}, fmt.Errorf("解析 dnsmasq.%s 失败: %w", parts[2], err)
+			return dnsmasqOptionsSnapshot{}, fmt.Errorf("I'm sorry, dnsmasq.%s  Failed: %w", parts[2], err)
 		}
 		section.options[parts[2]] = values
 		if parts[2] == "disabled" {
@@ -132,10 +132,10 @@ func parseDNSMasqSnapshot(output string) (dnsmasqOptionsSnapshot, error) {
 		enabled = append(enabled, name)
 	}
 	if len(enabled) == 0 {
-		return dnsmasqOptionsSnapshot{}, fmt.Errorf("没有启用的 dnsmasq 实例")
+		return dnsmasqOptionsSnapshot{}, fmt.Errorf("No dnsmasq instance enabled")
 	}
 	if len(enabled) != 1 {
-		return dnsmasqOptionsSnapshot{}, fmt.Errorf("检测到 %d 个启用的 dnsmasq 实例，无法安全自动接管", len(enabled))
+		return dnsmasqOptionsSnapshot{}, fmt.Errorf("Detected %d enabled dnsmasq instances. Automatic takeover cannot proceed safely", len(enabled))
 	}
 	name := enabled[0]
 	options := sections[name].options
@@ -149,7 +149,7 @@ func parseDNSMasqSnapshot(output string) (dnsmasqOptionsSnapshot, error) {
 	}
 	if noResolvExists {
 		if len(noResolv) != 1 {
-			return dnsmasqOptionsSnapshot{}, fmt.Errorf("dnsmasq noresolv 配置无效")
+			return dnsmasqOptionsSnapshot{}, fmt.Errorf("Dnsmasq noresolv configuration invalid")
 		}
 		snapshot.NoResolv = noResolv[0]
 	}
@@ -175,13 +175,13 @@ func parseUCIWords(value string) ([]string, error) {
 					index++
 				}
 				if index == len(value) {
-					return nil, fmt.Errorf("引号未闭合")
+					return nil, fmt.Errorf("Quote unclosed")
 				}
 				index++
 			case '\\':
 				index++
 				if index == len(value) {
-					return nil, fmt.Errorf("转义符不完整")
+					return nil, fmt.Errorf("The transposer is incomplete")
 				}
 				word.WriteByte(value[index])
 				index++
@@ -208,7 +208,7 @@ func readDNSMasqTakeoverState(path string) (dnsmasqTakeoverState, bool, error) {
 		return dnsmasqTakeoverState{}, false, err
 	}
 	if state.Version != dnsmasqStateVersion || state.Original.Section == "" || state.Managed.Section != state.Original.Section {
-		return dnsmasqTakeoverState{}, false, fmt.Errorf("dnsmasq 接管状态无效")
+		return dnsmasqTakeoverState{}, false, fmt.Errorf("Dnsmasq invalid take-over status")
 	}
 	return state, true, nil
 }
@@ -262,7 +262,7 @@ func newDNSMasqLifecycle(p *paths.Paths) dnsmasqLifecycle {
 
 func activateDNSMasqAfterReady(ctx context.Context, activate func() error, probe func(context.Context) error) error {
 	if err := waitForCoreReadiness(ctx, probe); err != nil {
-		return fmt.Errorf("等待本地 DNS 就绪失败: %w", err)
+		return fmt.Errorf("Waiting for local DNS readiness failed: %w", err)
 	}
 	return activate()
 }
@@ -307,10 +307,10 @@ func probeLocalDNS(ctx context.Context, address string) error {
 		return err
 	}
 	if read < 12 || binary.BigEndian.Uint16(response[0:2]) != id || binary.BigEndian.Uint16(response[2:4])&0x8000 == 0 {
-		return fmt.Errorf("本地 DNS 返回无效响应")
+		return fmt.Errorf("Local DNS returns invalid response")
 	}
 	if rcode := binary.BigEndian.Uint16(response[2:4]) & 0x000f; rcode != 0 {
-		return fmt.Errorf("本地 DNS 返回错误码 %d", rcode)
+		return fmt.Errorf("Local DNS returned error code %d", rcode)
 	}
 	return nil
 }

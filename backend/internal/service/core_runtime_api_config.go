@@ -92,12 +92,12 @@ func configureCoreRuntimeAPI(data []byte, secret string) ([]byte, error) {
 	}
 	var config map[string]json.RawMessage
 	if err := json.Unmarshal(data, &config); err != nil || config == nil {
-		return nil, errors.New("核心配置必须是 JSON 对象")
+		return nil, errors.New("The core configuration must be a JSON object")
 	}
 	var services []json.RawMessage
 	if raw := config["services"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &services); err != nil {
-			return nil, errors.New("核心运行时 API 服务配置无效")
+			return nil, errors.New("Invalid API service configuration for core running time")
 		}
 	}
 	var retained []json.RawMessage
@@ -110,7 +110,7 @@ func configureCoreRuntimeAPI(data []byte, secret string) ([]byte, error) {
 			Secret string `json:"secret"`
 		}
 		if err := json.Unmarshal(service, &options); err != nil {
-			return nil, errors.New("核心运行时 API 服务配置无效")
+			return nil, errors.New("Invalid API service configuration for core running time")
 		}
 		if options.Type == "api" && (options.Tag == "ackwrap-runtime-api" ||
 			(options.Listen == singboxRuntimeAPIHost && options.Port == singboxRuntimeAPIPort)) {

@@ -39,7 +39,7 @@ func stopLinuxSingboxProcesses(procRoot string, gracefulTimeout, killTimeout tim
 			if errors.Is(err, os.ErrProcessDone) {
 				continue
 			}
-			return fmt.Errorf("无法安全停止 sing-box (pid=%d)，需要可用的 pidfd 进程句柄: %w", pid, err)
+			return fmt.Errorf("Could not safely stop sing-box (pid=%d), requires available pidfd process handles: %w", pid, err)
 		}
 	}
 	for _, process := range processes {
@@ -53,7 +53,7 @@ func stopLinuxSingboxProcesses(procRoot string, gracefulTimeout, killTimeout tim
 		if !running {
 			continue
 		}
-		logging.Info("core.recover", "停止已有 sing-box: pid=%d signal=SIGTERM", pid)
+		logging.Info("core.recover", "Stopped already sing-box: pid=%d signal=SIGTERM", pid)
 		if err := process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
 			return fmt.Errorf("stop sing-box process %d: %w", pid, err)
 		}
@@ -71,7 +71,7 @@ func stopLinuxSingboxProcesses(procRoot string, gracefulTimeout, killTimeout tim
 		if !running {
 			continue
 		}
-		logging.Info("core.recover", "已有 sing-box 未按时退出，强制停止: pid=%d", process.Pid)
+		logging.Info("core.recover", "sing-box has been delayed, forced to stop: pid=%d", process.Pid)
 		if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
 			return fmt.Errorf("kill sing-box process %d: %w", process.Pid, err)
 		}
@@ -79,7 +79,7 @@ func stopLinuxSingboxProcesses(procRoot string, gracefulTimeout, killTimeout tim
 	if stopped, err := waitLinuxSingboxStopped(procRoot, killTimeout); err != nil || stopped {
 		return err
 	}
-	return errors.New("sing-box 进程仍在运行或被其他服务重新拉起")
+	return errors.New("sing-box processes are still running or were restarted by another service")
 }
 
 func verifyPlatformSingboxStopped() error {
@@ -92,7 +92,7 @@ func verifyLinuxSingboxStoppedAt(procRoot string) error {
 		return err
 	}
 	if running {
-		return errors.New("检测到 sing-box 再次运行，可能被其他服务自动拉起，取消恢复")
+		return errors.New("sing-box was detected running again, possibly automatically pulled up by other services, aborting recovery")
 	}
 	return nil
 }

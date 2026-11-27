@@ -33,16 +33,16 @@ func (reader mcpLocalReader) Read(data []byte) (int, error) {
 func openMCPLocalFile(name string) (*os.File, os.FileInfo, error) {
 	info, err := os.Stat(name)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "只能读取普通文件", err)
+		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "Read only normal files", err)
 	}
 	file, err := os.Open(name)
 	if err != nil {
-		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "无法打开本机文件", err)
+		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "Could not open local file", err)
 	}
 	info, err = file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "只能读取普通文件", err)
+		return nil, nil, sshError("SSH_MCP_SFTP_FAILED", "Read only normal files", err)
 	}
 	return file, info, nil
 }
@@ -54,7 +54,7 @@ func (svc *SSHHostService) readMCPLocalFile(ctx context.Context, request model.S
 		case "list_dir":
 			entries, err := os.ReadDir(name)
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法列出本机目录", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Cannot list the directory", err)
 			}
 			sort.SliceStable(entries, func(i, j int) bool { return entries[i].IsDir() && !entries[j].IsDir() })
 			truncated := len(entries) > 1000
@@ -68,7 +68,7 @@ func (svc *SSHHostService) readMCPLocalFile(ctx context.Context, request model.S
 				}
 				info, err := entry.Info()
 				if err != nil {
-					return sshError("SSH_MCP_SFTP_FAILED", "无法读取本机目录项", err)
+					return sshError("SSH_MCP_SFTP_FAILED", "Unable to read directory entry", err)
 				}
 				items = append(items, mcpFileInfo(info))
 			}
@@ -76,7 +76,7 @@ func (svc *SSHHostService) readMCPLocalFile(ctx context.Context, request model.S
 		case "stat":
 			info, err := os.Lstat(name)
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法读取本机文件信息", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not read local file metadata", err)
 			}
 			result = mcpFileInfo(info)
 		case "read_file", "download":
@@ -87,20 +87,20 @@ func (svc *SSHHostService) readMCPLocalFile(ctx context.Context, request model.S
 			defer file.Close()
 			content, err := io.ReadAll(io.LimitReader(mcpLocalReader{ctx, file}, sshMCPMaxContent+1))
 			if err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "读取本机文件失败", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not read the local file", err)
 			}
 			if len(content) > sshMCPMaxContent {
-				return sshError("SSH_MCP_FILE_LIMIT", "内联文件最大为 1 MiB，请使用流式下载", nil)
+				return sshError("SSH_MCP_FILE_LIMIT", "Inline files have a maximum of 1 MiB, download using streaming", nil)
 			}
 			encoding, text := "utf-8", string(content)
 			if action == "download" {
 				encoding, text = "base64", base64.StdEncoding.EncodeToString(content)
 			} else if !utf8.Valid(content) {
-				return sshError("SSH_MCP_FILE_ENCODING", "文件不是 UTF-8 文本，请使用 ssh_download", nil)
+				return sshError("SSH_MCP_FILE_ENCODING", "File is not UTF-8 text, please use ssh_download", nil)
 			}
 			result = map[string]any{"content": text, "encoding": encoding, "size": len(content)}
 		default:
-			return sshError("SSH_MCP_INVALID", "不支持的文件操作", nil)
+			return sshError("SSH_MCP_INVALID", "Unsupported file operation", nil)
 		}
 		return nil
 	})
@@ -112,10 +112,10 @@ func (svc *SSHHostService) uploadMCPLocal(ctx context.Context, request model.SSH
 	err := svc.withMCPOperation(ctx, request.HostID, SSHMCPTransferTimeout, "upload", func(ctx context.Context, _ *model.SSHHost) error {
 		info, err := os.Lstat(name)
 		if err != nil && !os.IsNotExist(err) {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法检查本机目标文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not check this target file", err)
 		}
 		if info != nil && (!request.Overwrite || !info.Mode().IsRegular()) {
-			return sshError("SSH_MCP_FILE_EXISTS", "目标已存在；仅允许显式覆盖普通文件", nil)
+			return sshError("SSH_MCP_FILE_EXISTS", "Target already exists; only visible coverage of normal files is allowed", nil)
 		}
 		content, size, err := openSource(ctx)
 		if err != nil {
@@ -126,31 +126,31 @@ func (svc *SSHHostService) uploadMCPLocal(ctx context.Context, request model.SSH
 		defer stop()
 		file, err := os.CreateTemp(filepath.Dir(name), ".ackwrap-mcp-*")
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "无法创建本机临时文件", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Could not create a local temporary file", err)
 		}
 		temporary := file.Name()
 		defer func() {
 			_ = file.Close()
 			if err := os.Remove(temporary); err != nil && !os.IsNotExist(err) {
-				logging.Error("ssh_mcp.upload_cleanup", "本机临时文件清理失败")
+				logging.Error("ssh_mcp.upload_cleanup", "The temporary file cleanup failed.")
 			}
 		}()
 		if info != nil {
 			if err := file.Chmod(info.Mode().Perm()); err != nil {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法设置本机文件权限", err)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not set permissions for this file", err)
 			}
 		}
 		hash := sha1.New()
 		result.Bytes, err = io.CopyBuffer(file, io.TeeReader(mcpLocalReader{ctx, content}, hash), make([]byte, 64<<10))
 		if err := errors.Join(err, file.Close()); err != nil {
-			return sshError("SSH_MCP_TRANSFER_FAILED", "流式上传中断，原文件未替换", err)
+			return sshError("SSH_MCP_TRANSFER_FAILED", "Stream upload aborted, original file not replaced", err)
 		}
 		if size >= 0 && result.Bytes != size {
-			return sshError("SSH_MCP_TRANSFER_INCOMPLETE", "上传长度不符，原文件未替换", nil)
+			return sshError("SSH_MCP_TRANSFER_INCOMPLETE", "Upload length does not match, original file is not replaced", nil)
 		}
 		result.SHA1 = hex.EncodeToString(hash.Sum(nil))
 		if request.SHA1 != "" && !strings.EqualFold(request.SHA1, result.SHA1) {
-			return sshError("SSH_MCP_CHECKSUM_MISMATCH", "SHA-1 校验失败，原文件未替换", nil)
+			return sshError("SSH_MCP_CHECKSUM_MISMATCH", "SHA-1 verification failed, original file not replaced", nil)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -158,20 +158,20 @@ func (svc *SSHHostService) uploadMCPLocal(ctx context.Context, request model.SSH
 		if request.Overwrite {
 			current, checkErr := os.Lstat(name)
 			if checkErr != nil && !os.IsNotExist(checkErr) {
-				return sshError("SSH_MCP_SFTP_FAILED", "无法检查本机目标文件", checkErr)
+				return sshError("SSH_MCP_SFTP_FAILED", "Could not check this target file", checkErr)
 			}
 			if current != nil && !current.Mode().IsRegular() {
-				return sshError("SSH_MCP_FILE_EXISTS", "只允许覆盖普通文件", nil)
+				return sshError("SSH_MCP_FILE_EXISTS", "Only general files are allowed to be overridden", nil)
 			}
 			err = os.Rename(temporary, name)
 		} else {
 			err = os.Link(temporary, name)
 		}
 		if err != nil {
-			return sshError("SSH_MCP_SFTP_FAILED", "提交本机文件失败，原文件未替换", err)
+			return sshError("SSH_MCP_SFTP_FAILED", "Failed to submit this machine file, original file not replaced", err)
 		}
 		result.Success = true
-		logging.Info("ssh_mcp.upload", "本机流式上传完成: bytes=%d", result.Bytes)
+		logging.Info("ssh_mcp.upload", "Upload complete: bytes=%d", result.Bytes)
 		return nil
 	})
 	return result, err
@@ -185,9 +185,9 @@ func (svc *SSHHostService) downloadMCPLocal(ctx context.Context, request model.S
 		}
 		defer file.Close()
 		if err := consume(ctx, io.LimitReader(mcpLocalReader{ctx, file}, info.Size()), info); err != nil {
-			return sshError("SSH_MCP_TRANSFER_FAILED", "本机流式下载中断", err)
+			return sshError("SSH_MCP_TRANSFER_FAILED", "The current download is interrupted.", err)
 		}
-		logging.Info("ssh_mcp.download", "本机流式下载完成: bytes=%d", info.Size())
+		logging.Info("ssh_mcp.download", "The current download is complete: bytes=%d", info.Size())
 		return nil
 	})
 }

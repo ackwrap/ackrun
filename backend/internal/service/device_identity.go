@@ -17,21 +17,21 @@ func deviceMACInbounds() []string { return []string{deviceMACInboundTag, deviceM
 // identity alternative, never an additional constraint on another entry.
 func normalizeDeviceSources(values []string) ([]string, error) {
 	if len(values) == 0 || len(values) > 128 {
-		return nil, fmt.Errorf("设备 MAC / 地址数量必须在 1 到 128 之间")
+		return nil, fmt.Errorf("Device MAC/ address number must be between 1 and 128")
 	}
 	var result []string
 	for _, value := range values {
 		value = strings.TrimSpace(value)
 		if mac, err := net.ParseMAC(value); err == nil {
 			if len(mac) != 6 || mac[0]&1 != 0 || mac.String() == "00:00:00:00:00:00" {
-				return nil, fmt.Errorf("设备 MAC 必须是非零的 48 位单播地址")
+				return nil, fmt.Errorf("Device MAC must be a non-zero 48-bit solo address")
 			}
 			result = appendUniqueStrings(result, mac.String())
 			continue
 		}
 		cidrs, err := normalizeDeviceCIDRs([]string{value})
 		if err != nil {
-			return nil, fmt.Errorf("设备来源必须是有效的 MAC、IP 或 CIDR 网段")
+			return nil, fmt.Errorf("Device source must be valid MAC, IP or CIDR network")
 		}
 		result = appendUniqueStrings(result, cidrs...)
 	}

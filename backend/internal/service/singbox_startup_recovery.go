@@ -14,13 +14,13 @@ func (svc *SingboxService) recoverBeforeStart(candidate activeTUNState, retainDN
 		return err
 	}
 	if err := verifyStopped(); err != nil {
-		return fmt.Errorf("无法确认已有 sing-box 已退出，保留防泄漏保护: %w", err)
+		return fmt.Errorf("Could not verify that the existing sing-box instance exited. Traffic protection remains enabled: %w", err)
 	}
 	if err := svc.recoverStoppedState(stoppedStateRecoveryOptions{
 		rejectRunning: true, retainDNSMasq: retainDNSMasq,
 	}); err != nil {
-		return fmt.Errorf("清理 sing-box 网络残留失败，保留防泄漏保护: %w", err)
+		return fmt.Errorf("Could not clean up sing-box network changes. Traffic protection remains enabled: %w", err)
 	}
-	logging.Info("core.recover", "启动前检查完成：已有核心已退出，网络残留清理完成")
+	logging.Info("core.recover", "Pre-start check complete: core has been withdrawn and network residual clean-up completed")
 	return nil
 }

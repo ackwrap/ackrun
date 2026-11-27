@@ -104,7 +104,7 @@ func TestAdoptLegacyProtectedConfigKeepsAppliedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := core.adoptLegacyProtectedConfig(&coreConfigSnapshot{Data: legacy}); err == nil ||
-		!strings.Contains(err.Error(), "重新生成并重载") {
+		!strings.Contains(err.Error(), "Regenerate and reload") {
 		t.Fatalf("uncertified legacy data was approved using a different draft: %v", err)
 	}
 	if result, err := generator.ReconcileCurrent(); err != nil || !result.Valid {

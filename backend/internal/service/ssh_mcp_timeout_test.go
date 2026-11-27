@@ -88,7 +88,7 @@ func TestSSHMCPExecConnectionAndSessionTimeouts(t *testing.T) {
 			if sshServiceCode(err) != test.code || executed.Load() || result.ExitCode != -1 || time.Since(started) > 3*time.Second {
 				t.Fatalf("unexpected timeout phase or deadline: result=%+v err=%v executed=%v", result, err, executed.Load())
 			}
-			if test.name == "handshake" && !strings.Contains(err.Error(), "握手") {
+			if test.name == "handshake" && !strings.Contains(err.Error(), "handshake") {
 				t.Fatalf("handshake timeout lost phase: %v", err)
 			}
 			svc.sessionMu.Lock()
@@ -132,8 +132,8 @@ func TestSSHConnectionTimeoutStageMessages(t *testing.T) {
 		classify func(context.Context, error) error
 	}{
 		{stage: "tcp_connect", message: "TCP", classify: classifySSHDialError},
-		{stage: "proxy_connect", message: "节点入口", classify: classifySSHProxyError},
-		{stage: "handshake", message: "握手", classify: classifySSHConnectError},
+		{stage: "proxy_connect", message: "node inbound", classify: classifySSHProxyError},
+		{stage: "handshake", message: "handshake", classify: classifySSHConnectError},
 	} {
 		t.Run(test.stage, func(t *testing.T) {
 			err := test.classify(context.Background(), &net.DNSError{IsTimeout: true})

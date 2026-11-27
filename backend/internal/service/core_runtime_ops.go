@@ -20,11 +20,11 @@ const coreDefaultProbeURL = "https://www.gstatic.com/generate_204"
 const coreProbeTimeout = 10 * time.Second
 
 var (
-	ErrCoreNotReady            = errors.New("内嵌核心未运行或尚未就绪")
-	ErrCoreOutboundNotFound    = errors.New("节点尚未载入当前运行配置，请重载配置后重试")
+	ErrCoreNotReady            = errors.New("Embedded core is either not operational or not ready")
+	ErrCoreOutboundNotFound    = errors.New("The node is not loaded in the running configuration. Reload the configuration and try again")
 	ErrCoreOutboundNotSelector = errors.New("Must be a Selector")
 	ErrCoreSelectorMember      = errors.New("Selector update error: not found")
-	errCoreRuntimeUnavailable  = errors.New("内嵌核心运行时操作不可用")
+	errCoreRuntimeUnavailable  = errors.New("Unable to run embedded cores")
 )
 
 type coreDelayProbe func(outboundTag, testURL string) (int, error)
@@ -98,7 +98,7 @@ func (svc *SingboxService) sampleCoreTraffic() (store.TrafficSample, error) {
 		return store.TrafficSample{}, err
 	}
 	if upload < 0 || download < 0 {
-		return store.TrafficSample{}, errors.New("核心返回无效流量计数")
+		return store.TrafficSample{}, errors.New("Core returns invalid flow count")
 	}
 	// Counters and session ID are captured under the same instance lock.
 	return store.TrafficSample{
@@ -112,7 +112,7 @@ func (svc *SingboxService) sampleCoreTraffic() (store.TrafficSample, error) {
 func (core *embeddedLibraryInstance) trafficTotals() (int64, int64, error) {
 	traffic := singservice.PtrFromContext[trafficcontrol.Manager](core.ctx)
 	if traffic == nil {
-		return 0, 0, errors.New("核心流量计数不可用")
+		return 0, 0, errors.New("Core flow counts are not available")
 	}
 	upload, download := traffic.Total()
 	return upload, download, nil
@@ -153,13 +153,13 @@ func (core *embeddedLibraryInstance) probeOutboundDelay(tag, testURL string) (in
 	}
 	recordCoreProbe(manager, singservice.PtrFromContext[urltest.HistoryStorage](core.ctx), outbound, delay, err)
 	if timedOut {
-		return 0, errors.New("核心协议测速超时")
+		return 0, errors.New("Core protocol speed measurement timeout")
 	}
 	if err != nil {
-		return 0, errors.New("核心协议测速失败")
+		return 0, errors.New("Core protocol speed measurement failed")
 	}
 	if delay == 0 {
-		return 0, errors.New("核心协议测速未返回有效延迟")
+		return 0, errors.New("Core protocol speed measurement did not return valid delay")
 	}
 	return int(delay), nil
 }

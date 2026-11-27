@@ -15,7 +15,7 @@ type SSHMCPConfig struct {
 }
 
 func (s *Store) GetSSHMCPConfig() (SSHMCPConfig, error) {
-	cfg := SSHMCPConfig{LocalName: "本机"}
+	cfg := SSHMCPConfig{LocalName: "Local device"}
 	var raw string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'ssh.mcp'`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -26,7 +26,7 @@ func (s *Store) GetSSHMCPConfig() (SSHMCPConfig, error) {
 	}
 	err = json.Unmarshal([]byte(raw), &cfg)
 	if cfg.LocalName == "" {
-		cfg.LocalName = "本机"
+		cfg.LocalName = "Local device"
 	}
 	return cfg, err
 }

@@ -67,7 +67,7 @@ func (m *fw4OffloadPause) readRecord() (fw4OffloadRecord, bool, error) {
 		return record, false, err
 	}
 	if json.Unmarshal(data, &record) != nil || record.Version != 1 || !validOffloadOptions(record.Original) {
-		return record, false, errors.New("流量卸载恢复记录无效，拒绝覆盖防火墙配置")
+		return record, false, errors.New("Flow unloaded recovery record invalid, firewall configuration denied")
 	}
 	return record, true, nil
 }
@@ -102,11 +102,11 @@ func pausedOffloadOptions(original fw4OffloadOptions) fw4OffloadOptions {
 func (m *fw4OffloadPause) current() (fw4OffloadOptions, error) {
 	output, err := m.run("", openWrtUCIPath, "-q", "changes", "firewall")
 	if err != nil || strings.TrimSpace(string(output)) != "" {
-		return fw4OffloadOptions{}, errors.New("防火墙存在待提交修改或无法读取，未自动修改流量卸载")
+		return fw4OffloadOptions{}, errors.New("Firewall exists pending submission of changes or unreadable, no flow offloading automatically")
 	}
 	output, err = m.run("", openWrtUCIPath, "-q", "-X", "show", "firewall")
 	if err != nil {
-		return fw4OffloadOptions{}, fmt.Errorf("读取防火墙卸载配置失败: %w", err)
+		return fw4OffloadOptions{}, fmt.Errorf("Reading firewall unmounting configuration failed: %w", err)
 	}
 	return parseFW4OffloadOptions(string(output))
 }
@@ -118,7 +118,7 @@ func parseFW4OffloadOptions(output string) (fw4OffloadOptions, error) {
 		parts := strings.Split(key, ".")
 		if ok && len(parts) == 2 && parts[0] == "firewall" && value == "defaults" {
 			if result.Section != "" {
-				return result, errors.New("防火墙含多个 defaults 段，无法自动接管卸载")
+				return result, errors.New("The firewall contains multiple sections and cannot automatically take over for unloading")
 			}
 			result.Section = parts[1]
 		}
@@ -139,12 +139,12 @@ func parseFW4OffloadOptions(output string) (fw4OffloadOptions, error) {
 		}
 		words, err := parseUCIWords(raw)
 		if err != nil || len(words) != 1 || *target != nil {
-			return result, errors.New("防火墙流量卸载选项无效")
+			return result, errors.New("Firewall flow unmounting option invalid")
 		}
 		*target = &words[0]
 	}
 	if !validOffloadOptions(result) {
-		return result, errors.New("无法识别标准 fw4 卸载设置")
+		return result, errors.New("Cannot identify standard fw4 unmount settings")
 	}
 	return result, nil
 }
@@ -158,7 +158,7 @@ func (m *fw4OffloadPause) apply(current, target fw4OffloadOptions) error {
 		return err
 	}
 	if !reflect.DeepEqual(actual, current) {
-		return errors.New("流量卸载配置在操作前发生变化，拒绝覆盖")
+		return errors.New("Flow unloading configuration changed before operation, denied overwrite")
 	}
 	dir, err := os.MkdirTemp("", "ackwrap-offload-uci-")
 	if err != nil {
@@ -178,7 +178,7 @@ func (m *fw4OffloadPause) apply(current, target fw4OffloadOptions) error {
 			args[4] += "=" + *option.to
 		}
 		if _, err := m.run("", openWrtUCIPath, args...); err != nil {
-			return fmt.Errorf("写入流量卸载选项失败: %w", err)
+			return fmt.Errorf("Writing flow unmounting option failed: %w", err)
 		}
 	}
 	actual, err = m.current()
@@ -186,17 +186,17 @@ func (m *fw4OffloadPause) apply(current, target fw4OffloadOptions) error {
 		return err
 	}
 	if !reflect.DeepEqual(actual, current) {
-		return errors.New("流量卸载配置在提交前发生变化，拒绝覆盖")
+		return errors.New("Flow unloading configuration changed before submission, refused to overwrite")
 	}
 	if _, err := m.run("", openWrtUCIPath, "-q", "-t", dir, "commit", "firewall"); err != nil {
-		return fmt.Errorf("提交流量卸载选项失败: %w", err)
+		return fmt.Errorf("Could not commit the flow offloading settings: %w", err)
 	}
 	actual, err = m.current()
 	if err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(actual, target) {
-		return errors.New("写入后的流量卸载设置与预期不一致")
+		return errors.New("The flow unmounting settings after writing are not consistent with expectations")
 	}
 	return nil
 }
@@ -231,12 +231,12 @@ func (m *fw4OffloadPause) pause(ruleset []byte) error {
 	}
 	unsupported := func(reason string) error {
 		if exists {
-			return fmt.Errorf("存在未完成的流量卸载操作: %s", reason)
+			return fmt.Errorf("There is an incomplete flow unloading operation: %s", reason)
 		}
 		return fmt.Errorf("%w: %s", errTransitionProtectionUnsupported, reason)
 	}
 	if !m.supported() || !standardFW4Flowtables(ruleset) {
-		return unsupported("仅自动处理具备连接状态检查能力的标准 fw4 流量卸载")
+		return unsupported("Automatically handle only the standard fw4 flow unmounting")
 	}
 	current, err := m.current()
 	if err != nil {
@@ -247,7 +247,7 @@ func (m *fw4OffloadPause) pause(ruleset []byte) error {
 	}
 	if !exists {
 		if _, err := m.run("", fw4CommandPath, "-q", "check"); err != nil {
-			return unsupported("fw4 预检查未通过")
+			return unsupported("fw4 pre-check failed")
 		}
 		record = fw4OffloadRecord{Version: 1, Original: current}
 		data, _ := json.Marshal(record)
@@ -258,7 +258,7 @@ func (m *fw4OffloadPause) pause(ruleset []byte) error {
 	managed := pausedOffloadOptions(record.Original)
 	if !reflect.DeepEqual(current, managed) {
 		if !reflect.DeepEqual(current, record.Original) {
-			return errors.New("流量卸载配置被外部修改，拒绝覆盖")
+			return errors.New("The traffic unloading configuration was externally modified and denied coverage")
 		}
 		if err := m.apply(current, managed); err != nil {
 			return err
@@ -267,15 +267,15 @@ func (m *fw4OffloadPause) pause(ruleset []byte) error {
 	// fw4 reload atomically rebuilds its own table and deletes its old flowtable.
 	// It does not flush the complete ruleset or discard Ackwrap's guard table.
 	if _, err := m.run("", fw4CommandPath, "-q", "reload"); err != nil {
-		return fmt.Errorf("暂停卸载后重载 fw4 失败，已保留恢复记录: %w", err)
+		return fmt.Errorf("Failed to reload fw4 after suspending. Retrieving record kept: %w", err)
 	}
 	if err := verifyNFTFlowtables(m.nft, nil); err != nil {
-		return fmt.Errorf("暂停卸载后仍有快速转发路径: %w", err)
+		return fmt.Errorf("There is still a quick forward path after the unloading: %w", err)
 	}
 	if err := m.drained(); err != nil {
 		return err
 	}
-	logging.Info("core.flow_offload", "已临时暂停 fw4 流量卸载并确认旧卸载连接清除")
+	logging.Info("core.flow_offload", "Fw4 traffic unmounted and old offload connection cleared temporarily")
 	return nil
 }
 
@@ -290,7 +290,7 @@ func (m *fw4OffloadPause) restore() error {
 	}
 	managed := pausedOffloadOptions(record.Original)
 	if !reflect.DeepEqual(current, managed) && !reflect.DeepEqual(current, record.Original) {
-		return errors.New("暂停期间流量卸载配置被外部修改，保留恢复记录且不覆盖用户设置")
+		return errors.New("The flow unloading configuration during the pause was externally modified, records restored and user settings not covered")
 	}
 	data, err := m.nft("", "-j", "list", "tables")
 	if err != nil {
@@ -302,7 +302,7 @@ func (m *fw4OffloadPause) restore() error {
 		} `json:"nftables"`
 	}
 	if json.Unmarshal(data, &state) != nil || state.NFTables == nil {
-		return errors.New("恢复卸载前无法确认防护状态")
+		return errors.New("Unable to confirm protection status before reloading.")
 	}
 	for _, entry := range state.NFTables {
 		if table := entry.Table; table != nil && table.Family == "inet" && (table.Name == deviceProtectionTable || table.Name == deviceDNSTable || table.Name == transitionGuardTable) {
@@ -314,9 +314,9 @@ func (m *fw4OffloadPause) restore() error {
 				return m.pause(flows)
 			}
 			if err := checkNFTFlowtables(flows, nil); err != nil {
-				return fmt.Errorf("设备保护仍需暂停卸载，但快速路径已重新出现: %w", err)
+				return fmt.Errorf("Equipment protection still needs to be suspended, but fast-track routes have re-emerged: %w", err)
 			}
-			logging.Info("core.flow_offload", "仍有设备或切换保护，保持暂停卸载并保留恢复记录")
+			logging.Info("core.flow_offload", "Equipment or switching protection is still in place to maintain a moratorium on unloading and to keep recovery records")
 			return nil
 		}
 	}
@@ -326,19 +326,19 @@ func (m *fw4OffloadPause) restore() error {
 		}
 	}
 	if _, err := m.run("", fw4CommandPath, "-q", "reload"); err != nil {
-		return fmt.Errorf("恢复卸载设置后重载 fw4 失败，保留重试记录: %w", err)
+		return fmt.Errorf("Failed to reload fw4 after restoring unmounting settings. Retry record maintained: %w", err)
 	}
 	actual, err := m.current()
 	if err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(actual, record.Original) {
-		return errors.New("恢复卸载期间配置发生变化，保留恢复记录")
+		return errors.New("Change in configuration during recovery of unmounted, keep recovery records")
 	}
 	if err := os.Remove(m.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	logging.Info("core.flow_offload", "核心已就绪，已恢复原始 fw4 流量卸载设置")
+	logging.Info("core.flow_offload", "Core ready, original fw4 flow unmounting settings restored")
 	return nil
 }
 
@@ -347,13 +347,13 @@ func waitForFlowOffloadDrain() error {
 	for {
 		pending, err := hasOffloadedConnections("/proc/net/nf_conntrack")
 		if err != nil {
-			return fmt.Errorf("无法确认旧卸载连接已清除: %w", err)
+			return fmt.Errorf("Could not verify that previous offloaded connections were cleared: %w", err)
 		}
 		if !pending {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return errors.New("旧流量卸载连接尚未清除，保留暂停状态，核心未停止")
+			return errors.New("The old traffic unmounted connection has not been cleared, suspended, core not stopped")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

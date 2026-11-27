@@ -145,7 +145,7 @@ func TestGenerateProxyDNSFinalUsesOneStableServer(t *testing.T) {
 	if err != nil || generated != nil || final != "dns_proxy" {
 		t.Fatalf("existing proxy DNS final generated=%+v final=%q err=%v", generated, final, err)
 	}
-	if _, _, err := generateProxyDNSFinal("missing", servers, map[string]bool{"dns_direct": true, "dns_proxy": true}); err == nil || !strings.Contains(err.Error(), "不存在") {
+	if _, _, err := generateProxyDNSFinal("missing", servers, map[string]bool{"dns_direct": true, "dns_proxy": true}); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing selected proxy DNS final error = %v", err)
 	}
 }
@@ -978,7 +978,7 @@ func TestGenerateNodeOutboundRejectsLossyShadowsocksPluginMigration(t *testing.T
 		Type:    "shadowsocks",
 		RawJSON: `{"type":"shadowsocks","server":"example.com","server_port":8388,"method":"aes-128-gcm","password":"redacted","network":"ws","ws-opts":{"headers":{"Host":"ws.example.com"}},"tls":{"enabled":true,"server_name":"tls.example.com"}}`,
 	}, "conflicting-ss", nil)
-	if err == nil || !strings.Contains(err.Error(), "无法同时映射") {
+	if err == nil || !strings.Contains(err.Error(), "cannot both map") {
 		t.Fatalf("expected lossless migration error, got %v", err)
 	}
 }
@@ -1426,7 +1426,7 @@ func TestGenerateRejectsDirectProxyFallbackWhenDNSDependsOnProxy(t *testing.T) {
 				DefaultOutbound: testCase.defaultOutbound, InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 				TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 			}, filepath.Join(dataDir, "config.json"))
-			if err == nil || !strings.Contains(err.Error(), "需要可用 proxy 路径") {
+			if err == nil || !strings.Contains(err.Error(), "requires a proxy path") {
 				t.Fatalf("direct proxy fallback error = %v", err)
 			}
 		})
@@ -1468,7 +1468,7 @@ func TestGenerateRequiresRealProxyPathForProxyFinalWhenDNSDisabled(t *testing.T)
 		DefaultOutbound: "direct", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}
-	if _, err := generator.generateLockedTo(request, filepath.Join(dataDir, "without-proxy.json")); err == nil || !strings.Contains(err.Error(), "路由策略需要可用 proxy 路径") {
+	if _, err := generator.generateLockedTo(request, filepath.Join(dataDir, "without-proxy.json")); err == nil || !strings.Contains(err.Error(), "routing policy requires a proxy path") {
 		t.Fatalf("proxy final without a real proxy path error = %v", err)
 	}
 
@@ -1528,7 +1528,7 @@ func TestGenerateRejectsAutomaticProxyWithOnlyDirectMembersWhenDNSDependsOnProxy
 		DefaultOutbound: "proxy", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}, filepath.Join(dataDir, "config.json"))
-	if err == nil || !strings.Contains(err.Error(), "需要可用 proxy 路径") {
+	if err == nil || !strings.Contains(err.Error(), "requires a proxy path") {
 		t.Fatalf("automatic direct-only proxy fallback error = %v", err)
 	}
 }
@@ -1598,7 +1598,7 @@ func TestGenerateRejectsDNSDetourWithoutNonDirectPath(t *testing.T) {
 				DefaultOutbound: testCase.defaultOutbound, InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 				TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 			}, filepath.Join(dataDir, "config.json"))
-			if err == nil || (!strings.Contains(err.Error(), "没有可用非直连代理路径") && !strings.Contains(err.Error(), "需要可用 proxy 路径")) {
+			if err == nil || (!strings.Contains(err.Error(), "no non-direct proxy path") && !strings.Contains(err.Error(), "requires a proxy path")) {
 				t.Fatalf("direct-only DNS detour error = %v", err)
 			}
 		})
@@ -2503,7 +2503,7 @@ func TestGenerateDNSRejectsMissingRemoteProxyFinal(t *testing.T) {
 	if err := db.SetDNSGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "没有可用远程 Server") {
+	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "requires an available remote DNS server") {
 		t.Fatalf("missing proxy DNS final error = %v", err)
 	}
 }
@@ -2517,7 +2517,7 @@ func TestGenerateDNSFailsWhenLeakProtectionRuleSourceUnavailable(t *testing.T) {
 	if _, err := db.DB().Exec(`DROP TABLE route_rules`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "DNS 防泄漏关联路由规则") {
+	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "routing rules associated with DNS leak protection") {
 		t.Fatalf("DNS leak protection source error = %v", err)
 	}
 }
@@ -2529,10 +2529,10 @@ func TestGenerateDNSRejectsUnsafePersistedServerConfiguration(t *testing.T) {
 		options map[string]interface{}
 		want    string
 	}{
-		{name: "block detour", detour: "block", want: "detour 不能是 block"},
-		{name: "reject detour", detour: "reject", want: "detour 不能是 reject"},
-		{name: "options detour", options: map[string]interface{}{"detour": "direct"}, want: "options 不能覆盖受控字段 detour"},
-		{name: "options type", options: map[string]interface{}{"type": "local"}, want: "options 不能覆盖受控字段 type"},
+		{name: "block detour", detour: "block", want: "detour cannot be block"},
+		{name: "reject detour", detour: "reject", want: "detour cannot be reject"},
+		{name: "options detour", options: map[string]interface{}{"detour": "direct"}, want: "options cannot override the managed field detour"},
+		{name: "options type", options: map[string]interface{}{"type": "local"}, want: "options cannot override the managed field type"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
@@ -2562,7 +2562,7 @@ func TestRouteBindingSourceErrorsFailConfigGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewConfigGeneratorService(db, nil)
-	if _, err := service.generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "读取策略组规则绑定失败") {
+	if _, err := service.generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "Reading the policy group rule binding failed") {
 		t.Fatalf("route strategy binding source error = %v", err)
 	}
 }
@@ -2582,7 +2582,7 @@ func TestGenerateRouteRejectsMalformedDNSRuleConditions(t *testing.T) {
 	if _, err := db.DB().Exec(`UPDATE dns_rules SET conditions_json = '{' WHERE id = ?`, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "conditions_json 无效") {
+	if _, err := NewConfigGeneratorService(db, nil).generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "invalid conditions_json") {
 		t.Fatalf("malformed DNS route rule error = %v", err)
 	}
 }

@@ -91,32 +91,32 @@ func New(options Options) (*Application, error) {
 	}
 	sshHostSvc.SetRealtimeService(realtimeSvc)
 	if err := singboxSvc.RecoverStaleState(); err != nil {
-		logging.Error("core.cleanup", "启动时清理 sing-box 网络残留失败: %v", err)
+		logging.Error("core.cleanup", "Could not clean up stale sing-box network state on startup: %v", err)
 	}
 	runtimeSvc := service.NewRuntimeService(options.Paths, db, singboxSvc)
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
 	dnsSvc := service.NewDNSService(db, options.Paths)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
-		logging.Error("config.migrate", "启动时配置兼容迁移失败: %v", migrateErr)
+		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
 	} else if migrated {
-		logging.Info("config.migrate", "启动时配置兼容迁移完成")
+		logging.Info("config.migrate", "Configuration compatibility migration completed on startup")
 	}
 	if _, migrateErr := dnsSvc.MigrateIndependentCache(""); migrateErr != nil {
-		logging.Error("dns.global.migrate", "启动时 DNS 缓存配置迁移失败: %v", migrateErr)
+		logging.Error("dns.global.migrate", "DNS cache configuration migration failed on startup: %v", migrateErr)
 	}
 	if err := singboxSvc.PreserveSelectedCoreConfig(); err != nil {
-		logging.Error("core.config", "保留原有配置快照失败: %v", err)
+		logging.Error("core.config", "Could not preserve the previous configuration snapshot: %v", err)
 	}
 	if _, backupErr := configSvc.ListBackups(); backupErr != nil {
-		logging.Error("config.backup", "启动时整理配置备份失败: %v", backupErr)
+		logging.Error("config.backup", "Could not organize configuration backups on startup: %v", backupErr)
 	}
 
 	settingsSvc := service.NewSettingsService(db)
 	settingsSvc.SetDashboardsDir(options.Paths.DashboardsDir)
 	experimentalSettings, _ := settingsSvc.GetExperimentalSettings()
 	if experimentalSettings == nil || experimentalSettings.ClashAPIPort == "" {
-		logging.Info("application.start", "初始化实验性功能默认配置")
+		logging.Info("application.start", "Initializing default experimental settings")
 		defaultSettings := &model.ExperimentalSettings{
 			ClashAPIEnabled:   true,
 			ClashAPIPort:      "9090",
@@ -124,7 +124,7 @@ func New(options Options) (*Application, error) {
 			CacheFileStoreDNS: true,
 		}
 		if settingsErr := settingsSvc.SetExperimentalSettings(defaultSettings); settingsErr != nil {
-			logging.Info("application.start", "初始化实验性功能默认配置失败: %v", settingsErr)
+			logging.Info("application.start", "Could not initialize default experimental settings: %v", settingsErr)
 		}
 	}
 
@@ -152,7 +152,7 @@ func New(options Options) (*Application, error) {
 	dashboardSvc := service.NewDashboardService(db, options.Paths)
 	nodeGroupSvc := service.NewNodeGroupService(db)
 	if _, err := nodeGroupSvc.AutoGroup(); err != nil {
-		logging.Error("node_group.auto_group", "启动时自动地域分组失败: %v", err)
+		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
 	}
 	subscriptionSvc.SetConfigReconciler(reconcileSvc)
 
@@ -167,7 +167,7 @@ func New(options Options) (*Application, error) {
 	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
 	if centerErr != nil {
-		logging.Error("acktier.center.config", "无法配置中心管理：%v", centerErr)
+		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)
 	}
 	api.RegisterAckTierCenterRoutes(router, ackTierCenter, centerErr, options.APIToken == "")
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
@@ -211,7 +211,7 @@ func (app *Application) Start() error {
 		return nil
 	}
 	if err := app.coreRestart.StartScheduler(); err != nil {
-		logging.Error("core.restart_scheduler", "启动核心定时重启调度器失败: %v", err)
+		logging.Error("core.restart_scheduler", "Failed to restart scheduler start core time: %v", err)
 	}
 	app.subscription.StartScheduler()
 	app.routeRule.StartScheduler()

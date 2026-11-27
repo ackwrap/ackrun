@@ -71,7 +71,7 @@ func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		apiresponse.JSON(c, http.StatusForbidden, model.ErrorResponse{
-			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_LOCAL_ONLY", Message: "请通过本机管理地址修改流量防泄露"},
+			Error: model.APIError{Code: "LOCAL_TRAFFIC_PROTECTION_LOCAL_ONLY", Message: "Change local traffic protection using the local management address"},
 		})
 		return
 	}
@@ -80,7 +80,7 @@ func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&request); err != nil || request.Enabled == nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
-			Error: model.APIError{Code: "INVALID_LOCAL_TRAFFIC_PROTECTION", Message: "请指定流量防泄露开关状态"},
+			Error: model.APIError{Code: "INVALID_LOCAL_TRAFFIC_PROTECTION", Message: "Specify whether local traffic protection is enabled"},
 		})
 		return
 	}

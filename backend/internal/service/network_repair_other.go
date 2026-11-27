@@ -9,17 +9,17 @@ import (
 )
 
 func resetPlatformDeviceDNS(*paths.Paths) error {
-	return fmt.Errorf("强制网络重置仅支持 Linux/OpenWrt")
+	return fmt.Errorf("Force network reset only to support Linux/OpenWrt")
 }
 
 func resetPlatformTransitionGuard(*paths.Paths) error {
-	return fmt.Errorf("强制网络重置仅支持 Linux/OpenWrt")
+	return fmt.Errorf("Force network reset only to support Linux/OpenWrt")
 }
 
 func forceCleanupPlatformSingboxState(string) (platformCleanupResult, error) {
-	return platformCleanupResult{}, fmt.Errorf("强制网络修复仅支持 Linux/OpenWrt")
+	return platformCleanupResult{}, fmt.Errorf("Force network repair only to support Linux/OpenWrt")
 }
 
 func stopPlatformSingboxForRepair() error {
-	return fmt.Errorf("强制网络修复仅支持 Linux/OpenWrt")
+	return fmt.Errorf("Force network repair only to support Linux/OpenWrt")
 }

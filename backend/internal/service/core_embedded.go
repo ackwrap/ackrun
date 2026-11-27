@@ -74,7 +74,7 @@ func checkEmbeddedConfig(core EmbeddedCore, data []byte) error {
 func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(level, line string)) (*embeddedRun, error) {
 	var logValues any
 	if err := json.Unmarshal(data, &logValues); err != nil {
-		return nil, errors.New("内嵌核心配置不是有效 JSON")
+		return nil, errors.New("Embedded core configuration is not effective JSON")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var emit func(string, string)
@@ -91,7 +91,7 @@ func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(level, line st
 	instance, err := core.New(ctx, data, emit)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("内嵌核心配置校验失败: %s", embeddedDiagnostic(err.Error(), logValues))
+		return nil, fmt.Errorf("Inline core configuration verification failed: %s", embeddedDiagnostic(err.Error(), logValues))
 	}
 	return &embeddedRun{instance: instance, config: data, logValues: logValues, cancel: cancel, exited: make(chan struct{})}, nil
 }
@@ -99,7 +99,7 @@ func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(level, line st
 func (run *embeddedRun) close() error {
 	run.cancel()
 	if err := run.instance.Close(); err != nil {
-		return fmt.Errorf("内嵌核心关闭失败: %s", embeddedDiagnostic(err.Error(), run.logValues))
+		return fmt.Errorf("Embedded core shut down failed: %s", embeddedDiagnostic(err.Error(), run.logValues))
 	}
 	return nil
 }
@@ -185,18 +185,18 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		deadline := time.AfterFunc(coreStartupReadinessTimeout, run.cancel)
 		defer func() {
 			if !deadline.Stop() {
-				err = errors.Join(err, errors.New("内嵌核心启动超时"))
+				err = errors.Join(err, errors.New("Embedded core start timeout"))
 			}
 		}()
 		return run.instance.Start()
 	}()
 	if startErr != nil {
-		startErr = fmt.Errorf("内嵌核心启动失败: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
+		startErr = fmt.Errorf("Embedded core startup failed: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
 		closeErr := svc.closeEmbeddedRun(run)
 		if tunState.Enabled {
 			// Box.Start has already called Close, but does not return the
 			// cleanup error. A second Close cannot prove that TUN is gone.
-			closeErr = errors.Join(closeErr, errors.New("无法确认内嵌 TUN 启动失败后已清理，需退出 Ackwrap 后检查网络"))
+			closeErr = errors.Join(closeErr, errors.New("Could not verify that embedded TUN was cleaned up after the startup failure. Exit Ackwrap and check the network"))
 		}
 		if closeErr != nil {
 			run.closeErr = closeErr
@@ -249,7 +249,7 @@ func (svc *SingboxService) stopEmbedded(reason string, retainDNSMasq bool) error
 	run := svc.embeddedRun
 	if run == nil {
 		svc.mu.Unlock()
-		return errors.New("内嵌核心未运行")
+		return errors.New("Embedded core is not running")
 	}
 	if !svc.stopping {
 		svc.stopping = true
@@ -271,7 +271,7 @@ func (svc *SingboxService) stopEmbedded(reason string, retainDNSMasq bool) error
 	case <-timer.C:
 		// This instance cannot be killed separately. Keep ownership so no
 		// restart can replace a possibly live listener.
-		return svc.reportEmbeddedFailure(errors.New("等待内嵌核心关闭超时；不会启动另一实例"))
+		return svc.reportEmbeddedFailure(errors.New("Waiting for embedded core to close timeout; not starting another instance"))
 	}
 
 	// Keep the lease until network cleanup finishes. An observer may still be
@@ -296,7 +296,7 @@ func (svc *SingboxService) stopEmbedded(reason string, retainDNSMasq bool) error
 	svc.lastError = ""
 	svc.mu.Unlock()
 	if cleanupErr != nil {
-		return svc.reportEmbeddedFailure(fmt.Errorf("内嵌核心已关闭，但网络清理失败: %w", cleanupErr))
+		return svc.reportEmbeddedFailure(fmt.Errorf("The embedded core has been shut down, but network clean-up failed: %w", cleanupErr))
 	}
 	logging.Info("core.stop", "embedded sing-box stopped, reason=%s", reason)
 	svc.realtime.Broadcast("core.status", map[string]any{"status": "stopped", "pid": 0})
@@ -322,10 +322,10 @@ func (svc *SingboxService) restoreEmbeddedConfig(previous *coreConfigSnapshot, r
 		_, restoreErr = svc.startAndSync(plan)
 	}
 	if restoreErr != nil {
-		return nil, svc.reportEmbeddedFailure(fmt.Errorf("重载失败: %v；恢复旧实例失败: %w", reloadErr, restoreErr))
+		return nil, svc.reportEmbeddedFailure(fmt.Errorf("Reload failed: %v. Could not restore the previous core instance: %w", reloadErr, restoreErr))
 	}
-	logging.Info("core.embedded", "内嵌核心已恢复上一次运行的配置")
-	return nil, fmt.Errorf("重载失败，已恢复旧实例: %w", reloadErr)
+	logging.Info("core.embedded", "The embedded core has returned to the last run configuration")
+	return nil, fmt.Errorf("Reload failed. The previous core instance was restored: %w", reloadErr)
 }
 
 func (svc *SingboxService) embeddedRuntimeStatus() (model.RuntimeStatus, int64, int) {

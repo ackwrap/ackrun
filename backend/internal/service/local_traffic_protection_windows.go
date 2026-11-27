@@ -156,7 +156,7 @@ func (g wfpLocalTrafficFirewall) key(index int) windows.GUID {
 //go:uintptrescapes
 func localWFPCall(proc *windows.LazyProc, args ...uintptr) error {
 	if err := proc.Find(); err != nil {
-		return errors.New("Windows Filtering Platform 不可用")
+		return errors.New("Windows Filtering Platform is not available")
 	}
 	code, _, _ := proc.Call(args...)
 	if code != 0 {
@@ -168,7 +168,7 @@ func localWFPCall(proc *windows.LazyProc, args ...uintptr) error {
 func withLocalWFP(fn func(engine uintptr) error) error {
 	var engine uintptr
 	if err := localWFPCall(wfpOpen, 0, 10, 0, 0, uintptr(unsafe.Pointer(&engine))); err != nil {
-		return fmt.Errorf("无法访问 WFP（需要管理员权限）: %w", err)
+		return fmt.Errorf("Could not access WFP. Administrator privileges are required: %w", err)
 	}
 	defer localWFPCall(wfpClose, engine)
 	return fn(engine)
@@ -230,20 +230,20 @@ func (g wfpLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []ne
 		}
 		luid, err = winipcfg.LUIDFromIndex(uint32(iface.Index))
 		if err != nil || luid == 0 {
-			return errors.New("无法核验 Windows TUN 接口标识")
+			return errors.New("Unable to verify Windows TUN interface identification")
 		}
 	}
 	executable, err := os.Executable()
 	if err != nil {
-		return errors.New("无法识别 Ackwrap 后端进程")
+		return errors.New("Could not recognize Ackwrap backend process")
 	}
 	path, err := windows.UTF16PtrFromString(executable)
 	if err != nil {
-		return errors.New("无法识别 Ackwrap 后端进程")
+		return errors.New("Could not recognize Ackwrap backend process")
 	}
 	var appID *localWFPBlob
 	if err := localWFPCall(wfpGetAppID, uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(&appID))); err != nil {
-		return fmt.Errorf("无法读取 WFP 应用标识: %w", err)
+		return fmt.Errorf("Could not read WFP application identifier: %w", err)
 	}
 	defer localWFPCall(wfpFree, uintptr(unsafe.Pointer(&appID)))
 	var pin runtime.Pinner
@@ -374,12 +374,12 @@ func (g wfpLocalTrafficFirewall) IsInstalled() (bool, error) {
 				filter.action.kind == wfpBlock && filter.conditionCount == 0
 			_ = localWFPCall(wfpFree, uintptr(unsafe.Pointer(&filter)))
 			if !valid {
-				return errors.New("WFP 阻断规则已变化")
+				return errors.New("WFP Disruption Rules Changed")
 			}
 			count++
 		}
 		if count != 0 && count != len(wfpALELayers) {
-			return errors.New("WFP 双栈阻断规则不完整")
+			return errors.New("WFP double-barrel rules are incomplete")
 		}
 		return nil
 	})

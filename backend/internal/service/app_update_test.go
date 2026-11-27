@@ -107,9 +107,9 @@ func TestAppUpdateStatusRequiresCompatiblePackage(t *testing.T) {
 			label, digest, message string
 			canInstall             bool
 		}{
-			{"", strings.Repeat("a", 64), "未标记为内嵌核心整包", false},
-			{embeddedUpdateProfile, strings.Repeat("x", 64), "缺少有效的 SHA-256", false},
-			{embeddedUpdateProfile, strings.Repeat("a", 64), "可以自动更新", true},
+			{"", strings.Repeat("a", 64), "embedded-core package marker", false},
+			{embeddedUpdateProfile, strings.Repeat("x", 64), "valid SHA-256", false},
+			{embeddedUpdateProfile, strings.Repeat("a", 64), "available for automatic installation", true},
 		} {
 			release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{
 				Name: name, Label: test.label, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
@@ -219,7 +219,7 @@ func TestAppUpdateStatusReportsInstallerFailure(t *testing.T) {
 	status := &model.AppUpdateStatus{CanInstall: true}
 	service := &AppUpdateService{paths: p}
 	service.applyInstallState(status)
-	if status.UpdateError == "" || status.Message != "上次更新安装失败" || !strings.Contains(status.InstallLog, "install failed") {
+	if status.UpdateError == "" || status.Message != "The previous update failed to install" || !strings.Contains(status.InstallLog, "install failed") {
 		t.Fatalf("status = %+v", status)
 	}
 }
@@ -279,7 +279,7 @@ func TestEnsureNohupInstallsMissingDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(logContent), "coreutils-nohup 安装完成") {
+	if !strings.Contains(string(logContent), "coreutils-nohup installed") {
 		t.Fatalf("install log = %q", logContent)
 	}
 }
@@ -323,7 +323,7 @@ func TestEnsureNohupStopsWhenPackageIndexRefreshFails(t *testing.T) {
 		},
 	}
 	err := service.ensureNohup(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "刷新 OpenWrt 软件索引失败") {
+	if err == nil || !strings.Contains(err.Error(), "Could not refresh the OpenWrt package index") {
 		t.Fatalf("ensureNohup error = %v", err)
 	}
 	if installCalled {
@@ -338,7 +338,7 @@ func TestReadInstallLogReturnsBoundedTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	logContent := (&AppUpdateService{paths: p}).readInstallLog()
-	if !strings.HasPrefix(logContent, "[较早日志已截断]\n") || !strings.Contains(logContent, "latest entry") {
+	if !strings.HasPrefix(logContent, "[Earlier logs truncated]\n") || !strings.Contains(logContent, "latest entry") {
 		t.Fatalf("bounded install log = %q", logContent)
 	}
 }
@@ -370,8 +370,8 @@ func TestOpenWrtInstallerScriptRecordsLifecycleAndCleansLock(t *testing.T) {
 		p.AppUpdateLockPath(),
 		"trap finish 0",
 		"date '+%Y-%m-%dT%H:%M:%S%z'",
-		"开始执行 opkg install",
-		"安装完成",
+		"Running opkg install",
+		"Installation complete",
 		`opkg_pid=""`,
 		`opkg_pid=$!`,
 		`kill "$opkg_pid"`,

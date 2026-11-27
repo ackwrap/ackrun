@@ -11,5 +11,5 @@ import (
 const SSHMCPDesktopUploadSupported = false
 
 func (*SSHHostService) UploadMCPFromDesktop(context.Context, model.SSHMCPDesktopUploadRequest) (*model.SSHMCPTransferResult, error) {
-	return nil, sshError("SSH_MCP_INVALID", "此平台不支持直接读取 Windows 桌面文件，请使用 upload_file", nil)
+	return nil, sshError("SSH_MCP_INVALID", "This platform does not support direct reading of Windows desktop files, please use upload_file", nil)
 }

@@ -606,7 +606,7 @@ func dnsRuleCoversDefaultLocalSuffixes(raw string) bool {
 
 func logDefaultLocalDNSRule(createdCount int, serverTag string) {
 	if createdCount > 0 {
-		logging.Info("dns.rule.default", "已生成本地域名真实 IP 例外: %d 项, server=%s", createdCount, serverTag)
+		logging.Info("dns.rule.default", "IP exception for existing cost geographical name: %d  Item, server=%s", createdCount, serverTag)
 	}
 }
 

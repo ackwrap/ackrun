@@ -159,7 +159,7 @@ func TestCoreReloadRechecksRetainedDNSMasqBeforeReportingReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := core.ReloadConfig()
-	if err == nil || !strings.Contains(err.Error(), "重载失败，已恢复旧实例") || !core.IsRunning() {
+	if err == nil || !strings.Contains(err.Error(), "The previous core instance was restored") || !core.IsRunning() {
 		t.Fatalf("lost DNS verification failure or rollback: %v", err)
 	}
 	if !bytes.Equal(core.embeddedRun.config, oldBytes) || fake.restartCalls != 3 {
@@ -183,7 +183,7 @@ func TestFailedCoreReloadRestoresRetainedDNSMasqWithoutCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := core.ReloadConfig()
-	if err == nil || !strings.Contains(err.Error(), "恢复旧实例失败") || core.IsRunning() {
+	if err == nil || !strings.Contains(err.Error(), "Could not restore the previous core instance") || core.IsRunning() {
 		t.Fatalf("expected replacement and rollback to fail with no running core: %v", err)
 	}
 	if !dnsmasqSnapshotsEqual(fake.snapshot, original) || fake.restartCalls != 2 {

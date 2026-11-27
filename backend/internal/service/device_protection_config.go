@@ -79,7 +79,7 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 	}
 	expected, err := g.protectedConfigSections(request.DefaultOutbound)
 	if err != nil {
-		return fmt.Errorf("旧配置无法核验设备策略，请重新生成并重载: %w", err)
+		return fmt.Errorf("The old configuration cannot verify the device policy. Please recreate and reload: %w", err)
 	}
 	var actual map[string]interface{}
 	if err := json.Unmarshal(snapshot.Data, &actual); err != nil {
@@ -98,7 +98,7 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 				continue
 			}
 		}
-		return fmt.Errorf("旧配置的 %s 与受管策略不一致，已保留原配置及防护；请重新生成并重载", key)
+		return fmt.Errorf("The existing configuration's %s differs from the managed policy. The original configuration and protection were retained. Regenerate and reload the configuration", key)
 	}
 	devices, err := g.deviceRules()
 	if err != nil {
@@ -113,7 +113,7 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 		return err
 	}
 	if !reflect.DeepEqual(persisted, sources) {
-		return fmt.Errorf("旧配置与持久防泄漏范围不一致，请重新生成并重载")
+		return fmt.Errorf("The old configuration is not consistent with the persistent leak range, please recreate and reload")
 	}
 	if _, macs := splitDeviceSources(sources); len(macs) > 0 {
 		inbounds, err := g.generateInbounds(request.InboundListen, request.InboundPort, request.TUNIPv4Address, request.TUNIPv6Address)
@@ -124,14 +124,14 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 		got, _ := json.Marshal(actual["inbounds"])
 		var expected, actual interface{}
 		if json.Unmarshal(want, &expected) != nil || json.Unmarshal(got, &actual) != nil || !reflect.DeepEqual(actual, expected) {
-			return fmt.Errorf("旧 MAC 设备配置的入口无法核验，请重新生成并重载")
+			return fmt.Errorf("The access to the old MAC device configuration cannot be verified, please recreate and reload")
 		}
 	}
 	snapshot.Manifest = &coreConfigManifest{
 		Digest: coreConfigDigest(snapshot.Data), Policy: policy, Request: *request, Sources: sources,
 		Legacy: true,
 	}
-	logging.Info("device_protection.config", "已核验旧配置含现有 %d 个受管设备范围", len(sources))
+	logging.Info("device_protection.config", "Checked for old configurations to contain existing %d  Scope of controlled equipment", len(sources))
 	return nil
 }
 
@@ -147,7 +147,7 @@ func (g *ConfigGeneratorService) matchesLegacyProtectedRoute(actual, expected an
 	}
 	settings, err := g.store.GetTrafficBypassSettings()
 	if err != nil {
-		return false, fmt.Errorf("读取旧配置的流量排除设置: %w", err)
+		return false, fmt.Errorf("Read the flow exclusion settings of the old configuration: %w", err)
 	}
 	custom, _, _, _, _ := trafficBypassValues(settings)
 	executable, _ := os.Executable()

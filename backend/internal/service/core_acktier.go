@@ -13,7 +13,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/acktier"
 )
 
-var ErrAckTierShuttingDown = errors.New("Ackwrap 正在退出，请重新启动后再启动 AckTier")
+var ErrAckTierShuttingDown = errors.New("Ackwrap is exiting, please restart before starting AckTier")
 
 func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {
@@ -58,7 +58,7 @@ func configureAckTierTUNOptions(platform string, inbounds []option.Inbound) erro
 			continue
 		}
 		if platform != "darwin" && inbound.InterfaceName == acktier.InterfaceName {
-			return fmt.Errorf("inbounds[%d].interface_name 已由 AckTier 保留", i)
+			return fmt.Errorf("inbounds[%d...interface_name has been retained by AckTier", i)
 		}
 		if !inbound.AutoRoute {
 			continue

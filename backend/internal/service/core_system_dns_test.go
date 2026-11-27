@@ -30,7 +30,7 @@ func TestDesktopTUNDNSPlanPreservesPlatformResolverIntent(t *testing.T) {
 	}
 	inbound.DNSMode = "hijack"
 	config.DNS.Servers[0].Type = "local"
-	if plan := planDesktopTUNDNS("darwin", config); !strings.Contains(plan.inactive, "循环") {
+	if plan := planDesktopTUNDNS("darwin", config); !strings.Contains(plan.inactive, "DNS loop") {
 		t.Fatal("macOS could switch the system resolver back into its own local DNS upstream")
 	}
 	// Windows already sets DNS on Wintun. The operating system can keep

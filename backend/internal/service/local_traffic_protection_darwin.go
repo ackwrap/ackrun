@@ -54,7 +54,7 @@ func runLocalTrafficPF(input string, args ...string) (string, error) {
 	}
 	if err != nil {
 		// PF diagnostics can quote addresses or rules. Do not surface them.
-		return "", errors.New("macOS PF 操作失败，请核对管理员权限和防火墙状态")
+		return "", errors.New("MacOS PF operation failed, check administrator privileges and firewall status")
 	}
 	return strings.TrimSpace(string(output)), nil
 }
@@ -78,7 +78,7 @@ func (g pfLocalTrafficFirewall) verifyAnchorPosition() error {
 		}
 	}
 	if !reached {
-		return errors.New("macOS PF 缺少可核验的系统防火墙入口")
+		return errors.New("MacOS PF Lack of a verifiable system firewall entrance")
 	}
 	anchors, err := runLocalTrafficPF("", "-a", "com.apple", "-s", "Anchors")
 	if err != nil {
@@ -88,7 +88,7 @@ func (g pfLocalTrafficFirewall) verifyAnchorPosition() error {
 	for _, line := range strings.Split(anchors, "\n") {
 		peer := strings.TrimPrefix(strings.TrimSpace(line), "com.apple/")
 		if peer != "" && peer != name && (peer < name || strings.HasPrefix(peer, "000.ackwrap-")) {
-			return errors.New("macOS PF 存在优先匹配的其他规则，无法确认本机阻断")
+			return errors.New("MacOS PF has other priority matching rules that do not confirm the interruption")
 		}
 	}
 	interfaces, err := runLocalTrafficPF("", "-s", "Interfaces", "-v")
@@ -97,7 +97,7 @@ func (g pfLocalTrafficFirewall) verifyAnchorPosition() error {
 	}
 	for _, line := range strings.Split(interfaces, "\n") {
 		if strings.Contains(line, "(skip)") && !strings.HasPrefix(strings.TrimSpace(line), "lo0 ") {
-			return errors.New("macOS PF 有接口跳过过滤，无法确认本机阻断")
+			return errors.New("MacOS PF has an interface that skips the filter and cannot confirm the breakup")
 		}
 	}
 	return nil
@@ -109,11 +109,11 @@ func (g pfLocalTrafficFirewall) IsInstalled() (bool, error) {
 		return false, err
 	}
 	if !strings.HasSuffix(rules, pfLocalTrafficBlock) {
-		return false, errors.New("macOS PF 本机阻断规则已变化")
+		return false, errors.New("MacOS PF has changed the block rules.")
 	}
 	info, err := runLocalTrafficPF("", "-si")
 	if err != nil || !strings.HasPrefix(info, "Status: Enabled") {
-		return false, errors.New("macOS PF 尚未启用")
+		return false, errors.New("MacOS PF not enabled")
 	}
 	if err := g.verifyAnchorPosition(); err != nil {
 		return false, err
@@ -124,7 +124,7 @@ func (g pfLocalTrafficFirewall) IsInstalled() (bool, error) {
 func pfLocalTrafficBootID() (string, error) {
 	raw, err := unix.SysctlRaw("kern.boottime")
 	if err != nil {
-		return "", errors.New("无法读取 macOS 启动标识")
+		return "", errors.New("Could not read macOS startup identifier")
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
@@ -135,24 +135,24 @@ func (g pfLocalTrafficFirewall) reference(boot string) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", errors.New("无法读取 Ackwrap 的 PF 引用")
+		return "", errors.New("Could not read Ackwrap PF reference")
 	}
 	fields := strings.Fields(string(raw))
 	if len(fields) != 2 {
-		return "", errors.New("Ackwrap 的 PF 引用记录无效")
+		return "", errors.New("The PF citation record for Ackwrap is invalid")
 	}
 	if fields[0] != boot {
 		return "", nil
 	}
 	if _, err := strconv.ParseUint(fields[1], 10, 64); err != nil {
-		return "", errors.New("Ackwrap 的 PF 引用记录无效")
+		return "", errors.New("The PF citation record for Ackwrap is invalid")
 	}
 	return fields[1], nil
 }
 
 func (g pfLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []netip.Prefix) error {
 	if os.Geteuid() != 0 {
-		return errors.New("macOS 流量防泄露需要管理员权限")
+		return errors.New("MacOS traffic protection requires admin privileges")
 	}
 	peers, err := pfLocalTrafficPeers(config)
 	if err != nil {
@@ -166,7 +166,7 @@ func (g pfLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []net
 			return err
 		}
 		if !pfInterfaceName.MatchString(iface.Name) {
-			return errors.New("未核验到 macOS utun 接口")
+			return errors.New("Not verified MacOS interface")
 		}
 		tunnel, addresses = iface.Name, prefixes
 	}
@@ -189,7 +189,7 @@ func (g pfLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []net
 			return err
 		}
 		if states != "" {
-			return errors.New("macOS PF 存在其他连接状态，无法安全开启防泄露")
+			return errors.New("MacOS PF has other connections that cannot be safely activated to protect from leaks")
 		}
 	}
 	rules := pfLocalTrafficRules(tunnel, addresses, peers, lan)
@@ -208,12 +208,12 @@ func (g pfLocalTrafficFirewall) Apply(config []byte, allowTunnel bool, lan []net
 	}
 	match := pfTokenLine.FindStringSubmatch(output)
 	if match == nil {
-		return errors.New("无法核验 Ackwrap 的 PF 引用")
+		return errors.New("Could not verify PF reference for Ackwrap")
 	}
 	if err := writePrivateStateFile(g.tokenPath, []byte(boot+" "+match[1]+"\n")); err != nil {
 		// Keep the filtering rules but don't leak an untracked PF reference.
 		_, releaseErr := runLocalTrafficPF("", "-X", match[1])
-		return errors.Join(errors.New("无法保存 Ackwrap 的 PF 引用"), releaseErr)
+		return errors.Join(errors.New("Could not save the PF reference for Ackwrap"), releaseErr)
 	}
 	return nil
 }
@@ -227,7 +227,7 @@ func pfLocalTrafficPeers(config []byte) ([]netip.AddrPort, error) {
 		} `json:"outbounds"`
 	}
 	if err := json.Unmarshal(config, &options); err != nil {
-		return nil, errors.New("无法读取代理上游配置")
+		return nil, errors.New("Cannot read to replace upstream configuration")
 	}
 	seen := make(map[netip.AddrPort]bool)
 	var peers []netip.AddrPort
@@ -237,7 +237,7 @@ func pfLocalTrafficPeers(config []byte) ([]netip.AddrPort, error) {
 		}
 		address, err := netip.ParseAddr(outbound.Server)
 		if err != nil || address.Zone() != "" || !address.IsGlobalUnicast() || outbound.Port == 0 {
-			return nil, errors.New("macOS 流量防泄露需要使用明确的代理上游 IP 和端口")
+			return nil, errors.New("MacOS traffic protection requires the use of a clear agent upstream IP and port")
 		}
 		peer := netip.AddrPortFrom(address.Unmap(), outbound.Port)
 		if !seen[peer] {
@@ -246,7 +246,7 @@ func pfLocalTrafficPeers(config []byte) ([]netip.AddrPort, error) {
 		}
 	}
 	if len(peers) == 0 {
-		return nil, errors.New("macOS 流量防泄露没有可放行的代理上游")
+		return nil, errors.New("MACOS Flow-proof upstream no released agent")
 	}
 	return peers, nil
 }
@@ -318,7 +318,7 @@ func (g pfLocalTrafficFirewall) Remove() error {
 		}
 	}
 	if err := os.Remove(g.tokenPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("无法清除 Ackwrap 的 PF 引用记录")
+		return errors.New("Could not clear PF reference log for Ackwrap")
 	}
 	return nil
 }

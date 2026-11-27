@@ -118,7 +118,7 @@ func (svc *SingboxService) Start() (*model.ActionResponse, error) {
 // Caller holds lifecycleMu.
 func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 	if svc.IsRunning() {
-		return nil, errors.New("内嵌核心已运行或尚未确认关闭")
+		return nil, errors.New("The embedded core is running or not yet confirmed closed")
 	}
 	plan, err := svc.prepareCoreLaunch(false)
 	if err != nil {
@@ -129,7 +129,7 @@ func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 
 func (svc *SingboxService) prepareStartConfig() error {
 	if svc.closing.Load() {
-		return errors.New("Ackwrap 正在关闭")
+		return errors.New("Ackwrap is closing")
 	}
 	svc.mu.Lock()
 	beforeStart := svc.beforeStart
@@ -157,29 +157,29 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	svc.mu.Lock()
 	afterStart := svc.afterStart
 	svc.mu.Unlock()
-	logging.Info("core.start", "等待核心启动就绪，超时: %s", coreStartupReadinessTimeout)
+	logging.Info("core.start", "Wait for the core to start. Timeout: %s", coreStartupReadinessTimeout)
 	if started.ownership != nil {
 		select {
 		case <-started.ownership.done:
 			if err := started.ownership.err; err != nil {
-				return svc.failStartup(fmt.Errorf("记录内嵌核心网络所有权失败: %w", err), "network ownership failed")
+				return svc.failStartup(fmt.Errorf("The record failed to record the ownership of the embedded core network: %w", err), "network ownership failed")
 			}
 		case <-ctx.Done():
-			return svc.failStartup(fmt.Errorf("等待内嵌核心网络所有权失败: %w", context.Cause(ctx)), "network ownership failed")
+			return svc.failStartup(fmt.Errorf("I have been waiting for the core network to fail: %w", context.Cause(ctx)), "network ownership failed")
 		}
 	}
 	if started.dnsmasqTakeover {
 		if err := activateDNSMasqAfterReady(ctx, func() error {
 			return svc.syncDNSMasq(ctx, started.retainedDNSMasq)
 		}, probeDNSInbound); err != nil {
-			startErr := fmt.Errorf("OpenWrt DNS 接管失败: %w", err)
+			startErr := fmt.Errorf("OpenWrt DNS took over failed: %w", err)
 			logging.Error("dnsmasq.takeover", "%v", startErr)
 			return svc.failStartup(startErr, "DNS takeover failed")
 		}
 	}
 	if afterStart != nil {
 		if err := afterStart(ctx); err != nil {
-			return svc.failStartup(fmt.Errorf("核心运行时同步失败: %w", err), "runtime synchronization failed")
+			return svc.failStartup(fmt.Errorf("Could not synchronize the running core: %w", err), "runtime synchronization failed")
 		}
 	}
 	if err := svc.withNetworkLifecycleLock(func() error {
@@ -189,12 +189,12 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	}
 	if started.systemDNS != nil {
 		if err := started.systemDNS.start(ctx); err != nil {
-			return svc.failStartup(fmt.Errorf("本机 DNS 接管失败: %w", err), "system DNS takeover failed")
+			return svc.failStartup(fmt.Errorf("Could not take over system DNS: %w", err), "system DNS takeover failed")
 		}
 	}
 	if len(started.deviceDNSCIDRs) > 0 {
 		if err := svc.activateDeviceDNS(ctx, started.deviceDNSCIDRs); err != nil {
-			return svc.failStartup(fmt.Errorf("设备 DNS 接管失败: %w", err), "device DNS takeover failed")
+			return svc.failStartup(fmt.Errorf("Device DNS take-over failed: %w", err), "device DNS takeover failed")
 		}
 	}
 	if err := svc.finishCoreLaunch(plan); err != nil {
@@ -209,7 +209,7 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 
 func (svc *SingboxService) activateDeviceDNS(ctx context.Context, cidrs []string) error {
 	if svc.deviceDNS == nil {
-		return errors.New("设备 DNS 生命周期服务不可用")
+		return errors.New("Device DNS life cycle service not available")
 	}
 	svc.networkLifecycleMu.Lock()
 	defer svc.networkLifecycleMu.Unlock()
@@ -230,7 +230,7 @@ func (svc *SingboxService) activateDeviceDNS(ctx context.Context, cidrs []string
 
 func (svc *SingboxService) syncDNSMasq(ctx context.Context, retained bool) error {
 	if svc.dnsmasq == nil {
-		return errors.New("dnsmasq 生命周期服务不可用")
+		return errors.New("dnsmasq life cycle service not available")
 	}
 	// Keep activation serialized with stale-state repair and exit
 	// cleanup so cleanup cannot restore DNS before activation has finished.
@@ -246,14 +246,14 @@ func (svc *SingboxService) syncDNSMasq(ctx context.Context, retained bool) error
 	}
 	if retained {
 		if err := svc.verifyDNSMasqTakeover(); err != nil {
-			return fmt.Errorf("无法确认保留的 dnsmasq 接管: %w", err)
+			return fmt.Errorf("dnsmasq cannot confirm the reservation takes over: %w", err)
 		}
 		// The new core may answer differently (including a different FakeIP
 		// mapping). Clear old answers without rewriting UCI or restarting DHCP.
 		if err := flushSystemDNS(); err != nil {
 			return err
 		}
-		logging.Info("dnsmasq.takeover", "重载已保留 dnsmasq 转发，未修改 UCI 或重启服务")
+		logging.Info("dnsmasq.takeover", "Reload reserved dnsmasq forward, without modifying UCI or restarting service")
 		return nil
 	}
 	return svc.dnsmasq.Activate()
@@ -301,20 +301,20 @@ func (svc *SingboxService) StartIfConfigured(autoStart bool) error {
 	}
 	switch intent {
 	case recoverStopped:
-		logging.Info("core.recovery", "内嵌核心上次已明确停止，跳过恢复")
+		logging.Info("core.recovery", "Embedded core has been definitively stopped last time, skipping recovery")
 		return nil
 	case recoverRunning:
-		logging.Info("core.recovery", "Ackwrap 重启后恢复已应用的内嵌核心")
+		logging.Info("core.recovery", "Ackwrap restores the applied inner core after restart")
 		if err := svc.prepareStartConfig(); err != nil {
 			return svc.reportEmbeddedFailure(err)
 		}
 		if _, err := svc.startAppliedCore(); err != nil {
-			return svc.reportEmbeddedFailure(fmt.Errorf("恢复内嵌核心失败: %w", err))
+			return svc.reportEmbeddedFailure(fmt.Errorf("Recovering the embedded core failed: %w", err))
 		}
 		return nil
 	}
 	if !autoStart {
-		logging.Info("core.autostart", "核心自动启动已关闭，跳过启动")
+		logging.Info("core.autostart", "Autostart core closed, skip startup")
 		return nil
 	}
 	err = startIfConfigured(
@@ -360,7 +360,7 @@ func startIfConfigured(isRunning func() bool, activeConfig func() (string, bool,
 
 func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, error) {
 	if svc.closing.Load() {
-		return nil, errors.New("Ackwrap 正在关闭")
+		return nil, errors.New("Ackwrap is closing")
 	}
 	if err := svc.checkCoreStartPermissions(plan); err != nil {
 		return nil, err
@@ -380,7 +380,7 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 		return nil, fmt.Errorf("sing-box is stopping")
 	}
 	if svc.isRunning() {
-		return nil, errors.New("内嵌核心已运行")
+		return nil, errors.New("Embedded core is running")
 	}
 	releaseEmbeddedLease, err := tryLockEmbeddedCore(svc.paths.EmbeddedCoreLockPath())
 	if err != nil {
@@ -392,10 +392,10 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 		}
 	}()
 	if err := svc.restoreDeviceProtection(plan.network.FakeIPCIDRs...); err != nil {
-		return nil, fmt.Errorf("恢复设备防泄漏失败，核心未启动: %w", err)
+		return nil, fmt.Errorf("Recovering equipment for leaks failed and core was not activated: %w", err)
 	}
 	if err := svc.verifyCoreProtection(plan); err != nil {
-		return nil, svc.reportEmbeddedFailureLocked(fmt.Errorf("设备防泄漏启动校验失败: %w", err))
+		return nil, svc.reportEmbeddedFailureLocked(fmt.Errorf("Device protection startup verification failed: %w", err))
 	}
 	if err := svc.maintainLocalTrafficProtection(plan.snapshot.Data, false); err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
@@ -427,7 +427,7 @@ func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState
 		return false, nil
 	}
 	if svc.store == nil {
-		return false, errors.New("设置存储不可用")
+		return false, errors.New("Settings storage not available")
 	}
 	generalSettings, err := svc.store.GetGeneralSettings()
 	if err != nil {
@@ -573,7 +573,7 @@ func (svc *SingboxService) recoverStoppedStateDetailed(options stoppedStateRecov
 	// Reinstall persistent device policy BEFORE clearing stale TUN/DNS state.
 	// Never undo this table in exit, shutdown, or routine network repair.
 	if err := svc.restoreDeviceProtection(); err != nil {
-		return stoppedStateRecovery{}, fmt.Errorf("恢复设备防泄漏失败，保留网络接管残留: %w", err)
+		return stoppedStateRecovery{}, fmt.Errorf("Rehabilitation of equipment to prevent leakage failed and the network was retained to take over residuals: %w", err)
 	}
 	cleanup := cleanupPlatformSingboxState
 	if options.forceCleanup {
@@ -593,7 +593,7 @@ func (svc *SingboxService) recoverStoppedStateDetailed(options stoppedStateRecov
 	}
 	if svc.deviceDNS != nil {
 		if err := svc.deviceDNS.Restore(); err != nil {
-			failures = append(failures, fmt.Errorf("清理设备 DNS 接管失败: %w", err))
+			failures = append(failures, fmt.Errorf("Cleaning device DNS take-over failed: %w", err))
 		}
 	}
 	dnsmasqRestored := false
@@ -734,7 +734,7 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 			return nil, err
 		}
 		if unchanged {
-			logging.Info("core.reload_config", "配置与运行中的核心一致，跳过重载")
+			logging.Info("core.reload_config", "Configure with running core, skip load")
 			return &model.ActionResponse{Success: true, Message: "configuration unchanged; core left running"}, nil
 		}
 		if err := svc.checkCoreStartPermissions(plan); err != nil {
@@ -827,13 +827,13 @@ func redactAccessToken(value string) string {
 func embeddedStartupErrorMessage(message string) string {
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "configure tun interface") && strings.Contains(lower, "access is denied") {
-		return "TUN 模式启动失败：Windows 拒绝创建 TUN 网卡，请以管理员身份运行 AckWrap"
+		return "TUN mode startup failed: Windows refused to create TUN webcard, running AckWrap as administrator"
 	}
 	if strings.Contains(lower, "auto-redirect") || strings.Contains(lower, "auto_redirect") || strings.Contains(lower, "nftables") {
-		return "OpenWrt 透明代理启动失败：sing-box 无法配置 nftables/fw4，请确认以 root 或 CAP_NET_ADMIN 运行且系统使用 fw4/nftables；核心错误：" + message
+		return "OpenWrt Transparency Agent startup failed: sing-box cannot configure nftables/fw4, please confirm that running in root or CAP_NET_ADMIN and using fw4/nftables; core error:" + message
 	}
 	if strings.Contains(lower, "configure tun interface") && (strings.Contains(lower, "operation not permitted") || strings.Contains(lower, "permission denied")) {
-		return "TUN 模式启动失败：缺少创建 TUN 和修改路由的权限，请以 root 运行或授予 CAP_NET_ADMIN"
+		return "TUN mode startup failed: lack of permission to create TUN and modify route, run or grant CAP_NET_ADMIN as root"
 	}
 	return message
 }
@@ -969,13 +969,13 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 		}
 		if inbound.Tag == deviceDNSInboundTag {
 			if inbound.Type != "direct" || inbound.Listen != "::" || inbound.ListenPort != deviceDNSPort {
-				return activeTUNState{}, fmt.Errorf("设备 DNS 入站配置无效")
+				return activeTUNState{}, fmt.Errorf("Invalid device DNS entry configuration")
 			}
 			deviceDNSPresent = true
 		}
 		if inbound.Tag == dnsInboundTag {
 			if inbound.Type != "direct" || inbound.Listen != "127.0.0.1" || inbound.ListenPort != defaultDNSInboundPort {
-				return activeTUNState{}, fmt.Errorf("Ackwrap DNS 入站配置无效")
+				return activeTUNState{}, fmt.Errorf("Ackwrap DNS entry configuration is invalid")
 			}
 			dnsInboundPresent = true
 		}
@@ -1027,7 +1027,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 	}
 	if deviceDNSPresent {
 		if !state.Enabled || !state.AutoRedirect || config.DNS == nil {
-			return activeTUNState{}, fmt.Errorf("设备 DNS 接管需要 TUN auto_redirect 和 DNS 配置")
+			return activeTUNState{}, fmt.Errorf("Device DNS takeover requires TUN auto_redirect and a DNS configuration")
 		}
 		for _, rule := range config.Route.Rules {
 			var inbound, action string
@@ -1038,7 +1038,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 			}
 			var cidrs []string
 			if err := json.Unmarshal(rule["source_ip_cidr"], &cidrs); err != nil {
-				return activeTUNState{}, fmt.Errorf("设备 DNS 来源配置无效")
+				return activeTUNState{}, fmt.Errorf("The device DNS source configuration is invalid")
 			}
 			normalized, err := normalizeDeviceCIDRs(cidrs)
 			if err != nil {
@@ -1047,7 +1047,7 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 			state.DeviceDNSCIDRs = appendUniqueStrings(state.DeviceDNSCIDRs, normalized...)
 		}
 		if len(state.DeviceDNSCIDRs) == 0 {
-			return activeTUNState{}, fmt.Errorf("设备 DNS 接管缺少来源限制")
+			return activeTUNState{}, fmt.Errorf("Device DNS take-over lacked source limits")
 		}
 	}
 	dnsHijackRulePresent := false
@@ -1105,72 +1105,72 @@ func (svc *SingboxService) networkCheck() *model.MaintenanceCheckResponse {
 		checks = append(checks, model.MaintenanceCheck{Key: key, Label: label, Status: status, Message: message})
 	}
 
-	add("binary", "核心程序", "pass", "sing-box 已内嵌到 Ackwrap")
+	add("binary", "Core procedures", "pass", "sing-box embedded to Ackwrap")
 
 	configPath, configPresent, configPathErr := svc.paths.ActiveConfigPath()
 	if configPathErr != nil {
-		add("config", "配置文件", "fail", "无法读取当前配置状态")
+		add("config", "Configuration File", "fail", "Could not read current configuration status")
 	} else if !configPresent {
-		add("config", "配置文件", "fail", "当前没有可用配置文件")
+		add("config", "Configuration File", "fail", "No configuration file currently available")
 	} else if _, err := svc.validateActiveConfig(); err != nil {
-		add("config", "配置文件", "fail", "当前配置未通过 sing-box 校验")
+		add("config", "Configuration File", "fail", "Current configuration is not verified by sing-box")
 	} else {
-		add("config", "配置文件", "pass", "当前配置校验通过")
+		add("config", "Configuration File", "pass", "Current Configuration Validation")
 	}
 
 	status, _, _ := svc.embeddedRuntimeStatus()
 	if status == model.RuntimeRunning {
-		add("process", "内嵌核心实例", "pass", "sing-box 核心正在运行")
+		add("process", "Embedded Core Examples", "pass", "sing-box core is running")
 		if err := svc.requestClashAPI(http.MethodGet, "/version"); err != nil {
-			add("clash_api", "Clash API 端口", "fail", "Clash API 不可访问，请检查端口和密钥设置")
+			add("clash_api", "Clash API Port", "fail", "Clash API is not accessible. Check port and key settings")
 		} else {
-			add("clash_api", "Clash API 端口", "pass", "Clash API 可正常访问")
+			add("clash_api", "Clash API Port", "pass", "Clash API is accessible regularly")
 		}
 	} else {
-		add("process", "内嵌核心实例", "warn", "sing-box 核心当前未运行")
-		add("clash_api", "Clash API 端口", "warn", "核心启动后才能检测 Clash API")
+		add("process", "Embedded Core Examples", "warn", "sing-box Core is currently not running")
+		add("clash_api", "Clash API Port", "warn", "Clash API will only be tested after core starts")
 	}
 
 	if goruntime.GOOS == "windows" {
 		if err := exec.Command("net", "session").Run(); err != nil {
-			add("administrator", "管理员权限", "warn", "当前进程可能没有管理员权限，TUN 和系统维护操作可能失败")
+			add("administrator", "Administrator Permissions", "warn", "The current process may not have administrator privileges and TUN and system maintenance operations may fail")
 		} else {
-			add("administrator", "管理员权限", "pass", "当前进程具有管理员权限")
+			add("administrator", "Administrator Permissions", "pass", "The current process has administrator privileges")
 		}
 	} else if goruntime.GOOS == "darwin" {
 		if os.Geteuid() != 0 {
-			add("tun_permission", "TUN 管理权限", "warn", "macOS utun 和组网路由需要以 root 权限运行")
+			add("tun_permission", "TUN administrative privileges", "warn", "MacOS utun and group routers need to run with root privileges")
 		} else {
-			add("tun_permission", "TUN 管理权限", "pass", "当前进程以 root 运行")
+			add("tun_permission", "TUN administrative privileges", "pass", "Current Process Runs as root")
 		}
 	} else if goruntime.GOOS == "linux" && configPathErr == nil && configPresent {
 		tunState, err := readActiveTUNState(configPath)
 		if err != nil {
-			add("tun_config", "TUN 配置", "warn", "无法解析活动配置的 TUN 状态")
+			add("tun_config", "TUN Configuration", "warn", "Unable to parse TUN status of active configuration")
 		} else if tunState.Enabled {
 			if os.Geteuid() != 0 {
-				add("tun_permission", "TUN 管理权限", "warn", "当前进程不是 root；OpenWrt 透明代理需要 CAP_NET_ADMIN 和 nftables 管理权限")
+				add("tun_permission", "TUN administrative privileges", "warn", "The current process is not root; OpenWrt Transparency Agent requires CAP_NET_ADMIN and nftables admins")
 			} else {
-				add("tun_permission", "TUN 管理权限", "pass", "当前进程以 root 运行")
+				add("tun_permission", "TUN administrative privileges", "pass", "Current Process Runs as root")
 			}
 			forwarding, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
 			if err != nil {
-				add("ip_forward", "IPv4 转发", "warn", "无法读取 net.ipv4.ip_forward；请确认 OpenWrt LAN 转发已启用")
+				add("ip_forward", "IPv4 Forward", "warn", "Unable to read net.ipv4.ip_forward; please confirm OpenWrt LAN forward enabled")
 			} else if strings.TrimSpace(string(forwarding)) != "1" {
-				add("ip_forward", "IPv4 转发", "warn", "net.ipv4.ip_forward 未启用，本机 TUN 可用但无法透明代理 LAN 设备")
+				add("ip_forward", "IPv4 Forward", "warn", "net.ipv4.ip_forward is not enabled, the TUN is available but cannot be transparent about the LAN device")
 			} else {
-				add("ip_forward", "IPv4 转发", "pass", "IPv4 LAN 转发已启用")
+				add("ip_forward", "IPv4 Forward", "pass", "IPv4 LAN forwarding enabled")
 			}
 			if !tunState.IPv6 {
-				add("ipv6_forward", "IPv6 转发", "warn", "活动 TUN 未配置 IPv6 地址，LAN IPv6 流量可能绕过代理")
+				add("ipv6_forward", "IPv6 Forward", "warn", "Active TUN does not configure IPv6 address, LAN IPv6 traffic may bypass proxy")
 			} else {
 				forwarding, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/forwarding")
 				if err != nil {
-					add("ipv6_forward", "IPv6 转发", "warn", "无法读取 IPv6 forwarding；请确认 OpenWrt IPv6 LAN 转发已启用")
+					add("ipv6_forward", "IPv6 Forward", "warn", "Unable to read IPv6 forwarding; please confirm OpenWrt IPv6 LAN is enabled")
 				} else if strings.TrimSpace(string(forwarding)) != "1" {
-					add("ipv6_forward", "IPv6 转发", "warn", "IPv6 forwarding 未启用，LAN IPv6 流量可能绕过代理")
+					add("ipv6_forward", "IPv6 Forward", "warn", "IPv6 forwarding not enabled, LAN IPv6 traffic may bypass agent")
 				} else {
-					add("ipv6_forward", "IPv6 转发", "pass", "IPv6 LAN 转发已启用")
+					add("ipv6_forward", "IPv6 Forward", "pass", "IPv6 LAN forwarding enabled")
 				}
 			}
 		}
@@ -1238,5 +1238,5 @@ func flushSystemDNS() error {
 		}
 		failures = append(failures, failure)
 	}
-	return fmt.Errorf("清理系统 DNS 缓存失败: %s", strings.Join(failures, "; "))
+	return fmt.Errorf("Clearing system DNS cache failed: %s", strings.Join(failures, "; "))
 }

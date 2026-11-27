@@ -37,7 +37,7 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 		return err
 	}
 	if err == nil && !owned {
-		return fmt.Errorf("MAC 入口路由所有权记录无效")
+		return fmt.Errorf("MAC Access to Access is invalid.")
 	}
 	if !install && !owned {
 		return nil
@@ -56,11 +56,11 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 			}
 			output, err := g.runIP(args...)
 			if err != nil {
-				return fmt.Errorf("读取 MAC 入口路由失败（需要支持 JSON 的 ip-full）: %w", err)
+				return fmt.Errorf("Reading MAC entry route failed (need to support the ip-fulll of JSON): %w", err)
 			}
 			var entries []map[string]interface{}
 			if json.Unmarshal(output, &entries) != nil {
-				return fmt.Errorf("MAC 入口路由状态无效")
+				return fmt.Errorf("MAC entry route is invalid")
 			}
 			for _, entry := range entries {
 				if kind == "rule" {
@@ -69,17 +69,17 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 						continue
 					}
 					if !owned || s.rule || priority != deviceMACPriority || fmt.Sprint(entry["table"]) != deviceMACTable || entry["src"] != "all" || entry["fwmark"] != deviceMACMark {
-						return fmt.Errorf("MAC 入口路由规则优先级或表已被占用")
+						return fmt.Errorf("MAC entrance router priority or table already occupied")
 					}
 					for key, value := range entry {
 						switch key {
 						case "priority", "table", "src", "fwmark":
 						case "fwmask":
 							if value != "0xffffffff" {
-								return fmt.Errorf("MAC 入口路由掩码已改变")
+								return fmt.Errorf("MAC entrance route code changed.")
 							}
 						default:
-							return fmt.Errorf("MAC 入口路由规则包含意外条件")
+							return fmt.Errorf("The MAC entry route code contains unexpected conditions")
 						}
 					}
 					s.rule = true
@@ -88,33 +88,33 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 						continue
 					}
 					if !owned || s.route || entry["type"] != "local" || entry["dst"] != "default" || entry["dev"] != "lo" {
-						return fmt.Errorf("MAC 入口路由表已被占用或改变")
+						return fmt.Errorf("MAC entrance route chart has been occupied or changed")
 					}
 					for key, value := range entry {
 						switch key {
 						case "table", "type", "dst", "dev":
 						case "protocol":
 							if value != "static" {
-								return fmt.Errorf("MAC 入口路由协议已改变")
+								return fmt.Errorf("MAC Access Protocol changed.")
 							}
 						case "scope":
 							if value != "host" || family != "-4" {
-								return fmt.Errorf("MAC 入口路由范围已改变")
+								return fmt.Errorf("MAC entrance route changed")
 							}
 						case "metric":
 							if fmt.Sprint(value) != "1024" || family != "-6" {
-								return fmt.Errorf("MAC 入口路由度量已改变")
+								return fmt.Errorf("MAC access router changed.")
 							}
 						case "flags":
 							if flags, ok := value.([]interface{}); !ok || len(flags) != 0 {
-								return fmt.Errorf("MAC 入口路由标志已改变")
+								return fmt.Errorf("MAC entrance route sign changed.")
 							}
 						case "pref":
 							if value != "medium" || family != "-6" {
-								return fmt.Errorf("MAC 入口路由偏好已改变")
+								return fmt.Errorf("MAC entrance route has changed.")
 							}
 						default:
-							return fmt.Errorf("MAC 入口路由包含意外属性")
+							return fmt.Errorf("MAC entrance route contains unexpected properties")
 						}
 					}
 					s.route = true
@@ -126,7 +126,7 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 	if operation == "verify" {
 		for _, s := range states {
 			if !s.route || !s.rule {
-				return fmt.Errorf("MAC 入口路由缺失，设备保持阻断，请停止核心后重新启用保护")
+				return fmt.Errorf("MAC access route missing, equipment blocked. Restart protection after stop core.")
 			}
 		}
 		return nil
@@ -150,7 +150,7 @@ func (g *nftDeviceProtection) macRoutes(operation string) error {
 		}
 		for _, args := range commands {
 			if _, err := g.runIP(args...); err != nil {
-				return fmt.Errorf("更新 MAC 入口路由失败，保留阻断与恢复记录: %w", err)
+				return fmt.Errorf("Update of MAC entrance route failed to maintain block and restore logs: %w", err)
 			}
 		}
 	}

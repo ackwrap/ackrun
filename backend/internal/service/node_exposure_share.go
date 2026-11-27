@@ -22,7 +22,7 @@ func (s *NodeExposureService) Share(id int64, requestHost string) (*model.NodeSh
 	case "http":
 		scheme = "http"
 	default:
-		return nil, fmt.Errorf("%w: 不支持复制此代理协议的链接", ErrNodeExposureInvalid)
+		return nil, fmt.Errorf("%w: The link to copying this proxy protocol is not supported", ErrNodeExposureInvalid)
 	}
 
 	server := item.Listen
@@ -30,7 +30,7 @@ func (s *NodeExposureService) Share(id int64, requestHost string) (*model.NodeSh
 		requestURL, err := url.Parse("http://" + requestHost)
 		if err != nil || requestURL.Hostname() == "" || requestURL.User != nil ||
 			requestURL.Path != "" || requestURL.RawQuery != "" || requestURL.Fragment != "" {
-			return nil, fmt.Errorf("%w: 无法确定代理入口地址", ErrNodeExposureInvalid)
+			return nil, fmt.Errorf("%w: Could not determine proxy entry address", ErrNodeExposureInvalid)
 		}
 		server = requestURL.Hostname()
 	}
@@ -43,6 +43,6 @@ func (s *NodeExposureService) Share(id int64, requestHost string) (*model.NodeSh
 	if item.Username != "" || item.Password != "" {
 		shareURL.User = url.UserPassword(item.Username, item.Password)
 	}
-	logging.Info("node_exposure.share", "生成端口绑定链接: %d", id)
+	logging.Info("node_exposure.share", "Generate port binding links: %d", id)
 	return &model.NodeShareResponse{URI: shareURL.String()}, nil
 }

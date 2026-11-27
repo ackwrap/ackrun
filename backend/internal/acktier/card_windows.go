@@ -39,16 +39,16 @@ func capMeshMTU(luid winipcfg.LUID, family winipcfg.AddressFamily) error {
 func configureStandaloneCard(name string, self types.PeerNode) error {
 	luid, err := interfaceLUID(name)
 	if err != nil {
-		return errors.New("无法定位 AckTier 创建的独立网卡")
+		return errors.New("Unable to locate AckTier created independent webcard")
 	}
 	if !self.IPv4.Is4() {
-		return errors.New("AckTier 控制服务没有分配有效组网地址")
+		return errors.New("AckTier Control Service does not allocate effective group address")
 	}
 	if _, err := luid.IPAddress(self.IPv4); err != nil {
-		return errors.New("AckTier 独立网卡未配置控制服务分配的 IPv4 地址")
+		return errors.New("The IPv4 address of the AckTier stand-alone card for the distribution of controlled services")
 	}
 	if err := capMeshMTU(luid, windows.AF_INET); err != nil {
-		return fmt.Errorf("无法设置 AckTier 独立网卡 IPv4 MTU: %w", err)
+		return fmt.Errorf("Could not set the IPv4 MTU on the AckTier interface: %w", err)
 	}
 	if !self.IPv6.IsValid() {
 		return nil
@@ -57,7 +57,7 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 	// SDK-created adapter has the overlay's on-link prefix for IPv6 peers.
 	prefix := netip.PrefixFrom(self.IPv6, types.OverlayIPv6Prefix.Bits())
 	if prefix.Masked() != types.OverlayIPv6Prefix {
-		return errors.New("AckTier 控制服务分配了无效的组网 IPv6 地址")
+		return errors.New("AckTier Control Service allocated invalid group network IPv6 address")
 	}
 	row, err := luid.IPAddress(self.IPv6)
 	switch {
@@ -68,10 +68,10 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 		err = row.Set()
 	}
 	if err != nil {
-		return fmt.Errorf("无法配置 AckTier 独立网卡 IPv6 地址: %w", err)
+		return fmt.Errorf("Unable to configure AckTier standalone card IPv6 address: %w", err)
 	}
 	if err := capMeshMTU(luid, windows.AF_INET6); err != nil {
-		return fmt.Errorf("无法设置 AckTier 独立网卡 IPv6 MTU: %w", err)
+		return fmt.Errorf("Could not set the IPv6 MTU on the AckTier interface: %w", err)
 	}
 	return nil
 }
@@ -79,10 +79,10 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 func standaloneDeviceError(err error) error {
 	var dllErr *syscall.DLLError
 	if errors.As(err, &dllErr) {
-		return errors.New("AckTier 无法加载 wintun.dll，请检查 Ackwrap 可执行文件目录")
+		return errors.New("AckTier could not load wintun.dll. Check the directory containing Ackwrap")
 	}
 	if strings.Contains(err.Error(), "Wintun") {
-		return errors.New("AckTier 无法创建 Wintun 网卡，请检查 Ackwrap 的管理员权限")
+		return errors.New("AckTier could not create the Wintun interface. Check Ackwrap's administrator permissions")
 	}
 	return nil
 }

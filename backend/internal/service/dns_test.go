@@ -292,11 +292,11 @@ func TestDNSGlobalSettingsValidatesAndProtectsProxyFinal(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.ProxyFinal = "missing"
-	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "不存在") {
+	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing proxy final error = %v", err)
 	}
 	settings.ProxyFinal = "dns_local"
-	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "不支持远程查询") {
+	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "does not support remote queries") {
 		t.Fatalf("local proxy final error = %v", err)
 	}
 	settings.ProxyFinal = remote.Tag
@@ -322,20 +322,20 @@ func TestDNSGlobalSettingsValidatesAndProtectsProxyFinal(t *testing.T) {
 	}
 	if err := svc.UpdateDNSServer(remote.ID, &model.DNSServerRequest{
 		Tag: remote.Tag, Enabled: false, ServerType: remote.ServerType, Address: remote.Address, Detour: remote.Detour,
-	}); err == nil || !strings.Contains(err.Error(), "请先更换") {
+	}); err == nil || !strings.Contains(err.Error(), "Change the") {
 		t.Fatalf("disable selected proxy final error = %v", err)
 	}
 	if err := svc.UpdateDNSServer(remote.ID, &model.DNSServerRequest{
 		Tag: "dns_renamed", Enabled: true, ServerType: remote.ServerType, Address: remote.Address, Detour: remote.Detour,
-	}); err == nil || !strings.Contains(err.Error(), "请先更换") {
+	}); err == nil || !strings.Contains(err.Error(), "Change the") {
 		t.Fatalf("rename selected proxy final error = %v", err)
 	}
 	if err := svc.UpdateDNSServer(remote.ID, &model.DNSServerRequest{
 		Tag: remote.Tag, Enabled: true, ServerType: "local",
-	}); err == nil || !strings.Contains(err.Error(), "请先更换") {
+	}); err == nil || !strings.Contains(err.Error(), "Change the") {
 		t.Fatalf("change selected proxy final type error = %v", err)
 	}
-	if err := svc.DeleteDNSServer(remote.ID); err == nil || !strings.Contains(err.Error(), "请先更换") {
+	if err := svc.DeleteDNSServer(remote.ID); err == nil || !strings.Contains(err.Error(), "Change the") {
 		t.Fatalf("delete selected proxy final error = %v", err)
 	}
 }
@@ -427,7 +427,7 @@ func TestDNSServerRejectsControlledOptionsAndInvalidDetours(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("safe DNS Server options rejected: %v", err)
 	}
-	if _, err := svc.CreateDNSServer(&model.DNSServerRequest{Tag: "custom-fakeip", Enabled: true, ServerType: "fakeip"}); err == nil || !strings.Contains(err.Error(), "自动管理") {
+	if _, err := svc.CreateDNSServer(&model.DNSServerRequest{Tag: "custom-fakeip", Enabled: true, ServerType: "fakeip"}); err == nil || !strings.Contains(err.Error(), "managed automatically") {
 		t.Fatalf("manual FakeIP Server error = %v", err)
 	}
 }
@@ -564,7 +564,7 @@ func TestDNSRulesRejectOutboundConditionsAndFakeIPServers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := svc.CreateDNSRule(&model.DNSRuleRequest{Enabled: true, Conditions: conditions, Server: "dns_proxy"})
-			if err == nil || !strings.Contains(err.Error(), "不再支持 outbound") {
+			if err == nil || !strings.Contains(err.Error(), "no longer support outbound") {
 				t.Fatalf("legacy outbound DNS rule error = %v", err)
 			}
 		})
@@ -576,11 +576,11 @@ func TestDNSRulesRejectOutboundConditionsAndFakeIPServers(t *testing.T) {
 		t.Fatalf("explicit domain DNS rule rejected: %v", err)
 	}
 	for _, tag := range []string{"fakeip", "legacy_fakeip"} {
-		if _, err := svc.CreateDNSRule(&model.DNSRuleRequest{Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"example.com"}}, Server: tag}); err == nil || !strings.Contains(err.Error(), "不能引用 FakeIP") {
+		if _, err := svc.CreateDNSRule(&model.DNSRuleRequest{Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"example.com"}}, Server: tag}); err == nil || !strings.Contains(err.Error(), "cannot refer to FakeIP") {
 			t.Fatalf("explicit FakeIP rule server %q error = %v", tag, err)
 		}
 	}
-	if err := svc.UpdateDNSRule(created.ID, &model.DNSRuleRequest{Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"example.com"}}, Server: "fakeip"}); err == nil || !strings.Contains(err.Error(), "不能引用 FakeIP") {
+	if err := svc.UpdateDNSRule(created.ID, &model.DNSRuleRequest{Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"example.com"}}, Server: "fakeip"}); err == nil || !strings.Contains(err.Error(), "cannot refer to FakeIP") {
 		t.Fatalf("updated FakeIP rule error = %v", err)
 	}
 	settings, err := svc.GetDNSGlobalSettings()
@@ -588,7 +588,7 @@ func TestDNSRulesRejectOutboundConditionsAndFakeIPServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.Final = "legacy_fakeip"
-	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "不能引用 FakeIP") {
+	if err := svc.SetDNSGlobalSettings(settings); err == nil || !strings.Contains(err.Error(), "cannot refer to FakeIP") {
 		t.Fatalf("FakeIP global final error = %v", err)
 	}
 }
