@@ -89,12 +89,14 @@ class LibraryNode extends DesktopNode {
     required super.preferred,
     required this.status,
     this.id,
+    this.subscriptionId,
     this.updatedAt,
     super.latencyMs,
   });
 
   final LibraryNodeStatus status;
   final int? id;
+  final int? subscriptionId;
   final DateTime? updatedAt;
 }
 
@@ -418,6 +420,10 @@ class LibraryOptionsApi {
           name.trim().toLowerCase() == server.trim().toLowerCase();
       return LibraryNode(
         id: switch (data['id']) {
+          final int id when id > 0 => id,
+          _ => null,
+        },
+        subscriptionId: switch (data['subscription_id']) {
           final int id when id > 0 => id,
           _ => null,
         },

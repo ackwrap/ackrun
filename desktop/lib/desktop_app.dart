@@ -6,18 +6,22 @@ import 'dashboard_probe_api.dart';
 import 'desktop_settings_api.dart';
 import 'dns_api.dart';
 import 'library_options_api.dart';
+import 'node_entries_api.dart';
 import 'routing_api.dart';
+import 'ssh_hosts_api.dart';
 import 'workspace_request.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
 import 'ui/desktop_session.dart';
 import 'ui/dns_page.dart';
 import 'ui/logs_page.dart';
+import 'ui/node_entries_page.dart';
 import 'ui/overview_page.dart';
 import 'ui/proxy_groups_page.dart';
 import 'ui/routing_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/sources_page.dart';
+import 'ui/ssh_hosts_page.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_page_insets.dart';
 import 'ui/workspace_runtime_bar.dart';
@@ -130,6 +134,8 @@ const _sidebarPages = [
   DesktopPage.settings,
 ];
 
+const _advancedPages = [DesktopPage.nodeEntries, DesktopPage.sshHosts];
+
 extension _Destination on DesktopPage {
   String get label => switch (this) {
     DesktopPage.overview => '控制面板',
@@ -141,6 +147,8 @@ extension _Destination on DesktopPage {
     DesktopPage.configuration => '配置生成',
     DesktopPage.logs => '日志',
     DesktopPage.settings => '设置',
+    DesktopPage.nodeEntries => '节点入口',
+    DesktopPage.sshHosts => 'SSH 主机',
   };
 
   IconData get icon => switch (this) {
@@ -153,6 +161,8 @@ extension _Destination on DesktopPage {
     DesktopPage.configuration => Icons.integration_instructions_outlined,
     DesktopPage.logs => Icons.monitor_heart_outlined,
     DesktopPage.settings => Icons.settings_outlined,
+    DesktopPage.nodeEntries => Icons.settings_input_antenna_rounded,
+    DesktopPage.sshHosts => Icons.terminal_rounded,
   };
 }
 
@@ -175,11 +185,14 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   DesktopSession get session => widget.session;
   int _refreshRevision = 0;
   bool? _railExpanded;
+  bool _advancedExpanded = false;
   WorkspaceRequest? _workspaceRequest;
   RoutingApi? _routing;
   DnsApi? _dns;
   LibraryOptionsApi? _libraryOptions;
   DesktopSettingsApi? _settings;
+  NodeEntriesApi? _nodeEntries;
+  SshHostsApi? _sshHosts;
 
   void _bindWorkspace() {
     final request = session.workspaceRequest;
@@ -191,6 +204,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         : DnsApi(request, management: session.managementCall);
     _libraryOptions = request == null ? null : LibraryOptionsApi(request);
     _settings = request == null ? null : DesktopSettingsApi(request);
+    _nodeEntries = request == null ? null : NodeEntriesApi(request);
+    _sshHosts = request == null ? null : SshHostsApi(request);
   }
 
   Future<void> _editConnection() async {
@@ -291,6 +306,30 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       onOpenOverview: () => session.goTo(DesktopPage.overview),
       onOpenRules: () => session.goTo(DesktopPage.routing),
     ),
+    DesktopPage.nodeEntries => switch ((_nodeEntries, _libraryOptions)) {
+      (final api?, final library?) => NodeEntriesPage(
+        key: ValueKey(session.connectionIdentity),
+        api: api,
+        library: library,
+        refreshRevision: _refreshRevision,
+      ),
+      _ => const AckwrapEmptyState(
+        message: '连接本机服务后可管理节点入口。',
+        icon: Icons.settings_input_antenna_rounded,
+      ),
+    },
+    DesktopPage.sshHosts => switch ((_sshHosts, _nodeEntries)) {
+      (final api?, final entries?) => SshHostsPage(
+        key: ValueKey(session.connectionIdentity),
+        api: api,
+        entries: entries,
+        refreshRevision: _refreshRevision,
+      ),
+      _ => const AckwrapEmptyState(
+        message: '连接本机服务后可管理 SSH 主机。',
+        icon: Icons.terminal_rounded,
+      ),
+    },
   };
 
   @override
@@ -313,6 +352,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             (page == DesktopPage.routing && _routing != null) ||
             (page == DesktopPage.dns && _dns != null) ||
             (page == DesktopPage.configuration && session.configApi != null) ||
+            (page == DesktopPage.nodeEntries && _nodeEntries != null) ||
+            (page == DesktopPage.sshHosts && _sshHosts != null) ||
             page == DesktopPage.logs ||
             inSettings;
         final refreshLabel = inOverview
@@ -330,6 +371,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       builder: (context) => _WorkspaceRail(
                         selected: page,
                         expanded: true,
+                        advancedExpanded: _advancedExpanded,
+                        onToggleAdvanced: () => setState(
+                          () => _advancedExpanded = !_advancedExpanded,
+                        ),
                         onSelect: (destination) {
                           Scaffold.of(context).closeDrawer();
                           session.goTo(destination);
@@ -346,6 +391,15 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                     _WorkspaceRail(
                       selected: page,
                       expanded: expanded,
+                      advancedExpanded: _advancedExpanded,
+                      onToggleAdvanced: () => setState(() {
+                        if (expanded) {
+                          _advancedExpanded = !_advancedExpanded;
+                        } else {
+                          _railExpanded = true;
+                          _advancedExpanded = true;
+                        }
+                      }),
                       onSelect: session.goTo,
                       onToggle: () => setState(() => _railExpanded = !expanded),
                     ),
@@ -407,19 +461,41 @@ class _WorkspaceRail extends StatelessWidget {
   const _WorkspaceRail({
     required this.selected,
     required this.expanded,
+    required this.advancedExpanded,
+    required this.onToggleAdvanced,
     required this.onSelect,
     this.onToggle,
   });
 
   final DesktopPage selected;
-  final bool expanded;
+  final bool expanded, advancedExpanded;
   final ValueChanged<DesktopPage> onSelect;
+  final VoidCallback onToggleAdvanced;
   final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
+    final showAdvanced = expanded && advancedExpanded;
+    Widget destination(
+      DesktopPage page, {
+      double indent = 0,
+      double height = 35,
+    }) => Padding(
+      padding: EdgeInsetsDirectional.only(start: indent, bottom: 5),
+      child: AckwrapNavigationItem(
+        key: ValueKey('desktop-nav-${page.name}'),
+        label: page.label,
+        icon: page.icon,
+        height: height,
+        showLabel: expanded,
+        selected:
+            page == selected ||
+            (page == DesktopPage.overview && selected == DesktopPage.groups),
+        onPressed: () => onSelect(page),
+      ),
+    );
     return Material(
       color: t.sidebar,
       child: SizedBox(
@@ -483,22 +559,23 @@ class _WorkspaceRail extends StatelessWidget {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(9, 4, 9, 0),
                     children: [
-                      for (final page in _sidebarPages)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 5),
-                          child: AckwrapNavigationItem(
-                            key: ValueKey('desktop-nav-${page.name}'),
-                            label: page.label,
-                            icon: page.icon,
-                            height: 35,
-                            showLabel: expanded,
-                            selected:
-                                page == selected ||
-                                (page == DesktopPage.overview &&
-                                    selected == DesktopPage.groups),
-                            onPressed: () => onSelect(page),
-                          ),
+                      for (final page in _sidebarPages) destination(page),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: AckwrapNavigationItem(
+                          key: const ValueKey('desktop-nav-advanced'),
+                          label: '高级工具',
+                          icon: Icons.build_outlined,
+                          height: 35,
+                          showLabel: expanded,
+                          disclosureExpanded: showAdvanced,
+                          selected: _advancedPages.contains(selected),
+                          onPressed: onToggleAdvanced,
                         ),
+                      ),
+                      if (showAdvanced)
+                        for (final page in _advancedPages)
+                          destination(page, indent: 10, height: 32),
                     ],
                   ),
                 ),

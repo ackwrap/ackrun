@@ -1,0 +1,503 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
+
+  testWidgets(
+    'narrow advanced drawer and node entry create, copy, edit and delete',
+    (tester) async {
+      await _withApp(tester, const Size(420, 840), (fixture) async {
+        String? copied;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        await _tap(tester, find.byTooltip('展开导航'));
+        await _tap(tester, _key('desktop-nav-advanced'));
+        await _tap(tester, _key('desktop-nav-nodeEntries'));
+        await _wait(tester, find.textContaining('暂无节点入口'));
+        expect(find.byKey(const ValueKey('node-entries-page')), findsOneWidget);
+
+        await _action(tester, '添加入口');
+        await _enter(tester, '入口名称', '测试入口');
+        await _action(tester, '选择目标节点');
+        await _wait(tester, find.text('示例节点'));
+        await _tap(tester, find.text('示例节点'));
+        await _enter(tester, '监听地址', '0.0.0.0');
+        await _action(tester, '保存');
+        expect(find.textContaining('非环回监听必须启用认证'), findsOneWidget);
+        expect(fixture.mutations, isEmpty);
+        await _enter(tester, '监听地址', '127.0.0.1');
+        await _enter(tester, '入口用户名', 'fixture-user');
+        await _enter(tester, '入口密码', 'fixture-password');
+        expect(tester.widget<TextField>(_field('入口密码')).obscureText, isTrue);
+        await _action(tester, '保存');
+        await _wait(tester, find.text('节点入口已创建。'));
+        await _wait(tester, find.byTooltip('复制链接'));
+        expect(fixture.mutations.single.body['subscription_id'], 9);
+        expect(fixture.mutations.single.body['node_uid'], _Fixture.nodeUid);
+        expect(fixture.listReads, greaterThanOrEqualTo(2));
+        expect(fixture.enabledNodesOnly, isTrue);
+
+        await _tap(tester, find.byTooltip('复制链接'));
+        await _wait(tester, find.text('代理链接已复制。'));
+        expect(copied == _Fixture.share, isTrue);
+        expect(find.text(_Fixture.share), findsNothing);
+
+        await _tap(tester, find.byTooltip('编辑入口'));
+        expect(
+          tester.widget<TextField>(_field('入口密码')).controller!.text,
+          isEmpty,
+        );
+        await _enter(tester, 'Mixed 端口', '19081');
+        await _action(tester, '保存');
+        await _wait(tester, find.text('节点入口已更新。'));
+        await _wait(tester, find.textContaining('19081'));
+        expect(fixture.mutations.last.body.containsKey('password'), isFalse);
+
+        await _tap(tester, find.byTooltip('删除入口'));
+        await _action(tester, '取消');
+        expect(fixture.mutations, hasLength(2));
+        await _tap(tester, find.byTooltip('删除入口'));
+        await _action(tester, '删除');
+        await _wait(tester, find.textContaining('暂无节点入口'));
+        expect(fixture.mutations.map((item) => item.method), [
+          'POST',
+          'PUT',
+          'DELETE',
+        ]);
+      });
+    },
+  );
+
+  testWidgets(
+    'SSH credentials, hidden address, test, trust and key rotation use loopback',
+    (tester) async {
+      await _withApp(tester, const Size(1360, 900), (fixture) async {
+        fixture._saveEntry({
+          'name': '可用节点入口',
+          'subscription_id': 9,
+          'node_uid': _Fixture.nodeUid,
+          'inbound_type': 'mixed',
+          'listen': '127.0.0.1',
+          'listen_port': 18081,
+          'username': '',
+          'enabled': true,
+        });
+        await _tap(tester, find.byTooltip('收起侧栏'));
+        await _tap(tester, _key('desktop-nav-advanced'));
+        await _tap(tester, _key('desktop-nav-sshHosts'));
+        await _wait(tester, find.text('暂无 SSH 主机，请先新建凭据。'));
+        expect(fixture.mutations, isEmpty);
+
+        await _action(tester, '新建凭据');
+        await _enter(tester, '凭据名称', '测试凭据');
+        await _enter(tester, 'SSH 密码', 'fixture-password');
+        await _action(tester, '保存');
+        await _wait(tester, find.widgetWithText(AckwrapTableText, '测试凭据'));
+
+        await _action(tester, '新增 SSH 主机');
+        await _enter(tester, '主机名称', '测试主机');
+        await _enter(tester, '主机地址', 'fixture.invalid');
+        await _enter(tester, 'SSH 用户名', 'fixture-user');
+        await _tap(tester, find.byType(DropdownButtonFormField<bool>));
+        await _tap(tester, find.text('通过节点入口').hitTestable());
+        final entryField = find.byWidgetPredicate(
+          (widget) =>
+              widget is AckwrapSelect<int> &&
+              widget.label == '节点入口' &&
+              widget.items.any((item) => item.value == 1),
+        );
+        await _wait(tester, entryField);
+        final entry = find.descendant(
+          of: entryField,
+          matching: find.byType(DropdownButtonFormField<int>),
+        );
+        await _tap(tester, entry);
+        await _tap(tester, find.text('可用节点入口').hitTestable());
+        await _action(tester, '保存');
+        await _wait(tester, find.text('fixture.invalid:22'));
+        expect(fixture.mutations.last.body['connection_mode'], 'node_exposure');
+        expect(fixture.mutations.last.body['node_exposure_id'], 1);
+
+        await _action(tester, '隐藏主机地址');
+        await _wait(tester, find.text('地址已隐藏'));
+        expect(find.textContaining('fixture.invalid'), findsNothing);
+        await _tap(tester, find.byTooltip('编辑 SSH 主机'));
+        final addressField = tester.widget<TextField>(_field('主机地址'));
+        expect(addressField.enabled, isFalse);
+        expect(addressField.controller!.text, isEmpty);
+        await _enter(tester, '主机名称', '隐藏地址的测试主机');
+        await _action(tester, '保存');
+        await _wait(tester, find.widgetWithText(AckwrapTableText, '隐藏地址的测试主机'));
+        expect(fixture.mutations.last.body['keep_host_address'], isTrue);
+        expect(fixture.mutations.last.body['host'], '');
+
+        await _tap(tester, find.byTooltip('测试 SSH 连接'));
+        await _wait(tester, find.text('首次信任主机指纹'));
+        expect(find.text(_Fixture.firstFingerprint), findsOneWidget);
+        expect(find.textContaining(_Fixture.privateError), findsNothing);
+        await _action(tester, '取消');
+        await _wait(tester, find.text('待确认指纹'));
+        expect(fixture.trustRequests, isEmpty);
+
+        await _tap(tester, find.byTooltip('测试 SSH 连接'));
+        await _wait(tester, find.text('首次信任主机指纹'));
+        await _action(tester, '确认信任');
+        await _wait(tester, find.byTooltip('查看主机指纹'));
+        expect(fixture.trustRequests, ['trust']);
+        await _tap(tester, find.byTooltip('测试 SSH 连接'));
+        await _wait(tester, find.text('可用 · 19 ms'));
+
+        fixture.observed = _Fixture.secondFingerprint;
+        await _tap(tester, find.byTooltip('测试 SSH 连接'));
+        await _wait(tester, find.text('主机指纹已变化'));
+        expect(find.text(_Fixture.firstFingerprint), findsOneWidget);
+        expect(find.text(_Fixture.secondFingerprint), findsOneWidget);
+        await _action(tester, '确认轮换');
+        await _wait(tester, find.text('主机指纹已轮换，请重新测试。'));
+        await _wait(tester, find.byTooltip('查看主机指纹'));
+        expect(fixture.trustRequests, ['trust', 'rotate']);
+
+        await _tap(tester, find.byTooltip('查看主机指纹'));
+        await _wait(tester, find.text('已信任的主机指纹'));
+        expect(find.text(_Fixture.secondFingerprint), findsOneWidget);
+        await _action(tester, '移除信任');
+        await _wait(tester, find.text('主机指纹信任已移除。'));
+        await _wait(tester, find.text('未测试'));
+        expect(fixture.trusted, isNull);
+
+        await _tap(tester, find.byTooltip('删除凭据'));
+        await _action(tester, '删除');
+        await _wait(tester, find.textContaining('仍被 SSH 主机使用，无法删除'));
+        expect(find.textContaining(_Fixture.privateError), findsNothing);
+        await _action(tester, '取消');
+      });
+    },
+  );
+}
+
+Finder _key(String value) => find.byKey(ValueKey(value));
+Finder _field(String label) => _key('advanced-field-$label');
+
+Future<void> _withApp(
+  WidgetTester tester,
+  Size size,
+  Future<void> Function(_Fixture) run,
+) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = size;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  final fixture = (await tester.runAsync(_Fixture.start))!;
+  try {
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:${fixture.server.port}',
+        initialToken: _Fixture.token,
+        probe: (_) async => (address: null, milliseconds: null, details: null),
+      ),
+    );
+    await _wait(tester, find.text('已停止'));
+    await run(fixture);
+    expect(fixture.unauthorized, 0);
+    expect(fixture.unexpected, isEmpty);
+    expect(tester.takeException(), isNull);
+  } finally {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(fixture.close);
+  }
+}
+
+Future<void> _action(WidgetTester tester, String label) =>
+    _tap(tester, find.widgetWithText(AckwrapActionButton, label));
+
+Future<void> _enter(WidgetTester tester, String label, String value) async {
+  final field = _field(label);
+  await tester.ensureVisible(field);
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.enterText(field, value);
+  await tester.pump();
+}
+
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  await _wait(tester, target);
+  await Scrollable.ensureVisible(tester.element(target), alignment: .5);
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.tap(target);
+  await tester.pump(const Duration(milliseconds: 320));
+}
+
+Future<void> _wait(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 160; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+    if (finder.evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 280));
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 8)),
+    );
+  }
+  fail('Missing $finder');
+}
+
+class _Fixture {
+  _Fixture(this.server);
+
+  static const token = 'synthetic-advanced-token';
+  static const nodeUid = '0000000000000009';
+  static const share = 'socks5://fixture:dummy@127.0.0.1:18081#fixture';
+  static const firstFingerprint =
+      'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  static const secondFingerprint =
+      'SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+  static const privateError = 'synthetic ignored raw error';
+  static const entryPath = '/api/v1/advanced/node-exposures';
+  static const sshPath = '/api/v1/advanced/ssh';
+  final HttpServer server;
+  final mutations =
+      <({String method, String path, Map<String, Object?> body})>[];
+  final unexpected = <String>[];
+  final trustRequests = <String>[];
+  Map<String, Object?>? entry, credential, host;
+  int unauthorized = 0, listReads = 0;
+  bool hide = false, enabledNodesOnly = false;
+  String? trusted;
+  String observed = firstFingerprint;
+  String status = 'unknown';
+  String? challengeId;
+  int _challengeCount = 0;
+
+  static Future<_Fixture> start() async {
+    final fixture = _Fixture(
+      await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+    );
+    fixture.server.listen(fixture._handle);
+    return fixture;
+  }
+
+  Future<void> close() async => server.close(force: true);
+
+  Future<void> _handle(HttpRequest request) async {
+    final path = request.uri.path;
+    final method = request.method;
+    if (request.headers.value(HttpHeaders.authorizationHeader) !=
+        'Bearer $token') {
+      unauthorized++;
+      await _reply(request, null, 401);
+      return;
+    }
+    if (path == '/api/v1/realtime/ws') {
+      await _reply(request, null, 503);
+      return;
+    }
+    final raw = await utf8.decoder.bind(request).join();
+    final body = raw.isEmpty
+        ? <String, Object?>{}
+        : (jsonDecode(raw) as Map<String, dynamic>);
+    if (method != 'GET') {
+      mutations.add((method: method, path: path, body: body));
+    }
+    final result = switch ((method, path)) {
+      ('GET', '/api/v1/runtime') => {
+        'core_mode': 'embedded',
+        'platform': 'windows',
+        'status': 'stopped',
+      },
+      ('GET', '/api/v1/config/status') => {'has_config': true},
+      ('GET', '/api/v1/settings/inbound-mode') => {'mode': 'mixed'},
+      ('GET', '/api/v1/settings/proxy-mode') => {'mode': 'rule'},
+      ('GET', '/api/v1/runtime/summary') => {
+        'monthly_traffic': {'upload_bytes': 0, 'download_bytes': 0},
+      },
+      ('GET', '/api/v1/nodes') => _nodes(request),
+      ('GET', entryPath) => _listEntries(),
+      ('POST', entryPath) => _saveEntry(body),
+      ('PUT', '$entryPath/1') => _saveEntry(body),
+      ('DELETE', '$entryPath/1') => _removeEntry(),
+      ('GET', '$entryPath/1/share') => {'uri': share},
+      ('GET', '$sshPath/settings') => {'hide_host_address': hide},
+      ('PUT', '$sshPath/settings') => {
+        'hide_host_address': hide = body['hide_host_address'] as bool,
+      },
+      ('GET', '$sshPath/credentials') => [?(credential)],
+      ('POST', '$sshPath/credentials') => _saveCredential(body),
+      ('GET', '$sshPath/hosts') => [if (host != null) _viewHost()],
+      ('POST', '$sshPath/hosts') ||
+      ('PUT', '$sshPath/hosts/4') => _saveHost(body),
+      ('GET', '$sshPath/hosts/4/host-key') => _keyPayload(trusted!),
+      ('POST', '$sshPath/hosts/4/host-key/trust') => _trust('trust', body),
+      ('POST', '$sshPath/hosts/4/host-key/rotate') => _trust('rotate', body),
+      ('DELETE', '$sshPath/hosts/4/host-key') => _clearKey(),
+      _ => null,
+    };
+    if (result != null) {
+      await _reply(request, result);
+    } else if (method == 'POST' && path == '$sshPath/hosts/4/test') {
+      await _testHost(request);
+    } else if (method == 'DELETE' && path == '$sshPath/credentials/3') {
+      await _reply(request, {
+        'error': {'code': 'SSH_RESOURCE_IN_USE', 'message': privateError},
+      }, 409);
+    } else {
+      unexpected.add('$method $path');
+      await _reply(request, null, 404);
+    }
+  }
+
+  Object _nodes(HttpRequest request) {
+    enabledNodesOnly = request.uri.queryParameters['enabled'] == 'true';
+    return {
+      'items': [
+        {
+          'uid': nodeUid,
+          'subscription_id': 9,
+          'name': '示例节点',
+          'type': 'ss',
+          'subscription_name': '样例来源',
+          'enabled': true,
+          'preferred': false,
+          'latency_ms': 0,
+          'status': 'unknown',
+        },
+      ],
+      'total': 1,
+    };
+  }
+
+  Object _listEntries() {
+    listReads++;
+    return [?(entry)];
+  }
+
+  Object _saveEntry(Map<String, Object?> body) => entry = {
+    ...?entry,
+    ...body,
+    'id': 1,
+    'has_password':
+        body.containsKey('password') || entry?['has_password'] == true,
+    'node_name': '示例节点',
+    'node_type': 'ss',
+    'subscription_name': '样例来源',
+    'node_exists': true,
+    'node_enabled': true,
+  }..remove('password');
+
+  Object _removeEntry() {
+    entry = null;
+    return {'success': true};
+  }
+
+  Object _saveCredential(Map<String, Object?> body) => credential = {
+    'id': 3,
+    'name': body['name'],
+    'auth_type': body['auth_type'],
+    'has_secret': true,
+  };
+
+  Object _saveHost(Map<String, Object?> body) {
+    final address = body['keep_host_address'] == true
+        ? host!['host']
+        : body['host'];
+    host = {
+      ...body,
+      'id': 4,
+      'host': address,
+      'credential_name': '测试凭据',
+      if (body['node_exposure_id'] == 1) 'node_exposure_name': entry?['name'],
+    };
+    return _viewHost();
+  }
+
+  Object _viewHost() => {
+    ...host!,
+    if (hide) ...{'host': '***', 'host_hidden': true},
+    'host_key_status': trusted == null ? 'unknown' : 'trusted',
+    'last_status': status,
+    'last_latency_ms': status == 'available' ? 19 : 0,
+  };
+
+  Future<void> _testHost(HttpRequest request) async {
+    if (observed == trusted) {
+      status = 'available';
+      await _reply(request, {'success': true, 'latency_ms': 19});
+      return;
+    }
+    status = 'host_key_pending';
+    challengeId = (++_challengeCount).toRadixString(16).padLeft(48, '0');
+    await _reply(request, {
+      'error': {
+        'code': trusted == null
+            ? 'SSH_HOST_KEY_UNKNOWN'
+            : 'SSH_HOST_KEY_CHANGED',
+        'message': privateError,
+        'details': {
+          'challenge_id': challengeId,
+          'fingerprint_sha256': observed,
+          'key_type': 'ssh-ed25519',
+          'expires_at': DateTime.now()
+              .add(const Duration(minutes: 2))
+              .millisecondsSinceEpoch,
+          if (trusted != null) 'trusted_fingerprint': trusted,
+        },
+      },
+    }, 409);
+  }
+
+  Object _trust(String kind, Map<String, Object?> body) {
+    if (body['challenge_id'] != challengeId ||
+        body['fingerprint_sha256'] != observed ||
+        (kind == 'rotate') != (trusted != null)) {
+      unexpected.add('Invalid key confirmation');
+      return {};
+    }
+    trustRequests.add(kind);
+    trusted = observed;
+    status = 'unknown';
+    return _keyPayload(observed);
+  }
+
+  Object _clearKey() {
+    trusted = null;
+    status = 'unknown';
+    return {'success': true};
+  }
+
+  static Object _keyPayload(String fingerprint) => {
+    'host_id': 4,
+    'key_type': 'ssh-ed25519',
+    'fingerprint_sha256': fingerprint,
+  };
+
+  static Future<void> _reply(
+    HttpRequest request,
+    Object? data, [
+    int code = 200,
+  ]) async {
+    request.response
+      ..statusCode = code
+      ..headers.contentType = ContentType.json
+      ..write(jsonEncode(data));
+    await request.response.close();
+  }
+}

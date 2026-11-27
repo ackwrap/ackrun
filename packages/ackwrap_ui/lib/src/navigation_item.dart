@@ -12,6 +12,7 @@ class AckwrapNavigationItem extends StatefulWidget {
     required this.onPressed,
     this.showLabel = true,
     this.height = 44,
+    this.disclosureExpanded,
   });
 
   final String label;
@@ -19,6 +20,7 @@ class AckwrapNavigationItem extends StatefulWidget {
   final bool selected, showLabel;
   final double height;
   final VoidCallback onPressed;
+  final bool? disclosureExpanded;
 
   @override
   State<AckwrapNavigationItem> createState() => _AckwrapNavigationItemState();
@@ -45,6 +47,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
     return Semantics(
       label: showLabel ? null : widget.label,
       selected: selected,
+      expanded: widget.disclosureExpanded,
       button: true,
       child: Tooltip(
         message: widget.label,
@@ -148,6 +151,17 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                     ),
                                   ),
                                 ),
+                                if (widget.disclosureExpanded
+                                    case final open?) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    open
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    size: 15,
+                                    color: foreground,
+                                  ),
+                                ],
                               ],
                             ],
                           ),

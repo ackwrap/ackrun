@@ -16,6 +16,8 @@ enum DesktopPage {
   configuration,
   logs,
   settings,
+  nodeEntries,
+  sshHosts,
   groups,
 }
 
@@ -262,6 +264,8 @@ class DesktopSession extends ChangeNotifier {
     DesktopPage.nodes ||
     DesktopPage.routing ||
     DesktopPage.dns ||
+    DesktopPage.nodeEntries ||
+    DesktopPage.sshHosts ||
     DesktopPage.settings => const [],
     DesktopPage.logs => [_Read.logs],
   };

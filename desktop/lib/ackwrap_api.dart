@@ -11,6 +11,7 @@ import 'workspace_request.dart';
 
 export 'management_routes.dart';
 
+part 'ackwrap_advanced_errors.dart';
 part 'ackwrap_management_routes.dart';
 
 enum CoreAction { start, stop, reload, restart }
@@ -1109,7 +1110,7 @@ class AckwrapApi
         request.contentLength = encoded.length;
         request.add(encoded);
       }
-      final response = await _checkedResponse(request);
+      final response = await _checkedResponse(request, path: path);
       final status = response.statusCode;
       if (expectNoContent) {
         if (status != HttpStatus.noContent) throw _invalidResponse;
@@ -1140,10 +1141,17 @@ class AckwrapApi
   }
 
   static Future<HttpClientResponse> _checkedResponse(
-    HttpClientRequest request,
-  ) async {
+    HttpClientRequest request, {
+    List<String>? path,
+  }) async {
     final response = await request.close();
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (path
+          case final List<String> advancedPath &&
+              ['advanced', 'node-exposures' || 'ssh', ...]
+          when response.statusCode >= 400) {
+        throw await _advancedHttpError(response, advancedPath);
+      }
       throw _httpError(response.statusCode);
     }
     return response;
