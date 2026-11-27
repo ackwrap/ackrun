@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { RefreshCw } from "lucide-vue-next";
+import Button from "@/components/ui/Button.vue";
+import Card from "@/components/ui/Card.vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { ApiRequestError } from "@/services/api";
+import { ackTierCenterApi } from "@/services/acktierCenterApi";
+import type { AckTierCenterNode } from "@/services/acktierCenterApi";
+import { errorMessage, formatTime } from "../advanced/advancedUi";
+import AckTierCenterKeys from "./AckTierCenterKeys.vue";
+import AckTierCenterRequests from "./AckTierCenterRequests.vue";
+import AckTierCenterPublication from "./AckTierCenterPublication.vue";
+
+const views = [
+  ["nodes", "设备"],
+  ["requests", "入网申请"],
+  ["keys", "申请码"],
+  ["publication", "签名发布"],
+] as const;
+const view = ref<(typeof views)[number][0]>("nodes");
+const nodes = ref<AckTierCenterNode[] | null>(null);
+const checking = ref(false);
+const centerError = ref("");
+const refreshVersion = ref(0);
+
+async function refreshCenter() {
+  if (checking.value) return;
+  checking.value = true;
+  try {
+    const status = await ackTierCenterApi.status();
+    nodes.value = status.status === "available" ? status.nodes : null;
+    centerError.value = "";
+    refreshVersion.value++;
+  } catch (cause) {
+    nodes.value = null;
+    centerError.value = errorMessage(cause);
+  } finally {
+    checking.value = false;
+  }
+}
+
+function handleOperationError(cause: unknown) {
+  if (
+    cause instanceof ApiRequestError &&
+    ["ACKTIER_CENTER_FORBIDDEN", "ACKTIER_CENTER_UNCONFIGURED"].includes(
+      cause.code,
+    )
+  ) {
+    nodes.value = null;
+    centerError.value = cause.message;
+  }
+}
+
+onMounted(refreshCenter);
+</script>
+
+<template>
+  <Card v-if="nodes !== null || centerError" class="min-w-0">
+    <section aria-labelledby="acktier-center-title">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 id="acktier-center-title" class="text-sm font-semibold">
+            中心管理
+          </h2>
+          <StatusBadge
+            v-if="nodes !== null"
+            status="online"
+            label="已授权"
+            :pulse="false"
+          />
+        </div>
+        <Button :loading="checking" @click="refreshCenter">
+          <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
+          刷新中心
+        </Button>
+      </div>
+
+      <p
+        v-if="centerError"
+        role="alert"
+        class="mt-3 break-words text-sm text-[var(--color-error)]"
+      >
+        {{ centerError }}
+      </p>
+
+      <template v-if="nodes !== null">
+        <div
+          role="group"
+          aria-label="中心管理视图"
+          class="my-4 flex flex-wrap gap-2 border-b border-[var(--border-light)] pb-3"
+        >
+          <Button
+            v-for="[id, label] in views"
+            :key="id"
+            :variant="view === id ? 'primary' : 'ghost'"
+            :aria-pressed="view === id"
+            @click="view = id"
+          >
+            {{ label }}
+          </Button>
+        </div>
+
+        <template v-if="view === 'nodes'">
+          <p
+            v-if="nodes.length === 0"
+            class="text-sm text-[var(--text-secondary)]"
+          >
+            暂无组网设备。
+          </p>
+          <div
+            v-else
+            role="region"
+            aria-labelledby="acktier-devices-table"
+            tabindex="0"
+            class="focus-ring overflow-x-auto"
+          >
+            <table class="table table-sm w-full whitespace-nowrap">
+              <caption id="acktier-devices-table" class="sr-only">
+                中心组网设备
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">设备</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">虚拟地址</th>
+                  <th scope="col">已授权网段</th>
+                  <th scope="col">最后在线</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="node in nodes" :key="node.id">
+                  <th
+                    scope="row"
+                    class="min-w-28 whitespace-normal break-words"
+                  >
+                    <div>{{ node.name || node.hostname || node.id }}</div>
+                    <div
+                      v-if="node.os"
+                      class="mt-0.5 text-xs font-normal text-[var(--text-secondary)]"
+                    >
+                      {{ node.os
+                      }}<template
+                        v-if="
+                          node.name &&
+                          node.hostname &&
+                          node.name !== node.hostname
+                        "
+                      >
+                        · {{ node.hostname }}
+                      </template>
+                    </div>
+                  </th>
+                  <td>
+                    <StatusBadge
+                      :status="
+                        node.key_revoked
+                          ? 'error'
+                          : node.online
+                            ? 'online'
+                            : 'offline'
+                      "
+                      :label="
+                        node.key_revoked
+                          ? '已撤权'
+                          : node.online
+                            ? '在线'
+                            : '离线'
+                      "
+                      :pulse="false"
+                      size="sm"
+                    />
+                  </td>
+                  <td class="font-mono text-xs">
+                    <div v-if="node.ipv4">{{ node.ipv4 }}</div>
+                    <div v-if="node.ipv6">{{ node.ipv6 }}</div>
+                    <span v-if="!node.ipv4 && !node.ipv6">—</span>
+                  </td>
+                  <td
+                    class="max-w-56 whitespace-normal break-words font-mono text-xs"
+                  >
+                    {{ node.routes?.join("、") || "—" }}
+                  </td>
+                  <td>{{ formatTime(node.last_seen) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <AckTierCenterRequests
+          v-else-if="view === 'requests'"
+          :key="refreshVersion"
+          @operation-error="handleOperationError"
+        />
+        <AckTierCenterKeys
+          v-else-if="view === 'keys'"
+          :key="refreshVersion"
+          @operation-error="handleOperationError"
+        />
+        <AckTierCenterPublication
+          v-else
+          :key="refreshVersion"
+          @operation-error="handleOperationError"
+        />
+      </template>
+    </section>
+  </Card>
+</template>

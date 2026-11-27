@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import Button from "@/components/ui/Button.vue";
+import { ackTierCenterApi } from "@/services/acktierCenterApi";
+import type { AckTierCenterRequest } from "@/services/acktierCenterApi";
+import { writeClipboardText } from "@/utils/clipboard";
+import { errorMessage, formatTime } from "../advanced/advancedUi";
+
+const emit = defineEmits<{ operationError: [cause: unknown] }>();
+const requests = ref<AckTierCenterRequest[]>();
+const error = ref("");
+const feedback = ref("");
+
+async function load() {
+  try {
+    requests.value = await ackTierCenterApi.requests();
+  } catch (cause) {
+    error.value = errorMessage(cause);
+    emit("operationError", cause);
+  }
+}
+
+async function copyPublicKey(key: string) {
+  feedback.value = "";
+  try {
+    await writeClipboardText(key);
+    feedback.value = "节点公钥已复制";
+  } catch (cause) {
+    feedback.value = errorMessage(cause);
+  }
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <div class="space-y-3">
+    <p class="text-sm text-[var(--text-secondary)]">
+      核对设备公钥和申报网段后，由所有者签发授权，再到「签名发布」提交。
+    </p>
+    <p v-if="error" role="alert" class="text-sm text-[var(--color-error)]">
+      {{ error }}
+    </p>
+    <p v-else-if="!requests" role="status" class="text-sm">正在加载入网申请…</p>
+    <p
+      v-else-if="requests.length === 0"
+      class="text-sm text-[var(--text-secondary)]"
+    >
+      暂无入网申请。
+    </p>
+    <div
+      v-else
+      role="region"
+      aria-labelledby="acktier-requests-table"
+      tabindex="0"
+      class="focus-ring overflow-x-auto"
+    >
+      <table class="table table-sm w-full whitespace-nowrap">
+        <caption id="acktier-requests-table" class="sr-only">
+          中心入网申请
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">设备</th>
+            <th scope="col">节点公钥</th>
+            <th scope="col">申报网段</th>
+            <th scope="col">最近请求</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in requests" :key="item.node_key">
+            <th scope="row" class="min-w-28 whitespace-normal break-words">
+              <div>{{ item.hostname || "未命名设备" }}</div>
+              <div
+                v-if="item.os"
+                class="text-xs font-normal text-[var(--text-secondary)]"
+              >
+                {{ item.os }}
+              </div>
+            </th>
+            <td class="min-w-52">
+              <code class="block max-w-60 whitespace-normal break-all text-xs">
+                {{ item.node_key }}
+              </code>
+              <Button
+                class="mt-1"
+                size="sm"
+                :aria-label="`复制 ${item.hostname || '设备'} 的节点公钥`"
+                @click="copyPublicKey(item.node_key)"
+              >
+                复制公钥
+              </Button>
+            </td>
+            <td
+              class="max-w-56 whitespace-normal break-words font-mono text-xs"
+            >
+              {{ item.routes?.join("、") || "—" }}
+            </td>
+            <td>{{ formatTime(item.last_seen) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p
+      v-if="feedback"
+      role="status"
+      class="text-sm text-[var(--text-secondary)]"
+    >
+      {{ feedback }}
+    </p>
+  </div>
+</template>

@@ -8,6 +8,7 @@ import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { advancedApi } from "@/services/advancedApi";
 import type { AckTierStatus } from "@/services/advancedTypes";
 import { errorMessage } from "./advanced/advancedUi";
+import AckTierCenterPanel from "./acktier/AckTierCenterPanel.vue";
 
 type Action = "refresh" | "start" | "stop";
 
@@ -227,5 +228,6 @@ onMounted(refresh);
         </fieldset>
       </form>
     </Card>
+    <AckTierCenterPanel />
   </div>
 </template>

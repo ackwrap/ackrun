@@ -164,6 +164,11 @@ func New(options Options) (*Application, error) {
 	router.Use(api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
 	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
+	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
+	if centerErr != nil {
+		logging.Error("acktier.center.config", "无法配置中心管理：%v", centerErr)
+	}
+	api.RegisterAckTierCenterRoutes(router, ackTierCenter, centerErr, options.APIToken == "")
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
 	if err := registerWebUI(router); err != nil {
 		reconcileSvc.Close()

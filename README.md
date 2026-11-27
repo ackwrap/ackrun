@@ -209,6 +209,18 @@ npm run dev
 
 The frontend development server runs on `http://127.0.0.1:5173` and proxies API requests to the backend on port `8080`.
 
+### AckTier Center Management
+
+Enable API delegation for your controller in the AckTier center console. Set the following environment variables on the machine running Ackrun and restart it.
+
+| Variable | Value |
+| --- | --- |
+| `ACKWRAP_ACKTIER_CENTER_URL` | URL of the AckTier management listener. Use HTTPS for a remote center. |
+| `ACKWRAP_ACKTIER_CONTROLLER_DIR` | Directory containing `controller-signer.json` and `controller-trust.json` from `acktier owner controller-init`. |
+| `ACKWRAP_ACKTIER_CENTER_TLS_CA` | Optional PEM CA file for a center that uses a private CA. |
+
+Open **异地组网 → 中心管理** to view devices and join requests and manage enrollment codes after the center accepts the controller credentials. Publishing membership or policy changes requires an owner-signed `authorization.json`.
+
 ### Build Release Artifacts
 
 OpenWrt is the release target. See the [OpenWrt build prerequisites](openwrt/README.md#build-locally).
