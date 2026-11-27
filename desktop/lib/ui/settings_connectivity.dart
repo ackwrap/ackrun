@@ -49,7 +49,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
         onSave: (name, url, enabled) async {
           if (api == null || !_owns(api)) {
             throw _SettingsProblem(
-              strings.connectionChangedTryAgainAfterClosing,
+              () => strings.connectionChangedTryAgainAfterClosing,
             );
           }
           await _commit(
@@ -59,7 +59,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
               url: url,
               enabled: enabled,
             ),
-            success: strings.connectivityAddressSaved,
+            success: () => strings.connectivityAddressSaved,
             verified: (value) => value.targets.any(
               (row) =>
                   (target == null || row.id == target.id) &&
@@ -86,7 +86,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     }
     await _commitInline(
       (api) => api.deleteConnectivityTarget(target.id),
-      success: strings.connectivityAddressDeleted,
+      success: () => strings.connectivityAddressDeleted,
       verified: (value) => value.targets.every((item) => item.id != target.id),
     );
   }
@@ -106,7 +106,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     }
     await _commitInline(
       (api) => api.setConnectivitySettings(target.url, interval),
-      success: strings.speedSetSavedAndConfiguredFor,
+      success: () => strings.speedSetSavedAndConfiguredFor,
       verified: (value) =>
           value.url == target.url && value.interval == interval,
     );
@@ -126,7 +126,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                 url: item.url,
                 enabled: !item.enabled,
               ),
-              success: item.enabled
+              success: () => item.enabled
                   ? strings.connectivityAddressDisabled
                   : strings.connectivityAddressEnabled,
               verified: (value) => value.targets.any(

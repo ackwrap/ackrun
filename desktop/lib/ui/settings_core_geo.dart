@@ -33,7 +33,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
 
   Future<void> _autoStart(bool enabled) => _commitInline(
     (api) => api.setAutoStartCore(enabled),
-    success: enabled
+    success: () => enabled
         ? strings.coreActivatedAutomatically
         : strings.coreTurnedOffAutomatically,
     verified: (value) => value.autoStart == enabled,
@@ -59,7 +59,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       _pendingSource = next;
       _error = null;
     });
-    void showReadback(CoreAndGeoSettings? value, [String? error]) =>
+    void showReadback(CoreAndGeoSettings? value, [String Function()? error]) =>
         setState(() {
           _saved = value;
           _error = error;
@@ -74,7 +74,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       if (latest == null || latest.source != previous) {
         showReadback(
           latest,
-          latest == null
+          () => latest == null
               ? strings.geoDataSourceCheckFailed
               : strings.backendGeoDataSourceHasChanged,
         );
@@ -97,7 +97,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       final confirmed = await _readForSwitch(api);
       if (!mounted || !owns()) return;
       if (confirmed == null || (!accepted && !rejected)) {
-        showReadback(null, strings.couldNotConfirmGeoDataSource);
+        showReadback(null, () => strings.couldNotConfirmGeoDataSource);
       } else if (accepted && confirmed.source == next) {
         showReadback(confirmed);
         AckwrapToastHost.show(
@@ -113,7 +113,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
           kind: AckwrapToastKind.error,
         );
       } else {
-        showReadback(confirmed, strings.geoDataSourceChangeUnconfirmed);
+        showReadback(confirmed, () => strings.geoDataSourceChangeUnconfirmed);
       }
     } finally {
       if (owns()) {

@@ -304,8 +304,8 @@ class _SettingsFieldState extends State<_SettingsField> {
 }
 
 class _SettingsProblem implements Exception {
-  const _SettingsProblem(this.message);
-  final String message;
+  const _SettingsProblem(this.describe);
+  final String Function() describe;
 }
 
 abstract class _SettingsPane<T> extends StatefulWidget {
@@ -316,7 +316,7 @@ abstract class _SettingsPane<T> extends StatefulWidget {
 
 mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
   T? _saved;
-  String? _error;
+  String Function()? _error;
   bool _loading = false;
   bool _saving = false;
   int _readRevision = 0;
@@ -377,7 +377,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       setState(() {
         _saved = null;
         _loading = false;
-        _error = strings.canNotReadThisSettingTry;
+        _error = () => strings.canNotReadThisSettingTry;
       });
     }
   }
@@ -386,12 +386,14 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
   /// A successful write with a failed readback must not be retried blindly.
   Future<void> _commit(
     Future<void> Function(DesktopSettingsApi api) write, {
-    required String success,
+    required String Function() success,
     bool Function(T value)? verified,
   }) async {
     final api = widget.api;
     if (!_canEdit || api == null) {
-      throw _SettingsProblem(strings.settingsOrConnectionsHaveBeenChanged);
+      throw _SettingsProblem(
+        () => strings.settingsOrConnectionsHaveBeenChanged,
+      );
     }
     setState(() {
       _saving = true;
@@ -401,7 +403,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       try {
         await write(api);
       } catch (_) {
-        throw _SettingsProblem(strings.couldNotSaveCheckSettingsOr);
+        throw _SettingsProblem(() => strings.couldNotSaveCheckSettingsOr);
       }
       if (!_owns(api)) return;
       T? current;
@@ -415,10 +417,16 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       setState(() {
         _saved = current;
         if (current != null) populate(current);
-        if (!confirmed) _error = strings.submittedButFailedToVerifyStorage;
+        if (!confirmed) {
+          _error = () => strings.submittedButFailedToVerifyStorage;
+        }
       });
       if (mounted && confirmed) {
-        AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
+        AckwrapToastHost.show(
+          context,
+          success(),
+          kind: AckwrapToastKind.success,
+        );
       }
     } finally {
       if (_owns(api)) setState(() => _saving = false);
@@ -427,14 +435,14 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
 
   Future<void> _commitInline(
     Future<void> Function(DesktopSettingsApi api) write, {
-    required String success,
+    required String Function() success,
     bool Function(T value)? verified,
   }) async {
     final api = widget.api;
     try {
       await _commit(write, success: success, verified: verified);
     } on _SettingsProblem catch (problem) {
-      if (api != null && _owns(api)) setState(() => _error = problem.message);
+      if (api != null && _owns(api)) setState(() => _error = problem.describe);
     }
   }
 
@@ -445,7 +453,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
     }
     if (_error case final error?) {
       return AckwrapNotice(
-        message: error,
+        message: error(),
         isError: true,
         actionLabel: _saved == null ? strings.reread : null,
         onAction: _saved == null ? _load : null,
@@ -508,7 +516,7 @@ class _SettingsEditorDialog extends StatefulWidget {
 class _SettingsEditorDialogState extends State<_SettingsEditorDialog> {
   final _form = GlobalKey<FormState>();
   var _busy = false;
-  String? _error;
+  String Function()? _error;
 
   Future<void> _save() async {
     if (_busy || !_validateSettings(_form)) return;
@@ -522,7 +530,7 @@ class _SettingsEditorDialogState extends State<_SettingsEditorDialog> {
     } on _SettingsProblem catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error.message;
+        _error = error.describe;
         _busy = false;
       });
     }
@@ -546,7 +554,7 @@ class _SettingsEditorDialogState extends State<_SettingsEditorDialog> {
           children: [
             widget.body(context, !_busy),
             if (_error case final error?)
-              AckwrapNotice(message: error, isError: true),
+              AckwrapNotice(message: error(), isError: true),
           ],
         ),
       ),

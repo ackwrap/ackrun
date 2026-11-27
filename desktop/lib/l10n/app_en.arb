@@ -289,7 +289,7 @@
   "canNotReadBackupTryAgain": "Can not read backup, please try again.",
   "canNotReadMixedAuthenticationSettings": "Can not read Mixed authentication settings, please try again.",
   "canNotReadNetworkStatusRefresh": "Can not read network status. Please refresh the retry.",
-  "canNotReadThisSettingTry": "Can not read this setting. Please try again.",
+  "canNotReadThisSettingTry": "Could not read this setting. Try again.",
   "canNotSaveNodeGroupCheck": "Can not save the node group. Please check the condition or try again at a later stage.",
   "canNotSaveSubscriptionsCheckLink": "Can not save subscriptions. Please check the link and try again after synchronizing settings.",
   "canNotSubmitSubscriptionSyncTry": "Can not submit subscription sync. Please try again at a later date.",
@@ -3518,7 +3518,7 @@
   },
   "wildcardsNotSupportedInternationalizedDomainNames": "wildcards are not supported; internationalized domain names are filled in Ponycode.",
   "windowFailed": "Window action failed.",
-  "windowsTunModeChangeBlocked": "The backend blocked mode changes after a core error. If Windows denied TUN startup, turn off core auto-start under Settings → General, exit the backend normally, and start it again before switching to Mixed. TUN on Windows requires administrator privileges.",
+  "windowsTunModeChangeBlocked": "The backend blocked mode changes after a core error. If Windows denied TUN startup, turn off “Run embedded core on startup” under Settings → General, restart the backend, then switch to Mixed. TUN on Windows requires administrator privileges.",
   "windowsNetworkTakeover": "Windows Network Takeover",
   "wireAccessWillManage": "Wire access will manage {arg0}.",
   "@wireAccessWillManage": {

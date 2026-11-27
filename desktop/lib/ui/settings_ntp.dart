@@ -48,7 +48,7 @@ class _NtpPaneState extends State<_NtpPane>
     );
     await _commitInline(
       (api) => api.setNtp(current),
-      success: strings.ntpSettingsSavedAndUsedNext,
+      success: () => strings.ntpSettingsSavedAndUsedNext,
       verified: (value) => value == current,
     );
   }

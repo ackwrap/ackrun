@@ -29,12 +29,12 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
         onSave: (draft) async {
           if (!_owns(api)) {
             throw _SettingsProblem(
-              strings.connectionChangedTryAgainAfterClosing,
+              () => strings.connectionChangedTryAgainAfterClosing,
             );
           }
           await _commit(
             (api) => api.putGeoProvider(draft, id: row?.id),
-            success: strings.geoipProcesserSaved,
+            success: () => strings.geoipProcesserSaved,
             verified: (catalog) => catalog.providers.any((item) {
               final value = item.settings;
               return (row == null || row.id == item.id) &&
@@ -62,7 +62,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
     }
     await _commitInline(
       (api) => api.deleteGeoProvider(row.id),
-      success: strings.geoipProcesserDeleted,
+      success: () => strings.geoipProcesserDeleted,
       verified: (catalog) =>
           catalog.providers.every((item) => item.id != row.id),
     );
@@ -85,7 +85,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
     );
     return _commitInline(
       (api) => api.putGeoProvider(changed, id: item.id),
-      success: isDefault
+      success: () => isDefault
           ? strings.defaultGeoipVideoderHasBeenChanged
           : (enabled
                 ? strings.geoipProcesserEnabled

@@ -74,7 +74,7 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
       if (latest == null || !baseline.matches(latest)) {
         setState(() {
           _saved = null;
-          _error = latest == null
+          _error = () => latest == null
               ? strings.couldNotVerifyUpdateSettingsBeforeSave
               : strings.backendUpdateSettingsHaveBeenChanged;
         });
@@ -104,12 +104,13 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
           confirmed != null &&
           baseline.matches(confirmed)) {
         setState(
-          () => _error = strings.cannotSaveUpdatedSettingsCheckAcceleration,
+          () =>
+              _error = () => strings.cannotSaveUpdatedSettingsCheckAcceleration,
         );
       } else {
         setState(() {
           _saved = null;
-          _error = strings.updateSettingsSaveUnconfirmed;
+          _error = () => strings.updateSettingsSaveUnconfirmed;
         });
       }
     } finally {

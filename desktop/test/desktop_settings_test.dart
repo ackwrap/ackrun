@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart' show ApiException;
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/restart_schedule_dialog.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
@@ -10,6 +11,31 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('existing settings failures follow the new language', (
+    tester,
+  ) async {
+    initializeDesktopLanguage(const [Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    _setSize(tester, const Size(1440, 1024));
+    var reads = 0;
+    final api = DesktopSettingsApi((method, path, {query, body}) async {
+      expect(method, 'GET');
+      reads++;
+      throw const ApiException('fixture setting unavailable');
+    });
+    await tester.pumpWidget(_settings(api));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not read this setting. Try again.'), findsWidgets);
+    final before = reads;
+
+    initializeDesktopLanguage(const [Locale('zh')]);
+    await tester.pumpWidget(_settings(api));
+    await tester.pumpAndSettle();
+    expect(find.text('无法读取此项设置，请重试。'), findsWidgets);
+    expect(find.text('Could not read this setting. Try again.'), findsNothing);
+    expect(reads, before);
+  });
+
   test('settings rows never expose URL paths, user information or queries', () {
     expect(
       settingsUrlLabel(

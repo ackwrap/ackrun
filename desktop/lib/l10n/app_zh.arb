@@ -2087,7 +2087,7 @@
   "whichCannotBeModifiedOnDesktop": "{arg0}，在桌面端不可修改。",
   "wildcardsNotSupportedInternationalizedDomainNames": "不支持通配符；国际化域名请填写 punycode。",
   "windowFailed": "窗口操作失败。",
-  "windowsTunModeChangeBlocked": "核心异常后端拒绝切换模式。如果 Windows 拒绝启动 TUN，请在「设置 → 常规」关闭核心自动启动，正常退出并重新启动后端，再切换到 Mixed。Windows 下使用 TUN 需要管理员权限。",
+  "windowsTunModeChangeBlocked": "核心异常，后端拒绝切换模式。如果 Windows 拒绝启动 TUN，请在「设置 → 常规」关闭「启动时运行内嵌核心」，正常退出并重新启动后端，再切换到 Mixed。Windows 下使用 TUN 需要管理员权限。",
   "windowsNetworkTakeover": "Windows 网络接管",
   "wireAccessWillManage": "连接本机服务后可管理{arg0}。",
   "wireguardEtAlEndpointTypeNode": "WireGuard 等 endpoint 类型节点",
