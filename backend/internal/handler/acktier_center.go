@@ -116,10 +116,8 @@ func (h *AckTierCenterHandler) Publication(c *gin.Context) {
 }
 
 func (h *AckTierCenterHandler) Publish(c *gin.Context) {
-	var env types.OwnerAuthorization
-	if !readAckTierCenterJSON(c, 1<<20, &env) ||
-		len(env.Payload) == 0 || len(env.Payload) > 512<<10 || len(env.Signature) != ed25519.SignatureSize {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "请选择有效的所有者签名授权 JSON 文件，大小不能超过 1 MiB")
+	env, ok := readAckTierCenterAuthorization(c)
+	if !ok {
 		return
 	}
 	version, err := h.center.Publish(c.Request.Context(), env)
@@ -128,6 +126,16 @@ func (h *AckTierCenterHandler) Publish(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"version": version})
+}
+
+func readAckTierCenterAuthorization(c *gin.Context) (types.OwnerAuthorization, bool) {
+	var env types.OwnerAuthorization
+	if !readAckTierCenterJSON(c, 1<<20, &env) ||
+		len(env.Payload) == 0 || len(env.Payload) > 512<<10 || len(env.Signature) != ed25519.SignatureSize {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "请选择有效的所有者签名授权 JSON 文件，大小不能超过 1 MiB")
+		return types.OwnerAuthorization{}, false
+	}
+	return env, true
 }
 
 func readAckTierCenterJSON(c *gin.Context, limit int64, out any) bool {
@@ -150,6 +158,10 @@ func writeAckTierCenterFailure(c *gin.Context, action string, err error) {
 			status, code, message = http.StatusForbidden, "ACKTIER_CENTER_FORBIDDEN", "中心未授权当前控制端，请检查中心的 API 委托"
 		case http.StatusNotFound:
 			status, code, message = http.StatusNotFound, "ACKTIER_CENTER_NOT_FOUND", "中心找不到该资源，请刷新后重试"
+			switch action {
+			case "policy.active", "policy.list_drafts", "policy.preview_publication", "policy.publication_history":
+				code, message = "ACKTIER_CENTER_POLICY_UNSUPPORTED", "中心没有提供策略委托接口，请更新 AckTier 中心并检查管理地址"
+			}
 		case http.StatusConflict:
 			status, code, message = http.StatusConflict, "ACKTIER_CENTER_CONFLICT", "请求与中心的当前状态冲突，请检查授权版本后重试"
 		case http.StatusBadRequest, http.StatusUnprocessableEntity:

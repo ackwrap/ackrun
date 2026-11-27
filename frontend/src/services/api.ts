@@ -95,6 +95,13 @@ export async function request<T>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
+  return (await requestResponse(endpoint, options)).json();
+}
+
+export async function requestResponse(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<Response> {
   const url = `${API_BASE}${endpoint}`;
   const res = await authenticatedFetch(url, {
     headers: { "Content-Type": "application/json", ...options.headers },
@@ -113,7 +120,7 @@ export async function request<T>(
       res.status,
     );
   }
-  return res.json();
+  return res;
 }
 
 export const api = {

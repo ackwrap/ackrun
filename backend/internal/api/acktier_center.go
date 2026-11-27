@@ -9,6 +9,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/handler"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
+	"github.com/ackwrap/acktier/pkg/client"
 	"github.com/gin-gonic/gin"
 )
 
@@ -30,6 +31,23 @@ func RegisterAckTierCenterRoutes(r *gin.Engine, center *service.AckTierCenterSer
 	group.DELETE("/keys/:id", h.RevokeKey)
 	group.GET("/authorization", h.Publication)
 	group.PUT("/authorization", h.Publish)
+
+	policy := group.Group("/policy")
+	policy.GET("/active", h.Policy(client.PolicyActive))
+	policy.POST("/validate", h.Policy(client.PolicyValidate))
+	policy.GET("/drafts", h.Policy(client.PolicyListDrafts))
+	policy.POST("/drafts", h.Policy(client.PolicyCreateDraft))
+	policy.GET("/drafts/:id", h.Policy(client.PolicyGetDraft, "id"))
+	policy.PUT("/drafts/:id", h.Policy(client.PolicyUpdateDraft, "id"))
+	policy.DELETE("/drafts/:id", h.Policy(client.PolicyDeleteDraft, "id"))
+	policy.POST("/drafts/:id/acl", h.Policy(client.PolicySaveACL, "id"))
+	policy.POST("/drafts/:id/members", h.Policy(client.PolicyAddMember, "id"))
+	policy.DELETE("/drafts/:id/members/:key", h.Policy(client.PolicyRemoveMember, "id", "key"))
+	policy.GET("/drafts/:id/export", h.Policy(client.PolicyExportDraft, "id"))
+	policy.POST("/authorization/preview", h.Policy(client.PolicyPreviewPublication))
+	policy.POST("/authorization", h.Policy(client.PolicyPublish))
+	policy.GET("/authorization/history", h.Policy(client.PolicyPublicationHistory))
+	policy.GET("/authorization/history/:version", h.Policy(client.PolicyGetPublication, "version"))
 }
 
 func isLoopbackHost(host string) bool {

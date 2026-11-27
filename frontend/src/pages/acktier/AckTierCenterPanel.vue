@@ -6,15 +6,20 @@ import Card from "@/components/ui/Card.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { ApiRequestError } from "@/services/api";
 import { ackTierCenterApi } from "@/services/acktierCenterApi";
-import type { AckTierCenterNode } from "@/services/acktierCenterApi";
+import type {
+  AckTierCenterNode,
+  AckTierCenterRequest,
+} from "@/services/acktierCenterApi";
 import { errorMessage, formatTime } from "../advanced/advancedUi";
 import AckTierCenterKeys from "./AckTierCenterKeys.vue";
 import AckTierCenterRequests from "./AckTierCenterRequests.vue";
 import AckTierCenterPublication from "./AckTierCenterPublication.vue";
+import AckTierCenterPolicy from "./AckTierCenterPolicy.vue";
 
 const views = [
   ["nodes", "设备"],
   ["requests", "入网申请"],
+  ["policy", "ACL 与策略"],
   ["keys", "申请码"],
   ["publication", "签名发布"],
 ] as const;
@@ -23,6 +28,12 @@ const nodes = ref<AckTierCenterNode[] | null>(null);
 const checking = ref(false);
 const centerError = ref("");
 const refreshVersion = ref(0);
+const pendingRequest = ref<AckTierCenterRequest>();
+
+function addToDraft(item: AckTierCenterRequest) {
+  pendingRequest.value = item;
+  view.value = "policy";
+}
 
 async function refreshCenter() {
   if (checking.value) return;
@@ -191,6 +202,15 @@ onMounted(refreshCenter);
           v-else-if="view === 'requests'"
           :key="refreshVersion"
           @operation-error="handleOperationError"
+          @add-to-draft="addToDraft"
+        />
+        <AckTierCenterPolicy
+          v-else-if="view === 'policy'"
+          :key="refreshVersion"
+          :pending="pendingRequest"
+          @operation-error="handleOperationError"
+          @clear-request="pendingRequest = undefined"
+          @open-publication="view = 'publication'"
         />
         <AckTierCenterKeys
           v-else-if="view === 'keys'"

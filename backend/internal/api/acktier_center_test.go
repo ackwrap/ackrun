@@ -36,6 +36,7 @@ func TestAckTierCenterRequiresLocalConfigurationAndAccess(t *testing.T) {
 		{centerTestPath, "127.0.0.1:8080", "unconfigured", http.StatusOK},
 		{centerTestPath, "[::1]:8080", "unconfigured", http.StatusOK},
 		{centerTestPath + "/keys", "localhost:8080", "ACKTIER_CENTER_UNCONFIGURED", http.StatusForbidden},
+		{centerTestPath + "/policy/drafts", "localhost:8080", "ACKTIER_CENTER_UNCONFIGURED", http.StatusForbidden},
 		{centerTestPath, "example.invalid", "ACKTIER_CENTER_LOCAL_ONLY", http.StatusForbidden},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -55,6 +56,8 @@ func TestAckTierCenterUsesDelegatedIdentity(t *testing.T) {
 	}
 	const networkID = "fixture-network"
 	const enrollment = "fixture-enrollment-value"
+	const draftRevision = "2026-11-27T02:34:56.123456789Z"
+	const policyBody = `{"members":[{"id":9007199254740993}],"acl":{"acls":[]}}`
 	var denied atomic.Bool
 	var mu sync.Mutex
 	var challenges int
@@ -111,6 +114,27 @@ func TestAckTierCenterUsesDelegatedIdentity(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"version":42}`)
+		case "GET /api/v1/admin/policy/drafts/fixture":
+			fmt.Fprintf(w, `{"draft":{"id":"fixture","updatedAt":%q,"policy":%s},"analysis":{"valid":true}}`, draftRevision, policyBody)
+		case "GET /api/v1/admin/policy/drafts/fixture/export":
+			if r.URL.Query().Get("revision") != draftRevision {
+				t.Error("export did not bind the viewed draft revision into the signed request")
+			}
+			fmt.Fprint(w, policyBody)
+		case "POST /api/v1/admin/policy/drafts/fixture/acl":
+			if r.URL.Query().Get("revision") != draftRevision || string(body) != `{"acls":[]}` {
+				t.Error("ACL edit was not signed with the original ACL section and revision")
+			}
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"error":{"code":"draft_changed","message":"refresh fixture draft"}}`)
+		case "POST /api/v1/admin/policy/authorization/preview":
+			var env types.OwnerAuthorization
+			if json.Unmarshal(body, &env) != nil || !bytes.Equal(env.Payload, published.Payload) || !bytes.Equal(env.Signature, published.Signature) {
+				t.Error("policy preview did not retain the signed authorization bytes")
+			}
+			fmt.Fprint(w, `{"valid":true,"authorization":{"version":9007199254740993}}`)
+		case "GET /api/v1/admin/policy/authorization/history":
+			fmt.Fprint(w, `[{"version":9007199254740993,"active":true}]`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -196,10 +220,32 @@ func TestAckTierCenterUsesDelegatedIdentity(t *testing.T) {
 	if got := do(http.MethodGet, "/authorization", "", token, nil, http.StatusOK); !strings.Contains(got, `"version":"42"`) {
 		t.Fatal("published authorization metadata is missing")
 	}
+	do(http.MethodGet, "/policy/drafts/fixture", "", "", nil, http.StatusUnauthorized)
+	if got := do(http.MethodGet, "/policy/drafts", "", token, nil, http.StatusNotFound); !strings.Contains(got, "ACKTIER_CENTER_POLICY_UNSUPPORTED") {
+		t.Fatal("an older center did not report the missing policy API")
+	}
+	if got := do(http.MethodGet, "/policy/drafts/fixture", "", token, nil, http.StatusOK); !strings.Contains(got, `"policyJSON":`) || strings.Count(got, "9007199254740993") != 2 {
+		t.Fatal("draft read did not preserve the exact member ID in the editable policy")
+	}
+	revision := "?revision=" + draftRevision
+	if got := do(http.MethodGet, "/policy/drafts/fixture/export"+revision, "", token, nil, http.StatusOK); got != policyBody {
+		t.Fatal("export did not preserve the policy JSON")
+	}
+	if got := do(http.MethodPost, "/policy/drafts/fixture/acl"+revision, jsonType, token, []byte(`{"acls":[]}`), http.StatusConflict); !strings.Contains(got, "draft_changed") {
+		t.Fatal("draft conflict did not preserve the policy error")
+	}
+	do(http.MethodPost, "/policy/authorization/preview", jsonType, token, []byte(`{"seed":"test-seed"}`), http.StatusBadRequest)
+	if got := do(http.MethodPost, "/policy/authorization/preview", jsonType, token, raw, http.StatusOK); !strings.Contains(got, `"version":"9007199254740993"`) {
+		t.Fatal("signed preview lost precision on the version")
+	}
+	if got := do(http.MethodGet, "/policy/authorization/history", "", token, nil, http.StatusOK); !strings.Contains(got, `"version":"9007199254740993"`) {
+		t.Fatal("policy history lost precision on the version")
+	}
 	denied.Store(true)
 	if got := do(http.MethodGet, "/keys", "", token, nil, http.StatusForbidden); !strings.Contains(got, "ACKTIER_CENTER_FORBIDDEN") || strings.Contains(got, "upstream private diagnostic") {
 		t.Fatal("center permission failure did not return a sanitized error")
 	}
+	do(http.MethodGet, "/policy/drafts/fixture", "", token, nil, http.StatusForbidden)
 }
 
 func validCenterTestSignature(r *http.Request, body []byte, pub ed25519.PublicKey, networkID, challenge string) bool {

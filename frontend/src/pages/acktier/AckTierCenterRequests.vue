@@ -6,7 +6,10 @@ import type { AckTierCenterRequest } from "@/services/acktierCenterApi";
 import { writeClipboardText } from "@/utils/clipboard";
 import { errorMessage, formatTime } from "../advanced/advancedUi";
 
-const emit = defineEmits<{ operationError: [cause: unknown] }>();
+const emit = defineEmits<{
+  operationError: [cause: unknown];
+  addToDraft: [item: AckTierCenterRequest];
+}>();
 const requests = ref<AckTierCenterRequest[]>();
 const error = ref("");
 const feedback = ref("");
@@ -36,7 +39,7 @@ onMounted(load);
 <template>
   <div class="space-y-3">
     <p class="text-sm text-[var(--text-secondary)]">
-      核对设备公钥和申报网段后，由所有者签发授权，再到「签名发布」提交。
+      核对设备公钥后可加入策略草稿，由所有者签发授权。
     </p>
     <p v-if="error" role="alert" class="text-sm text-[var(--color-error)]">
       {{ error }}
@@ -65,6 +68,7 @@ onMounted(load);
             <th scope="col">节点公钥</th>
             <th scope="col">申报网段</th>
             <th scope="col">最近请求</th>
+            <th scope="col">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -97,6 +101,11 @@ onMounted(load);
               {{ item.routes?.join("、") || "—" }}
             </td>
             <td>{{ formatTime(item.last_seen) }}</td>
+            <td>
+              <Button size="sm" @click="emit('addToDraft', item)"
+                >加入草稿</Button
+              >
+            </td>
           </tr>
         </tbody>
       </table>

@@ -120,9 +120,21 @@ func (t ackTierCenterTransport) RoundTrip(req *http.Request) (*http.Response, er
 	if err != nil || resp.StatusCode < http.StatusMultipleChoices {
 		return resp, err
 	}
+	defer resp.Body.Close()
+	status := AckTierCenterHTTPError(resp.StatusCode)
+	if strings.HasPrefix(req.URL.Path, client.ControllerPolicyPath+"/") {
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+			var result model.ErrorResponse
+			if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&result) == nil &&
+				result.Error.Code != "" && result.Error.Message != "" {
+				return nil, &AckTierCenterPolicyError{Status: status, Response: result}
+			}
+			return nil, status
+		}
+	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-	return nil, AckTierCenterHTTPError(resp.StatusCode)
+	return nil, status
 }
 
 func newAckTierCenterHTTPClient(caFile string) (*http.Client, error) {

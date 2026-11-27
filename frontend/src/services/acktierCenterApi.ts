@@ -63,9 +63,4 @@ export const ackTierCenterApi = {
     }),
   publication: () =>
     request<AckTierCenterPublication>(`${center}/authorization`),
-  publish: (body: string) =>
-    request<{ version: string }>(`${center}/authorization`, {
-      method: "PUT",
-      body,
-    }),
 };
