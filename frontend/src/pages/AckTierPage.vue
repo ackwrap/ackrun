@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { Play, RefreshCw, Square } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
@@ -15,6 +15,9 @@ type Action = "refresh" | "start" | "stop";
 const status = ref<AckTierStatus>();
 const pending = ref<Action | null>(null);
 const requestError = ref("");
+const startDialog = ref<HTMLDialogElement>();
+const startDialogOpen = ref(false);
+const statusRegion = ref<HTMLDivElement>();
 const serverURL = ref("");
 const authKey = ref("");
 const ownerTrustFile = ref("");
@@ -63,7 +66,8 @@ async function runAction(
   requestError.value = "";
   try {
     status.value = await request();
-    if (action === "start") authKey.value = "";
+    if (action === "start") startDialog.value?.close();
+    if (action !== "refresh") void nextTick(() => statusRegion.value?.focus());
   } catch (cause) {
     requestError.value = errorMessage(cause);
     if (action !== "refresh") {
@@ -81,7 +85,21 @@ function refresh() {
   return runAction("refresh", advancedApi.getAckTierStatus);
 }
 
+function openStartDialog() {
+  const dialog = startDialog.value;
+  if (!dialog || dialog.open || pending.value || !canStart.value) return;
+  requestError.value = "";
+  dialog.showModal();
+  startDialogOpen.value = true;
+}
+
+function clearStartDialog() {
+  startDialogOpen.value = false;
+  authKey.value = "";
+}
+
 function start() {
+  if (!startDialog.value?.open || !canStart.value) return;
   return runAction("start", () =>
     advancedApi.startAckTier({
       server_url: serverURL.value.trim(),
@@ -100,29 +118,62 @@ onMounted(refresh);
 
 <template>
   <div class="space-y-4">
-    <PageHeader title="异地组网">
-      <template #actions>
-        <Button
-          :disabled="pending !== null"
-          :loading="pending === 'refresh'"
-          @click="refresh"
-        >
-          <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
-          刷新
-        </Button>
-      </template>
-    </PageHeader>
+    <PageHeader title="异地组网" />
 
-    <Card class="max-w-3xl">
-      <section>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="text-sm font-semibold">本机组网</h2>
-          <div class="flex flex-wrap items-center gap-3">
-            <div role="status">
+    <Card padding="sm" class="min-w-0">
+      <section aria-labelledby="acktier-local-title">
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-5 gap-y-2"
+        >
+          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 id="acktier-local-title" class="text-sm font-semibold">
+              本机组网
+            </h2>
+            <div
+              ref="statusRegion"
+              role="status"
+              tabindex="-1"
+              class="focus-ring rounded-sm"
+            >
               <StatusBadge :status="badge.status" :label="badge.label" />
             </div>
+            <dl
+              v-if="modeLabel || status?.interface_name"
+              class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
+            >
+              <div v-if="modeLabel">
+                <dt class="sr-only">组网模式</dt>
+                <dd>{{ modeLabel }}</dd>
+              </div>
+              <div v-if="status?.interface_name" class="min-w-0">
+                <dt class="sr-only">网卡名称</dt>
+                <dd class="break-all font-mono">{{ status.interface_name }}</dd>
+              </div>
+            </dl>
+            <p
+              v-if="status?.status === 'unsupported'"
+              class="text-xs text-[var(--text-secondary)]"
+            >
+              可以在 Windows 或 macOS 上启动本机组网。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="刷新本机状态"
+              :disabled="pending !== null"
+              :loading="pending === 'refresh'"
+              @click="refresh"
+            >
+              <template #icon
+                ><RefreshCw :size="13" aria-hidden="true"
+              /></template>
+              刷新
+            </Button>
             <Button
               v-if="canStop"
+              size="sm"
               :disabled="pending !== null"
               :loading="pending === 'stop'"
               @click="stop"
@@ -132,42 +183,44 @@ onMounted(refresh);
               /></template>
               停止组网
             </Button>
+            <Button
+              v-if="canStart"
+              size="sm"
+              variant="primary"
+              aria-haspopup="dialog"
+              :disabled="pending !== null"
+              @click="openStartDialog"
+            >
+              <template #icon><Play :size="13" aria-hidden="true" /></template>
+              启动组网
+            </Button>
           </div>
         </div>
-
-        <p
-          v-if="status?.status === 'unsupported'"
-          class="mt-3 text-sm text-[var(--text-secondary)]"
-        >
-          可以在 Windows 或 macOS 上启动本机组网。
-        </p>
-        <dl
-          v-if="modeLabel || status?.interface_name"
-          class="mt-4 grid gap-3 text-sm sm:grid-cols-2"
-        >
-          <div v-if="modeLabel">
-            <dt class="text-xs text-[var(--text-tertiary)]">组网模式</dt>
-            <dd class="mt-1">{{ modeLabel }}</dd>
-          </div>
-          <div v-if="status?.interface_name">
-            <dt class="text-xs text-[var(--text-tertiary)]">网卡名称</dt>
-            <dd class="mt-1 break-all font-mono">
-              {{ status.interface_name }}
-            </dd>
-          </div>
-        </dl>
         <p
           role="alert"
-          :class="feedback && 'mt-3'"
+          :class="feedback && !startDialogOpen && 'mt-2'"
           class="break-words text-sm text-[var(--color-error)]"
         >
-          {{ feedback }}
+          {{ startDialogOpen ? "" : feedback }}
         </p>
       </section>
+    </Card>
+    <AckTierCenterPanel />
 
+    <dialog
+      ref="startDialog"
+      aria-labelledby="acktier-start-title"
+      class="aw-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-0 text-[var(--text-primary)] shadow-[var(--shadow-xl)]"
+      @cancel="pending === 'start' && $event.preventDefault()"
+      @close="clearStartDialog"
+    >
+      <header class="border-b border-[var(--border-light)] px-5 py-4">
+        <h1 id="acktier-start-title" class="text-base font-semibold">
+          启动本机组网
+        </h1>
+      </header>
       <form
-        v-if="canStart"
-        class="mt-4 border-t border-[var(--border-light)] pt-4"
+        class="space-y-4 px-5 py-4"
         autocomplete="off"
         @submit.prevent="start"
       >
@@ -182,6 +235,7 @@ onMounted(refresh);
               name="server_url"
               type="url"
               placeholder="https://mesh.example.com"
+              autofocus
               required
             />
           </div>
@@ -215,19 +269,39 @@ onMounted(refresh);
               aria-describedby="acktier-owner-trust-hint"
             />
           </div>
-          <div>
-            <Button
-              type="submit"
-              variant="primary"
-              :loading="pending === 'start'"
-            >
-              <template #icon><Play :size="14" aria-hidden="true" /></template>
-              启动组网
-            </Button>
-          </div>
         </fieldset>
+        <p
+          role="alert"
+          class="break-words text-sm text-[var(--color-error)] empty:hidden"
+        >
+          {{ requestError }}
+        </p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button :disabled="pending !== null" @click="startDialog?.close()"
+            >取消</Button
+          >
+          <Button
+            type="submit"
+            variant="primary"
+            :disabled="!canStart"
+            :loading="pending === 'start'"
+          >
+            {{ pending === "start" ? "启动中…" : "启动组网" }}
+          </Button>
+        </div>
       </form>
-    </Card>
-    <AckTierCenterPanel />
+    </dialog>
   </div>
 </template>
+
+<style scoped>
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: var(--bg-overlay);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+</style>
