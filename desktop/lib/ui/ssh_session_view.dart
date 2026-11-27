@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -18,6 +19,7 @@ import 'ssh_sftp_pane.dart';
 
 part 'ssh_session_layout.dart';
 part 'ssh_terminal_buffer.dart';
+part 'ssh_terminal_ime.dart';
 part 'ssh_terminal_pane.dart';
 part 'ssh_terminal_selection.dart';
 

@@ -18,6 +18,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   final _view = GlobalKey<TerminalViewState>();
   final _focus = FocusNode(debugLabel: 'SSH 终端');
   final _scroll = ScrollController();
+  late final _SshTerminalIme _ime;
   late final _selection = _SshTerminalSelection(widget.terminal);
   final _menu = MenuController();
   final _copyFocus = FocusNode();
@@ -25,7 +26,14 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   final _selectAllFocus = FocusNode();
 
   @override
+  void initState() {
+    super.initState();
+    _ime = _SshTerminalIme(_view, _focus, _scroll, widget.terminal);
+  }
+
+  @override
   void dispose() {
+    _ime.dispose();
     _focus.dispose();
     _scroll.dispose();
     _selection.dispose();
@@ -36,7 +44,9 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
   }
 
   void requestKeyboard() {
-    if (_focus.canRequestFocus) _view.currentState?.requestKeyboard();
+    if (!_focus.canRequestFocus) return;
+    _view.currentState?.requestKeyboard();
+    _ime.schedule();
   }
 
   void _showMenu(TapUpDetails details) {
@@ -201,22 +211,34 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        TerminalView(
-          widget.terminal,
-          key: _view,
-          controller: _selection,
-          focusNode: _focus,
-          scrollController: _scroll,
-          onKeyEvent: _onKeyEvent,
-          onSecondaryTapUp: (details, _) => _showMenu(details),
-          readOnly: !widget.connected,
-          theme: _sshTerminalTheme(tokens),
-          textStyle: const TerminalStyle(
-            fontFamily: 'Cascadia Mono',
-            fontFamilyFallback: ['Consolas', 'Microsoft YaHei', 'monospace'],
-            fontSize: 13,
+        NotificationListener<SizeChangedLayoutNotification>(
+          onNotification: (_) {
+            _ime.schedule();
+            return false;
+          },
+          child: SizeChangedLayoutNotifier(
+            child: TerminalView(
+              widget.terminal,
+              key: _view,
+              controller: _selection,
+              focusNode: _focus,
+              scrollController: _scroll,
+              onKeyEvent: _onKeyEvent,
+              onSecondaryTapUp: (details, _) => _showMenu(details),
+              readOnly: !widget.connected,
+              theme: _sshTerminalTheme(tokens),
+              textStyle: const TerminalStyle(
+                fontFamily: 'Cascadia Mono',
+                fontFamilyFallback: [
+                  'Consolas',
+                  'Microsoft YaHei',
+                  'monospace',
+                ],
+                fontSize: 13,
+              ),
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+            ),
           ),
-          padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
         ),
         // Position relative to the terminal, but only count the popup as
         // inside the menu when deciding whether an outside press dismisses it.

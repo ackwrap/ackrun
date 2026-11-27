@@ -698,6 +698,95 @@ void main() {
       expect(fixture.monitorReads, monitorReads);
     });
   });
+
+  testWidgets(
+    'Windows IME follows the terminal caret and yields to the SFTP input',
+    (tester) async {
+      await _withApp(tester, const Size(1360, 900), (fixture) async {
+        fixture.terminalEnabled = true;
+        fixture.trusted = _Fixture.firstFingerprint;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+          switch (call.method) {
+            case 'takeSshWorkbenchLaunch':
+              return {
+                'endpoint': 'http://127.0.0.1:${fixture.server.port}',
+                'token': _Fixture.token,
+                'hostId': 4,
+                'hostName': 'Fixture',
+                'dark': false,
+              };
+            case 'enableCustomCaption':
+              return true;
+            default:
+              throw MissingPluginException();
+          }
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+        );
+        await tester.pumpWidget(const SshWorkbenchWindow());
+        final terminal = find.byType(TerminalView);
+        final path = _key('ssh-sftp-path');
+        await _wait(tester, find.text('fixture.txt'));
+        final view = tester.state<TerminalViewState>(terminal);
+        expect(_imeRect(tester), view.globalCursorRect);
+        expect(
+          view.globalCursorRect.left,
+          greaterThan(tester.getTopRight(path).dx),
+        );
+
+        final initial = view.globalCursorRect;
+        view.widget.terminal.write('\r\nfixture> ');
+        await tester.pump();
+        expect(_imeRect(tester), view.globalCursorRect);
+        expect(view.globalCursorRect.top, greaterThan(initial.top));
+
+        final wide = view.globalCursorRect;
+        tester.view.physicalSize = const Size(1150, 830);
+        await tester.pump();
+        expect(_imeRect(tester), view.globalCursorRect);
+        expect(view.globalCursorRect.left, lessThan(wide.left));
+
+        await _tap(tester, path);
+        final editor = tester.widget<EditableText>(
+          find.descendant(of: path, matching: find.byType(EditableText)),
+        );
+        expect(editor.focusNode.hasPrimaryFocus, isTrue);
+        tester.testTextInput.log.clear();
+        view.widget.terminal.write('background output');
+        await tester.pump();
+        expect(_imeRect(tester), isNull);
+
+        await _tap(tester, terminal);
+        expect(_imeRect(tester), view.globalCursorRect);
+        final closing = messenger.handlePlatformMessage(
+          ackwrapWindowChannel.name,
+          ackwrapWindowChannel.codec.encodeMethodCall(
+            const MethodCall('prepareSshWorkbenchClose'),
+          ),
+          null,
+        );
+        await _until(tester, () => fixture.closedSessions == 1);
+        await closing;
+      });
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+}
+
+Rect? _imeRect(WidgetTester tester) {
+  final calls = tester.testTextInput.log.where(
+    (call) => call.method == 'TextInput.setMarkedTextRect',
+  );
+  if (calls.isEmpty) return null;
+  final fields = calls.last.arguments as Map;
+  return Rect.fromLTWH(
+    (fields['x'] as num).toDouble(),
+    (fields['y'] as num).toDouble(),
+    (fields['width'] as num).toDouble(),
+    (fields['height'] as num).toDouble(),
+  );
 }
 
 Finder _key(String value) => find.byKey(ValueKey(value));
