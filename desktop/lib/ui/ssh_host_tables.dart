@@ -51,11 +51,10 @@ class _SshHostTable extends StatelessWidget {
     String address(SshHost host) => hidden || host.addressHidden
         ? '地址已隐藏'
         : '${host.username}@${host.address}';
-    Widget credential(SshHost host) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 3,
+    Widget credential(SshHost host) => Row(
+      spacing: 6,
       children: [
-        AckwrapTableText(host.credentialName),
+        Flexible(child: AckwrapTableText(host.credentialName)),
         if (host.keyTrusted)
           Tooltip(
             message: '查看主机指纹',
@@ -78,33 +77,42 @@ class _SshHostTable extends StatelessWidget {
     );
     final table = AckwrapTable(
       columns: const [
-        ('', 2),
-        ('主机', 9),
+        ('', 3),
+        ('主机', 15),
         ('连接路径', 6),
-        ('凭据 / 指纹', 7),
-        ('状态', 5),
-        ('最近检查', 6),
-        ('操作', 14),
+        ('凭据 / 指纹', 14),
+        ('状态', 12),
+        ('最近检查', 12),
+        ('操作', 34),
       ],
       firstHeading: SizedBox(height: 28, child: selectAll),
       cardHeading: Row(children: [selectAll, const Text('选择全部主机')]),
       rowCount: hosts.length,
       rowKey: (index) => ValueKey(hosts[index].id),
-      minimumWidth: 890,
+      minimumWidth: 930,
       shrinkWrap: true,
       selected: (index) => selected.contains(hosts[index].id),
       cells: (context, index) {
         final host = hosts[index];
         return [
           selectHost(host),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 4,
+          Row(
+            spacing: 8,
             children: [
-              AckwrapTableText(host.name, strong: true),
-              AckwrapTableText(address(host)),
-              if (host.group.isNotEmpty) AckwrapTableText(host.group),
-              if (host.tags.isNotEmpty) tags(host),
+              Flexible(
+                flex: 2,
+                child: AckwrapTableText(host.name, strong: true),
+              ),
+              Flexible(
+                flex: 3,
+                child: AckwrapTableText(
+                  [
+                    address(host),
+                    if (host.group.isNotEmpty) host.group,
+                    ...host.tags,
+                  ].join(' · '),
+                ),
+              ),
             ],
           ),
           AckwrapTableText(host.connectionLabel),
@@ -146,18 +154,32 @@ class _SshHostTable extends StatelessWidget {
     return _SshTableFrame(table: table);
   }
 
-  Widget _status(SshHost host) => AckwrapStatusPill(
-    label: !host.enabled
+  Widget _status(SshHost host) {
+    final label = !host.enabled
         ? '已停用'
         : switch (host.status) {
             'available' => '可用 · ${host.latency} ms',
             'unavailable' => '连接失败',
             'host_key_pending' => '待确认指纹',
             _ => '未测试',
-          },
-    highlight: host.enabled && host.status == 'available',
-    isError: host.enabled && host.status == 'unavailable',
-  );
+          };
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: DefaultTextStyle.merge(
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          child: AckwrapStatusPill(
+            label: label,
+            highlight: host.enabled && host.status == 'available',
+            isError: host.enabled && host.status == 'unavailable',
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SshCredentialTable extends StatelessWidget {

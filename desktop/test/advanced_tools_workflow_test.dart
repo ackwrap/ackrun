@@ -7,6 +7,7 @@ import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm/xterm.dart';
@@ -199,6 +200,60 @@ void main() {
         await _action(tester, '取消');
       });
     },
+  );
+
+  testWidgets(
+    'SSH host table keeps details on one line and adapts to narrow windows',
+    (tester) async {
+      const wide = Size(1360, 900);
+      await _withApp(tester, wide, (fixture) async {
+        fixture.seedHosts();
+        fixture.extraHosts.clear();
+        fixture.host!['name'] = 'lab';
+        fixture.host!['credential_name'] = 'key';
+        fixture.hide = true;
+        fixture.trusted = _Fixture.firstFingerprint;
+        fixture.status = 'available';
+        fixture.latency = 937;
+
+        await _tap(tester, _key('desktop-nav-advanced'));
+        await _tap(tester, _key('desktop-nav-sshHosts'));
+        const latency = '可用 · 937 ms';
+        await _wait(tester, find.text(latency));
+        final table = find.byType(AckwrapTable);
+        tester.view.physicalSize = Size(
+          wide.width - tester.getSize(table).width + 940,
+          wide.height,
+        );
+        await tester.pump();
+        expect(find.byType(AckwrapTableCard), findsNothing);
+        expect(
+          tester.getCenter(find.text('lab')).dy,
+          closeTo(tester.getCenter(find.text('地址已隐藏')).dy, 2),
+        );
+        expect(
+          tester.getCenter(find.text('key')).dy,
+          closeTo(tester.getCenter(find.text('指纹已信任')).dy, 2),
+        );
+        final status = tester.renderObject<RenderParagraph>(find.text(latency));
+        expect(status.maxLines, 1);
+
+        // The test font is wider than Segoe UI for button labels like "Shell".
+        tester.view.physicalSize = wide;
+        await tester.pump();
+        expect(
+          tester.getCenter(find.text('测试')).dy,
+          closeTo(tester.getCenter(find.byTooltip('删除 SSH 主机')).dy, 2),
+        );
+
+        tester.view.physicalSize = const Size(700, 900);
+        await tester.pump();
+        expect(find.byType(AckwrapTableCard), findsOneWidget);
+        expect(find.text(latency), findsOneWidget);
+        expect(find.byTooltip('删除 SSH 主机').hitTestable(), findsOneWidget);
+      });
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
 
   testWidgets('bulk share and narrow import keep secrets within the dialog', (
@@ -978,6 +1033,7 @@ class _Fixture {
   String? trusted;
   String observed = firstFingerprint;
   String status = 'unknown';
+  int latency = 19;
   String? challengeId;
   int _challengeCount = 0;
   bool terminalEnabled = false;
@@ -1176,7 +1232,7 @@ class _Fixture {
     if (hide) ...{'host': '***', 'host_hidden': true},
     'host_key_status': trusted == null ? 'unknown' : 'trusted',
     'last_status': status,
-    'last_latency_ms': status == 'available' ? 19 : 0,
+    'last_latency_ms': status == 'available' ? latency : 0,
     'last_checked_at': status == 'unknown' ? 0 : 1760000000000,
   };
 
@@ -1381,7 +1437,7 @@ class _Fixture {
   Future<void> _testHost(HttpRequest request) async {
     if (observed == trusted) {
       status = 'available';
-      await _reply(request, {'success': true, 'latency_ms': 19});
+      await _reply(request, {'success': true, 'latency_ms': latency});
       return;
     }
     status = 'host_key_pending';
