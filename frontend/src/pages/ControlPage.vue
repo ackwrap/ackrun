@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  type Ref,
+} from "vue";
 import {
   ChevronDown,
+  LockKeyhole,
   MoreHorizontal,
   Play,
   Power,
@@ -47,11 +55,13 @@ const panelSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
 const statusGroup = ref<HTMLElement | null>(null);
 const actionsRow = ref<HTMLElement | null>(null);
+const light = inject<Readonly<Ref<boolean>>>("ackwrap-light-theme", ref(false));
 const { actionsCollapsed, actionsOpen, chooseAction } = useAdaptiveActions(
   headerRow,
   statusGroup,
   actionsRow,
   "control-actions",
+  light,
 );
 const message = ref("");
 const messageType = ref<"success" | "error" | "info">("success");
@@ -85,6 +95,37 @@ const busy = computed(
 const configReady = computed(
   () => !!runtime.value && configStatus.value?.has_config === true,
 );
+const coreCommands = computed(() => [
+  isRunning.value
+    ? {
+        key: "stop",
+        label: "停止核心",
+        icon: Square,
+        run: api.stopCore,
+        disabled: busy.value,
+      }
+    : {
+        key: "start",
+        label: "启动核心",
+        icon: Play,
+        run: api.startCore,
+        disabled: busy.value || !configReady.value,
+      },
+  {
+    key: "restart",
+    label: "重启核心",
+    icon: RotateCcw,
+    run: api.restartCore,
+    disabled: busy.value || !isRunning.value,
+  },
+  {
+    key: "reload",
+    label: "重载配置",
+    icon: RefreshCw,
+    run: api.reloadConfig,
+    disabled: busy.value || !configReady.value,
+  },
+]);
 const modeGroups = [
   {
     key: "proxy",
@@ -213,7 +254,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="aw-dashboard space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
     <PageHeader title="控制面板">
       <template #actions
@@ -232,7 +273,8 @@ onBeforeUnmount(() => {
 
     <section
       v-spotlight
-      class="aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+      class="aw-core-card aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+      :data-actions-open="actionsOpen"
     >
       <div
         ref="headerRow"
@@ -267,80 +309,95 @@ onBeforeUnmount(() => {
           >
           <ControlRestartSchedule @notify="notify" />
         </div>
-        <Button
-          v-if="actionsCollapsed"
-          class="w-8 shrink-0 !px-0"
-          :aria-expanded="actionsOpen"
-          aria-controls="control-actions"
-          :aria-label="actionsOpen ? '收起操作' : '展开操作'"
-          :title="actionsOpen ? '收起操作' : '展开操作'"
-          @click="actionsOpen = !actionsOpen"
-        >
-          <ChevronDown v-if="actionsOpen" :size="16" />
-          <MoreHorizontal v-else :size="16" />
-        </Button>
         <div
-          ref="actionsRow"
-          id="control-actions"
-          class="gap-2 [&>button]:shrink-0"
-          :class="
-            actionsCollapsed
-              ? actionsOpen
-                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
-                : 'invisible pointer-events-none absolute inset-x-0 top-0 flex h-0 w-full flex-wrap overflow-hidden'
-              : 'flex flex-nowrap'
-          "
-          :inert="actionsCollapsed && !actionsOpen"
-          :aria-hidden="actionsCollapsed && !actionsOpen ? true : undefined"
-          role="group"
-          aria-label="核心操作"
-          @click="chooseAction"
+          class="aw-core-action-cluster flex flex-wrap items-center justify-end gap-2"
         >
+          <template v-if="light">
+            <Button
+              v-for="command in coreCommands.filter(
+                (item) => item.key !== 'stop',
+              )"
+              :key="command.key"
+              class="aw-core-command"
+              :variant="command.key === 'start' ? 'primary' : 'secondary'"
+              :disabled="command.disabled"
+              :loading="runtimeAction === command.label"
+              @click="action(command.run, command.label)"
+              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+                command.label
+              }}</Button
+            >
+          </template>
           <Button
-            v-if="!isRunning"
-            variant="primary"
-            :disabled="busy || !configReady"
-            :loading="runtimeAction === '启动核心'"
-            @click="action(api.startCore, '启动核心')"
-            ><Play :size="14" />启动核心</Button
+            v-if="actionsCollapsed"
+            class="aw-core-command w-8 shrink-0 !px-0"
+            :aria-expanded="actionsOpen"
+            aria-controls="control-actions"
+            :aria-label="
+              light ? '更多核心操作' : actionsOpen ? '收起操作' : '展开操作'
+            "
+            :title="
+              light ? '更多核心操作' : actionsOpen ? '收起操作' : '展开操作'
+            "
+            @click="actionsOpen = !actionsOpen"
           >
-          <Button
-            v-else
-            :disabled="busy"
-            :loading="runtimeAction === '停止核心'"
-            @click="action(api.stopCore, '停止核心')"
-            ><Square :size="14" />停止核心</Button
+            <ChevronDown
+              v-if="actionsOpen && !light"
+              :size="16"
+              aria-hidden="true"
+            />
+            <MoreHorizontal v-else :size="16" aria-hidden="true" />
+          </Button>
+          <div
+            ref="actionsRow"
+            id="control-actions"
+            class="aw-core-overflow gap-2 [&>button]:shrink-0"
+            :class="
+              actionsCollapsed
+                ? actionsOpen
+                  ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
+                  : 'invisible pointer-events-none absolute inset-x-0 top-0 flex h-0 w-full flex-wrap overflow-hidden'
+                : 'flex flex-nowrap'
+            "
+            :inert="actionsCollapsed && !actionsOpen"
+            :aria-hidden="actionsCollapsed && !actionsOpen ? true : undefined"
+            role="group"
+            aria-label="核心操作"
+            @click="chooseAction"
           >
-          <Button
-            :disabled="busy || !isRunning"
-            :loading="runtimeAction === '重启核心'"
-            @click="action(api.restartCore, '重启核心')"
-            ><RotateCcw :size="14" />重启核心</Button
-          >
-          <Button
-            :disabled="busy || !configReady"
-            :loading="runtimeAction === '重载配置'"
-            @click="action(api.reloadConfig, '重载配置')"
-            ><RefreshCw :size="14" />重载配置</Button
-          >
-          <ControlUpdateDialog
-            :disabled="busy && !appUpdating"
-            @notify="notify"
-            @busy="appUpdating = $event"
-          />
-          <ControlMixedProxyDialog
-            :proxy-port="runtime?.proxy_port || 0"
-            :inbound-mode="inboundMode"
-            :disabled="(busy && !mixedSaving) || !runtime || !inboundMode"
-            @message="notify"
-            @busy="mixedSaving = $event"
-          />
-          <ControlNodePanelDialog
-            :is-running="isRunning"
-            :disabled="busy && !panelSaving"
-            @notify="notify"
-            @busy="panelSaving = $event"
-          />
+            <Button
+              v-for="command in coreCommands.filter(
+                (item) => !light || item.key === 'stop',
+              )"
+              :key="command.key"
+              :data-stop="command.key === 'stop'"
+              :variant="command.key === 'start' ? 'primary' : 'secondary'"
+              :disabled="command.disabled"
+              :loading="runtimeAction === command.label"
+              @click="action(command.run, command.label)"
+              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+                command.label
+              }}</Button
+            >
+            <ControlUpdateDialog
+              :disabled="busy && !appUpdating"
+              @notify="notify"
+              @busy="appUpdating = $event"
+            />
+            <ControlMixedProxyDialog
+              :proxy-port="runtime?.proxy_port || 0"
+              :inbound-mode="inboundMode"
+              :disabled="(busy && !mixedSaving) || !runtime || !inboundMode"
+              @message="notify"
+              @busy="mixedSaving = $event"
+            />
+            <ControlNodePanelDialog
+              :is-running="isRunning"
+              :disabled="busy && !panelSaving"
+              @notify="notify"
+              @busy="panelSaving = $event"
+            />
+          </div>
         </div>
       </div>
       <div
@@ -361,7 +418,7 @@ onBeforeUnmount(() => {
         <fieldset
           v-for="group in modeGroups"
           :key="group.key"
-          class="min-w-0"
+          class="relative min-w-0"
           :disabled="
             busy ||
             isRunning ||
@@ -372,8 +429,16 @@ onBeforeUnmount(() => {
           <legend class="h-4 text-xs leading-4 text-[var(--text-secondary)]">
             {{ group.label }}
           </legend>
+          <span
+            v-if="light && isRunning"
+            class="absolute end-0 -top-4 text-[var(--text-tertiary)]"
+            title="停止核心后可修改模式"
+          >
+            <LockKeyhole :size="12" aria-hidden="true" />
+            <span class="sr-only">停止核心后可修改模式</span>
+          </span>
           <div
-            class="aw-control-modes mt-2 grid h-11 grid-cols-3 gap-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-1"
+            class="aw-control-modes aw-segmented mt-2 grid h-11 grid-cols-3 gap-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-1"
           >
             <label
               v-for="[value, label] in group.options"

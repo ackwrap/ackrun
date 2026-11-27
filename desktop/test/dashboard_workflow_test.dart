@@ -25,18 +25,24 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await _withDashboard(tester, (fixture) async {
-      final mixed = find.widgetWithText(OutlinedButton, 'Mixed 认证');
+      final modes = find.byType(AckwrapModeGroup);
       await _waitFor(
         tester,
-        () =>
-            mixed.evaluate().isNotEmpty &&
-            tester.widget<OutlinedButton>(mixed).onPressed != null,
+        () => tester
+            .widgetList<AckwrapModeGroup>(modes)
+            .any((group) => group.value == 'mixed'),
         'Mixed 认证就绪',
       );
       expect(fixture.writes, isEmpty);
       expect(fixture.calls, isNot(contains('GET settings/mixed-inbound')));
-      await _tap(tester, mixed);
-      await _until(tester, 'HTTP / SOCKS 代理认证 · 未配置');
+      expect(find.text('Mixed 认证'), findsNothing);
+      Future<void> openMixed() async {
+        await _tap(tester, find.byTooltip('更多核心操作'));
+        await _tap(tester, find.text('Mixed 认证'));
+        await _until(tester, 'HTTP / SOCKS 代理认证 · 未配置');
+      }
+
+      await openMixed();
       final username = _key('mixed-username');
       final password = _key('mixed-password');
       expect(tester.widget<TextField>(password).obscureText, isTrue);
@@ -46,8 +52,7 @@ void main() {
       expect(fixture.writes, isEmpty);
       await _tap(tester, find.text('关闭'));
 
-      await _tap(tester, mixed);
-      await _until(tester, 'HTTP / SOCKS 代理认证 · 未配置');
+      await openMixed();
       expect(tester.widget<TextField>(username).controller!.text, isEmpty);
       await tester.enterText(username, ' fixture-user ');
       await tester.enterText(password, 'synthetic:@credential');

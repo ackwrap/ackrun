@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
 
-/// The deployed WebUI places its runtime pills above each scrollable page.
+/// Runtime and connection status shared by all workspace pages.
 class WorkspaceRuntimeBar extends StatefulWidget {
   const WorkspaceRuntimeBar({
     super.key,
@@ -83,22 +83,51 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
         width >= 1024,
       ),
     ];
-    final fill = Color.alphaBlend(t.card.withValues(alpha: .65), t.base);
+    final fill = t.dark
+        ? Color.alphaBlend(t.card.withValues(alpha: .65), t.base)
+        : Colors.transparent;
     final shape = StadiumBorder(
       side: BorderSide(color: t.dark ? t.border : Colors.transparent),
     );
     final style = ackwrapButtonStyle(context, size: AckwrapButtonSize.large)
         .copyWith(
-          shape: WidgetStatePropertyAll(shape),
+          shape: WidgetStatePropertyAll(
+            t.dark
+                ? shape
+                : RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(t.radiusButton),
+                  ),
+          ),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) =>
                 states.contains(WidgetState.hovered) ? t.buttonHover : fill,
           ),
+          side: t.dark
+              ? null
+              : WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.focused)
+                      ? BorderSide(color: t.accent)
+                      : BorderSide.none,
+                ),
           textStyle: WidgetStatePropertyAll(theme.textTheme.bodySmall),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: t.dark ? 12 : 2, vertical: 2),
           ),
         );
+    Widget separated(Widget child, {bool show = true}) => t.dark || !show
+        ? child
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              SizedBox(
+                width: 1,
+                height: 12,
+                child: ColoredBox(color: t.sidebarDivider),
+              ),
+              child,
+            ],
+          );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 62),
       child: Padding(
@@ -121,57 +150,63 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 runSpacing: 4,
                 children: [
                   if (width >= 640)
-                    for (final (icon, label, value, showLabel) in times)
-                      Tooltip(
-                        message: label,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: fill,
-                            shape: shape,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 36),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 8,
-                                children: [
-                                  Icon(icon, size: 15, color: t.secondary),
-                                  if (showLabel)
+                    for (final (index, (icon, label, value, showLabel))
+                        in times.indexed)
+                      separated(
+                        show: index > 0,
+                        Tooltip(
+                          message: label,
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: fill,
+                              shape: shape,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 36),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: t.dark ? 12 : 0,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 8,
+                                  children: [
+                                    if (t.dark)
+                                      Icon(icon, size: 15, color: t.secondary),
+                                    if (showLabel || !t.dark)
+                                      Text(
+                                        label,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
                                     Text(
-                                      label,
-                                      style: theme.textTheme.bodySmall,
+                                      value,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontFamily: 'monospace',
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
                                     ),
-                                  Text(
-                                    value,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontFamily: 'monospace',
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                  Tooltip(
-                    message: t.dark ? '切换浅色界面' : '切换深色界面',
-                    child: OutlinedButton.icon(
-                      style: style,
-                      onPressed: () => widget.changeTheme(t.brightness),
-                      icon: Icon(
-                        t.dark
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                        size: 15,
+                  separated(
+                    show: width >= 640,
+                    Tooltip(
+                      message: t.dark ? '切换浅色界面' : '切换深色界面',
+                      child: OutlinedButton.icon(
+                        style: style,
+                        onPressed: () => widget.changeTheme(t.brightness),
+                        icon: t.dark
+                            ? const Icon(Icons.light_mode_outlined, size: 15)
+                            : null,
+                        label: Text(t.dark ? '白天' : '夜间'),
                       ),
-                      label: Text(t.dark ? '白天' : '夜间'),
                     ),
                   ),
                   if (session.page == DesktopPage.overview)
@@ -181,19 +216,33 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                       size: AckwrapButtonSize.small,
                       onPressed: widget.refreshOverview,
                     ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: session.realtimeLive ? t.success : t.tertiary,
-                          shape: BoxShape.circle,
+                  separated(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [
+                        if (t.dark)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: session.realtimeLive
+                                  ? t.success
+                                  : t.tertiary,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const SizedBox.square(dimension: 8),
+                          ),
+                        Text(
+                          session.realtimeLive ? '已连接' : '连接中',
+                          style: t.dark
+                              ? null
+                              : theme.textTheme.bodySmall?.copyWith(
+                                  color: session.realtimeLive
+                                      ? t.success
+                                      : t.secondary,
+                                ),
                         ),
-                        child: const SizedBox.square(dimension: 8),
-                      ),
-                      Text(session.realtimeLive ? '已连接' : '连接中'),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

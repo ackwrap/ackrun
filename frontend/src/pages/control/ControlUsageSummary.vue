@@ -96,19 +96,19 @@ defineExpose({ refresh });
           本月已用流量
         </h2>
         <div
-          class="aw-usage-value mt-1 flex flex-wrap items-baseline gap-x-1 text-xl leading-tight font-bold tabular-nums"
+          class="aw-usage-value aw-usage-amount mt-1 flex flex-wrap items-baseline gap-x-1 text-xl leading-tight font-bold tabular-nums"
         >
           <span>{{ usedBytes === null ? "--" : formatBytes(usedBytes) }}</span>
           <span
             v-if="quotaBytes !== null"
-            class="text-base font-semibold text-[var(--text-tertiary)]"
+            class="aw-usage-quota text-base font-semibold text-[var(--text-tertiary)]"
             :title="`订阅上报总额度（${summary?.traffic_reported_count} / ${summary?.subscription_count} 个订阅）`"
             >/ {{ formatBytes(quotaBytes) }}</span
           >
         </div>
       </div>
       <div
-        class="min-w-0"
+        class="aw-usage-expiry min-w-0"
         :title="
           expiry
             ? `${expiry.name} · ${expiryDate} · 剩余 ${remainingDays} 天`
@@ -119,7 +119,8 @@ defineExpose({ refresh });
           最近到期订阅
         </h2>
         <div
-          class="aw-usage-value mt-1 truncate text-sm font-semibold"
+          class="aw-usage-value aw-usage-expiry-value mt-1 truncate text-sm font-semibold"
+          :data-expiry="!!expiry"
           :class="
             expiry && remainingDays <= 7 ? 'text-[var(--color-warning)]' : ''
           "

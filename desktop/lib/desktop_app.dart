@@ -505,7 +505,7 @@ class _WorkspaceRail extends StatelessWidget {
             : _railWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: t.line)),
+            border: Border(right: BorderSide(color: t.sidebarDivider)),
           ),
           child: Column(
             children: [

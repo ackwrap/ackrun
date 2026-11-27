@@ -15,6 +15,7 @@ typedef _ProbeResult = ({
   bool error,
   String? address,
   DashboardIPDetails? details,
+  int? milliseconds,
 });
 
 class _ProbeCardState extends State<_ProbeCard> {
@@ -75,14 +76,32 @@ class _ProbeCardState extends State<_ProbeCard> {
           result = switch (reading) {
             (address: final value?, milliseconds: null, :final details)
                 when target.isAddress =>
-              (text: value, error: false, address: value, details: details),
+              (
+                text: value,
+                error: false,
+                address: value,
+                details: details,
+                milliseconds: null,
+              ),
             (address: null, milliseconds: final latency?, details: null)
                 when !target.isAddress =>
-              (text: '$latency ms', error: false, address: null, details: null),
+              (
+                text: '$latency ms',
+                error: false,
+                address: null,
+                details: null,
+                milliseconds: latency,
+              ),
             _ => _failed(target),
           };
         } on TimeoutException {
-          result = (text: '请求超时', error: true, address: null, details: null);
+          result = (
+            text: '请求超时',
+            error: true,
+            address: null,
+            details: null,
+            milliseconds: null,
+          );
         } catch (_) {
           result = _failed(target);
         }
@@ -99,6 +118,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     error: true,
     address: null,
     details: null,
+    milliseconds: null,
   );
 
   Future<void> _copy(String address) async {
@@ -126,10 +146,12 @@ class _ProbeCardState extends State<_ProbeCard> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 259),
         child: CustomPaint(
-          painter: _ProbeTexture(
-            addresses: addresses,
-            ink: t.secondary.withValues(alpha: t.dark ? .085 : .10),
-          ),
+          painter: t.dark
+              ? _ProbeTexture(
+                  addresses: addresses,
+                  ink: t.secondary.withValues(alpha: .085),
+                )
+              : null,
           child: Padding(
             padding: const EdgeInsets.all(21),
             child: Column(
@@ -157,7 +179,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                   ..._addressOverview(context)
                 else
                   Column(
-                    spacing: 6,
+                    spacing: t.dark ? 6 : 0,
                     children: [
                       for (final target in _targets)
                         _accessRow(context, target),
@@ -240,7 +262,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     final radius = BorderRadius.circular(t.radiusMedium);
     return [
       Material(
-        color: t.inset,
+        color: t.dark ? t.inset : Colors.transparent,
         borderRadius: radius,
         child: address == null
             ? hero
@@ -249,6 +271,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                 excludeFromSemantics: true,
                 child: InkWell(
                   borderRadius: radius,
+                  hoverColor: t.dark ? null : t.rowHover,
                   onTap: () => _copy(address),
                   child: hero,
                 ),
@@ -256,6 +279,7 @@ class _ProbeCardState extends State<_ProbeCard> {
       ),
       const SizedBox(height: 8),
       Wrap(
+        alignment: t.dark ? WrapAlignment.start : WrapAlignment.center,
         spacing: 6,
         runSpacing: 4,
         children: [
@@ -271,6 +295,17 @@ class _ProbeCardState extends State<_ProbeCard> {
     final address = result?.address;
     final ready = address != null;
     final error = result?.error == true;
+    final icon = t.dark
+        ? (ready
+              ? Icons.check_circle_rounded
+              : error
+              ? Icons.error_outline_rounded
+              : Icons.more_horiz_rounded)
+        : (ready
+              ? Icons.circle
+              : error
+              ? Icons.circle_outlined
+              : Icons.more_horiz_rounded);
     final description = ready
         ? '$label：$address，点击复制 IP'
         : '$label：${result?.text ?? (_loading ? '检测中…' : '未检测')}';
@@ -292,13 +327,13 @@ class _ProbeCardState extends State<_ProbeCard> {
                 spacing: 4,
                 children: [
                   Icon(
-                    ready
-                        ? Icons.check_circle_rounded
+                    icon,
+                    color: ready
+                        ? t.success
                         : error
-                        ? Icons.error_outline_rounded
-                        : Icons.more_horiz_rounded,
-                    color: ready ? t.success : (error ? t.warning : t.tertiary),
-                    size: 12,
+                        ? (t.dark ? t.warning : t.error)
+                        : t.tertiary,
+                    size: t.dark ? 12 : 8,
                   ),
                   Text(
                     label,
@@ -319,17 +354,26 @@ class _ProbeCardState extends State<_ProbeCard> {
     final t = AckwrapTokens.of(context);
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
+    final (ink, fill) = switch (result?.milliseconds) {
+      final int value when !t.dark && value < 100 => (t.success, t.successWash),
+      final int value when !t.dark && value <= 300 => (t.warning, t.amberSoft),
+      final int _ when !t.dark => (t.error, t.errorWash),
+      _ => (
+        result == null
+            ? t.tertiary
+            : result.error
+            ? t.warning
+            : t.success,
+        null,
+      ),
+    };
     final reading = Text(
       result?.text ?? (_loading ? '检测中…' : '未检测'),
       textAlign: TextAlign.end,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: small?.copyWith(
-        color: result == null
-            ? t.tertiary
-            : result.error
-            ? t.warning
-            : t.success,
+        color: ink,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
@@ -343,10 +387,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 32),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: t.dark ? 10 : 12,
-          vertical: 3,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: t.dark ? 10 : 2, vertical: 3),
         child: LayoutBuilder(
           builder: (_, size) => Row(
             spacing: 8,
@@ -370,13 +411,39 @@ class _ProbeCardState extends State<_ProbeCard> {
               Expanded(child: label),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
-                child: reading,
+                child: fill == null
+                    ? reading
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: fill,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          child: reading,
+                        ),
+                      ),
               ),
             ],
           ),
         ),
       ),
     );
-    return Material(color: t.inset, borderRadius: radius, child: content);
+    if (t.dark) {
+      return Material(color: t.inset, borderRadius: radius, child: content);
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: target == _targets.last
+              ? BorderSide.none
+              : BorderSide(color: t.line),
+        ),
+      ),
+      child: content,
+    );
   }
 }

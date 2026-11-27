@@ -68,7 +68,8 @@ void main() {
     await _chooseCoreAction(tester, '重载配置');
     await tester.pumpAndSettle();
     expect(find.text('重载配置成功。'), findsOneWidget);
-    expect(find.text('重启核心'), findsNothing);
+    expect(find.text('重启核心').hitTestable(), findsOneWidget);
+    expect(find.text('停止核心'), findsNothing);
     await _chooseCoreAction(tester, '重启核心');
     await tester.pumpAndSettle();
     expect(find.text('重启核心成功。'), findsOneWidget);
@@ -980,12 +981,13 @@ Future<void> _openSettings(WidgetTester tester) async {
 }
 
 Future<void> _chooseCoreAction(WidgetTester tester, String label) async {
+  final action = find.text(label).hitTestable();
   final more = find.byTooltip('更多核心操作');
-  if (more.evaluate().isNotEmpty) {
+  if (action.evaluate().isEmpty && more.evaluate().isNotEmpty) {
     await tester.tap(more);
     await tester.pumpAndSettle();
   }
-  await tester.tap(find.text(label));
+  await tester.tap(action);
   await tester.pump();
 }
 

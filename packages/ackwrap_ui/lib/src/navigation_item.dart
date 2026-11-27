@@ -39,7 +39,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
     final selected = widget.selected;
     final showLabel = widget.showLabel;
     final foreground = selected ? t.sidebarActiveText : t.sidebarText;
-    final marker = t.dark ? const Color(0xffffd29d) : const Color(0xff3479bd);
+    final marker = t.dark ? const Color(0xffffd29d) : t.amber;
     return Semantics(
       label: showLabel ? null : widget.label,
       selected: selected,
@@ -66,14 +66,16 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
               borderRadius: corners,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: !selected && _hovered ? t.sidebarHover : null,
-                  gradient: selected
-                      ? LinearGradient(
+                  color: selected && !t.dark
+                      ? t.sidebarActive
+                      : !selected && _hovered
+                      ? t.sidebarHover
+                      : null,
+                  gradient: selected && t.dark
+                      ? const LinearGradient(
                           begin: AlignmentDirectional.centerStart,
                           end: AlignmentDirectional.centerEnd,
-                          colors: t.dark
-                              ? const [Color(0xff30251e), Color(0xff343e49)]
-                              : const [Color(0xffe4eaf2), Color(0xffd6e1ed)],
+                          colors: [Color(0xff30251e), Color(0xff343e49)],
                         )
                       : null,
                 ),
@@ -83,12 +85,8 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                     borderRadius: corners,
                     border: _focusVisible
                         ? Border.all(color: t.accent, width: 1.5)
-                        : selected
-                        ? Border.all(
-                            color: t.dark
-                                ? const Color(0xff56616c)
-                                : const Color(0xffbcc9d8),
-                          )
+                        : selected && t.dark
+                        ? Border.all(color: const Color(0xff56616c))
                         : null,
                   ),
                   child: ConstrainedBox(
@@ -104,10 +102,11 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                 color: marker,
                                 borderRadius: BorderRadius.circular(999),
                                 boxShadow: [
-                                  BoxShadow(
-                                    color: t.accent.withValues(alpha: .72),
-                                    blurRadius: 9,
-                                  ),
+                                  if (t.dark)
+                                    BoxShadow(
+                                      color: t.accent.withValues(alpha: .72),
+                                      blurRadius: 9,
+                                    ),
                                 ],
                               ),
                               child: const SizedBox(width: 3, height: 21),
@@ -125,10 +124,8 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                             children: [
                               Icon(
                                 widget.icon,
-                                color: selected
-                                    ? (t.dark
-                                          ? const Color(0xffffd1a4)
-                                          : const Color(0xff2965a3))
+                                color: selected && t.dark
+                                    ? const Color(0xffffd1a4)
                                     : foreground,
                                 size: 18,
                               ),
@@ -141,7 +138,9 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: foreground,
-                                      fontWeight: FontWeight.w500,
+                                      fontWeight: selected && !t.dark
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
                                     ),
                                   ),
                                 ),

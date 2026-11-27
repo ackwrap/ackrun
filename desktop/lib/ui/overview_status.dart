@@ -13,6 +13,7 @@ class _CoreControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final t = AckwrapTokens.of(context);
     final info = session.runtime;
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
@@ -30,7 +31,20 @@ class _CoreControlPanel extends StatelessWidget {
     return Card(
       key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
-      child: Padding(
+      child: Container(
+        decoration: t.dark
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(t.radiusCard),
+                gradient: RadialGradient(
+                  center: Alignment.topLeft,
+                  radius: 1.5,
+                  colors: [
+                    t.amber.withValues(alpha: .09),
+                    t.amber.withValues(alpha: 0),
+                  ],
+                ),
+              ),
         padding: const EdgeInsets.all(21),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,18 +174,33 @@ class _ModeStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final current = session.modeValue(mode);
     final canChange = session.canChangeMode(mode);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
-        Text(
-          mode.label,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-            height: 4 / 3,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              mode.label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 4 / 3,
+              ),
+            ),
+            if (!t.dark && session.runtime?.isRunning == true)
+              Tooltip(
+                message: '停止核心后可修改模式',
+                child: Icon(
+                  Icons.lock_outline_rounded,
+                  size: 12,
+                  color: t.tertiary,
+                ),
+              ),
+          ],
         ),
         AckwrapModeGroup(
           options: mode.options,

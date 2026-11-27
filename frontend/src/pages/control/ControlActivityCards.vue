@@ -143,31 +143,30 @@ watch(
       aria-label="连接记录"
     >
       <div class="flex h-8 shrink-0 items-center gap-2">
-        <div
-          class="flex min-w-0 flex-1 gap-1 overflow-x-auto"
-          role="tablist"
-          aria-label="连接记录"
-        >
-          <button
-            v-for="tab in tabs"
-            :id="`control-tab-${tab.id}`"
-            :key="tab.id"
-            role="tab"
-            :aria-selected="activeTab === tab.id"
-            :aria-controls="`control-activity-${tab.id}`"
-            :tabindex="activeTab === tab.id ? 0 : -1"
-            :title="tab.title"
-            class="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-inset)] px-3 text-xs font-semibold text-[var(--text-secondary)]"
-            :class="
-              activeTab === tab.id &&
-              '!bg-[var(--button-primary-bg)] !text-[var(--button-primary-text)]'
-            "
-            @click="activeTab = tab.id"
-            @keydown="navigateTabs($event, tab.id)"
+        <div class="min-w-0 flex-1 overflow-x-auto">
+          <div
+            class="aw-activity-tabs aw-segmented flex gap-1"
+            role="tablist"
+            aria-label="连接记录"
           >
-            <span class="tabular-nums">{{ tab.count }}</span
-            >{{ tab.label }}
-          </button>
+            <button
+              v-for="tab in tabs"
+              :id="`control-tab-${tab.id}`"
+              :key="tab.id"
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === tab.id"
+              :aria-controls="`control-activity-${tab.id}`"
+              :tabindex="activeTab === tab.id ? 0 : -1"
+              :title="tab.title"
+              class="focus-ring flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-inset)] px-3 text-xs font-semibold text-[var(--text-secondary)]"
+              @click="activeTab = tab.id"
+              @keydown="navigateTabs($event, tab.id)"
+            >
+              <span class="aw-activity-count tabular-nums">{{ tab.count }}</span
+              >{{ tab.label }}
+            </button>
+          </div>
         </div>
         <input
           v-if="searchOpen"
@@ -198,7 +197,8 @@ watch(
         :id="`control-activity-${activeTab}`"
         :aria-labelledby="`control-tab-${activeTab}`"
         role="tabpanel"
-        class="min-h-0 flex-1 overflow-auto"
+        tabindex="0"
+        class="aw-activity-scroll min-h-0 flex-1 overflow-auto"
       >
         <div
           v-if="connectionError"
@@ -215,11 +215,11 @@ watch(
         >
           <thead>
             <tr>
-              <th class="w-[23%]">来源</th>
-              <th class="w-[32%]">目标</th>
-              <th class="w-[19%]">出口</th>
-              <th class="w-[13%] text-right">下载</th>
-              <th class="w-[13%] text-right">上传</th>
+              <th scope="col" class="w-[23%]">来源</th>
+              <th scope="col" class="w-[32%]">目标</th>
+              <th scope="col" class="w-[19%]">出口</th>
+              <th scope="col" class="w-[13%] text-right">下载</th>
+              <th scope="col" class="w-[13%] text-right">上传</th>
             </tr>
           </thead>
           <tbody>
@@ -233,6 +233,7 @@ watch(
               "
             >
               <td
+                class="tabular-nums"
                 :title="
                   [
                     connection.metadata.processPath,
@@ -261,7 +262,15 @@ watch(
                   connection.rule
                 "
               >
-                <div class="truncate">{{ connection.chains?.[0] || "—" }}</div>
+                <div
+                  class="aw-activity-outbound truncate"
+                  :data-present="!!connection.chains?.[0]"
+                  :data-direct="
+                    connection.chains?.[0]?.toLowerCase() === 'direct'
+                  "
+                >
+                  {{ connection.chains?.[0] || "—" }}
+                </div>
               </td>
               <td class="text-right tabular-nums">
                 {{ formatBytes(connection.download || 0) }}

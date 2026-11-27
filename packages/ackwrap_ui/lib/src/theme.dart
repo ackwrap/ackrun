@@ -40,7 +40,7 @@ ButtonStyle _buttonStyle(
     AckwrapButtonVariant.primary => (
       t.buttonPrimary,
       t.buttonText,
-      t.accentHover,
+      t.buttonPrimaryHover,
     ),
     AckwrapButtonVariant.secondary => (t.buttonFill, t.text, t.buttonHover),
     AckwrapButtonVariant.ghost => (
@@ -102,7 +102,7 @@ ButtonStyle _buttonStyle(
       }
       if (states.contains(WidgetState.pressed) &&
           variant == AckwrapButtonVariant.primary) {
-        return t.accentPressed;
+        return t.buttonPrimaryPressed;
       }
       return states.contains(WidgetState.hovered) ? hovered : background;
     }),
@@ -150,9 +150,9 @@ ThemeData ackwrapTheme(
         brightness: brightness,
       ).copyWith(
         primary: t.accent,
-        onPrimary: t.buttonText,
+        onPrimary: t.dark ? t.buttonText : Colors.white,
         primaryContainer: Color.alphaBlend(t.accentWash, t.inset),
-        onPrimaryContainer: t.dark ? t.accentHover : const Color(0xff174a84),
+        onPrimaryContainer: t.accentHover,
         secondaryContainer: Color.alphaBlend(t.successWash, t.card),
         onSecondaryContainer: t.success,
         tertiary: t.warning,
@@ -239,10 +239,8 @@ ThemeData ackwrapTheme(
     cardTheme: CardThemeData(
       color: t.card,
       surfaceTintColor: Colors.transparent,
-      shadowColor: const Color(
-        0xff231d30,
-      ).withValues(alpha: t.dark ? .30 : .20),
-      elevation: t.dark ? 2 : 4,
+      shadowColor: t.dark ? const Color(0x4d231d30) : const Color(0x160f172a),
+      elevation: t.dark ? 2 : 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.radiusCard),
         side: BorderSide(color: t.cardBorder),
@@ -293,7 +291,7 @@ ThemeData ackwrapTheme(
       ),
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) return t.buttonHover;
-        return states.contains(WidgetState.selected) ? t.accent : t.buttonFill;
+        return states.contains(WidgetState.selected) ? t.amber : t.buttonFill;
       }),
       checkColor: WidgetStatePropertyAll(t.buttonText),
       materialTapTargetSize: t.tapTargets,

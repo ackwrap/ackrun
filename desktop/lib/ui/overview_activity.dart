@@ -20,6 +20,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final theme = Theme.of(context);
+    final t = AckwrapTokens.of(context);
     final colors = theme.colorScheme;
     final activity = session.activity;
     final running = session.runtime?.isRunning == true;
@@ -38,6 +39,14 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               ].any((value) => value.toLowerCase().contains(term)),
         )
         .toList(growable: false);
+    final tabs = [
+      (_ActivityKind.live, '实时连接', activity?.activeCount.toString() ?? '—'),
+      (_ActivityKind.recent, '最近请求', '${session.recentFlows.length}'),
+    ];
+    final buttons = [
+      for (final (kind, label, count) in tabs)
+        _activityTab(context, kind, label, count),
+    ];
     return Padding(
       padding: const EdgeInsets.all(17),
       child: Column(
@@ -47,54 +56,18 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           Row(
             children: [
               Expanded(
-                child: Wrap(
-                  spacing: 4,
-                  children: [
-                    for (final (kind, label, count) in [
-                      (
-                        _ActivityKind.live,
-                        '实时连接',
-                        activity?.activeCount.toString() ?? '—',
-                      ),
-                      (
-                        _ActivityKind.recent,
-                        '最近请求',
-                        '${session.recentFlows.length}',
-                      ),
-                    ])
-                      Semantics(
-                        selected: _kind == kind,
-                        child: TextButton(
-                          style:
-                              ackwrapButtonStyle(
-                                context,
-                                variant: _kind == kind
-                                    ? AckwrapButtonVariant.primary
-                                    : AckwrapButtonVariant.secondary,
-                              ).copyWith(
-                                shape: const WidgetStatePropertyAll(
-                                  StadiumBorder(),
-                                ),
-                                padding: const WidgetStatePropertyAll(
-                                  EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 2,
-                                  ),
-                                ),
-                                textStyle: WidgetStatePropertyAll(
-                                  theme.textTheme.labelMedium,
-                                ),
-                              ),
-                          onPressed: () => setState(() => _kind = kind),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 6,
-                            children: [Text(count), Text(label)],
+                child: t.dark
+                    ? Wrap(spacing: 4, children: buttons)
+                    : Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SizedBox(
+                          width: MediaQuery.textScalerOf(context).scale(232),
+                          child: AckwrapSegmentedTrack(
+                            selected: _kind.index,
+                            children: buttons,
                           ),
                         ),
                       ),
-                  ],
-                ),
               ),
               IconButton(
                 tooltip: _searching ? '收起搜索' : '搜索连接',
@@ -167,6 +140,78 @@ class _ActivityPanelState extends State<_ActivityPanel> {
       ),
     );
   }
+
+  Widget _activityTab(
+    BuildContext context,
+    _ActivityKind kind,
+    String label,
+    String count,
+  ) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final selected = _kind == kind;
+    final style = ackwrapButtonStyle(
+      context,
+      variant: !t.dark
+          ? AckwrapButtonVariant.ghost
+          : selected
+          ? AckwrapButtonVariant.primary
+          : AckwrapButtonVariant.secondary,
+    );
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: style.copyWith(
+          shape: WidgetStatePropertyAll(
+            t.dark
+                ? const StadiumBorder()
+                : RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(t.radiusMode),
+                  ),
+          ),
+          minimumSize: t.dark
+              ? null
+              : WidgetStatePropertyAll(Size(0, t.controlHeight(26))),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: t.dark ? 12 : 6, vertical: 2),
+          ),
+          foregroundColor: t.dark
+              ? null
+              : WidgetStatePropertyAll(selected ? t.text : t.secondary),
+          textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
+        ),
+        onPressed: () => setState(() => _kind = kind),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 6,
+          children: [
+            if (t.dark) Text(count),
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (!t.dark)
+              Container(
+                constraints: const BoxConstraints(minWidth: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: t.amberSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  count,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: t.accentHover,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _OverviewEmpty extends StatelessWidget {
@@ -209,6 +254,7 @@ class _FlowRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final data = flow;
     final columns = [
       if (!compact) ('来源', data?.source, 3, false),
@@ -227,36 +273,66 @@ class _FlowRow extends StatelessWidget {
         true,
       ),
     ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          for (final (heading, value, width, number) in columns)
-            Expanded(
-              flex: width,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Tooltip(
-                  message: data != null && compact && heading == '目标'
-                      ? '${value ?? '—'}\n来源 ${data.source.isEmpty ? '—' : data.source} · 出口 ${data.outbound.isEmpty ? '—' : data.outbound}'
-                      : value ?? heading,
-                  excludeFromSemantics: data == null || !compact,
-                  child: Text(
-                    data == null
-                        ? heading
-                        : (value == null || value.isEmpty ? '—' : value),
-                    textAlign: number ? TextAlign.end : TextAlign.start,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: data == null ? colors.outline : colors.onSurface,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+    Widget cell(String heading, String? value, bool number) {
+      final label = Text(
+        data == null ? heading : (value == null || value.isEmpty ? '—' : value),
+        textAlign: number ? TextAlign.end : TextAlign.start,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: data == null ? colors.outline : colors.onSurface,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+      if (t.dark || heading != '出口' || value == null || value.isEmpty) {
+        return label;
+      }
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: t.inset,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              Icon(
+                Icons.circle,
+                size: 6,
+                color: value.toLowerCase() == 'direct' ? t.success : t.download,
+              ),
+              Flexible(child: label),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: !t.dark && data != null ? 42 : 0),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            for (final (heading, value, width, number) in columns)
+              Expanded(
+                flex: width,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Tooltip(
+                    message: data != null && compact && heading == '目标'
+                        ? '${value ?? '—'}\n来源 ${data.source.isEmpty ? '—' : data.source} · 出口 ${data.outbound.isEmpty ? '—' : data.outbound}'
+                        : value ?? heading,
+                    excludeFromSemantics: data == null || !compact,
+                    child: cell(heading, value, number),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -278,6 +354,7 @@ class _PolicyPanelState extends State<_PolicyPanel> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
+    final t = AckwrapTokens.of(context);
     final groups = session.groups;
     final term = _query.trim().toLowerCase();
     final visible = groups
@@ -348,21 +425,28 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
                   itemCount: visible.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) => DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AckwrapTokens.of(context).inset,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: DesktopProxyGroupRow(
+                  separatorBuilder: (_, _) => t.dark
+                      ? const SizedBox(height: 8)
+                      : const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final row = DesktopProxyGroupRow(
                       group: visible[index],
                       onTap: () => showDesktopProxyMembers(
                         context,
                         session,
                         visible[index],
                       ),
-                    ),
-                  ),
+                    );
+                    return t.dark
+                        ? DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: t.inset,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: row,
+                          )
+                        : row;
+                  },
                 ),
               ),
           ],

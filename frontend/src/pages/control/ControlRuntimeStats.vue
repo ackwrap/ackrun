@@ -152,13 +152,13 @@ onBeforeUnmount(stop);
       >
         <dt class="text-xs text-[var(--text-tertiary)]">{{ item.label }}</dt>
         <dd
-          class="z-10 max-w-full text-lg leading-tight font-bold tabular-nums"
+          class="aw-rate-value z-10 max-w-full text-lg leading-tight font-bold tabular-nums"
         >
           <AnimatedMetric :value="item.value" :format="speed" v-slot="{ text }">
             {{ text.split(" ")[0]
             }}<span
               v-if="text.includes(' ')"
-              class="text-sm font-semibold text-[var(--text-secondary)]"
+              class="aw-rate-unit text-sm font-semibold text-[var(--text-secondary)]"
               >&#32;{{ text.split(" ")[1] }}</span
             >
           </AnimatedMetric>

@@ -6,6 +6,7 @@
 @import './mobile-tables.css';
 @import './interactions.css';
 @import './card-textures.css';
+@import './dashboard-light.css';
 @plugin 'daisyui' {
   themes: false;
 }

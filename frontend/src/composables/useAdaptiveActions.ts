@@ -1,13 +1,19 @@
-import { onBeforeUnmount, onMounted, ref, type Ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 
 export function useAdaptiveActions(
   headerRow: Ref<HTMLElement | null>,
   statusGroup: Ref<HTMLElement | null>,
   actionsRow: Ref<HTMLElement | null>,
   actionsId: string,
+  alwaysOverflow?: Readonly<Ref<boolean>>,
 ) {
-  const actionsCollapsed = ref(true);
+  const constrained = ref(true);
+  const actionsCollapsed = computed(
+    () => alwaysOverflow?.value === true || constrained.value,
+  );
   const actionsOpen = ref(false);
+  watch(actionsCollapsed, () => closeActions());
+  if (alwaysOverflow) watch(alwaysOverflow, scheduleMeasure);
   let resizeObserver: ResizeObserver | undefined;
   let mutationObserver: MutationObserver | undefined;
   let frame = 0;
@@ -36,13 +42,9 @@ export function useAdaptiveActions(
       actionsWidth = contentWidth(actionsRow.value);
     }
     const gap = parseFloat(getComputedStyle(headerRow.value).columnGap) || 0;
-    const collapsed =
+    constrained.value =
       contentWidth(statusGroup.value) + actionsWidth + gap >
       headerRow.value.clientWidth;
-    if (collapsed !== actionsCollapsed.value) {
-      actionsCollapsed.value = collapsed;
-      actionsOpen.value = false;
-    }
   }
 
   function scheduleMeasure() {

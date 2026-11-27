@@ -111,6 +111,70 @@ class AckwrapChoice extends StatelessWidget {
   }
 }
 
+/// Equal-width choices above a single movable thumb in the light theme.
+class AckwrapSegmentedTrack extends StatelessWidget {
+  const AckwrapSegmentedTrack({
+    super.key,
+    required this.selected,
+    required this.children,
+  }) : assert(children.length >= 2);
+
+  final int selected;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.inset,
+        borderRadius: BorderRadius.circular(t.radiusModeTrack),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Stack(
+          children: [
+            if (selected >= 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedAlign(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    curve: const Cubic(.2, .8, .2, 1),
+                    alignment: AlignmentDirectional(
+                      2 * selected / (children.length - 1) - 1,
+                      0,
+                    ),
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / children.length,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.card,
+                          borderRadius: BorderRadius.circular(t.radiusMode),
+                          boxShadow: AckwrapTokens.thumbShadows,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final child in children) Expanded(child: child),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// WebUI's three-way mode control. It keeps the selected state even when the
 /// service locks all choices, and never writes when re-selecting the same mode.
 class AckwrapModeGroup extends StatelessWidget {
@@ -134,41 +198,49 @@ class AckwrapModeGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final group = DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.inset,
-        borderRadius: BorderRadius.circular(t.radiusModeTrack),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final buttons = [
-              for (final option in options.entries)
-                _option(context, t, option.key, option.value),
-            ];
-            if (constraints.maxWidth <
-                MediaQuery.textScalerOf(context).scale(176)) {
-              return Column(
-                spacing: 4,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: buttons,
-              );
-            }
-            return IntrinsicHeight(
-              child: Row(
-                spacing: 4,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final button in buttons) Expanded(child: button),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
+    final padding = t.dark ? 6.0 : 3.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth - 2 * padding <
+            MediaQuery.textScalerOf(context).scale(176);
+        final animated = !t.dark && !stacked && options.length >= 2;
+        final buttons = [
+          for (final option in options.entries)
+            _option(context, t, option.key, option.value, animated),
+        ];
+        if (animated) {
+          return AckwrapSegmentedTrack(
+            selected: options.keys.toList().indexWhere((mode) => mode == value),
+            children: buttons,
+          );
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.inset,
+            borderRadius: BorderRadius.circular(t.radiusModeTrack),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(padding),
+            child: stacked
+                ? Column(
+                    spacing: 4,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: buttons,
+                  )
+                : IntrinsicHeight(
+                    child: Row(
+                      spacing: 4,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final button in buttons) Expanded(child: button),
+                      ],
+                    ),
+                  ),
+          ),
+        );
+      },
     );
-    return group;
   }
 
   Widget _option(
@@ -176,12 +248,14 @@ class AckwrapModeGroup extends StatelessWidget {
     AckwrapTokens t,
     String mode,
     String label,
+    bool animated,
   ) {
     final selected = value == mode;
     final fill = t.dark
         ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
-        : t.buttonPrimary;
-    final foreground = t.dark ? t.text : t.buttonText;
+        : animated
+        ? Colors.transparent
+        : t.card;
     final button = Opacity(
       opacity: dimLocked && t.dark && onChanged == null ? .5 : 1,
       child: Semantics(
@@ -214,7 +288,7 @@ class AckwrapModeGroup extends StatelessWidget {
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
-                      ? foreground
+                      ? t.text
                       : onChanged == null
                       ? t.tertiary
                       : t.secondary,

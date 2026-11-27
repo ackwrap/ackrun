@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
@@ -13,6 +13,10 @@ const collapsed = ref(false);
 const mobileOpen = ref(false);
 const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
+);
+provide(
+  "ackwrap-light-theme",
+  computed(() => theme.value === "light"),
 );
 const reconcileError = ref("");
 const uptimeSeconds = ref<number | null>(null);
@@ -125,7 +129,9 @@ onBeforeUnmount(() => {
           <Menu :size="18" />
         </button>
         <div class="hidden w-5 lg:block" />
-        <div class="ml-auto flex items-center gap-2 text-sm sm:gap-3">
+        <div
+          class="aw-header-info ml-auto flex items-center gap-2 text-sm sm:gap-3"
+        >
           <div
             class="aw-header-pill hidden h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 sm:inline-flex"
             title="AckWrap 后端运行时间"
@@ -151,7 +157,7 @@ onBeforeUnmount(() => {
             }}</span>
           </div>
           <button
-            class="aw-theme-toggle inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
+            class="aw-theme-toggle focus-ring inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
             @click="theme = theme === 'dark' ? 'light' : 'dark'"
           >
             <Sun v-if="theme === 'dark'" :size="15" /><Moon
@@ -159,7 +165,9 @@ onBeforeUnmount(() => {
               :size="15"
             />{{ theme === "dark" ? "白天" : "夜间" }}
           </button>
-          <span class="inline-flex items-center gap-2"
+          <span
+            class="aw-header-connection inline-flex items-center gap-2"
+            :data-connected="connected"
             ><span
               class="h-2 w-2 rounded-full"
               :class="

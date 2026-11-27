@@ -53,9 +53,12 @@ void main() {
       });
       expect(
         pixels!.$3,
-        brightness == Brightness.light ? 0x3479bdff : 0xffd29dff,
+        brightness == Brightness.light ? 0xf59e0bff : 0xffd29dff,
       );
-      expect(pixels.$1, isNot(pixels.$2));
+      expect(
+        pixels.$1,
+        brightness == Brightness.light ? pixels.$2 : isNot(pixels.$2),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

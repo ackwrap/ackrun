@@ -155,8 +155,9 @@ class _TrafficPanelState extends State<TrafficPanel> {
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context);
           final columns = constraints.maxWidth >= scale.scale(208) ? 4 : 2;
+          final countGap = t.dark ? _tileGap : 0.0;
           final tileWidth =
-              (constraints.maxWidth - _tileGap * (columns - 1)) / columns - .01;
+              (constraints.maxWidth - countGap * (columns - 1)) / columns - .01;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
@@ -193,9 +194,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       value: formatDashboardBytes(point?.up, rate: true),
                       total: snapshot?.uploadBytes,
                       trend: [for (final sample in _samples) sample.up],
-                      color: t.dark
-                          ? const Color(0xffff9c52)
-                          : const Color(0xffb65c1a),
+                      color: t.dark ? const Color(0xffff9c52) : t.amber,
                     ),
                   ),
                   Expanded(
@@ -204,23 +203,31 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       value: formatDashboardBytes(point?.down, rate: true),
                       total: snapshot?.downloadBytes,
                       trend: [for (final sample in _samples) sample.down],
-                      color: t.dark
-                          ? const Color(0xff55adff)
-                          : const Color(0xff1b6bb8),
+                      color: t.download,
                     ),
                   ),
                 ],
               ),
-              Wrap(
-                spacing: _tileGap,
-                runSpacing: _tileGap,
-                children: [
-                  for (final (label, value) in counts)
-                    SizedBox(
-                      width: tileWidth,
-                      child: _CountTile(label: label, value: value),
-                    ),
-                ],
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: t.dark ? Colors.transparent : t.inset,
+                  borderRadius: BorderRadius.circular(t.radiusMedium),
+                ),
+                child: Wrap(
+                  spacing: countGap,
+                  runSpacing: countGap,
+                  children: [
+                    for (final (index, (label, value)) in counts.indexed)
+                      SizedBox(
+                        width: tileWidth,
+                        child: _CountTile(
+                          label: label,
+                          value: value,
+                          divider: !t.dark && index % columns != 0,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           );
@@ -252,7 +259,7 @@ class _RateTile extends StatelessWidget {
     final tile = ClipRRect(
       borderRadius: BorderRadius.circular(t.radiusMedium),
       child: ColoredBox(
-        color: t.inset,
+        color: t.dark ? t.inset : Colors.transparent,
         child: Stack(
           children: [
             if (trend.length >= 2)
@@ -292,14 +299,14 @@ class _RateTile extends StatelessWidget {
                               TextSpan(
                                 text: ' ${parts.last}',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  color: t.secondary,
+                                  fontSize: t.dark ? 13 : 12,
+                                  color: t.dark ? t.secondary : t.tertiary,
                                 ),
                               ),
                           ],
                         ),
                         style: theme.textTheme.titleLarge?.copyWith(
-                          fontSize: 21,
+                          fontSize: t.dark ? 21 : 24,
                           height: 1.15,
                           fontWeight: FontWeight.w700,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -324,9 +331,14 @@ class _RateTile extends StatelessWidget {
 }
 
 class _CountTile extends StatelessWidget {
-  const _CountTile({required this.label, required this.value});
+  const _CountTile({
+    required this.label,
+    required this.value,
+    required this.divider,
+  });
 
   final String label, value;
+  final bool divider;
 
   @override
   Widget build(BuildContext context) {
@@ -334,8 +346,11 @@ class _CountTile extends StatelessWidget {
     final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: t.inset,
+        color: t.dark ? t.inset : Colors.transparent,
         borderRadius: BorderRadius.circular(t.radiusSmall),
+        border: divider
+            ? BorderDirectional(start: BorderSide(color: t.border))
+            : null,
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 54),

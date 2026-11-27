@@ -106,12 +106,14 @@ class DesktopProxyGroupRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final t = AckwrapTokens.of(context);
     final radius = BorderRadius.circular(7);
     return Material(
       color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(
         borderRadius: radius,
+        hoverColor: t.dark ? null : t.rowHover,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),

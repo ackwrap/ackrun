@@ -240,6 +240,7 @@ onBeforeUnmount(() => {
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingIPs"
         aria-label="刷新 IP 地址"
+        title="从当前浏览器探测，每分钟刷新。"
         @click="refreshIPs"
       >
         <RefreshCw
@@ -293,12 +294,13 @@ onBeforeUnmount(() => {
         }}
       </span>
     </button>
-    <div class="mt-2 flex flex-wrap gap-1.5">
+    <div class="aw-ip-sources mt-2 flex flex-wrap gap-1.5">
       <button
         v-for="item in ips"
         :key="item.label"
         type="button"
-        class="focus-ring inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-xs text-[var(--text-secondary)] enabled:hover:bg-[var(--table-row-hover)]"
+        class="aw-ip-source focus-ring inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-xs text-[var(--text-secondary)] enabled:hover:bg-[var(--table-row-hover)]"
+        :data-reading="item.value ? 'ready' : item.error ? 'error' : 'idle'"
         :disabled="!item.value"
         :title="ipTitle(item)"
         :aria-label="
@@ -325,7 +327,9 @@ onBeforeUnmount(() => {
         {{ item.label }}
       </button>
     </div>
-    <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
+    <p
+      class="aw-probe-caption mt-3 text-xs leading-5 text-[var(--text-tertiary)]"
+    >
       从当前浏览器探测，每分钟刷新。
     </p>
   </article>
@@ -342,12 +346,16 @@ onBeforeUnmount(() => {
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingAccess"
         aria-label="刷新访问检查"
+        title="从当前浏览器探测，每分钟刷新。"
         @click="refreshAccess"
       >
         <RefreshCw :size="15" :class="refreshingAccess && 'animate-spin'" />
       </button>
     </div>
-    <div class="grid flex-1 grid-rows-4 gap-1.5" aria-live="polite">
+    <div
+      class="aw-probe-list grid flex-1 grid-rows-4 gap-1.5"
+      aria-live="polite"
+    >
       <div
         v-for="item in access"
         :key="item.label"
@@ -365,7 +373,16 @@ onBeforeUnmount(() => {
           <span class="truncate">{{ item.label }}</span>
         </span>
         <span
-          class="min-w-[7ch] whitespace-nowrap text-right tabular-nums transition-colors duration-200"
+          class="aw-probe-latency min-w-[7ch] whitespace-nowrap text-right tabular-nums transition-colors duration-200"
+          :data-latency="
+            item.status !== 'online'
+              ? undefined
+              : item.latency < 100
+                ? 'good'
+                : item.latency <= 300
+                  ? 'mid'
+                  : 'bad'
+          "
           :class="
             item.status === 'online'
               ? 'text-[var(--color-success)]'
@@ -385,7 +402,9 @@ onBeforeUnmount(() => {
         </span>
       </div>
     </div>
-    <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
+    <p
+      class="aw-probe-caption mt-3 text-xs leading-5 text-[var(--text-tertiary)]"
+    >
       从当前浏览器探测，每分钟刷新。
     </p>
   </section>
