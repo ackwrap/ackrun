@@ -154,7 +154,7 @@ onMounted(refresh);
               v-if="status?.status === 'unsupported'"
               class="text-xs text-[var(--text-secondary)]"
             >
-              可以在 Windows 或 macOS 上启动本机组网。
+              可以在 OpenWrt、Linux、Windows 或 macOS 上启动本机组网。
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">

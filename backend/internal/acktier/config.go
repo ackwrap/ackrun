@@ -7,13 +7,10 @@ import (
 	"strings"
 )
 
-var (
-	ErrUnsupported  = errors.New("AckTier 组网目前支持 Windows 和 macOS")
-	ErrShareTUN     = errors.New("AckTier 需要一个可共享的 system TUN 入站")
-	ErrBeforeDevice = errors.New("未打开 sing-box TUN")
-)
+var ErrUnsupported = errors.New("AckTier 组网支持 Linux（含 OpenWrt）、Windows 和 macOS")
 
-const standaloneName = "acktier"
+// InterfaceName identifies the dedicated Windows and Linux mesh adapter.
+const InterfaceName = "acktier"
 
 type Status struct {
 	Status        string `json:"status"`

@@ -3,19 +3,17 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
-	"runtime"
+	"slices"
 
 	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/sagernet/sing-box/option"
-	tuninbound "github.com/sagernet/sing-box/protocol/tun"
-	tun "github.com/sagernet/sing-tun"
-	singservice "github.com/sagernet/sing/service"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
 )
 
-var ErrAckTierCoreBusy = errors.New("内嵌核心仍在启动或清理，请稍后启动 AckTier")
+var ErrAckTierShuttingDown = errors.New("Ackwrap 正在退出，请重新启动后再启动 AckTier")
 
 func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {
@@ -31,17 +29,9 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 		return svc.AckTierStatus(), acktier.ErrUnsupported
 	}
 	if svc.closing.Load() {
-		return svc.AckTierStatus(), ErrAckTierCoreBusy
+		return svc.AckTierStatus(), ErrAckTierShuttingDown
 	}
-	svc.mu.Lock()
-	run := svc.readyEmbeddedRunLocked()
-	busy := run == nil && svc.isRunning()
-	coreHasTUN := run != nil && run.tun
-	svc.mu.Unlock()
-	if busy {
-		return svc.AckTierStatus(), ErrAckTierCoreBusy
-	}
-	return svc.ackTier.Start(ctx, cfg, coreHasTUN)
+	return svc.ackTier.Start(ctx, cfg)
 }
 
 func (svc *SingboxService) StopAckTier() error {
@@ -57,41 +47,30 @@ func (svc *SingboxService) stopAckTier() error {
 	return nil
 }
 
-func (svc *SingboxService) reconcileAckTier(coreHasTUN bool) {
-	if svc.ackTier != nil && !svc.closing.Load() {
-		svc.ackTier.Reconcile(context.Background(), coreHasTUN)
+// Keep the exclusions in effect even if AckTier is started after the core.
+func configureAckTierTUNOptions(platform string, inbounds []option.Inbound) error {
+	if platform != "linux" && platform != "windows" && platform != "darwin" {
+		return nil
 	}
-}
-
-func withAckTierTUNFactory(ctx context.Context, m *acktier.Manager, inbounds []option.Inbound) context.Context {
-	if m == nil || runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		return ctx
-	}
-	canShare := canShareAckTierTUN(inbounds)
-	return singservice.ContextWith[tuninbound.DeviceFactory](ctx, func(options tun.Options) (tun.Tun, error) {
-		return m.OpenCoreTUN(options, canShare)
-	})
-}
-
-func canShareAckTierTUN(inbounds []option.Inbound) bool {
-	var target *option.TunInboundOptions
-	for _, inbound := range inbounds {
-		if options, ok := inbound.Options.(*option.TunInboundOptions); ok {
-			if target != nil {
-				return false
-			}
-			target = options
+	for i, item := range inbounds {
+		inbound, ok := item.Options.(*option.TunInboundOptions)
+		if !ok {
+			continue
 		}
-	}
-	if target == nil || target.Stack != "system" {
-		return false
-	}
-	for _, addresses := range [][]netip.Prefix{target.Address, target.Inet4Address, target.Inet6Address} {
-		for _, addr := range addresses {
-			if addr.Overlaps(types.OverlayIPv4Prefix) || addr.Overlaps(types.OverlayIPv6Prefix) {
-				return false
+		if platform != "darwin" && inbound.InterfaceName == acktier.InterfaceName {
+			return fmt.Errorf("inbounds[%d].interface_name 已由 AckTier 保留", i)
+		}
+		if !inbound.AutoRoute {
+			continue
+		}
+		for _, prefix := range []netip.Prefix{types.OverlayIPv4Prefix, types.OverlayIPv6Prefix} {
+			if !slices.Contains(inbound.RouteExcludeAddress, prefix) {
+				inbound.RouteExcludeAddress = append(inbound.RouteExcludeAddress, prefix)
 			}
 		}
+		if platform == "linux" && !slices.Contains(inbound.ExcludeInterface, acktier.InterfaceName) {
+			inbound.ExcludeInterface = append(inbound.ExcludeInterface, acktier.InterfaceName)
+		}
 	}
-	return true
+	return nil
 }

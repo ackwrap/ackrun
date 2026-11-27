@@ -11,6 +11,9 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/ackwrap/acktier/pkg/types"
+
+	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/paths"
 )
@@ -219,6 +222,8 @@ func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) st
 		type filter hook output priority 300; policy drop;
 		oifname "lo" accept
 		meta mark 0x%x accept
+		oifname %q ip daddr %s ct original ip daddr %s accept
+		oifname %q ip6 daddr %s ct original ip6 daddr %s accept
 		ct direction reply accept
 		icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
 		ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept
@@ -231,6 +236,8 @@ func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) st
 }
 `, transitionGuardTable, transitionGuardOwner, bypass.String(),
 		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...), defaultAutoRedirectMark,
+		acktier.InterfaceName, types.OverlayIPv4Prefix, types.OverlayIPv4Prefix,
+		acktier.InterfaceName, types.OverlayIPv6Prefix, types.OverlayIPv6Prefix,
 		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...))
 	return rules.String()
 }

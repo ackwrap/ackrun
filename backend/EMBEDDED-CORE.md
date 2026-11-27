@@ -53,9 +53,9 @@ OpenWrt adds `with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_t
 
 Existing configurations can use sing-box OpenVPN clients and servers, OpenConnect clients, and Tailscale endpoints. Import formats are unchanged. Tailscale `ssh_server`, OpenConnect `wrapper_path`, endpoint `netns` or `protect_path`, `experimental.debug`, custom namespaces, system proxy takeover, and NTP writes to the system clock are rejected. CCM, OCM, Cloudflared, and USB/IP are outside the packaged VPN feature set. Validate custom configurations before upgrading. Review GPLv3 combined distribution, corresponding source, and notices including Cronet before redistribution.
 
-## AckTier on Windows and macOS
+## AckTier on OpenWrt, Linux, Windows, and macOS
 
-Run Ackwrap as administrator on Windows with the matching `wintun.dll` beside the executable, or as root on macOS. Call `POST /api/v1/acktier/start` with a controller address and enrollment key.
+The OpenWrt package installs `kmod-tun` and `ip-full`. On other Linux installations, provide `/dev/net/tun` and root or `CAP_NET_ADMIN` permissions. Run Ackwrap as administrator on Windows with the matching `wintun.dll` beside the executable, or as root on macOS. Call `POST /api/v1/acktier/start` with a controller address and enrollment key.
 
 ```json
 {
@@ -66,8 +66,9 @@ Run Ackwrap as administrator on Windows with the matching `wintun.dll` beside th
 
 Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/acktier/stop` to stop mesh networking. Mode switches reconnect with the identity in `.acktier-state.json`. Call the start endpoint again after restarting Ackwrap. Optional start fields include `hostname`, `udp_listen`, and `owner_trust_file`.
 
-- TUN and TUN + Mixed share the single sing-box system adapter and report `shared`. Peers use mesh IPv4/IPv6 addresses. sing-box manages proxy routes and DNS. Mesh subnet routes and MagicDNS require separate integration.
-- Mixed-only mode or a stopped core uses the SDK adapter and reports `standalone`. Windows names it `acktier` and macOS assigns `utunN`.
+- AckTier reports `standalone` and uses its own OS adapter in every proxy mode. Linux and Windows name it `acktier` and macOS assigns a separate `utunN`.
+- Restarting, stopping, or switching modes in sing-box leaves the AckTier session and adapter running. Stop the mesh through the AckTier API. Shutting down Ackwrap closes both services.
+- sing-box excludes the AckTier overlay prefixes. On Linux, the dedicated adapter installs only the assigned mesh IPv4/IPv6 addresses so peer subnet advertisements cannot replace connected routes. Host firewall policy still controls which local services accept peer connections. Mesh subnet routes and MagicDNS require separate integration.
 
 ## Local Verification
 

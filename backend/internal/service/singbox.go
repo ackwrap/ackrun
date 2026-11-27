@@ -79,14 +79,14 @@ var (
 )
 
 func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService, s *store.Store) *SingboxService {
-	mesh := acktier.NewManager(p.AckTierStatePath())
-	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{ackTier: mesh}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p), localTrafficFirewall: newLocalTrafficFirewall(p)}
+	mesh := acktier.NewManager(p.AckTierStatePath(), controlPlaneDialer(10*time.Second))
+	return &SingboxService{paths: p, realtime: rt, coreLogs: logs, store: s, ackTier: mesh, embeddedCore: embeddedLibrary{}, dnsmasq: newDNSMasqLifecycle(p), deviceDNS: newDeviceDNSLifecycle(p), deviceProtection: newDeviceProtection(p), dnsmasqSupported: platformSupportsDNSMasqTakeover, transitionGuard: newCoreTransitionGuard(p), localTrafficFirewall: newLocalTrafficFirewall(p)}
 }
 
 // SetRuleSetContentService wires the shared content service during application
 // construction, before any requests or core lifecycle actions.
 func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
-	svc.embeddedCore = embeddedLibrary{ruleContent: content, ackTier: svc.ackTier}
+	svc.embeddedCore = embeddedLibrary{ruleContent: content}
 }
 
 func (svc *SingboxService) SetRuntimeAPISecret(secret string) {
@@ -204,7 +204,6 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 	if err != nil {
 		return svc.failStartup(err, "final readiness failed")
 	}
-	svc.reconcileAckTier(plan.network.Enabled)
 	return response, nil
 }
 
@@ -446,7 +445,6 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		if err := svc.releaseLocalTrafficProtectionAfterStop(); err != nil {
 			return nil, err
 		}
-		svc.reconcileAckTier(false)
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
 	}
 	if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
@@ -454,7 +452,6 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	}
 	response, err := svc.stop("manual stop request")
 	if err == nil {
-		svc.reconcileAckTier(false)
 		err = svc.releaseLocalTrafficProtectionAfterStop()
 	}
 	return response, err

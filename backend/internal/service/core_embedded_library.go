@@ -8,7 +8,6 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/ackwrap/ackrun/internal/acktier"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
@@ -29,7 +28,6 @@ var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
 
 type embeddedLibrary struct {
 	ruleContent *RouteRuleService
-	ackTier     *acktier.Manager
 }
 
 type embeddedLibraryInstance struct {
@@ -63,10 +61,12 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	if err := configureDesktopTUNOptions(runtime.GOOS, options.Inbounds); err != nil {
 		return nil, err
 	}
+	if err := configureAckTierTUNOptions(runtime.GOOS, options.Inbounds); err != nil {
+		return nil, err
+	}
 	if err := checkEmbeddedOptions(options); err != nil {
 		return nil, err
 	}
-	ctx = withAckTierTUNFactory(ctx, lib.ackTier, options.Inbounds)
 	if options.Route != nil {
 		ctx = singservice.ContextWith[rule.RemoteRuleSetResolver](ctx,
 			embeddedRuleSetResolver(lib.ruleContent, hasLegacyManagedRuleSets(options.Route)))

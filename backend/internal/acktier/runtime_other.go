@@ -1,26 +1,20 @@
-//go:build !windows && !darwin
+//go:build !linux && !windows && !darwin
 
 package acktier
 
 import (
 	"context"
-
-	tun "github.com/sagernet/sing-tun"
+	"net"
 )
 
 type Manager struct{}
 
-func NewManager(string) *Manager { return &Manager{} }
+func NewManager(string, net.Dialer) *Manager { return &Manager{} }
 
 func (*Manager) Status() Status { return Status{Status: "unsupported"} }
 
-func (m *Manager) Start(context.Context, Config, bool) (Status, error) {
+func (m *Manager) Start(context.Context, Config) (Status, error) {
 	return m.Status(), ErrUnsupported
 }
 
-func (*Manager) Stop() error                     { return nil }
-func (*Manager) Reconcile(context.Context, bool) {}
-
-func (*Manager) OpenCoreTUN(o tun.Options, _ bool) (tun.Tun, error) {
-	return tun.New(o)
-}
+func (*Manager) Stop() error { return nil }

@@ -32,7 +32,7 @@ func (h *CoreHandler) StartAckTier(c *gin.Context) {
 		c.JSON(http.StatusOK, status)
 	case errors.Is(err, acktier.ErrUnsupported):
 		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
-	case errors.Is(err, acktier.ErrShareTUN), errors.Is(err, service.ErrAckTierCoreBusy):
+	case errors.Is(err, service.ErrAckTierShuttingDown):
 		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
 	default:
 		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_START_FAILED", err.Error())

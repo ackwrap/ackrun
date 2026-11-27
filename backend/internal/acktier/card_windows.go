@@ -11,27 +11,10 @@ import (
 	"syscall"
 
 	"github.com/ackwrap/acktier/pkg/types"
-	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
-
-const meshMTU = 1280
-
-func openPlatformTUN(options tun.Options) (*sharedTUN, error) {
-	raw, err := tun.New(options)
-	if err != nil {
-		return nil, err
-	}
-	return &sharedTUN{
-		Tun:     raw,
-		options: options,
-		addAliases: func(addresses meshAddresses) (func() error, error) {
-			return assignMeshAddresses(options.Name, addresses)
-		},
-	}, nil
-}
 
 func interfaceLUID(name string) (winipcfg.LUID, error) {
 	iface, err := net.InterfaceByName(name)
@@ -41,62 +24,16 @@ func interfaceLUID(name string) (winipcfg.LUID, error) {
 	return winipcfg.LUIDFromIndex(uint32(iface.Index))
 }
 
-func assignMeshAddresses(name string, addresses meshAddresses) (func() error, error) {
-	luid, err := interfaceLUID(name)
-	if err != nil {
-		return nil, fmt.Errorf("无法定位 sing-box 网卡: %w", err)
-	}
-	removeIPv4, err := addMeshAddress(luid, windows.AF_INET, addresses.ipv4)
-	if err != nil {
-		return nil, err
-	}
-	if !addresses.ipv6.IsValid() {
-		return removeIPv4, nil
-	}
-	removeIPv6, err := addMeshAddress(luid, windows.AF_INET6, addresses.ipv6)
-	if err != nil {
-		return nil, errors.Join(err, removeIPv4())
-	}
-	return func() error { return errors.Join(removeIPv6(), removeIPv4()) }, nil
-}
-
-func addMeshAddress(luid winipcfg.LUID, family winipcfg.AddressFamily, prefix netip.Prefix) (func() error, error) {
-	if err := luid.AddIPAddress(prefix); err != nil {
-		return nil, fmt.Errorf("无法添加 AckTier 组网地址: %w", err)
-	}
-	originalMTU, err := capMeshMTU(luid, family)
-	if err != nil {
-		return nil, errors.Join(err, luid.DeleteIPAddress(prefix))
-	}
-	return func() error {
-		var restoreErr error
-		if originalMTU > meshMTU {
-			current, err := luid.IPInterface(family)
-			if err == nil && current.NLMTU == meshMTU {
-				current.NLMTU = originalMTU
-				err = current.Set()
-			}
-			restoreErr = err
-		}
-		removeErr := luid.DeleteIPAddress(prefix)
-		if errors.Is(removeErr, os.ErrNotExist) || errors.Is(removeErr, windows.ERROR_NOT_FOUND) {
-			removeErr = nil
-		}
-		return errors.Join(removeErr, restoreErr)
-	}, nil
-}
-
-func capMeshMTU(luid winipcfg.LUID, family winipcfg.AddressFamily) (uint32, error) {
+func capMeshMTU(luid winipcfg.LUID, family winipcfg.AddressFamily) error {
 	row, err := luid.IPInterface(family)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	original := row.NLMTU
-	if original > meshMTU {
+	if row.NLMTU > meshMTU {
 		row.NLMTU = meshMTU
 		err = row.Set()
 	}
-	return original, err
+	return err
 }
 
 func configureStandaloneCard(name string, self types.PeerNode) error {
@@ -110,7 +47,7 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 	if _, err := luid.IPAddress(self.IPv4); err != nil {
 		return errors.New("AckTier 独立网卡未配置控制服务分配的 IPv4 地址")
 	}
-	if _, err := capMeshMTU(luid, windows.AF_INET); err != nil {
+	if err := capMeshMTU(luid, windows.AF_INET); err != nil {
 		return fmt.Errorf("无法设置 AckTier 独立网卡 IPv4 MTU: %w", err)
 	}
 	if !self.IPv6.IsValid() {
@@ -133,7 +70,7 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 	if err != nil {
 		return fmt.Errorf("无法配置 AckTier 独立网卡 IPv6 地址: %w", err)
 	}
-	if _, err := capMeshMTU(luid, windows.AF_INET6); err != nil {
+	if err := capMeshMTU(luid, windows.AF_INET6); err != nil {
 		return fmt.Errorf("无法设置 AckTier 独立网卡 IPv6 MTU: %w", err)
 	}
 	return nil

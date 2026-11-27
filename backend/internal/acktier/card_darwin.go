@@ -13,82 +13,8 @@ import (
 	"time"
 
 	"github.com/ackwrap/acktier/pkg/types"
-	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 )
-
-const meshMTU = 1280
-
-func openPlatformTUN(options tun.Options) (*sharedTUN, error) {
-	raw, err := tun.New(options)
-	if err != nil {
-		return nil, err
-	}
-	return &sharedTUN{
-		Tun:     raw,
-		options: options,
-		addAliases: func(addresses meshAddresses) (func() error, error) {
-			name, err := raw.Name()
-			if err != nil {
-				return nil, fmt.Errorf("无法定位 sing-box utun: %w", err)
-			}
-			return assignMeshAddresses(name, addresses)
-		},
-	}, nil
-}
-
-func assignMeshAddresses(name string, addresses meshAddresses) (func() error, error) {
-	iface, err := net.InterfaceByName(name)
-	if err != nil {
-		return nil, fmt.Errorf("无法读取 sing-box utun: %w", err)
-	}
-	var cleanup []func() error
-	remove := func() error {
-		var errs error
-		for _, undo := range slices.Backward(cleanup) {
-			errs = errors.Join(errs, undo())
-		}
-		return errs
-	}
-	for _, prefix := range []netip.Prefix{addresses.ipv4, addresses.ipv6} {
-		if !prefix.IsValid() {
-			continue
-		}
-		ip := prefix.Addr().String()
-		family, routeFamily := "inet", "-inet"
-		args := []string{name, family, ip, ip, "netmask", "255.255.255.255", "alias"}
-		if prefix.Addr().Is6() {
-			family, routeFamily = "inet6", "-inet6"
-			args = []string{name, family, ip, "prefixlen", "128", "alias"}
-		}
-		if err := runDarwinNetworkCommand("/sbin/ifconfig", args...); err != nil {
-			return nil, errors.Join(fmt.Errorf("无法添加 AckTier utun 地址: %w", err), remove())
-		}
-		cleanup = append(cleanup, func() error {
-			return runDarwinNetworkCommand("/sbin/ifconfig", name, family, ip, "-alias")
-		})
-		network := prefix.Masked().String()
-		if err := runDarwinNetworkCommand("/sbin/route", "-q", "-n", "add", routeFamily, "-net", network, "-interface", name, "-ifa", ip); err != nil {
-			return nil, errors.Join(fmt.Errorf("无法添加 AckTier utun 路由: %w", err), remove())
-		}
-		cleanup = append(cleanup, func() error {
-			return runDarwinNetworkCommand("/sbin/route", "-q", "-n", "delete", routeFamily, "-net", network, "-interface", name)
-		})
-	}
-	if iface.MTU > meshMTU {
-		if err := runDarwinNetworkCommand("/sbin/ifconfig", name, "mtu", strconv.Itoa(meshMTU)); err != nil {
-			return nil, errors.Join(fmt.Errorf("无法设置 AckTier utun MTU: %w", err), remove())
-		}
-		cleanup = append(cleanup, func() error {
-			current, err := net.InterfaceByName(name)
-			if err != nil || current.MTU != meshMTU {
-				return err
-			}
-			return runDarwinNetworkCommand("/sbin/ifconfig", name, "mtu", strconv.Itoa(iface.MTU))
-		})
-	}
-	return remove, nil
-}
 
 func runDarwinNetworkCommand(path string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
