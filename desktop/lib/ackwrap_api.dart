@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'library_label.dart' show libraryDisplayLabel;
 import 'management_api.dart';
 import 'management_routes.dart';
 import 'node_inspections_api.dart';
@@ -443,6 +444,11 @@ class AckwrapApi
         subscriptionBytes: reported == 0 && count > 0 ? null : total,
         expiredCount: expired,
         nextExpiry: expiry,
+        nextExpiryName: switch (nextExpiry) {
+          {'name': final String name} when expiry != null =>
+            libraryDisplayLabel(name, ''),
+          _ => null,
+        },
         recordingError: error is String && error.isNotEmpty,
       );
     }

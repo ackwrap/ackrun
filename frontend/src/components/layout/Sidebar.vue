@@ -79,12 +79,10 @@ function toggleAdvanced() {
         v-for="[label, icon, path] in items"
         :key="path"
         :to="path"
-        class="aw-nav-item flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
+        class="aw-nav-item focus-ring flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
         :data-active="$route.path === path"
         :class="[
-          $route.path === path
-            ? 'border-[var(--button-primary-border)] bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
-            : 'hover:bg-[var(--bg-sidebar-hover)]',
+          $route.path !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
           collapsed && 'lg:justify-center lg:px-0',
         ]"
         @click="$emit('close')"
@@ -95,12 +93,11 @@ function toggleAdvanced() {
       >
       <div>
         <button
-          class="aw-nav-item flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
+          class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
           :data-active="$route.path.startsWith('/advanced')"
           :class="[
-            $route.path.startsWith('/advanced')
-              ? 'border-[var(--button-primary-border)] bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
-              : 'hover:bg-[var(--bg-sidebar-hover)]',
+            !$route.path.startsWith('/advanced') &&
+              'hover:bg-[var(--bg-sidebar-hover)]',
             collapsed && 'lg:justify-center lg:px-0',
           ]"
           :aria-expanded="advancedOpen"

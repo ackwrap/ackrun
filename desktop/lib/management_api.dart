@@ -12,12 +12,14 @@ class DashboardUsage {
     required this.expiredCount,
     required this.nextExpiry,
     required this.recordingError,
+    this.nextExpiryName,
   });
 
   final int monthlyBytes;
   final int? subscriptionBytes;
   final int expiredCount;
   final DateTime? nextExpiry;
+  final String? nextExpiryName;
   final bool recordingError;
 }
 

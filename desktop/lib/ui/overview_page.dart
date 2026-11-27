@@ -112,87 +112,140 @@ class _UsageStrip extends StatelessWidget {
     final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
     final usage = session.usage;
-    final hours = usage?.nextExpiry?.difference(DateTime.now()).inHours;
+    final remaining = usage?.nextExpiry?.difference(DateTime.now());
+    final days = remaining == null
+        ? null
+        : (remaining.inMilliseconds / Duration.millisecondsPerDay).ceil();
+    final expiryName = usage?.nextExpiryName;
     final expiry = usage == null
         ? '—'
-        : hours != null
-        ? (hours < 24 ? '不足 1 天' : '${hours ~/ 24} 天')
+        : days != null
+        ? '${days <= 0 ? '已到期' : '$days 天'}'
+              '${expiryName == null || expiryName.isEmpty ? '' : ' · $expiryName'}'
         : usage.expiredCount > 0
         ? '有已到期'
         : '暂无';
-    final items = [
-      ('本月已用流量', formatDashboardBytes(usage?.monthlyBytes)),
-      (
-        '订阅总流量',
-        usage == null
-            ? '—'
-            : usage.subscriptionBytes == null
-            ? '未提供'
-            : formatDashboardBytes(usage.subscriptionBytes),
+    final quota = usage?.subscriptionBytes;
+    final ratio = usage != null && quota != null && quota > 0
+        ? (usage.monthlyBytes / quota).clamp(0.0, 1.0).toDouble()
+        : null;
+    final caption = theme.textTheme.bodySmall?.copyWith(
+      color: t.tertiary,
+      height: 4 / 3,
+    );
+    final number = theme.textTheme.titleLarge?.copyWith(
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final bar = Container(
+      height: 6,
+      decoration: BoxDecoration(
+        color: ratio == null
+            ? t.inset
+            : Color.alphaBlend(t.warning.withValues(alpha: .24), t.inset),
+        borderRadius: BorderRadius.circular(999),
       ),
-      ('最近到期订阅', expiry),
-    ];
+      child: ratio == null || ratio == 0
+          ? null
+          : FractionallySizedBox(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: ratio,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [t.accent, t.warning]),
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.warning.withValues(alpha: .44),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 5,
+          spacing: 8,
           children: [
-            for (final (index, (label, value)) in items.indexed)
-              Expanded(
-                child: Container(
-                  padding: EdgeInsets.only(left: index == 0 ? 0 : 8),
-                  decoration: index == 0
-                      ? null
-                      : BoxDecoration(
-                          border: Border(left: BorderSide(color: t.line)),
-                        ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
+            Expanded(
+              flex: 2,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text('本月已用流量', style: caption),
+                  Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Tooltip(
-                        message: label,
-                        excludeFromSemantics: true,
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow:
-                              MediaQuery.textScalerOf(context).scale(12) > 12
-                              ? TextOverflow.ellipsis
-                              : TextOverflow.visible,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            height: 4 / 3,
-                            letterSpacing: 0,
-                          ),
-                        ),
+                      Text(
+                        formatDashboardBytes(usage?.monthlyBytes),
+                        style: number,
                       ),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
+                      if (quota != null && quota > 0)
+                        Tooltip(
+                          message: '订阅上报总额度',
                           child: Text(
-                            value,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
+                            '/ ${formatDashboardBytes(quota)}',
+                            style: number?.copyWith(
+                              color: t.tertiary,
+                              fontSize: 16,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
                     ],
                   ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                decoration: BoxDecoration(
+                  border: BorderDirectional(start: BorderSide(color: t.line)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Text('最近到期订阅', style: caption),
+                    Tooltip(
+                      message: expiry,
+                      excludeFromSemantics: true,
+                      child: AckwrapFlagText(
+                        expiry,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: days != null && days <= 7 ? t.warning : t.text,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ),
           ],
+        ),
+        if (ratio == null)
+          bar
+        else
+          Semantics(
+            label: '本机已用流量相对订阅上报额度，仅供参考',
+            value: '${(ratio * 100).round()}%',
+            child: bar,
+          ),
+        Text(
+          usage != null && (quota == null || quota == 0)
+              ? '暂无订阅上报额度。'
+              : '本机统计，订阅额度仅供参考。',
+          style: caption,
         ),
         if (session.usageUnavailable || usage?.recordingError == true)
           Text(

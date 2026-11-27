@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { Globe2, RefreshCw, Wifi } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  Globe2,
+  RefreshCw,
+  Wifi,
+} from "lucide-vue-next";
 import { writeClipboardText } from "@/utils/clipboard";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
@@ -21,13 +28,8 @@ const emit = defineEmits<{
 }>();
 const sources = [
   {
-    label: "IPv4 · IPIFY",
+    label: "IPIFY",
     url: "https://api.ipify.org?format=json",
-    parse: (body: string) => JSON.parse(body).ip || "",
-  },
-  {
-    label: "IPv6 · IPIFY",
-    url: "https://api6.ipify.org?format=json",
     parse: (body: string) => JSON.parse(body).ip || "",
   },
   {
@@ -39,6 +41,11 @@ const sources = [
     label: "IDENT.ME",
     url: "https://ident.me",
     parse: (body: string) => body.trim(),
+  },
+  {
+    label: "IPv6",
+    url: "https://api6.ipify.org?format=json",
+    parse: (body: string) => JSON.parse(body).ip || "",
   },
 ];
 const targets = [
@@ -75,6 +82,10 @@ const ips = ref<IPProbe[]>(
     detailsState: "idle",
   })),
 );
+const primaryIP = computed(() => {
+  const available = ips.value.filter((item) => item.value);
+  return available.find((item) => !item.value.includes(":")) ?? available[0];
+});
 const access = ref<
   {
     label: string;
@@ -132,7 +143,7 @@ async function enrichIP(item: IPProbe) {
   }
 }
 function ipTitle(item: IPProbe) {
-  if (!item.value) return item.error;
+  if (!item.value) return item.error || "检查中…";
   const detail =
     item.details?.description ||
     (item.detailsState === "checking" ? "正在查询归属地" : "归属地暂不可用");
@@ -216,12 +227,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section
+  <article
     v-spotlight
-    class="aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+    class="ip-card aw-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="topographic" />
-    <div class="mb-4 flex items-center justify-between gap-3">
+    <header class="mb-3 flex items-center justify-between gap-3">
       <h2 class="flex items-center gap-2 font-semibold">
         <Globe2 :size="16" class="text-[var(--text-secondary)]" />IP 地址
       </h2>
@@ -231,55 +242,93 @@ onBeforeUnmount(() => {
         aria-label="刷新 IP 地址"
         @click="refreshIPs"
       >
-        <RefreshCw :size="15" :class="refreshingIPs && 'animate-spin'" />
+        <RefreshCw
+          :size="15"
+          :class="refreshingIPs && 'motion-safe:animate-spin'"
+        />
       </button>
-    </div>
-    <div class="grid flex-1 grid-rows-4 gap-1.5">
+    </header>
+    <button
+      type="button"
+      class="ip-hero focus-ring flex min-h-24 flex-1 flex-col items-center justify-center gap-1 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-3 py-3 text-center enabled:hover:bg-[var(--table-row-hover)]"
+      :disabled="!primaryIP"
+      :title="primaryIP ? ipTitle(primaryIP) : undefined"
+      :aria-label="primaryIP ? `复制出口 IP ${primaryIP.value}` : undefined"
+      @click="primaryIP && copyIP(primaryIP)"
+    >
+      <span
+        v-if="primaryIP"
+        class="flex w-full items-center justify-center gap-2"
+      >
+        <FlagText
+          v-if="primaryIP.details?.flag"
+          :text="primaryIP.details.flag"
+          :title="primaryIP.details.country"
+          class="shrink-0 text-lg"
+          aria-hidden="true"
+        />
+        <span
+          class="ip-value min-w-0 break-all font-bold tabular-nums"
+          :class="{ 'ip-value-v6': primaryIP.value.includes(':') }"
+          >{{ primaryIP.value }}</span
+        >
+      </span>
+      <span v-else class="text-sm font-semibold text-[var(--text-secondary)]">
+        {{
+          refreshingIPs || ips.some((item) => !item.error)
+            ? "检查中…"
+            : "未获取到出口 IP"
+        }}
+      </span>
+      <span
+        class="min-h-4 max-w-full truncate text-xs text-[var(--text-tertiary)]"
+      >
+        {{
+          primaryIP
+            ? primaryIP.details?.summary ||
+              (primaryIP.detailsState === "checking"
+                ? "查询归属地…"
+                : "归属地暂不可用")
+            : ""
+        }}
+      </span>
+    </button>
+    <div class="mt-2 flex flex-wrap gap-1.5">
       <button
         v-for="item in ips"
         :key="item.label"
-        class="aw-probe-row flex min-h-8 w-full min-w-0 items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs"
+        type="button"
+        class="focus-ring inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-xs text-[var(--text-secondary)] enabled:hover:bg-[var(--table-row-hover)]"
         :disabled="!item.value"
         :title="ipTitle(item)"
+        :aria-label="
+          item.value
+            ? `复制 ${item.label}：${item.value}`
+            : `${item.label}：${ipTitle(item)}`
+        "
         @click="copyIP(item)"
       >
-        <span class="shrink-0 text-[var(--text-secondary)]">{{
-          item.label
-        }}</span>
-        <span
-          v-if="item.value"
-          class="min-w-0 flex-1 truncate text-left text-[var(--text-tertiary)]"
-          >{{
-            item.details?.summary ||
-            (item.detailsState === "checking"
-              ? "查询归属地…"
-              : "归属地暂不可用")
-          }}</span
-        >
-        <span
-          class="flex min-w-0 max-w-[55%] items-center justify-end gap-1.5"
-          :class="
-            item.error
-              ? 'text-[var(--color-warning)]'
-              : 'text-[var(--text-primary)]'
+        <component
+          :is="
+            item.value ? CircleCheck : item.error ? CircleAlert : CircleDashed
           "
-        >
-          <FlagText
-            v-if="item.details?.flag"
-            :text="item.details.flag"
-            :title="item.details.country"
-            class="shrink-0 text-sm"
-          />
-          <span class="truncate">{{
-            item.value || item.error || "检查中…"
-          }}</span>
-        </span>
+          :size="12"
+          aria-hidden="true"
+          :class="
+            item.value
+              ? 'text-[var(--color-success)]'
+              : item.error
+                ? 'text-[var(--color-warning)]'
+                : 'text-[var(--text-tertiary)]'
+          "
+        />
+        {{ item.label }}
       </button>
     </div>
     <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
       从当前浏览器探测，每分钟刷新。
     </p>
-  </section>
+  </article>
   <section
     v-spotlight
     class="aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
@@ -341,3 +390,18 @@ onBeforeUnmount(() => {
     </p>
   </section>
 </template>
+
+<style scoped>
+.ip-card {
+  container-type: inline-size;
+}
+
+.ip-value {
+  font-size: clamp(1.125rem, 9cqi, 1.75rem);
+  line-height: 1.15;
+}
+
+.ip-value-v6 {
+  font-size: clamp(0.95rem, 6.5cqi, 1.35rem);
+}
+</style>

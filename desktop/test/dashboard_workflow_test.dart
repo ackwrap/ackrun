@@ -116,6 +116,7 @@ void main() {
       const accessTargets = ['baidu', 'chatgpt', 'github', 'youtube'];
       final flags = find.byType(AckwrapCountryFlag);
       final summary = find.text('合成国家 · 合成城市 · 合成运营商');
+      final primary = _key('dashboard-primary-ip');
       final actions = find.byWidgetPredicate(
         (widget) =>
             widget is AckwrapIconAction &&
@@ -136,23 +137,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1200));
       await finishProbes(8);
       expect(fixture.probes, unorderedEquals([...ipTargets, ...accessTargets]));
-      expect(find.text('2001:db8::24'), findsOneWidget);
-      expect(find.text('获取失败'), findsOneWidget);
+      expect(tester.widget<Text>(primary).data, '203.0.113.24');
+      expect(find.byTooltip('IPv6：2001:db8::24，点击复制 IP'), findsOneWidget);
+      expect(find.byTooltip('IDENT.ME：获取失败'), findsOneWidget);
       expect(find.text('不可达'), findsOneWidget);
       expect(find.textContaining(RegExp(r'^\d+ ms$')), findsNWidgets(3));
-      expect(flags, findsNWidgets(2));
-      expect(summary, findsNWidgets(2));
-
-      void expectRightAlignment() {
-        final ipv4 = find.text(fixture.ipv4).first;
-        final failed = find.text('获取失败');
-        expect(
-          tester.getTopRight(ipv4).dx,
-          closeTo(tester.getTopRight(failed).dx, .5),
-        );
-      }
-
-      expectRightAlignment();
+      expect(flags, findsOneWidget);
+      expect(summary, findsOneWidget);
 
       tester.view.physicalSize = const Size(440, 840);
       await tester.pumpAndSettle();
@@ -161,10 +152,9 @@ void main() {
       await _tap(tester, find.byTooltip('刷新 IP 地址'));
       await finishProbes(12);
       expect(fixture.probes.skip(8), unorderedEquals(ipTargets));
-      expect(find.text('203.0.113.25'), findsOneWidget);
-      expect(flags, findsOneWidget);
-      expect(summary, findsOneWidget);
-      expectRightAlignment();
+      expect(tester.widget<Text>(primary).data, '203.0.113.25');
+      expect(flags, findsNothing);
+      expect(summary, findsNothing);
 
       await _tap(tester, find.byTooltip('执行访问检查'));
       await finishProbes(16);
@@ -177,7 +167,7 @@ void main() {
         fixture.probes.skip(16),
         unorderedEquals([...ipTargets, ...accessTargets]),
       );
-      expect(find.text('203.0.113.26'), findsOneWidget);
+      expect(tester.widget<Text>(primary).data, '203.0.113.26');
 
       final binding = tester.binding;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -194,7 +184,8 @@ void main() {
         unorderedEquals([...ipTargets, ...accessTargets, 'ipSb']),
       );
       expect(flags, findsNothing);
-      expect(find.text('203.0.113.24'), findsOneWidget);
+      expect(find.byTooltip('IP.SB：203.0.113.24，点击复制 IP'), findsOneWidget);
+      expect(tester.widget<Text>(primary).data, '203.0.113.26');
       expect(fixture.writes, isEmpty);
     });
   });

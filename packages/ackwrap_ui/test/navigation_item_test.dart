@@ -46,17 +46,16 @@ void main() {
             format: ui.ImageByteFormat.rawRgba,
           ))!;
           int at(int x, int y) => data.getUint32((y * image.width + x) * 4);
-          return (at(150, 15), at(1, 22));
+          return (at(185, 10), at(27, 10), at(7, 22));
         } finally {
           image.dispose();
         }
       });
       expect(
-        pixels,
-        brightness == Brightness.light
-            ? (0xd4d1d9ff, 0x007affff)
-            : (0x422f23ff, 0xff8c38ff),
+        pixels!.$3,
+        brightness == Brightness.light ? 0x3479bdff : 0xffd29dff,
       );
+      expect(pixels.$1, isNot(pixels.$2));
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

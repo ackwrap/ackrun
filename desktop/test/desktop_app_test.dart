@@ -115,11 +115,12 @@ void main() {
         expect(tester.getSize(panel).width, closeTo(243, 1));
         expect(
           tester.getSize(panel).height,
-          index < 2 ? closeTo(259, 1) : greaterThanOrEqualTo(259),
+          greaterThanOrEqualTo(259),
           reason: 'diagnostic panel $index',
         );
       }
-      expect(find.text('未检测'), findsNWidgets(8));
+      expect(find.text('未检测'), findsNWidgets(4));
+      expect(find.text('检查中…'), findsOneWidget);
       expect(find.text('定时重启'), findsOneWidget);
       expect(find.text('停止核心'), findsNothing);
 
@@ -300,7 +301,7 @@ void main() {
       await tester.pumpWidget(_app(api));
       await tester.pumpAndSettle();
       expect(find.text('本月已用流量'), findsOneWidget);
-      expect(find.text('未提供'), findsOneWidget);
+      expect(find.text('暂无订阅上报额度。'), findsOneWidget);
       expect(find.text('127.0.0.1:32100'), findsOneWidget);
 
       api.connections = const DashboardConnections(

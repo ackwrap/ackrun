@@ -39,11 +39,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
     final selected = widget.selected;
     final showLabel = widget.showLabel;
     final foreground = selected ? t.sidebarActiveText : t.sidebarText;
-    final background = selected
-        ? t.sidebarActive
-        : _hovered
-        ? t.sidebarHover
-        : Colors.transparent;
+    final marker = t.dark ? const Color(0xffffd29d) : const Color(0xff3479bd);
     return Semantics(
       label: showLabel ? null : widget.label,
       selected: selected,
@@ -68,28 +64,54 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
             // Keep the selected fill independent of hover and focus effects.
             child: ClipRRect(
               borderRadius: corners,
-              child: ColoredBox(
-                color: background,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: !selected && _hovered ? t.sidebarHover : null,
+                  gradient: selected
+                      ? LinearGradient(
+                          begin: AlignmentDirectional.centerStart,
+                          end: AlignmentDirectional.centerEnd,
+                          colors: t.dark
+                              ? const [Color(0xff30251e), Color(0xff343e49)]
+                              : const [Color(0xffe4eaf2), Color(0xffd6e1ed)],
+                        )
+                      : null,
+                ),
                 child: DecoratedBox(
                   position: DecorationPosition.foreground,
                   decoration: BoxDecoration(
                     borderRadius: corners,
                     border: _focusVisible
                         ? Border.all(color: t.accent, width: 1.5)
+                        : selected
+                        ? Border.all(
+                            color: t.dark
+                                ? const Color(0xff56616c)
+                                : const Color(0xffbcc9d8),
+                          )
                         : null,
                   ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: t.controlHeight(44)),
                     child: Stack(
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       children: [
                         if (selected)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: t.accent,
-                              borderRadius: BorderRadius.circular(999),
+                          PositionedDirectional(
+                            start: 6,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: marker,
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: t.accent.withValues(alpha: .72),
+                                    blurRadius: 9,
+                                  ),
+                                ],
+                              ),
+                              child: const SizedBox(width: 3, height: 21),
                             ),
-                            child: SizedBox(width: 3, height: t.dark ? 16 : 20),
                           ),
                         Padding(
                           padding: EdgeInsets.symmetric(
@@ -101,7 +123,15 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                 ? MainAxisAlignment.start
                                 : MainAxisAlignment.center,
                             children: [
-                              Icon(widget.icon, color: foreground, size: 18),
+                              Icon(
+                                widget.icon,
+                                color: selected
+                                    ? (t.dark
+                                          ? const Color(0xffffd1a4)
+                                          : const Color(0xff2965a3))
+                                    : foreground,
+                                size: 18,
+                              ),
                               if (showLabel) ...[
                                 const SizedBox(width: 12),
                                 Expanded(

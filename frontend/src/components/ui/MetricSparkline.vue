@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { createSparklineTransition } from "@/utils/sparklineMotion";
 const props = defineProps<{ samples: readonly number[] }>();
 const path = ref<SVGPathElement | null>(null);
+const area = ref<SVGPathElement | null>(null);
+const gradient = useId();
 const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
 const transition = createSparklineTransition(
   (value) => {
     path.value?.setAttribute("d", value);
+    area.value?.setAttribute("d", value ? `${value} L 100 12 H 0 Z` : "");
   },
   {
     now: () => performance.now(),
@@ -39,12 +42,19 @@ onBeforeUnmount(() => {
 
 <template>
   <svg
-    class="aw-metric-sparkline"
+    class="rate-chart pointer-events-none absolute inset-x-0 bottom-0 h-10 w-full"
     viewBox="0 0 100 12"
     preserveAspectRatio="none"
     aria-hidden="true"
     focusable="false"
   >
+    <defs>
+      <linearGradient :id="gradient" x2="0" y2="1">
+        <stop offset="0%" stop-color="currentColor" stop-opacity=".48" />
+        <stop offset="100%" stop-color="currentColor" stop-opacity=".06" />
+      </linearGradient>
+    </defs>
+    <path ref="area" :fill="`url(#${gradient})`" />
     <path
       ref="path"
       fill="none"
@@ -56,3 +66,9 @@ onBeforeUnmount(() => {
     />
   </svg>
 </template>
+
+<style scoped>
+.rate-chart {
+  color: var(--rate-color);
+}
+</style>

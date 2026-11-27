@@ -31,10 +31,19 @@ async function refresh() {
 }
 
 const usage = computed(() => summary.value?.monthly_traffic);
-const totalUsed = computed(() =>
-  usage.value
-    ? formatBytes(usage.value.upload_bytes + usage.value.download_bytes)
-    : "--",
+const usedBytes = computed(() =>
+  usage.value ? usage.value.upload_bytes + usage.value.download_bytes : null,
+);
+const quotaBytes = computed(() =>
+  summary.value?.traffic_reported_count &&
+  summary.value.subscription_total_bytes > 0
+    ? summary.value.subscription_total_bytes
+    : null,
+);
+const ratio = computed(() =>
+  usedBytes.value !== null && quotaBytes.value && quotaBytes.value > 0
+    ? Math.min(1, Math.max(0, usedBytes.value / quotaBytes.value))
+    : null,
 );
 const expiry = computed(() => summary.value?.next_expiry);
 const expiryDetails = computed(() =>
@@ -79,38 +88,23 @@ defineExpose({ refresh });
 <template>
   <div class="aw-textured aw-usage-summary min-w-0 space-y-2">
     <CardTexture variant="mesh" />
-    <div class="aw-usage-grid grid grid-cols-3 gap-2">
+    <div
+      class="aw-usage-grid grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2"
+    >
       <div class="min-w-0" :title="trackingTitle">
-        <h2
-          class="h-4 whitespace-nowrap text-xs font-normal leading-4 text-[var(--text-secondary)]"
-        >
+        <h2 class="text-xs leading-4 text-[var(--text-secondary)]">
           本月已用流量
         </h2>
         <div
-          class="aw-usage-value mt-2 flex h-11 items-center text-base font-semibold tabular-nums"
+          class="aw-usage-value mt-1 flex flex-wrap items-baseline gap-x-1 text-xl leading-tight font-bold tabular-nums"
         >
-          <span class="truncate">{{ totalUsed }}</span>
-        </div>
-      </div>
-      <div
-        class="min-w-0"
-        :title="`汇总订阅上报的总额度，不包含本地导入；${summary?.traffic_reported_count || 0} / ${summary?.subscription_count || 0} 个订阅已上报。`"
-      >
-        <h2
-          class="h-4 whitespace-nowrap text-xs font-normal leading-4 text-[var(--text-secondary)]"
-        >
-          订阅总流量
-        </h2>
-        <div
-          class="aw-usage-value mt-2 flex h-11 items-center text-base font-semibold tabular-nums"
-        >
-          <span class="truncate">{{
-            summary
-              ? summary.traffic_reported_count || !summary.subscription_count
-                ? formatBytes(summary.subscription_total_bytes)
-                : "未提供"
-              : "--"
-          }}</span>
+          <span>{{ usedBytes === null ? "--" : formatBytes(usedBytes) }}</span>
+          <span
+            v-if="quotaBytes !== null"
+            class="text-base font-semibold text-[var(--text-tertiary)]"
+            :title="`订阅上报总额度（${summary?.traffic_reported_count} / ${summary?.subscription_count} 个订阅）`"
+            >/ {{ formatBytes(quotaBytes) }}</span
+          >
         </div>
       </div>
       <div
@@ -121,13 +115,11 @@ defineExpose({ refresh });
             : expiryDate
         "
       >
-        <h2
-          class="h-4 whitespace-nowrap text-xs font-normal leading-4 text-[var(--text-secondary)]"
-        >
+        <h2 class="text-xs leading-4 text-[var(--text-secondary)]">
           最近到期订阅
         </h2>
         <div
-          class="aw-usage-value mt-2 flex h-11 items-center text-base font-semibold"
+          class="aw-usage-value mt-1 truncate text-sm font-semibold"
           :class="
             expiry && remainingDays <= 7 ? 'text-[var(--color-warning)]' : ''
           "
@@ -144,6 +136,30 @@ defineExpose({ refresh });
         </div>
       </div>
     </div>
+    <div
+      class="usage-track h-1.5 rounded-full bg-[var(--bg-inset)]"
+      :role="ratio === null ? undefined : 'meter'"
+      :aria-hidden="ratio === null ? true : undefined"
+      :aria-label="
+        ratio === null ? undefined : '本机已用流量相对订阅上报额度，仅供参考'
+      "
+      :aria-valuemin="ratio === null ? undefined : 0"
+      :aria-valuemax="ratio === null ? undefined : 100"
+      :aria-valuenow="ratio === null ? undefined : Math.round(ratio * 100)"
+    >
+      <div
+        v-if="ratio !== null && ratio > 0"
+        class="usage-fill h-full rounded-full"
+        :style="{ width: `${ratio * 100}%` }"
+      />
+    </div>
+    <p class="text-xs text-[var(--text-tertiary)]">
+      {{
+        quotaBytes === null && summary
+          ? "暂无订阅上报额度。"
+          : "本机统计，订阅额度仅供参考。"
+      }}
+    </p>
     <p
       v-if="summary?.traffic_error"
       role="status"
@@ -159,3 +175,18 @@ defineExpose({ refresh });
     </p>
   </div>
 </template>
+
+<style scoped>
+.usage-track:has(.usage-fill) {
+  background: color-mix(in srgb, var(--color-warning) 25%, var(--bg-inset));
+}
+
+.usage-fill {
+  background: linear-gradient(
+    90deg,
+    var(--color-primary),
+    var(--color-warning)
+  );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-warning) 55%, transparent);
+}
+</style>

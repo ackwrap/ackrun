@@ -20,6 +20,12 @@ typedef _ProbeResult = ({
 class _ProbeCardState extends State<_ProbeCard> {
   static const _initialDelay = Duration(milliseconds: 1200);
   static const _refreshInterval = Duration(minutes: 1);
+  static const _ipSources = {
+    DashboardProbeTarget.ipv4: 'IPIFY',
+    DashboardProbeTarget.ipSb: 'IP.SB',
+    DashboardProbeTarget.ident: 'IDENT.ME',
+    DashboardProbeTarget.ipv6: 'IPv6',
+  };
 
   final _results = <DashboardProbeTarget, _ProbeResult>{};
   late final AppLifecycleListener _lifecycle;
@@ -148,12 +154,16 @@ class _ProbeCardState extends State<_ProbeCard> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Column(
-                  spacing: 6,
-                  children: [
-                    for (final target in _targets) _row(context, target),
-                  ],
-                ),
+                if (addresses)
+                  ..._addressOverview(context)
+                else
+                  Column(
+                    spacing: 6,
+                    children: [
+                      for (final target in _targets)
+                        _accessRow(context, target),
+                    ],
+                  ),
                 const SizedBox(height: 12),
                 Text(
                   '从桌面客户端探测，每分钟刷新。',
@@ -167,17 +177,154 @@ class _ProbeCardState extends State<_ProbeCard> {
     );
   }
 
-  Widget _row(BuildContext context, DashboardProbeTarget target) {
+  List<Widget> _addressOverview(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    final small = Theme.of(context).textTheme.bodySmall;
-    final result = _results[target];
-    final address = result?.address;
+    final theme = Theme.of(context);
+    final available = _ipSources.keys
+        .map((target) => _results[target])
+        .whereType<_ProbeResult>()
+        .where((result) => result.address != null);
+    final main =
+        available
+            .where((result) => !result.address!.contains(':'))
+            .firstOrNull ??
+        available.firstOrNull;
+    final address = main?.address;
+    final ipv6 = address?.contains(':') == true;
+    final waiting = _loading || _results.length < _ipSources.length;
     final ipSb = _results[DashboardProbeTarget.ipSb];
     final details = address != null && ipSb?.address == address
         ? ipSb?.details
         : null;
-    final summary = details?.summary ?? '';
     final country = details?.countryCode ?? '';
+    final summary = address == null
+        ? ''
+        : details?.summary.isNotEmpty == true
+        ? details!.summary
+        : '归属地暂不可用';
+    final hero = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 100),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 4,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 7,
+                children: [
+                  if (AckwrapCountryFlag.supports(country))
+                    AckwrapCountryFlag(country, size: 22),
+                  Text(
+                    address ?? (waiting ? '检查中…' : '未获取到出口 IP'),
+                    key: const ValueKey('dashboard-primary-ip'),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: address == null ? t.secondary : t.text,
+                      fontSize: address == null ? 14 : (ipv6 ? 20 : 28),
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      height: 1.18,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: t.tertiary),
+            ),
+          ],
+        ),
+      ),
+    );
+    final radius = BorderRadius.circular(t.radiusMedium);
+    return [
+      Material(
+        color: t.inset,
+        borderRadius: radius,
+        child: address == null
+            ? hero
+            : Tooltip(
+                message: '$address\n$summary\n点击复制 IP',
+                excludeFromSemantics: true,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: () => _copy(address),
+                  child: hero,
+                ),
+              ),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final entry in _ipSources.entries)
+            _sourceChip(context, entry.value, _results[entry.key]),
+        ],
+      ),
+    ];
+  }
+
+  Widget _sourceChip(BuildContext context, String label, _ProbeResult? result) {
+    final t = AckwrapTokens.of(context);
+    final address = result?.address;
+    final ready = address != null;
+    final error = result?.error == true;
+    final description = ready
+        ? '$label：$address，点击复制 IP'
+        : '$label：${result?.text ?? (_loading ? '检测中…' : '未检测')}';
+    final radius = BorderRadius.circular(999);
+    return Tooltip(
+      message: description,
+      child: Material(
+        color: t.inset,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: ready ? () => _copy(address) : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Icon(
+                    ready
+                        ? Icons.check_circle_rounded
+                        : error
+                        ? Icons.error_outline_rounded
+                        : Icons.more_horiz_rounded,
+                    color: ready ? t.success : (error ? t.warning : t.tertiary),
+                    size: 12,
+                  ),
+                  Text(
+                    label,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelSmall?.copyWith(color: t.secondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _accessRow(BuildContext context, DashboardProbeTarget target) {
+    final t = AckwrapTokens.of(context);
+    final small = Theme.of(context).textTheme.bodySmall;
+    final result = _results[target];
     final reading = Text(
       result?.text ?? (_loading ? '检测中…' : '未检测'),
       textAlign: TextAlign.end,
@@ -188,8 +335,6 @@ class _ProbeCardState extends State<_ProbeCard> {
             ? t.tertiary
             : result.error
             ? t.warning
-            : target.isAddress
-            ? t.text
             : t.success,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -228,58 +373,16 @@ class _ProbeCardState extends State<_ProbeCard> {
                     ),
                   ),
                 ),
-              if (summary.isEmpty)
-                Expanded(child: label)
-              else ...[
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: size.maxWidth * .40),
-                  child: label,
-                ),
-                Expanded(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: small?.copyWith(color: t.tertiary),
-                  ),
-                ),
-              ],
+              Expanded(child: label),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    if (AckwrapCountryFlag.supports(country))
-                      AckwrapCountryFlag(country),
-                    Flexible(child: reading),
-                  ],
-                ),
+                child: reading,
               ),
             ],
           ),
         ),
       ),
     );
-    return Material(
-      color: t.inset,
-      borderRadius: radius,
-      child: address == null
-          ? content
-          : Tooltip(
-              message: [
-                address,
-                if (summary.isNotEmpty) summary,
-                '点击复制 IP',
-              ].join('\n'),
-              excludeFromSemantics: true,
-              child: InkWell(
-                borderRadius: radius,
-                hoverColor: t.rowHover,
-                onTap: () => _copy(address),
-                child: content,
-              ),
-            ),
-    );
+    return Material(color: t.inset, borderRadius: radius, child: content);
   }
 }
