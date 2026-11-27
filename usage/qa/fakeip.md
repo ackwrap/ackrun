@@ -1,10 +1,13 @@
-## Q：部分用户在更新至最新版本的 Chrome，开启TUN模式 Chrome 浏览器无法正常上网，而其他浏览器（如 Edge）却能正常使用，如图片加载异常。
+# FakeIP FAQ
 
-A: 修改 Chrome Flags 配置（推荐首选）,在 Chrome 地址栏中输入以下路径并回车，将该项设置为 Disabled，然后重启浏览器：
+## Why does Chrome fail to load pages in TUN mode?
+
+If Chrome fails to load pages or images after an update while another browser such as Edge still works, open the following flag, set it to **Disabled**, and restart Chrome.
+
 ```
 chrome://flags/#local-network-access-check
 ```
 
-## Q: 开启后 OpenWrt 本机上的 Docker 等服务无法被代理？
+## Why are Docker services on the OpenWrt router unable to use the proxy?
 
-A: 请到设置 -> 其他设置开启 OpenWrt dnsmasq DNS 接管。该设置默认开启，仅在 OpenWrt 的 TUN 或 TUN + Mixed 模式下生效。
+Under **Settings > Other Settings**, enable OpenWrt dnsmasq DNS takeover. It is enabled by default and applies on OpenWrt in TUN or TUN + Mixed mode.

@@ -1,85 +1,79 @@
-# 配置与监控
+# Configuration and Monitoring
 
-## 配置生成
+## Configuration Generation
 
-配置生成页面会根据当前数据组装完整 sing-box 配置，来源包括：
+The configuration generator assembles a complete sing-box configuration from the following settings and records.
 
-- 运行模式和代理模式。
-- 订阅和启用节点。
-- 节点组和策略组。
-- 路由规则和规则订阅。
-- DNS 和 Geo 配置。
-- NTP 与实验性设置。
+- Operating mode and proxy mode.
+- Subscriptions and enabled nodes.
+- Node groups and strategy groups.
+- Routing rules and rule subscriptions.
+- DNS and Geo configuration.
+- NTP and experimental settings.
 
-### 生成配置
+### Generate a Configuration
 
-1. 打开“配置生成”。
-2. 检查“生成参数”。普通用户一般只需要确认 Mixed 端口和运行模式相关地址。
-3. 点击“生成完整配置”。
-4. 等待页面显示“校验通过”。
-5. 展开“入站”“出站/策略组”“路由规则”“DNS”等模块检查数量和内容。
+1. Open **Configuration Generator**.
+2. Review **Generation Parameters**. For a typical setup, verify the Mixed port and the addresses used by the operating mode.
+3. Select **Generate Full Configuration**.
+4. Wait for **Validation Passed**.
+5. Expand the **Inbounds**, **Outbounds and Strategy Groups**, **Routing Rules**, and **DNS** sections to check their counts and contents.
 
-生成过程会先写临时配置，由内嵌 sing-box 校验。校验失败时，旧的正式配置会保留。
+The generator writes a temporary configuration for the embedded sing-box to validate. A validation failure preserves the existing configuration.
 
-### 常用生成参数
+### Common Generation Parameters
 
-- “默认出站”：通常使用 `proxy（策略）`；排查问题时可以暂时选择 `direct（直连）`。
-- “日志级别”：普通使用选择 `info` 即可。
-- “Mixed 监听地址”：只允许本机使用时建议 `127.0.0.1`；需要局域网设备使用时才考虑监听局域网地址，并加强 API 和防火墙保护。
-- “Mixed 监听端口”：避免与其他程序冲突。
-- “TUN IPv4/IPv6 地址”：使用 CIDR，并避开 LAN、Docker 和其他 VPN 已占用的网段。
+- **Default Outbound** usually uses `proxy` for the configured strategy. Select `direct` temporarily when troubleshooting.
+- **Log Level** can stay at `info` for normal use.
+- **Mixed Listen Address** uses `127.0.0.1` for local use. Bind to a LAN address only when another device needs access, and secure access with API authentication and the firewall.
+- **Mixed Listen Port** must be free on the host.
+- **TUN IPv4/IPv6 Addresses** use CIDR notation. Choose ranges that do not overlap with the LAN, Docker, or other VPNs.
 
-### 应用配置
+### Apply a Configuration
 
-1. 确认生成结果显示“校验通过”。
-2. 点击“保存当前生成结果”。
-3. 输入配置文件名，例如 `home.json`。
-4. 点击“保存”，再到控制面板点击“重载配置”。
+1. Confirm that the generated result shows **Validation Passed**.
+2. Select **Save Generated Configuration**.
+3. Enter a filename such as `home.json`.
+4. Select **Save**, then open the control panel and select **Reload Configuration**.
 
-如果没有填写 `.json`，Ackwrap 会自动补充。保存只选择候选配置；显式重载才会应用。若核心已停止，重载确认的配置将在下次启动时生效。
+Ackwrap appends `.json` when needed. Saving selects the candidate configuration. Reloading applies it. If the core is stopped, the applied configuration takes effect on its next start.
 
-配置页面会显示每个配置文件的校验状态、当前使用标记、大小、更新时间和备份天数。
+The page shows each file's validation status, whether it is in use, its size, its last update, and its backup retention in days.
 
-## 运行统计
+## Runtime Statistics
 
-内嵌核心启动后，可以在控制面板查看：
+While the embedded core is running, the control panel displays:
 
-- 实时上传和下载速率。
-- 累计流量。
-- 活动连接和 Ackwrap 进程的 Go 内存用量。
-- 策略组当前使用的节点和延迟。
-- 活动连接的来源、目标、规则和代理链。
+- Live upload and download rates.
+- Total traffic.
+- Active connections and memory used by the Ackwrap Go process.
+- The currently selected node and latency for each strategy group.
+- Source, destination, rule, and proxy chain for each active connection.
 
-策略组中的节点可以单独测速，也可以对整个策略组测速。测速地址来自“设置 → 常规设置 → 连通性测速”。
+Test latency for a node or its entire strategy group. The tests use the URLs under **Settings > General > Connectivity Tests**.
 
-内置运行统计从当前核心实例读取，不依赖外部 Clash 监听。只有外部 Clash 面板连不上时，才需要检查“设置 → 实验性功能”的 Clash API 端口与密钥。
+Built-in statistics come from the current core instance. For a connection issue with an external Clash dashboard, check the Clash API port and secret under **Settings > Experimental Features**.
 
-## 日志
+## Logs
 
-日志页面有两个标签：
+The Logs page has two tabs.
 
-- “sing-box 核心日志”：内嵌核心的入站、出站、路由和 DNS。按实际级别筛选，`warn` 与 `error` 分开。
-- “Ackwrap 应用日志”：管理服务的配置、订阅同步、定时任务与核心启停。可分别查看 `info` 和 `error`。
+- **sing-box Core Logs** covers inbounds, outbounds, routing, and DNS from the embedded core. Filter by severity, with separate `warn` and `error` levels.
+- **Ackwrap Application Logs** covers configuration, subscription synchronization, scheduled tasks, and core start and stop operations. Filter by `info` or `error`.
 
-两类日志可以分别实时查看和刷新。
+View or refresh each log independently. The page follows new entries by default. Scroll up or use the follow control to pause automatic scrolling.
 
-页面默认“跟随中”，会自动滚到最新日志。需要阅读上面的旧日志时，手动滚动页面或点击“跟随”暂停自动滚动。
+Each tab keeps up to the latest 1,000 lines. Clearing a tab only removes its displayed log entries.
 
-日志页面每类最多保留最近 1000 行。清空只作用于当前标签，不影响另一类日志、订阅、节点或配置文件。
+1. Read the error shown in the interface.
+2. Check application logs for management failures and core logs for connection, routing, or DNS problems.
+3. Share only relevant, redacted lines when reporting an issue. Keep complete logs and configurations private.
 
-排查问题时建议按以下顺序查看：
+## Verify the Configuration
 
-1. 先看页面提示中的中文错误。
-2. 管理操作失败时看 Ackwrap 应用日志；连接、分流和 DNS 问题看 sing-box 核心日志。
-3. 反馈时只提供相关的脱敏日志，不上传完整日志或配置。
-
-## 推荐验证顺序
-
-配置生成后建议依次确认：
-
-1. 生成结果显示“校验通过”。
-2. 出站数量大于零，并且包含需要使用的节点或策略组。
-3. 路由规则和 DNS 数量符合预期。
-4. 应用配置后，控制面板显示配置已加载或已配置。
-5. 启动核心后，日志没有持续出现错误。
-6. 控制面板可以看到核心连接和运行数据。
+1. Confirm that generation reports **Validation Passed**.
+2. Check that there is at least one outbound and that the expected nodes or strategy groups are present.
+3. Confirm that the routing rule and DNS counts match your settings.
+4. After applying the configuration, confirm that the control panel shows it as loaded or configured.
+5. Start the core and check the logs for recurring errors.
+6. Verify that the control panel shows connections and runtime statistics.

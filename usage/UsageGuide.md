@@ -1,59 +1,59 @@
-# Ackwrap 使用指南
+# Ackwrap User Guide
 
-本文根据当前 Ackwrap Web 界面和项目文档整理，帮助用户完成安装、配置、运行和日常维护。
+Use this guide to install, configure, operate, and maintain Ackwrap through its web interface.
 
-## 文档导航
+## Documentation
 
-- [开始使用](GettingStarted.md)：安装、首次访问、权限和远程访问安全。
-- [控制面板](ControlPanel.md)：整包更新、核心启停与运行模式。
-- [订阅与节点](SubscriptionsAndNodes.md)：订阅同步、手动导入、节点筛选和测速。
-- [策略组](StrategyGroups.md)：节点组、策略组和自动测速选择。
-- [规则与 DNS](RulesAndDns.md)：路由规则、规则订阅、Geo 数据库和 DNS。
-- [配置与监控](ConfigurationAndMonitoring.md)：配置生成、运行统计和日志。
-- [设置](Settings.md)：连通性测速、NTP、流量排除、外部控制面板和更新。
-- [故障排查与维护](TroubleshootingAndMaintenance.md)：常见问题、备份、升级和安全建议。
+- [Getting Started](GettingStarted.md) covers installation, first access, permissions, and secure remote access.
+- [Control Panel](ControlPanel.md) covers package updates, core controls, and operating modes.
+- [Subscriptions and Nodes](SubscriptionsAndNodes.md) covers synchronization, manual imports, node filters, and latency tests.
+- [Strategy Groups](StrategyGroups.md) covers node groups, strategy groups, and automatic selection based on latency tests.
+- [Rules and DNS](RulesAndDns.md) covers routing rules, rule subscriptions, Geo databases, and DNS.
+- [Configuration and Monitoring](ConfigurationAndMonitoring.md) covers configuration generation, runtime statistics, and logs.
+- [Settings](Settings.md) covers connectivity testing, NTP, traffic exclusions, external dashboards, and updates.
+- [Troubleshooting and Maintenance](TroubleshootingAndMaintenance.md) covers common issues, backups, upgrades, and security.
 
-## Ackwrap 能做什么
+## What Ackwrap Does
 
-Ackwrap 是内嵌 sing-box 的 Web 管理服务，可以集中管理订阅、节点、路由规则、DNS 和核心实例。
+Ackwrap is a web management service with an embedded sing-box core. It manages subscriptions, nodes, routing rules, DNS, and the running core from one interface.
 
-- 通过 Ackwrap 整包安装和更新 WebUI、后端及内嵌核心。
-- 添加多个代理订阅，并手动或定时同步。
-- 查看、筛选、测速、启用或禁用节点。
-- 导入单个节点或整段节点内容。
-- 创建节点组和代理策略组。
-- 管理手动路由规则、规则订阅和 Geo 数据库。
-- 管理 DNS Server、DNS 规则，并独立选择 FakeIP 或真实 IP（redir-host）模式。
-- 自动生成、校验、备份和应用 sing-box 配置。
-- 启动、停止、重启核心，查看实时日志和运行状态。
+- Install and update the web interface, backend, and embedded core together.
+- Add multiple proxy subscriptions and synchronize them manually or on a schedule.
+- View, filter, test, enable, or disable nodes.
+- Import individual nodes or a batch of node definitions.
+- Create node groups and proxy strategy groups.
+- Manage manual routing rules, rule subscriptions, and Geo databases.
+- Manage DNS servers and rules, and independently choose FakeIP or real-IP (redir-host) mode.
+- Generate, validate, back up, and apply sing-box configurations.
+- Start, stop, or restart the core and view live logs and runtime status.
 
-Ackwrap 不提供代理订阅，也不会自动产生节点。使用前需要准备自己拥有或有权使用的订阅链接，或者准备节点 URI、Clash YAML、sing-box JSON 等内容。
+Bring a subscription you own or are authorized to use, or import node URIs, Clash YAML, or sing-box JSON.
 
-## 推荐使用顺序
+## Recommended Workflow
 
-1. 阅读[开始使用](GettingStarted.md)，完成安装并打开 Web 页面。
-2. 在[控制面板](ControlPanel.md)生成默认配置。
-3. 在[订阅与节点](SubscriptionsAndNodes.md)添加订阅并等待同步完成。
-4. 在节点列表中测速，禁用不可用节点，必要时标记首选节点。
-5. 按需阅读[策略组](StrategyGroups.md)和[规则与 DNS](RulesAndDns.md)，配置分流策略。
-6. 在[配置与监控](ConfigurationAndMonitoring.md)中生成、校验并应用完整配置。
-7. 返回控制面板启动核心，查看运行统计。
+1. Follow [Getting Started](GettingStarted.md) to install Ackwrap and open the web interface.
+2. Generate the default configuration in the [Control Panel](ControlPanel.md).
+3. Add a subscription under [Subscriptions and Nodes](SubscriptionsAndNodes.md) and wait for synchronization.
+4. Test nodes from the node list, disable unusable nodes, and mark preferred nodes as needed.
+5. Configure traffic routing using [Strategy Groups](StrategyGroups.md) and [Rules and DNS](RulesAndDns.md).
+6. Generate, validate, and save a full configuration under [Configuration and Monitoring](ConfigurationAndMonitoring.md).
+7. Select **Reload Configuration** in the control panel, start the core, and check runtime statistics.
 
-规则和策略编辑只保存草稿。需要应用时，重新生成、保存候选配置，再到控制面板点击“重载配置”。
+Rule and strategy edits are saved as drafts. To apply them, regenerate and save a candidate configuration, then select **Reload Configuration**.
 
-## 常用名词
+## Terminology
 
-| 名词 | 简单理解 |
-|---|---|
-| 订阅 | 一条可以返回多个节点的链接，通常由服务商提供 |
-| 节点 | 一个具体的代理服务器 |
-| 节点组 | 按协议、订阅或关键词筛选出的一批节点 |
-| 策略组 | 给某类流量使用的代理方式，可以手动选节点，也可以自动测速选最快节点 |
-| 路由规则 | 判断某个域名、IP 或规则集应该走代理、直连还是阻断 |
-| DNS Server | 负责把域名解析成 IP 的服务器 |
-| Mixed 模式 | 提供 HTTP 和 SOCKS5 代理端口，需要客户端手动填写代理地址 |
-| TUN 模式 | 创建虚拟网卡，接管系统或局域网流量 |
-| TUN + Mixed | 同时提供 TUN 虚拟网卡和 Mixed 代理端口 |
-| 规则模式 | 按路由规则决定代理或直连 |
-| 全局模式 | 默认所有流量走代理 |
-| 直连模式 | 默认所有流量直连 |
+| Term | Meaning |
+| --- | --- |
+| Subscription | A URL that returns multiple nodes, usually supplied by a provider. |
+| Node | An individual proxy server. |
+| Node group | A set of nodes selected by protocol, subscription, or keywords. |
+| Strategy group | A proxy strategy for a class of traffic. It can let you select a node manually or pick a fast node automatically through testing. |
+| Routing rule | A rule that proxies, directly connects, or blocks traffic based on a domain, IP address, or rule set. |
+| DNS server | A server that resolves domain names to IP addresses. |
+| Mixed mode | Offers an HTTP and SOCKS5 proxy port. Client applications must configure the proxy address. |
+| TUN mode | Creates a virtual network interface to capture system or LAN traffic. |
+| TUN + Mixed | Enables the TUN interface and the Mixed proxy port together. |
+| Rule mode | Uses routing rules to choose an outbound for matching traffic. |
+| Global mode | Sends traffic through the proxy by default. |
+| Direct mode | Connects directly by default. |
