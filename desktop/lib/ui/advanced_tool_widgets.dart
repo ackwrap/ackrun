@@ -88,6 +88,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
     required this.submit,
     required this.active,
     this.label,
+    this.canSubmit = true,
     this.variant = AckwrapButtonVariant.primary,
     this.size = AckwrapDialogSize.medium,
   });
@@ -97,6 +98,7 @@ class AdvancedEditDialog<T> extends StatefulWidget {
   final Widget Function(bool saving) content;
   final Future<T> Function() submit;
   final bool Function() active;
+  final bool canSubmit;
   final AckwrapButtonVariant variant;
   final AckwrapDialogSize size;
 
@@ -109,7 +111,7 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
   String? _error;
 
   Future<void> _submit() async {
-    if (_saving || !widget.active()) return;
+    if (_saving || !widget.canSubmit || !widget.active()) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -154,7 +156,7 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
         AckwrapActionButton(
           label: _saving ? strings.working : (widget.label ?? strings.save),
           variant: widget.variant,
-          onPressed: _saving ? null : _submit,
+          onPressed: _saving || !widget.canSubmit ? null : _submit,
         ),
       ],
     ),

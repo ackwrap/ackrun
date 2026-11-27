@@ -991,6 +991,8 @@ class AckwrapApi
     ('GET', ['rules', 'geo', 'lookup']) => _configValidationTimeout,
     ('GET', ['advanced', 'ssh', 'sessions', _, ...]) =>
       _configValidationTimeout,
+    // Center reads may use two consecutive upstream requests for delegation.
+    ('GET', ['acktier', 'center', ...]) => const Duration(seconds: 20),
     ('GET', _) => _requestTimeout,
     ('POST', ['core', _]) => _coreActionTimeout,
     ('PUT', ['settings', 'general'])
@@ -1114,7 +1116,11 @@ class AckwrapApi
     int maxRequestBytes = _maxRequestBytes,
     int maxResponseBytes = _maxResponseBytes,
   }) async {
-    final encoded = body == null ? null : utf8.encode(jsonEncode(body));
+    final encoded = switch (body) {
+      null => null,
+      ManagementJsonSource(:final text) => utf8.encode(text),
+      _ => utf8.encode(jsonEncode(body)),
+    };
     if (encoded != null && encoded.length > maxRequestBytes) {
       throw _requestTooLarge;
     }
@@ -1167,6 +1173,9 @@ class AckwrapApi
   }) async {
     final response = await request.close();
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (path case ['acktier', ...] when response.statusCode >= 400) {
+        throw await _ackTierHttpError(response);
+      }
       if (path
           case final List<String> advancedPath &&
               ['advanced', 'node-exposures' || 'ssh', ...]

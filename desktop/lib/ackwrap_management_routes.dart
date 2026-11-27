@@ -3,6 +3,13 @@ part of 'ackwrap_api.dart';
 typedef ManagementContent = ({String mediaType, Uint8List bytes});
 typedef SshTerminalSend = void Function(String type, Map<String, Object?> data);
 
+/// A validated JSON document that must retain its original number tokens.
+class ManagementJsonSource {
+  const ManagementJsonSource(this.text);
+
+  final String text;
+}
+
 /// Direct access to registered `/api/v1` routes. Existing feature APIs still
 /// own their form validation and DTOs; this facade owns the wire protocol.
 extension AckwrapManagementRoutes on AckwrapApi {
@@ -103,7 +110,10 @@ extension AckwrapManagementRoutes on AckwrapApi {
           query: query,
           accept: '*/*',
         );
-        final response = await AckwrapApi._checkedResponse(request);
+        final response = await AckwrapApi._checkedResponse(
+          request,
+          path: segments,
+        );
         final bytes = await AckwrapApi._readResponseBytes(
           response,
           _contentLimit,

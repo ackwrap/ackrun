@@ -4,6 +4,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'ackwrap_api.dart';
+import 'acktier_api.dart';
 import 'dashboard_probe_api.dart';
 import 'desktop_settings_api.dart';
 import 'dns_api.dart';
@@ -15,6 +16,7 @@ import 'routing_api.dart';
 import 'ssh_hosts_api.dart';
 import 'ssh_sessions_api.dart';
 import 'workspace_request.dart';
+import 'ui/acktier/acktier_page.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
 import 'ui/desktop_session.dart';
@@ -181,7 +183,11 @@ const _sidebarPages = [
   DesktopPage.settings,
 ];
 
-const _advancedPages = [DesktopPage.nodeEntries, DesktopPage.sshHosts];
+const _advancedPages = [
+  DesktopPage.nodeEntries,
+  DesktopPage.sshHosts,
+  DesktopPage.ackTier,
+];
 
 extension _Destination on DesktopPage {
   String get label => switch (this) {
@@ -196,6 +202,7 @@ extension _Destination on DesktopPage {
     DesktopPage.settings => strings.settings,
     DesktopPage.nodeEntries => strings.nodeEntries,
     DesktopPage.sshHosts => strings.sshHosts,
+    DesktopPage.ackTier => strings.ackTierPage,
   };
 
   IconData get icon => switch (this) {
@@ -210,6 +217,7 @@ extension _Destination on DesktopPage {
     DesktopPage.settings => Icons.settings_outlined,
     DesktopPage.nodeEntries => Icons.settings_input_antenna_rounded,
     DesktopPage.sshHosts => Icons.terminal_rounded,
+    DesktopPage.ackTier => Icons.device_hub_outlined,
   };
 }
 
@@ -243,6 +251,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   NodeEntriesApi? _nodeEntries;
   SshHostsApi? _sshHosts;
   SshSessionsApi? _sshSessions;
+  AckTierApi? _ackTier;
 
   void _bindWorkspace() {
     final request = session.workspaceRequest;
@@ -256,10 +265,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     _settings = request == null ? null : DesktopSettingsApi(request);
     _nodeEntries = request == null ? null : NodeEntriesApi(request);
     _sshHosts = request == null ? null : SshHostsApi(request);
-    _sshSessions = switch (session.sshTransport) {
-      final api? => SshSessionsApi(api),
-      null => null,
-    };
+    final transport = session.managementTransport;
+    _sshSessions = transport == null ? null : SshSessionsApi(transport);
+    _ackTier = transport == null ? null : AckTierApi(transport);
   }
 
   Future<void> _editConnection() async {
@@ -385,7 +393,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         entries: entries,
         settings: settings,
         sessions: _sshSessions,
-        openWorkbench: switch (session.sshTransport) {
+        openWorkbench: switch (session.managementTransport) {
           final api? => (host) => openSshWorkbenchWindow(
             api,
             host,
@@ -399,6 +407,16 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       _ => AckwrapEmptyState(
         message: strings.sshHostCanBeManagedBy,
         icon: Icons.terminal_rounded,
+      ),
+    },
+    DesktopPage.ackTier => switch (_ackTier) {
+      final api? => AckTierPage(
+        key: ValueKey(session.connectionIdentity),
+        api: api,
+      ),
+      null => AckwrapEmptyState(
+        message: strings.ackTierConnectBackend,
+        icon: Icons.device_hub_outlined,
       ),
     },
   };
@@ -429,6 +447,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             (page == DesktopPage.configuration && session.configApi != null) ||
             (page == DesktopPage.nodeEntries && _nodeEntries != null) ||
             (page == DesktopPage.sshHosts && _sshHosts != null) ||
+            (page == DesktopPage.ackTier && _ackTier != null) ||
             page == DesktopPage.logs ||
             inSettings;
         final refreshLabel = inOverview

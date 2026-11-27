@@ -24,6 +24,24 @@ void main() {
           }
         }
       }
+      final center = File(
+        '${directory.path}/acktier_center.go',
+      ).readAsStringSync();
+      final centerGroup = RegExp(
+        r'group := r\.Group\("([^"]+)"',
+      ).firstMatch(center)![1]!;
+      final policyGroup = RegExp(
+        r'policy := group\.Group\("([^"]+)"',
+      ).firstMatch(center)![1]!;
+      final centerRoutes = RegExp(
+        r'\b(group|policy)\.(GET|POST|PUT|DELETE)\("([^"]*)"',
+      );
+      for (final match in centerRoutes.allMatches(center)) {
+        final prefix = match[1] == 'policy'
+            ? '$centerGroup$policyGroup'
+            : centerGroup;
+        expect(upstream.add('${match[2]} $prefix${match[3]}'), isTrue);
+      }
       expect(upstream, isNotEmpty);
       final desktop = [
         for (final route in ManagementRoute.values)

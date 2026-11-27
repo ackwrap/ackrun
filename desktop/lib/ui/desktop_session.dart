@@ -19,6 +19,7 @@ enum DesktopPage {
   settings,
   nodeEntries,
   sshHosts,
+  ackTier,
   groups,
 }
 
@@ -125,7 +126,7 @@ class DesktopSession extends ChangeNotifier {
       isOnline ? _connection?.workspaceRequest : null;
   WorkspaceManagementCall? get managementCall =>
       _capability<WorkspaceTransport>()?.managementCall;
-  AckwrapApi? get sshTransport => _capability<AckwrapApi>();
+  AckwrapApi? get managementTransport => _capability<AckwrapApi>();
   ModeSettingsApi? get _modeApi => _capability<ModeSettingsApi>();
 
   T? _capability<T>() {
@@ -309,6 +310,7 @@ class DesktopSession extends ChangeNotifier {
     DesktopPage.dns ||
     DesktopPage.nodeEntries ||
     DesktopPage.sshHosts ||
+    DesktopPage.ackTier ||
     DesktopPage.settings => const [],
     DesktopPage.logs => [_Read.logs],
   };

@@ -141,3 +141,57 @@ Future<ApiException> _advancedHttpError(
   }
   return fallback;
 }
+
+Future<ApiException> _ackTierHttpError(HttpClientResponse response) async {
+  final status = response.statusCode;
+  final fallback = AckwrapApi._httpError(status);
+  if (response.headers.contentType?.mimeType != 'application/json') {
+    return fallback;
+  }
+  try {
+    final data = AckwrapApi._decodeJson(
+      await AckwrapApi._readResponseBytes(response, 8192),
+    );
+    if (data case {'error': {'code': final String code}}) {
+      final message = switch (code) {
+        'ACKTIER_UNSUPPORTED' => strings.ackTierUnsupported,
+        'ACKTIER_CORE_CONFLICT' => strings.ackTierBackendClosing,
+        'ACKTIER_START_FAILED' => strings.ackTierStartFailed,
+        'ACKTIER_STOP_FAILED' => strings.ackTierStopFailed,
+        'ACKTIER_CENTER_UNCONFIGURED' ||
+        'ACKTIER_CENTER_CONFIG' => strings.ackTierCenterUnconfigured,
+        'ACKTIER_CENTER_FORBIDDEN' => strings.ackTierDelegationRequired,
+        'ACKTIER_CENTER_POLICY_UNSUPPORTED' => strings.ackTierPolicyUnsupported,
+        'ACKTIER_CENTER_UNAVAILABLE' => strings.ackTierCenterUnavailable,
+        'ACKTIER_CENTER_CONFLICT' => strings.ackTierCenterConflict,
+        'draft_changed' || 'bad_revision' => strings.ackTierDraftChanged,
+        'policy_source_required' => strings.ackTierPolicySourceRequired,
+        'too_many_drafts' => strings.ackTierTooManyDrafts,
+        'invalid_draft' => strings.ackTierDraftCannotExport,
+        'invalid_json' || 'invalid_policy' => strings.ackTierInvalidPolicy,
+        'invalid_acl_json' || 'invalid_acl' => strings.ackTierInvalidAcl,
+        'bad_meta' => strings.ackTierDraftMetadataLimit,
+        'bad_key' ||
+        'bad_ipv4' ||
+        'bad_ipv6' ||
+        'bad_tag' ||
+        'bad_route' ||
+        'invalid_member' ||
+        'member_conflict' => strings.ackTierInvalidMember,
+        'invalid_envelope' ||
+        'wrong_network' ||
+        'expired' ||
+        'rollback' ||
+        'invalid_snapshot' ||
+        'bad_signature' => strings.ackTierPreviewRejected,
+        'INVALID_REQUEST' ||
+        'ACKTIER_CENTER_REJECTED' => strings.ackTierRequestRejected,
+        _ => null,
+      };
+      if (message != null) return ApiException(message, statusCode: status);
+    }
+  } on ApiException {
+    // Do not surface raw diagnostics that could include connection credentials.
+  }
+  return fallback;
+}
