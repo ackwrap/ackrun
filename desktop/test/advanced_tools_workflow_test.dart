@@ -755,6 +755,8 @@ void main() {
           await tester.pump();
         }
 
+        // The first phonetic key can reach Flutter before the composing update.
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyN, character: 'n');
         await ime(
           const TextEditingValue(
             text: 'nihao',
@@ -789,6 +791,16 @@ void main() {
         );
         await _until(tester, () => fixture.sessionInputs.length >= 2);
         expect(fixture.sessionInputs, ['你好', '世界']);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ, character: 'q');
+        await ime(
+          const TextEditingValue(
+            text: 'q',
+            selection: TextSelection.collapsed(offset: 1),
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _until(tester, () => fixture.sessionInputs.length >= 4);
+        expect(fixture.sessionInputs, ['你好', '世界', 'q', '\r']);
 
         final initial = view.globalCursorRect;
         view.widget.terminal.write('\r\nfixture> ');

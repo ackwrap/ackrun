@@ -134,8 +134,6 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
     }
 
     final character = event.character;
-    // xterm invokes this only outside IME composition. Consume printable
-    // hardware events before Flutter propagates them to app shortcuts.
     if (!widget.connected ||
         !(event is KeyDownEvent || event is KeyRepeatEvent) ||
         keyboard.isControlPressed ||
@@ -146,6 +144,10 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
         character.runes.any((rune) => rune < 0x20 || rune == 0x7f)) {
       return KeyEventResult.ignored;
     }
+    // The first phonetic key can arrive before the IME reports composition.
+    // Bypass xterm's raw-character fallback and let Windows deliver text.
+    if (_ime.enabled) return KeyEventResult.skipRemainingHandlers;
+
     widget.terminal.textInput(character);
     if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
     return KeyEventResult.handled;
