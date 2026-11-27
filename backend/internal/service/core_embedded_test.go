@@ -14,6 +14,7 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
+	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestDesktopTUNRestoresPreviouslyGeneratedSnapshots(t *testing.T) {
@@ -61,9 +62,12 @@ func TestDesktopTUNRejectsUnsupportedSystemRules(t *testing.T) {
 
 type embeddedCoreFixture struct {
 	newInstance func([]byte) (EmbeddedCoreInstance, error)
+	tunStartErr error
 }
 
 func (embeddedCoreFixture) Version() string { return "1.14.4" }
+
+func (f embeddedCoreFixture) CheckTUNStartPermissions() error { return f.tunStartErr }
 
 func (f embeddedCoreFixture) New(_ context.Context, data []byte, _ func(string, string)) (EmbeddedCoreInstance, error) {
 	return f.newInstance(data)
@@ -96,12 +100,96 @@ func newEmbeddedServiceFixture(t *testing.T, config string, core EmbeddedCore) *
 	return svc
 }
 
+const embeddedTUNFixtureConfig = `{"inbounds":[{"type":"tun","address":["172.19.0.1/30"],"auto_route":false}]}`
+
+func TestEmbeddedTUNPermissionFailureAllowsMixed(t *testing.T) {
+	for mode, config := range map[string]string{
+		"tun":       embeddedTUNFixtureConfig,
+		"tun_mixed": `{"inbounds":[{"type":"tun","address":["172.19.0.1/30"]},{"type":"mixed","listen":"127.0.0.1","listen_port":17890}]}`,
+	} {
+		t.Run(mode, func(t *testing.T) {
+			denied := errors.New("synthetic TUN permission failure")
+			core := newEmbeddedServiceFixture(t, config, embeddedCoreFixture{
+				tunStartErr: denied,
+				newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+					return embeddedInstanceFixture{}, nil
+				},
+			})
+			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			settings := NewSettingsService(db)
+			settings.SetModeDependencies(core, nil)
+			if err := db.SetInboundMode(mode); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := core.StartIfConfigured(true); !errors.Is(err, denied) {
+				t.Fatalf("auto-start error = %v, want permission failure", err)
+			}
+			if _, err := core.Start(); !errors.Is(err, denied) {
+				t.Fatalf("manual start error = %v, want permission failure", err)
+			}
+			status, _, _ := core.embeddedRuntimeStatus()
+			if status != model.RuntimeError || core.IsRunning() {
+				t.Fatalf("core status = %s, retained instance = %t", status, core.IsRunning())
+			}
+			for _, path := range []string{core.paths.NetworkLifecycleLockPath(), core.paths.EmbeddedCoreLockPath()} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("startup reached network or core ownership: %v", err)
+				}
+			}
+			if err := settings.SetInboundMode("mixed"); err != nil {
+				t.Fatalf("switch to Mixed after rejected TUN start: %v", err)
+			}
+			if got := settings.GetInboundMode(); got != "mixed" {
+				t.Fatalf("saved mode = %q, want mixed", got)
+			}
+		})
+	}
+}
+
+func TestEmbeddedReloadKeepsMixedWhenTUNPermissionDenied(t *testing.T) {
+	denied := errors.New("synthetic TUN permission failure")
+	core := newEmbeddedServiceFixture(t,
+		`{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":17890}]}`,
+		embeddedCoreFixture{
+			tunStartErr: denied,
+			newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+				return embeddedInstanceFixture{}, nil
+			},
+		})
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	running := core.embeddedRun
+	if err := os.WriteFile(core.paths.ConfigPath, []byte(embeddedTUNFixtureConfig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ReloadConfig(); !errors.Is(err, denied) {
+		t.Fatalf("reload error = %v, want permission failure", err)
+	}
+	if status, _, _ := core.embeddedRuntimeStatus(); status != model.RuntimeRunning || core.embeddedRun != running {
+		t.Fatalf("rejected reload disrupted the running Mixed core: %s", status)
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ReloadConfig(); err != nil {
+		t.Fatalf("saving the stopped core's TUN configuration required elevation: %v", err)
+	}
+	if _, err := core.Restart(); !errors.Is(err, denied) {
+		t.Fatalf("restart error = %v, want permission failure", err)
+	}
+}
+
 func TestEmbeddedTUNStartupFailureRetainsOwnership(t *testing.T) {
-	config := `{"inbounds":[{"type":"tun","address":["172.19.0.1/30"],"auto_route":false}]}`
 	core := embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
 		return embeddedInstanceFixture{startErr: errors.New("synthetic TUN start failure")}, nil
 	}}
-	svc := newEmbeddedServiceFixture(t, config, core)
+	svc := newEmbeddedServiceFixture(t, embeddedTUNFixtureConfig, core)
 	if _, err := svc.Start(); err == nil || !strings.Contains(err.Error(), "无法确认内嵌 TUN") {
 		t.Fatalf("unexpected TUN start error: %v", err)
 	}

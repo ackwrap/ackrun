@@ -19,6 +19,7 @@ const embeddedCloseTimeout = 10 * time.Second
 // New must validate and construct without starting listeners.
 type EmbeddedCore interface {
 	Version() string
+	CheckTUNStartPermissions() error
 	New(ctx context.Context, data []byte, emit func(level, line string)) (EmbeddedCoreInstance, error)
 }
 

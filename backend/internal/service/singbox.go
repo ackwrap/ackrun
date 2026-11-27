@@ -362,6 +362,9 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 	if svc.closing.Load() {
 		return nil, errors.New("Ackwrap 正在关闭")
 	}
+	if err := svc.checkCoreStartPermissions(plan); err != nil {
+		return nil, err
+	}
 	svc.networkLifecycleMu.Lock()
 	defer svc.networkLifecycleMu.Unlock()
 	releaseNetworkLock, err := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
@@ -402,6 +405,18 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
 	return started, nil
+}
+
+func (svc *SingboxService) checkCoreStartPermissions(plan *coreLaunchConfig) error {
+	if !plan.network.Enabled {
+		return nil
+	}
+	err := svc.embeddedCore.CheckTUNStartPermissions()
+	if err != nil && !svc.IsRunning() {
+		// A rejected replacement must not mark a live core as failed.
+		return svc.reportEmbeddedFailure(err)
+	}
+	return err
 }
 
 func (svc *SingboxService) shouldActivateDNSMasqTakeover(tunState activeTUNState) (bool, error) {
@@ -626,6 +641,9 @@ func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := svc.checkCoreStartPermissions(plan); err != nil {
+		return nil, err
+	}
 	return svc.restartCoreLaunch(plan, reason, nil)
 }
 
@@ -718,6 +736,9 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 		if unchanged {
 			logging.Info("core.reload_config", "配置与运行中的核心一致，跳过重载")
 			return &model.ActionResponse{Success: true, Message: "configuration unchanged; core left running"}, nil
+		}
+		if err := svc.checkCoreStartPermissions(plan); err != nil {
+			return nil, err
 		}
 		plan.retainDNSMasq, err = svc.canRetainDNSMasq(plan.network)
 		if err != nil {
