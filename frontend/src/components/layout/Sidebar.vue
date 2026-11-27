@@ -26,12 +26,17 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ toggle: []; close: [] }>();
 const route = useRoute();
+const ackTierPath = "/advanced/acktier";
 const activePath = computed(() =>
   route.path === "/control" ? "/" : route.path,
 );
-const advancedOpen = ref(route.path.startsWith("/advanced"));
+const advancedActive = computed(
+  () => route.path.startsWith("/advanced") && route.path !== ackTierPath,
+);
+const advancedOpen = ref(advancedActive.value);
 const items = [
   ["控制面板", LayoutDashboard, "/"],
+  ["异地组网", Waypoints, ackTierPath],
   ["订阅管理", RadioTower, "/subscriptions"],
   ["节点管理", Network, "/nodes"],
   ["规则管理", ListChecks, "/rules"],
@@ -43,13 +48,12 @@ const items = [
 const advancedItems = [
   ["节点入口", Route, "/advanced/routing"],
   ["SSH 主机", SquareTerminal, "/advanced/ssh"],
-  ["异地组网", Waypoints, "/advanced/acktier"],
 ] as const;
 
 watch(
   () => route.path,
-  (path) => {
-    if (path.startsWith("/advanced")) advancedOpen.value = true;
+  () => {
+    if (advancedActive.value) advancedOpen.value = true;
   },
 );
 
@@ -123,10 +127,9 @@ function toggleAdvanced() {
         <button
           type="button"
           class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
-          :data-active="$route.path.startsWith('/advanced')"
+          :data-active="advancedActive"
           :class="[
-            !$route.path.startsWith('/advanced') &&
-              'hover:bg-[var(--bg-sidebar-hover)]',
+            !advancedActive && 'hover:bg-[var(--bg-sidebar-hover)]',
             collapsed && 'lg:justify-center lg:px-0',
           ]"
           aria-label="高级功能"
