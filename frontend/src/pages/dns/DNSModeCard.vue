@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import { ArrowLeft, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -194,7 +195,7 @@ function closeManager() {
 function ensureServerAvailable(): string | null {
   const server = preferredServer();
   if (server) return server;
-  emit("notify", "请先启用一个非 FakeIP DNS Server", "error");
+  emit("notify", translate("请先启用一个非 FakeIP DNS Server"), "error");
   return null;
 }
 
@@ -246,14 +247,14 @@ function normalizeValue(
     if (hasSuffixPrefix) value = value.slice(2);
     else if (value.startsWith(".")) value = value.slice(1);
   } else if (hasSuffixPrefix || value.startsWith(".") || value.includes("*")) {
-    throw new Error(`精确域名不支持通配符: ${raw.trim()}`);
+    throw new Error(translate("精确域名不支持通配符: {0}", raw.trim()));
   }
   if (
     !value ||
     value.includes("*") ||
     !/^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/.test(value)
   ) {
-    throw new Error(`域名格式无效: ${raw.trim()}`);
+    throw new Error(translate("域名格式无效: {0}", raw.trim()));
   }
   return value;
 }
@@ -268,7 +269,7 @@ function normalizeValues(
     .filter(Boolean)
     .map((rawLine) => normalizeValue(rawLine, conditionType));
   const uniqueValues = [...new Set(values)];
-  if (!uniqueValues.length) throw new Error("请填写至少一个域名");
+  if (!uniqueValues.length) throw new Error(translate("请填写至少一个域名"));
   return uniqueValues;
 }
 
@@ -283,7 +284,11 @@ async function saveException() {
   const current = form.value;
   const server = realServers.value.find((item) => item.tag === current.server);
   if (!server || !server.enabled) {
-    emit("notify", "请选择一个已启用的非 FakeIP DNS Server", "error");
+    emit(
+      "notify",
+      translate("请选择一个已启用的非 FakeIP DNS Server"),
+      "error",
+    );
     return;
   }
   let values: string[];
@@ -292,7 +297,7 @@ async function saveException() {
   } catch (error) {
     emit(
       "notify",
-      error instanceof Error ? error.message : "域名格式无效",
+      error instanceof Error ? error.message : translate("域名格式无效"),
       "error",
     );
     return;
@@ -317,7 +322,11 @@ async function saveException() {
   );
   values = values.filter((value) => !duplicates.has(value));
   if (!values.length) {
-    emit("notify", "这些域名已存在于相同 DNS Server 的例外规则中", "error");
+    emit(
+      "notify",
+      translate("这些域名已存在于相同 DNS Server 的例外规则中"),
+      "error",
+    );
     return;
   }
 
@@ -354,7 +363,7 @@ async function saveException() {
           conditions_json: JSON.stringify(conditions),
         };
       }
-      emit("notify", "真实 IP 例外已更新", "success");
+      emit("notify", translate("真实 IP 例外已更新"), "success");
     } else {
       const created = await request("/api/v1/dns/rules", {
         method: "POST",
@@ -364,7 +373,9 @@ async function saveException() {
       localRules.value.push(created);
       emit(
         "notify",
-        current.preset ? "常见真实 IP 例外预设已加入" : "真实 IP 例外已添加",
+        current.preset
+          ? translate("常见真实 IP 例外预设已加入")
+          : translate("真实 IP 例外已添加"),
         "success",
       );
     }
@@ -374,7 +385,10 @@ async function saveException() {
   } catch (error) {
     emit(
       "notify",
-      `保存失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "保存失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -409,7 +423,10 @@ async function toggleException(item: ExceptionItem) {
   } catch (error) {
     emit(
       "notify",
-      `状态更新失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "状态更新失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -428,11 +445,14 @@ async function confirmDelete() {
     );
     deleteTarget.value = null;
     emit("changed");
-    emit("notify", "真实 IP 例外已删除", "success");
+    emit("notify", translate("真实 IP 例外已删除"), "success");
   } catch (error) {
     emit(
       "notify",
-      `删除失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "删除失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -441,7 +461,7 @@ async function confirmDelete() {
 }
 
 function conditionLabel(type: ExceptionItem["conditionType"]) {
-  return type === "domain" ? "精确域名" : "域名后缀";
+  return type === "domain" ? translate("精确域名") : translate("域名后缀");
 }
 </script>
 
@@ -450,48 +470,59 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
     class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h3>DNS 模式</h3>
+      <h3>{{ translate("DNS 模式") }}</h3>
       <label
         class="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--text-secondary)]"
       >
-        返回模式
+        {{ translate("返回模式") }}
         <select
           v-model="settings.fakeip_enabled"
           class="aw-input"
           :disabled="busy"
         >
           <option :value="true">FakeIP</option>
-          <option :value="false">真实 IP（redir-host）</option>
+          <option :value="false">
+            {{ translate("真实 IP（redir-host）") }}
+          </option>
         </select>
       </label>
     </div>
     <p class="mt-2 text-xs text-[var(--text-tertiary)]">
-      DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。
-      两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP
-      不代表直连。 保存后需重新生成并应用配置才会生效。
+      {{
+        translate(
+          "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后需重新生成并应用配置才会生效。",
+        )
+      }}
     </p>
     <p
       v-if="settings.fakeip_enabled"
       class="mt-2 text-xs text-[var(--text-secondary)]"
     >
-      FakeIP：未命中显式规则的 A/AAAA
-      查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。
+      {{
+        translate(
+          "FakeIP：未命中显式规则的 A/AAAA 查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。",
+        )
+      }}
     </p>
     <div v-else class="mt-3 space-y-2 text-xs text-[var(--text-secondary)]">
       <p>
-        redir-host：查询返回真实地址，自动开启反向映射，并结合连接嗅探匹配
-        GeoSite 等域名规则。 自带加密 DNS、共享 IP
-        或无法嗅探的流量可能影响识别；内核绕过规则仍先于普通嗅探匹配。
+        {{
+          translate(
+            "redir-host：查询返回真实地址，自动开启反向映射，并结合连接嗅探匹配 GeoSite 等域名规则。 自带加密 DNS、共享 IP 或无法嗅探的流量可能影响识别；内核绕过规则仍先于普通嗅探匹配。",
+          )
+        }}
       </p>
       <p>
-        所有入站均保留旧 FakeIP 映射用于缓存过渡，TUN 下继续保护地址池，
-        但不再向新查询分配 FakeIP。 若旧映射已丢失，请刷新客户端 DNS
-        缓存；切换时不要同时更换地址池。
+        {{
+          translate(
+            "所有入站均保留旧 FakeIP 映射用于缓存过渡，TUN 下继续保护地址池， 但不再向新查询分配 FakeIP。 若旧映射已丢失，请刷新客户端 DNS 缓存；切换时不要同时更换地址池。",
+          )
+        }}
       </p>
     </div>
     <div v-if="settings.fakeip_enabled" class="mt-3 grid gap-3 md:grid-cols-2">
       <label class="text-xs text-[var(--text-secondary)]">
-        IPv4 地址池
+        {{ translate("IPv4 地址池") }}
         <input
           v-model="settings.fakeip_inet4_range"
           class="aw-input mt-1 w-full"
@@ -499,7 +530,7 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         />
       </label>
       <label class="text-xs text-[var(--text-secondary)]">
-        IPv6 地址池
+        {{ translate("IPv6 地址池") }}
         <input
           v-model="settings.fakeip_inet6_range"
           class="aw-input mt-1 w-full"
@@ -508,19 +539,25 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
       </label>
     </div>
     <div class="mt-4 flex justify-end">
-      <Button variant="primary" :loading="busy" @click="$emit('save')"
-        >保存 DNS 模式</Button
-      >
+      <Button variant="primary" :loading="busy" @click="$emit('save')">{{
+        translate("保存 DNS 模式")
+      }}</Button>
     </div>
     <div class="mt-5 border-t border-[var(--border-light)] pt-4">
-      <h4 class="text-sm font-medium text-[var(--text-primary)]">其他功能</h4>
+      <h4 class="text-sm font-medium text-[var(--text-primary)]">
+        {{ translate("其他功能") }}
+      </h4>
       <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-        指定域名使用哪个 DNS Server。两种模式下均保留这些规则，FakeIP
-        模式下作为真实 IP 例外。
+        {{
+          translate(
+            "指定域名使用哪个 DNS Server。两种模式下均保留这些规则，FakeIP 模式下作为真实 IP 例外。",
+          )
+        }}
       </p>
       <Button class="mt-4" variant="primary" @click="openManager">
         <template #icon><ShieldCheck :size="14" /></template>
-        真实 IP 例外<span
+        {{ translate("真实 IP 例外")
+        }}<span
           v-if="exceptionValueCount"
           class="rounded-full bg-[var(--button-secondary-bg)] px-1.5 text-[10px]"
           >{{ exceptionValueCount }}</span
@@ -534,11 +571,11 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
     :title="
       view === 'form'
         ? form?.id
-          ? '编辑真实 IP 例外'
+          ? translate('编辑真实 IP 例外')
           : form?.preset
-            ? '加入常见例外预设'
-            : '新增真实 IP 例外'
-        : '真实 IP 例外'
+            ? translate('加入常见例外预设')
+            : translate('新增真实 IP 例外')
+        : translate('真实 IP 例外')
     "
     size="xl"
     :closable="managerClosable"
@@ -547,20 +584,23 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
     <template v-if="view === 'list'">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <p class="max-w-2xl text-sm text-[var(--text-secondary)]">
-          这些域名使用所选 DNS Server 返回真实地址，并在系统 FakeIP
-          兜底规则之前匹配。 局域网域名应选择 local、dhcp、hosts 或实际可访问的
-          LAN DNS。
+          {{
+            translate(
+              "这些域名使用所选 DNS Server 返回真实地址，并在系统 FakeIP 兜底规则之前匹配。 局域网域名应选择 local、dhcp、hosts 或实际可访问的 LAN DNS。",
+            )
+          }}
         </p>
         <div class="flex flex-wrap gap-2">
           <Button :disabled="!enabledServers.length" @click="openPreset">
-            加入常见例外预设
+            {{ translate("加入常见例外预设") }}
           </Button>
           <Button
             variant="primary"
             :disabled="!enabledServers.length"
             @click="openNew"
           >
-            <template #icon><Plus :size="14" /></template>新增例外
+            <template #icon><Plus :size="14" /></template
+            >{{ translate("新增例外") }}
           </Button>
         </div>
       </div>
@@ -569,18 +609,18 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         v-if="!enabledServers.length"
         class="mt-4 rounded-[var(--radius-lg)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] px-4 py-3 text-sm text-[var(--text-secondary)]"
       >
-        请先在 DNS 服务器区域启用一个非 FakeIP Server。
+        {{ translate("请先在 DNS 服务器区域启用一个非 FakeIP Server。") }}
       </div>
 
       <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
         <table class="aw-data-table aw-mobile-table min-w-[760px]">
           <thead>
             <tr>
-              <th>类型</th>
-              <th>域名</th>
+              <th>{{ translate("类型") }}</th>
+              <th>{{ translate("域名") }}</th>
               <th>DNS Server</th>
-              <th>状态</th>
-              <th>操作</th>
+              <th>{{ translate("状态") }}</th>
+              <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -589,15 +629,15 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                 colspan="5"
                 class="py-10 text-center text-[var(--text-tertiary)]"
               >
-                暂无真实 IP 例外
+                {{ translate("暂无真实 IP 例外") }}
               </td>
             </tr>
             <tr v-for="item in exceptions" :key="item.rule.id">
-              <td data-label="类型">
+              <td :data-label="translate('类型')">
                 {{ conditionLabel(item.conditionType) }}
               </td>
               <td
-                data-label="域名"
+                :data-label="translate('域名')"
                 class="aw-mobile-wide max-w-[440px] truncate"
                 :title="item.values.join('\n')"
               >
@@ -613,10 +653,10 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                     )
                   "
                   class="ml-1 text-xs text-[var(--color-warning)]"
-                  >不可用</span
+                  >{{ translate("不可用") }}</span
                 >
               </td>
-              <td data-label="状态">
+              <td :data-label="translate('状态')">
                 <button
                   class="aw-action-button"
                   :class="
@@ -627,7 +667,9 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                   :disabled="pendingRuleID !== null"
                   @click="toggleException(item)"
                 >
-                  {{ item.rule.enabled ? "启用" : "停用" }}
+                  {{
+                    item.rule.enabled ? translate("启用") : translate("停用")
+                  }}
                 </button>
               </td>
               <td class="aw-mobile-actions">
@@ -637,14 +679,14 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                     :disabled="pendingRuleID !== null"
                     @click="openEdit(item)"
                   >
-                    <Pencil :size="13" />编辑
+                    <Pencil :size="13" />{{ translate("编辑") }}
                   </button>
                   <button
                     class="aw-action-button aw-action-danger"
                     :disabled="pendingRuleID !== null"
                     @click="deleteTarget = item"
                   >
-                    <Trash2 :size="13" />删除
+                    <Trash2 :size="13" />{{ translate("删除") }}
                   </button>
                 </div>
               </td>
@@ -661,24 +703,25 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         :disabled="saving"
         @click="view = 'list'"
       >
-        <template #icon><ArrowLeft :size="14" /></template>返回列表
+        <template #icon><ArrowLeft :size="14" /></template
+        >{{ translate("返回列表") }}
       </Button>
       <div class="mt-4 grid gap-4 md:grid-cols-2">
         <label class="text-sm text-[var(--text-secondary)]">
-          匹配方式
+          {{ translate("匹配方式") }}
           <select
             v-model="form.conditionType"
             class="aw-input mt-1 w-full"
             :disabled="form.preset"
           >
-            <option value="domain">精确域名</option>
-            <option value="domain_suffix">域名后缀</option>
+            <option value="domain">{{ translate("精确域名") }}</option>
+            <option value="domain_suffix">{{ translate("域名后缀") }}</option>
           </select>
         </label>
         <label class="text-sm text-[var(--text-secondary)]">
           DNS Server
           <select v-model="form.server" class="aw-input mt-1 w-full">
-            <option value="">请选择 Server</option>
+            <option value="">{{ translate("请选择 Server") }}</option>
             <option
               v-for="server in realServers"
               :key="server.tag"
@@ -686,47 +729,57 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
               :disabled="!server.enabled"
             >
               {{ server.tag }} · {{ server.server_type
-              }}{{ server.enabled ? "" : " · 已停用" }}
+              }}{{ server.enabled ? "" : translate(" · 已停用") }}
             </option>
           </select>
           <span
             v-if="form.preset"
             class="mt-1 block text-xs text-[var(--color-warning)]"
           >
-            此预设只让这些域名绕过 FakeIP，默认使用普通 DNS
-            获取真实结果；它不负责 LAN 主机名解析。TUN/DNS
-            劫持模式下不要选择回指 Ackwrap 的 local 或 127.0.0.1
-            DNS，否则可能形成查询回环。
+            {{
+              translate(
+                "此预设只让这些域名绕过 FakeIP，默认使用普通 DNS 获取真实结果；它不负责 LAN 主机名解析。TUN/DNS 劫持模式下不要选择回指 Ackwrap 的 local 或 127.0.0.1 DNS，否则可能形成查询回环。",
+              )
+            }}
           </span>
         </label>
         <label class="text-sm text-[var(--text-secondary)] md:col-span-2">
-          域名列表
+          {{ translate("域名列表") }}
           <textarea
             v-model="form.values"
             rows="10"
             class="aw-input mt-1 w-full resize-y font-mono"
-            placeholder="每行一个域名，例如 wpad.lan"
+            :placeholder="translate('每行一个域名，例如 wpad.lan')"
           />
           <span class="mt-1 block text-xs text-[var(--text-tertiary)]">
-            每行一个；域名后缀支持输入 *.lan、+.lan 或 .lan，保存时统一规范化为
-            lan。 不支持 localhost.* 形式的尾部通配符。
+            {{
+              translate(
+                "每行一个；域名后缀支持输入 *.lan、+.lan 或 .lan，保存时统一规范化为 lan。 不支持 localhost.* 形式的尾部通配符。",
+              )
+            }}
           </span>
         </label>
       </div>
       <label class="mt-4 inline-flex items-center gap-2 text-sm">
-        <input v-model="form.enabled" type="checkbox" />保存后立即启用
+        <input v-model="form.enabled" type="checkbox" />{{
+          translate("保存后立即启用")
+        }}
       </label>
     </template>
 
     <template #footer>
       <template v-if="view === 'list'">
-        <Button :disabled="!managerClosable" @click="closeManager">关闭</Button>
+        <Button :disabled="!managerClosable" @click="closeManager">{{
+          translate("关闭")
+        }}</Button>
       </template>
       <template v-else>
-        <Button :disabled="saving" @click="view = 'list'">取消</Button>
-        <Button variant="primary" :loading="saving" @click="saveException"
-          >保存</Button
-        >
+        <Button :disabled="saving" @click="view = 'list'">{{
+          translate("取消")
+        }}</Button>
+        <Button variant="primary" :loading="saving" @click="saveException">{{
+          translate("保存")
+        }}</Button>
       </template>
     </template>
   </Modal>
@@ -734,9 +787,14 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
   <ConfirmDialog
     :open="!!deleteTarget"
     style="z-index: calc(var(--z-modal) + 1)"
-    title="删除真实 IP 例外"
-    :message="`确定删除这条包含 ${deleteTarget?.values.length || 0} 个域名的例外规则吗？`"
-    confirm-text="删除"
+    :title="translate('删除真实 IP 例外')"
+    :message="
+      translate(
+        '确定删除这条包含 {0} 个域名的例外规则吗？',
+        deleteTarget?.values.length || 0,
+      )
+    "
+    :confirm-text="translate('删除')"
     danger
     @confirm="confirmDelete"
     @cancel="deleteTarget = null"

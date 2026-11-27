@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 import { Download } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -21,11 +22,11 @@ function setUpdating(value: boolean) {
 
 <template>
   <Button :disabled="disabled || updating" @click="open = true">
-    <Download :size="14" />检查更新
+    <Download :size="14" />{{ translate("检查更新") }}
   </Button>
   <Modal
     :open="open"
-    title="检查 Ackwrap 更新"
+    :title="translate('检查 Ackwrap 更新')"
     size="lg"
     :closable="!updating"
     @close="open = false"
@@ -37,7 +38,9 @@ function setUpdating(value: boolean) {
       @busy="setUpdating"
     />
     <template #footer>
-      <Button :disabled="updating" @click="open = false">关闭</Button>
+      <Button :disabled="updating" @click="open = false">{{
+        translate("关闭")
+      }}</Button>
     </template>
   </Modal>
 </template>

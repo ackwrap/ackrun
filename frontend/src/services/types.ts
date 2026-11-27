@@ -1,3 +1,10 @@
+export type DisplayLanguage = "zh" | "en";
+
+export interface LanguageSettings {
+  language: DisplayLanguage;
+  supported_languages: DisplayLanguage[];
+}
+
 export type RuntimeStatus =
   | "no_config"
   | "stopped"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "@/services/api";
 import type { ControlSummary } from "@/services/types";
@@ -26,7 +27,8 @@ async function refresh() {
     summary.value = result;
     error.value = "";
   } catch (cause: any) {
-    if (!current.signal.aborted) error.value = cause.message || "概览加载失败";
+    if (!current.signal.aborted)
+      error.value = cause.message || translate("概览加载失败");
   } finally {
     if (request === current) {
       request = undefined;
@@ -67,19 +69,22 @@ const expiryDetails = computed(() =>
 );
 const expiryDate = computed(() =>
   expiryDetails.value
-    ? expiryDetails.value.date.toLocaleDateString("zh-CN", {
+    ? expiryDetails.value.date.toLocaleDateString(displayLocale.value, {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
       })
-    : "暂无到期信息",
+    : translate("暂无到期信息"),
 );
 const remainingDays = computed(() => expiryDetails.value?.remainingDays ?? 0);
 const trackingTitle = computed(() => {
   const since = usage.value?.tracking_since;
   return since
-    ? `自 ${new Date(since * 1000).toLocaleString("zh-CN")} 开始记录核心上传与下载，每 30 分钟累计；未记录的历史流量不补算。跨月首个采样间隔不计入。`
-    : "后台按月累计核心上传与下载流量";
+    ? translate(
+        "自 {0} 开始记录核心上传与下载，每 30 分钟累计；未记录的历史流量不补算。跨月首个采样间隔不计入。",
+        new Date(since * 1000).toLocaleString(displayLocale.value),
+      )
+    : translate("后台按月累计核心上传与下载流量");
 });
 
 useRealtimeSocket((event) => {
@@ -109,7 +114,7 @@ defineExpose({ refresh });
     >
       <div class="min-w-0" :title="trackingTitle">
         <h2 class="text-xs leading-4 text-[var(--text-secondary)]">
-          本月已用流量
+          {{ translate("本月已用流量") }}
         </h2>
         <div
           class="aw-usage-value aw-usage-amount mt-1 flex flex-wrap items-baseline gap-x-1 text-xl leading-tight font-bold tabular-nums"
@@ -118,7 +123,13 @@ defineExpose({ refresh });
           <span
             v-if="quotaBytes !== null"
             class="aw-usage-quota text-base font-semibold text-[var(--text-tertiary)]"
-            :title="`订阅上报总额度（${summary?.traffic_reported_count} / ${summary?.subscription_count} 个订阅）`"
+            :title="
+              translate(
+                '订阅上报总额度（{0} / {1} 个订阅）',
+                summary?.traffic_reported_count,
+                summary?.subscription_count,
+              )
+            "
             >/ {{ formatBytes(quotaBytes) }}</span
           >
         </div>
@@ -127,12 +138,17 @@ defineExpose({ refresh });
         class="aw-usage-expiry min-w-0"
         :title="
           expiry
-            ? `${expiry.name} · ${expiryDate} · 剩余 ${remainingDays} 天`
+            ? translate(
+                '{0} · {1} · 剩余 {2} 天',
+                expiry.name,
+                expiryDate,
+                remainingDays,
+              )
             : expiryDate
         "
       >
         <h2 class="text-xs leading-4 text-[var(--text-secondary)]">
-          最近到期订阅
+          {{ translate("最近到期订阅") }}
         </h2>
         <div
           class="aw-usage-value aw-usage-expiry-value mt-1 truncate text-sm font-semibold"
@@ -144,10 +160,10 @@ defineExpose({ refresh });
           <span class="truncate">{{
             summary
               ? expiry
-                ? `${remainingDays} 天 · ${expiry.name}`
+                ? translate("{0} 天 · {1}", remainingDays, expiry.name)
                 : summary.expired_subscription_count
-                  ? "已到期"
-                  : "暂无"
+                  ? translate("已到期")
+                  : translate("暂无")
               : "--"
           }}</span>
         </div>
@@ -158,7 +174,9 @@ defineExpose({ refresh });
       :role="ratio === null ? undefined : 'meter'"
       :aria-hidden="ratio === null ? true : undefined"
       :aria-label="
-        ratio === null ? undefined : '本机已用流量相对订阅上报额度，仅供参考'
+        ratio === null
+          ? undefined
+          : translate('本机已用流量相对订阅上报额度，仅供参考')
       "
       :aria-valuemin="ratio === null ? undefined : 0"
       :aria-valuemax="ratio === null ? undefined : 100"
@@ -174,8 +192,8 @@ defineExpose({ refresh });
     <p class="text-xs text-[var(--text-tertiary)]">
       {{
         quotaBytes === null && summary
-          ? "暂无订阅上报额度。"
-          : "本机统计，订阅额度仅供参考。"
+          ? translate("暂无订阅上报额度。")
+          : translate("本机统计，订阅额度仅供参考。")
       }}
     </p>
     <p
@@ -183,12 +201,12 @@ defineExpose({ refresh });
       role="status"
       class="text-xs text-[var(--color-warning)]"
     >
-      {{ summary.traffic_error }}，显示已记录用量
+      {{ summary.traffic_error }}{{ translate("，显示已记录用量") }}
     </p>
     <p v-if="error" role="alert" class="px-2 text-xs text-[var(--color-error)]">
       {{ error
       }}<button type="button" class="ml-2 underline" @click="refresh">
-        重试
+        {{ translate("重试") }}
       </button>
     </p>
   </div>

@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { ApiRequestError, request } from "./api";
 import { apiTokenRequired, authenticatedFetch } from "./apiAuth";
 import type {
@@ -39,7 +40,7 @@ async function parseSFTPError(
   }
   const status = response.status;
   throw new ApiRequestError(
-    payload?.error?.message || `SFTP 请求失败 (${status})`,
+    payload?.error?.message || translate("SFTP 请求失败 ({0})", status),
     payload?.error?.code || "SSH_SFTP_FAILED",
     payload?.error?.details,
     status,
@@ -264,13 +265,13 @@ export const sshApi = {
           onProgress(Math.round((event.loaded / event.total) * 100));
         }
       };
-      xhr.onerror = () => reject(new Error("SFTP 上传网络连接失败"));
+      xhr.onerror = () => reject(new Error(translate("SFTP 上传网络连接失败")));
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             resolve(JSON.parse(xhr.responseText) as SSHActionResponse);
           } catch {
-            reject(new Error("SFTP 上传响应无效"));
+            reject(new Error(translate("SFTP 上传响应无效")));
           }
           return;
         }

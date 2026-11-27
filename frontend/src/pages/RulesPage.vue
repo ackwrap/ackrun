@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { FileJson2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -130,7 +131,7 @@ async function load() {
     geoAssets.value = result[2];
   } catch (e: any) {
     if (version !== loadVersion) return;
-    show(`规则加载失败: ${e.message}`, "error");
+    show(translate("规则加载失败: {0}", e.message), "error");
   } finally {
     if (version === loadVersion) loading.value = false;
   }
@@ -149,7 +150,7 @@ function addRule(type = "domain_suffix") {
   resetRule();
   ruleType.value = type;
   if (type === "geosite") {
-    name.value = "GeoSite 规则";
+    name.value = translate("GeoSite 规则");
     outbound.value = "proxy";
   }
   if (type === "source_ip_cidr") outbound.value = "proxy";
@@ -163,7 +164,7 @@ function isFinalStrategyRule(rule: RouteRule | null) {
   );
 }
 function ruleDisplayName(rule: RouteRule) {
-  return isFinalStrategyRule(rule) ? "最终策略" : rule.name;
+  return isFinalStrategyRule(rule) ? translate("最终策略") : rule.name;
 }
 function editRule(r: RouteRule) {
   editing.value = r;
@@ -178,9 +179,9 @@ function editRule(r: RouteRule) {
 }
 async function saveRule() {
   if (ruleSaving.value) return;
-  if (!name.value.trim()) return show("请填写规则名称", "error");
+  if (!name.value.trim()) return show(translate("请填写规则名称"), "error");
   if (!isFinalStrategyRule(editing.value) && !values.value.length)
-    return show("请填写匹配值", "error");
+    return show(translate("请填写匹配值"), "error");
   ruleSaving.value = true;
   try {
     const isDevice = ruleType.value === "source_ip_cidr";
@@ -212,20 +213,22 @@ async function saveRule() {
       : await api.createRouteRule(body);
     show(
       isFinalStrategyRule(editing.value)
-        ? "最终策略草稿已更新，尚未生效"
+        ? translate("最终策略草稿已更新，尚未生效")
         : editing.value
-          ? "规则草稿已更新，尚未生效"
-          : "规则草稿已添加，尚未生效",
+          ? translate("规则草稿已更新，尚未生效")
+          : translate("规则草稿已添加，尚未生效"),
     );
     formOpen.value = false;
     resetRule();
     await load();
     if (isDevice) {
-      show("设备规则草稿已保存，请完成固定节点绑定；当前核心不受影响");
+      show(
+        translate("设备规则草稿已保存，请完成固定节点绑定；当前核心不受影响"),
+      );
       await openRuleStrategy(saved, requestedEnabled);
     }
   } catch (e: any) {
-    show(`规则保存失败: ${e.message}`, "error");
+    show(translate("规则保存失败: {0}", e.message), "error");
   } finally {
     ruleSaving.value = false;
   }
@@ -249,7 +252,7 @@ function cancelNewRuleStrategy() {
 async function finishNewRule() {
   newRuleDraft.value = null;
   resetRule();
-  show("规则与代理策略已保存为草稿，尚未生效");
+  show(translate("规则与代理策略已保存为草稿，尚未生效"));
   await load();
 }
 async function openRuleStrategy(
@@ -270,7 +273,7 @@ async function openRuleStrategy(
     const strategy = strategies.find(
       (item) => item.rule_id === rule.id && item.kind === "proxy",
     );
-    if (!strategy) throw new Error("未找到此规则的代理策略");
+    if (!strategy) throw new Error(translate("未找到此规则的代理策略"));
     strategyRule.value = rule;
     strategyEnabled.value = requestedEnabled;
     strategyConnectivity.value = connectivity;
@@ -278,7 +281,10 @@ async function openRuleStrategy(
     ruleStrategy.value = strategy;
   } catch (e) {
     show(
-      `策略加载失败：${e instanceof Error ? e.message : "请求失败"}`,
+      translate(
+        "策略加载失败：{0}",
+        e instanceof Error ? e.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -307,10 +313,13 @@ async function saveRuleStrategy(payload: StrategyCollectionRequest) {
       });
     }
     closeRuleStrategy();
-    show("代理策略已保存为草稿，尚未生效");
+    show(translate("代理策略已保存为草稿，尚未生效"));
     await load();
   } catch (e) {
-    strategyError.value = `策略保存失败：${e instanceof Error ? e.message : "请求失败"}`;
+    strategyError.value = translate(
+      "策略保存失败：{0}",
+      e instanceof Error ? e.message : "请求失败",
+    );
   } finally {
     strategySaving.value = false;
   }
@@ -320,7 +329,8 @@ async function toggleRule(r: RouteRule) {
     r.system_key === "ad_block" ||
     r.system_key === "global_direct" ||
     ["fallback", "final"].includes(r.rule_type) ||
-    (r.is_system && ["广告拦截", "全球直连"].includes(r.name))
+    (r.is_system &&
+      [translate("广告拦截"), translate("全球直连")].includes(r.name))
   )
     return;
   try {
@@ -336,18 +346,18 @@ async function toggleRule(r: RouteRule) {
     });
     await load();
   } catch (e: any) {
-    show(`规则状态更新失败: ${e.message}`, "error");
+    show(translate("规则状态更新失败: {0}", e.message), "error");
   }
 }
 async function removeRule() {
   if (!pending.value) return;
   try {
     await api.deleteRouteRule(pending.value.id);
-    show("规则已从草稿中删除，当前核心不受影响");
+    show(translate("规则已从草稿中删除，当前核心不受影响"));
     pending.value = null;
     await load();
   } catch (e: any) {
-    show(`规则删除失败: ${e.message}`, "error");
+    show(translate("规则删除失败: {0}", e.message), "error");
   }
 }
 async function reorderRules(ids: number[]) {
@@ -369,10 +379,10 @@ async function reorderRules(ids: number[]) {
   ++loadVersion;
   try {
     await api.reorderRouteRules(ids);
-    show("规则顺序已保存");
+    show(translate("规则顺序已保存"));
   } catch (e: any) {
     rules.value = previous;
-    show(`规则排序失败: ${e.message}`, "error");
+    show(translate("规则排序失败: {0}", e.message), "error");
   } finally {
     ruleOrderSaving.value = false;
     await load();
@@ -382,9 +392,9 @@ async function shareRules() {
   try {
     const result = await api.shareRouteRules();
     await writeClipboardText(result.code);
-    show(`规则分享码已复制，共 ${result.rule_count} 条自定义规则`);
+    show(translate("规则分享码已复制，共 {0} 条自定义规则", result.rule_count));
   } catch (e: any) {
-    show(`规则分享失败: ${e.message}`, "error");
+    show(translate("规则分享失败: {0}", e.message), "error");
   }
 }
 function openImport() {
@@ -396,12 +406,18 @@ async function importRules() {
   importing.value = true;
   try {
     const result = await api.importRouteRules(importCode.value);
-    show(`规则导入完成：新增 ${result.created}，更新 ${result.updated}`);
+    show(
+      translate(
+        "规则导入完成：新增 {0}，更新 {1}",
+        result.created,
+        result.updated,
+      ),
+    );
     importOpen.value = false;
     importCode.value = "";
     await load();
   } catch (e: any) {
-    show(`规则导入失败: ${e.message}`, "error");
+    show(translate("规则导入失败: {0}", e.message), "error");
   } finally {
     importing.value = false;
   }
@@ -467,23 +483,25 @@ async function saveSub() {
         else await api.createRouteRule(body);
       }
     }
-    show(subEdit.value ? "规则订阅已更新" : "规则订阅已添加");
+    show(
+      subEdit.value ? translate("规则订阅已更新") : translate("规则订阅已添加"),
+    );
     subFormOpen.value = false;
     resetSub();
     await load();
     if (generatedRule) beginNewRuleStrategy(generatedRule);
   } catch (e: any) {
-    show(`规则订阅保存失败: ${e.message}`, "error");
+    show(translate("规则订阅保存失败: {0}", e.message), "error");
   }
 }
 async function deleteSub(x: RouteRuleSubscription) {
   try {
     await api.deleteRouteRuleSubscription(x.id);
     actions.value = null;
-    show("规则订阅已删除");
+    show(translate("规则订阅已删除"));
     await load();
   } catch (e: any) {
-    show(`规则订阅删除失败: ${e.message}`, "error");
+    show(translate("规则订阅删除失败: {0}", e.message), "error");
   }
 }
 async function toggleSub(x: RouteRuleSubscription) {
@@ -492,26 +510,26 @@ async function toggleSub(x: RouteRuleSubscription) {
     actions.value = null;
     await load();
   } catch (e: any) {
-    show(`规则订阅状态更新失败: ${e.message}`, "error");
+    show(translate("规则订阅状态更新失败: {0}", e.message), "error");
   }
 }
 async function syncSub(x: RouteRuleSubscription) {
   try {
     await api.syncRouteRuleSubscription(x.id);
     actions.value = null;
-    show(`${x.name} 已开始更新`);
+    show(translate("{0} 已开始更新", x.name));
     await load();
   } catch (e: any) {
-    show(`规则订阅更新失败: ${e.message}`, "error");
+    show(translate("规则订阅更新失败: {0}", e.message), "error");
   }
 }
 async function syncAll() {
   try {
     await api.syncAllRouteRuleSubscriptions();
-    show("规则订阅已开始全部更新");
+    show(translate("规则订阅已开始全部更新"));
     await load();
   } catch (e: any) {
-    show(`规则订阅批量更新失败: ${e.message}`, "error");
+    show(translate("规则订阅批量更新失败: {0}", e.message), "error");
   }
 }
 async function createRef(x: RouteRuleSubscription, o: string) {
@@ -523,7 +541,7 @@ async function createRef(x: RouteRuleSubscription, o: string) {
         r.values.includes(x.tag),
     )
   )
-    return show("引用规则已存在", "error");
+    return show(translate("引用规则已存在"), "error");
   const body: RouteRuleRequest = {
     name: x.name,
     enabled: x.enabled,
@@ -541,17 +559,17 @@ async function createRef(x: RouteRuleSubscription, o: string) {
   try {
     await api.createRouteRule(body);
     actions.value = null;
-    show("引用规则已生成");
+    show(translate("引用规则已生成"));
     await load();
   } catch (e: any) {
-    show(`引用规则创建失败: ${e.message}`, "error");
+    show(translate("引用规则创建失败: {0}", e.message), "error");
   }
 }
 async function previewSub(x: RouteRuleSubscription) {
   try {
     actions.value = null;
     content.value = {
-      title: `${x.name} 转换结果`,
+      title: translate("{0} 转换结果", x.name),
       content: JSON.stringify(
         await api.getRouteRuleSubscriptionContent(x.id),
         null,
@@ -559,14 +577,14 @@ async function previewSub(x: RouteRuleSubscription) {
       ),
     };
   } catch (e: any) {
-    show(`规则订阅预览失败: ${e.message}`, "error");
+    show(translate("规则订阅预览失败: {0}", e.message), "error");
   }
 }
 async function openRulePreview() {
   try {
     preview.value = await api.previewRouteRules();
   } catch (e: any) {
-    show(`规则预览失败: ${e.message}`, "error");
+    show(translate("规则预览失败: {0}", e.message), "error");
   }
 }
 async function syncGeo(x?: GeoAsset) {
@@ -579,10 +597,10 @@ async function syncGeo(x?: GeoAsset) {
   });
   try {
     x ? await api.syncGeoAsset(x.id) : await api.syncAllGeoAssets();
-    show("Geo 数据库已开始更新");
+    show(translate("Geo 数据库已开始更新"));
     await load();
   } catch (e: any) {
-    show(`Geo 数据库更新失败: ${e.message}`, "error");
+    show(translate("Geo 数据库更新失败: {0}", e.message), "error");
   } finally {
     geoSyncing.value = false;
   }
@@ -597,7 +615,10 @@ useRealtimeSocket((event: WSEvent) => {
       asset.sync_error = data.error ?? "";
     }
     if (data.status === "failed") {
-      show(`Geo 数据库更新失败: ${data.error || "请求失败"}`, "error");
+      show(
+        translate("Geo 数据库更新失败: {0}", data.error || "请求失败"),
+        "error",
+      );
     }
   } else if (event.type === "route_rule_subscription.sync") {
     const subscription = subscriptions.value.find(
@@ -609,22 +630,26 @@ useRealtimeSocket((event: WSEvent) => {
       subscription.sync_error = data.error ?? "";
     }
     if (data.status === "failed") {
-      show(`规则订阅更新失败: ${data.error || "请求失败"}`, "error");
+      show(
+        translate("规则订阅更新失败: {0}", data.error || "请求失败"),
+        "error",
+      );
     } else if (data.status === "updated") {
       void load();
     }
   } else if (event.type === "geo.sync_all" && data.status === "completed") {
     void load();
-    if (data.failed) show(`Geo 数据库更新完成，${data.failed} 项失败`, "error");
+    if (data.failed)
+      show(translate("Geo 数据库更新完成，{0} 项失败", data.failed), "error");
   }
 });
 async function updateGeo(x: GeoAsset, b: any) {
   try {
     await api.updateGeoAsset(x.id, b);
-    show(`${x.name} 自动更新设置已保存`);
+    show(translate("{0} 自动更新设置已保存", x.name));
     await load();
   } catch (e: any) {
-    show(`Geo 自动更新设置保存失败: ${e.message}`, "error");
+    show(translate("Geo 自动更新设置保存失败: {0}", e.message), "error");
   }
 }
 onMounted(() => {
@@ -637,9 +662,11 @@ onBeforeUnmount(() => clearInterval(poll));
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader title="规则管理" />
+    <PageHeader :title="translate('规则管理')" />
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <div v-if="loading" class="py-20 text-center">加载中...</div>
+    <div v-if="loading" class="py-20 text-center">
+      {{ translate("加载中...") }}
+    </div>
     <template v-else
       ><GeoDatabaseSection
         :geo-assets="geoAssets"
@@ -735,45 +762,60 @@ onBeforeUnmount(() => clearInterval(poll));
     <Modal
       :open="!!detailRule"
       :title="
-        detailRule ? `规则详情：${ruleDisplayName(detailRule)}` : '规则详情'
+        detailRule
+          ? translate('规则详情：{0}', ruleDisplayName(detailRule))
+          : translate('规则详情')
       "
       size="lg"
       @close="detailRule = null"
     >
       <div v-if="detailRule" class="grid gap-4 text-sm md:grid-cols-2">
         <div class="rounded-lg bg-[var(--bg-base)] p-3">
-          <span class="text-[var(--text-tertiary)]">类型</span>
+          <span class="text-[var(--text-tertiary)]">{{
+            translate("类型")
+          }}</span>
           <p class="mt-1 font-mono">
             {{
               isFinalStrategyRule(detailRule)
-                ? "最终规则"
+                ? translate("最终规则")
                 : detailRule.rule_type
             }}
           </p>
         </div>
         <div class="rounded-lg bg-[var(--bg-base)] p-3">
-          <span class="text-[var(--text-tertiary)]">命中后动作</span>
+          <span class="text-[var(--text-tertiary)]">{{
+            translate("命中后动作")
+          }}</span>
           <p class="mt-1 font-mono">{{ detailRule.outbound }}</p>
         </div>
         <div class="rounded-lg bg-[var(--bg-base)] p-3">
-          <span class="text-[var(--text-tertiary)]">状态</span>
-          <p class="mt-1">{{ detailRule.enabled ? "启用" : "停用" }}</p>
+          <span class="text-[var(--text-tertiary)]">{{
+            translate("状态")
+          }}</span>
+          <p class="mt-1">
+            {{ detailRule.enabled ? translate("启用") : translate("停用") }}
+          </p>
         </div>
         <div class="rounded-lg bg-[var(--bg-base)] p-3">
-          <span class="text-[var(--text-tertiary)]">排序 / 反向</span>
+          <span class="text-[var(--text-tertiary)]">{{
+            translate("排序 / 反向")
+          }}</span>
           <p class="mt-1">
-            {{ detailRule.priority }} / {{ detailRule.invert ? "是" : "否" }}
+            {{ detailRule.priority }} /
+            {{ detailRule.invert ? translate("是") : translate("否") }}
           </p>
         </div>
         <div
           class="rounded-lg border border-[var(--border-default)] bg-[var(--bg-base)] p-3 md:col-span-2"
         >
-          <span class="text-[var(--text-tertiary)]">匹配值</span>
+          <span class="text-[var(--text-tertiary)]">{{
+            translate("匹配值")
+          }}</span>
           <pre
             class="mt-2 max-h-[50vh] overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5 text-[var(--text-primary)]"
             >{{
               isFinalStrategyRule(detailRule)
-                ? "未匹配流量"
+                ? translate("未匹配流量")
                 : detailRule.values.join("\n") || "-"
             }}</pre>
         </div>
@@ -781,7 +823,7 @@ onBeforeUnmount(() => clearInterval(poll));
     </Modal>
     <Modal
       :open="!!(preview || content)"
-      :title="content?.title || '规则 JSON 预览'"
+      :title="content?.title || translate('规则 JSON 预览')"
       size="lg"
       @close="
         preview = null;
@@ -790,7 +832,9 @@ onBeforeUnmount(() => clearInterval(poll));
     >
       <template #title>
         <span class="flex items-center gap-2">
-          <FileJson2 :size="18" />{{ content?.title || "规则 JSON 预览" }}
+          <FileJson2 :size="18" />{{
+            content?.title || translate("规则 JSON 预览")
+          }}
         </span>
       </template>
       <textarea
@@ -803,8 +847,10 @@ onBeforeUnmount(() => clearInterval(poll));
     </Modal>
     <ConfirmDialog
       :open="!!pending"
-      title="删除规则"
-      :message="pending ? `确定要删除规则「${pending.name}」吗？` : ''"
+      :title="translate('删除规则')"
+      :message="
+        pending ? translate('确定要删除规则「{0}」吗？', pending.name) : ''
+      "
       danger
       @confirm="removeRule"
       @cancel="pending = null"

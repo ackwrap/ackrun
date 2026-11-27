@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, reactive, watch } from "vue";
 import { Plus } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -93,11 +94,11 @@ function save() {
     !form.username.trim() ||
     !form.credential_id
   ) {
-    emit("invalid", "请填写主机名称、地址、用户名并选择凭据");
+    emit("invalid", translate("请填写主机名称、地址、用户名并选择凭据"));
     return;
   }
   if (form.connection_mode === "node_exposure" && !form.node_exposure_id) {
-    emit("invalid", "请选择节点入口");
+    emit("invalid", translate("请选择节点入口"));
     return;
   }
   emit("save", {
@@ -141,47 +142,49 @@ watch(
 <template>
   <Modal
     :open="open"
-    :title="editing ? '编辑 SSH 主机' : '新增 SSH 主机'"
+    :title="editing ? translate('编辑 SSH 主机') : translate('新增 SSH 主机')"
     size="lg"
     :closable="!saving"
     @close="!saving && $emit('close')"
   >
     <div class="grid gap-4 sm:grid-cols-2">
       <label>
-        <span class="aw-modal-label text-xs">名称</span>
+        <span class="aw-modal-label text-xs">{{ translate("名称") }}</span>
         <input
           v-model="form.name"
           class="aw-input mt-1 w-full"
           maxlength="128"
-          placeholder="生产服务器"
+          :placeholder="translate('生产服务器')"
         />
       </label>
       <label>
-        <span class="aw-modal-label text-xs">分组</span>
+        <span class="aw-modal-label text-xs">{{ translate("分组") }}</span>
         <input
           v-model="form.group_name"
           class="aw-input mt-1 w-full"
           maxlength="128"
-          placeholder="可选"
+          :placeholder="translate('可选')"
         />
       </label>
       <label>
-        <span class="aw-modal-label text-xs">主机地址</span>
+        <span class="aw-modal-label text-xs">{{ translate("主机地址") }}</span>
         <input
           v-model="form.host"
           class="aw-input mt-1 w-full font-mono"
           autocomplete="off"
           :disabled="!!editing?.host_hidden"
-          :placeholder="editing?.host_hidden ? editing.host : '域名或 IP'"
+          :placeholder="
+            editing?.host_hidden ? editing.host : translate('域名或 IP')
+          "
         />
         <span
           v-if="editing?.host_hidden"
           class="mt-1 block text-xs text-[var(--text-tertiary)]"
-          >保留原地址；修改地址前请关闭 IP 隐藏。</span
+          >{{ translate("保留原地址；修改地址前请关闭 IP 隐藏。") }}</span
         >
       </label>
       <label>
-        <span class="aw-modal-label text-xs">端口</span>
+        <span class="aw-modal-label text-xs">{{ translate("端口") }}</span>
         <input
           v-model.number="form.port"
           class="aw-input mt-1 w-full"
@@ -191,7 +194,7 @@ watch(
         />
       </label>
       <label>
-        <span class="aw-modal-label text-xs">用户名</span>
+        <span class="aw-modal-label text-xs">{{ translate("用户名") }}</span>
         <input
           v-model="form.username"
           class="aw-input mt-1 w-full"
@@ -200,43 +203,51 @@ watch(
       </label>
       <div>
         <div class="flex items-center justify-between gap-3">
-          <span class="aw-modal-label text-xs">凭据</span>
+          <span class="aw-modal-label text-xs">{{ translate("凭据") }}</span>
           <button
             type="button"
             class="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:text-[var(--color-primary-hover)]"
             @click="$emit('createCredential')"
           >
-            <Plus :size="13" />新建凭据
+            <Plus :size="13" />{{ translate("新建凭据") }}
           </button>
         </div>
         <select
           v-model.number="form.credential_id"
           class="aw-input mt-1 w-full"
-          aria-label="凭据"
+          :aria-label="translate('凭据')"
         >
           <option :value="0" disabled>
-            {{ credentials.length ? "请选择" : "暂无凭据，请先新建" }}
+            {{
+              credentials.length
+                ? translate("请选择")
+                : translate("暂无凭据，请先新建")
+            }}
           </option>
           <option v-for="item in credentials" :key="item.id" :value="item.id">
             {{ item.name }} ·
-            {{ item.auth_type === "password" ? "密码" : "私钥" }}
+            {{
+              item.auth_type === "password"
+                ? translate("密码")
+                : translate("私钥")
+            }}
           </option>
         </select>
       </div>
       <label>
-        <span class="aw-modal-label text-xs">连接路径</span>
+        <span class="aw-modal-label text-xs">{{ translate("连接路径") }}</span>
         <select v-model="form.connection_mode" class="aw-input mt-1 w-full">
-          <option value="direct">直连</option>
-          <option value="node_exposure">通过节点入口</option>
+          <option value="direct">{{ translate("直连") }}</option>
+          <option value="node_exposure">{{ translate("通过节点入口") }}</option>
         </select>
       </label>
       <label v-if="form.connection_mode === 'node_exposure'">
-        <span class="aw-modal-label text-xs">节点入口</span>
+        <span class="aw-modal-label text-xs">{{ translate("节点入口") }}</span>
         <select
           v-model.number="form.node_exposure_id"
           class="aw-input mt-1 w-full"
         >
-          <option :value="0" disabled>请选择</option>
+          <option :value="0" disabled>{{ translate("请选择") }}</option>
           <option
             v-for="item in enabledExposures"
             :key="item.id"
@@ -248,40 +259,48 @@ watch(
         </select>
       </label>
       <label>
-        <span class="aw-modal-label text-xs">终端类型</span>
+        <span class="aw-modal-label text-xs">{{ translate("终端类型") }}</span>
         <input
           v-model="form.terminal_type"
           class="aw-input mt-1 w-full font-mono"
         />
       </label>
       <label>
-        <span class="aw-modal-label text-xs">标签</span>
+        <span class="aw-modal-label text-xs">{{ translate("标签") }}</span>
         <input
           v-model="form.tags"
           class="aw-input mt-1 w-full"
-          placeholder="逗号分隔"
+          :placeholder="translate('逗号分隔')"
         />
       </label>
       <label class="sm:col-span-2">
-        <span class="aw-modal-label text-xs">备注</span>
+        <span class="aw-modal-label text-xs">{{ translate("备注") }}</span>
         <textarea
           v-model="form.notes"
           class="aw-input mt-1 min-h-20 w-full resize-y"
         />
       </label>
       <label class="flex items-center gap-2 text-sm sm:col-span-2">
-        <input v-model="form.enabled" type="checkbox" />允许连接
+        <input v-model="form.enabled" type="checkbox" />{{
+          translate("允许连接")
+        }}
       </label>
     </div>
     <p
       v-if="form.connection_mode === 'node_exposure'"
       class="mt-4 rounded-[var(--radius-lg)] bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--text-secondary)]"
     >
-      节点入口或核心不可用时连接会明确失败，不会静默回退直连。
+      {{
+        translate("节点入口或核心不可用时连接会明确失败，不会静默回退直连。")
+      }}
     </p>
     <template #footer>
-      <Button :disabled="saving" @click="$emit('close')">取消</Button>
-      <Button variant="primary" :loading="saving" @click="save">保存</Button>
+      <Button :disabled="saving" @click="$emit('close')">{{
+        translate("取消")
+      }}</Button>
+      <Button variant="primary" :loading="saving" @click="save">{{
+        translate("保存")
+      }}</Button>
     </template>
   </Modal>
 </template>

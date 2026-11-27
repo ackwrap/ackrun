@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import { GripVertical, LockKeyhole, Plus, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -113,18 +114,36 @@ const types = [
   ],
   strategies = ["prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"],
   presets = [
-    ["阿里 DoH", "dns_ali", "https", "https://dns.alidns.com/dns-query", ""],
-    ["阿里 DNS UDP", "dns_ali_udp", "udp", "223.5.5.5", ""],
-    ["阿里 DNS UDP 备用", "dns_ali_udp_2", "udp", "223.6.6.6", ""],
     [
-      "腾讯 DNSPod DoH",
+      translate("阿里 DoH"),
+      "dns_ali",
+      "https",
+      "https://dns.alidns.com/dns-query",
+      "",
+    ],
+    [translate("阿里 DNS UDP"), "dns_ali_udp", "udp", "223.5.5.5", ""],
+    [translate("阿里 DNS UDP 备用"), "dns_ali_udp_2", "udp", "223.6.6.6", ""],
+    [
+      translate("腾讯 DNSPod DoH"),
       "dns_tencent",
       "https",
       "https://doh.pub/dns-query",
       "",
     ],
-    ["腾讯 DNSPod UDP", "dns_tencent_udp", "udp", "119.29.29.29", ""],
-    ["腾讯 DNSPod UDP 备用", "dns_tencent_udp_2", "udp", "119.28.28.28", ""],
+    [
+      translate("腾讯 DNSPod UDP"),
+      "dns_tencent_udp",
+      "udp",
+      "119.29.29.29",
+      "",
+    ],
+    [
+      translate("腾讯 DNSPod UDP 备用"),
+      "dns_tencent_udp_2",
+      "udp",
+      "119.28.28.28",
+      "",
+    ],
     [
       "Cloudflare DoH",
       "dns_cloudflare",
@@ -147,10 +166,10 @@ const types = [
       "proxy",
     ],
     ["114 DNS UDP", "dns_114", "udp", "114.114.114.114", ""],
-    ["百度 DNS UDP", "dns_baidu", "udp", "180.76.76.76", ""],
-    ["移动 DNS UDP", "dns_mobile", "udp", "211.136.192.6", ""],
-    ["联通 DNS UDP", "dns_unicom", "udp", "123.125.81.6", ""],
-    ["电信 DNS UDP", "dns_telecom", "udp", "202.96.128.86", ""],
+    [translate("百度 DNS UDP"), "dns_baidu", "udp", "180.76.76.76", ""],
+    [translate("移动 DNS UDP"), "dns_mobile", "udp", "211.136.192.6", ""],
+    [translate("联通 DNS UDP"), "dns_unicom", "udp", "123.125.81.6", ""],
+    [translate("电信 DNS UDP"), "dns_telecom", "udp", "202.96.128.86", ""],
   ],
   preset = ref(0);
 async function request(url: string, init?: RequestInit) {
@@ -178,7 +197,8 @@ async function load() {
     collections.value = Array.isArray(d) ? d : [];
     Object.assign(global.value, c || {});
   } catch (e: any) {
-    if (revision === loadRevision) show(`加载失败: ${e.message}`, "error");
+    if (revision === loadRevision)
+      show(translate("加载失败: {0}", e.message), "error");
   } finally {
     if (revision === loadRevision) loading.value = false;
   }
@@ -199,7 +219,7 @@ const detours = computed(() => [
         .map((k) => `${k}: ${JSON.stringify(x[k])}`)
         .join(", ");
     } catch {
-      return "(空)";
+      return translate("(空)");
     }
   };
 function hasLegacyOutboundCondition(rule: Rule) {
@@ -230,10 +250,10 @@ async function saveGlobal() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(global.value),
     });
-    show("DNS 设置已保存，重新生成并应用配置后生效");
+    show(translate("DNS 设置已保存，重新生成并应用配置后生效"));
     await load();
   } catch (e: any) {
-    show(`保存失败: ${e.message}`, "error");
+    show(translate("保存失败: {0}", e.message), "error");
   } finally {
     globalSaving.value = false;
   }
@@ -262,11 +282,11 @@ async function saveServer() {
         body: JSON.stringify({ ...s, options: {} }),
       },
     );
-    show(s.id ? "DNS 服务器已更新" : "DNS 服务器已添加");
+    show(s.id ? translate("DNS 服务器已更新") : translate("DNS 服务器已添加"));
     serverForm.value = null;
     await load();
   } catch (e: any) {
-    show(`保存失败: ${e.message}`, "error");
+    show(translate("保存失败: {0}", e.message), "error");
   }
 }
 async function addPreset() {
@@ -284,20 +304,20 @@ async function addPreset() {
         options: {},
       }),
     });
-    show(`${x[0]} 已加入`);
+    show(translate("{0} 已加入", x[0]));
     await load();
   } catch (e: any) {
-    show(`加入内置 Server 失败: ${e.message}`, "error");
+    show(translate("加入内置 Server 失败: {0}", e.message), "error");
   }
 }
 async function removeServer(s: Server) {
-  if (confirm(`确定删除 DNS 服务器 "${s.tag}" 吗？`)) {
+  if (confirm(translate('确定删除 DNS 服务器 "{0}" 吗？', s.tag))) {
     try {
       await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
-      show("DNS 服务器已删除");
+      show(translate("DNS 服务器已删除"));
       await load();
     } catch (e: any) {
-      show(`删除失败: ${e.message}`, "error");
+      show(translate("删除失败: {0}", e.message), "error");
     }
   }
 }
@@ -310,7 +330,7 @@ async function toggleServer(s: Server) {
     });
     await load();
   } catch (e: any) {
-    show(`状态更新失败: ${e.message}`, "error");
+    show(translate("状态更新失败: {0}", e.message), "error");
   }
 }
 function swapped<T>(items: T[], index: number, direction: -1 | 1) {
@@ -346,7 +366,7 @@ async function reorderServers(ids: number[]) {
     });
   } catch (e: any) {
     servers.value = previous;
-    show(`DNS Server 排序失败: ${e.message}`, "error");
+    show(translate("DNS Server 排序失败: {0}", e.message), "error");
   } finally {
     serverOrderPending.value = false;
     await load();
@@ -377,7 +397,7 @@ async function moveRule(index: number, direction: -1 | 1) {
       body: JSON.stringify(next.map((item) => item.id)),
     });
   } catch (e: any) {
-    show(`DNS 规则排序失败: ${e.message}`, "error");
+    show(translate("DNS 规则排序失败: {0}", e.message), "error");
     await load();
   } finally {
     ruleOrderPending.value = false;
@@ -418,15 +438,15 @@ async function saveRule() {
     },
     rewriteTTL = Number(f.rewrite_ttl || 0);
   if (!f.server) {
-    show("请选择 DNS Server", "error");
+    show(translate("请选择 DNS Server"), "error");
     return;
   }
   if (!v.length && f.condition_type !== "clash_mode") {
-    show("请填写至少一个匹配值", "error");
+    show(translate("请填写至少一个匹配值"), "error");
     return;
   }
   if (!Number.isInteger(rewriteTTL) || rewriteTTL < 0) {
-    show("Rewrite TTL 必须是大于或等于 0 的整数", "error");
+    show(translate("Rewrite TTL 必须是大于或等于 0 的整数"), "error");
     return;
   }
   ruleSaving.value = true;
@@ -445,23 +465,23 @@ async function saveRule() {
         client_subnet: f.client_subnet,
       }),
     });
-    show(f.id ? "DNS 规则已更新" : "DNS 规则已添加");
+    show(f.id ? translate("DNS 规则已更新") : translate("DNS 规则已添加"));
     ruleForm.value = null;
     await load();
   } catch (e: any) {
-    show(`保存失败: ${e.message}`, "error");
+    show(translate("保存失败: {0}", e.message), "error");
   } finally {
     ruleSaving.value = false;
   }
 }
 async function removeRule(r: Rule) {
-  if (confirm("确定删除此 DNS 规则吗？")) {
+  if (confirm(translate("确定删除此 DNS 规则吗？"))) {
     try {
       await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
-      show("DNS 规则已删除");
+      show(translate("DNS 规则已删除"));
       await load();
     } catch (e: any) {
-      show(`删除失败: ${e.message}`, "error");
+      show(translate("删除失败: {0}", e.message), "error");
     }
   }
 }
@@ -478,16 +498,18 @@ async function toggleRule(r: Rule) {
     });
     await load();
   } catch (e: any) {
-    show(`状态更新失败: ${e.message}`, "error");
+    show(translate("状态更新失败: {0}", e.message), "error");
   }
 }
 onMounted(load);
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader title="DNS 管理" />
+    <PageHeader :title="translate('DNS 管理')" />
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <div v-if="loading" class="py-20 text-center">加载中...</div>
+    <div v-if="loading" class="py-20 text-center">
+      {{ translate("加载中...") }}
+    </div>
     <template v-else
       ><div class="grid gap-4 lg:grid-cols-2">
         <DNSGlobalSettingsCard
@@ -512,7 +534,7 @@ onMounted(load);
         class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
       >
         <header class="flex flex-wrap items-center justify-between gap-3">
-          <h3 class="font-semibold">DNS 服务器</h3>
+          <h3 class="font-semibold">{{ translate("DNS 服务器") }}</h3>
           <div class="flex flex-wrap items-center gap-2">
             <select v-model.number="preset">
               <option v-for="(x, i) in presets" :value="i">
@@ -523,13 +545,13 @@ onMounted(load);
               class="aw-action-button aw-action-neutral"
               @click="addPreset"
             >
-              加入内置 Server
+              {{ translate("加入内置 Server") }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
               @click="newServer"
             >
-              <Plus :size="13" />新增 Server
+              <Plus :size="13" />{{ translate("新增 Server") }}
             </button>
           </div>
         </header>
@@ -540,18 +562,20 @@ onMounted(load);
           <table class="aw-data-table aw-mobile-table min-w-[760px]">
             <thead>
               <tr>
-                <th>排序</th>
+                <th>{{ translate("排序") }}</th>
                 <th>Tag</th>
-                <th>类型</th>
-                <th>地址</th>
+                <th>{{ translate("类型") }}</th>
+                <th>{{ translate("地址") }}</th>
                 <th>Detour</th>
-                <th>状态</th>
-                <th>操作</th>
+                <th>{{ translate("状态") }}</th>
+                <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
             <tbody :ref="setServerTableBody">
               <tr v-if="!servers.length && !global.fakeip_enabled">
-                <td colspan="7" class="py-10 text-center">暂无 DNS 服务器</td>
+                <td colspan="7" class="py-10 text-center">
+                  {{ translate("暂无 DNS 服务器") }}
+                </td>
               </tr>
               <tr
                 v-for="s in displayServers"
@@ -559,14 +583,14 @@ onMounted(load);
                 :data-sort-id="s.id"
                 :class="{ 'aw-sort-placeholder': draggingServerID === s.id }"
               >
-                <td data-label="排序">
+                <td :data-label="translate('排序')">
                   <button
                     v-if="!isLegacyFakeIPServer(s)"
                     type="button"
                     class="aw-action-button aw-action-neutral !h-7 !w-7 touch-none select-none !px-0 cursor-grab active:cursor-grabbing"
                     :disabled="serverOrderPending"
-                    title="上下拖动排序，也可使用方向键"
-                    :aria-label="`调整 ${s.tag} 的顺序`"
+                    :title="translate('上下拖动排序，也可使用方向键')"
+                    :aria-label="translate('调整 {0} 的顺序', s.tag)"
                     @pointerdown="startServerSort($event, s)"
                     @keydown="serverSortKeydown($event, s)"
                     @dragstart.prevent
@@ -577,8 +601,8 @@ onMounted(load);
                     v-else
                     role="img"
                     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-light)] text-[var(--text-tertiary)]"
-                    aria-label="旧版 FakeIP 不参与排序"
-                    title="旧版 FakeIP 不参与排序"
+                    :aria-label="translate('旧版 FakeIP 不参与排序')"
+                    :title="translate('旧版 FakeIP 不参与排序')"
                   >
                     <LockKeyhole :size="13" aria-hidden="true" />
                   </span>
@@ -591,23 +615,23 @@ onMounted(load);
                   <small
                     v-if="isLegacyFakeIPServer(s)"
                     class="ml-2 rounded-full bg-[var(--button-secondary-bg)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
-                    >旧版</small
+                    >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td data-label="类型">{{ s.server_type }}</td>
+                <td :data-label="translate('类型')">{{ s.server_type }}</td>
                 <td
-                  data-label="地址"
+                  :data-label="translate('地址')"
                   class="aw-mobile-wide max-w-[420px] truncate"
                   :title="s.address"
                 >
                   {{ s.address }}
                 </td>
                 <td data-label="Detour">{{ s.detour || "-" }}</td>
-                <td data-label="状态">
+                <td :data-label="translate('状态')">
                   <span
                     v-if="isLegacyFakeIPServer(s)"
                     class="text-xs text-[var(--color-warning)]"
-                    >不参与生成</span
+                    >{{ translate("不参与生成") }}</span
                   >
                   <button
                     v-else
@@ -617,7 +641,7 @@ onMounted(load);
                     "
                     @click="toggleServer(s)"
                   >
-                    {{ s.enabled ? "启用" : "停用" }}
+                    {{ s.enabled ? translate("启用") : translate("停用") }}
                   </button>
                 </td>
                 <td class="aw-mobile-actions">
@@ -627,23 +651,23 @@ onMounted(load);
                       class="aw-action-button aw-action-neutral"
                       @click="serverForm = { ...s }"
                     >
-                      编辑</button
+                      {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
                       @click="removeServer(s)"
                     >
-                      <Trash2 :size="13" />删除
+                      <Trash2 :size="13" />{{ translate("删除") }}
                     </button>
                   </div>
                 </td>
               </tr>
               <tr v-if="global.fakeip_enabled">
-                <td data-label="排序">
+                <td :data-label="translate('排序')">
                   <span
                     role="img"
                     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-light)] text-[var(--text-tertiary)]"
-                    aria-label="系统 FakeIP 固定在末位"
-                    title="系统 FakeIP 固定在末位"
+                    :aria-label="translate('系统 FakeIP 固定在末位')"
+                    :title="translate('系统 FakeIP 固定在末位')"
                   >
                     <LockKeyhole :size="13" aria-hidden="true" />
                   </span>
@@ -655,12 +679,12 @@ onMounted(load);
                   fakeip
                   <small
                     class="ml-2 rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
-                    >系统</small
+                    >{{ translate("系统") }}</small
                   >
                 </td>
-                <td data-label="类型">fakeip</td>
+                <td :data-label="translate('类型')">fakeip</td>
                 <td
-                  data-label="地址"
+                  :data-label="translate('地址')"
                   class="aw-mobile-wide max-w-[420px] truncate"
                   :title="`${global.fakeip_inet4_range} / ${global.fakeip_inet6_range}`"
                 >
@@ -668,15 +692,15 @@ onMounted(load);
                   {{ global.fakeip_inet6_range }}
                 </td>
                 <td data-label="Detour">-</td>
-                <td data-label="状态">
-                  <span class="text-xs text-[var(--color-success)]"
-                    >按模式启用</span
-                  >
+                <td :data-label="translate('状态')">
+                  <span class="text-xs text-[var(--color-success)]">{{
+                    translate("按模式启用")
+                  }}</span>
                 </td>
                 <td
                   class="aw-mobile-actions text-xs text-[var(--text-tertiary)]"
                 >
-                  只读
+                  {{ translate("只读") }}
                 </td>
               </tr>
             </tbody>
@@ -690,34 +714,39 @@ onMounted(load);
       >
         <header class="flex items-center justify-between gap-3">
           <div>
-            <h3 class="font-semibold">DNS 规则</h3>
+            <h3 class="font-semibold">{{ translate("DNS 规则") }}</h3>
             <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-              从上到下匹配，适合配置国内、局域网等需要真实 IP 的例外；FakeIP
-              系统兜底规则始终位于这些显式规则之后。
+              {{
+                translate(
+                  "从上到下匹配，适合配置国内、局域网等需要真实 IP 的例外；FakeIP 系统兜底规则始终位于这些显式规则之后。",
+                )
+              }}
             </p>
           </div>
           <button class="aw-action-button aw-action-neutral" @click="newRule">
-            <Plus :size="13" />新增规则
+            <Plus :size="13" />{{ translate("新增规则") }}
           </button>
         </header>
         <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
           <table class="aw-data-table aw-mobile-table min-w-[760px]">
             <thead>
               <tr>
-                <th>排序</th>
-                <th>匹配条件</th>
-                <th>DNS 服务器</th>
-                <th>禁用缓存</th>
-                <th>状态</th>
-                <th>操作</th>
+                <th>{{ translate("排序") }}</th>
+                <th>{{ translate("匹配条件") }}</th>
+                <th>{{ translate("DNS 服务器") }}</th>
+                <th>{{ translate("禁用缓存") }}</th>
+                <th>{{ translate("状态") }}</th>
+                <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="!matchingRules.length && !global.fakeip_enabled">
-                <td colspan="6" class="py-10 text-center">暂无 DNS 规则</td>
+                <td colspan="6" class="py-10 text-center">
+                  {{ translate("暂无 DNS 规则") }}
+                </td>
               </tr>
               <tr v-for="(r, i) in matchingRules" :key="r.id">
-                <td data-label="排序">
+                <td :data-label="translate('排序')">
                   <OrderButtons
                     :up-disabled="
                       ruleOrderPending ||
@@ -736,7 +765,7 @@ onMounted(load);
                   />
                 </td>
                 <td
-                  data-label="匹配条件"
+                  :data-label="translate('匹配条件')"
                   class="aw-mobile-wide max-w-[520px] truncate"
                   :title="conditionText(r)"
                 >
@@ -744,18 +773,18 @@ onMounted(load);
                   <small
                     v-if="isLegacyFakeIPRule(r)"
                     class="ml-2 rounded-full bg-[var(--button-secondary-bg)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
-                    >旧版</small
+                    >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td data-label="DNS 服务器">{{ r.server }}</td>
-                <td data-label="禁用缓存">
-                  {{ r.disable_cache ? "是" : "否" }}
+                <td :data-label="translate('DNS 服务器')">{{ r.server }}</td>
+                <td :data-label="translate('禁用缓存')">
+                  {{ r.disable_cache ? translate("是") : translate("否") }}
                 </td>
-                <td data-label="状态">
+                <td :data-label="translate('状态')">
                   <span
                     v-if="isLegacyFakeIPRule(r)"
                     class="text-xs text-[var(--color-warning)]"
-                    >不参与生成</span
+                    >{{ translate("不参与生成") }}</span
                   >
                   <button
                     v-else
@@ -765,7 +794,7 @@ onMounted(load);
                     "
                     @click="toggleRule(r)"
                   >
-                    {{ r.enabled ? "启用" : "停用" }}
+                    {{ r.enabled ? translate("启用") : translate("停用") }}
                   </button>
                 </td>
                 <td class="aw-mobile-actions">
@@ -775,40 +804,42 @@ onMounted(load);
                       class="aw-action-button aw-action-neutral"
                       @click="editRule(r)"
                     >
-                      编辑</button
+                      {{ translate("编辑") }}</button
                     ><button
                       class="aw-action-button aw-action-danger"
                       @click="removeRule(r)"
                     >
-                      删除
+                      {{ translate("删除") }}
                     </button>
                   </div>
                 </td>
               </tr>
               <tr v-if="global.fakeip_enabled">
-                <td data-label="排序">
+                <td :data-label="translate('排序')">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
-                    >系统</span
+                    >{{ translate("系统") }}</span
                   >
                 </td>
                 <td
-                  data-label="匹配条件"
+                  :data-label="translate('匹配条件')"
                   class="aw-mobile-wide max-w-[520px] truncate"
                 >
                   query_type: ["A", "AAAA"]
                 </td>
-                <td data-label="DNS 服务器">fakeip</td>
-                <td data-label="禁用缓存">否</td>
-                <td data-label="状态">
-                  <span class="text-xs text-[var(--color-success)]"
-                    >按模式启用</span
-                  >
+                <td :data-label="translate('DNS 服务器')">fakeip</td>
+                <td :data-label="translate('禁用缓存')">
+                  {{ translate("否") }}
+                </td>
+                <td :data-label="translate('状态')">
+                  <span class="text-xs text-[var(--color-success)]">{{
+                    translate("按模式启用")
+                  }}</span>
                 </td>
                 <td
                   class="aw-mobile-actions text-xs text-[var(--text-tertiary)]"
                 >
-                  只读
+                  {{ translate("只读") }}
                 </td>
               </tr>
             </tbody>

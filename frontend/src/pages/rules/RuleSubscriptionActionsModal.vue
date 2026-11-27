@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import {
   Cloud,
   Edit3,
@@ -60,7 +61,7 @@ defineEmits<{
         class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <h4 class="mb-3 flex items-center gap-2 font-medium">
-          <Route :size="15" />生成引用规则
+          <Route :size="15" />{{ translate("生成引用规则") }}
         </h4>
         <div class="grid gap-2">
           <button
@@ -78,20 +79,20 @@ defineEmits<{
         class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <h4 class="mb-3 flex items-center gap-2 font-medium">
-          <FileJson2 :size="15" />内容与更新
+          <FileJson2 :size="15" />{{ translate("内容与更新") }}
         </h4>
         <div class="grid gap-2">
           <button
             class="aw-action-button aw-action-neutral w-full"
             @click="$emit('preview', item)"
           >
-            <FileJson2 :size="13" />预览 JSON
+            <FileJson2 :size="13" />{{ translate("预览 JSON") }}
           </button>
           <button
             class="aw-action-button aw-action-neutral w-full"
             @click="$emit('sync', item)"
           >
-            <RefreshCw :size="13" />立即同步
+            <RefreshCw :size="13" />{{ translate("立即同步") }}
           </button>
         </div>
       </section>
@@ -100,26 +101,28 @@ defineEmits<{
         class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <h4 class="mb-3 flex items-center gap-2 font-medium">
-          <Edit3 :size="15" />订阅管理
+          <Edit3 :size="15" />{{ translate("订阅管理") }}
         </h4>
         <div class="grid gap-2">
           <button
             class="aw-action-button aw-action-neutral w-full"
             @click="$emit('toggle', item)"
           >
-            <Power :size="13" />{{ item.enabled ? "停用" : "启用" }}
+            <Power :size="13" />{{
+              item.enabled ? translate("停用") : translate("启用")
+            }}
           </button>
           <button
             class="aw-action-button aw-action-neutral w-full"
             @click="$emit('edit', item)"
           >
-            <Edit3 :size="13" />编辑订阅
+            <Edit3 :size="13" />{{ translate("编辑订阅") }}
           </button>
           <button
             class="aw-action-button aw-action-danger w-full"
             @click="$emit('remove', item)"
           >
-            <Trash2 :size="13" />删除订阅
+            <Trash2 :size="13" />{{ translate("删除订阅") }}
           </button>
         </div>
       </section>

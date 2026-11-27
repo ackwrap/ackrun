@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { api } from "@/services/api";
 import Button from "@/components/ui/Button.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
+import LanguageSettingsPanel from "./settings/LanguageSettingsPanel.vue";
 import ConnectivityResourcesPanel from "./settings/ConnectivityResourcesPanel.vue";
 import GeoIPProvidersPanel from "./settings/GeoIPProvidersPanel.vue";
 import CoreAndGeoSettingsPanel from "./settings/CoreAndGeoSettingsPanel.vue";
@@ -23,11 +25,11 @@ import {
   ShieldOff,
 } from "lucide-vue-next";
 const settingsLinks = [
-  { id: "general", label: "常规设置", icon: Settings },
-  { id: "network", label: "网络与防火墙", icon: ShieldCheck },
-  { id: "bypass", label: "流量排除", icon: ShieldOff },
-  { id: "experimental", label: "实验性功能", icon: FlaskConical },
-  { id: "update", label: "检查更新", icon: RefreshCw },
+  { id: "general", label: translate("常规设置"), icon: Settings },
+  { id: "network", label: translate("网络与防火墙"), icon: ShieldCheck },
+  { id: "bypass", label: translate("流量排除"), icon: ShieldOff },
+  { id: "experimental", label: translate("实验性功能"), icon: FlaskConical },
+  { id: "update", label: translate("检查更新"), icon: RefreshCw },
   { id: "mcp", label: "MCP", icon: Plug },
 ] as const;
 const message = ref(""),
@@ -67,9 +69,9 @@ async function saveNTP() {
       interval: ntpInterval.value,
       detour: ntpDetour.value,
     });
-    notify("NTP 设置已保存（下次生成配置时生效）");
+    notify(translate("NTP 设置已保存（下次生成配置时生效）"));
   } catch (e: any) {
-    notify(`保存失败: ${e.message}`, "error");
+    notify(translate("保存失败: {0}", e.message), "error");
   }
 }
 const input =
@@ -80,8 +82,11 @@ const input =
 <template>
   <Toast :message="message" :type="messageType" @dismiss="message = ''" />
   <div class="space-y-4">
-    <PageHeader title="设置" />
-    <nav class="flex flex-wrap gap-1.5 pb-2" aria-label="设置分类">
+    <PageHeader :title="translate('设置')" />
+    <nav
+      class="flex flex-wrap gap-1.5 pb-2"
+      :aria-label="translate('设置分类')"
+    >
       <RouterLink
         v-for="link in settingsLinks"
         :key="link.id"
@@ -105,6 +110,8 @@ const input =
       v-if="activeTab === 'general'"
       class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2"
     >
+      <LanguageSettingsPanel class="lg:col-span-2" />
+
       <ConnectivityResourcesPanel @notify="notify" />
 
       <GeoIPProvidersPanel @notify="notify" />
@@ -114,34 +121,41 @@ const input =
           <div class="flex items-center gap-2">
             <Clock3 :size="18" class="text-[var(--color-primary)]" />
             <h2 class="font-semibold">
-              NTP 时间同步
+              {{ translate("NTP 时间同步") }}
               <span class="text-xs text-[var(--color-primary)]">sing-box</span>
             </h2>
           </div>
           <label class="flex shrink-0 items-center gap-2 text-xs">
-            启用
+            {{ translate("启用") }}
             <input v-model="ntpEnabled" type="checkbox" />
           </label>
         </div>
         <div class="flex flex-1 flex-col gap-4">
           <p class="text-xs text-[var(--text-secondary)]">
-            保持 sing-box 内部时间准确，Reality、VLESS-XTLS 和 TLS
-            校验场景建议开启。
+            {{
+              translate(
+                "保持 sing-box 内部时间准确，Reality、VLESS-XTLS 和 TLS 校验场景建议开启。",
+              )
+            }}
           </p>
           <div v-if="ntpEnabled" class="grid gap-3 sm:grid-cols-2">
             <label class="text-xs"
-              >NTP 服务器<input v-model="ntpServer" :class="input" /></label
+              >{{ translate("NTP 服务器")
+              }}<input v-model="ntpServer" :class="input" /></label
             ><label class="text-xs"
-              >端口<input
+              >{{ translate("端口")
+              }}<input
                 v-model.number="ntpServerPort"
                 type="number"
                 :class="input" /></label
             ><label class="text-xs"
-              >同步间隔<input v-model="ntpInterval" :class="input" /></label
+              >{{ translate("同步间隔")
+              }}<input v-model="ntpInterval" :class="input" /></label
             ><label class="text-xs"
-              >出站策略<select v-model="ntpDetour" :class="input">
-                <option value="direct">direct - 直连</option>
-                <option value="proxy">proxy - 代理</option>
+              >{{ translate("出站策略")
+              }}<select v-model="ntpDetour" :class="input">
+                <option value="direct">{{ translate("direct - 直连") }}</option>
+                <option value="proxy">{{ translate("proxy - 代理") }}</option>
               </select></label
             >
           </div>
@@ -149,11 +163,11 @@ const input =
             v-if="ntpEnabled"
             class="rounded-[var(--radius-md)] bg-[var(--color-primary-bg)] p-2 text-xs text-[var(--color-primary)]"
           >
-            默认每 30 分钟同步一次；支持 30m、1h。
+            {{ translate("默认每 30 分钟同步一次；支持 30m、1h。") }}
           </div>
-          <Button class="mt-auto self-start" size="sm" @click="saveNTP"
-            >保存 NTP 设置</Button
-          >
+          <Button class="mt-auto self-start" size="sm" @click="saveNTP">{{
+            translate("保存 NTP 设置")
+          }}</Button>
         </div>
       </section>
 

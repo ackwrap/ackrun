@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
@@ -9,8 +10,8 @@ import type { CoreLogEntry, ToolLogEntry, WSEvent } from "@/services/types";
 
 const logSources = {
   core: {
-    label: "核心日志",
-    description: "内嵌核心的入站、出站、路由与 DNS 日志。",
+    label: translate("核心日志"),
+    description: translate("内嵌核心的入站、出站、路由与 DNS 日志。"),
     levels: [
       "all",
       "trace",
@@ -23,8 +24,10 @@ const logSources = {
     ],
   },
   tool: {
-    label: "应用日志",
-    description: "Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。",
+    label: translate("应用日志"),
+    description: translate(
+      "Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。",
+    ),
     levels: ["all", "info", "error"],
   },
 } as const;
@@ -94,7 +97,9 @@ const cachedCount = computed(() =>
 );
 const formatTime = (value: number) =>
   value
-    ? new Date(value).toLocaleTimeString(undefined, { hourCycle: "h23" })
+    ? new Date(value).toLocaleTimeString(displayLocale.value, {
+        hourCycle: "h23",
+      })
     : "--:--:--";
 
 function coreLogIdentity(item: CoreLogEntry) {
@@ -190,7 +195,7 @@ async function loadLogs(tab: LogTab = activeTab.value) {
     }
   } catch (e: any) {
     if (generation === requestGenerations[tab])
-      tabErrors[tab] = e.message || "日志加载失败";
+      tabErrors[tab] = e.message || translate("日志加载失败");
   } finally {
     if (generation === requestGenerations[tab]) loadingTabs[tab] = false;
   }
@@ -242,7 +247,7 @@ async function clearLogs() {
     }
     await loadLogs(tab);
   } catch (e: any) {
-    tabErrors[tab] = e.message || "日志清空失败";
+    tabErrors[tab] = e.message || translate("日志清空失败");
   } finally {
     if (tab === "core") coreClearContext = null;
     else toolClearContext = null;
@@ -266,9 +271,9 @@ const { connected } = useRealtimeSocket((event: WSEvent) => {
 const hasConnected = ref(connected.value);
 const reconnectingAfterDisconnect = ref(false);
 const connectionLabel = computed(() => {
-  if (connected.value) return "实时连接正常";
-  if (hasConnected.value) return "实时连接已断开，正在重连…";
-  return "正在建立实时连接…";
+  if (connected.value) return translate("实时连接正常");
+  if (hasConnected.value) return translate("实时连接已断开，正在重连…");
+  return translate("正在建立实时连接…");
 });
 
 watch(connected, (isConnected, wasConnected) => {
@@ -324,7 +329,7 @@ onMounted(() => void loadLogs());
 
 <template>
   <div class="space-y-4">
-    <PageHeader title="日志" />
+    <PageHeader :title="translate('日志')" />
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
     >
@@ -332,7 +337,7 @@ onMounted(() => void loadLogs());
         <div
           class="flex min-w-0 items-center gap-2 overflow-x-auto"
           role="tablist"
-          aria-label="日志来源"
+          :aria-label="translate('日志来源')"
         >
           <button
             v-for="tab in logTabs"
@@ -354,7 +359,7 @@ onMounted(() => void loadLogs());
           <div
             class="flex flex-wrap items-center gap-2"
             role="group"
-            aria-label="日志级别"
+            :aria-label="translate('日志级别')"
           >
             <button
               v-for="item in activeSource.levels"
@@ -365,7 +370,7 @@ onMounted(() => void loadLogs());
               :aria-pressed="logFilter === item"
               @click="logFilter = item"
             >
-              {{ item === "all" ? "全部" : item }}
+              {{ item === "all" ? translate("全部") : item }}
             </button>
           </div>
           <Button
@@ -374,17 +379,17 @@ onMounted(() => void loadLogs());
             :aria-pressed="autoScroll"
             @click="toggleAutoScroll"
           >
-            {{ autoScroll ? "跟随中" : "跟随" }}
+            {{ autoScroll ? translate("跟随中") : translate("跟随") }}
           </Button>
-          <Button size="sm" @click="loadLogs()">刷新</Button>
+          <Button size="sm" @click="loadLogs()">{{ translate("刷新") }}</Button>
           <Button
             size="sm"
             variant="danger"
-            :aria-label="`清空 ${activeSource.label}`"
+            :aria-label="translate('清空 {0}', activeSource.label)"
             :loading="clearing"
             @click="clearLogs"
           >
-            清空
+            {{ translate("清空") }}
           </Button>
         </div>
       </div>
@@ -392,8 +397,14 @@ onMounted(() => void loadLogs());
         class="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]"
       >
         <p class="w-full">{{ activeSource.description }}</p>
-        <span>已缓存 {{ cachedCount }} 行</span>
-        <span>当前显示 {{ displayLogs.length }} 行</span>
+        <span
+          >{{ translate("已缓存") }} {{ cachedCount }}
+          {{ translate("行") }}</span
+        >
+        <span
+          >{{ translate("当前显示") }} {{ displayLogs.length }}
+          {{ translate("行") }}</span
+        >
         <span
           :class="
             connected
@@ -416,10 +427,14 @@ onMounted(() => void loadLogs());
         @scroll.passive="handleLogScroll"
         @selectstart="pauseAutoScroll"
       >
-        <div v-if="loading" class="py-8 text-center">加载日志...</div>
+        <div v-if="loading" class="py-8 text-center">
+          {{ translate("加载日志...") }}
+        </div>
         <div v-else-if="!displayLogs.length" class="py-8 text-center">
           {{
-            cachedCount ? "没有符合当前级别的日志" : `暂无${activeSource.label}`
+            cachedCount
+              ? translate("没有符合当前级别的日志")
+              : translate("暂无{0}", activeSource.label)
           }}
         </div>
         <div

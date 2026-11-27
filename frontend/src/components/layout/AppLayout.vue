@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
 import { useRoute } from "vue-router";
@@ -19,7 +20,7 @@ const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
 );
 const route = useRoute();
-const pageTitle = computed(() => route.meta.title);
+const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
 const reconcileError = ref("");
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
@@ -63,7 +64,7 @@ function formatDuration(baseSeconds: number | null, syncedAt: number) {
   const clock = [hours, minutes, remainder]
     .map((value) => String(value).padStart(2, "0"))
     .join(":");
-  return days > 0 ? `${days}天 ${clock}` : clock;
+  return days > 0 ? translate("{0}天 {1}", days, clock) : clock;
 }
 
 const runtimeDuration = computed(() =>
@@ -71,7 +72,7 @@ const runtimeDuration = computed(() =>
 );
 const coreRuntimeDuration = computed(() =>
   coreStatus.value && coreStatus.value !== "running"
-    ? "未运行"
+    ? translate("未运行")
     : formatDuration(coreUptimeSeconds.value, coreUptimeSyncedAt.value),
 );
 
@@ -104,7 +105,7 @@ const { connected } = useRealtimeSocket((event) => {
   if (event.type !== "config.reconcile") return;
   const data = event.data as { status?: string; error?: string };
   if (data.status === "failed")
-    reconcileError.value = data.error || "配置自动应用失败";
+    reconcileError.value = data.error || translate("配置自动应用失败");
 });
 
 onMounted(() => {
@@ -153,7 +154,7 @@ onBeforeUnmount(() => {
           ref="navigationTrigger"
           type="button"
           class="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
-          aria-label="打开导航"
+          :aria-label="translate('打开导航')"
           aria-controls="workspace-navigation"
           :aria-expanded="mobileOpen"
           @click="mobileOpen = true"
@@ -170,11 +171,12 @@ onBeforeUnmount(() => {
         >
           <div
             class="aw-header-pill hidden h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 sm:inline-flex"
-            title="AckWrap 后端运行时间"
+            :title="translate('AckWrap 后端运行时间')"
           >
             <Clock3 :size="15" class="text-[var(--text-secondary)]" />
-            <span class="hidden text-xs text-[var(--text-secondary)] md:inline"
-              >运行时间</span
+            <span
+              class="hidden text-xs text-[var(--text-secondary)] md:inline"
+              >{{ translate("运行时间") }}</span
             >
             <span class="font-mono text-xs tabular-nums">{{
               runtimeDuration
@@ -182,11 +184,12 @@ onBeforeUnmount(() => {
           </div>
           <div
             class="aw-header-pill hidden h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 sm:inline-flex"
-            title="sing-box 核心运行时间"
+            :title="translate('sing-box 核心运行时间')"
           >
             <Cpu :size="15" class="text-[var(--text-secondary)]" />
-            <span class="hidden text-xs text-[var(--text-secondary)] lg:inline"
-              >核心运行时间</span
+            <span
+              class="hidden text-xs text-[var(--text-secondary)] lg:inline"
+              >{{ translate("核心运行时间") }}</span
             >
             <span class="font-mono text-xs tabular-nums">{{
               coreRuntimeDuration
@@ -200,7 +203,7 @@ onBeforeUnmount(() => {
             <Sun v-if="theme === 'dark'" :size="15" /><Moon
               v-else
               :size="15"
-            />{{ theme === "dark" ? "白天" : "夜间" }}
+            />{{ theme === "dark" ? translate("白天") : translate("夜间") }}
           </button>
           <div id="control-header-actions" class="aw-header-actions" />
           <span
@@ -213,7 +216,7 @@ onBeforeUnmount(() => {
                   ? 'bg-emerald-400 animate-status-pulse'
                   : 'bg-gray-500'
               "
-            />{{ connected ? "已连接" : "连接中" }}</span
+            />{{ connected ? translate("已连接") : translate("连接中") }}</span
           >
         </div>
       </header>

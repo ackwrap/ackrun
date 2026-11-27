@@ -1,4 +1,6 @@
 import type {
+  DisplayLanguage,
+  LanguageSettings,
   RuntimeResponse,
   RuntimeNetworkStatus,
   ControlSummary,
@@ -124,6 +126,13 @@ export async function requestResponse(
 }
 
 export const api = {
+  getLanguageSettings: (signal?: AbortSignal) =>
+    request<LanguageSettings>("/settings/language", { signal }),
+  setLanguageSettings: (language: DisplayLanguage) =>
+    request<LanguageSettings>("/settings/language", {
+      method: "PUT",
+      body: JSON.stringify({ language }),
+    }),
   getRuntime: () => request<RuntimeResponse>("/runtime"),
   getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
   getControlSummary: (signal?: AbortSignal) =>

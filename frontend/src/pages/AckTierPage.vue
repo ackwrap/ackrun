@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { Play, RefreshCw, Square } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -23,22 +24,22 @@ const authKey = ref("");
 const ownerTrustFile = ref("");
 
 const badges = {
-  running: { status: "running", label: "运行中" },
-  stopped: { status: "stopped", label: "已停止" },
-  reconnecting: { status: "pending", label: "重连中" },
-  error: { status: "error", label: "运行异常" },
-  unsupported: { status: "stopped", label: "当前系统不支持" },
+  running: { status: "running", label: translate("运行中") },
+  stopped: { status: "stopped", label: translate("已停止") },
+  reconnecting: { status: "pending", label: translate("重连中") },
+  error: { status: "error", label: translate("运行异常") },
+  unsupported: { status: "stopped", label: translate("当前系统不支持") },
 } as const;
 const badge = computed(() => {
   if (pending.value === "start")
-    return { status: "pending", label: "启动中" } as const;
+    return { status: "pending", label: translate("启动中") } as const;
   if (pending.value === "stop")
-    return { status: "pending", label: "停止中" } as const;
+    return { status: "pending", label: translate("停止中") } as const;
   const current = status.value && badges[status.value.status];
   if (current) return current;
   return pending.value
-    ? ({ status: "pending", label: "正在查询状态" } as const)
-    : ({ status: "stopped", label: "状态未知" } as const);
+    ? ({ status: "pending", label: translate("正在查询状态") } as const)
+    : ({ status: "stopped", label: translate("状态未知") } as const);
 });
 const canStart = computed(
   () => status.value?.status === "stopped" || status.value?.status === "error",
@@ -49,8 +50,8 @@ const canStop = computed(
     ["running", "reconnecting", "error"].includes(status.value.status),
 );
 const modeLabel = computed(() => {
-  if (status.value?.mode === "shared") return "与 sing-box 共享 TUN";
-  if (status.value?.mode === "standalone") return "AckTier 独立网卡";
+  if (status.value?.mode === "shared") return translate("与 sing-box 共享 TUN");
+  if (status.value?.mode === "standalone") return translate("AckTier 独立网卡");
   return "";
 });
 const feedback = computed(
@@ -118,7 +119,7 @@ onMounted(refresh);
 
 <template>
   <div class="space-y-4">
-    <PageHeader title="异地组网" />
+    <PageHeader :title="translate('异地组网')" />
 
     <Card padding="sm" class="min-w-0">
       <section aria-labelledby="acktier-local-title">
@@ -127,7 +128,7 @@ onMounted(refresh);
         >
           <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <h2 id="acktier-local-title" class="text-sm font-semibold">
-              本机组网
+              {{ translate("本机组网") }}
             </h2>
             <div
               ref="statusRegion"
@@ -142,11 +143,11 @@ onMounted(refresh);
               class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
             >
               <div v-if="modeLabel">
-                <dt class="sr-only">组网模式</dt>
+                <dt class="sr-only">{{ translate("组网模式") }}</dt>
                 <dd>{{ modeLabel }}</dd>
               </div>
               <div v-if="status?.interface_name" class="min-w-0">
-                <dt class="sr-only">网卡名称</dt>
+                <dt class="sr-only">{{ translate("网卡名称") }}</dt>
                 <dd class="break-all font-mono">{{ status.interface_name }}</dd>
               </div>
             </dl>
@@ -154,14 +155,18 @@ onMounted(refresh);
               v-if="status?.status === 'unsupported'"
               class="text-xs text-[var(--text-secondary)]"
             >
-              可以在 OpenWrt、Linux、Windows 或 macOS 上启动本机组网。
+              {{
+                translate(
+                  "可以在 OpenWrt、Linux、Windows 或 macOS 上启动本机组网。",
+                )
+              }}
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="ghost"
-              aria-label="刷新本机状态"
+              :aria-label="translate('刷新本机状态')"
               :disabled="pending !== null"
               :loading="pending === 'refresh'"
               @click="refresh"
@@ -169,7 +174,7 @@ onMounted(refresh);
               <template #icon
                 ><RefreshCw :size="13" aria-hidden="true"
               /></template>
-              刷新
+              {{ translate("刷新") }}
             </Button>
             <Button
               v-if="canStop"
@@ -181,7 +186,7 @@ onMounted(refresh);
               <template #icon
                 ><Square :size="13" aria-hidden="true"
               /></template>
-              停止组网
+              {{ translate("停止组网") }}
             </Button>
             <Button
               v-if="canStart"
@@ -192,7 +197,7 @@ onMounted(refresh);
               @click="openStartDialog"
             >
               <template #icon><Play :size="13" aria-hidden="true" /></template>
-              启动组网
+              {{ translate("启动组网") }}
             </Button>
           </div>
         </div>
@@ -216,7 +221,7 @@ onMounted(refresh);
     >
       <header class="border-b border-[var(--border-light)] px-5 py-4">
         <h1 id="acktier-start-title" class="text-base font-semibold">
-          启动本机组网
+          {{ translate("启动本机组网") }}
         </h1>
       </header>
       <form
@@ -225,9 +230,11 @@ onMounted(refresh);
         @submit.prevent="start"
       >
         <fieldset :disabled="pending !== null" class="grid min-w-0 gap-4">
-          <legend class="sr-only">启动组网参数</legend>
+          <legend class="sr-only">{{ translate("启动组网参数") }}</legend>
           <div>
-            <label for="acktier-server-url" class="text-xs">组网服务地址</label>
+            <label for="acktier-server-url" class="text-xs">{{
+              translate("组网服务地址")
+            }}</label>
             <input
               id="acktier-server-url"
               v-model="serverURL"
@@ -240,9 +247,9 @@ onMounted(refresh);
             />
           </div>
           <div>
-            <label for="acktier-auth-key" class="text-xs"
-              >入网申请码（可选）</label
-            >
+            <label for="acktier-auth-key" class="text-xs">{{
+              translate("入网申请码（可选）")
+            }}</label>
             <input
               id="acktier-auth-key"
               v-model="authKey"
@@ -252,14 +259,14 @@ onMounted(refresh);
             />
           </div>
           <div>
-            <label for="acktier-owner-trust" class="text-xs"
-              >所有者信任文件（可选）</label
-            >
+            <label for="acktier-owner-trust" class="text-xs">{{
+              translate("所有者信任文件（可选）")
+            }}</label>
             <p
               id="acktier-owner-trust-hint"
               class="mt-1 text-xs text-[var(--text-secondary)]"
             >
-              填写 Ackrun 后端所在设备上的信任文件路径。
+              {{ translate("填写 Ackrun 后端所在设备上的信任文件路径。") }}
             </p>
             <input
               id="acktier-owner-trust"
@@ -277,16 +284,18 @@ onMounted(refresh);
           {{ requestError }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button :disabled="pending !== null" @click="startDialog?.close()"
-            >取消</Button
-          >
+          <Button :disabled="pending !== null" @click="startDialog?.close()">{{
+            translate("取消")
+          }}</Button>
           <Button
             type="submit"
             variant="primary"
             :disabled="!canStart"
             :loading="pending === 'start'"
           >
-            {{ pending === "start" ? "启动中…" : "启动组网" }}
+            {{
+              pending === "start" ? translate("启动中…") : translate("启动组网")
+            }}
           </Button>
         </div>
       </form>

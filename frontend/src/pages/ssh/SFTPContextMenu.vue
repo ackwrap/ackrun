@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import {
   ArrowDownToLine,
   ClipboardPaste,
@@ -53,7 +54,7 @@ defineEmits<{
           :disabled="busy"
           @click="$emit('openEntry')"
         >
-          <FolderOpen :size="14" />打开目录
+          <FolderOpen :size="14" />{{ translate("打开目录") }}
         </button>
         <button
           v-if="!isDirectory && selectionCount === 1"
@@ -61,7 +62,7 @@ defineEmits<{
           :disabled="busy"
           @click="$emit('edit')"
         >
-          <FilePenLine :size="14" />编辑文本
+          <FilePenLine :size="14" />{{ translate("编辑文本") }}
         </button>
         <button
           v-if="downloadCount > 0"
@@ -69,21 +70,21 @@ defineEmits<{
           :disabled="busy"
           @click="$emit('download')"
         >
-          <ArrowDownToLine :size="14" />下载文件
+          <ArrowDownToLine :size="14" />{{ translate("下载文件") }}
         </button>
         <div class="my-1 border-t border-[var(--border-light)]" />
         <button class="sftp-menu-item" :disabled="busy" @click="$emit('copy')">
-          <Copy :size="14" />复制
+          <Copy :size="14" />{{ translate("复制") }}
         </button>
         <button class="sftp-menu-item" :disabled="busy" @click="$emit('cut')">
-          <Scissors :size="14" />剪切
+          <Scissors :size="14" />{{ translate("剪切") }}
         </button>
         <button
           class="sftp-menu-item"
           :disabled="busy || !canPaste"
           @click="$emit('paste')"
         >
-          <ClipboardPaste :size="14" />粘贴到当前目录
+          <ClipboardPaste :size="14" />{{ translate("粘贴到当前目录") }}
         </button>
         <div class="my-1 border-t border-[var(--border-light)]" />
         <button
@@ -91,14 +92,14 @@ defineEmits<{
           :disabled="busy || selectionCount !== 1"
           @click="$emit('rename')"
         >
-          <Pencil :size="14" />重命名
+          <Pencil :size="14" />{{ translate("重命名") }}
         </button>
         <button
           class="sftp-menu-item text-[var(--color-error)]"
           :disabled="busy"
           @click="$emit('delete')"
         >
-          <Trash2 :size="14" />删除
+          <Trash2 :size="14" />{{ translate("删除") }}
         </button>
       </div>
     </div>

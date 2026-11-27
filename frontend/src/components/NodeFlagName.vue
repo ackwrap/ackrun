@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { getFlagImageURL } from "@/utils/nodeFlags";
 
 const props = withDefaults(
@@ -7,7 +8,7 @@ const props = withDefaults(
     flag?: string;
     fallback?: string;
   }>(),
-  { name: "", flag: "", fallback: "(未命名节点)" },
+  { name: "", flag: "", fallback: translate("(未命名节点)") },
 );
 </script>
 

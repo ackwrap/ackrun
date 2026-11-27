@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import {
   getClashClient,
@@ -38,13 +39,13 @@ export function useControlActivity(isRunning: Ref<boolean>) {
       connectionResult.status === "fulfilled" ? connectionResult.value : null;
     connectionError.value =
       connectionResult.status === "rejected"
-        ? connectionResult.reason?.message || "连接读取失败"
+        ? connectionResult.reason?.message || translate("连接读取失败")
         : "";
     proxies.value =
       proxyResult.status === "fulfilled" ? proxyResult.value.proxies : null;
     proxyError.value =
       proxyResult.status === "rejected"
-        ? proxyResult.reason?.message || "策略组读取失败"
+        ? proxyResult.reason?.message || translate("策略组读取失败")
         : "";
     timer = setTimeout(refresh, 2500);
   }

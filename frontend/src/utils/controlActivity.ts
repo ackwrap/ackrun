@@ -1,3 +1,4 @@
+import { translate } from "../services/i18n.ts";
 import type {
   ClashConnection,
   ProxyGroup,
@@ -40,12 +41,12 @@ export function connectionSource(connection: ClashConnection): string {
   const metadata = connection.metadata;
   if (metadata.process) return metadata.process;
   const path = metadata.processPath?.replace(/ \([^)]*\)$/, "");
-  return path?.split(/[\\/]/).pop() || metadata.sourceIP || "未知来源";
+  return path?.split(/[\\/]/).pop() || metadata.sourceIP || translate("未知来源");
 }
 
 export function connectionTarget(connection: ClashConnection): string {
   const host =
-    connection.metadata.host || connection.metadata.destinationIP || "未知目标";
+    connection.metadata.host || connection.metadata.destinationIP || translate("未知目标");
   const port = connection.metadata.destinationPort;
   return port ? `${host.includes(":") ? `[${host}]` : host}:${port}` : host;
 }

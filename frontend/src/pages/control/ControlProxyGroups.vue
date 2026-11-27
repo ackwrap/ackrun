@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, nextTick, ref, watch } from "vue";
 import { Check, ChevronRight, Layers, Search, X } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
@@ -82,10 +83,10 @@ async function selectNode(name: string) {
   try {
     await getClashClient().selectProxy(group.name, name);
     selectedName.value = "";
-    emit("notify", `${group.name} 已切换节点`, "success");
+    emit("notify", translate("{0} 已切换节点", group.name), "success");
     emit("refresh");
   } catch (error: any) {
-    saveError.value = `切换失败: ${error.message}`;
+    saveError.value = translate("切换失败: {0}", error.message);
   } finally {
     saving.value = "";
   }
@@ -101,13 +102,15 @@ watch(
 <template>
   <section
     class="aw-card aw-cream-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
-    aria-label="策略组"
+    :aria-label="translate('策略组')"
   >
     <div
       class="aw-cream-card-heading mb-3 flex h-8 shrink-0 items-center justify-between gap-2"
     >
       <h2 class="flex shrink-0 items-center gap-2 text-xs font-semibold">
-        <Layers :size="16" class="text-[var(--text-secondary)]" />策略组<span
+        <Layers :size="16" class="text-[var(--text-secondary)]" />{{
+          translate("策略组")
+        }}<span
           class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
           >{{ proxies ? groups.length : "—" }}</span
         >
@@ -119,7 +122,7 @@ watch(
           class="text-xs text-[var(--color-primary)]"
           @click="emit('refresh')"
         >
-          重试
+          {{ translate("重试") }}
         </button>
         <input
           v-if="groupSearchOpen"
@@ -128,16 +131,24 @@ watch(
           v-model="groupSearch"
           type="search"
           class="h-8 w-full min-w-0 max-w-48"
-          placeholder="搜索策略组"
-          aria-label="按名称筛选策略组"
+          :placeholder="translate('搜索策略组')"
+          :aria-label="translate('按名称筛选策略组')"
           @keydown.esc.stop="closeGroupSearch"
         />
         <button
           ref="groupSearchToggle"
           type="button"
           class="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)]"
-          :aria-label="groupSearchOpen ? '收起策略组搜索' : '搜索策略组'"
-          :title="groupSearchOpen ? '收起策略组搜索' : '搜索策略组'"
+          :aria-label="
+            groupSearchOpen
+              ? translate('收起策略组搜索')
+              : translate('搜索策略组')
+          "
+          :title="
+            groupSearchOpen
+              ? translate('收起策略组搜索')
+              : translate('搜索策略组')
+          "
           :aria-expanded="groupSearchOpen"
           aria-controls="control-proxy-group-search"
           @click="toggleGroupSearch"
@@ -159,7 +170,7 @@ watch(
         v-for="(group, index) in filteredGroups"
         :key="group.name"
         class="aw-proxy-group focus-ring flex w-full min-w-0 items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--bg-inset)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--button-secondary-hover)]"
-        :aria-label="`查看策略组 ${group.name}`"
+        :aria-label="translate('查看策略组 {0}', group.name)"
         :data-direct="group.now?.toLowerCase() === 'direct'"
         @click="openGroup(group.name)"
       >
@@ -174,7 +185,7 @@ watch(
           ><span
             class="mt-0.5 block truncate text-xs text-[var(--text-secondary)]"
             :title="currentNode(group.now)"
-            >{{ currentNode(group.now) || "尚未选择节点" }}</span
+            >{{ currentNode(group.now) || translate("尚未选择节点") }}</span
           ></span
         >
         <CreamSticker
@@ -189,14 +200,14 @@ watch(
       >
         {{
           !isRunning
-            ? "核心未运行"
+            ? translate("核心未运行")
             : error
-              ? "策略组暂不可用"
+              ? translate("策略组暂不可用")
               : groups.length
-                ? "没有匹配的策略组"
+                ? translate("没有匹配的策略组")
                 : proxies
-                  ? "当前配置暂无策略组"
-                  : "正在读取策略组…"
+                  ? translate("当前配置暂无策略组")
+                  : translate("正在读取策略组…")
         }}
       </div>
     </div>
@@ -212,11 +223,11 @@ watch(
         v-model="search"
         type="search"
         class="mb-3 w-full"
-        placeholder="搜索节点"
-        aria-label="搜索策略组节点"
+        :placeholder="translate('搜索节点')"
+        :aria-label="translate('搜索策略组节点')"
       />
       <p v-if="!manual" class="mb-3 text-xs text-[var(--text-secondary)]">
-        该策略组自动选择节点。
+        {{ translate("该策略组自动选择节点。") }}
       </p>
       <div
         v-if="saveError"
@@ -253,10 +264,10 @@ watch(
           >
             {{
               saving === name
-                ? "切换中…"
+                ? translate("切换中…")
                 : selectedGroup?.now === name
-                  ? "当前"
-                  : "选择"
+                  ? translate("当前")
+                  : translate("选择")
             }}
           </button>
         </div>
@@ -264,7 +275,11 @@ watch(
           v-if="!options.length"
           class="py-8 text-center text-xs text-[var(--text-tertiary)]"
         >
-          {{ selectedGroup ? "没有匹配的节点" : "该策略组已不在当前配置中" }}
+          {{
+            selectedGroup
+              ? translate("没有匹配的节点")
+              : translate("该策略组已不在当前配置中")
+          }}
         </p>
       </div>
     </Modal>

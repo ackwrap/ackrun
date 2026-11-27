@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
@@ -59,12 +60,12 @@ const messageType = ref<"success" | "error" | "info">("success");
 let cancelled = false;
 
 const labels: Record<RuntimeStatus, string> = {
-  running: "运行中",
-  starting: "启动中",
-  stopping: "停止中",
-  stopped: "已停止",
-  error: "异常",
-  no_config: "无配置",
+  running: translate("运行中"),
+  starting: translate("启动中"),
+  stopping: translate("停止中"),
+  stopped: translate("已停止"),
+  error: translate("异常"),
+  no_config: translate("无配置"),
 };
 const isRunning = computed(() => runtime.value?.status === "running");
 const activity = useControlActivity(isRunning);
@@ -90,28 +91,28 @@ const coreCommands = computed(() => [
   isRunning.value
     ? {
         key: "stop",
-        label: "停止核心",
+        label: translate("停止核心"),
         icon: Square,
         run: api.stopCore,
         disabled: busy.value,
       }
     : {
         key: "start",
-        label: "启动核心",
+        label: translate("启动核心"),
         icon: Play,
         run: api.startCore,
         disabled: busy.value || !configReady.value,
       },
   {
     key: "restart",
-    label: "重启核心",
+    label: translate("重启核心"),
     icon: RotateCcw,
     run: api.restartCore,
     disabled: busy.value || !isRunning.value,
   },
   {
     key: "reload",
-    label: "重载配置",
+    label: translate("重载配置"),
     icon: RefreshCw,
     run: api.reloadConfig,
     disabled: busy.value || !configReady.value,
@@ -120,16 +121,16 @@ const coreCommands = computed(() => [
 const modeGroups = [
   {
     key: "proxy",
-    label: "代理模式",
+    label: translate("代理模式"),
     options: [
-      ["rule", "规则"],
-      ["global", "全局"],
-      ["direct", "直连"],
+      ["rule", translate("规则")],
+      ["global", translate("全局")],
+      ["direct", translate("直连")],
     ],
   },
   {
     key: "inbound",
-    label: "入站模式",
+    label: translate("入站模式"),
     options: [
       ["tun_mixed", "TUN + Mixed"],
       ["tun", "TUN"],
@@ -163,17 +164,22 @@ async function refresh() {
       }),
     ]);
     if (cancelled) return;
-    const names = ["配置状态", "入站模式", "代理模式"];
+    const names = [
+      translate("配置状态"),
+      translate("入站模式"),
+      translate("代理模式"),
+    ];
     loadError.value = results
       .map((result, index) =>
         result.status === "rejected"
-          ? `${names[index]}: ${result.reason?.message || "请求失败"}`
+          ? `${names[index]}: ${result.reason?.message || translate("请求失败")}`
           : "",
       )
       .filter(Boolean)
       .join("；");
   } catch (error: any) {
-    if (!cancelled) loadError.value = `运行状态加载失败: ${error.message}`;
+    if (!cancelled)
+      loadError.value = translate("运行状态加载失败: {0}", error.message);
   } finally {
     loading.value = false;
   }
@@ -183,9 +189,9 @@ async function action(fn: () => Promise<unknown>, label: string) {
   runtimeAction.value = label;
   try {
     await fn();
-    notify(`${label}成功`);
+    notify(translate("{0}成功", label));
   } catch (error: any) {
-    notify(`${label}失败: ${error.message}`, "error");
+    notify(translate("{0}失败: {1}", label, error.message), "error");
   } finally {
     await refresh();
     runtimeAction.value = "";
@@ -216,9 +222,9 @@ async function changeMode(
       await api.setProxyMode(mode);
     }
     currentMode.value = mode;
-    notify("模式已保存，下次启动核心时使用");
+    notify(translate("模式已保存，下次启动核心时使用"));
   } catch (error: any) {
-    notify(`切换模式失败: ${error.message}`, "error");
+    notify(translate("切换模式失败: {0}", error.message), "error");
     await refresh();
   } finally {
     modeChanging.value = false;
@@ -229,13 +235,16 @@ useRealtimeSocket((event: WSEvent) => {
   if (event.type === "runtime.status" || event.type === "core.status") {
     runtime.value = { ...runtime.value, ...data } as RuntimeResponse;
     if (data.status === "error" && data.error)
-      notify(`核心异常: ${data.error}`, "error");
+      notify(translate("核心异常: {0}", data.error), "error");
   } else if (event.type === "config.status") {
     configStatus.value = data;
   } else if (event.type === "core.restart_schedule") {
-    if (data.status === "succeeded") notify("核心定时重启完成");
+    if (data.status === "succeeded") notify(translate("核心定时重启完成"));
     else if (data.status === "failed")
-      notify(`核心定时重启失败: ${data.error || "未知错误"}`, "error");
+      notify(
+        translate("核心定时重启失败: {0}", data.error || "未知错误"),
+        "error",
+      );
   }
 });
 onMounted(refresh);
@@ -247,14 +256,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="aw-dashboard space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <h1 class="sr-only">控制面板</h1>
+    <h1 class="sr-only">{{ translate("控制面板") }}</h1>
     <Teleport to="#control-header-actions">
       <Button
         class="aw-dashboard-refresh w-8 !px-0"
         :disabled="busy"
         :loading="loading"
-        aria-label="刷新控制面板"
-        title="刷新控制面板"
+        :aria-label="translate('刷新控制面板')"
+        :title="translate('刷新控制面板')"
         @click="refresh"
         ><RefreshCw :size="14" aria-hidden="true"
       /></Button>
@@ -296,8 +305,8 @@ onBeforeUnmount(() => {
               runtime
                 ? labels[runtime.status] || runtime.status
                 : loading
-                  ? "读取中"
-                  : "状态未知"
+                  ? translate("读取中")
+                  : translate("状态未知")
             }}</span
           >
           <span
@@ -328,8 +337,8 @@ onBeforeUnmount(() => {
             class="aw-core-command w-8 shrink-0 !px-0"
             :aria-expanded="actionsOpen"
             aria-controls="control-actions"
-            aria-label="更多核心操作"
-            title="更多核心操作"
+            :aria-label="translate('更多核心操作')"
+            :title="translate('更多核心操作')"
             @click="actionsOpen = !actionsOpen"
           >
             <MoreHorizontal :size="16" aria-hidden="true" />
@@ -345,7 +354,7 @@ onBeforeUnmount(() => {
             "
             :inert="!actionsOpen"
             role="group"
-            aria-label="核心操作"
+            :aria-label="translate('核心操作')"
             @click="chooseAction"
           >
             <Button
@@ -387,11 +396,11 @@ onBeforeUnmount(() => {
         v-if="noConfig"
         class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning)]"
       >
-        <span>当前没有配置文件，请生成配置后启动。</span>
+        <span>{{ translate("当前没有配置文件，请生成配置后启动。") }}</span>
         <Button
           :disabled="busy"
-          @click="action(api.generateDefaultConfig, '生成默认配置')"
-          >生成默认配置</Button
+          @click="action(api.generateDefaultConfig, translate('生成默认配置'))"
+          >{{ translate("生成默认配置") }}</Button
         >
       </div>
       <div
@@ -420,10 +429,10 @@ onBeforeUnmount(() => {
           <span
             v-if="isRunning"
             class="absolute end-0 -top-4 text-[var(--text-tertiary)]"
-            title="停止核心后可修改模式"
+            :title="translate('停止核心后可修改模式')"
           >
             <LockKeyhole :size="12" aria-hidden="true" />
-            <span class="sr-only">停止核心后可修改模式</span>
+            <span class="sr-only">{{ translate("停止核心后可修改模式") }}</span>
           </span>
           <div
             class="aw-control-modes aw-segmented mt-2 grid h-11 grid-cols-3 gap-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-1"

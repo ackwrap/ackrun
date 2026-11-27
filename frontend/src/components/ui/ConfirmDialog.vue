@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 withDefaults(
   defineProps<{
     open: boolean;
@@ -10,7 +11,11 @@ withDefaults(
     showCancel?: boolean;
     aboveModal?: boolean;
   }>(),
-  { confirmText: "确认", cancelText: "取消", showCancel: true },
+  {
+    confirmText: translate("确认"),
+    cancelText: translate("取消"),
+    showCancel: true,
+  },
 );
 defineEmits<{ confirm: []; cancel: [] }>();
 </script>

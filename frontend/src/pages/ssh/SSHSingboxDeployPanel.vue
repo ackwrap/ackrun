@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, reactive, ref, watch } from "vue";
 import {
   BookOpen,
@@ -53,7 +54,11 @@ const regenerateConfirmed = ref(false);
 const activeStep = ref<1 | 2 | 3>(1);
 const protocol = ref<DeployProtocol>("vless-reality");
 const form = reactive<SSHSingboxDeployRequest>(emptyForm(props.host));
-const steps = ["检测环境", "配置协议", "校验并部署"] as const;
+const steps = [
+  translate("检测环境"),
+  translate("配置协议"),
+  translate("校验并部署"),
+] as const;
 
 const detectedStatus = computed(() =>
   props.details?.software?.find((item) => item.key === "sing-box"),
@@ -103,10 +108,10 @@ const deploymentReady = computed(
     protocolValid.value,
 );
 const protocolStepHint = computed(() => {
-  if (!addressValid.value) return "请输入有效的客户端连接 IP 或域名";
-  if (!portValid.value) return "监听端口无效或与 SSH 端口冲突";
+  if (!addressValid.value) return translate("请输入有效的客户端连接 IP 或域名");
+  if (!portValid.value) return translate("监听端口无效或与 SSH 端口冲突");
   if (!protocolValid.value) return validate();
-  return "协议参数已通过，可以继续校验并部署。";
+  return translate("协议参数已通过，可以继续校验并部署。");
 });
 
 watch(
@@ -141,14 +146,14 @@ function emptyForm(host: SSHHost): SSHSingboxDeployRequest {
 }
 
 function validate() {
-  if (!environmentReady.value) return "请先完成远端环境检测";
-  if (!installedVersion.value) return "请先安装 sing-box";
-  if (!addressValid.value) return "请输入有效的客户端连接 IP 或域名";
-  if (!portValid.value) return "监听端口无效或与 SSH 端口冲突";
+  if (!environmentReady.value) return translate("请先完成远端环境检测");
+  if (!installedVersion.value) return translate("请先安装 sing-box");
+  if (!addressValid.value) return translate("请输入有效的客户端连接 IP 或域名");
+  if (!portValid.value) return translate("监听端口无效或与 SSH 端口冲突");
   if (!protocolValid.value) {
     return protocolMeta.value.tlsMode === "reality"
-      ? "请填写有效的 Reality 伪装域名"
-      : "请填写有效的 TLS 证书域名和 ACME 邮箱";
+      ? translate("请填写有效的 Reality 伪装域名")
+      : translate("请填写有效的 TLS 证书域名和 ACME 邮箱");
   }
   return "";
 }
@@ -158,8 +163,8 @@ function nextStep() {
   if (activeStep.value === 1) {
     if (!installationReady.value) {
       deployError.value = environmentReady.value
-        ? "请先安装 sing-box"
-        : "请先完成远端环境检测";
+        ? translate("请先安装 sing-box")
+        : translate("请先完成远端环境检测");
       return;
     }
     activeStep.value = 2;
@@ -185,7 +190,7 @@ async function install() {
     const response = await sshApi.installSingbox(requestHostID);
     if (props.host.id !== requestHostID) return;
     noticeError.value = false;
-    notice.value = `${response.message}，正在重新检测。`;
+    notice.value = translate("{0}，正在重新检测。", response.message);
     emit("refresh");
   } catch (cause) {
     if (props.host.id === requestHostID)
@@ -221,7 +226,9 @@ async function deploy() {
     result.value = response;
     regenerateConfirmed.value = false;
     noticeError.value = false;
-    notice.value = "部署完成。连接信息仅在本次结果中展示，请立即保存。";
+    notice.value = translate(
+      "部署完成。连接信息仅在本次结果中展示，请立即保存。",
+    );
   } catch (cause) {
     if (props.host.id === requestHostID)
       deployError.value = errorMessage(cause);
@@ -235,7 +242,7 @@ async function copy(value: string, label: string) {
   try {
     await writeClipboardText(value);
     noticeError.value = false;
-    notice.value = `${label}已复制`;
+    notice.value = translate("{0}已复制", label);
   } catch (cause) {
     noticeError.value = true;
     notice.value = errorMessage(cause);
@@ -247,10 +254,12 @@ async function copy(value: string, label: string) {
   <section>
     <div class="mb-4 flex items-center gap-2">
       <ServerCog :size="19" class="text-[var(--color-primary)]" />
-      <h3 class="text-sm font-semibold">sing-box 服务端部署</h3>
+      <h3 class="text-sm font-semibold">
+        {{ translate("sing-box 服务端部署") }}
+      </h3>
     </div>
 
-    <ol class="wizard-progress" aria-label="部署步骤">
+    <ol class="wizard-progress" :aria-label="translate('部署步骤')">
       <li
         v-for="(step, index) in steps"
         :key="step"
@@ -269,11 +278,12 @@ async function copy(value: string, label: string) {
     <section v-if="activeStep === 1" class="step-card">
       <header class="step-header">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h4>检测环境</h4>
-          <p>检测 sing-box 安装状态与远端部署条件</p>
+          <h4>{{ translate("检测环境") }}</h4>
+          <p>{{ translate("检测 sing-box 安装状态与远端部署条件") }}</p>
         </div>
         <Button variant="link" size="sm" @click="emit('refresh')">
-          <template #icon><RefreshCw :size="14" /></template>重新检测
+          <template #icon><RefreshCw :size="14" /></template
+          >{{ translate("重新检测") }}
         </Button>
       </header>
       <div class="environment-row">
@@ -291,37 +301,42 @@ async function copy(value: string, label: string) {
           <div>
             <strong>{{
               detailsLoading
-                ? "正在检测"
+                ? translate("正在检测")
                 : detailsError
-                  ? "检测失败"
+                  ? translate("检测失败")
                   : installedVersion
-                    ? "已安装"
+                    ? translate("已安装")
                     : environmentReady
-                      ? "未安装，请先安装"
-                      : "等待检测"
+                      ? translate("未安装，请先安装")
+                      : translate("等待检测")
             }}</strong>
-            <small v-if="detailsLoading">正在读取远端软件状态</small>
+            <small v-if="detailsLoading">{{
+              translate("正在读取远端软件状态")
+            }}</small>
             <small v-else-if="installedVersion">{{ installedVersion }}</small>
-            <small v-else>官方 APT 源 · Debian / Ubuntu</small>
+            <small v-else>{{
+              translate("官方 APT 源 · Debian / Ubuntu")
+            }}</small>
           </div>
         </div>
         <div class="environment-item">
-          <span>服务状态</span>
+          <span>{{ translate("服务状态") }}</span>
           <strong>{{
             result
               ? "systemd · active (running)"
               : detailsLoading
-                ? "正在检测"
+                ? translate("正在检测")
                 : installedVersion
-                  ? "配置部署后启用"
-                  : "安装后保持停用"
+                  ? translate("配置部署后启用")
+                  : translate("安装后保持停用")
           }}</strong>
         </div>
         <div class="environment-item">
-          <span>配置保护</span><strong>指纹校验 · 失败回滚</strong>
+          <span>{{ translate("配置保护") }}</span
+          ><strong>{{ translate("指纹校验 · 失败回滚") }}</strong>
         </div>
         <div class="environment-item">
-          <span>配置文件</span
+          <span>{{ translate("配置文件") }}</span
           ><strong class="font-mono">/etc/sing-box/config.json</strong>
         </div>
       </div>
@@ -330,10 +345,10 @@ async function copy(value: string, label: string) {
           {{
             detailsError ||
             (installationReady
-              ? "sing-box 已安装，可以继续配置协议。"
+              ? translate("sing-box 已安装，可以继续配置协议。")
               : environmentReady
-                ? "需要先安装官方 sing-box 核心。"
-                : "等待远端环境检测完成。")
+                ? translate("需要先安装官方 sing-box 核心。")
+                : translate("等待远端环境检测完成。"))
           }}
         </p>
         <Button
@@ -342,14 +357,18 @@ async function copy(value: string, label: string) {
           :loading="installing"
           :disabled="!environmentReady || installing"
           @click="install"
-          >{{ installing ? "正在安装 sing-box..." : "安装 sing-box" }}</Button
+          >{{
+            installing
+              ? translate("正在安装 sing-box...")
+              : translate("安装 sing-box")
+          }}</Button
         >
         <Button
           v-else
           variant="primary"
           :disabled="!installationReady"
           @click="nextStep"
-          >下一步：配置协议</Button
+          >{{ translate("下一步：配置协议") }}</Button
         >
       </div>
     </section>
@@ -357,20 +376,22 @@ async function copy(value: string, label: string) {
     <section v-else-if="activeStep === 2" class="step-card">
       <header class="step-header">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h4>配置协议</h4>
-          <p>选择部署协议并填写客户端连接所需参数</p>
+          <h4>{{ translate("配置协议") }}</h4>
+          <p>{{ translate("选择部署协议并填写客户端连接所需参数") }}</p>
         </div>
       </header>
       <div class="protocol-fields">
         <label
-          >客户端连接地址<input
+          >{{ translate("客户端连接地址")
+          }}<input
             v-model="form.server_address"
             class="aw-input mt-1 w-full font-mono"
             maxlength="253"
             placeholder="proxy.example.com"
         /></label>
         <label
-          >部署协议<select v-model="protocol" class="aw-input mt-1 w-full">
+          >{{ translate("部署协议")
+          }}<select v-model="protocol" class="aw-input mt-1 w-full">
             <option
               v-for="item in deployProtocolOptions"
               :key="item.value"
@@ -381,7 +402,8 @@ async function copy(value: string, label: string) {
           </select></label
         >
         <label
-          >监听端口<input
+          >{{ translate("监听端口")
+          }}<input
             v-model.number="form.listen_port"
             class="aw-input mt-1 w-full font-mono"
             type="number"
@@ -389,7 +411,7 @@ async function copy(value: string, label: string) {
             max="65535"
         /></label>
         <label>
-          {{ protocolMeta.parameterLabel }}
+          {{ translate(protocolMeta.parameterLabel) }}
           <input
             v-if="protocolMeta.tlsMode === 'reality'"
             v-model="form.reality_server_name"
@@ -411,25 +433,25 @@ async function copy(value: string, label: string) {
           />
         </label>
         <label
-          >{{ protocolMeta.credentialLabel }}
+          >{{ translate(protocolMeta.credentialLabel) }}
           <div class="generated-field mt-1">
-            {{ protocolMeta.generatedLabel }}
+            {{ translate(protocolMeta.generatedLabel) }}
           </div></label
         >
       </div>
       <div class="protocol-reference">
         <div class="reference-title">
-          <BookOpen :size="16" /><span>配置参考</span>
+          <BookOpen :size="16" /><span>{{ translate("配置参考") }}</span>
         </div>
         <ul>
-          <li>传输协议：{{ protocolMeta.network }}</li>
-          <li>请放行监听端口 {{ form.listen_port }}</li>
+          <li>{{ translate("传输协议：") }}{{ protocolMeta.network }}</li>
+          <li>{{ translate("请放行监听端口") }} {{ form.listen_port }}</li>
           <li v-for="item in protocolMeta.references" :key="item">
-            {{ item }}
+            {{ translate(item) }}
           </li>
         </ul>
         <label v-if="protocolMeta.tlsMode === 'acme'" class="acme-email-field">
-          ACME 联系邮箱（可选）
+          {{ translate("ACME 联系邮箱（可选）") }}
           <input
             v-model="form.acme_email"
             class="aw-input ml-2 min-w-0 flex-1 font-mono"
@@ -440,9 +462,12 @@ async function copy(value: string, label: string) {
       </div>
       <div class="wizard-actions">
         <p>{{ protocolStepHint }}</p>
-        <Button @click="previousStep">上一步</Button>
-        <Button variant="primary" :disabled="!deploymentReady" @click="nextStep"
-          >下一步：校验并部署</Button
+        <Button @click="previousStep">{{ translate("上一步") }}</Button>
+        <Button
+          variant="primary"
+          :disabled="!deploymentReady"
+          @click="nextStep"
+          >{{ translate("下一步：校验并部署") }}</Button
         >
       </div>
     </section>
@@ -450,37 +475,45 @@ async function copy(value: string, label: string) {
     <section v-else class="step-card">
       <header class="step-header">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h4>校验并部署</h4>
-          <p>确认参数后，远端将执行权限、配置与服务检查</p>
+          <h4>{{ translate("校验并部署") }}</h4>
+          <p>{{ translate("确认参数后，远端将执行权限、配置与服务检查") }}</p>
         </div>
       </header>
       <div class="check-grid">
         <div class="check-item" :class="{ 'check-passed': environmentReady }">
           <CheckCircle2 :size="20" />
           <div>
-            <strong>设备信息读取</strong
-            ><small>{{ environmentReady ? "通过" : "待检测" }}</small>
+            <strong>{{ translate("设备信息读取") }}</strong
+            ><small>{{
+              environmentReady ? translate("通过") : translate("待检测")
+            }}</small>
           </div>
         </div>
         <div class="check-item" :class="{ 'check-passed': addressValid }">
           <CheckCircle2 :size="20" />
           <div>
-            <strong>连接地址格式</strong
-            ><small>{{ addressValid ? "通过" : "待完善" }}</small>
+            <strong>{{ translate("连接地址格式") }}</strong
+            ><small>{{
+              addressValid ? translate("通过") : translate("待完善")
+            }}</small>
           </div>
         </div>
         <div class="check-item" :class="{ 'check-passed': portValid }">
           <CheckCircle2 :size="20" />
           <div>
-            <strong>监听端口参数</strong
-            ><small>{{ portValid ? "通过" : "待完善" }}</small>
+            <strong>{{ translate("监听端口参数") }}</strong
+            ><small>{{
+              portValid ? translate("通过") : translate("待完善")
+            }}</small>
           </div>
         </div>
         <div class="check-item" :class="{ 'check-passed': protocolValid }">
           <CheckCircle2 :size="20" />
           <div>
-            <strong>协议参数</strong
-            ><small>{{ protocolValid ? "通过" : "待完善" }}</small>
+            <strong>{{ translate("协议参数") }}</strong
+            ><small>{{
+              protocolValid ? translate("通过") : translate("待完善")
+            }}</small>
           </div>
         </div>
       </div>
@@ -494,11 +527,12 @@ async function copy(value: string, label: string) {
             />
             <span class="switch-track"><span /></span>
             <span
-              ><strong>允许备份并覆盖未知配置</strong
-              ><small
-                >Ackwrap
-                管理的配置始终自动备份；未知或被修改的配置默认拒绝覆盖</small
-              ></span
+              ><strong>{{ translate("允许备份并覆盖未知配置") }}</strong
+              ><small>{{
+                translate(
+                  "Ackwrap 管理的配置始终自动备份；未知或被修改的配置默认拒绝覆盖",
+                )
+              }}</small></span
             >
           </label>
           <label v-if="installedVersion" class="confirm-row">
@@ -507,12 +541,16 @@ async function copy(value: string, label: string) {
               type="checkbox"
               :disabled="deploying"
             />
-            <span>我了解重新部署会生成新凭据，并使上次连接信息失效</span>
+            <span>{{
+              translate("我了解重新部署会生成新凭据，并使上次连接信息失效")
+            }}</span>
           </label>
         </div>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button :disabled="deploying || Boolean(result)" @click="previousStep"
-            >上一步</Button
+          <Button
+            :disabled="deploying || Boolean(result)"
+            @click="previousStep"
+            >{{ translate("上一步") }}</Button
           >
           <Button
             class="deploy-button"
@@ -533,10 +571,10 @@ async function copy(value: string, label: string) {
             /></template>
             {{
               deploying
-                ? "正在校验并启动..."
+                ? translate("正在校验并启动...")
                 : installedVersion
-                  ? "校验并重新部署"
-                  : "校验并部署到生产"
+                  ? translate("校验并重新部署")
+                  : translate("校验并部署到生产")
             }}
           </Button>
         </div>
@@ -545,12 +583,21 @@ async function copy(value: string, label: string) {
       <div v-if="result" class="deployment-result">
         <div class="flex items-center gap-2">
           <CheckCircle2 :size="18" class="text-[var(--color-success)]" />
-          <h4 class="text-sm font-semibold">节点与客户端配置</h4>
-          <StatusBadge status="online" label="部署成功" size="sm" />
+          <h4 class="text-sm font-semibold">
+            {{ translate("节点与客户端配置") }}
+          </h4>
+          <StatusBadge
+            status="online"
+            :label="translate('部署成功')"
+            size="sm"
+          />
         </div>
         <p class="text-xs leading-5 text-[var(--text-tertiary)]">
-          连接秘密不会保存到 Ackwrap
-          数据库。关闭弹窗前请复制分享链接或完整客户端配置。
+          {{
+            translate(
+              "连接秘密不会保存到 Ackwrap 数据库。关闭弹窗前请复制分享链接或完整客户端配置。",
+            )
+          }}
         </p>
         <article
           v-for="node in result.nodes"
@@ -565,14 +612,15 @@ async function copy(value: string, label: string) {
               >
             </div>
             <p class="mt-1 text-[10px] text-[var(--text-secondary)]">
-              连接信息已生成并通过 sing-box 校验
+              {{ translate("连接信息已生成并通过 sing-box 校验") }}
             </p>
           </div>
           <Button
             size="sm"
             variant="ghost"
-            @click="copy(node.share_uri, `${node.name} 分享链接`)"
-            ><template #icon><Clipboard :size="13" /></template>复制链接</Button
+            @click="copy(node.share_uri, translate('{0} 分享链接', node.name))"
+            ><template #icon><Clipboard :size="13" /></template
+            >{{ translate("复制链接") }}</Button
           >
           <Button
             size="sm"
@@ -580,30 +628,30 @@ async function copy(value: string, label: string) {
             @click="
               copy(
                 JSON.stringify(node.client_outbound, null, 2),
-                `${node.name} 出站配置`,
+                translate('{0} 出站配置', node.name),
               )
             "
             ><template #icon><ExternalLink :size="13" /></template
-            >复制出站</Button
+            >{{ translate("复制出站") }}</Button
           >
         </article>
         <details class="result-config">
-          <summary>查看完整 sing-box 客户端配置</summary>
+          <summary>{{ translate("查看完整 sing-box 客户端配置") }}</summary>
           <div>
             <pre>{{ clientConfigText }}</pre>
             <Button
               class="mt-3"
               size="sm"
-              @click="copy(clientConfigText, '完整客户端配置')"
+              @click="copy(clientConfigText, translate('完整客户端配置'))"
               ><template #icon><Clipboard :size="13" /></template
-              >复制完整配置</Button
+              >{{ translate("复制完整配置") }}</Button
             >
           </div>
         </details>
         <p class="text-[10px] text-[var(--text-tertiary)]">
-          远端配置：{{ result.config_path
+          {{ translate("远端配置：") }}{{ result.config_path
           }}<template v-if="result.backup_path">
-            · 原配置备份：{{ result.backup_path }}</template
+            {{ translate("· 原配置备份：") }}{{ result.backup_path }}</template
           >
         </p>
       </div>
@@ -613,8 +661,11 @@ async function copy(value: string, label: string) {
       class="mt-3 flex items-start gap-2 text-[11px] leading-5 text-[var(--text-tertiary)]"
     >
       <Info :size="14" class="mt-0.5 shrink-0" />
-      实际耗时取决于远端 APT 与证书签发速度；ACME
-      协议需将域名解析到该服务器并放行 TCP 80。系统不会自动修改 DNS 或防火墙。
+      {{
+        translate(
+          "实际耗时取决于远端 APT 与证书签发速度；ACME 协议需将域名解析到该服务器并放行 TCP 80。系统不会自动修改 DNS 或防火墙。",
+        )
+      }}
     </p>
 
     <p

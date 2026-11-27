@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -20,9 +21,11 @@ const groups = ref("");
 const hosts = ref("");
 const error = ref("");
 const title = computed(() => {
-  if (dialog.value === "aliases") return "分组和地址别名";
-  if (dialog.value === "remove") return "删除 ACL 规则";
-  return editIndex.value < 0 ? "新增 ACL 规则" : "编辑 ACL 规则";
+  if (dialog.value === "aliases") return translate("分组和地址别名");
+  if (dialog.value === "remove") return translate("删除 ACL 规则");
+  return editIndex.value < 0
+    ? translate("新增 ACL 规则")
+    : translate("编辑 ACL 规则");
 });
 
 function editRule(index = -1) {
@@ -78,7 +81,7 @@ async function submitRule() {
   const src = selectors(form.value.src);
   const dst = selectors(form.value.dst);
   if (!src.length || !dst.length) {
-    error.value = "来源和目的都至少需要一项";
+    error.value = translate("来源和目的都至少需要一项");
     return;
   }
   const next = [...rules.value];
@@ -106,7 +109,7 @@ async function submitAliases() {
     }
     await save({ ...props.acl, groups: groupMap, hosts: hostMap });
   } catch {
-    error.value = "分组和地址别名都必须是 JSON 对象";
+    error.value = translate("分组和地址别名都必须是 JSON 对象");
   }
 }
 
@@ -129,11 +132,15 @@ function remove() {
 <template>
   <section aria-labelledby="acktier-acl-rules" class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 id="acktier-acl-rules" class="text-sm font-semibold">ACL 规则</h4>
+      <h4 id="acktier-acl-rules" class="text-sm font-semibold">
+        {{ translate("ACL 规则") }}
+      </h4>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="busy" @click="editAliases">分组和地址别名</Button>
+        <Button :disabled="busy" @click="editAliases">{{
+          translate("分组和地址别名")
+        }}</Button>
         <Button variant="primary" :disabled="busy" @click="editRule()">
-          新增规则
+          {{ translate("新增规则") }}
         </Button>
       </div>
     </div>
@@ -145,7 +152,7 @@ function remove() {
       {{ error }}
     </p>
     <p v-if="!rules.length" class="text-sm text-[var(--text-secondary)]">
-      草稿没有放行规则，中心编译后将拒绝组网流量。
+      {{ translate("草稿没有放行规则，中心编译后将拒绝组网流量。") }}
     </p>
     <div
       v-else
@@ -157,12 +164,12 @@ function remove() {
       <table class="table table-sm w-full">
         <thead>
           <tr>
-            <th scope="col">顺序</th>
-            <th scope="col">动作</th>
-            <th scope="col">协议</th>
-            <th scope="col">来源</th>
-            <th scope="col">目的及端口</th>
-            <th scope="col">操作</th>
+            <th scope="col">{{ translate("顺序") }}</th>
+            <th scope="col">{{ translate("动作") }}</th>
+            <th scope="col">{{ translate("协议") }}</th>
+            <th scope="col">{{ translate("来源") }}</th>
+            <th scope="col">{{ translate("目的及端口") }}</th>
+            <th scope="col">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -170,10 +177,12 @@ function remove() {
             <th scope="row">{{ index + 1 }}</th>
             <td class="whitespace-nowrap">
               {{
-                rule.action.trim().toLowerCase() === "drop" ? "拒绝" : "放行"
+                rule.action.trim().toLowerCase() === "drop"
+                  ? translate("拒绝")
+                  : translate("放行")
               }}
             </td>
-            <td>{{ rule.proto || "任意" }}</td>
+            <td>{{ rule.proto || translate("任意") }}</td>
             <td class="min-w-24 break-words font-mono text-xs">
               {{ rule.src?.join("、") || "—" }}
             </td>
@@ -188,15 +197,15 @@ function remove() {
                   @up="move(index, -1)"
                   @down="move(index, 1)"
                 />
-                <Button size="sm" :disabled="busy" @click="editRule(index)"
-                  >编辑</Button
-                >
+                <Button size="sm" :disabled="busy" @click="editRule(index)">{{
+                  translate("编辑")
+                }}</Button>
                 <Button
                   size="sm"
                   variant="danger"
                   :disabled="busy"
                   @click="confirmRemove(index)"
-                  >删除</Button
+                  >{{ translate("删除") }}</Button
                 >
               </div>
             </td>
@@ -224,31 +233,35 @@ function remove() {
         <fieldset v-if="dialog === 'rule'" :disabled="busy" class="space-y-3">
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="block text-sm">
-              动作
+              {{ translate("动作") }}
               <select v-model="form.action" class="aw-select mt-1 w-full">
-                <option value="accept">放行</option>
-                <option value="drop">拒绝</option>
+                <option value="accept">{{ translate("放行") }}</option>
+                <option value="drop">{{ translate("拒绝") }}</option>
               </select>
             </label>
             <div>
-              <label for="acktier-acl-proto" class="block text-sm">协议</label>
+              <label for="acktier-acl-proto" class="block text-sm">{{
+                translate("协议")
+              }}</label>
               <input
                 id="acktier-acl-proto"
                 v-model="form.proto"
                 class="aw-input mt-1 w-full"
-                placeholder="任意"
+                :placeholder="translate('任意')"
                 aria-describedby="acktier-acl-proto-hint"
               />
               <span
                 id="acktier-acl-proto-hint"
                 class="mt-1 block text-xs text-[var(--text-secondary)]"
               >
-                可填 tcp、udp、icmp 或协议号
+                {{ translate("可填 tcp、udp、icmp 或协议号") }}
               </span>
             </div>
           </div>
           <div>
-            <label for="acktier-acl-src" class="block text-sm">来源</label>
+            <label for="acktier-acl-src" class="block text-sm">{{
+              translate("来源")
+            }}</label>
             <textarea
               id="acktier-acl-src"
               v-model="form.src"
@@ -261,13 +274,13 @@ function remove() {
               id="acktier-acl-src-hint"
               class="mt-1 block text-xs text-[var(--text-secondary)]"
             >
-              每行一项，例如 *、group:ops、tag:server 或 CIDR
+              {{ translate("每行一项，例如 *、group:ops、tag:server 或 CIDR") }}
             </span>
           </div>
           <div>
-            <label for="acktier-acl-dst" class="block text-sm"
-              >目的及端口</label
-            >
+            <label for="acktier-acl-dst" class="block text-sm">{{
+              translate("目的及端口")
+            }}</label>
             <textarea
               id="acktier-acl-dst"
               v-model="form.dst"
@@ -280,7 +293,9 @@ function remove() {
               id="acktier-acl-dst-hint"
               class="mt-1 block text-xs text-[var(--text-secondary)]"
             >
-              每行一项，例如 tag:server:22,443 或 [fd00::1]:443
+              {{
+                translate("每行一项，例如 tag:server:22,443 或 [fd00::1]:443")
+              }}
             </span>
           </div>
         </fieldset>
@@ -290,7 +305,7 @@ function remove() {
           class="space-y-3"
         >
           <label class="block text-sm">
-            分组 JSON
+            {{ translate("分组 JSON") }}
             <textarea
               v-model="groups"
               required
@@ -306,7 +321,7 @@ function remove() {
             >
           </label>
           <label class="block text-sm">
-            地址别名 JSON
+            {{ translate("地址别名 JSON") }}
             <textarea
               v-model="hosts"
               required
@@ -323,7 +338,8 @@ function remove() {
           </label>
         </fieldset>
         <p v-else class="text-sm">
-          确定删除草稿中的第 {{ editIndex + 1 }} 条规则？
+          {{ translate("确定删除草稿中的第") }} {{ editIndex + 1 }}
+          {{ translate("条规则？") }}
         </p>
         <p
           v-if="error"
@@ -333,13 +349,19 @@ function remove() {
           {{ error }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button :disabled="busy" @click="close">取消</Button>
+          <Button :disabled="busy" @click="close">{{
+            translate("取消")
+          }}</Button>
           <Button
             type="submit"
             :variant="dialog === 'remove' ? 'danger' : 'primary'"
             :loading="busy"
           >
-            {{ dialog === "remove" ? "删除规则" : "保存 ACL" }}
+            {{
+              dialog === "remove"
+                ? translate("删除规则")
+                : translate("保存 ACL")
+            }}
           </Button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { File as FileIcon, Folder } from "lucide-vue-next";
 import type { SSHSFTPEntry } from "@/services/sshTypes";
 
@@ -30,7 +31,7 @@ function formatSize(size: number) {
 
 function formatTime(value: number) {
   if (!value) return "--";
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(displayLocale.value, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -57,13 +58,13 @@ function formatTime(value: number) {
                 entries.length > 0 && selectedPaths.size === entries.length
               "
               :disabled="busy"
-              aria-label="选择当前目录全部项目"
+              :aria-label="translate('选择当前目录全部项目')"
               @change="$emit('toggleAll')"
             />
           </th>
-          <th class="w-[43%] px-2 py-2 font-medium">名称</th>
-          <th class="w-[22%] px-2 py-2 font-medium">大小</th>
-          <th class="px-2 py-2 font-medium">修改时间</th>
+          <th class="w-[43%] px-2 py-2 font-medium">{{ translate("名称") }}</th>
+          <th class="w-[22%] px-2 py-2 font-medium">{{ translate("大小") }}</th>
+          <th class="px-2 py-2 font-medium">{{ translate("修改时间") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -82,7 +83,7 @@ function formatTime(value: number) {
               class="h-3.5 w-3.5 accent-[var(--color-primary)]"
               :checked="selectedPaths.has(entry.path)"
               :disabled="busy"
-              :aria-label="`选择 ${entry.name}`"
+              :aria-label="translate('选择 {0}', entry.name)"
               @change="$emit('toggle', entry)"
             />
           </td>
@@ -114,7 +115,7 @@ function formatTime(value: number) {
       v-if="!loading && !entries.length"
       class="p-8 text-center text-xs text-[var(--text-tertiary)]"
     >
-      此目录为空，可拖放文件到这里上传。
+      {{ translate("此目录为空，可拖放文件到这里上传。") }}
     </div>
   </div>
 </template>

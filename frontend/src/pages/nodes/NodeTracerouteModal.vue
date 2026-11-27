@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLanguage, translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { LoaderCircle, RefreshCw } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
@@ -29,7 +30,7 @@ const traceID = ref("");
 const activeUID = ref("");
 const geoProvider = ref("disable-geoip");
 const geoProviderOptions = ref<GeoProviderOption[]>([
-  { value: "disable-geoip", label: "关闭 Geo 查询" },
+  { value: "disable-geoip", label: translate("关闭 Geo 查询") },
 ]);
 let cancelRequested = false;
 
@@ -61,10 +62,10 @@ function handleRealtime(event: WSEvent) {
   } else if (data.status === "completed") {
     phase.value = "completed";
   } else if (data.status === "failed") {
-    error.value = data.error || "路由追踪失败";
+    error.value = data.error || translate("路由追踪失败");
     phase.value = "failed";
   } else if (data.status === "canceled" && props.node) {
-    error.value = "路由追踪已取消";
+    error.value = translate("路由追踪已取消");
     phase.value = "failed";
   }
 }
@@ -75,15 +76,20 @@ const active = computed(
 );
 const phaseLabel = computed(() => {
   if (phase.value === "waiting")
-    return connected.value ? "准备开始追踪" : "正在连接实时通道";
-  if (phase.value === "starting") return "正在启动路由追踪";
+    return connected.value
+      ? translate("准备开始追踪")
+      : translate("正在连接实时通道");
+  if (phase.value === "starting") return translate("正在启动路由追踪");
   if (phase.value === "running")
-    return `已收到 ${result.value?.hops.length || 0} 跳，正在继续追踪`;
+    return translate(
+      "已收到 {0} 跳，正在继续追踪",
+      result.value?.hops.length || 0,
+    );
   if (phase.value === "completed")
     return result.value?.reached
-      ? "追踪完成，已到达目标"
-      : "追踪完成，未到达目标";
-  return "路由追踪失败";
+      ? translate("追踪完成，已到达目标")
+      : translate("追踪完成，未到达目标");
+  return translate("路由追踪失败");
 });
 
 function initialResult(node: NodeItem): NodeTracerouteResponse {
@@ -122,7 +128,7 @@ async function start() {
       phase.value = "running";
   } catch (cause: any) {
     if (traceID.value === id && phase.value === "starting") {
-      error.value = cause?.message || "路由追踪启动失败";
+      error.value = cause?.message || translate("路由追踪启动失败");
       phase.value = "failed";
     }
   }
@@ -153,7 +159,7 @@ async function loadGeoProviders() {
       geoProvider.value = "disable-geoip";
     }
   } catch (cause: any) {
-    error.value = cause?.message || "GeoIP Provider 加载失败";
+    error.value = cause?.message || translate("GeoIP Provider 加载失败");
   }
 }
 
@@ -181,9 +187,15 @@ const formatOwner = (attempt?: NodeTracerouteAttempt) =>
   attempt?.geo?.owner || attempt?.geo?.isp || attempt?.geo?.domain || "--";
 const formatLocation = (attempt?: NodeTracerouteAttempt) =>
   [
-    attempt?.geo?.country,
-    attempt?.geo?.prov,
-    attempt?.geo?.city,
+    displayLanguage.value === "en"
+      ? attempt?.geo?.country_en || attempt?.geo?.country
+      : attempt?.geo?.country,
+    displayLanguage.value === "en"
+      ? attempt?.geo?.prov_en || attempt?.geo?.prov
+      : attempt?.geo?.prov,
+    displayLanguage.value === "en"
+      ? attempt?.geo?.city_en || attempt?.geo?.city
+      : attempt?.geo?.city,
     attempt?.geo?.district,
   ]
     .filter(Boolean)
@@ -201,7 +213,7 @@ watch(
 watch(connected, (value) => {
   if (!value && active.value) {
     cancelActive();
-    error.value = "实时连接已断开，本次追踪已取消";
+    error.value = translate("实时连接已断开，本次追踪已取消");
     phase.value = "failed";
   }
 });
@@ -209,9 +221,14 @@ onBeforeUnmount(cancelActive);
 </script>
 
 <template>
-  <Modal :open="!!node" title="路由追踪" :width="1540" @close="close">
+  <Modal
+    :open="!!node"
+    :title="translate('路由追踪')"
+    :width="1540"
+    @close="close"
+  >
     <template #title>
-      <span>路由追踪</span>
+      <span>{{ translate("路由追踪") }}</span>
       <template v-if="node">
         · <NodeFlagName :name="node.name" :flag="flag" />
       </template>
@@ -221,19 +238,22 @@ onBeforeUnmount(cancelActive);
         <div
           v-for="item in [
             [
-              '目标',
+              translate('目标'),
               result.resolved_ip
                 ? `${result.target} (${result.resolved_ip})`
                 : result.target,
             ],
             [
-              '协议',
+              translate('协议'),
               result.ip_version
                 ? `${result.protocol} / IPv${result.ip_version}`
-                : `${result.protocol} / 解析中`,
+                : translate('{0} / 解析中', result.protocol),
             ],
-            ['状态', phaseLabel],
-            ['耗时', result.duration_ms ? `${result.duration_ms} ms` : '--'],
+            [translate('状态'), phaseLabel],
+            [
+              translate('耗时'),
+              result.duration_ms ? `${result.duration_ms} ms` : '--',
+            ],
           ]"
           :key="item[0]"
           class="min-w-0 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
@@ -279,7 +299,7 @@ onBeforeUnmount(cancelActive);
             :disabled="!connected"
             @click="start"
           >
-            <RefreshCw :size="13" />开始追踪
+            <RefreshCw :size="13" />{{ translate("开始追踪") }}
           </button>
           <button
             v-else-if="phase === 'completed' || phase === 'failed'"
@@ -287,7 +307,7 @@ onBeforeUnmount(cancelActive);
             :disabled="!connected"
             @click="restart"
           >
-            <RefreshCw :size="13" />重新追踪
+            <RefreshCw :size="13" />{{ translate("重新追踪") }}
           </button>
         </div>
       </div>
@@ -298,7 +318,11 @@ onBeforeUnmount(cancelActive);
       >
         <p class="font-medium text-[var(--color-error)]">{{ error }}</p>
         <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          ICMP 原始套接字在 Windows 上通常需要以管理员权限运行 Ackwrap。
+          {{
+            translate(
+              "ICMP 原始套接字在 Windows 上通常需要以管理员权限运行 Ackwrap。",
+            )
+          }}
         </p>
       </div>
 
@@ -314,11 +338,11 @@ onBeforeUnmount(cancelActive);
           </colgroup>
           <thead>
             <tr>
-              <th>跳</th>
+              <th>{{ translate("跳") }}</th>
               <th>IP</th>
-              <th>ASN / 线路</th>
-              <th>地区</th>
-              <th>反向 DNS</th>
+              <th>{{ translate("ASN / 线路") }}</th>
+              <th>{{ translate("地区") }}</th>
+              <th>{{ translate("反向 DNS") }}</th>
               <th>RTT</th>
             </tr>
           </thead>
@@ -330,10 +354,10 @@ onBeforeUnmount(cancelActive);
               >
                 {{
                   !connected
-                    ? "正在连接 WebSocket..."
+                    ? translate("正在连接 WebSocket...")
                     : phase === "waiting"
-                      ? "选择 Geo API 后开始追踪"
-                      : "等待第一跳结果..."
+                      ? translate("选择 Geo API 后开始追踪")
+                      : translate("等待第一跳结果...")
                 }}
               </td>
             </tr>
@@ -379,9 +403,11 @@ onBeforeUnmount(cancelActive);
                   :title="
                     displayAttempt(hop)?.hostname ||
                     displayAttempt(hop)?.geo_error ||
-                    '无反向 DNS'
+                    translate('无反向 DNS')
                   "
-                  >{{ displayAttempt(hop)?.hostname || "无反向 DNS" }}</span
+                  >{{
+                    displayAttempt(hop)?.hostname || translate("无反向 DNS")
+                  }}</span
                 >
                 <span v-else class="text-[var(--text-tertiary)]">--</span>
               </td>
@@ -398,13 +424,18 @@ onBeforeUnmount(cancelActive);
         </table>
       </div>
       <p class="mt-3 text-xs text-[var(--text-tertiary)]">
-        每跳发送 3 次 ICMP 探测，并使用首个成功响应确定该跳；结果表示 Ackwrap
-        主机到节点服务器的路径。
+        {{
+          translate(
+            "每跳发送 3 次 ICMP 探测，并使用首个成功响应确定该跳；结果表示 Ackwrap 主机到节点服务器的路径。",
+          )
+        }}
       </p>
       <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-        启用第三方 Geo API 会把逐跳
-        IP（可能包含节点服务器地址）发送给所选服务；关闭 Geo 查询时仍保留
-        IP、反向 DNS 和 RTT。
+        {{
+          translate(
+            "启用第三方 Geo API 会把逐跳 IP（可能包含节点服务器地址）发送给所选服务；关闭 Geo 查询时仍保留 IP、反向 DNS 和 RTT。",
+          )
+        }}
       </p>
     </template>
   </Modal>

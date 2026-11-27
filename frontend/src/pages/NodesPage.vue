@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -102,7 +103,7 @@ async function loadFacets() {
     typeFacets.value = r.types;
     subscriptionFacets.value = r.subscriptions;
   } catch (e: any) {
-    show(`筛选统计加载失败: ${e.message}`);
+    show(translate("筛选统计加载失败: {0}", e.message));
   }
 }
 async function loadNodes() {
@@ -148,7 +149,7 @@ async function loadNodes() {
       },
     });
   } catch (e: any) {
-    show(`节点加载失败: ${e.message}`);
+    show(translate("节点加载失败: {0}", e.message));
   } finally {
     loading.value = false;
   }
@@ -174,7 +175,7 @@ async function enabled(n: NodeItem, v = !n.enabled) {
     await api.setNodeEnabled(n.uid, v);
     n.enabled = v;
   } catch (e: any) {
-    show(`更新启用状态失败: ${e.message}`);
+    show(translate("更新启用状态失败: {0}", e.message));
   }
 }
 async function preferred(n: NodeItem, v = !n.preferred) {
@@ -182,7 +183,7 @@ async function preferred(n: NodeItem, v = !n.preferred) {
     await api.setNodePreferred(n.uid, v);
     n.preferred = v;
   } catch (e: any) {
-    show(`更新首选状态失败: ${e.message}`);
+    show(translate("更新首选状态失败: {0}", e.message));
   }
 }
 async function batchEnabled(v: boolean) {
@@ -191,9 +192,15 @@ async function batchEnabled(v: boolean) {
       selectedNodes.value.map((n) => api.setNodeEnabled(n.uid, v)),
     );
     selectedNodes.value.forEach((n) => (n.enabled = v));
-    show(`已${v ? "启用" : "禁用"} ${selectedNodes.value.length} 个节点`);
+    show(
+      translate(
+        "已{0} {1} 个节点",
+        v ? "启用" : "禁用",
+        selectedNodes.value.length,
+      ),
+    );
   } catch (e: any) {
-    show(`批量更新失败: ${e.message}`);
+    show(translate("批量更新失败: {0}", e.message));
   }
 }
 async function batchPreferred() {
@@ -202,9 +209,9 @@ async function batchPreferred() {
       selectedNodes.value.map((n) => api.setNodePreferred(n.uid, true)),
     );
     selectedNodes.value.forEach((n) => (n.preferred = true));
-    show(`已将 ${selectedNodes.value.length} 个节点标记为首选`);
+    show(translate("已将 {0} 个节点标记为首选", selectedNodes.value.length));
   } catch (e: any) {
-    show(`批量首选失败: ${e.message}`);
+    show(translate("批量首选失败: {0}", e.message));
   }
 }
 async function ping(
@@ -226,10 +233,14 @@ async function ping(
       }
     });
     show(
-      `TCPing 完成：${r.filter((x) => x.success).length}/${r.length} 个节点可连通`,
+      translate(
+        "TCPing 完成：{0}/{1} 个节点可连通",
+        r.filter((x) => x.success).length,
+        r.length,
+      ),
     );
   } catch (e: any) {
-    show(`TCPing 失败: ${e.message}`);
+    show(translate("TCPing 失败: {0}", e.message));
   } finally {
     tcpingLoading.value = false;
     uids.forEach((x) => tcping.value.delete(x));
@@ -239,10 +250,16 @@ async function ping(
 async function emoji() {
   try {
     const r = await api.addNodeEmoji(selectedNodes.value.map((n) => n.uid));
-    show(`添加 emoji 完成：成功 ${r.success}，失败/跳过 ${r.failed}`);
+    show(
+      translate(
+        "添加 emoji 完成：成功 {0}，失败/跳过 {1}",
+        r.success,
+        r.failed,
+      ),
+    );
     await loadNodes();
   } catch (e: any) {
-    show(`添加 emoji 失败: ${e.message}`);
+    show(translate("添加 emoji 失败: {0}", e.message));
   }
 }
 function openRename() {
@@ -265,27 +282,29 @@ async function saveRename() {
       payload.replace = replaceText.value;
     } else payload[renameMode.value] = renameText.value;
     const r = await api.batchRenameNodes(payload);
-    show(`修改名称完成：成功 ${r.success}，失败 ${r.failed}`);
+    show(translate("修改名称完成：成功 {0}，失败 {1}", r.success, r.failed));
     renameOpen.value = false;
     await loadNodes();
   } catch (e: any) {
-    show(`修改名称失败: ${e.message}`);
+    show(translate("修改名称失败: {0}", e.message));
   }
 }
 async function remove() {
   try {
     const r = await api.batchDeleteNodes(selectedNodes.value.map((n) => n.uid));
-    show(`删除完成：成功 ${r.success}，失败 ${r.failed}`);
+    show(translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed));
     deleteOpen.value = false;
     await Promise.all([loadNodes(), loadFacets()]);
   } catch (e: any) {
-    show(`删除失败: ${e.message}`);
+    show(translate("删除失败: {0}", e.message));
   }
 }
 const address = (n: NodeItem) => `${n.server}:${n.server_port}`,
   formatUpdatedAt = (value: number) =>
     value > 0
-      ? new Date(value).toLocaleString(undefined, { hourCycle: "h23" })
+      ? new Date(value).toLocaleString(displayLocale.value, {
+          hourCycle: "h23",
+        })
       : "--",
   pretty = (s: string) => {
     try {
@@ -300,9 +319,9 @@ async function shareNode(node: NodeItem) {
   try {
     const result = await api.getNodeShare(node.id);
     await writeClipboardText(result.uri);
-    show(`${node.type.toUpperCase()} 节点分享链接已复制`);
+    show(translate("{0} 节点分享链接已复制", node.type.toUpperCase()));
   } catch (e: any) {
-    show(`节点分享失败: ${e.message}`);
+    show(translate("节点分享失败: {0}", e.message));
   } finally {
     sharingNode.value = null;
   }
@@ -333,23 +352,27 @@ onMounted(async () => {
   try {
     subscriptions.value = await api.getSubscriptions();
   } catch (e: any) {
-    show(`订阅加载失败: ${e.message}`);
+    show(translate("订阅加载失败: {0}", e.message));
   }
   await Promise.all([loadFacets(), loadNodes()]);
 });
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader title="节点管理" />
+    <PageHeader :title="translate('节点管理')" />
     <div
       class="flex gap-2 border-b border-[var(--border-default)]"
       role="tablist"
-      aria-label="节点管理"
+      :aria-label="translate('节点管理')"
     >
       <button
         v-for="tab in [
-          { value: 'nodes' as const, label: '节点列表', icon: List },
-          { value: 'node-groups' as const, label: '节点分组', icon: Layers },
+          { value: 'nodes' as const, label: translate('节点列表'), icon: List },
+          {
+            value: 'node-groups' as const,
+            label: translate('节点分组'),
+            icon: Layers,
+          },
         ]"
         :id="`nodes-tab-${tab.value}`"
         :key="tab.value"
@@ -386,10 +409,12 @@ onMounted(async () => {
         >
           <div class="w-max max-w-full">
             <h2 class="font-semibold text-[var(--text-primary)]">
-              节点列表 ({{ total }})
+              {{ translate("节点列表 (") }}{{ total }})
             </h2>
             <p class="text-xs text-[var(--text-secondary)]">
-              管理订阅解析后的节点，控制是否参与后续配置生成。
+              {{
+                translate("管理订阅解析后的节点，控制是否参与后续配置生成。")
+              }}
             </p>
           </div>
         </div>
@@ -398,8 +423,12 @@ onMounted(async () => {
           class="aw-action-button w-8 !px-0"
           :aria-expanded="actionsOpen"
           aria-controls="node-actions"
-          :aria-label="actionsOpen ? '收起节点操作' : '展开节点操作'"
-          :title="actionsOpen ? '收起节点操作' : '展开节点操作'"
+          :aria-label="
+            actionsOpen ? translate('收起节点操作') : translate('展开节点操作')
+          "
+          :title="
+            actionsOpen ? translate('收起节点操作') : translate('展开节点操作')
+          "
           @click="actionsOpen = !actionsOpen"
         >
           <ChevronDown v-if="actionsOpen" :size="16" />
@@ -419,7 +448,7 @@ onMounted(async () => {
           :inert="actionsCollapsed && !actionsOpen"
           :aria-hidden="actionsCollapsed && !actionsOpen ? true : undefined"
           role="group"
-          aria-label="节点操作"
+          :aria-label="translate('节点操作')"
           @click="chooseAction"
         >
           <button
@@ -427,56 +456,58 @@ onMounted(async () => {
             :disabled="tcpingLoading || !nodes.length"
             @click="ping()"
           >
-            <Zap :size="14" />节点测速</button
+            <Zap :size="14" />{{ translate("节点测速") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             @click="
-              api.syncAllSubscriptions().then(() => show('已触发外部订阅同步'))
+              api
+                .syncAllSubscriptions()
+                .then(() => show(translate('已触发外部订阅同步')))
             "
           >
-            <RefreshCw :size="14" />同步外部订阅</button
+            <RefreshCw :size="14" />{{ translate("同步外部订阅") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
             @click="openBatchShare"
           >
-            <Share2 :size="14" />批量分享</button
+            <Share2 :size="14" />{{ translate("批量分享") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
             @click="emoji"
           >
-            <Smile :size="14" />添加 emoji</button
+            <Smile :size="14" />{{ translate("添加 emoji") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
             @click="openRename"
           >
-            <Edit3 :size="14" />修改名称</button
+            <Edit3 :size="14" />{{ translate("修改名称") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
             @click="batchPreferred"
           >
-            <Tags :size="14" />管理首选</button
+            <Tags :size="14" />{{ translate("管理首选") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
             @click="batchEnabled(false)"
           >
-            <PowerOff :size="14" />批量禁用</button
+            <PowerOff :size="14" />{{ translate("批量禁用") }}</button
           ><button
             class="aw-action-button aw-action-danger"
             :disabled="!selectedNodes.length"
             @click="deleteOpen = true"
           >
-            <Trash2 :size="14" />批量删除</button
+            <Trash2 :size="14" />{{ translate("批量删除") }}</button
           ><button
             class="aw-action-button aw-action-success"
             :disabled="!selectedNodes.length"
             @click="batchEnabled(true)"
           >
-            <Power :size="14" />批量启用
+            <Power :size="14" />{{ translate("批量启用") }}
           </button>
         </div>
       </div>
@@ -486,13 +517,13 @@ onMounted(async () => {
         <div
           v-for="set in [
             {
-              label: '按协议筛选',
+              label: translate('按协议筛选'),
               items: typeFacets,
               current: typeFilter,
               target: 'type' as const,
             },
             {
-              label: '按订阅筛选',
+              label: translate('按订阅筛选'),
               items: subscriptionFacets,
               current: subscriptionID,
               target: 'subscription' as const,
@@ -508,7 +539,7 @@ onMounted(async () => {
               :class="['aw-filter-chip', !set.current && 'active']"
               @click="filter(set.target, '')"
             >
-              全部 ({{ facetsTotal }})</button
+              {{ translate("全部 (") }}{{ facetsTotal }})</button
             ><button
               v-for="x in set.items"
               :key="x.value"
@@ -523,33 +554,33 @@ onMounted(async () => {
       <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
         <input
           v-model="keyword"
-          placeholder="搜索名称 / 地址 / UID"
+          :placeholder="translate('搜索名称 / 地址 / UID')"
           class="aw-input xl:col-span-2"
         /><select v-model="subscriptionID" class="aw-input">
-          <option value="">全部订阅</option>
+          <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
             {{ s.name }}
           </option></select
         ><select v-model="typeFilter" class="aw-input">
-          <option value="">全部协议</option>
+          <option value="">{{ translate("全部协议") }}</option>
           <option v-for="x in typeFacets" :key="x.value" :value="x.value">
             {{ x.label }}
           </option></select
         ><select v-model="statusFilter" class="aw-input">
-          <option value="">全部状态</option>
-          <option value="unknown">未知</option>
-          <option value="available">可用</option>
-          <option value="unavailable">不可用</option>
+          <option value="">{{ translate("全部状态") }}</option>
+          <option value="unknown">{{ translate("未知") }}</option>
+          <option value="available">{{ translate("可用") }}</option>
+          <option value="unavailable">{{ translate("不可用") }}</option>
         </select>
         <div class="grid grid-cols-2 gap-2">
           <select v-model="enabledFilter" class="aw-input">
-            <option value="">启用状态</option>
-            <option value="true">已启用</option>
-            <option value="false">已禁用</option></select
+            <option value="">{{ translate("启用状态") }}</option>
+            <option value="true">{{ translate("已启用") }}</option>
+            <option value="false">{{ translate("已禁用") }}</option></select
           ><select v-model="preferredFilter" class="aw-input">
-            <option value="">首选状态</option>
-            <option value="true">首选</option>
-            <option value="false">非首选</option>
+            <option value="">{{ translate("首选状态") }}</option>
+            <option value="true">{{ translate("首选") }}</option>
+            <option value="false">{{ translate("非首选") }}</option>
           </select>
         </div>
       </div>
@@ -558,7 +589,7 @@ onMounted(async () => {
           type="checkbox"
           :checked="nodes.length > 0 && selected.size === nodes.length"
           @change="toggleAll"
-        />选择当前页
+        />{{ translate("选择当前页") }}
       </label>
       <div class="aw-data-table-wrap aw-mobile-table-wrap">
         <table class="aw-data-table aw-mobile-table min-w-[1384px] table-fixed">
@@ -587,21 +618,23 @@ onMounted(async () => {
               </th>
               <th
                 v-for="c in [
-                  '名称',
-                  '协议',
-                  '地址',
-                  '订阅',
+                  translate('名称'),
+                  translate('协议'),
+                  translate('地址'),
+                  translate('订阅'),
                   'UID',
-                  '延迟',
-                  '状态',
-                  '启用',
-                  '首选',
-                  '更新时间',
-                  '操作',
+                  translate('延迟'),
+                  translate('状态'),
+                  translate('启用'),
+                  translate('首选'),
+                  translate('更新时间'),
+                  translate('操作'),
                 ]"
                 :key="c"
                 :class="
-                  c === '操作' ? 'sticky right-0 z-20 bg-[var(--bg-inset)]' : ''
+                  c === translate('操作')
+                    ? 'sticky right-0 z-20 bg-[var(--bg-inset)]'
+                    : ''
                 "
               >
                 {{ c }}
@@ -611,7 +644,11 @@ onMounted(async () => {
           <tbody>
             <tr v-if="!nodes.length">
               <td colspan="12" class="py-14 text-center">
-                {{ loading ? "加载中..." : "暂无节点，请先同步订阅。" }}
+                {{
+                  loading
+                    ? translate("加载中...")
+                    : translate("暂无节点，请先同步订阅。")
+                }}
               </td>
             </tr>
             <tr
@@ -624,21 +661,29 @@ onMounted(async () => {
                 <input
                   type="checkbox"
                   :checked="selected.has(n.uid)"
-                  :aria-label="`选择 ${n.name}`"
+                  :aria-label="translate('选择 {0}', n.name)"
                   @change="toggle(n.uid)"
                 />
               </td>
               <td class="aw-mobile-title truncate" :title="n.name">
                 <NodeFlagName :name="n.name" :flag="flags[n.uid]" />
               </td>
-              <td data-label="协议" class="truncate" :title="n.type">
+              <td
+                :data-label="translate('协议')"
+                class="truncate"
+                :title="n.type"
+              >
                 {{ n.type }}
               </td>
-              <td data-label="地址" class="truncate" :title="address(n)">
+              <td
+                :data-label="translate('地址')"
+                class="truncate"
+                :title="address(n)"
+              >
                 {{ address(n) }}
               </td>
               <td
-                data-label="订阅"
+                :data-label="translate('订阅')"
                 class="truncate"
                 :title="String(n.subscription_name || n.subscription_id)"
               >
@@ -647,34 +692,38 @@ onMounted(async () => {
               <td data-label="UID" class="truncate font-mono" :title="n.uid">
                 {{ n.uid.slice(0, 12) }}…
               </td>
-              <td data-label="延迟">
+              <td :data-label="translate('延迟')">
                 <button @click="ping([n.uid])">
                   {{
                     tcping.has(n.uid)
-                      ? "测速中..."
+                      ? translate("测速中...")
                       : n.latency_ms > 0
                         ? `${n.latency_ms} ms`
                         : "--"
                   }}
                 </button>
               </td>
-              <td data-label="状态" class="truncate" :title="n.status">
+              <td
+                :data-label="translate('状态')"
+                class="truncate"
+                :title="n.status"
+              >
                 {{ n.status }}
               </td>
-              <td data-label="启用">
+              <td :data-label="translate('启用')">
                 <button @click="enabled(n)">
-                  {{ n.enabled ? "启用" : "禁用" }}
+                  {{ n.enabled ? translate("启用") : translate("禁用") }}
                 </button>
               </td>
-              <td data-label="首选">
+              <td :data-label="translate('首选')">
                 <button @click="preferred(n)">
                   <Star :size="12" class="inline" />{{
-                    n.preferred ? "首选" : "普通"
+                    n.preferred ? translate("首选") : translate("普通")
                   }}
                 </button>
               </td>
               <td
-                data-label="更新时间"
+                :data-label="translate('更新时间')"
                 class="truncate"
                 :title="formatUpdatedAt(n.updated_at)"
               >
@@ -686,23 +735,23 @@ onMounted(async () => {
                 <div class="flex items-center gap-1.5">
                   <button
                     class="aw-action-button aw-action-neutral"
-                    title="追踪到节点服务器的网络路由"
+                    :title="translate('追踪到节点服务器的网络路由')"
                     @click="traceNode = n"
                   >
-                    <RouteIcon :size="13" />路由追踪
+                    <RouteIcon :size="13" />{{ translate("路由追踪") }}
                   </button>
                   <button
                     class="aw-action-button aw-action-neutral"
-                    title="通过当前节点查询出口 IP"
+                    :title="translate('通过当前节点查询出口 IP')"
                     @click="exitIPNode = n"
                   >
-                    <Globe2 :size="13" />出口 IP
+                    <Globe2 :size="13" />{{ translate("出口 IP") }}
                   </button>
                   <button
                     class="aw-action-button aw-action-neutral"
                     @click="detail = n"
                   >
-                    <Eye :size="13" />详情
+                    <Eye :size="13" />{{ translate("详情") }}
                   </button>
                 </div>
               </td>
@@ -735,7 +784,11 @@ onMounted(async () => {
       :nodes="shareTargets"
       @close="shareTargets = []"
     />
-    <Modal :open="!!detail" title="节点详情" size="lg" @close="detail = null"
+    <Modal
+      :open="!!detail"
+      :title="translate('节点详情')"
+      size="lg"
+      @close="detail = null"
       ><template #actions>
         <button
           v-if="detail"
@@ -744,20 +797,24 @@ onMounted(async () => {
           @click="shareNode(detail)"
         >
           <Share2 :size="13" />{{
-            sharingNode === detail.id ? "生成中..." : "分享链接"
+            sharingNode === detail.id
+              ? translate("生成中...")
+              : translate("分享链接")
           }}
         </button>
       </template>
       <template v-if="detail"
         ><div class="grid gap-3 md:grid-cols-2">
           <div class="md:col-span-2">
-            名称：<NodeFlagName :name="detail.name" :flag="flags[detail.uid]" />
+            {{ translate("名称：")
+            }}<NodeFlagName :name="detail.name" :flag="flags[detail.uid]" />
           </div>
           <div>UID：{{ detail.uid }}</div>
-          <div>地址：{{ address(detail) }}</div>
-          <div>协议：{{ detail.type }}</div>
+          <div>{{ translate("地址：") }}{{ address(detail) }}</div>
+          <div>{{ translate("协议：") }}{{ detail.type }}</div>
           <div>
-            订阅：{{ detail.subscription_name || detail.subscription_id }}
+            {{ translate("订阅：")
+            }}{{ detail.subscription_name || detail.subscription_id }}
           </div>
         </div>
         <pre
@@ -777,13 +834,13 @@ onMounted(async () => {
     />
     <Modal
       :open="renameOpen"
-      :title="`批量修改名称 (${selectedNodes.length})`"
+      :title="translate('批量修改名称 ({0})', selectedNodes.length)"
       @close="renameOpen = false"
       ><select v-model="renameMode" class="aw-input w-full">
-        <option value="prefix">添加前缀</option>
-        <option value="suffix">添加后缀</option>
-        <option value="replace">查找替换</option>
-        <option value="lines">按行改名</option>
+        <option value="prefix">{{ translate("添加前缀") }}</option>
+        <option value="suffix">{{ translate("添加后缀") }}</option>
+        <option value="replace">{{ translate("查找替换") }}</option>
+        <option value="lines">{{ translate("按行改名") }}</option>
       </select>
       <div
         v-if="renameMode === 'replace'"
@@ -792,8 +849,12 @@ onMounted(async () => {
         <input
           v-model="findText"
           class="aw-input"
-          placeholder="查找文本"
-        /><input v-model="replaceText" class="aw-input" placeholder="替换为" />
+          :placeholder="translate('查找文本')"
+        /><input
+          v-model="replaceText"
+          class="aw-input"
+          :placeholder="translate('替换为')"
+        />
       </div>
       <textarea
         v-else-if="renameMode === 'lines'"
@@ -806,17 +867,22 @@ onMounted(async () => {
         class="aw-input mt-3 w-full"
       /><template #footer
         ><button class="aw-action-button" @click="renameOpen = false">
-          取消</button
+          {{ translate("取消") }}</button
         ><button class="aw-action-button" @click="saveRename">
-          保存
+          {{ translate("保存") }}
         </button></template
       ></Modal
     >
     <ConfirmDialog
       :open="deleteOpen"
-      title="批量删除节点"
-      :message="`确定删除选中的 ${selectedNodes.length} 个节点吗？此操作不可恢复。`"
-      confirm-text="删除"
+      :title="translate('批量删除节点')"
+      :message="
+        translate(
+          '确定删除选中的 {0} 个节点吗？此操作不可恢复。',
+          selectedNodes.length,
+        )
+      "
+      :confirm-text="translate('删除')"
       @confirm="remove"
       @cancel="deleteOpen = false"
     />

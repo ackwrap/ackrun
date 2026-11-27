@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Activity, Gauge } from "lucide-vue-next";
 import {
@@ -39,13 +40,13 @@ let generation = 0;
 const speed = (value: number) => formatSpeed(Math.round(value));
 const rates = computed(() => [
   {
-    label: "上传",
+    label: translate("上传"),
     value: trafficReady.value ? upload.value : null,
     trend: uploadTrend.value,
     total: totals.value?.uploadTotal,
   },
   {
-    label: "下载",
+    label: translate("下载"),
     value: trafficReady.value ? download.value : null,
     trend: downloadTrend.value,
     total: totals.value?.downloadTotal,
@@ -53,27 +54,27 @@ const rates = computed(() => [
 ]);
 const items = computed(() => [
   {
-    label: "活动连接",
+    label: translate("活动连接"),
     value: totals.value?.connections.length ?? null,
     feedback: true,
   },
   {
-    label: "内存占用",
+    label: translate("内存占用"),
     value: totals.value?.memory ?? null,
     format: formatBytes,
   },
-  { label: "策略组", value: proxyGroups.value },
-  { label: "代理端口", value: props.proxyPort || null },
+  { label: translate("策略组"), value: proxyGroups.value },
+  { label: translate("代理端口"), value: props.proxyPort || null },
 ]);
 const status = computed(() =>
   !props.isRunning
-    ? "核心未运行"
+    ? translate("核心未运行")
     : trafficError.value ||
       (props.error
-        ? "统计不可用"
+        ? translate("统计不可用")
         : !trafficReady.value || !totals.value
-          ? "正在连接"
-          : "实时更新"),
+          ? translate("正在连接")
+          : translate("实时更新")),
 );
 
 function stop() {
@@ -106,7 +107,7 @@ function start() {
     () => {
       if (run !== generation) return;
       trafficReady.value = false;
-      trafficError.value = "实时流量断开";
+      trafficError.value = translate("实时流量断开");
       uploadTrend.value = [];
       downloadTrend.value = [];
     },
@@ -126,14 +127,14 @@ onBeforeUnmount(stop);
       class="aw-cream-card-heading aw-stats-heading mb-3 flex flex-wrap items-center justify-between gap-2"
     >
       <h2 class="flex items-center gap-2 text-sm font-semibold">
-        <Gauge :size="15" />运行统计
+        <Gauge :size="15" />{{ translate("运行统计") }}
       </h2>
       <span
         role="status"
         class="text-xs"
         :title="error || trafficError"
         :class="
-          status === '实时更新'
+          status === translate('实时更新')
             ? 'sr-only'
             : 'flex items-center gap-1 text-[var(--color-warning)]'
         "
@@ -151,7 +152,7 @@ onBeforeUnmount(stop);
         :title="
           item.total == null
             ? undefined
-            : `${item.label}总量：${formatBytes(item.total)}`
+            : translate('{0}总量：{1}', item.label, formatBytes(item.total))
         "
       >
         <dt class="text-xs text-[var(--text-tertiary)]">{{ item.label }}</dt>

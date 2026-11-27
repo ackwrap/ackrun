@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -34,7 +35,7 @@ const challenge = ref<SSHHostKeyChallenge | null>(null);
 const rotateHostKey = ref(false);
 const trusting = ref(false);
 const terminalStatus = ref<TerminalStatus>("connecting");
-const terminalStatusMessage = ref("正在建立 SSH 会话...");
+const terminalStatusMessage = ref(translate("正在建立 SSH 会话..."));
 const sftpWidth = ref(
   Math.max(
     300,
@@ -72,7 +73,7 @@ async function closeSession(current = session.value) {
 
 async function connect() {
   if (!Number.isInteger(hostID) || hostID <= 0) {
-    error.value = "SSH 主机 ID 无效";
+    error.value = translate("SSH 主机 ID 无效");
     loading.value = false;
     return;
   }
@@ -80,7 +81,7 @@ async function connect() {
   error.value = "";
   challenge.value = null;
   terminalStatus.value = "connecting";
-  terminalStatusMessage.value = "正在建立 SSH 会话...";
+  terminalStatusMessage.value = translate("正在建立 SSH 会话...");
   await closeSession();
   try {
     host.value = await sshApi.getHost(hostID);
@@ -99,10 +100,11 @@ async function connect() {
         error.value = cause.message;
       }
     } else {
-      error.value = cause instanceof Error ? cause.message : "SSH 会话创建失败";
+      error.value =
+        cause instanceof Error ? cause.message : translate("SSH 会话创建失败");
     }
     terminalStatus.value = "error";
-    terminalStatusMessage.value = error.value || "等待确认 Host Key";
+    terminalStatusMessage.value = error.value || translate("等待确认 Host Key");
   } finally {
     loading.value = false;
   }
@@ -120,7 +122,8 @@ async function trustAndConnect() {
     else await sshApi.trustHostKey(hostID, payload);
     await connect();
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "Host Key 更新失败";
+    error.value =
+      cause instanceof Error ? cause.message : translate("Host Key 更新失败");
   } finally {
     trusting.value = false;
   }
@@ -203,12 +206,12 @@ onBeforeUnmount(() => {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h1 class="truncate text-sm font-semibold">
-              {{ host?.name || "SSH 工作台" }}
+              {{ host?.name || translate("SSH 工作台") }}
             </h1>
             <span
               class="hidden rounded-full bg-[var(--bg-sidebar-hover)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)] sm:inline"
             >
-              独立会话
+              {{ translate("独立会话") }}
             </span>
           </div>
           <p
@@ -218,7 +221,7 @@ onBeforeUnmount(() => {
             {{ host.username }}@{{ host.host }}:{{ host.port }} ·
             {{
               host.connection_mode === "direct"
-                ? "直连"
+                ? translate("直连")
                 : host.node_exposure_name
             }}
           </p>
@@ -232,22 +235,27 @@ onBeforeUnmount(() => {
           <span class="h-2 w-2 shrink-0 rounded-full" :class="statusClass" />
           <span class="truncate">{{ terminalStatusMessage }}</span>
         </div>
-        <Button size="sm" :disabled="loading" title="重新连接" @click="connect">
+        <Button
+          size="sm"
+          :disabled="loading"
+          :title="translate('重新连接')"
+          @click="connect"
+        >
           <template #icon><RefreshCw :size="13" /></template>
-          <span class="hidden sm:inline">重连</span>
+          <span class="hidden sm:inline">{{ translate("重连") }}</span>
         </Button>
         <a
           href="/advanced/ssh"
           target="_blank"
           class="btn-press focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs font-medium"
         >
-          <ExternalLink :size="13" /><span class="hidden sm:inline"
-            >主机管理</span
-          >
+          <ExternalLink :size="13" /><span class="hidden sm:inline">{{
+            translate("主机管理")
+          }}</span>
         </a>
         <button
           class="aw-modal-close inline-flex h-8 w-8 items-center justify-center"
-          title="关闭标签页"
+          :title="translate('关闭标签页')"
           @click="closeTab"
         >
           <X :size="16" />
@@ -266,7 +274,7 @@ onBeforeUnmount(() => {
         <SFTPFileManager :session="session" />
         <div
           class="ssh-workspace-divider"
-          title="拖动调整 SFTP 面板宽度"
+          :title="translate('拖动调整 SFTP 面板宽度')"
           @pointerdown="startResize"
         >
           <PanelLeft :size="12" />
@@ -279,7 +287,7 @@ onBeforeUnmount(() => {
       </div>
       <SSHMonitorBar
         :session="session"
-        :host-name="host?.name || 'SSH 主机'"
+        :host-name="host?.name || translate('SSH 主机')"
         :active="terminalStatus === 'online'"
       />
     </section>
@@ -293,7 +301,7 @@ onBeforeUnmount(() => {
           :size="24"
           class="mx-auto mb-3 animate-spin text-[var(--color-primary)]"
         />
-        正在建立安全 SSH 连接...
+        {{ translate("正在建立安全 SSH 连接...") }}
       </div>
 
       <div
@@ -309,22 +317,30 @@ onBeforeUnmount(() => {
             <h2 class="font-semibold">
               {{
                 rotateHostKey
-                  ? "远端 Host Key 已变化"
-                  : "首次连接需要确认 Host Key"
+                  ? translate("远端 Host Key 已变化")
+                  : translate("首次连接需要确认 Host Key")
               }}
             </h2>
             <p class="mt-1 text-sm text-[var(--text-secondary)]">
-              请通过可信渠道核对指纹。确认之前不会发送 SSH 用户凭据。
+              {{
+                translate(
+                  "请通过可信渠道核对指纹。确认之前不会发送 SSH 用户凭据。",
+                )
+              }}
             </p>
           </div>
         </div>
         <dl class="mt-5 space-y-3 text-sm">
           <div>
-            <dt class="text-xs text-[var(--text-tertiary)]">算法</dt>
+            <dt class="text-xs text-[var(--text-tertiary)]">
+              {{ translate("算法") }}
+            </dt>
             <dd class="mt-1 font-mono">{{ challenge.key_type }}</dd>
           </div>
           <div>
-            <dt class="text-xs text-[var(--text-tertiary)]">当前指纹</dt>
+            <dt class="text-xs text-[var(--text-tertiary)]">
+              {{ translate("当前指纹") }}
+            </dt>
             <dd
               class="mt-1 break-all rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 font-mono text-xs"
             >
@@ -332,33 +348,43 @@ onBeforeUnmount(() => {
             </dd>
           </div>
           <div v-if="challenge.trusted_fingerprint">
-            <dt class="text-xs text-[var(--color-error)]">原信任指纹</dt>
+            <dt class="text-xs text-[var(--color-error)]">
+              {{ translate("原信任指纹") }}
+            </dt>
             <dd class="mt-1 break-all font-mono text-xs">
               {{ challenge.trusted_fingerprint }}
             </dd>
           </div>
         </dl>
         <div class="mt-6 flex justify-end gap-2">
-          <Button @click="closeTab">取消</Button>
+          <Button @click="closeTab">{{ translate("取消") }}</Button>
           <Button
             :variant="rotateHostKey ? 'danger' : 'primary'"
             :loading="trusting"
             @click="trustAndConnect"
           >
-            {{ rotateHostKey ? "确认轮换并连接" : "信任并连接" }}
+            {{
+              rotateHostKey
+                ? translate("确认轮换并连接")
+                : translate("信任并连接")
+            }}
           </Button>
         </div>
       </div>
 
       <div v-else class="w-full max-w-md text-center">
         <SquareTerminal :size="36" class="mx-auto text-[var(--color-error)]" />
-        <h2 class="mt-4 font-semibold">SSH 工作台连接失败</h2>
+        <h2 class="mt-4 font-semibold">
+          {{ translate("SSH 工作台连接失败") }}
+        </h2>
         <p class="mt-2 text-sm text-[var(--text-secondary)]">
-          {{ error || "会话已经关闭" }}
+          {{ error || translate("会话已经关闭") }}
         </p>
         <div class="mt-5 flex justify-center gap-2">
-          <Button @click="closeTab">关闭</Button>
-          <Button variant="primary" @click="connect">重新连接</Button>
+          <Button @click="closeTab">{{ translate("关闭") }}</Button>
+          <Button variant="primary" @click="connect">{{
+            translate("重新连接")
+          }}</Button>
         </div>
       </div>
     </section>

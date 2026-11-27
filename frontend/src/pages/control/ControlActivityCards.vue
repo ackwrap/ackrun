@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { Search, X } from "lucide-vue-next";
@@ -64,31 +65,31 @@ const filteredConnections = computed(() => {
 const tabs = computed(() => [
   {
     id: "connections" as const,
-    label: "实时连接",
+    label: translate("实时连接"),
     count: props.snapshot?.connections.length ?? "—",
-    title: "当前活动连接",
+    title: translate("当前活动连接"),
   },
   {
     id: "requests" as const,
-    label: "最近请求",
+    label: translate("最近请求"),
     count: history.value.length,
-    title: "本页最近观测到的连接，保留 200 条",
+    title: translate("本页最近观测到的连接，保留 200 条"),
   },
 ]);
 const emptyMessage = computed(() =>
   !props.isRunning
-    ? "核心未运行"
+    ? translate("核心未运行")
     : connections.value.length
-      ? "没有匹配的连接"
+      ? translate("没有匹配的连接")
       : activeTab.value === "requests"
-        ? "等待新的连接记录"
-        : "暂无活动连接",
+        ? translate("等待新的连接记录")
+        : translate("暂无活动连接"),
 );
 const timeLabel = (value: string | number) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleTimeString("zh-CN", { hour12: false });
+    : date.toLocaleTimeString(displayLocale.value, { hour12: false });
 };
 
 function closeSearch() {
@@ -141,14 +142,14 @@ watch(
   <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
     <section
       class="aw-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
-      aria-label="连接记录"
+      :aria-label="translate('连接记录')"
     >
       <div class="flex h-8 shrink-0 items-center gap-2">
         <div class="min-w-0 flex-1 overflow-x-auto">
           <div
             class="aw-activity-tabs aw-segmented flex gap-1"
             role="tablist"
-            aria-label="连接记录"
+            :aria-label="translate('连接记录')"
           >
             <button
               v-for="tab in tabs"
@@ -176,16 +177,20 @@ watch(
           v-model="search"
           type="search"
           class="h-8 w-2/5 min-w-0 max-w-48 shrink-0"
-          placeholder="搜索连接"
-          aria-label="筛选连接记录"
+          :placeholder="translate('搜索连接')"
+          :aria-label="translate('筛选连接记录')"
           @keydown.esc.stop="closeSearch"
         />
         <button
           ref="searchToggle"
           type="button"
           class="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)]"
-          :aria-label="searchOpen ? '收起连接搜索' : '搜索连接'"
-          :title="searchOpen ? '收起连接搜索' : '搜索连接'"
+          :aria-label="
+            searchOpen ? translate('收起连接搜索') : translate('搜索连接')
+          "
+          :title="
+            searchOpen ? translate('收起连接搜索') : translate('搜索连接')
+          "
           :aria-expanded="searchOpen"
           aria-controls="control-connection-search"
           @click="toggleSearch"
@@ -208,7 +213,7 @@ watch(
         >
           <span>{{ connectionError }}</span
           ><button class="shrink-0 underline" @click="emit('refresh')">
-            重试
+            {{ translate("重试") }}
           </button>
         </div>
         <table
@@ -216,11 +221,15 @@ watch(
         >
           <thead>
             <tr>
-              <th scope="col" class="w-[23%]">来源</th>
-              <th scope="col" class="w-[32%]">目标</th>
-              <th scope="col" class="w-[19%]">出口</th>
-              <th scope="col" class="w-[13%] text-right">下载</th>
-              <th scope="col" class="w-[13%] text-right">上传</th>
+              <th scope="col" class="w-[23%]">{{ translate("来源") }}</th>
+              <th scope="col" class="w-[32%]">{{ translate("目标") }}</th>
+              <th scope="col" class="w-[19%]">{{ translate("出口") }}</th>
+              <th scope="col" class="w-[13%] text-right">
+                {{ translate("下载") }}
+              </th>
+              <th scope="col" class="w-[13%] text-right">
+                {{ translate("上传") }}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -287,7 +296,9 @@ watch(
                 class="h-44 text-center text-[var(--text-tertiary)]"
               >
                 <CreamSticker kind="fish" class="aw-empty-fish" />
-                {{ connectionError ? "连接记录暂不可用" : emptyMessage }}
+                {{
+                  connectionError ? translate("连接记录暂不可用") : emptyMessage
+                }}
               </td>
             </tr>
           </tbody>

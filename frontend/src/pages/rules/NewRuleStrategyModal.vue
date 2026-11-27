@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import Modal from "@/components/ui/Modal.vue";
 import { api, request } from "@/services/api";
@@ -44,7 +45,10 @@ async function load() {
     connectivity.value = settings;
     ready.value = true;
   } catch (e) {
-    error.value = `策略配置加载失败：${e instanceof Error ? e.message : "请求失败"}`;
+    error.value = translate(
+      "策略配置加载失败：{0}",
+      e instanceof Error ? e.message : "请求失败",
+    );
   } finally {
     loading.value = false;
   }
@@ -61,7 +65,10 @@ async function save(payload: StrategyCollectionRequest) {
     });
     emit("saved", saved);
   } catch (e) {
-    error.value = `规则与策略保存失败：${e instanceof Error ? e.message : "请求失败"}`;
+    error.value = translate(
+      "规则与策略保存失败：{0}",
+      e instanceof Error ? e.message : "请求失败",
+    );
   } finally {
     saving.value = false;
   }
@@ -85,7 +92,7 @@ onMounted(load);
   <Modal
     v-else
     :open="true"
-    title="配置代理策略"
+    :title="translate('配置代理策略')"
     size="lg"
     @close="emit('close')"
   >
@@ -94,15 +101,17 @@ onMounted(load);
       role="status"
       class="py-8 text-center text-sm text-[var(--text-secondary)]"
     >
-      正在加载…
+      {{ translate("正在加载…") }}
     </p>
     <p v-else role="alert" class="text-sm text-[var(--color-error)]">
       {{ error }}
     </p>
     <template #footer>
-      <button class="aw-action-button" @click="emit('close')">取消</button>
+      <button class="aw-action-button" @click="emit('close')">
+        {{ translate("取消") }}
+      </button>
       <button v-if="!loading" class="aw-action-button" @click="load">
-        重试
+        {{ translate("重试") }}
       </button>
     </template>
   </Modal>

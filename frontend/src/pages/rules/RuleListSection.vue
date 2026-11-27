@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import {
   Edit3,
   Eye,
@@ -59,7 +60,8 @@ function isFinalStrategy(rule: RouteRule) {
   return (
     rule.system_key === "global_direct" ||
     ["fallback", "final"].includes(rule.rule_type) ||
-    (rule.is_system && ["全球直连", "最终策略"].includes(rule.name))
+    (rule.is_system &&
+      [translate("全球直连"), translate("最终策略")].includes(rule.name))
   );
 }
 
@@ -69,40 +71,48 @@ function typeLabel(rule: RouteRule) {
     const identity = [
       ...(macAddresses.length ? ["MAC"] : []),
       ...(ipCidrs.length ? ["IP/CIDR"] : []),
-    ].join(" 或 ");
-    return `设备${identity ? ` ${identity}` : ""} · DNS 跟随`;
+    ].join(translate(" 或 "));
+    return translate("设备{0} · DNS 跟随", identity ? ` ${identity}` : "");
   }
-  return isFinalStrategy(rule) ? "最终规则" : rule.rule_type;
+  return isFinalStrategy(rule) ? translate("最终规则") : rule.rule_type;
 }
 
 function valueLabel(rule: RouteRule) {
-  if (isFinalStrategy(rule)) return "未匹配流量";
-  const values = rule.values.join(", ") || "无匹配值";
+  if (isFinalStrategy(rule)) return translate("未匹配流量");
+  const values = rule.values.join(", ") || translate("无匹配值");
   if (rule.rule_type !== "source_ip_cidr") return values;
   const { macAddresses, ipCidrs } = splitDeviceRuleValues(rule.values);
   const identity = [
     ...(macAddresses.length ? [`MAC: ${macAddresses.join(", ")}`] : []),
     ...(ipCidrs.length ? [`IP/CIDR: ${ipCidrs.join(", ")}`] : []),
-  ].join(" 或 ");
+  ].join(translate(" 或 "));
   return [
-    identity ? `${identity}（任一命中）` : "无设备匹配值",
+    identity
+      ? translate("{0}（任一命中）", identity)
+      : translate("无设备匹配值"),
     ...(rule.direct_domains?.length
-      ? [`直连还需命中域名白名单（${rule.direct_domains.length} 项）`]
+      ? [
+          translate(
+            "直连还需命中域名白名单（{0} 项）",
+            rule.direct_domains.length,
+          ),
+        ]
       : []),
   ].join(" · ");
 }
 
 function statusToggleTitle(rule: RouteRule) {
-  if (isAdBlock(rule)) return "系统广告拦截规则为只读，不能切换状态";
-  if (isFinalStrategy(rule)) return "最终策略必须保持启用，仅允许编辑出站";
+  if (isAdBlock(rule)) return translate("系统广告拦截规则为只读，不能切换状态");
+  if (isFinalStrategy(rule))
+    return translate("最终策略必须保持启用，仅允许编辑出站");
   return "";
 }
 
 const actionLabels: Record<string, string> = {
-  direct: "直连 direct",
-  proxy: "策略 proxy",
-  bypass: "内核绕过 bypass",
-  block: "阻断 block",
+  direct: translate("直连 direct"),
+  proxy: translate("策略 proxy"),
+  bypass: translate("内核绕过 bypass"),
+  block: translate("阻断 block"),
 };
 
 function actionLabel(rule: RouteRule) {
@@ -115,57 +125,60 @@ function actionLabel(rule: RouteRule) {
     v-spotlight
     class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
   >
-    <AdaptiveActionBar id="rule-list-actions" label="规则操作">
+    <AdaptiveActionBar id="rule-list-actions" :label="translate('规则操作')">
       <template #title>
-        <h2 class="font-semibold">代理路由与设备规则</h2>
+        <h2 class="font-semibold">{{ translate("代理路由与设备规则") }}</h2>
       </template>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('addDevice')"
       >
-        <Plus :size="13" />设备规则
+        <Plus :size="13" />{{ translate("设备规则") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('preview')"
       >
-        <Eye :size="13" />预览
+        <Eye :size="13" />{{ translate("预览") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('share')"
       >
-        <Share2 :size="13" />分享
+        <Share2 :size="13" />{{ translate("分享") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('import')"
       >
-        <Upload :size="13" />导入
+        <Upload :size="13" />{{ translate("导入") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('addGeo')"
       >
-        <Plus :size="13" />GEO 规则
+        <Plus :size="13" />{{ translate("GEO 规则") }}
       </button>
       <button class="aw-action-button aw-action-neutral" @click="$emit('add')">
-        <Plus :size="13" />自定义规则
+        <Plus :size="13" />{{ translate("自定义规则") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         @click="$emit('refresh')"
       >
-        <RefreshCw :size="13" />刷新
+        <RefreshCw :size="13" />{{ translate("刷新") }}
       </button>
     </AdaptiveActionBar>
     <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
-      代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR
-      绑定固定节点。两者都不替代 OpenWrt 系统防火墙。
+      {{
+        translate(
+          "代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR 绑定固定节点。两者都不替代 OpenWrt 系统防火墙。",
+        )
+      }}
       <RouterLink
         to="/settings#network"
         class="focus-ring text-[var(--color-primary)] underline"
-        >查看网络与防火墙</RouterLink
+        >{{ translate("查看网络与防火墙") }}</RouterLink
       >
     </p>
     <p
@@ -173,7 +186,7 @@ function actionLabel(rule: RouteRule) {
       role="status"
       class="mt-2 text-xs text-[var(--text-secondary)]"
     >
-      正在保存排序…
+      {{ translate("正在保存排序…") }}
     </p>
     <div class="rule-list-wrap aw-data-table-wrap mt-4" :aria-busy="sorting">
       <table
@@ -190,18 +203,20 @@ function actionLabel(rule: RouteRule) {
         </colgroup>
         <thead class="rule-list-head">
           <tr>
-            <th>排序</th>
-            <th>名称</th>
-            <th>类型</th>
-            <th>匹配值</th>
-            <th>命中后动作</th>
-            <th>状态</th>
-            <th>操作</th>
+            <th>{{ translate("排序") }}</th>
+            <th>{{ translate("名称") }}</th>
+            <th>{{ translate("类型") }}</th>
+            <th>{{ translate("匹配值") }}</th>
+            <th>{{ translate("命中后动作") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody :ref="setTableBody" class="rule-list-body">
           <tr v-if="!rules.length" class="rule-empty-row">
-            <td colspan="7" class="py-8 text-center">暂无路由规则</td>
+            <td colspan="7" class="py-8 text-center">
+              {{ translate("暂无路由规则") }}
+            </td>
           </tr>
           <tr
             v-for="(r, i) in displayRules"
@@ -220,8 +235,8 @@ function actionLabel(rule: RouteRule) {
                   type="button"
                   class="aw-action-button aw-action-neutral !h-7 !w-7 touch-none select-none !px-0 cursor-grab active:cursor-grabbing"
                   :disabled="sorting"
-                  title="上下拖动排序，也可使用方向键"
-                  :aria-label="`调整 ${r.name} 的顺序`"
+                  :title="translate('上下拖动排序，也可使用方向键')"
+                  :aria-label="translate('调整 {0} 的顺序', r.name)"
                   @pointerdown="start($event, r)"
                   @keydown="keydown($event, r)"
                   @dragstart.prevent
@@ -232,8 +247,16 @@ function actionLabel(rule: RouteRule) {
                   v-else
                   role="img"
                   class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-light)] text-[var(--text-tertiary)]"
-                  :aria-label="isAdBlock(r) ? '固定在首位' : '固定在末位'"
-                  :title="isAdBlock(r) ? '固定在首位' : '固定在末位'"
+                  :aria-label="
+                    isAdBlock(r)
+                      ? translate('固定在首位')
+                      : translate('固定在末位')
+                  "
+                  :title="
+                    isAdBlock(r)
+                      ? translate('固定在首位')
+                      : translate('固定在末位')
+                  "
                 >
                   <LockKeyhole :size="13" aria-hidden="true" />
                 </span>
@@ -243,11 +266,11 @@ function actionLabel(rule: RouteRule) {
               <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <FlagText
                   class="min-w-0 font-medium text-[var(--text-primary)]"
-                  :text="isFinalStrategy(r) ? '最终策略' : r.name"
+                  :text="isFinalStrategy(r) ? translate('最终策略') : r.name"
                 /><small
                   v-if="r.is_system"
                   class="inline-flex shrink-0 whitespace-nowrap rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
-                  >系统默认</small
+                  >{{ translate("系统默认") }}</small
                 >
               </div>
             </td>
@@ -259,15 +282,15 @@ function actionLabel(rule: RouteRule) {
               >
             </td>
             <td class="rule-value-cell" :title="valueLabel(r)">
-              <span class="rule-cell-label">匹配</span>
+              <span class="rule-cell-label">{{ translate("匹配") }}</span>
               <span class="block truncate">{{ valueLabel(r) }}</span>
             </td>
             <td class="rule-action-cell">
-              <span class="rule-cell-label">动作</span>
+              <span class="rule-cell-label">{{ translate("动作") }}</span>
               <span>{{ actionLabel(r) }}</span>
             </td>
             <td class="rule-status-cell">
-              <span class="rule-cell-label">状态</span>
+              <span class="rule-cell-label">{{ translate("状态") }}</span>
               <button
                 class="aw-action-button"
                 :class="r.enabled ? 'aw-action-success' : 'aw-action-neutral'"
@@ -275,7 +298,7 @@ function actionLabel(rule: RouteRule) {
                 :title="statusToggleTitle(r)"
                 @click="$emit('toggle', r)"
               >
-                {{ r.enabled ? "启用" : "停用" }}
+                {{ r.enabled ? translate("启用") : translate("停用") }}
               </button>
             </td>
             <td class="rule-operations-cell">
@@ -285,7 +308,7 @@ function actionLabel(rule: RouteRule) {
                   class="aw-action-button aw-action-neutral"
                   @click="$emit('edit', r)"
                 >
-                  <Edit3 :size="13" />编辑
+                  <Edit3 :size="13" />{{ translate("编辑") }}
                 </button>
                 <button
                   v-if="
@@ -302,20 +325,20 @@ function actionLabel(rule: RouteRule) {
                     :size="13"
                     class="animate-spin"
                   />
-                  <Settings2 v-else :size="13" />编辑策略
+                  <Settings2 v-else :size="13" />{{ translate("编辑策略") }}
                 </button>
                 <button
                   v-if="!r.is_system"
                   class="aw-action-button aw-action-danger"
                   @click="$emit('remove', r)"
                 >
-                  <Trash2 :size="13" />删除
+                  <Trash2 :size="13" />{{ translate("删除") }}
                 </button>
                 <button
                   class="aw-action-button aw-action-neutral"
                   @click="$emit('detail', r)"
                 >
-                  <Eye :size="13" />查看
+                  <Eye :size="13" />{{ translate("查看") }}
                 </button>
               </div>
             </td>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLanguage, translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import {
   ChevronDown,
@@ -37,57 +38,60 @@ let requestID = 0;
 let geoRequestID = 0;
 
 const failureStageLabels: Record<string, string> = {
-  node_resolution: "节点地址解析",
-  core_api: "获取内嵌核心实例",
-  core_response: "处理核心探测结果",
-  active_outbound: "匹配活动节点",
-  outbound_connect: "节点连接出口服务",
-  http_status: "出口服务响应",
-  read_response: "读取出口服务响应",
-  response_too_large: "校验出口服务响应",
-  invalid_response: "解析出口服务响应",
-  address_family: "校验 IP 地址族",
-  timeout: "出口 IP 检测",
-  unknown: "出口 IP 检测",
+  node_resolution: translate("节点地址解析"),
+  core_api: translate("获取内嵌核心实例"),
+  core_response: translate("处理核心探测结果"),
+  active_outbound: translate("匹配活动节点"),
+  outbound_connect: translate("节点连接出口服务"),
+  http_status: translate("出口服务响应"),
+  read_response: translate("读取出口服务响应"),
+  response_too_large: translate("校验出口服务响应"),
+  invalid_response: translate("解析出口服务响应"),
+  address_family: translate("校验 IP 地址族"),
+  timeout: translate("出口 IP 检测"),
+  unknown: translate("出口 IP 检测"),
 };
 
 const failureReasonLabels: Record<string, string> = {
-  dns_resolution: "DNS 解析失败",
-  tls_certificate: "TLS 证书校验失败",
-  tls_handshake: "TLS 握手失败",
-  connection_refused: "连接被拒绝",
-  network_unreachable: "网络不可达",
-  connection_reset: "连接被重置",
-  connection_closed: "连接意外关闭",
-  outbound_authentication: "节点认证失败",
-  protocol_handshake: "节点协议握手失败",
-  connection_failed: "节点连接失败",
-  timeout: "请求超时",
-  upstream_http_status: "上游 HTTP 状态异常",
-  read_response: "响应读取失败",
-  response_too_large: "响应超过大小限制",
-  invalid_response: "响应格式无效",
-  address_family: "IP 地址族不匹配",
-  core_authentication: "核心 API 鉴权失败",
-  core_access_denied: "核心 API 拒绝访问",
-  core_http_status: "核心 API 状态异常",
-  core_unavailable: "内嵌核心未就绪或已重载",
-  unsupported_api: "核心不支持此接口",
-  multiple_matches: "活动节点匹配冲突",
-  node_not_loaded: "节点未载入活动配置",
+  dns_resolution: translate("DNS 解析失败"),
+  tls_certificate: translate("TLS 证书校验失败"),
+  tls_handshake: translate("TLS 握手失败"),
+  connection_refused: translate("连接被拒绝"),
+  network_unreachable: translate("网络不可达"),
+  connection_reset: translate("连接被重置"),
+  connection_closed: translate("连接意外关闭"),
+  outbound_authentication: translate("节点认证失败"),
+  protocol_handshake: translate("节点协议握手失败"),
+  connection_failed: translate("节点连接失败"),
+  timeout: translate("请求超时"),
+  upstream_http_status: translate("上游 HTTP 状态异常"),
+  read_response: translate("响应读取失败"),
+  response_too_large: translate("响应超过大小限制"),
+  invalid_response: translate("响应格式无效"),
+  address_family: translate("IP 地址族不匹配"),
+  core_authentication: translate("核心 API 鉴权失败"),
+  core_access_denied: translate("核心 API 拒绝访问"),
+  core_http_status: translate("核心 API 状态异常"),
+  core_unavailable: translate("内嵌核心未就绪或已重载"),
+  unsupported_api: translate("核心不支持此接口"),
+  multiple_matches: translate("活动节点匹配冲突"),
+  node_not_loaded: translate("节点未载入活动配置"),
 };
 
 const errorDetailItems = computed(() => {
   const details = errorDetails.value;
   if (!details) return [];
   const items: [string, string][] = [
-    ["失败阶段", failureStageLabels[details.stage] || details.stage],
-    ["具体原因", failureReasonLabels[details.reason] || details.reason],
+    [translate("失败阶段"), failureStageLabels[details.stage] || details.stage],
+    [
+      translate("具体原因"),
+      failureReasonLabels[details.reason] || details.reason,
+    ],
   ];
   if (details.core_status)
-    items.push(["核心状态", `HTTP ${details.core_status}`]);
+    items.push([translate("核心状态"), `HTTP ${details.core_status}`]);
   if (details.upstream_status)
-    items.push(["上游状态", `HTTP ${details.upstream_status}`]);
+    items.push([translate("上游状态"), `HTTP ${details.upstream_status}`]);
   return items;
 });
 
@@ -131,7 +135,7 @@ async function loadGeoProviders() {
   } catch (cause: any) {
     selectableGeoProviderOptions.value = [];
     geoProvider.value = "";
-    geoError.value = cause?.message || "GeoIP Provider 加载失败";
+    geoError.value = cause?.message || translate("GeoIP Provider 加载失败");
   }
 }
 
@@ -147,7 +151,14 @@ function persistGeoProvider(value: string) {
 const geoDetailItems = computed(() => {
   const geo = result.value?.geo;
   if (!geo) return [];
-  const location = [geo.country, geo.prov, geo.city, geo.district]
+  const location = [
+    displayLanguage.value === "en"
+      ? geo.country_en || geo.country
+      : geo.country,
+    displayLanguage.value === "en" ? geo.prov_en || geo.prov : geo.prov,
+    displayLanguage.value === "en" ? geo.city_en || geo.city : geo.city,
+    geo.district,
+  ]
     .filter(Boolean)
     .join(" · ");
   const coordinates =
@@ -155,12 +166,12 @@ const geoDetailItems = computed(() => {
       ? `${geo.lat.toFixed(4)}, ${geo.lng.toFixed(4)}`
       : "--";
   return [
-    ["国家 / 地区", location || "--"],
+    [translate("国家 / 地区"), location || "--"],
     ["ASN", geo.asnumber ? `AS${geo.asnumber}` : "--"],
-    ["运营商 / 组织", geo.owner || geo.isp || geo.domain || "--"],
-    ["网段 / Whois", geo.prefix || geo.whois || "--"],
-    ["坐标", coordinates],
-    ["数据来源", geo.source || result.value?.geo_provider || "--"],
+    [translate("运营商 / 组织"), geo.owner || geo.isp || geo.domain || "--"],
+    [translate("网段 / Whois"), geo.prefix || geo.whois || "--"],
+    [translate("坐标"), coordinates],
+    [translate("数据来源"), geo.source || result.value?.geo_provider || "--"],
   ];
 });
 
@@ -188,7 +199,7 @@ async function check() {
     }
   } catch (cause: any) {
     if (currentRequest === requestID) {
-      error.value = cause?.message || "出口 IP 检测失败";
+      error.value = cause?.message || translate("出口 IP 检测失败");
       errorDetails.value = readExitIPErrorDetails(cause);
     }
   } finally {
@@ -200,7 +211,9 @@ async function checkGeo() {
   const node = props.node;
   if (!node || !result.value || geoLoading.value) return;
   if (!geoProvider.value) {
-    geoError.value = "没有可用的 GeoIP Provider，请先在设置中添加或启用";
+    geoError.value = translate(
+      "没有可用的 GeoIP Provider，请先在设置中添加或启用",
+    );
     return;
   }
   const currentRequest = ++geoRequestID;
@@ -211,7 +224,7 @@ async function checkGeo() {
     if (currentRequest === geoRequestID) result.value = response;
   } catch (cause: any) {
     if (currentRequest === geoRequestID)
-      geoError.value = cause?.message || "GeoIP 查询失败";
+      geoError.value = cause?.message || translate("GeoIP 查询失败");
   } finally {
     if (currentRequest === geoRequestID) geoLoading.value = false;
   }
@@ -257,9 +270,9 @@ watch(
 </script>
 
 <template>
-  <Modal :open="!!node" title="出口 IP" size="lg" @close="close">
+  <Modal :open="!!node" :title="translate('出口 IP')" size="lg" @close="close">
     <template #title>
-      <span>出口 IP</span>
+      <span>{{ translate("出口 IP") }}</span>
       <template v-if="node">
         · <NodeFlagName :name="node.name" :flag="flag" />
       </template>
@@ -269,7 +282,7 @@ watch(
       class="flex min-h-48 flex-col items-center justify-center gap-3 text-[var(--text-secondary)]"
     >
       <LoaderCircle :size="24" class="animate-spin" />
-      <span>正在通过该节点访问出口 IP 服务...</span>
+      <span>{{ translate("正在通过该节点访问出口 IP 服务...") }}</span>
     </div>
 
     <div
@@ -282,7 +295,9 @@ watch(
           class="mt-0.5 shrink-0 text-[var(--color-error)]"
         />
         <div class="min-w-0">
-          <p class="font-medium text-[var(--color-error)]">检测失败</p>
+          <p class="font-medium text-[var(--color-error)]">
+            {{ translate("检测失败") }}
+          </p>
           <p class="mt-1 break-words text-sm text-[var(--text-secondary)]">
             {{ error }}
           </p>
@@ -304,7 +319,7 @@ watch(
         </div>
       </div>
       <button class="aw-action-button aw-action-neutral mt-4" @click="check">
-        <RefreshCw :size="13" />重新检测
+        <RefreshCw :size="13" />{{ translate("重新检测") }}
       </button>
     </div>
 
@@ -331,15 +346,17 @@ watch(
           <p class="font-semibold">
             {{
               result.matched
-                ? "入口 IP 与出口 IP 一致"
-                : "入口 IP 与出口 IP 不一致"
+                ? translate("入口 IP 与出口 IP 一致")
+                : translate("入口 IP 与出口 IP 不一致")
             }}
           </p>
           <p class="mt-1 text-sm text-[var(--text-secondary)]">
             {{
               result.matched
-                ? "该节点对外访问使用节点服务器地址。"
-                : "该节点的入口和对外出口不同，可能存在中转、NAT 或独立出口。"
+                ? translate("该节点对外访问使用节点服务器地址。")
+                : translate(
+                    "该节点的入口和对外出口不同，可能存在中转、NAT 或独立出口。",
+                  )
             }}
           </p>
         </div>
@@ -348,13 +365,18 @@ watch(
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <div
           v-for="item in [
-            ['节点 IP', result.node_ip],
-            ['实际出口 IP', result.exit_ip],
+            [translate('节点 IP'), result.node_ip],
+            [translate('实际出口 IP'), result.exit_ip],
             [
-              '节点地址解析',
-              result.resolution === 'alidns_doh' ? 'AliDNS DoH' : 'IP 字面量',
+              translate('节点地址解析'),
+              result.resolution === 'alidns_doh'
+                ? 'AliDNS DoH'
+                : translate('IP 字面量'),
             ],
-            ['检测路径', '核心直接通过当前节点 → Cloudflare Trace'],
+            [
+              translate('检测路径'),
+              translate('核心直接通过当前节点 → Cloudflare Trace'),
+            ],
           ]"
           :key="item[0]"
           class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
@@ -374,17 +396,18 @@ watch(
           @click="toggleGeoDetails"
         >
           <span class="flex min-w-0 items-center gap-2 font-semibold">
-            <MapPin :size="17" class="text-[var(--color-primary)]" />出口 IP
-            归属详情
+            <MapPin :size="17" class="text-[var(--color-primary)]" />{{
+              translate("出口 IP 归属详情")
+            }}
             <span
               class="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-normal text-[var(--text-tertiary)]"
-              >可选</span
+              >{{ translate("可选") }}</span
             >
           </span>
           <span
             class="flex shrink-0 items-center gap-2 text-xs font-normal text-[var(--text-tertiary)]"
           >
-            <span v-if="!geoExpanded">展开后查询</span>
+            <span v-if="!geoExpanded">{{ translate("展开后查询") }}</span>
             <ChevronDown
               :size="16"
               class="transition-transform"
@@ -416,28 +439,34 @@ watch(
             </select>
           </label>
           <p class="mt-2 text-xs text-[var(--text-tertiary)]">
-            仅展开此区域后查询；检测到的出口 IP
-            会发送给所选服务。在线查询失败时自动回退已同步的本地
-            geoip.db，Provider 选择保存在当前浏览器。
+            {{
+              translate(
+                "仅展开此区域后查询；检测到的出口 IP 会发送给所选服务。在线查询失败时自动回退已同步的本地 geoip.db，Provider 选择保存在当前浏览器。",
+              )
+            }}
           </p>
 
           <div
             v-if="geoLoading"
             class="mt-3 flex items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-secondary)]"
           >
-            <LoaderCircle :size="16" class="animate-spin" />正在查询 GeoIP
-            归属...
+            <LoaderCircle :size="16" class="animate-spin" />{{
+              translate("正在查询 GeoIP 归属...")
+            }}
           </div>
           <div
             v-else-if="geoError || result.geo_error"
             class="mt-3 rounded-[var(--radius-md)] bg-[var(--color-warning)]/10 p-3 text-sm text-[var(--color-warning)]"
           >
-            <p>Geo API 查询失败：{{ geoError || result.geo_error }}</p>
+            <p>
+              {{ translate("Geo API 查询失败：")
+              }}{{ geoError || result.geo_error }}
+            </p>
             <button
               class="aw-action-button aw-action-neutral mt-3"
               @click="checkGeo"
             >
-              <RefreshCw :size="13" />重新查询
+              <RefreshCw :size="13" />{{ translate("重新查询") }}
             </button>
           </div>
           <div v-else-if="result.geo" class="mt-3 grid gap-3 sm:grid-cols-2">
@@ -456,10 +485,11 @@ watch(
       </section>
 
       <p class="mt-4 text-xs text-[var(--text-tertiary)]">
-        核心直接使用该节点发起独立请求，不切换任何 selector
-        或当前策略组；Cloudflare 会看到本次请求的出口
-        IP。结果不一致不一定表示异常，也可能由中转、NAT、Anycast
-        或独立落地出口造成。
+        {{
+          translate(
+            "核心直接使用该节点发起独立请求，不切换任何 selector 或当前策略组；Cloudflare 会看到本次请求的出口 IP。结果不一致不一定表示异常，也可能由中转、NAT、Anycast 或独立落地出口造成。",
+          )
+        }}
       </p>
     </template>
 
@@ -470,10 +500,10 @@ watch(
         :disabled="loading"
         @click="check"
       >
-        <RefreshCw :size="13" />重新检测
+        <RefreshCw :size="13" />{{ translate("重新检测") }}
       </button>
       <button class="aw-action-button aw-action-neutral" @click="close">
-        关闭
+        {{ translate("关闭") }}
       </button>
     </template>
   </Modal>

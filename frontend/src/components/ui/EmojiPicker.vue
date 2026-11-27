@@ -1,8 +1,9 @@
 <script lang="ts">
+import { translate } from "@/services/i18n";
 export const emojiGroups = [
   {
     key: "common",
-    label: "常用",
+    label: translate("常用"),
     emojis: [
       "🌐",
       "🤖",
@@ -36,7 +37,7 @@ export const emojiGroups = [
   },
   {
     key: "network",
-    label: "网络",
+    label: translate("网络"),
     emojis: [
       "🌐",
       "🛜",
@@ -83,7 +84,7 @@ export const emojiGroups = [
   },
   {
     key: "media",
-    label: "娱乐",
+    label: translate("娱乐"),
     emojis: [
       "🎬",
       "📺",
@@ -139,7 +140,7 @@ export const emojiGroups = [
   },
   {
     key: "security",
-    label: "安全",
+    label: translate("安全"),
     emojis: [
       "🛡️",
       "🚫",
@@ -184,7 +185,7 @@ export const emojiGroups = [
   },
   {
     key: "region",
-    label: "地区",
+    label: translate("地区"),
     emojis: [
       "🇨🇳",
       "🇭🇰",
@@ -233,7 +234,7 @@ export const emojiGroups = [
   },
   {
     key: "symbol",
-    label: "符号",
+    label: translate("符号"),
     emojis: [
       "⭐",
       "🌟",
@@ -287,7 +288,7 @@ export const emojiGroups = [
   },
   {
     key: "more",
-    label: "更多",
+    label: translate("更多"),
     emojis: [
       "😀",
       "😄",
@@ -432,7 +433,7 @@ function apply() {
       type="button"
       :disabled="disabled"
       class="flex h-[34px] w-12 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--button-secondary-bg)] text-sm transition-colors hover:border-[var(--button-primary-border)] hover:bg-[var(--button-secondary-hover)]"
-      title="选择 emoji"
+      :title="translate('选择 emoji')"
       @click="open = !open"
     >
       <img
@@ -441,7 +442,7 @@ function apply() {
         :alt="value"
         class="h-5 w-5 object-contain"
       />
-      <span v-else>{{ value || "无" }}</span>
+      <span v-else>{{ value || translate("无") }}</span>
     </button>
 
     <div
@@ -449,21 +450,21 @@ function apply() {
       class="absolute left-0 top-10 z-20 w-[min(460px,calc(100vw-2rem))] rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] p-4 shadow-[var(--shadow-card)]"
     >
       <div class="mb-2 flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-[var(--text-primary)]"
-          >选择 emoji</span
-        >
+        <span class="text-xs font-medium text-[var(--text-primary)]">{{
+          translate("选择 emoji")
+        }}</span>
         <button
           type="button"
           class="aw-action-button aw-action-neutral !h-7"
           @click="select('')"
         >
-          清除
+          {{ translate("清除") }}
         </button>
       </div>
 
       <input
         v-model="query"
-        placeholder="搜索或粘贴 emoji"
+        :placeholder="translate('搜索或粘贴 emoji')"
         class="mb-2 h-8 w-full"
       />
 
@@ -507,14 +508,14 @@ function apply() {
           v-if="!visible.length"
           class="col-span-8 py-5 text-center text-xs text-[var(--text-tertiary)]"
         >
-          没有匹配的 emoji，可在下方自定义输入
+          {{ translate("没有匹配的 emoji，可在下方自定义输入") }}
         </div>
       </div>
 
       <div class="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <input
           v-model="custom"
-          placeholder="自定义 emoji"
+          :placeholder="translate('自定义 emoji')"
           class="h-8"
           @keydown.enter="apply"
         />
@@ -523,7 +524,7 @@ function apply() {
           class="aw-action-button aw-action-success !h-8"
           @click="apply"
         >
-          使用
+          {{ translate("使用") }}
         </button>
       </div>
     </div>

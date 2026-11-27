@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 
 export const apiTokenRequired = ref(false);
@@ -18,5 +19,5 @@ export async function establishAPISession(token: string): Promise<void> {
   });
   if (response.ok) return;
   const body = await response.json().catch(() => null);
-  throw new Error(body?.error?.message || `API Token 验证失败 (${response.status})`);
+  throw new Error(body?.error?.message || translate("API Token 验证失败 ({0})", response.status));
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ref, watch } from "vue";
 import { Check } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
@@ -40,7 +41,10 @@ async function load() {
   } catch (error) {
     emit(
       "error",
-      `加载节点失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "加载节点失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
     );
   } finally {
     loading.value = false;
@@ -75,38 +79,45 @@ watch(
 </script>
 
 <template>
-  <Modal :open="open" title="手动选择节点" size="xl" @close="emit('close')">
+  <Modal
+    :open="open"
+    :title="translate('手动选择节点')"
+    size="xl"
+    @close="emit('close')"
+  >
     <div class="mb-3 flex gap-2">
       <input
         v-model="keyword"
         class="aw-input min-w-0 flex-1"
-        placeholder="搜索节点名称"
+        :placeholder="translate('搜索节点名称')"
         @keyup.enter="load"
       />
-      <button class="aw-action-button" @click="load">搜索</button>
+      <button class="aw-action-button" @click="load">
+        {{ translate("搜索") }}
+      </button>
     </div>
     <div class="aw-mobile-table-wrap max-h-[55vh] overflow-auto">
       <table class="aw-data-table aw-mobile-table min-w-[820px]">
         <thead>
           <tr>
-            <th>选择</th>
-            <th>节点名称</th>
-            <th>协议</th>
-            <th>订阅来源</th>
-            <th>延迟</th>
-            <th>状态</th>
-            <th v-if="single" class="text-right">操作</th>
+            <th>{{ translate("选择") }}</th>
+            <th>{{ translate("节点名称") }}</th>
+            <th>{{ translate("协议") }}</th>
+            <th>{{ translate("订阅来源") }}</th>
+            <th>{{ translate("延迟") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th v-if="single" class="text-right">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="loading">
             <td :colspan="single ? 7 : 6" class="py-10 text-center">
-              加载中...
+              {{ translate("加载中...") }}
             </td>
           </tr>
           <tr v-else-if="!nodes.length">
             <td :colspan="single ? 7 : 6" class="py-10 text-center">
-              没有匹配的节点
+              {{ translate("没有匹配的节点") }}
             </td>
           </tr>
           <tr
@@ -119,24 +130,28 @@ watch(
               <input
                 :type="single ? 'radio' : 'checkbox'"
                 :checked="selected.includes(node.uid)"
-                :aria-label="`选择 ${node.name}`"
+                :aria-label="translate('选择 {0}', node.name)"
                 @change="toggle(node.uid)"
               />
             </td>
             <td class="aw-mobile-title">
               <NodeFlagName :name="node.name" :flag="flags[node.uid]" />
             </td>
-            <td data-label="协议">{{ node.type }}</td>
-            <td data-label="订阅来源">{{ node.subscription_name }}</td>
-            <td data-label="延迟">{{ node.latency_ms || "-" }}</td>
-            <td data-label="状态">{{ node.status }}</td>
+            <td :data-label="translate('协议')">{{ node.type }}</td>
+            <td :data-label="translate('订阅来源')">
+              {{ node.subscription_name }}
+            </td>
+            <td :data-label="translate('延迟')">
+              {{ node.latency_ms || "-" }}
+            </td>
+            <td :data-label="translate('状态')">{{ node.status }}</td>
             <td v-if="single" class="aw-mobile-actions text-right">
               <button
                 type="button"
                 class="aw-action-button"
                 @click="selectAndClose(node.uid)"
               >
-                <Check :size="13" />选择
+                <Check :size="13" />{{ translate("选择") }}
               </button>
             </td>
           </tr>

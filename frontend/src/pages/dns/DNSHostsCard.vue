@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { onMounted, ref } from "vue";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-vue-next";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
@@ -47,7 +48,7 @@ async function load() {
     const result = await request<DNSHost[]>("/api/v1/dns/hosts");
     items.value = Array.isArray(result) ? result : [];
   } catch (error) {
-    notifyError("加载 Hosts 映射失败", error);
+    notifyError(translate("加载 Hosts 映射失败"), error);
   } finally {
     loading.value = false;
   }
@@ -88,7 +89,7 @@ async function save() {
   const current = form.value;
   const values = addresses(current.addresses);
   if (!current.domain.trim() || !values.length) {
-    emit("notify", "请填写精确域名和至少一个 IP 地址", "error");
+    emit("notify", translate("请填写精确域名和至少一个 IP 地址"), "error");
     return;
   }
   saving.value = true;
@@ -108,13 +109,15 @@ async function save() {
     );
     emit(
       "notify",
-      current.id ? "Hosts 映射已更新" : "Hosts 映射已添加",
+      current.id
+        ? translate("Hosts 映射已更新")
+        : translate("Hosts 映射已添加"),
       "success",
     );
     form.value = null;
     await load();
   } catch (error) {
-    notifyError("保存 Hosts 映射失败", error);
+    notifyError(translate("保存 Hosts 映射失败"), error);
   } finally {
     saving.value = false;
   }
@@ -134,10 +137,14 @@ async function toggle(item: DNSHost) {
         comment: item.comment,
       }),
     });
-    emit("notify", `Hosts 映射已${item.enabled ? "停用" : "启用"}`, "success");
+    emit(
+      "notify",
+      translate("Hosts 映射已{0}", item.enabled ? "停用" : "启用"),
+      "success",
+    );
     await load();
   } catch (error) {
-    notifyError("更新 Hosts 映射状态失败", error);
+    notifyError(translate("更新 Hosts 映射状态失败"), error);
   } finally {
     pendingID.value = 0;
   }
@@ -150,10 +157,10 @@ async function remove() {
   pendingID.value = item.id;
   try {
     await request(`/api/v1/dns/hosts/${item.id}`, { method: "DELETE" });
-    emit("notify", "Hosts 映射已删除", "success");
+    emit("notify", translate("Hosts 映射已删除"), "success");
     await load();
   } catch (error) {
-    notifyError("删除 Hosts 映射失败", error);
+    notifyError(translate("删除 Hosts 映射失败"), error);
   } finally {
     pendingID.value = 0;
   }
@@ -162,7 +169,7 @@ async function remove() {
 function notifyError(prefix: string, error: unknown) {
   emit(
     "notify",
-    `${prefix}: ${error instanceof Error ? error.message : "请求失败"}`,
+    `${prefix}: ${error instanceof Error ? error.message : translate("请求失败")}`,
     "error",
   );
 }
@@ -177,15 +184,19 @@ onMounted(load);
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 class="font-semibold">
-          <BookOpen class="inline" :size="18" /> Hosts 静态映射
+          <BookOpen class="inline" :size="18" />
+          {{ translate("Hosts 静态映射") }}
         </h3>
         <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-          为精确域名直接返回固定 IPv4/IPv6，不请求上游 DNS；优先于普通 DNS
-          规则和 FakeIP。
+          {{
+            translate(
+              "为精确域名直接返回固定 IPv4/IPv6，不请求上游 DNS；优先于普通 DNS 规则和 FakeIP。",
+            )
+          }}
         </p>
       </div>
       <button class="aw-action-button aw-action-neutral" @click="openCreate">
-        <Plus :size="13" />新增映射
+        <Plus :size="13" />{{ translate("新增映射") }}
       </button>
     </header>
 
@@ -193,25 +204,29 @@ onMounted(load);
       <table class="aw-data-table aw-mobile-table min-w-[760px]">
         <thead>
           <tr>
-            <th>精确域名</th>
-            <th>返回地址</th>
-            <th>备注</th>
-            <th>状态</th>
-            <th>操作</th>
+            <th>{{ translate("精确域名") }}</th>
+            <th>{{ translate("返回地址") }}</th>
+            <th>{{ translate("备注") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="5" class="py-10 text-center">加载中...</td>
+            <td colspan="5" class="py-10 text-center">
+              {{ translate("加载中...") }}
+            </td>
           </tr>
           <tr v-else-if="!items.length">
-            <td colspan="5" class="py-10 text-center">暂无 Hosts 静态映射</td>
+            <td colspan="5" class="py-10 text-center">
+              {{ translate("暂无 Hosts 静态映射") }}
+            </td>
           </tr>
           <tr v-for="item in items" v-else :key="item.id">
             <td class="aw-mobile-title font-medium text-[var(--text-primary)]">
               {{ item.domain }}
             </td>
-            <td data-label="返回地址" class="aw-mobile-wide">
+            <td :data-label="translate('返回地址')" class="aw-mobile-wide">
               <div class="flex max-w-[460px] flex-wrap gap-1.5">
                 <code
                   v-for="address in item.addresses"
@@ -222,13 +237,13 @@ onMounted(load);
               </div>
             </td>
             <td
-              data-label="备注"
+              :data-label="translate('备注')"
               class="max-w-[260px] truncate"
               :title="item.comment"
             >
               {{ item.comment || "-" }}
             </td>
-            <td data-label="状态">
+            <td :data-label="translate('状态')">
               <button
                 class="aw-action-button"
                 :class="
@@ -237,7 +252,7 @@ onMounted(load);
                 :disabled="pendingID === item.id"
                 @click="toggle(item)"
               >
-                {{ item.enabled ? "启用" : "停用" }}
+                {{ item.enabled ? translate("启用") : translate("停用") }}
               </button>
             </td>
             <td class="aw-mobile-actions">
@@ -247,14 +262,14 @@ onMounted(load);
                   :disabled="pendingID === item.id"
                   @click="openEdit(item)"
                 >
-                  <Pencil :size="13" />编辑
+                  <Pencil :size="13" />{{ translate("编辑") }}
                 </button>
                 <button
                   class="aw-action-button aw-action-danger"
                   :disabled="pendingID === item.id"
                   @click="deleting = item"
                 >
-                  <Trash2 :size="13" />删除
+                  <Trash2 :size="13" />{{ translate("删除") }}
                 </button>
               </div>
             </td>
@@ -265,26 +280,28 @@ onMounted(load);
 
     <Modal
       :open="!!form"
-      :title="form?.id ? '编辑 Hosts 映射' : '新增 Hosts 映射'"
+      :title="
+        form?.id ? translate('编辑 Hosts 映射') : translate('新增 Hosts 映射')
+      "
       size="lg"
       :closable="!saving"
       @close="form = null"
     >
       <form v-if="form" class="grid gap-4" @submit.prevent="save">
         <label class="text-sm text-[var(--text-secondary)]">
-          精确域名
+          {{ translate("精确域名") }}
           <input
             v-model="form.domain"
             class="aw-input mt-1 w-full"
             maxlength="253"
-            placeholder="例如 api.example.com"
+            :placeholder="translate('例如 api.example.com')"
           />
           <span class="mt-1 block text-xs text-[var(--text-tertiary)]">
-            不支持通配符；国际化域名请填写 punycode。
+            {{ translate("不支持通配符；国际化域名请填写 punycode。") }}
           </span>
         </label>
         <label class="text-sm text-[var(--text-secondary)]">
-          返回地址
+          {{ translate("返回地址") }}
           <textarea
             v-model="form.addresses"
             class="aw-input mt-1 w-full resize-y font-mono"
@@ -292,20 +309,22 @@ onMounted(load);
             placeholder="192.168.1.10\nfd00::10"
           />
           <span class="mt-1 block text-xs text-[var(--text-tertiary)]">
-            每行一个 IPv4 或 IPv6，最多 16 个。
+            {{ translate("每行一个 IPv4 或 IPv6，最多 16 个。") }}
           </span>
         </label>
         <label class="text-sm text-[var(--text-secondary)]">
-          备注
+          {{ translate("备注") }}
           <input
             v-model="form.comment"
             class="aw-input mt-1 w-full"
             maxlength="200"
-            placeholder="可选"
+            :placeholder="translate('可选')"
           />
         </label>
         <label class="inline-flex items-center gap-2 text-sm">
-          <input v-model="form.enabled" type="checkbox" />保存后启用此映射
+          <input v-model="form.enabled" type="checkbox" />{{
+            translate("保存后启用此映射")
+          }}
         </label>
       </form>
       <template #footer>
@@ -314,23 +333,23 @@ onMounted(load);
           :disabled="saving"
           @click="form = null"
         >
-          取消
+          {{ translate("取消") }}
         </button>
         <button
           class="aw-action-button aw-action-success"
           :disabled="saving"
           @click="save"
         >
-          {{ saving ? "保存中..." : "保存" }}
+          {{ saving ? translate("保存中...") : translate("保存") }}
         </button>
       </template>
     </Modal>
 
     <ConfirmDialog
       :open="!!deleting"
-      title="删除 Hosts 映射"
-      :message="`确定删除「${deleting?.domain || ''}」吗？`"
-      confirm-text="删除"
+      :title="translate('删除 Hosts 映射')"
+      :message="translate('确定删除「{0}」吗？', deleting?.domain || '')"
+      :confirm-text="translate('删除')"
       danger
       @confirm="remove"
       @cancel="deleting = null"

@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { request, requestResponse } from "./api";
 
 export interface PolicyMember {
@@ -99,7 +100,7 @@ function policyBody(source: string, fields?: object): string {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("请输入有效的 policy.json");
+    throw new Error(translate("请输入有效的 policy.json"));
   }
   if (
     !parsed ||
@@ -107,7 +108,7 @@ function policyBody(source: string, fields?: object): string {
     !("members" in parsed) ||
     !("acl" in parsed)
   ) {
-    throw new Error("请选择包含 members 和 acl 的完整 policy.json");
+    throw new Error(translate("请选择包含 members 和 acl 的完整 policy.json"));
   }
   if (
     Object.keys(parsed).some(
@@ -115,7 +116,7 @@ function policyBody(source: string, fields?: object): string {
         !["members", "acl", "dns", "stunAddr", "stunAltAddr"].includes(key),
     )
   ) {
-    throw new Error("policy.json 包含未知字段");
+    throw new Error(translate("policy.json 包含未知字段"));
   }
   // Keep the original JSON tokens. Member uint64 IDs can exceed Number.MAX_SAFE_INTEGER.
   return fields

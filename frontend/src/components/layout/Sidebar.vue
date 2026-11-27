@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -35,19 +36,19 @@ const advancedActive = computed(
 );
 const advancedOpen = ref(advancedActive.value);
 const items = [
-  ["控制面板", LayoutDashboard, "/"],
-  ["异地组网", Waypoints, ackTierPath],
-  ["订阅管理", RadioTower, "/subscriptions"],
-  ["节点管理", Network, "/nodes"],
-  ["规则管理", ListChecks, "/rules"],
-  ["DNS 管理", ServerCog, "/dns"],
-  ["配置生成", FileCode, "/config"],
-  ["日志", Activity, "/logs"],
-  ["设置", Settings, "/settings"],
+  [translate("控制面板"), LayoutDashboard, "/"],
+  [translate("异地组网"), Waypoints, ackTierPath],
+  [translate("订阅管理"), RadioTower, "/subscriptions"],
+  [translate("节点管理"), Network, "/nodes"],
+  [translate("规则管理"), ListChecks, "/rules"],
+  [translate("DNS 管理"), ServerCog, "/dns"],
+  [translate("配置生成"), FileCode, "/config"],
+  [translate("日志"), Activity, "/logs"],
+  [translate("设置"), Settings, "/settings"],
 ] as const;
 const advancedItems = [
-  ["节点入口", Route, "/advanced/routing"],
-  ["SSH 主机", SquareTerminal, "/advanced/ssh"],
+  [translate("节点入口"), Route, "/advanced/routing"],
+  [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
 ] as const;
 
 watch(
@@ -95,7 +96,7 @@ function toggleAdvanced() {
         id="close-workspace-navigation"
         type="button"
         class="focus-ring absolute right-2 top-2 grid size-8 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
-        aria-label="关闭导航"
+        :aria-label="translate('关闭导航')"
         @click="$emit('close')"
       >
         <X :size="16" aria-hidden="true" />
@@ -103,7 +104,7 @@ function toggleAdvanced() {
     </div>
     <nav
       id="workspace-navigation"
-      aria-label="主导航"
+      :aria-label="translate('主导航')"
       class="aw-sidebar-nav flex-1 space-y-0.5 overflow-y-auto px-4 py-5"
     >
       <RouterLink
@@ -132,15 +133,15 @@ function toggleAdvanced() {
             !advancedActive && 'hover:bg-[var(--bg-sidebar-hover)]',
             collapsed && 'lg:justify-center lg:px-0',
           ]"
-          aria-label="高级功能"
+          :aria-label="translate('高级功能')"
           aria-controls="advanced-navigation"
           :aria-expanded="advancedOpen && (!collapsed || mobileOpen)"
           @click="toggleAdvanced"
         >
           <Wrench :size="18" />
-          <span :class="collapsed ? 'lg:hidden' : ''" class="min-w-0 flex-1"
-            >高级功能</span
-          >
+          <span :class="collapsed ? 'lg:hidden' : ''" class="min-w-0 flex-1">{{
+            translate("高级功能")
+          }}</span>
           <ChevronDown
             v-if="!collapsed || mobileOpen"
             :size="15"
@@ -179,7 +180,7 @@ function toggleAdvanced() {
     />
     <button
       type="button"
-      :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+      :aria-label="collapsed ? translate('展开侧栏') : translate('收起侧栏')"
       class="focus-ring m-3 hidden h-8 items-center justify-center rounded-[var(--radius-control)] lg:flex"
       @click="$emit('toggle')"
     >

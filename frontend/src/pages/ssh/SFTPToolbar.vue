@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import {
   ArrowDownToLine,
   ArrowUp,
@@ -60,13 +61,13 @@ function chooseFiles(event: Event) {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Folder :size="16" class="text-[var(--color-primary)]" />
-        <span class="text-sm font-semibold">SFTP 文件</span>
+        <span class="text-sm font-semibold">{{ translate("SFTP 文件") }}</span>
       </div>
       <div class="flex items-center gap-1">
         <button
           class="aw-modal-close inline-flex h-8 w-8 items-center justify-center"
-          title="主目录"
-          aria-label="主目录"
+          :title="translate('主目录')"
+          :aria-label="translate('主目录')"
           :disabled="busy"
           @click="$emit('home')"
         >
@@ -74,8 +75,8 @@ function chooseFiles(event: Event) {
         </button>
         <button
           class="aw-modal-close inline-flex h-8 w-8 items-center justify-center"
-          title="上一级"
-          aria-label="上一级"
+          :title="translate('上一级')"
+          :aria-label="translate('上一级')"
           :disabled="busy || !canGoUp"
           @click="$emit('parent')"
         >
@@ -83,8 +84,8 @@ function chooseFiles(event: Event) {
         </button>
         <button
           class="aw-modal-close inline-flex h-8 w-8 items-center justify-center"
-          title="刷新文件夹"
-          aria-label="刷新文件夹"
+          :title="translate('刷新文件夹')"
+          :aria-label="translate('刷新文件夹')"
           :disabled="loading || busy"
           @click="$emit('refresh')"
         >
@@ -96,25 +97,27 @@ function chooseFiles(event: Event) {
       <input
         :value="pathInput"
         class="aw-input min-w-0 flex-1 font-mono text-xs"
-        aria-label="远端路径"
+        :aria-label="translate('远端路径')"
         spellcheck="false"
         :disabled="busy"
         @input="
           $emit('update:pathInput', ($event.target as HTMLInputElement).value)
         "
       />
-      <Button size="sm" :disabled="loading || busy" type="submit">转到</Button>
+      <Button size="sm" :disabled="loading || busy" type="submit">{{
+        translate("转到")
+      }}</Button>
     </form>
     <div
       class="mt-2 flex items-center gap-1 overflow-x-auto border-t border-[var(--border-light)] pt-2"
       role="toolbar"
-      aria-label="SFTP 文件操作"
+      :aria-label="translate('SFTP 文件操作')"
     >
       <label
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center"
         :class="busy && 'pointer-events-none opacity-50'"
-        title="上传文件"
-        aria-label="上传文件"
+        :title="translate('上传文件')"
+        :aria-label="translate('上传文件')"
       >
         <Upload :size="15" />
         <input
@@ -127,8 +130,8 @@ function chooseFiles(event: Event) {
       </label>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="下载选中文件"
-        aria-label="下载选中文件"
+        :title="translate('下载选中文件')"
+        :aria-label="translate('下载选中文件')"
         :disabled="busy || !selectedFileCount"
         @click="$emit('download')"
       >
@@ -137,8 +140,8 @@ function chooseFiles(event: Event) {
       <span class="mx-0.5 h-5 w-px shrink-0 bg-[var(--border-default)]" />
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="新建文件"
-        aria-label="新建文件"
+        :title="translate('新建文件')"
+        :aria-label="translate('新建文件')"
         :disabled="busy"
         @click="$emit('createFile')"
       >
@@ -146,8 +149,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="新建目录"
-        aria-label="新建目录"
+        :title="translate('新建目录')"
+        :aria-label="translate('新建目录')"
         :disabled="busy"
         @click="$emit('createDirectory')"
       >
@@ -156,8 +159,8 @@ function chooseFiles(event: Event) {
       <span class="mx-0.5 h-5 w-px shrink-0 bg-[var(--border-default)]" />
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="在线编辑选中文本文件"
-        aria-label="在线编辑选中文本文件"
+        :title="translate('在线编辑选中文本文件')"
+        :aria-label="translate('在线编辑选中文本文件')"
         :disabled="busy || !canEdit"
         @click="$emit('edit')"
       >
@@ -165,8 +168,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="复制选中项"
-        aria-label="复制选中项"
+        :title="translate('复制选中项')"
+        :aria-label="translate('复制选中项')"
         :disabled="busy || !selectedCount"
         @click="$emit('copy')"
       >
@@ -174,8 +177,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="剪切选中项"
-        aria-label="剪切选中项"
+        :title="translate('剪切选中项')"
+        :aria-label="translate('剪切选中项')"
         :disabled="busy || !selectedCount"
         @click="$emit('cut')"
       >
@@ -183,8 +186,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="粘贴到当前目录"
-        aria-label="粘贴到当前目录"
+        :title="translate('粘贴到当前目录')"
+        :aria-label="translate('粘贴到当前目录')"
         :disabled="busy || !canPaste"
         @click="$emit('paste')"
       >
@@ -192,8 +195,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center"
-        title="重命名选中的文件或目录"
-        aria-label="重命名选中的文件或目录"
+        :title="translate('重命名选中的文件或目录')"
+        :aria-label="translate('重命名选中的文件或目录')"
         :disabled="busy || !canRename"
         @click="$emit('rename')"
       >
@@ -201,8 +204,8 @@ function chooseFiles(event: Event) {
       </button>
       <button
         class="aw-modal-close inline-flex h-7 w-7 shrink-0 items-center justify-center text-[var(--color-error)]"
-        title="删除选中的文件或目录"
-        aria-label="删除选中的文件或目录"
+        :title="translate('删除选中的文件或目录')"
+        :aria-label="translate('删除选中的文件或目录')"
         :disabled="busy || !selectedCount"
         @click="$emit('delete')"
       >
@@ -211,7 +214,11 @@ function chooseFiles(event: Event) {
       <span
         class="ml-auto min-w-0 truncate text-[11px] text-[var(--text-tertiary)]"
       >
-        {{ selectedCount ? `已选 ${selectedCount}` : `${entryCount} 项` }}
+        {{
+          selectedCount
+            ? translate("已选 {0}", selectedCount)
+            : translate("{0} 项", entryCount)
+        }}
       </span>
     </div>
   </header>

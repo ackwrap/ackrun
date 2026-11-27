@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { onMounted, ref } from "vue";
 import { RefreshCw } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -17,11 +18,11 @@ import AckTierCenterPublication from "./AckTierCenterPublication.vue";
 import AckTierCenterPolicy from "./AckTierCenterPolicy.vue";
 
 const views = [
-  ["nodes", "设备"],
-  ["requests", "入网申请"],
-  ["policy", "ACL 与策略"],
-  ["keys", "申请码"],
-  ["publication", "签名发布"],
+  ["nodes", translate("设备")],
+  ["requests", translate("入网申请")],
+  ["policy", translate("ACL 与策略")],
+  ["keys", translate("申请码")],
+  ["publication", translate("签名发布")],
 ] as const;
 const view = ref<(typeof views)[number][0]>("nodes");
 const nodes = ref<AckTierCenterNode[] | null>(null);
@@ -72,18 +73,18 @@ onMounted(refreshCenter);
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
           <h2 id="acktier-center-title" class="text-sm font-semibold">
-            中心管理
+            {{ translate("中心管理") }}
           </h2>
           <StatusBadge
             v-if="nodes !== null"
             status="online"
-            label="已授权"
+            :label="translate('已授权')"
             :pulse="false"
           />
         </div>
         <Button :loading="checking" @click="refreshCenter">
           <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
-          刷新中心
+          {{ translate("刷新中心") }}
         </Button>
       </div>
 
@@ -98,7 +99,7 @@ onMounted(refreshCenter);
       <template v-if="nodes !== null">
         <div
           role="group"
-          aria-label="中心管理视图"
+          :aria-label="translate('中心管理视图')"
           class="my-4 flex flex-wrap gap-2 border-b border-[var(--border-light)] pb-3"
         >
           <Button
@@ -117,7 +118,7 @@ onMounted(refreshCenter);
             v-if="nodes.length === 0"
             class="text-sm text-[var(--text-secondary)]"
           >
-            暂无组网设备。
+            {{ translate("暂无组网设备。") }}
           </p>
           <div
             v-else
@@ -128,15 +129,17 @@ onMounted(refreshCenter);
           >
             <table class="table table-sm w-full whitespace-nowrap">
               <caption id="acktier-devices-table" class="sr-only">
-                中心组网设备
+                {{
+                  translate("中心组网设备")
+                }}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">设备</th>
-                  <th scope="col">状态</th>
-                  <th scope="col">虚拟地址</th>
-                  <th scope="col">已授权网段</th>
-                  <th scope="col">最后在线</th>
+                  <th scope="col">{{ translate("设备") }}</th>
+                  <th scope="col">{{ translate("状态") }}</th>
+                  <th scope="col">{{ translate("虚拟地址") }}</th>
+                  <th scope="col">{{ translate("已授权网段") }}</th>
+                  <th scope="col">{{ translate("最后在线") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,10 +176,10 @@ onMounted(refreshCenter);
                       "
                       :label="
                         node.key_revoked
-                          ? '已撤权'
+                          ? translate('已撤权')
                           : node.online
-                            ? '在线'
-                            : '离线'
+                            ? translate('在线')
+                            : translate('离线')
                       "
                       :pulse="false"
                       size="sm"

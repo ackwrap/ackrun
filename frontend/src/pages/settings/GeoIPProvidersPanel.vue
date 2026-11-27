@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import { Edit, MapPin, Plus, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -39,7 +40,11 @@ async function load() {
     providers.value = response.items;
     templates.value = response.templates;
   } catch (error: any) {
-    emit("notify", `加载 GeoIP Provider 失败: ${error.message}`, "error");
+    emit(
+      "notify",
+      translate("加载 GeoIP Provider 失败: {0}", error.message),
+      "error",
+    );
   } finally {
     loading.value = false;
   }
@@ -94,7 +99,7 @@ async function saveProvider() {
   try {
     mapping = JSON.parse(formMapping.value || "{}");
   } catch {
-    emit("notify", "JSON 字段映射格式无效", "error");
+    emit("notify", translate("JSON 字段映射格式无效"), "error");
     return;
   }
   try {
@@ -111,10 +116,10 @@ async function saveProvider() {
       await api.updateGeoIPProvider(editing.value.id, body);
     else await api.createGeoIPProvider(body);
     editing.value = null;
-    emit("notify", "GeoIP Provider 已保存");
+    emit("notify", translate("GeoIP Provider 已保存"));
     await load();
   } catch (error: any) {
-    emit("notify", `保存失败: ${error.message}`, "error");
+    emit("notify", translate("保存失败: {0}", error.message), "error");
   }
 }
 
@@ -126,7 +131,7 @@ async function toggle(item: GeoIPProvider) {
     );
     await load();
   } catch (error: any) {
-    emit("notify", `更新失败: ${error.message}`, "error");
+    emit("notify", translate("更新失败: {0}", error.message), "error");
   }
 }
 
@@ -136,10 +141,10 @@ async function makeDefault(item: GeoIPProvider) {
       item.id,
       requestFor(item, { enabled: true, is_default: true }),
     );
-    emit("notify", `默认 GeoIP Provider 已切换为 ${item.name}`);
+    emit("notify", translate("默认 GeoIP Provider 已切换为 {0}", item.name));
     await load();
   } catch (error: any) {
-    emit("notify", `切换失败: ${error.message}`, "error");
+    emit("notify", translate("切换失败: {0}", error.message), "error");
   }
 }
 
@@ -148,10 +153,10 @@ async function removeProvider() {
   try {
     await api.deleteGeoIPProvider(deleting.value.id);
     deleting.value = null;
-    emit("notify", "GeoIP Provider 已删除");
+    emit("notify", translate("GeoIP Provider 已删除"));
     await load();
   } catch (error: any) {
-    emit("notify", `删除失败: ${error.message}`, "error");
+    emit("notify", translate("删除失败: {0}", error.message), "error");
   }
 }
 
@@ -168,55 +173,64 @@ onMounted(load);
         <h2 class="font-semibold">GeoIP Provider</h2>
       </div>
       <Button size="sm" variant="secondary" @click="openCreate"
-        ><Plus :size="14" />添加 Provider</Button
+        ><Plus :size="14" />{{ translate("添加 Provider") }}</Button
       >
     </div>
     <p class="mb-3 text-xs text-[var(--text-secondary)]">
-      出口 IP
-      与路由追踪页面从这里读取已启用接口；自定义接口由后端直连请求，不经过当前代理节点。
+      {{
+        translate(
+          "出口 IP 与路由追踪页面从这里读取已启用接口；自定义接口由后端直连请求，不经过当前代理节点。",
+        )
+      }}
     </p>
     <div class="aw-data-table-wrap aw-mobile-table-wrap min-h-[170px] flex-1">
       <table class="aw-data-table aw-mobile-table h-full min-w-[700px]">
         <thead>
           <tr>
-            <th>名称</th>
-            <th>类型</th>
-            <th>状态</th>
-            <th>默认</th>
-            <th>操作</th>
+            <th>{{ translate("名称") }}</th>
+            <th>{{ translate("类型") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th>{{ translate("默认") }}</th>
+            <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="5" class="text-center">加载中...</td>
+            <td colspan="5" class="text-center">
+              {{ translate("加载中...") }}
+            </td>
           </tr>
           <tr v-for="provider in providers" v-else :key="provider.id">
             <td class="aw-mobile-title">{{ provider.name }}</td>
-            <td data-label="类型">
-              {{ provider.builtin ? "内置" : provider.template }}
+            <td :data-label="translate('类型')">
+              {{ provider.builtin ? translate("内置") : provider.template }}
             </td>
-            <td data-label="状态">
+            <td :data-label="translate('状态')">
               <button
                 class="aw-action-button aw-action-neutral"
                 @click="toggle(provider)"
               >
-                {{ provider.enabled ? "停用" : "启用" }}
+                {{ provider.enabled ? translate("停用") : translate("启用") }}
               </button>
             </td>
-            <td data-label="默认">
+            <td :data-label="translate('默认')">
               <button
                 class="aw-action-button aw-action-neutral"
                 :disabled="provider.is_default"
                 @click="makeDefault(provider)"
               >
-                {{ provider.is_default ? "当前默认" : "设为默认" }}
+                {{
+                  provider.is_default
+                    ? translate("当前默认")
+                    : translate("设为默认")
+                }}
               </button>
             </td>
             <td class="aw-mobile-actions">
               <div class="flex gap-1">
                 <button
                   class="aw-action-button aw-action-neutral"
-                  title="编辑"
+                  :title="translate('编辑')"
                   :disabled="provider.builtin"
                   @click="openEdit(provider)"
                 >
@@ -224,7 +238,7 @@ onMounted(load);
                 </button>
                 <button
                   class="aw-action-button aw-action-danger"
-                  title="删除"
+                  :title="translate('删除')"
                   :disabled="provider.builtin"
                   @click="deleting = provider"
                 >
@@ -240,13 +254,18 @@ onMounted(load);
 
   <Modal
     :open="!!editing"
-    :title="editing?.id ? '编辑 GeoIP Provider' : '添加 GeoIP Provider'"
+    :title="
+      editing?.id
+        ? translate('编辑 GeoIP Provider')
+        : translate('添加 GeoIP Provider')
+    "
     size="lg"
     @close="editing = null"
   >
     <div class="grid gap-4">
       <label class="text-sm"
-        >预置模板<select
+        >{{ translate("预置模板")
+        }}<select
           v-model="formTemplate"
           :class="input"
           :disabled="!!editing?.id"
@@ -262,7 +281,7 @@ onMounted(load);
         </select></label
       >
       <label class="text-sm"
-        >名称<input v-model.trim="formName" :class="input"
+        >{{ translate("名称") }}<input v-model.trim="formName" :class="input"
       /></label>
       <template v-if="customForm">
         <label class="text-sm"
@@ -272,13 +291,15 @@ onMounted(load);
             placeholder="https://api.example.com/geo/{ip}"
         /></label>
         <label class="text-sm"
-          >IP 查询参数名<input
+          >{{ translate("IP 查询参数名")
+          }}<input
             v-model.trim="formIPParameter"
             :class="input"
-            placeholder="URL 含 {ip} 时可留空"
+            :placeholder="translate('URL 含 {ip} 时可留空')"
         /></label>
         <label class="text-sm"
-          >JSON 字段映射<textarea
+          >{{ translate("JSON 字段映射")
+          }}<textarea
             v-model="formMapping"
             :class="input"
             class="min-h-52 font-mono text-xs"
@@ -288,25 +309,34 @@ onMounted(load);
       </template>
       <div class="flex flex-wrap gap-5 text-sm">
         <label class="flex items-center gap-2"
-          ><input v-model="formEnabled" type="checkbox" />启用</label
+          ><input v-model="formEnabled" type="checkbox" />{{
+            translate("启用")
+          }}</label
         ><label class="flex items-center gap-2"
-          ><input v-model="formDefault" type="checkbox" />设为默认</label
+          ><input v-model="formDefault" type="checkbox" />{{
+            translate("设为默认")
+          }}</label
         >
       </div>
       <p class="text-xs text-[var(--text-tertiary)]">
-        字段路径使用点号，例如 data.country；数组下标使用数字，例如
-        data.0.location。至少配置 country 或 country_code。
+        {{
+          translate(
+            "字段路径使用点号，例如 data.country；数组下标使用数字，例如 data.0.location。至少配置 country 或 country_code。",
+          )
+        }}
       </p>
     </div>
     <template #footer
-      ><Button variant="secondary" @click="editing = null">取消</Button
-      ><Button @click="saveProvider">保存</Button></template
+      ><Button variant="secondary" @click="editing = null">{{
+        translate("取消")
+      }}</Button
+      ><Button @click="saveProvider">{{ translate("保存") }}</Button></template
     >
   </Modal>
   <ConfirmDialog
     :open="!!deleting"
-    title="删除 GeoIP Provider"
-    :message="`确定删除“${deleting?.name || ''}”吗？`"
+    :title="translate('删除 GeoIP Provider')"
+    :message="translate('确定删除“{0}”吗？', deleting?.name || '')"
     @confirm="removeProvider"
     @cancel="deleting = null"
   />

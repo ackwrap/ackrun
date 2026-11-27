@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import {
   computed,
   nextTick,
@@ -43,12 +44,12 @@ let runtimeRevision = 0;
 let refreshQueued = false;
 
 const coreLabels: Record<RuntimeStatus, string> = {
-  no_config: "无配置",
-  stopped: "已停止",
-  starting: "启动中",
-  running: "运行中",
-  stopping: "停止中",
-  error: "异常",
+  no_config: translate("无配置"),
+  stopped: translate("已停止"),
+  starting: translate("启动中"),
+  running: translate("运行中"),
+  stopping: translate("停止中"),
+  error: translate("异常"),
 };
 const inboundLabels: Record<string, string> = {
   mixed: "Mixed",
@@ -56,15 +57,15 @@ const inboundLabels: Record<string, string> = {
   tun_mixed: "TUN + Mixed",
 };
 const proxyLabels: Record<string, string> = {
-  rule: "规则",
-  global: "全局",
-  direct: "直连",
+  rule: translate("规则"),
+  global: translate("全局"),
+  direct: translate("直连"),
 };
 const protectionLabels = {
-  disabled: "未开启",
-  protected: "常驻规则已核验",
-  blocked: "外网阻断规则已核验",
-  error: "核验异常",
+  disabled: translate("未开启"),
+  protected: translate("常驻规则已核验"),
+  blocked: translate("外网阻断规则已核验"),
+  error: translate("核验异常"),
 };
 const settings = computed(() => network.value?.settings);
 const protectionStatus = computed(
@@ -93,29 +94,31 @@ const canEdit = computed(
     !saving.value,
 );
 const verificationLabel = computed(() => {
-  if (coreTransitioning.value) return "等待核心操作完成";
-  if (refreshing.value || saving.value) return "正在核验…";
+  if (coreTransitioning.value) return translate("等待核心操作完成");
+  if (refreshing.value || saving.value) return translate("正在核验…");
   if (
     protectionStatus.value === "disabled" &&
     !settings.value?.device_protection_supported
   )
-    return "环境不支持";
+    return translate("环境不支持");
   return protectionStatus.value
     ? protectionLabels[protectionStatus.value]
-    : "未核验";
+    : translate("未核验");
 });
 const switchRows = [
   {
     key: "dnsmasq_takeover_enabled",
-    label: "接管 dnsmasq",
-    description:
+    label: translate("接管 dnsmasq"),
+    description: translate(
       "只在 TUN 入站且启用 DNS 管理时接管；停止核心会还原 dnsmasq，常驻设备防护不随之解除。",
+    ),
   },
   {
     key: "real_ip_ping_bypass_enabled",
-    label: "真实 IP Ping 直连",
-    description:
+    label: translate("真实 IP Ping 直连"),
+    description: translate(
       "在 TUN 下绕过真实 IP 的 IPv4/IPv6 Ping；设备规则优先，FakeIP 除外。",
+    ),
   },
 ] as const;
 const takeoverRows = [
@@ -156,7 +159,10 @@ async function readNetwork() {
       if (revision === runtimeRevision && !coreTransitioning.value)
         coreStatus.value = null;
       const detail = cause instanceof Error ? `：${cause.message}` : "";
-      readError.value = `无法读取 OpenWrt 网络状态，请刷新重试${detail}`;
+      readError.value = translate(
+        "无法读取 OpenWrt 网络状态，请刷新重试{0}",
+        detail,
+      );
     }
     return null;
   }
@@ -197,13 +203,17 @@ async function save(key: NetworkSetting, enabled: boolean, label: string) {
     const confirmed = await readNetwork();
     if (disposed) return;
     if (!confirmed) {
-      emit("notify", `${label}已提交，但无法核实结果，请刷新状态。`, "error");
+      emit(
+        "notify",
+        translate("{0}已提交，但无法核实结果，请刷新状态。", label),
+        "error",
+      );
       return;
     }
     if (confirmed[key] !== enabled) {
       emit(
         "notify",
-        `${label}回读结果与提交值不一致，请检查当前状态。`,
+        translate("{0}回读结果与提交值不一致，请检查当前状态。", label),
         "error",
       );
     } else if (key === "device_protection_enabled") {
@@ -215,15 +225,20 @@ async function save(key: NetworkSetting, enabled: boolean, label: string) {
       ) {
         emit("notify", `${label}：${protectionLabels[status]}`);
       } else if (!confirmed.device_protection_error) {
-        emit("notify", `${label}已提交，但防火墙状态未通过核验。`, "error");
+        emit(
+          "notify",
+          translate("{0}已提交，但防火墙状态未通过核验。", label),
+          "error",
+        );
       }
     } else {
-      emit("notify", `${label}设置已保存`);
+      emit("notify", translate("{0}设置已保存", label));
     }
   } catch (cause) {
     if (!disposed) {
-      const detail = cause instanceof Error ? cause.message : "请求失败";
-      emit("notify", `${label}失败：${detail}`, "error");
+      const detail =
+        cause instanceof Error ? cause.message : translate("请求失败");
+      emit("notify", translate("{0}失败：{1}", label, detail), "error");
       await readNetwork();
     }
   } finally {
@@ -249,11 +264,11 @@ async function askProtection(enabled: boolean) {
   const configured = settings.value?.device_protection_enabled;
   const title = enabled
     ? configured
-      ? "重新应用常驻防泄漏"
-      : "开启常驻防泄漏"
+      ? translate("重新应用常驻防泄漏")
+      : translate("开启常驻防泄漏")
     : configured
-      ? "关闭常驻防泄漏"
-      : "解除残留保护";
+      ? translate("关闭常驻防泄漏")
+      : translate("解除残留保护");
   protectionChange.value = { enabled, title };
   await nextTick();
   if (!confirmation.value || confirmation.value.open) return;
@@ -269,7 +284,7 @@ function confirmProtection(event: Event) {
   protectionChange.value = null;
   if (!confirmed || !change) return;
   if (!canSetProtection(change.enabled)) {
-    emit("notify", "网络状态已变化，请重新确认后再试。", "error");
+    emit("notify", translate("网络状态已变化，请重新确认后再试。"), "error");
     return;
   }
   void save("device_protection_enabled", change.enabled, change.title);
@@ -300,10 +315,13 @@ onBeforeUnmount(() => {
   <div class="space-y-4">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 class="font-semibold">OpenWrt 网络与防火墙</h2>
+        <h2 class="font-semibold">{{ translate("OpenWrt 网络与防火墙") }}</h2>
         <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          管理 Ackwrap 的透明代理与设备防护。防火墙区域、端口放行等系统规则仍在
-          LuCI 管理。
+          {{
+            translate(
+              "管理 Ackwrap 的透明代理与设备防护。防火墙区域、端口放行等系统规则仍在 LuCI 管理。",
+            )
+          }}
         </p>
       </div>
       <Button
@@ -312,7 +330,7 @@ onBeforeUnmount(() => {
         :disabled="saving"
         @click="refresh"
       >
-        <RefreshCw :size="14" />刷新网络状态
+        <RefreshCw :size="14" />{{ translate("刷新网络状态") }}
       </Button>
     </div>
     <div role="alert">
@@ -335,39 +353,50 @@ onBeforeUnmount(() => {
               aria-hidden="true"
               class="text-[var(--color-primary)]"
             />
-            TUN 与 DNS 接管
+            {{ translate("TUN 与 DNS 接管") }}
           </h3>
           <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
-            Mixed 只提供 HTTP/SOCKS 代理，不接管 LAN。TUN
-            自动重定向规则由核心按活动配置管理。
+            {{
+              translate(
+                "Mixed 只提供 HTTP/SOCKS 代理，不接管 LAN。TUN 自动重定向规则由核心按活动配置管理。",
+              )
+            }}
           </p>
         </div>
         <dl
           class="grid grid-cols-2 gap-2 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs sm:grid-cols-3"
         >
           <div>
-            <dt class="text-[var(--text-secondary)]">配置的入站</dt>
+            <dt class="text-[var(--text-secondary)]">
+              {{ translate("配置的入站") }}
+            </dt>
             <dd class="mt-1 font-medium">
-              {{ inboundLabels[network?.inbound || ""] || "未读取" }}
+              {{ inboundLabels[network?.inbound || ""] || translate("未读取") }}
             </dd>
           </div>
           <div>
-            <dt class="text-[var(--text-secondary)]">配置的代理模式</dt>
+            <dt class="text-[var(--text-secondary)]">
+              {{ translate("配置的代理模式") }}
+            </dt>
             <dd class="mt-1 font-medium">
-              {{ proxyLabels[network?.proxy || ""] || "未读取" }}
+              {{ proxyLabels[network?.proxy || ""] || translate("未读取") }}
             </dd>
           </div>
           <div>
-            <dt class="text-[var(--text-secondary)]">核心状态</dt>
+            <dt class="text-[var(--text-secondary)]">
+              {{ translate("核心状态") }}
+            </dt>
             <dd class="mt-1 font-medium">
-              {{ coreStatus ? coreLabels[coreStatus] : "未核验" }}
+              {{ coreStatus ? coreLabels[coreStatus] : translate("未核验") }}
             </dd>
           </div>
         </dl>
         <div role="status">
           <dl class="grid gap-2 text-xs sm:grid-cols-2">
             <div v-for="{ key, label } in takeoverRows" :key="key">
-              <dt class="font-medium">{{ label }} 本机核验</dt>
+              <dt class="font-medium">
+                {{ label }} {{ translate("本机核验") }}
+              </dt>
               <dd
                 :class="
                   takeover?.[key].status === 'error'
@@ -375,18 +404,23 @@ onBeforeUnmount(() => {
                     : 'text-[var(--text-secondary)]'
                 "
               >
-                {{ takeover?.[key].message || "未核验，可刷新网络状态" }}
+                {{
+                  takeover?.[key].message || translate("未核验，可刷新网络状态")
+                }}
               </dd>
             </div>
           </dl>
         </div>
         <p class="text-xs text-[var(--text-tertiary)]">
-          核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN
-          实际转发仍需从客户端验证。
+          {{
+            translate(
+              "核验仅覆盖本机的 TUN 接口、重定向规则及 dnsmasq 转发设置；LAN 实际转发仍需从客户端验证。",
+            )
+          }}
           <RouterLink
             to="/control"
             class="focus-ring whitespace-nowrap text-[var(--color-primary)] underline"
-            >去控制面板</RouterLink
+            >{{ translate("去控制面板") }}</RouterLink
           >
         </p>
         <label
@@ -407,9 +441,9 @@ onBeforeUnmount(() => {
                 {{
                   settings
                     ? settings[row.key]
-                      ? "已配置开启"
-                      : "已配置关闭"
-                    : "未读取"
+                      ? translate("已配置开启")
+                      : translate("已配置关闭")
+                    : translate("未读取")
                 }}
               </span>
             </span>
@@ -425,7 +459,7 @@ onBeforeUnmount(() => {
                   !settings.dnsmasq_takeover_supported
                 "
               >
-                当前环境不支持 dnsmasq 接管。
+                {{ translate("当前环境不支持 dnsmasq 接管。") }}
               </template>
             </span>
           </span>
@@ -449,10 +483,14 @@ onBeforeUnmount(() => {
           v-if="coreStatus === 'error'"
           class="text-xs text-[var(--color-warning)]"
         >
-          核心异常不代表网络资源已清理；若无法正常停止，请查看下方网络恢复说明。
+          {{
+            translate(
+              "核心异常不代表网络资源已清理；若无法正常停止，请查看下方网络恢复说明。",
+            )
+          }}
         </p>
         <p v-else-if="coreBusy" class="text-xs text-[var(--text-secondary)]">
-          请先停止核心，再修改接管或防火墙设置。
+          {{ translate("请先停止核心，再修改接管或防火墙设置。") }}
         </p>
       </section>
 
@@ -466,33 +504,37 @@ onBeforeUnmount(() => {
               aria-hidden="true"
               class="text-[var(--color-primary)]"
             />
-            设备常驻防泄漏
+            {{ translate("设备常驻防泄漏") }}
           </h3>
           <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
-            核心停止后，独立的 fw4
-            规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR
-            接口直连例外。
+            {{
+              translate(
+                "核心停止后，独立的 fw4 规则仍阻断受保护设备外网，保留局域网和已配置的 IP/CIDR 接口直连例外。",
+              )
+            }}
           </p>
         </div>
         <div
           class="space-y-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-sm"
         >
           <p>
-            防泄漏设置：{{
+            {{ translate("防泄漏设置：")
+            }}{{
               settings
                 ? settings.device_protection_enabled
-                  ? "已开启"
-                  : "已关闭"
-                : "未读取"
+                  ? translate("已开启")
+                  : translate("已关闭")
+                : translate("未读取")
             }}
           </p>
           <p role="status">
-            后端核验：{{ verificationLabel }}
+            {{ translate("后端核验：") }}{{ verificationLabel }}
             <span
               v-if="settings?.device_protection_count"
               class="text-xs text-[var(--text-secondary)]"
             >
-              · 已记录 {{ settings.device_protection_count }} 个 MAC / 地址范围
+              {{ translate("· 已记录") }} {{ settings.device_protection_count }}
+              {{ translate("个 MAC / 地址范围") }}
             </span>
           </p>
           <p
@@ -504,26 +546,29 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <p class="text-xs leading-5 text-[var(--text-secondary)]">
-          开启前请关闭软硬件流量卸载，并启用至少一条已绑定固定节点的设备规则。MAC
-          绑定必须开启此保护。
+          {{
+            translate(
+              "开启前请关闭软硬件流量卸载，并启用至少一条已绑定固定节点的设备规则。MAC 绑定必须开启此保护。",
+            )
+          }}
         </p>
         <p
           v-if="settings && !settings.device_protection_supported"
           class="text-xs text-[var(--color-warning)]"
         >
-          当前环境缺少 OpenWrt/fw4 防护集成，无法开启。
+          {{ translate("当前环境缺少 OpenWrt/fw4 防护集成，无法开启。") }}
         </p>
         <p
           v-else-if="settings && !protectionModeConfigured"
           class="text-xs text-[var(--color-warning)]"
         >
-          开启需要选择规则模式与 TUN（或 TUN + Mixed）。
+          {{ translate("开启需要选择规则模式与 TUN（或 TUN + Mixed）。") }}
         </p>
         <p
           v-if="protectionStatus === 'protected'"
           class="text-xs text-[var(--text-secondary)]"
         >
-          核验的是防火墙规则，不是设备流量是否经过代理。
+          {{ translate("核验的是防火墙规则，不是设备流量是否经过代理。") }}
         </p>
         <div class="flex flex-wrap gap-2">
           <Button
@@ -536,8 +581,8 @@ onBeforeUnmount(() => {
           >
             {{
               settings?.device_protection_enabled
-                ? "关闭常驻防泄漏"
-                : "开启常驻防泄漏"
+                ? translate("关闭常驻防泄漏")
+                : translate("开启常驻防泄漏")
             }}
           </Button>
           <Button
@@ -547,8 +592,8 @@ onBeforeUnmount(() => {
           >
             {{
               settings?.device_protection_enabled
-                ? "重新应用防护"
-                : "解除残留保护"
+                ? translate("重新应用防护")
+                : translate("解除残留保护")
             }}
           </Button>
         </div>
@@ -556,13 +601,13 @@ onBeforeUnmount(() => {
           <RouterLink
             to="/rules"
             class="focus-ring text-[var(--color-primary)] underline"
-            >管理设备规则</RouterLink
+            >{{ translate("管理设备规则") }}</RouterLink
           >
           <RouterLink
             to="/settings#bypass"
             aria-current-value="false"
             class="focus-ring text-[var(--color-primary)] underline"
-            >查看流量排除</RouterLink
+            >{{ translate("查看流量排除") }}</RouterLink
           >
         </div>
       </section>
@@ -577,13 +622,14 @@ onBeforeUnmount(() => {
           aria-hidden="true"
           class="text-[var(--color-primary)]"
         />
-        网络恢复
+        {{ translate("网络恢复") }}
       </h3>
       <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
-        DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap →
-        网络修复」。
-        强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。
-        两者都保留节点、订阅和设备规则，修复后服务保持停止。
+        {{
+          translate(
+            "DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap → 网络修复」。 强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。 两者都保留节点、订阅和设备规则，修复后服务保持停止。",
+          )
+        }}
       </p>
     </section>
 
@@ -603,8 +649,12 @@ onBeforeUnmount(() => {
       >
         {{
           protectionChange?.enabled
-            ? "这会立即对受保护设备应用外网阻断规则。请确认仍可从局域网管理路由器。"
-            : "解除常驻阻断后，设备可能恢复外网直连。若仍有启用的 MAC 规则，须先停用这些规则或恢复防护，核心才能启动。"
+            ? translate(
+                "这会立即对受保护设备应用外网阻断规则。请确认仍可从局域网管理路由器。",
+              )
+            : translate(
+                "解除常驻阻断后，设备可能恢复外网直连。若仍有启用的 MAC 规则，须先停用这些规则或恢复防护，核心才能启动。",
+              )
         }}
       </p>
       <p
@@ -612,10 +662,12 @@ onBeforeUnmount(() => {
         role="status"
         class="mt-2 text-xs text-[var(--color-warning)]"
       >
-        当前网络状态不允许提交，请等待核验完成或取消后重试。
+        {{ translate("当前网络状态不允许提交，请等待核验完成或取消后重试。") }}
       </p>
       <form method="dialog" class="mt-4 flex flex-wrap justify-end gap-2">
-        <Button type="submit" value="cancel" autofocus>取消</Button>
+        <Button type="submit" value="cancel" autofocus>{{
+          translate("取消")
+        }}</Button>
         <Button
           type="submit"
           value="apply"
@@ -623,7 +675,7 @@ onBeforeUnmount(() => {
           :disabled="
             !protectionChange || !canSetProtection(protectionChange.enabled)
           "
-          >确认{{ protectionChange?.title }}</Button
+          >{{ translate("确认") }}{{ protectionChange?.title }}</Button
         >
       </form>
     </dialog>

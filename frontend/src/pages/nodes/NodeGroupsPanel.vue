@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -110,7 +111,10 @@ async function load() {
       : {};
   } catch (error) {
     show(
-      `加载失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "加载失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -126,12 +130,15 @@ async function saveGroup(payload: NodeGroupRequest) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    show(id ? "节点组已更新" : "节点组已创建");
+    show(id ? translate("节点组已更新") : translate("节点组已创建"));
     editingGroup.value = null;
     await load();
   } catch (error) {
     show(
-      `保存失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "保存失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   }
@@ -144,7 +151,7 @@ function confirmDelete(messageText: string, action: () => Promise<void>) {
 
 async function removeGroup(group: NodeGroup) {
   await json(`/api/v1/node-groups/${group.id}`, { method: "DELETE" });
-  show("节点组已删除");
+  show(translate("节点组已删除"));
   await load();
 }
 
@@ -154,7 +161,7 @@ async function batchDelete() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids: selected.value }),
   });
-  show(`已删除 ${selected.value.length} 个节点组`);
+  show(translate("已删除 {0} 个节点组", selected.value.length));
   selected.value = [];
   await load();
 }
@@ -181,7 +188,10 @@ async function showGroupDetail(group: NodeGroup) {
     };
   } catch (error) {
     show(
-      `加载节点组详情失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "加载节点组详情失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -210,12 +220,15 @@ async function quickSetup() {
         filter_protocols: protocolFilter,
       }),
     });
-    show("节点组已同步");
+    show(translate("节点组已同步"));
     quickOpen.value = false;
     await load();
   } catch (error) {
     show(
-      `快速配置失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "快速配置失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -243,7 +256,9 @@ onMounted(load);
   <div class="space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
 
-    <div v-if="loading" class="py-20 text-center">加载中...</div>
+    <div v-if="loading" class="py-20 text-center">
+      {{ translate("加载中...") }}
+    </div>
     <NodeGroupSection
       v-else
       :groups="groups"
@@ -261,14 +276,14 @@ onMounted(load);
       @quick="quickOpen = true"
       @batch-delete="
         confirmDelete(
-          `确定删除选中的 ${selected.length} 个节点组吗？`,
+          translate('确定删除选中的 {0} 个节点组吗？', selected.length),
           batchDelete,
         )
       "
       @detail="showGroupDetail"
       @edit="editingGroup = $event"
       @remove="
-        confirmDelete(`确定删除节点组「${$event.name}」吗？`, () =>
+        confirmDelete(translate('确定删除节点组「{0}」吗？', $event.name), () =>
           removeGroup($event),
         )
       "
@@ -293,13 +308,19 @@ onMounted(load);
       @error="show($event, 'error')"
     />
 
-    <Modal :open="quickOpen" title="智能快速配置" @close="quickOpen = false">
+    <Modal
+      :open="quickOpen"
+      :title="translate('智能快速配置')"
+      @close="quickOpen = false"
+    >
       <div class="grid gap-5">
         <fieldset class="grid gap-2">
           <legend
             class="mb-1 text-xs font-semibold text-[var(--text-secondary)]"
           >
-            按订阅筛选（不选或全选表示全部，包含未来新增订阅）
+            {{
+              translate("按订阅筛选（不选或全选表示全部，包含未来新增订阅）")
+            }}
           </legend>
           <div class="grid gap-2 sm:grid-cols-2">
             <label
@@ -323,7 +344,7 @@ onMounted(load);
           <legend
             class="mb-1 text-xs font-semibold text-[var(--text-secondary)]"
           >
-            按协议筛选（不选或全选表示全部）
+            {{ translate("按协议筛选（不选或全选表示全部）") }}
           </legend>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <label
@@ -348,15 +369,15 @@ onMounted(load);
           :disabled="quickRunning"
           @click="quickSetup"
         >
-          {{ quickRunning ? "配置中..." : "开始配置" }}
+          {{ quickRunning ? translate("配置中...") : translate("开始配置") }}
         </button>
       </template>
     </Modal>
     <ConfirmDialog
       :open="!!deleteAction"
-      title="确认删除"
+      :title="translate('确认删除')"
       :message="deleteMessage"
-      confirm-text="删除"
+      :confirm-text="translate('删除')"
       @cancel="deleteAction = null"
       @confirm="
         async () => {
@@ -367,9 +388,10 @@ onMounted(load);
               await action();
             } catch (error) {
               show(
-                `删除失败: ${
-                  error instanceof Error ? error.message : '请求失败'
-                }`,
+                translate(
+                  '删除失败: {0}',
+                  error instanceof Error ? error.message : '请求失败',
+                ),
                 'error',
               );
             }

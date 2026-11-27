@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   Copy,
@@ -84,7 +85,8 @@ async function load() {
     dashboards.value = items;
     loaded.value = true;
   } catch (cause: any) {
-    if (!disposed) loadError.value = `节点面板加载失败: ${cause.message}`;
+    if (!disposed)
+      loadError.value = translate("节点面板加载失败: {0}", cause.message);
   } finally {
     loading.value = false;
   }
@@ -125,13 +127,15 @@ async function persistSelection() {
   settings.value = next;
   emit(
     "notify",
-    selectedID.value ? "节点面板已启用，配置已应用" : "外部面板已停用",
+    selectedID.value
+      ? translate("节点面板已启用，配置已应用")
+      : translate("外部面板已停用"),
     "success",
   );
   try {
     dashboards.value = await api.listDashboards();
   } catch (cause: any) {
-    emit("notify", `面板状态刷新失败: ${cause.message}`, "error");
+    emit("notify", translate("面板状态刷新失败: {0}", cause.message), "error");
   }
 }
 
@@ -145,7 +149,7 @@ async function selectPanel() {
     await persistSelection();
   } catch (cause: any) {
     selectedID.value = savedID.value;
-    emit("notify", `启用节点面板失败: ${cause.message}`, "error");
+    emit("notify", translate("启用节点面板失败: {0}", cause.message), "error");
   } finally {
     operation.value = "";
   }
@@ -161,11 +165,13 @@ async function checkUpdates() {
     const failed = items.filter((item) => item.check_error).length;
     emit(
       "notify",
-      failed ? `${failed} 个面板检查失败，请查看错误信息` : "面板更新检查完成",
+      failed
+        ? translate("{0} 个面板检查失败，请查看错误信息", failed)
+        : translate("面板更新检查完成"),
       failed ? "error" : "success",
     );
   } catch (cause: any) {
-    emit("notify", `检查面板更新失败: ${cause.message}`, "error");
+    emit("notify", translate("检查面板更新失败: {0}", cause.message), "error");
   } finally {
     operation.value = "";
   }
@@ -182,9 +188,13 @@ async function install() {
       entry.id === item.id ? installed : entry,
     );
     if (savedID.value !== item.id) await persistSelection();
-    else emit("notify", `${item.name} 已更新`, "success");
+    else emit("notify", translate("{0} 已更新", item.name), "success");
   } catch (cause: any) {
-    emit("notify", `面板安装或启用失败: ${cause.message}`, "error");
+    emit(
+      "notify",
+      translate("面板安装或启用失败: {0}", cause.message),
+      "error",
+    );
   } finally {
     operation.value = "";
   }
@@ -208,9 +218,9 @@ async function remove() {
           }
         : entry,
     );
-    emit("notify", `${item.name} 已删除`, "success");
+    emit("notify", translate("{0} 已删除", item.name), "success");
   } catch (cause: any) {
-    emit("notify", `删除面板失败: ${cause.message}`, "error");
+    emit("notify", translate("删除面板失败: {0}", cause.message), "error");
   } finally {
     operation.value = "";
   }
@@ -221,9 +231,9 @@ async function copyURL() {
   if (!url) return;
   try {
     await writeClipboardText(url);
-    emit("notify", "面板连接地址已复制", "success");
+    emit("notify", translate("面板连接地址已复制"), "success");
   } catch {
-    emit("notify", "复制面板地址失败", "error");
+    emit("notify", translate("复制面板地址失败"), "error");
   }
 }
 
@@ -241,11 +251,11 @@ onBeforeUnmount(() => {
 
 <template>
   <Button :disabled="disabled || busy" @click="show">
-    <PanelsTopLeft :size="14" />节点面板
+    <PanelsTopLeft :size="14" />{{ translate("节点面板") }}
   </Button>
   <Modal
     :open="open"
-    title="节点面板"
+    :title="translate('节点面板')"
     size="lg"
     :closable="!operation"
     @close="open = false"
@@ -254,34 +264,40 @@ onBeforeUnmount(() => {
       v-if="loading"
       class="py-8 text-center text-sm text-[var(--text-secondary)]"
     >
-      正在加载节点面板…
+      {{ translate("正在加载节点面板…") }}
     </p>
     <div v-else-if="loadError" class="space-y-3">
       <p role="alert" class="text-sm text-[var(--color-error)]">
         {{ loadError }}
       </p>
-      <Button @click="load"><RefreshCw :size="14" />重试</Button>
+      <Button @click="load"
+        ><RefreshCw :size="14" />{{ translate("重试") }}</Button
+      >
     </div>
     <div v-else-if="loaded" class="space-y-4">
       <label class="block text-sm">
-        外部面板
+        {{ translate("外部面板") }}
         <select
           v-model="selectedID"
           class="aw-input mt-2 w-full"
           :disabled="!!operation || disabled"
           @change="selectPanel"
         >
-          <option value="">不启用外部面板</option>
+          <option value="">{{ translate("不启用外部面板") }}</option>
           <option v-if="savedID === 'custom'" value="custom">
-            现有自定义面板
+            {{ translate("现有自定义面板") }}
           </option>
           <option v-for="item in dashboards" :key="item.id" :value="item.id">
-            {{ item.name }}{{ item.installed ? "" : "（未安装）" }}
+            {{ item.name }}{{ item.installed ? "" : translate("（未安装）") }}
           </option>
         </select>
       </label>
       <p class="text-xs text-[var(--text-secondary)]">
-        选择已安装的面板后自动启用；未安装时，下载完成后自动启用。
+        {{
+          translate(
+            "选择已安装的面板后自动启用；未安装时，下载完成后自动启用。",
+          )
+        }}
       </p>
       <div
         v-if="selected"
@@ -298,21 +314,23 @@ onBeforeUnmount(() => {
                 ? 'text-[var(--color-success)]'
                 : 'text-[var(--text-secondary)]'
             "
-            >{{ selected.installed ? "已安装" : "未安装" }}</span
+            >{{
+              selected.installed ? translate("已安装") : translate("未安装")
+            }}</span
           >
-          <span v-if="selected.selected" class="text-[var(--color-success)]"
-            >已启用</span
-          >
+          <span v-if="selected.selected" class="text-[var(--color-success)]">{{
+            translate("已启用")
+          }}</span>
           <span v-if="selected.current_version"
-            >当前 {{ selected.current_version }}</span
+            >{{ translate("当前") }} {{ selected.current_version }}</span
           >
           <span v-if="selected.latest_version"
-            >最新 {{ selected.latest_version }}</span
+            >{{ translate("最新") }} {{ selected.latest_version }}</span
           >
           <span
             v-if="selected.update_available"
             class="text-[var(--color-warning)]"
-            >有更新</span
+            >{{ translate("有更新") }}</span
           >
         </div>
         <p
@@ -329,14 +347,16 @@ onBeforeUnmount(() => {
             :loading="operation === 'install'"
             @click="install"
             ><Download :size="14" />{{
-              selected.installed ? "更新面板" : "下载并安装"
+              selected.installed
+                ? translate("更新面板")
+                : translate("下载并安装")
             }}</Button
           >
           <Button
             v-if="selected.installed"
             :disabled="busy || disabled || selected.selected"
             @click="confirmDelete = true"
-            ><Trash2 :size="14" />删除面板</Button
+            ><Trash2 :size="14" />{{ translate("删除面板") }}</Button
           >
         </div>
         <div
@@ -344,18 +364,20 @@ onBeforeUnmount(() => {
           role="alert"
           class="mt-4 space-y-3 border-t border-[var(--border-default)] pt-3"
         >
-          <p class="text-sm">确认删除 {{ selected.name }}？</p>
+          <p class="text-sm">
+            {{ translate("确认删除") }} {{ selected.name }}？
+          </p>
           <div class="flex flex-wrap gap-2">
             <Button
               variant="danger"
               :disabled="busy || disabled"
               :loading="operation === 'delete'"
               @click="remove"
-              >确认删除</Button
+              >{{ translate("确认删除") }}</Button
             >
-            <Button :disabled="busy" @click="confirmDelete = false"
-              >取消</Button
-            >
+            <Button :disabled="busy" @click="confirmDelete = false">{{
+              translate("取消")
+            }}</Button>
           </div>
         </div>
       </div>
@@ -363,7 +385,7 @@ onBeforeUnmount(() => {
         :disabled="busy || disabled"
         :loading="operation === 'check'"
         @click="checkUpdates"
-        ><RefreshCw :size="14" />检查面板更新</Button
+        ><RefreshCw :size="14" />{{ translate("检查面板更新") }}</Button
       >
       <div
         v-if="panelURL"
@@ -377,17 +399,17 @@ onBeforeUnmount(() => {
             variant="primary"
             :disabled="busy || !isRunning"
             @click="openPanel"
-            ><ExternalLink :size="14" />打开面板</Button
+            ><ExternalLink :size="14" />{{ translate("打开面板") }}</Button
           >
           <Button :disabled="busy" @click="copyURL"
-            ><Copy :size="14" />复制连接地址</Button
+            ><Copy :size="14" />{{ translate("复制连接地址") }}</Button
           >
         </div>
         <p class="text-xs text-[var(--text-tertiary)]">
           {{
             isRunning
-              ? "连接地址包含 API 密钥，请妥善保管。"
-              : "启动核心后可打开面板。"
+              ? translate("连接地址包含 API 密钥，请妥善保管。")
+              : translate("启动核心后可打开面板。")
           }}
         </p>
       </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { X } from "lucide-vue-next";
 const p = withDefaults(
@@ -128,7 +129,7 @@ onBeforeUnmount(() => {
             <button
               v-if="closable"
               class="aw-modal-close inline-flex h-8 w-8 items-center justify-center p-0"
-              aria-label="关闭"
+              :aria-label="translate('关闭')"
               @click="$emit('close')"
             >
               <X :size="16" />

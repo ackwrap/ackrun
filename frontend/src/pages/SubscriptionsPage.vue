@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -75,44 +76,50 @@ const remote = computed(() =>
     /失败|错误/.test(message.value) ? "error" : "success",
   );
 const modes = [
-    { value: "off", label: "关闭自动同步" },
-    { value: "daily", label: "每天" },
-    { value: "weekly", label: "每周" },
-    { value: "monthly", label: "每月" },
+    { value: "off", label: translate("关闭自动同步") },
+    { value: "daily", label: translate("每天") },
+    { value: "weekly", label: translate("每周") },
+    { value: "monthly", label: translate("每月") },
   ],
   weekdays = [1, 2, 3, 4, 5, 6, 7].map((value, i) => ({
     value,
-    label: `周${"一二三四五六日"[i]}`,
+    label: translate("周{0}", "一二三四五六日"[i]),
   })),
   targets = [
-    ["all", "全部字段"],
-    ["name", "节点名称"],
-    ["type", "协议类型"],
-    ["server", "服务器地址"],
-    ["raw", "原始内容"],
-    ["raw_json", "解析 JSON"],
+    ["all", translate("全部字段")],
+    ["name", translate("节点名称")],
+    ["type", translate("协议类型")],
+    ["server", translate("服务器地址")],
+    ["raw", translate("原始内容")],
+    ["raw_json", translate("解析 JSON")],
   ];
 const show = (s: string) => (message.value = s),
   formatTime = (v: number) =>
-    v > 0 ? new Date(v).toLocaleString(undefined, { hourCycle: "h23" }) : "--",
+    v > 0
+      ? new Date(v).toLocaleString(displayLocale.value, { hourCycle: "h23" })
+      : "--",
   traffic = (x: Subscription) =>
     x.traffic_total_bytes > 0
       ? `${(x.traffic_used_bytes / 1073741824).toFixed(1)} GB / ${(x.traffic_total_bytes / 1073741824).toFixed(1)} GB`
       : "--";
 const schedule = (x: Subscription) =>
   x.sync_mode === "daily"
-    ? `每天 ${x.sync_time}`
+    ? translate("每天 {0}", x.sync_time)
     : x.sync_mode === "weekly"
-      ? `每周${weekdays.find((w) => w.value === x.sync_weekday)?.label || ""} ${x.sync_time}`
+      ? translate(
+          "每周{0} {1}",
+          weekdays.find((w) => w.value === x.sync_weekday)?.label || "",
+          x.sync_time,
+        )
       : x.sync_mode === "monthly"
-        ? `每月${x.sync_weekday || 1}号 ${x.sync_time}`
-        : "关闭";
+        ? translate("每月{0}号 {1}", x.sync_weekday || 1, x.sync_time)
+        : translate("关闭");
 async function load() {
   loading.value = true;
   try {
     subscriptions.value = await api.getSubscriptions();
   } catch (e: any) {
-    show(`加载失败: ${e.message}`);
+    show(translate("加载失败: {0}", e.message));
   } finally {
     loading.value = false;
   }
@@ -121,7 +128,7 @@ async function loadFilters() {
   try {
     filters.value = await api.getNodeFilters();
   } catch (e: any) {
-    show(`过滤规则加载失败: ${e.message}`);
+    show(translate("过滤规则加载失败: {0}", e.message));
   }
 }
 function setUA(v: string) {
@@ -171,11 +178,15 @@ async function save() {
     editing.value
       ? await api.updateSubscription(editing.value.id, p)
       : await api.createSubscription(p);
-    show(editing.value ? "订阅已更新" : "订阅已添加，正在同步节点");
+    show(
+      editing.value
+        ? translate("订阅已更新")
+        : translate("订阅已添加，正在同步节点"),
+    );
     formOpen.value = false;
     await load();
   } catch (e: any) {
-    show(`保存失败: ${e.message}`);
+    show(translate("保存失败: {0}", e.message));
   }
 }
 async function syncOne(x: Subscription) {
@@ -187,7 +198,7 @@ async function syncOne(x: Subscription) {
   } catch (e: any) {
     x.sync_status = "failed";
     syncErrors.value[x.id] = e.message;
-    show(`同步失败: ${e.message}`);
+    show(translate("同步失败: {0}", e.message));
   }
 }
 async function syncAll() {
@@ -199,7 +210,7 @@ async function syncAll() {
   try {
     await api.syncAllSubscriptions();
   } catch (e: any) {
-    show(`同步失败: ${e.message}`);
+    show(translate("同步失败: {0}", e.message));
     await load();
   }
 }
@@ -220,12 +231,12 @@ async function parse(silent = false) {
     previewFlags.value = Object.fromEntries(
       inferred.items.map((item) => [item.key, item.flag]),
     );
-    if (!silent) show(`预览完成：识别到 ${r.count} 个节点`);
+    if (!silent) show(translate("预览完成：识别到 {0} 个节点", r.count));
   } catch (e: any) {
     preview.value = [];
     silent
       ? (previewError.value = e.message)
-      : show(`节点预览失败: ${e.message}`);
+      : show(translate("节点预览失败: {0}", e.message));
   } finally {
     previewLoading.value = false;
   }
@@ -236,14 +247,18 @@ async function importNodes() {
   try {
     const r = await api.importNodes({ content: content.value });
     show(
-      `手动导入完成：导入 ${r.imported} 个节点${r.warning ? `；${r.warning}` : ""}`,
+      translate(
+        "手动导入完成：导入 {0} 个节点{1}",
+        r.imported,
+        r.warning ? `；${r.warning}` : "",
+      ),
     );
     content.value = "";
     preview.value = [];
     importOpen.value = false;
     await load();
   } catch (e: any) {
-    show(`手动导入失败: ${e.message}`);
+    show(translate("手动导入失败: {0}", e.message));
   } finally {
     importing.value = false;
   }
@@ -254,13 +269,13 @@ async function remove() {
     await api.deleteSubscription(deleteTarget.value.id);
     show(
       deleteTarget.value.url === manualURL
-        ? "本地订阅节点已清空"
-        : "订阅已删除",
+        ? translate("本地订阅节点已清空")
+        : translate("订阅已删除"),
     );
     deleteTarget.value = null;
     await load();
   } catch (e: any) {
-    show(`删除失败: ${e.message}`);
+    show(translate("删除失败: {0}", e.message));
   }
 }
 function openFilter(filter: NodeFilter | null = null) {
@@ -276,7 +291,7 @@ async function saveFilter() {
   if (filterSaving.value) return;
   filterError.value = "";
   if (!filterName.value.trim() || !filterPattern.value.trim()) {
-    filterError.value = "请填写规则名称和正则表达式";
+    filterError.value = translate("请填写规则名称和正则表达式");
     return;
   }
   filterSaving.value = true;
@@ -290,11 +305,15 @@ async function saveFilter() {
     editingFilter.value
       ? await api.updateNodeFilter(editingFilter.value.id, p)
       : await api.createNodeFilter(p);
-    show(editingFilter.value ? "过滤规则已更新" : "过滤规则已添加");
+    show(
+      editingFilter.value
+        ? translate("过滤规则已更新")
+        : translate("过滤规则已添加"),
+    );
     filterOpen.value = false;
     await loadFilters();
   } catch (e: any) {
-    filterError.value = `过滤规则保存失败: ${e.message}`;
+    filterError.value = translate("过滤规则保存失败: {0}", e.message);
   } finally {
     filterSaving.value = false;
   }
@@ -302,10 +321,10 @@ async function saveFilter() {
 async function deleteFilter(x: NodeFilter) {
   try {
     await api.deleteNodeFilter(x.id);
-    show("过滤规则已删除");
+    show(translate("过滤规则已删除"));
     await loadFilters();
   } catch (e: any) {
-    show(`过滤规则删除失败: ${e.message}`);
+    show(translate("过滤规则删除失败: {0}", e.message));
   }
 }
 useRealtimeSocket((event: WSEvent) => {
@@ -378,7 +397,7 @@ const pretty = (s: string) => {
 </script>
 <template>
   <div class="space-y-4">
-    <PageHeader title="订阅管理" /><Toast
+    <PageHeader :title="translate('订阅管理')" /><Toast
       :message="message"
       :type="toastType"
       @dismiss="message = ''"
@@ -389,7 +408,7 @@ const pretty = (s: string) => {
     >
       <div class="mb-4 flex flex-wrap justify-between gap-3">
         <p class="text-sm text-[var(--text-secondary)]">
-          管理外部订阅源，用于从第三方订阅同步节点
+          {{ translate("管理外部订阅源，用于从第三方订阅同步节点") }}
         </p>
         <div class="flex flex-wrap gap-2">
           <button class="aw-action-button" @click="openCreate">
@@ -399,10 +418,10 @@ const pretty = (s: string) => {
             :disabled="anySyncing || !remote.length"
             @click="syncAll"
           >
-            <RefreshCw :size="15" />同步所有订阅
+            <RefreshCw :size="15" />{{ translate("同步所有订阅") }}
           </button>
           <button class="aw-action-button" @click="importOpen = true">
-            <Upload :size="15" />本地订阅导入
+            <Upload :size="15" />{{ translate("本地订阅导入") }}
           </button>
         </div>
       </div>
@@ -414,15 +433,15 @@ const pretty = (s: string) => {
             <tr>
               <th
                 v-for="c in [
-                  '名称',
-                  '订阅链接',
-                  '节点数',
-                  '流量使用',
-                  '到期时间',
-                  '最后同步',
-                  '同步周期',
-                  '状态',
-                  '操作',
+                  translate('名称'),
+                  translate('订阅链接'),
+                  translate('节点数'),
+                  translate('流量使用'),
+                  translate('到期时间'),
+                  translate('最后同步'),
+                  translate('同步周期'),
+                  translate('状态'),
+                  translate('操作'),
                 ]"
                 :key="c"
               >
@@ -433,20 +452,20 @@ const pretty = (s: string) => {
           <tbody>
             <tr v-if="!displayed.length">
               <td colspan="9" class="py-14 text-center">
-                {{ loading ? "加载中..." : "暂无订阅" }}
+                {{ loading ? translate("加载中...") : translate("暂无订阅") }}
               </td>
             </tr>
             <tr v-for="x in displayed" v-else :key="x.id">
               <td class="aw-mobile-title">
-                {{ x.url === manualURL ? "本地节点源" : x.name }}
+                {{ x.url === manualURL ? translate("本地节点源") : x.name }}
               </td>
               <td
-                data-label="订阅链接"
+                :data-label="translate('订阅链接')"
                 class="aw-mobile-wide max-w-[260px] truncate"
               >
-                {{ x.url === manualURL ? "本地导入" : x.url }}
+                {{ x.url === manualURL ? translate("本地导入") : x.url }}
               </td>
-              <td data-label="节点数">
+              <td :data-label="translate('节点数')">
                 <button
                   :disabled="!x.node_count"
                   @click="router.push(`/nodes?subscription_id=${x.id}`)"
@@ -454,27 +473,30 @@ const pretty = (s: string) => {
                   {{ x.node_count }}
                 </button>
               </td>
-              <td data-label="流量使用">
+              <td :data-label="translate('流量使用')">
                 {{ x.url === manualURL ? "--" : traffic(x) }}
               </td>
-              <td data-label="到期时间">
+              <td :data-label="translate('到期时间')">
                 {{ x.url === manualURL ? "--" : formatTime(x.expire_at) }}
               </td>
-              <td data-label="最后同步">
+              <td :data-label="translate('最后同步')">
                 {{ x.url === manualURL ? "--" : formatTime(x.last_sync_at) }}
               </td>
-              <td data-label="同步周期">
-                {{ x.url === manualURL ? "本地" : schedule(x) }}
+              <td :data-label="translate('同步周期')">
+                {{ x.url === manualURL ? translate("本地") : schedule(x) }}
               </td>
-              <td data-label="状态">
+              <td :data-label="translate('状态')">
                 <span :title="syncErrors[x.id]">{{
                   x.url === manualURL
-                    ? "本地"
+                    ? translate("本地")
                     : x.sync_status === "syncing"
-                      ? `同步中 ${Math.round(x.sync_progress || 0)}%`
+                      ? translate(
+                          "同步中 {0}%",
+                          Math.round(x.sync_progress || 0),
+                        )
                       : x.sync_status === "failed"
-                        ? "失败"
-                        : "已更新"
+                        ? translate("失败")
+                        : translate("已更新")
                 }}</span>
                 <div class="max-w-[180px] truncate text-xs text-red-400">
                   {{ syncErrors[x.id] }}
@@ -514,13 +536,17 @@ const pretty = (s: string) => {
     </section>
     <Modal
       :open="importOpen && !previewDetail"
-      title="本地订阅导入"
+      :title="translate('本地订阅导入')"
       size="xl"
       :closable="!importing"
       @close="importOpen = false"
     >
       <p class="mb-4 text-xs text-[var(--text-secondary)]">
-        支持 URI List、Clash YAML 和 sing-box JSON；UID 已存在时追加/更新。
+        {{
+          translate(
+            "支持 URI List、Clash YAML 和 sing-box JSON；UID 已存在时追加/更新。",
+          )
+        }}
       </p>
       <div class="mb-3 flex flex-wrap justify-end gap-2">
         <button
@@ -531,21 +557,23 @@ const pretty = (s: string) => {
             preview = [];
           "
         >
-          <Trash2 :size="14" />清空</button
+          <Trash2 :size="14" />{{ translate("清空") }}</button
         ><button
           class="aw-action-button"
           :disabled="importing || !content.trim() || previewLoading"
           @click="parse(false)"
         >
           <FileJson :size="15" />{{
-            previewLoading ? "预览中..." : "节点预览"
+            previewLoading ? translate("预览中...") : translate("节点预览")
           }}</button
         ><button
           class="aw-action-button"
           :disabled="importing || !content.trim()"
           @click="importNodes"
         >
-          <Upload :size="15" />{{ importing ? "导入中..." : "导入节点" }}
+          <Upload :size="15" />{{
+            importing ? translate("导入中...") : translate("导入节点")
+          }}
         </button>
       </div>
       <div class="grid gap-4 md:grid-cols-[3fr_2fr]">
@@ -553,9 +581,9 @@ const pretty = (s: string) => {
           v-model="content"
           rows="12"
           class="aw-input min-h-[300px] w-full min-w-0 font-mono"
-          aria-label="本地订阅内容"
+          :aria-label="translate('本地订阅内容')"
           :disabled="importing"
-          placeholder="粘贴 URI / Clash YAML / sing-box JSON"
+          :placeholder="translate('粘贴 URI / Clash YAML / sing-box JSON')"
         />
         <aside
           class="min-h-[300px] min-w-0 overflow-auto rounded-md border border-[var(--border-default)] p-4"
@@ -563,8 +591,8 @@ const pretty = (s: string) => {
           <p class="mb-3 text-xs">
             {{
               preview.length
-                ? `已识别 ${preview.length} 个节点`
-                : previewError || "粘贴后自动解析"
+                ? translate("已识别 {0} 个节点", preview.length)
+                : previewError || translate("粘贴后自动解析")
             }}
           </p>
           <button
@@ -591,7 +619,7 @@ const pretty = (s: string) => {
           :disabled="importing"
           @click="importOpen = false"
         >
-          关闭
+          {{ translate("关闭") }}
         </button>
       </template>
     </Modal>
@@ -600,9 +628,9 @@ const pretty = (s: string) => {
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
     >
       <div class="mb-4 flex items-center justify-between gap-3">
-        <h2 class="font-semibold">节点过滤规则</h2>
+        <h2 class="font-semibold">{{ translate("节点过滤规则") }}</h2>
         <button class="aw-action-button" @click="openFilter()">
-          <Plus :size="15" />添加规则
+          <Plus :size="15" />{{ translate("添加规则") }}
         </button>
       </div>
       <div class="aw-mobile-table-wrap overflow-x-auto">
@@ -610,7 +638,13 @@ const pretty = (s: string) => {
           <thead>
             <tr>
               <th
-                v-for="c in ['名称', '目标字段', '正则', '状态', '操作']"
+                v-for="c in [
+                  translate('名称'),
+                  translate('目标字段'),
+                  translate('正则'),
+                  translate('状态'),
+                  translate('操作'),
+                ]"
                 :key="c"
               >
                 {{ c }}
@@ -619,17 +653,22 @@ const pretty = (s: string) => {
           </thead>
           <tbody>
             <tr v-if="!filters.length">
-              <td colspan="5" class="py-10 text-center">暂无过滤规则</td>
+              <td colspan="5" class="py-10 text-center">
+                {{ translate("暂无过滤规则") }}
+              </td>
             </tr>
             <tr v-for="x in filters" v-else :key="x.id">
               <td class="aw-mobile-title">{{ x.name }}</td>
-              <td data-label="目标字段">
+              <td :data-label="translate('目标字段')">
                 {{ targets.find((t) => t[0] === x.target)?.[1] || x.target }}
               </td>
-              <td data-label="正则" class="aw-mobile-wide font-mono">
+              <td
+                :data-label="translate('正则')"
+                class="aw-mobile-wide font-mono"
+              >
                 {{ x.pattern }}
               </td>
-              <td data-label="状态">
+              <td :data-label="translate('状态')">
                 <button
                   @click="
                     api
@@ -637,12 +676,14 @@ const pretty = (s: string) => {
                       .then(loadFilters)
                   "
                 >
-                  {{ x.enabled ? "启用" : "停用" }}
+                  {{ x.enabled ? translate("启用") : translate("停用") }}
                 </button>
               </td>
               <td class="aw-mobile-actions">
-                <button @click="openFilter(x)">编辑</button>
-                <button @click="deleteFilter(x)">删除</button>
+                <button @click="openFilter(x)">{{ translate("编辑") }}</button>
+                <button @click="deleteFilter(x)">
+                  {{ translate("删除") }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -651,7 +692,9 @@ const pretty = (s: string) => {
     </section>
     <Modal
       :open="filterOpen"
-      :title="editingFilter ? '编辑过滤规则' : '添加过滤规则'"
+      :title="
+        editingFilter ? translate('编辑过滤规则') : translate('添加过滤规则')
+      "
       :closable="!filterSaving"
       @close="filterOpen = false"
     >
@@ -661,17 +704,17 @@ const pretty = (s: string) => {
         @submit.prevent="saveFilter"
       >
         <label class="block text-sm">
-          规则名称
+          {{ translate("规则名称") }}
           <input
             v-model="filterName"
             class="aw-input mt-2 w-full"
-            placeholder="规则名称"
+            :placeholder="translate('规则名称')"
             :disabled="filterSaving"
             required
           />
         </label>
         <label class="block text-sm">
-          目标字段
+          {{ translate("目标字段") }}
           <select
             v-model="filterTarget"
             class="aw-input mt-2 w-full"
@@ -683,11 +726,11 @@ const pretty = (s: string) => {
           </select>
         </label>
         <label class="block text-sm">
-          正则表达式
+          {{ translate("正则表达式") }}
           <input
             v-model="filterPattern"
             class="aw-input mt-2 w-full font-mono"
-            placeholder="Go 正则表达式"
+            :placeholder="translate('Go 正则表达式')"
             :disabled="filterSaving"
             required
           />
@@ -697,7 +740,7 @@ const pretty = (s: string) => {
             v-model="filterEnabled"
             type="checkbox"
             :disabled="filterSaving"
-          />启用
+          />{{ translate("启用") }}
         </label>
         <p
           v-if="filterError"
@@ -713,7 +756,7 @@ const pretty = (s: string) => {
           :disabled="filterSaving"
           @click="filterOpen = false"
         >
-          取消
+          {{ translate("取消") }}
         </button>
         <button
           class="aw-action-button"
@@ -721,19 +764,25 @@ const pretty = (s: string) => {
           form="node-filter-form"
           :disabled="filterSaving"
         >
-          {{ filterSaving ? "保存中..." : editingFilter ? "保存" : "导入规则" }}
+          {{
+            filterSaving
+              ? translate("保存中...")
+              : editingFilter
+                ? translate("保存")
+                : translate("导入规则")
+          }}
         </button>
       </template>
     </Modal>
     <Modal
       :open="formOpen"
-      :title="editing ? '编辑订阅' : '添加订阅'"
+      :title="editing ? translate('编辑订阅') : translate('添加订阅')"
       @close="formOpen = false"
       ><div class="space-y-3">
         <input
           v-model="name"
           class="aw-input w-full"
-          placeholder="名称"
+          :placeholder="translate('名称')"
         /><input
           v-model="url"
           class="aw-input w-full"
@@ -748,7 +797,7 @@ const pretty = (s: string) => {
           <option v-for="x in userAgents" :key="x.value" :value="x.value">
             {{ x.label }} - {{ x.value }}
           </option>
-          <option value="__custom__">自定义</option></select
+          <option value="__custom__">{{ translate("自定义") }}</option></select
         ><input
           v-if="userAgentPreset === '__custom__'"
           v-model="userAgent"
@@ -778,13 +827,16 @@ const pretty = (s: string) => {
         />
       </div>
       <template #footer
-        ><button class="aw-action-button" @click="formOpen = false">取消</button
-        ><button class="aw-action-button" @click="save">保存</button></template
+        ><button class="aw-action-button" @click="formOpen = false">
+          {{ translate("取消") }}</button
+        ><button class="aw-action-button" @click="save">
+          {{ translate("保存") }}
+        </button></template
       ></Modal
     >
     <Modal
       :open="!!previewDetail"
-      title="节点配置详情"
+      :title="translate('节点配置详情')"
       size="xl"
       @close="previewDetail = null"
       ><template v-if="previewDetail"
@@ -802,13 +854,20 @@ const pretty = (s: string) => {
       </template></Modal
     ><ConfirmDialog
       :open="!!deleteTarget"
-      :title="deleteTarget?.url === manualURL ? '清空本地节点' : '删除订阅'"
+      :title="
+        deleteTarget?.url === manualURL
+          ? translate('清空本地节点')
+          : translate('删除订阅')
+      "
       :message="
         deleteTarget?.url === manualURL
-          ? `确定清空本地订阅中的 ${deleteTarget?.node_count} 个节点？`
-          : `确定删除订阅「${deleteTarget?.name}」？`
+          ? translate(
+              '确定清空本地订阅中的 {0} 个节点？',
+              deleteTarget?.node_count,
+            )
+          : translate('确定删除订阅「{0}」？', deleteTarget?.name)
       "
-      confirm-text="确认"
+      :confirm-text="translate('确认')"
       @confirm="remove"
       @cancel="deleteTarget = null"
     />

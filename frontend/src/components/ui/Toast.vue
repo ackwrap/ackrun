@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { AlertTriangle, Check, Info } from "lucide-vue-next";
 import { onBeforeUnmount, ref, watch } from "vue";
 
@@ -28,7 +29,11 @@ function icon(type: ToastType) {
 }
 
 function label(type: ToastType) {
-  return type === "success" ? "成功" : type === "error" ? "失败" : "提示";
+  return type === "success"
+    ? translate("成功")
+    : type === "error"
+      ? translate("失败")
+      : translate("提示");
 }
 
 function remove(id: number) {

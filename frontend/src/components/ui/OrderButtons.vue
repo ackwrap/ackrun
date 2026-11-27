@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ArrowDown, ArrowUp } from "lucide-vue-next";
 
 defineProps<{ upDisabled?: boolean; downDisabled?: boolean }>();
@@ -11,7 +12,7 @@ defineEmits<{ up: []; down: [] }>();
       type="button"
       class="aw-action-button aw-action-neutral !h-7 !w-7 !px-0"
       :disabled="upDisabled"
-      title="上移"
+      :title="translate('上移')"
       @click="$emit('up')"
     >
       <ArrowUp :size="13" />
@@ -20,7 +21,7 @@ defineEmits<{ up: []; down: [] }>();
       type="button"
       class="aw-action-button aw-action-neutral !h-7 !w-7 !px-0"
       :disabled="downDisabled"
-      title="下移"
+      :title="translate('下移')"
       @click="$emit('down')"
     >
       <ArrowDown :size="13" />

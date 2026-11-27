@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   CircleAlert,
@@ -51,7 +52,7 @@ const sources = [
 ];
 const targets = [
   {
-    label: "百度搜索",
+    label: translate("百度搜索"),
     url: "https://www.baidu.com/favicon.ico",
     icon: baiduIcon,
   },
@@ -144,11 +145,13 @@ async function enrichIP(item: IPProbe) {
   }
 }
 function ipTitle(item: IPProbe) {
-  if (!item.value) return item.error || "检查中…";
+  if (!item.value) return item.error || translate("检查中…");
   const detail =
     item.details?.description ||
-    (item.detailsState === "checking" ? "正在查询归属地" : "归属地暂不可用");
-  return `${item.value}\n${detail}\n点击复制 IP`;
+    (item.detailsState === "checking"
+      ? translate("正在查询归属地")
+      : translate("归属地暂不可用"));
+  return translate("{0}\n{1}\n点击复制 IP", item.value, detail);
 }
 async function refreshIPs() {
   if (refreshingIPs.value || cancelled) return;
@@ -171,7 +174,10 @@ async function refreshIPs() {
       } catch (error: any) {
         if (cancelled) return;
         item.value = "";
-        item.error = error?.name === "AbortError" ? "请求超时" : "获取失败";
+        item.error =
+          error?.name === "AbortError"
+            ? translate("请求超时")
+            : translate("获取失败");
         item.details = null;
         item.detailsState = "idle";
       }
@@ -210,9 +216,9 @@ async function copyIP(item: { label: string; value: string }) {
   if (!item.value) return;
   try {
     await writeClipboardText(item.value);
-    emit("message", `${item.label} 已复制`, "success");
+    emit("message", translate("{0} 已复制", item.label), "success");
   } catch (error: any) {
-    emit("message", `IP 复制失败: ${error.message}`, "error");
+    emit("message", translate("IP 复制失败: {0}", error.message), "error");
   }
 }
 onMounted(() => {
@@ -237,14 +243,16 @@ onBeforeUnmount(() => {
       class="aw-cream-card-heading mb-3 flex items-center justify-between gap-3"
     >
       <h2 class="flex items-center gap-2 font-semibold">
-        <Globe2 :size="16" class="text-[var(--text-secondary)]" />IP 地址
+        <Globe2 :size="16" class="text-[var(--text-secondary)]" />{{
+          translate("IP 地址")
+        }}
         <CreamSticker kind="paw" class="aw-ip-title-paw" />
       </h2>
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingIPs"
-        aria-label="刷新 IP 地址"
-        title="从当前浏览器探测，每分钟刷新。"
+        :aria-label="translate('刷新 IP 地址')"
+        :title="translate('从当前浏览器探测，每分钟刷新。')"
         @click="refreshIPs"
       >
         <RefreshCw
@@ -258,7 +266,9 @@ onBeforeUnmount(() => {
       class="ip-hero focus-ring flex min-h-24 flex-1 flex-col items-center justify-center gap-1 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-3 py-3 text-center enabled:hover:bg-[var(--table-row-hover)]"
       :disabled="!primaryIP"
       :title="primaryIP ? ipTitle(primaryIP) : undefined"
-      :aria-label="primaryIP ? `复制出口 IP ${primaryIP.value}` : undefined"
+      :aria-label="
+        primaryIP ? translate('复制出口 IP {0}', primaryIP.value) : undefined
+      "
       @click="primaryIP && copyIP(primaryIP)"
     >
       <span
@@ -274,8 +284,8 @@ onBeforeUnmount(() => {
       <span v-else class="text-sm font-semibold text-[var(--text-secondary)]">
         {{
           refreshingIPs || ips.some((item) => !item.error)
-            ? "检查中…"
-            : "未获取到出口 IP"
+            ? translate("检查中…")
+            : translate("未获取到出口 IP")
         }}
       </span>
       <span
@@ -292,8 +302,8 @@ onBeforeUnmount(() => {
           primaryIP
             ? primaryIP.details?.summary ||
               (primaryIP.detailsState === "checking"
-                ? "查询归属地…"
-                : "归属地暂不可用")
+                ? translate("查询归属地…")
+                : translate("归属地暂不可用"))
             : ""
         }}</span>
       </span>
@@ -310,7 +320,7 @@ onBeforeUnmount(() => {
         :title="ipTitle(item)"
         :aria-label="
           item.value
-            ? `复制 ${item.label}：${item.value}`
+            ? translate('复制 {0}：{1}', item.label, item.value)
             : `${item.label}：${ipTitle(item)}`
         "
         @click="copyIP(item)"
@@ -336,7 +346,7 @@ onBeforeUnmount(() => {
     <p
       class="aw-probe-caption mt-3 text-xs leading-5 text-[var(--text-tertiary)]"
     >
-      从当前浏览器探测，每分钟刷新。
+      {{ translate("从当前浏览器探测，每分钟刷新。") }}
     </p>
   </article>
   <section
@@ -348,14 +358,16 @@ onBeforeUnmount(() => {
       class="aw-cream-card-heading mb-4 flex items-center justify-between gap-3"
     >
       <h2 class="flex items-center gap-2 font-semibold">
-        <Wifi :size="16" class="text-[var(--text-secondary)]" />访问检查
+        <Wifi :size="16" class="text-[var(--text-secondary)]" />{{
+          translate("访问检查")
+        }}
         <CreamSticker kind="squirrel" class="aw-access-squirrel" />
       </h2>
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingAccess"
-        aria-label="刷新访问检查"
-        title="从当前浏览器探测，每分钟刷新。"
+        :aria-label="translate('刷新访问检查')"
+        :title="translate('从当前浏览器探测，每分钟刷新。')"
         @click="refreshAccess"
       >
         <RefreshCw :size="15" :class="refreshingAccess && 'animate-spin'" />
@@ -407,7 +419,9 @@ onBeforeUnmount(() => {
             :format="formatLatency"
           />
           <template v-else>{{
-            item.status === "offline" ? "连接失败" : "检查中…"
+            item.status === "offline"
+              ? translate("连接失败")
+              : translate("检查中…")
           }}</template>
         </span>
       </div>
@@ -415,7 +429,7 @@ onBeforeUnmount(() => {
     <p
       class="aw-probe-caption mt-3 text-xs leading-5 text-[var(--text-tertiary)]"
     >
-      从当前浏览器探测，每分钟刷新。
+      {{ translate("从当前浏览器探测，每分钟刷新。") }}
     </p>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -97,16 +98,24 @@ async function removeMember() {
 <template>
   <section aria-labelledby="acktier-draft-members" class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 id="acktier-draft-members" class="text-sm font-semibold">草稿成员</h4>
-      <Button :disabled="busy" @click="openAdd()">手动添加成员</Button>
+      <h4 id="acktier-draft-members" class="text-sm font-semibold">
+        {{ translate("草稿成员") }}
+      </h4>
+      <Button :disabled="busy" @click="openAdd()">{{
+        translate("手动添加成员")
+      }}</Button>
     </div>
     <div
       v-if="pending"
       class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] p-3"
     >
       <p class="min-w-0 break-words text-sm">
-        {{ pending.hostname || "申请设备"
-        }}{{ alreadyIncluded ? "已在当前草稿中" : "等待加入当前草稿" }}
+        {{ pending.hostname || translate("申请设备")
+        }}{{
+          alreadyIncluded
+            ? translate("已在当前草稿中")
+            : translate("等待加入当前草稿")
+        }}
       </p>
       <div class="flex flex-wrap gap-2">
         <Button
@@ -114,15 +123,15 @@ async function removeMember() {
           variant="primary"
           :disabled="busy"
           @click="openAdd(pending)"
-          >核对并加入</Button
+          >{{ translate("核对并加入") }}</Button
         >
         <Button :disabled="busy" @click="emit('clearRequest')">{{
-          alreadyIncluded ? "关闭" : "取消加入"
+          alreadyIncluded ? translate("关闭") : translate("取消加入")
         }}</Button>
       </div>
     </div>
     <p v-if="!members.length" class="text-sm text-[var(--text-secondary)]">
-      草稿暂无成员。
+      {{ translate("草稿暂无成员。") }}
     </p>
     <div
       v-else
@@ -134,11 +143,11 @@ async function removeMember() {
       <table class="table table-sm w-full">
         <thead>
           <tr>
-            <th scope="col">成员</th>
-            <th scope="col">虚拟地址</th>
-            <th scope="col">授权网段</th>
-            <th scope="col">标签</th>
-            <th scope="col">操作</th>
+            <th scope="col">{{ translate("成员") }}</th>
+            <th scope="col">{{ translate("虚拟地址") }}</th>
+            <th scope="col">{{ translate("授权网段") }}</th>
+            <th scope="col">{{ translate("标签") }}</th>
+            <th scope="col">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -159,9 +168,9 @@ async function removeMember() {
                 size="sm"
                 variant="danger"
                 :disabled="busy"
-                :aria-label="'移除 ' + member.name"
+                :aria-label="translate('移除 ') + member.name"
                 @click="openRemove(member)"
-                >移除</Button
+                >{{ translate("移除") }}</Button
               >
             </td>
           </tr>
@@ -170,7 +179,7 @@ async function removeMember() {
     </div>
     <Modal
       :open="adding || !!removing"
-      :title="adding ? '添加草稿成员' : '移除草稿成员'"
+      :title="adding ? translate('添加草稿成员') : translate('移除草稿成员')"
       :closable="!busy"
       :close-on-backdrop="false"
       @close="close"
@@ -181,7 +190,7 @@ async function removeMember() {
       >
         <fieldset v-if="adding" :disabled="busy" class="space-y-3">
           <label class="block text-sm">
-            节点公钥
+            {{ translate("节点公钥") }}
             <input
               v-model="form.nodeKey"
               :readonly="!!request"
@@ -194,37 +203,41 @@ async function removeMember() {
               id="acktier-member-key-hint"
               class="mt-1 block text-xs text-[var(--text-secondary)]"
             >
-              在目标设备运行 acktier owner node-key 核对节点公钥。
+              {{
+                translate(
+                  "在目标设备运行 acktier owner node-key 核对节点公钥。",
+                )
+              }}
             </span>
           </label>
           <label class="block text-sm">
-            成员名称
+            {{ translate("成员名称") }}
             <input
               v-model="form.name"
               class="aw-input mt-1 w-full"
-              placeholder="留空由中心分配"
+              :placeholder="translate('留空由中心分配')"
             />
           </label>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="block text-sm">
-              虚拟 IPv4
+              {{ translate("虚拟 IPv4") }}
               <input
                 v-model="form.ipv4"
                 class="aw-input mt-1 w-full"
-                placeholder="自动分配"
+                :placeholder="translate('自动分配')"
               />
             </label>
             <label class="block text-sm">
-              虚拟 IPv6
+              {{ translate("虚拟 IPv6") }}
               <input
                 v-model="form.ipv6"
                 class="aw-input mt-1 w-full"
-                placeholder="留空由中心处理"
+                :placeholder="translate('留空由中心处理')"
               />
             </label>
           </div>
           <label class="block text-sm">
-            标签
+            {{ translate("标签") }}
             <input
               v-model="form.tags"
               class="aw-input mt-1 w-full"
@@ -232,7 +245,9 @@ async function removeMember() {
             />
           </label>
           <fieldset v-if="request?.routes?.length" class="space-y-1">
-            <legend class="mb-1 text-sm">批准申报网段</legend>
+            <legend class="mb-1 text-sm">
+              {{ translate("批准申报网段") }}
+            </legend>
             <label
               v-for="route in request.routes"
               :key="route"
@@ -248,19 +263,18 @@ async function removeMember() {
             </label>
           </fieldset>
           <label class="block text-sm">
-            其他授权网段
+            {{ translate("其他授权网段") }}
             <textarea
               v-model="form.routes"
               rows="2"
               class="aw-input mt-1 w-full font-mono"
-              placeholder="每行一个 CIDR"
+              :placeholder="translate('每行一个 CIDR')"
             />
           </label>
         </fieldset>
         <p v-else class="break-words text-sm">
-          从草稿移除「{{
-            removing?.name
-          }}」？所有者签发并发布新授权后，成员变更才会生效。
+          {{ translate("从草稿移除「") }}{{ removing?.name
+          }}{{ translate("」？所有者签发并发布新授权后，成员变更才会生效。") }}
         </p>
         <p
           v-if="error"
@@ -270,13 +284,15 @@ async function removeMember() {
           {{ error }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
-          <Button :disabled="busy" @click="close">取消</Button>
+          <Button :disabled="busy" @click="close">{{
+            translate("取消")
+          }}</Button>
           <Button
             type="submit"
             :variant="adding ? 'primary' : 'danger'"
             :loading="busy"
           >
-            {{ adding ? "加入草稿" : "移除成员" }}
+            {{ adding ? translate("加入草稿") : translate("移除成员") }}
           </Button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref } from "vue";
 import Modal from "@/components/ui/Modal.vue";
 import type { StrategyItem } from "@/services/types";
@@ -120,7 +121,11 @@ function submit() {
 <template>
   <Modal
     :open="true"
-    :title="strategy.collection ? '编辑代理策略' : '配置代理策略'"
+    :title="
+      strategy.collection
+        ? translate('编辑代理策略')
+        : translate('配置代理策略')
+    "
     size="lg"
     :closable="!saving"
     @close="emit('close')"
@@ -130,35 +135,44 @@ function submit() {
         v-if="devicePolicy"
         class="md:col-span-2 text-sm text-[var(--text-secondary)]"
       >
-        为设备选择一个固定代理节点。默认流量和 DNS
-        跟随此节点，设备规则中的直连域名白名单除外；节点不可用时不会自动切换到直连。仅在规则模式下生效。
+        {{
+          translate(
+            "为设备选择一个固定代理节点。默认流量和 DNS 跟随此节点，设备规则中的直连域名白名单除外；节点不可用时不会自动切换到直连。仅在规则模式下生效。",
+          )
+        }}
       </p>
       <div class="grid content-start gap-1.5 md:col-span-2">
-        <span class="aw-modal-label text-xs font-medium"
-          >业务规则 / 策略组名称</span
-        >
+        <span class="aw-modal-label text-xs font-medium">{{
+          translate("业务规则 / 策略组名称")
+        }}</span>
         <div
           class="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]"
         >
           {{ strategy.name }}
         </div>
         <small class="text-[11px] text-[var(--text-tertiary)]">
-          名称与规则绑定固定，保存时由后端再次校正
+          {{ translate("名称与规则绑定固定，保存时由后端再次校正") }}
         </small>
       </div>
       <label v-if="!devicePolicy" class="grid content-start gap-1.5">
-        <span class="aw-modal-label text-xs font-medium">切换方式</span>
+        <span class="aw-modal-label text-xs font-medium">{{
+          translate("切换方式")
+        }}</span>
         <select v-model="type" class="aw-input">
-          <option value="selector">手动切换</option>
-          <option value="urltest">自动选择（测速）</option>
+          <option value="selector">{{ translate("手动切换") }}</option>
+          <option value="urltest">{{ translate("自动选择（测速）") }}</option>
         </select>
       </label>
       <label v-if="!devicePolicy" class="grid content-start gap-1.5">
-        <span class="aw-modal-label text-xs font-medium">节点来源</span>
+        <span class="aw-modal-label text-xs font-medium">{{
+          translate("节点来源")
+        }}</span>
         <select v-model="source" class="aw-input">
-          <option value="node_groups">引用节点组</option>
-          <option value="node_groups_and_nodes">引用节点组和节点</option>
-          <option value="manual">手动选择节点</option>
+          <option value="node_groups">{{ translate("引用节点组") }}</option>
+          <option value="node_groups_and_nodes">
+            {{ translate("引用节点组和节点") }}
+          </option>
+          <option value="manual">{{ translate("手动选择节点") }}</option>
         </select>
       </label>
       <label
@@ -166,16 +180,20 @@ function submit() {
         class="flex h-[34px] cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs text-[var(--text-secondary)]"
       >
         <input v-model="enabled" type="checkbox" class="h-4 w-4" />
-        启用此代理策略
+        {{ translate("启用此代理策略") }}
       </label>
       <template v-if="type === 'urltest'">
         <div
           class="rounded-[var(--radius-md)] bg-[var(--color-primary-bg)] p-3 text-xs text-[var(--text-secondary)] md:col-span-2"
         >
-          测速地址与间隔统一使用“设置 → 常规功能 → 连通性测速”。
+          {{
+            translate("测速地址与间隔统一使用“设置 → 常规功能 → 连通性测速”。")
+          }}
         </div>
         <label class="grid content-start gap-1.5 md:col-span-2">
-          <span class="aw-modal-label text-xs font-medium">切换容差（ms）</span>
+          <span class="aw-modal-label text-xs font-medium">{{
+            translate("切换容差（ms）")
+          }}</span>
           <input
             v-model.number="tolerance"
             type="number"
@@ -185,7 +203,9 @@ function submit() {
         </label>
       </template>
       <fieldset v-if="!devicePolicy" class="grid gap-1.5 md:col-span-2">
-        <legend class="mb-1.5 text-sm font-semibold">内置节点组</legend>
+        <legend class="mb-1.5 text-sm font-semibold">
+          {{ translate("内置节点组") }}
+        </legend>
         <label
           class="flex cursor-pointer items-center gap-3 rounded-[var(--radius-md)] border px-3 py-2.5 text-xs"
           :class="[
@@ -205,23 +225,29 @@ function submit() {
             "
           />
           <span class="font-medium">{{ directNodeGroup.name }}（DIRECT）</span>
-          <span>固定直连出口 · 仅限手动选择</span>
+          <span>{{ translate("固定直连出口 · 仅限手动选择") }}</span>
         </label>
         <small class="text-[11px] text-[var(--text-tertiary)]">
-          勾选后可在此业务策略中切换到直连；直连会使用本机公网出口
-          IP，不参与自动测速。
+          {{
+            translate(
+              "勾选后可在此业务策略中切换到直连；直连会使用本机公网出口 IP，不参与自动测速。",
+            )
+          }}
         </small>
       </fieldset>
       <fieldset v-if="source !== 'manual'" class="grid gap-3 md:col-span-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <legend class="text-sm font-semibold">选择引用的节点组</legend>
+            <legend class="text-sm font-semibold">
+              {{ translate("选择引用的节点组") }}
+            </legend>
             <p class="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
               <template v-if="source === 'node_groups_and_nodes'">
-                同时包含节点组入口和组内全部匹配节点；
+                {{ translate("同时包含节点组入口和组内全部匹配节点；") }}
               </template>
-              <template v-else>仅包含节点组入口；</template>
-              已选择 {{ groupIDs.length }} 个
+              <template v-else>{{ translate("仅包含节点组入口；") }}</template>
+              {{ translate("已选择") }} {{ groupIDs.length }}
+              {{ translate("个") }}
             </p>
           </div>
           <div class="flex gap-2">
@@ -230,7 +256,7 @@ function submit() {
               class="aw-action-button"
               @click="groupIDs = selectableGroupIDs"
             >
-              全选当前
+              {{ translate("全选当前") }}
             </button>
             <button
               type="button"
@@ -238,14 +264,14 @@ function submit() {
               :disabled="!groupIDs.length"
               @click="groupIDs = []"
             >
-              清空
+              {{ translate("清空") }}
             </button>
           </div>
         </div>
         <input
           v-model.trim="groupSearch"
           class="aw-input"
-          placeholder="搜索节点组"
+          :placeholder="translate('搜索节点组')"
         />
         <div
           class="grid max-h-64 gap-2 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border-light)] bg-[var(--bg-base)] p-2 sm:grid-cols-2"
@@ -277,19 +303,20 @@ function submit() {
             v-if="!selectableGroups.length"
             class="py-8 text-center text-xs text-[var(--text-tertiary)] sm:col-span-2"
           >
-            没有匹配的可用节点组
+            {{ translate("没有匹配的可用节点组") }}
           </p>
         </div>
       </fieldset>
       <div v-else class="md:col-span-2">
         <button class="aw-action-button" @click="pickerOpen = true">
-          手动选择节点（已选择 {{ nodeUIDs.length }} 个）
+          {{ translate("手动选择节点（已选择") }} {{ nodeUIDs.length }}
+          {{ translate("个）") }}
         </button>
         <p
           v-if="devicePolicy && nodeUIDs.length !== 1"
           class="mt-2 text-xs text-[var(--text-secondary)]"
         >
-          请只选择一个节点后保存。
+          {{ translate("请只选择一个节点后保存。") }}
         </p>
       </div>
     </div>
@@ -306,10 +333,10 @@ function submit() {
         :disabled="saving"
         @click="emit('close')"
       >
-        取消
+        {{ translate("取消") }}
       </button>
       <button class="aw-action-button" :disabled="!canSave" @click="submit">
-        {{ saving ? "保存中..." : "保存" }}
+        {{ saving ? translate("保存中...") : translate("保存") }}
       </button>
     </template>
   </Modal>

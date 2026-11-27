@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { FileJson2, Plus, Route, Save, Trash2 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
@@ -33,16 +34,16 @@ const emit = defineEmits<{
 }>();
 
 const types = [
-  ["domain", "完整域名"],
-  ["domain_suffix", "域名后缀"],
-  ["domain_keyword", "域名关键词"],
+  ["domain", translate("完整域名")],
+  ["domain_suffix", translate("域名后缀")],
+  ["domain_keyword", translate("域名关键词")],
   ["ip_cidr", "IP CIDR"],
-  ["source_ip_cidr", "设备 MAC / IP / 网段（DNS 跟随）"],
-  ["process_name", "进程名称"],
+  ["source_ip_cidr", translate("设备 MAC / IP / 网段（DNS 跟随）")],
+  ["process_name", translate("进程名称")],
   ["geoip", "GeoIP"],
   ["geosite", "GeoSite"],
-  ["rule_set", "规则集"],
-  ["mixed", "混合规则"],
+  ["rule_set", translate("规则集")],
+  ["mixed", translate("混合规则")],
 ] as const;
 
 type MixedBlock = { ruleType: string; value: string };
@@ -83,10 +84,14 @@ async function searchGeoTags(ruleType: string, query: string) {
     const response = await api.getGeoTags(ruleType, query.trim());
     if (requestID !== geoTagRequest[ruleType]) return;
     geoTagOptions.value[ruleType] = response.tags;
-    const message = response.message === "查询完成" ? "" : response.message;
+    const message = ["查询完成", "Query complete"].includes(
+      response.message ?? "",
+    )
+      ? ""
+      : response.message;
     geoTagMessage.value[ruleType] =
       response.ready && !response.tags.length
-        ? ["未找到匹配分类", message].filter(Boolean).join("；")
+        ? [translate("未找到匹配分类"), message].filter(Boolean).join("；")
         : message;
   } catch (error: any) {
     if (requestID !== geoTagRequest[ruleType]) return;
@@ -202,7 +207,7 @@ function previewRules() {
     return deviceRulePreview(
       values,
       props.directDomainsText.split("\n"),
-      props.name || "设备固定节点",
+      props.name || translate("设备固定节点"),
     );
   }
   if (props.ruleType !== "mixed") {
@@ -265,17 +270,26 @@ function ruleValuePlaceholder(ruleType: string) {
 
 function ruleValueHelp(ruleType: string) {
   if (ruleType === "source_ip_cidr")
-    return "每行一个 MAC 或 IP/CIDR，可只填 MAC、只填 IP，也可混填；任一值命中即可（OR），MAC 无需配套填写 IP。至少填写一项。";
+    return translate(
+      "每行一个 MAC 或 IP/CIDR，可只填 MAC、只填 IP，也可混填；任一值命中即可（OR），MAC 无需配套填写 IP。至少填写一项。",
+    );
   if (ruleType === "geosite")
-    return "填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。";
+    return translate(
+      "填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。",
+    );
   if (ruleType === "geoip")
-    return "填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。";
-  if (ruleType === "rule_set") return "填写已有规则订阅或生成规则集的 tag。";
+    return translate(
+      "填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。",
+    );
+  if (ruleType === "rule_set")
+    return translate("填写已有规则订阅或生成规则集的 tag。");
   if (ruleType === "mixed")
-    return "可组合域名、GeoIP、GeoSite、CIDR 等条件；任一条件命中即执行同一出站。";
+    return translate(
+      "可组合域名、GeoIP、GeoSite、CIDR 等条件；任一条件命中即执行同一出站。",
+    );
   if (ruleType === "process_name")
-    return "Windows 通常包含 .exe，Linux/macOS 填写可执行文件名。";
-  return "每行一个值，保存时自动清理空行和重复项。";
+    return translate("Windows 通常包含 .exe，Linux/macOS 填写可执行文件名。");
+  return translate("每行一个值，保存时自动清理空行和重复项。");
 }
 
 const ruleEmojis = defaultEmojis;
@@ -335,12 +349,12 @@ const isFinalStrategy = computed(
 
 const title = computed(() =>
   isFinalStrategy.value
-    ? "编辑最终策略"
+    ? translate("编辑最终策略")
     : props.editing?.is_system
-      ? "查看路由规则"
+      ? translate("查看路由规则")
       : props.editing
-        ? "编辑路由规则"
-        : "添加路由规则",
+        ? translate("编辑路由规则")
+        : translate("添加路由规则"),
 );
 
 const preview = computed(() =>
@@ -348,7 +362,7 @@ const preview = computed(() =>
     isFinalStrategy.value
       ? {
           route: {
-            final: props.outbound === "proxy" ? "proxy" : "全球直连",
+            final: props.outbound === "proxy" ? "proxy" : translate("全球直连"),
           },
         }
       : previewRules(),
@@ -422,7 +436,7 @@ onBeforeUnmount(() => {
     <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)]">
       <div class="space-y-4">
         <label class="block text-xs font-medium">
-          规则名称
+          {{ translate("规则名称") }}
           <div class="mt-1.5 grid grid-cols-[48px_minmax(0,1fr)] gap-2">
             <EmojiPicker
               :value="selectedEmoji"
@@ -433,7 +447,7 @@ onBeforeUnmount(() => {
               :value="stripRuleEmoji(name)"
               class="!mt-0"
               :disabled="editing?.is_system"
-              placeholder="例如：🤖 OpenAI 代理"
+              :placeholder="translate('例如：🤖 OpenAI 代理')"
               @input="updatePlainName"
             />
           </div>
@@ -443,13 +457,16 @@ onBeforeUnmount(() => {
           v-if="isFinalStrategy"
           class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2.5 text-xs text-[var(--text-secondary)]"
         >
-          控制所有未命中前置规则的流量。选择“策略
-          proxy”可避免未知域名回落直连；该系统规则固定启用且不可删除或排序。
+          {{
+            translate(
+              "控制所有未命中前置规则的流量。选择“策略 proxy”可避免未知域名回落直连；该系统规则固定启用且不可删除或排序。",
+            )
+          }}
         </p>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label v-if="!isFinalStrategy" class="block text-xs font-medium">
-            匹配类型
+            {{ translate("匹配类型") }}
             <select
               :value="ruleType"
               :disabled="editing?.is_system"
@@ -461,26 +478,30 @@ onBeforeUnmount(() => {
             </select>
           </label>
           <label class="block text-xs font-medium">
-            命中后动作
+            {{ translate("命中后动作") }}
             <select
               :value="outbound"
               :disabled="isDevice || (editing?.is_system && !isFinalStrategy)"
               @change="update($event, 'outbound')"
             >
-              <option value="direct">直连 direct</option>
-              <option value="proxy">策略 proxy</option>
+              <option value="direct">{{ translate("直连 direct") }}</option>
+              <option value="proxy">{{ translate("策略 proxy") }}</option>
               <option v-if="!isFinalStrategy" value="bypass">
-                内核绕过 bypass
+                {{ translate("内核绕过 bypass") }}
               </option>
-              <option v-if="!isFinalStrategy" value="block">阻断 block</option>
+              <option v-if="!isFinalStrategy" value="block">
+                {{ translate("阻断 block") }}
+              </option>
             </select>
             <span
               v-if="!isFinalStrategy && outbound === 'bypass'"
               class="mt-1.5 block text-[11px] font-normal text-[var(--text-tertiary)]"
             >
-              OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP
-              且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS
-              映射，其他模式不提供同等保证。
+              {{
+                translate(
+                  "OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP 且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS 映射，其他模式不提供同等保证。",
+                )
+              }}
             </span>
           </label>
         </div>
@@ -491,9 +512,15 @@ onBeforeUnmount(() => {
         >
           <div class="flex items-center justify-between gap-3">
             <div>
-              <div class="text-xs font-medium">混合匹配条件</div>
+              <div class="text-xs font-medium">
+                {{ translate("混合匹配条件") }}
+              </div>
               <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">
-                任一条件命中即可；生成时按类型展开为多条相邻规则。
+                {{
+                  translate(
+                    "任一条件命中即可；生成时按类型展开为多条相邻规则。",
+                  )
+                }}
               </p>
             </div>
             <button
@@ -502,7 +529,7 @@ onBeforeUnmount(() => {
               class="aw-action-button aw-action-neutral"
               @click="addMixedBlock"
             >
-              <Plus :size="13" />添加条件
+              <Plus :size="13" />{{ translate("添加条件") }}
             </button>
           </div>
           <div
@@ -511,20 +538,22 @@ onBeforeUnmount(() => {
             class="rounded-[var(--radius-lg)] border border-[var(--border-light)] bg-[var(--bg-surface)] p-3"
           >
             <div class="mb-2 flex items-center justify-between gap-3">
-              <span class="text-xs font-medium">条件 #{{ index + 1 }}</span>
+              <span class="text-xs font-medium"
+                >{{ translate("条件 #") }}{{ index + 1 }}</span
+              >
               <button
                 v-if="mixedBlocks.length > 1 && !editing?.is_system"
                 type="button"
                 class="aw-action-button aw-action-danger"
-                title="删除条件"
+                :title="translate('删除条件')"
                 @click="removeMixedBlock(index)"
               >
-                <Trash2 :size="13" />删除
+                <Trash2 :size="13" />{{ translate("删除") }}
               </button>
             </div>
             <div class="grid gap-2 sm:grid-cols-[180px_minmax(0,1fr)]">
               <label class="block text-xs font-medium">
-                匹配类型
+                {{ translate("匹配类型") }}
                 <select
                   :value="block.ruleType"
                   :disabled="editing?.is_system"
@@ -544,7 +573,7 @@ onBeforeUnmount(() => {
                 </select>
               </label>
               <label class="block text-xs font-medium">
-                匹配值
+                {{ translate("匹配值") }}
                 <input
                   :value="block.value"
                   class="font-mono"
@@ -561,8 +590,12 @@ onBeforeUnmount(() => {
                 >
                   {{
                     block.ruleType === "geosite"
-                      ? "可搜索数据库分类；geolocation-!cn 中的 ! 属于分类名。"
-                      : "仅填写区域代码（如 cn），排除请使用“反向匹配”。"
+                      ? translate(
+                          "可搜索数据库分类；geolocation-!cn 中的 ! 属于分类名。",
+                        )
+                      : translate(
+                          "仅填写区域代码（如 cn），排除请使用“反向匹配”。",
+                        )
                   }}
                 </span>
                 <span
@@ -571,7 +604,8 @@ onBeforeUnmount(() => {
                   "
                   class="mt-1.5 block text-[11px] font-normal text-[var(--color-error)]"
                 >
-                  标签加载失败：{{ geoTagError[block.ruleType] }}
+                  {{ translate("标签加载失败：")
+                  }}{{ geoTagError[block.ruleType] }}
                 </span>
                 <span
                   v-else-if="
@@ -588,7 +622,9 @@ onBeforeUnmount(() => {
         </div>
 
         <label v-else-if="!isFinalStrategy" class="block text-xs font-medium">
-          {{ isDevice ? "设备 MAC / IP / 网段" : "匹配值" }}
+          {{
+            isDevice ? translate("设备 MAC / IP / 网段") : translate("匹配值")
+          }}
           <textarea
             :value="valuesText"
             rows="9"
@@ -608,12 +644,15 @@ onBeforeUnmount(() => {
           v-if="isDevice"
           class="rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs leading-5 text-[var(--text-secondary)]"
         >
-          设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC
-          绑定须开启设备常驻防泄漏才能启动核心。修改设备地址或启停规则时无需停止核心，保存仅更新草稿。
+          {{
+            translate(
+              "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。修改设备地址或启停规则时无需停止核心，保存仅更新草稿。",
+            )
+          }}
         </p>
 
         <label v-if="isDevice" class="block text-xs font-medium">
-          直连域名白名单（可选）
+          {{ translate("直连域名白名单（可选）") }}
           <textarea
             :value="directDomainsText"
             rows="4"
@@ -629,13 +668,11 @@ onBeforeUnmount(() => {
           <span
             class="mt-1.5 block text-[11px] font-normal leading-5 text-[var(--text-tertiary)]"
           >
-            每行一个域名，包含该域名及其子域名；最多 256
-            个，不填协议、路径或通配符。必须同时命中上方任一 MAC/IP
-            条件和白名单域名（AND），流量和 DNS 直连，其余默认走绑定节点。 DNS
-            使用全局默认的远程上游（默认项非远程 DNS 时使用代理 DNS Final
-            上游），经直连查询。域名通过受管 DNS
-            或连接嗅探识别；无法识别域名时仍走绑定节点。
-            常驻防泄漏开启时，核心停止后也会阻断白名单中的外网流量。
+            {{
+              translate(
+                "每行一个域名，包含该域名及其子域名；最多 256 个，不填协议、路径或通配符。必须同时命中上方任一 MAC/IP 条件和白名单域名（AND），流量和 DNS 直连，其余默认走绑定节点。 DNS 使用全局默认的远程上游（默认项非远程 DNS 时使用代理 DNS Final 上游），经直连查询。域名通过受管 DNS 或连接嗅探识别；无法识别域名时仍走绑定节点。 常驻防泄漏开启时，核心停止后也会阻断白名单中的外网流量。",
+              )
+            }}
           </span>
         </label>
 
@@ -644,15 +681,21 @@ onBeforeUnmount(() => {
           class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
         >
           <div class="mb-2 text-xs font-medium">
-            搜索并添加
-            {{ ruleType === "geosite" ? "GeoSite 分类" : "GeoIP 区域" }}
+            {{ translate("搜索并添加") }}
+            {{
+              ruleType === "geosite"
+                ? translate("GeoSite 分类")
+                : translate("GeoIP 区域")
+            }}
           </div>
           <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <input
               v-model="geoTagDraft"
               :disabled="editing?.is_system"
               :placeholder="
-                ruleType === 'geosite' ? '例如 geolocation-!cn' : '例如 cn'
+                ruleType === 'geosite'
+                  ? translate('例如 geolocation-!cn')
+                  : translate('例如 cn')
               "
               @focus="searchGeoTags(ruleType, geoTagDraft)"
               @input="searchGeoTagsFromEvent(ruleType, $event)"
@@ -664,7 +707,7 @@ onBeforeUnmount(() => {
               :disabled="editing?.is_system || !geoTagDraft.trim()"
               @click="appendGeoTag()"
             >
-              <Plus :size="13" />添加
+              <Plus :size="13" />{{ translate("添加") }}
             </button>
           </div>
           <div
@@ -692,12 +735,14 @@ onBeforeUnmount(() => {
             v-if="geoTagError[ruleType]"
             class="mt-2 text-xs text-[var(--color-error)]"
           >
-            标签加载失败：{{ geoTagError[ruleType] }}
+            {{ translate("标签加载失败：") }}{{ geoTagError[ruleType] }}
           </p>
         </div>
 
         <div v-if="ruleType === 'rule_set' && subscriptions.length">
-          <div class="mb-2 text-xs font-medium">可用规则集</div>
+          <div class="mb-2 text-xs font-medium">
+            {{ translate("可用规则集") }}
+          </div>
           <div class="flex flex-wrap gap-2">
             <button
               v-for="subscription in subscriptions"
@@ -731,7 +776,7 @@ onBeforeUnmount(() => {
                   ($event.target as HTMLInputElement).checked,
                 )
               "
-            />启用规则
+            />{{ translate("启用规则") }}
           </label>
           <label class="flex items-center gap-2">
             <input
@@ -744,7 +789,7 @@ onBeforeUnmount(() => {
                   ($event.target as HTMLInputElement).checked,
                 )
               "
-            />反向匹配
+            />{{ translate("反向匹配") }}
           </label>
         </div>
       </div>
@@ -755,13 +800,15 @@ onBeforeUnmount(() => {
         <header
           class="flex items-center gap-2 border-b border-[var(--border-light)] px-4 py-3 font-medium"
         >
-          <FileJson2 :size="16" /> sing-box 规则预览
+          <FileJson2 :size="16" /> {{ translate("sing-box 规则预览") }}
         </header>
         <p
           v-if="isDevice && !valuesText.trim()"
           class="px-4 pt-3 text-xs leading-5 text-[var(--text-secondary)]"
         >
-          请至少填写一个 MAC 或 IP/CIDR；空条件不会生成设备规则。
+          {{
+            translate("请至少填写一个 MAC 或 IP/CIDR；空条件不会生成设备规则。")
+          }}
         </p>
         <pre
           class="max-h-[480px] overflow-auto p-4 text-xs leading-6 text-[var(--text-secondary)]"
@@ -775,7 +822,11 @@ onBeforeUnmount(() => {
         :disabled="saving"
         @click="emit('close')"
       >
-        {{ editing?.is_system && !isFinalStrategy ? "关闭" : "取消" }}
+        {{
+          editing?.is_system && !isFinalStrategy
+            ? translate("关闭")
+            : translate("取消")
+        }}
       </button>
       <button
         v-if="!editing?.is_system || isFinalStrategy"
@@ -783,7 +834,9 @@ onBeforeUnmount(() => {
         :disabled="saving || (isDevice && !valuesText.trim())"
         @click="emit('save')"
       >
-        <Save :size="14" />{{ isFinalStrategy ? "保存最终策略" : "保存规则" }}
+        <Save :size="14" />{{
+          isFinalStrategy ? translate("保存最终策略") : translate("保存规则")
+        }}
       </button>
     </template>
   </Modal>

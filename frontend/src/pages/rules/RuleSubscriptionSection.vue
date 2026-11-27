@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { Cloud, Plus, RefreshCw, Settings2 } from "lucide-vue-next";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { vSpotlight } from "@/directives/spotlight";
@@ -18,23 +19,23 @@ defineEmits<{
 function syncStatusLabel(status: string) {
   return (
     {
-      syncing: "同步中",
-      updated: "已更新",
-      failed: "失败",
-      idle: "待同步",
+      syncing: translate("同步中"),
+      updated: translate("已更新"),
+      failed: translate("失败"),
+      idle: translate("待同步"),
     }[status] ||
     status ||
-    "待同步"
+    translate("待同步")
   );
 }
 
 function scheduleLabel(item: RouteRuleSubscription) {
-  if (item.sync_mode === "off") return "关闭";
+  if (item.sync_mode === "off") return translate("关闭");
   if (item.sync_mode === "weekly")
-    return `每周 ${item.sync_weekday} / ${item.sync_time}`;
+    return translate("每周 {0} / {1}", item.sync_weekday, item.sync_time);
   if (item.sync_mode === "monthly")
-    return `每月 ${item.sync_weekday} 日 / ${item.sync_time}`;
-  return `每天 / ${item.sync_time}`;
+    return translate("每月 {0} 日 / {1}", item.sync_weekday, item.sync_time);
+  return translate("每天 / {0}", item.sync_time);
 }
 </script>
 
@@ -43,28 +44,38 @@ function scheduleLabel(item: RouteRuleSubscription) {
     v-spotlight
     class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
   >
-    <AdaptiveActionBar id="rule-subscription-actions" label="规则订阅操作">
+    <AdaptiveActionBar
+      id="rule-subscription-actions"
+      :label="translate('规则订阅操作')"
+    >
       <template #title>
         <h3 class="flex items-center gap-2 font-semibold">
-          <Cloud :size="17" />规则订阅
+          <Cloud :size="17" />{{ translate("规则订阅") }}
         </h3>
       </template>
       <button class="aw-action-button aw-action-neutral" @click="$emit('add')">
-        <Plus :size="13" />新增订阅
+        <Plus :size="13" />{{ translate("新增订阅") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         :disabled="syncing || !subscriptions.length"
         @click="$emit('syncAll')"
       >
-        <RefreshCw :size="13" :class="syncing ? 'animate-spin' : ''" />同步全部
+        <RefreshCw :size="13" :class="syncing ? 'animate-spin' : ''" />{{
+          translate("同步全部")
+        }}
       </button>
     </AdaptiveActionBar>
     <details class="mt-2 text-xs text-[var(--text-secondary)]">
-      <summary class="w-fit cursor-pointer">支持的格式</summary>
+      <summary class="w-fit cursor-pointer">
+        {{ translate("支持的格式") }}
+      </summary>
       <p class="mt-2 leading-5">
-        支持 sing-box binary / source 和 Clash Rule Provider YAML。 auto 会按
-        .yml / .yaml 识别 Clash 格式并转换为规则集，不支持完整 Clash 节点订阅。
+        {{
+          translate(
+            "支持 sing-box binary / source 和 Clash Rule Provider YAML。 auto 会按 .yml / .yaml 识别 Clash 格式并转换为规则集，不支持完整 Clash 节点订阅。",
+          )
+        }}
       </p>
     </details>
 
@@ -72,17 +83,19 @@ function scheduleLabel(item: RouteRuleSubscription) {
       <table class="aw-data-table aw-mobile-table min-w-[840px]">
         <thead>
           <tr>
-            <th>名称 / 地址</th>
-            <th>规则集 Tag</th>
-            <th>格式 / 下载</th>
-            <th>自动同步</th>
-            <th>状态</th>
-            <th>操作</th>
+            <th>{{ translate("名称 / 地址") }}</th>
+            <th>{{ translate("规则集 Tag") }}</th>
+            <th>{{ translate("格式 / 下载") }}</th>
+            <th>{{ translate("自动同步") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="!subscriptions.length">
-            <td colspan="6" class="py-8 text-center">暂无规则订阅</td>
+            <td colspan="6" class="py-8 text-center">
+              {{ translate("暂无规则订阅") }}
+            </td>
           </tr>
           <tr v-for="item in subscriptions" :key="item.id">
             <td class="aw-mobile-title max-w-[340px]">
@@ -103,21 +116,25 @@ function scheduleLabel(item: RouteRuleSubscription) {
                 {{ item.sync_error }}
               </div>
             </td>
-            <td data-label="规则集 Tag">
+            <td :data-label="translate('规则集 Tag')">
               <span
                 class="rounded bg-[var(--button-secondary-bg)] px-2 py-1 font-mono text-xs"
               >
                 {{ item.tag }}
               </span>
             </td>
-            <td data-label="格式 / 下载">
+            <td :data-label="translate('格式 / 下载')">
               <div>{{ item.format }}</div>
               <div class="mt-1 text-xs text-[var(--text-tertiary)]">
-                {{ item.use_proxy ? "代理下载" : "直连下载" }}
+                {{
+                  item.use_proxy ? translate("代理下载") : translate("直连下载")
+                }}
               </div>
             </td>
-            <td data-label="自动同步">{{ scheduleLabel(item) }}</td>
-            <td data-label="状态">
+            <td :data-label="translate('自动同步')">
+              {{ scheduleLabel(item) }}
+            </td>
+            <td :data-label="translate('状态')">
               <span
                 class="text-xs"
                 :class="
@@ -126,7 +143,7 @@ function scheduleLabel(item: RouteRuleSubscription) {
                     : 'text-[var(--text-tertiary)]'
                 "
               >
-                {{ item.enabled ? "启用" : "停用" }}
+                {{ item.enabled ? translate("启用") : translate("停用") }}
               </span>
               <span
                 class="mt-1 block text-xs"
@@ -149,7 +166,7 @@ function scheduleLabel(item: RouteRuleSubscription) {
                 class="aw-action-button aw-action-neutral"
                 @click="$emit('manage', item)"
               >
-                <Settings2 :size="13" />管理
+                <Settings2 :size="13" />{{ translate("管理") }}
               </button>
             </td>
           </tr>
