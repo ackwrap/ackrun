@@ -17,5 +17,5 @@ python backend/scripts/embedded-core.py build ./...
 The build archives the pinned upstream commit, applies the patches in a
 temporary directory, and links that source into Ackwrap. The same script
 drives backend validation and the OpenWrt package build.
-See [local verification](../backend/EMBEDDED-CORE.md#本地复现) and the
+See [local verification](../backend/EMBEDDED-CORE.md#local-verification) and the
 [patch maintenance workflow](../.agents/skills/ackwrap-core-maintenance/SKILL.md).

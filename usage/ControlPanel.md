@@ -1,68 +1,66 @@
-# 控制面板
+# Control Panel
 
-控制面板是 Ackwrap 的首页，可查看核心状态、运行统计和连接记录。
+The control panel is the Ackwrap home page. It shows core status, runtime statistics, and connection details.
 
-## 运行状态
+## Runtime Status
 
-- “无配置”：没有可用配置文件，可以生成默认配置。
-- “已停止”：内嵌核心未运行，Ackwrap 管理服务仍可访问。
-- “运行中”：内嵌 sing-box 实例正在运行。
-- “异常”：核心操作失败，需要查看错误提示和日志。
+| Status | Meaning |
+| --- | --- |
+| No Configuration | Generate a default configuration to get started. |
+| Stopped | The embedded core is stopped. The Ackwrap management service remains available. |
+| Running | The embedded sing-box instance is running. |
+| Error | A core operation failed. Check the error message and logs. |
 
-## 检查 Ackwrap 更新
+## Check for Ackwrap Updates
 
-点击“检查 Ackwrap 更新”检查整包。WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新，没有独立的 sing-box 安装或重装入口。运行状态旁的 sing-box 版本是当前内嵌核心的版本，不是 Ackwrap 包版本。
+Select **Check for Ackwrap Updates** to check for a new package. The same OpenWrt IPK updates the web interface, backend, and embedded sing-box. The version next to runtime status identifies the embedded sing-box core. The updater displays the Ackwrap package version separately.
 
-更新会短暂重启管理服务；如果核心原先在运行，更新后会尝试恢复。下载加速和备份建议见[设置 → 检查更新](Settings.md#检查更新)。
+An update briefly restarts the management service and attempts to restore a previously running core. See [Check for Updates](Settings.md#check-for-updates) for download acceleration and backup guidance.
 
-如果使用的是尚未公开发布的内嵌测试包，不要在线安装标记为“新版本”的旧外置核心包。更新前请确认目标发布版也内嵌 sing-box。
+When testing an unreleased embedded build, verify that an update also embeds sing-box before installing it. An older package with an external core can still appear as a newer release.
 
-## 核心控制
+## Core Controls
 
-- “启动核心”：启动当前配置。
-- “停止核心”：停止 sing-box。
-- “重启核心”：停止后重新启动。
-- “重载配置”：应用所选配置，关闭并重建进程内核心，不重启 Ackwrap。若核心已停止，配置将在下次启动时使用。
+- **Start Core** starts sing-box with the applied configuration.
+- **Stop Core** stops sing-box.
+- **Restart Core** stops and starts sing-box.
+- **Reload Configuration** applies the selected configuration and rebuilds the in-process core while keeping Ackwrap running. When the core is stopped, the configuration takes effect on the next start.
 
-启动前 Ackwrap 会执行配置校验。配置无效时不会启动核心，也不会用坏配置覆盖原来的有效配置。
+Ackwrap validates the configuration before starting the core. Invalid configurations are rejected and the previous valid configuration is preserved.
 
-可以在核心控制区域选择要应用的配置文件。切换或保存文件不会改变已应用配置，请点击“重载配置”。普通启停和定时重启不会自动应用规则草稿。
+Select a configuration file in the core controls, then use **Reload Configuration** to apply it. Starting, stopping, and scheduled restarts use the applied configuration. Rule drafts require generation and explicit reload.
 
-## 运行模式
+## Operating Modes
 
-运行模式决定流量如何进入 sing-box：
+- **TUN** captures traffic through a virtual interface for transparent proxying.
+- **Mixed** exposes a local Mixed proxy port. Configure the browser or application to use it.
+- **TUN + Mixed** enables both methods.
 
-- `TUN 模式`：通过虚拟网卡接管流量，适合需要透明代理的场景。
-- `Mixed 模式`：提供本机 Mixed 代理端口，浏览器或应用需要手动设置代理。
-- `TUN + Mixed`：同时启用两种方式。
+Stop the core before changing the operating mode. On OpenWrt, TUN attempts to capture traffic from the router and LAN clients. Mixed applies to applications configured to use its proxy port.
 
-运行中的核心不能切换运行模式。需要切换时，先停止核心。
+## Proxy Modes
 
-OpenWrt 使用 TUN 时会尝试接管本机和 LAN 流量；Mixed-only 模式不会自动接管 LAN 流量。
+- **Rule** uses routing rules to choose proxy, direct, or block. Use it as the default for everyday operation.
+- **Global** sends traffic to the proxy strategy by default.
+- **Direct** connects directly by default. Use it for troubleshooting or a temporary proxy bypass.
 
-## 代理模式
+Stop the core before changing the proxy mode. Ackwrap generates and applies the configuration after a successful change.
 
-- “规则模式”：按“规则管理”中的规则决定走代理、直连或阻断，推荐作为日常默认模式。
-- “全局模式”：默认把流量交给代理策略。
-- “直连模式”：默认不经过代理，适合排查问题或临时关闭代理。
+## Troubleshooting
 
-代理模式也只能在核心停止时切换。切换成功后，Ackwrap 会自动生成并应用配置。
+If startup or forwarding fails, check the [logs](ConfigurationAndMonitoring.md#logs). On OpenWrt, view capture and protection status under **Settings > Network and Firewall**. See [Network and Service Management](../openwrt/README.md#network-and-service-management) for network repair.
 
-## 故障排查
+## Scheduled Core Restarts
 
-启动或转发失败时，可以先查看[日志](ConfigurationAndMonitoring.md#日志)。OpenWrt 的接管与防护状态可在“设置 → 网络与防火墙”查看；需要修复网络时，参见 [OpenWrt 网络维护说明](../openwrt/README.md#network-and-service-management)。
+In the core controls, choose Off, Daily, or Weekly. Scheduled restarts apply to a running core.
 
-## 核心定时重启
+If subscription synchronization overlaps with a scheduled restart, Ackwrap coordinates the tasks so configuration generation uses the latest node state.
 
-控制面板的核心控制区域支持关闭、每天或每周定时重启。任务只处理正在运行的核心，核心停止时不会自动启动它。
+## Recommended Sequence
 
-如果订阅同步和定时重启同时发生，Ackwrap 会协调任务，避免使用旧节点状态生成配置。
-
-## 推荐操作顺序
-
-1. 安装 Ackwrap IPK。
-2. 生成默认配置。
-3. 添加并同步订阅。
-4. 生成并保存完整配置，然后点击“重载配置”。
-5. 选择运行模式和代理模式。
-6. 启动核心。
+1. Install the Ackwrap IPK.
+2. Generate the default configuration.
+3. Add and synchronize subscriptions.
+4. Generate and save the complete configuration, then select **Reload Configuration**.
+5. Select operating and proxy modes.
+6. Start the core.

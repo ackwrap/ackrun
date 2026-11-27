@@ -20,8 +20,7 @@
   <a href="#download">Download</a> &middot;
   <a href="#features">Features</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
-  <a href="#development">Development</a> &middot;
-  <a href="./README.zh-CN.md">简体中文</a>
+  <a href="#development">Development</a>
 </p>
 
 <p align="center">
@@ -220,9 +219,9 @@ Enable API delegation for your controller in the AckTier center console. Set the
 | `ACKWRAP_ACKTIER_CONTROLLER_DIR` | Directory containing `controller-signer.json` and `controller-trust.json` from `acktier owner controller-init`. |
 | `ACKWRAP_ACKTIER_CENTER_TLS_CA` | Optional PEM CA file for a center that uses a private CA. |
 
-Open **异地组网 → 中心管理** to view devices and join requests and manage enrollment codes after the center accepts the controller credentials. Update the AckTier center to the revision pinned by this repository for **ACL 与策略** and publication previews. The policy page edits center drafts, adds verified join requests, and shows the center's validation and compiled rules.
+Open **Mesh Networking > Center Management** to view devices and join requests and manage enrollment codes after the center accepts the controller credentials. Update the AckTier center to the revision pinned by this repository for **ACL and Policies** and publication previews. The policy page edits center drafts, adds verified join requests, and shows the center's validation and compiled rules.
 
-Export `policy.json` from a valid draft and sign it on the owner's device. Upload the resulting `authorization.json` under **签名发布** to verify the signature, review the changes, and publish. The owner's signing key stays on the owner's device.
+Export `policy.json` from a valid draft and sign it on the owner's device. Upload the resulting `authorization.json` under **Signed Publication** to verify the signature, review the changes, and publish. The owner's signing key stays on the owner's device.
 
 ### Build Release Artifacts
 
