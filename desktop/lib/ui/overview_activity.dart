@@ -383,7 +383,15 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                 ),
                 if (groups != null)
                   AckwrapStatusPill(label: '${groups.length}'),
-                const Spacer(),
+                if (!t.dark && !_searching && session.groupsError == null)
+                  const Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: AckwrapCreamSticker(CreamSticker.panda, width: 38),
+                    ),
+                  )
+                else
+                  const Spacer(),
                 IconButton(
                   tooltip: _searching ? '收起策略组搜索' : '搜索策略组',
                   icon: Icon(

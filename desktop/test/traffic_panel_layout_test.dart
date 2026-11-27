@@ -8,46 +8,45 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('metric rows grow and wrap between whole words and units', (
+  testWidgets('traffic metrics reflow from two to four columns', (
     tester,
   ) async {
-    // Widget tests use Ahem, which is wider than the native Windows font.
-    await tester.pumpWidget(_panel(390));
-    final rows = find.byType(Table);
-    expect(rows, findsNWidgets(2));
-    expect(tester.getSize(rows.last).height, greaterThan(76));
+    await tester.pumpWidget(_panel(320, scale: 1.5));
+    final memory = find.text('内存占用');
+    final groups = find.text('策略组');
+    expect(
+      tester.getCenter(groups).dy,
+      greaterThan(tester.getCenter(memory).dy),
+    );
 
-    final label = _paragraph(tester, '内存');
-    expect(_top(label, 0), _top(label, 1));
-
-    final bytes = _paragraph(tester, '11.28 MB');
-    expect(_top(bytes, 0), _top(bytes, 4));
-    expect(_top(bytes, 6), greaterThan(_top(bytes, 0)));
-    final port = _paragraph(tester, '58104');
-    expect(_top(port, 0), _top(port, 4));
-
-    await tester.pumpWidget(_panel(720));
-    expect(tester.getSize(rows.last).height, 76);
-    expect(find.text('内存'), findsOneWidget);
-    final wideBytes = _paragraph(tester, '11.28 MB');
-    expect(_top(wideBytes, 0), _top(wideBytes, 6));
+    await tester.pumpWidget(_panel(720, scale: 1.5));
+    expect(
+      tester.getCenter(groups).dy,
+      closeTo(tester.getCenter(memory).dy, 1),
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('enlarged metrics keep the whole port and label meaning', (
+  testWidgets('enlarged metrics keep labels, numbers and units together', (
     tester,
   ) async {
-    await tester.pumpWidget(_panel(276, scale: 2));
-    expect(find.byType(Table), findsNWidgets(4));
-    expect(find.text('内存'), findsOneWidget);
-    final port = _paragraph(tester, '58104');
-    expect(_top(port, 0), _top(port, 4));
+    await tester.pumpWidget(
+      _panel(276, scale: 2, brightness: Brightness.light),
+    );
+    for (final value in ['内存占用', '11.28 MB', '代理端口', '58104']) {
+      final paragraph = _paragraph(tester, value);
+      expect(_top(paragraph, 0), _top(paragraph, value.length - 1));
+    }
     expect(tester.takeException(), isNull);
   });
 }
 
-Widget _panel(double width, {double scale = 1}) => MaterialApp(
-  theme: ackwrapTheme(Brightness.dark),
+Widget _panel(
+  double width, {
+  double scale = 1,
+  Brightness brightness = Brightness.dark,
+}) => MaterialApp(
+  theme: ackwrapTheme(brightness),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
     child: child!,

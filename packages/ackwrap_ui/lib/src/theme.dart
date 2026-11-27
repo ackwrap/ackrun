@@ -239,7 +239,7 @@ ThemeData ackwrapTheme(
     cardTheme: CardThemeData(
       color: t.card,
       surfaceTintColor: Colors.transparent,
-      shadowColor: t.dark ? const Color(0x4d231d30) : const Color(0x160f172a),
+      shadowColor: t.dark ? const Color(0x4d231d30) : const Color(0x21633b1b),
       elevation: t.dark ? 2 : 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.radiusCard),

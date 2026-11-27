@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="168" viewBox="0 0 610 84">
+  <!-- Also the source for packages/ackwrap_ui/assets/cream/stickers.webp. -->
+  <defs>
+    <linearGradient id="ginger" x2="0" y2="1">
+      <stop stop-color="#f5c787"/>
+      <stop offset="1" stop-color="#dfa16d"/>
+    </linearGradient>
+    <linearGradient id="milk" x2="0" y2="1">
+      <stop stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#f5e5ca"/>
+    </linearGradient>
+
+    <symbol id="sleeping-cat" viewBox="0 0 192 72">
+      <g stroke="#74543b" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+        <path fill="#fff8e6" d="M10 54c-5 0-6-7 0-9 1-7 10-9 14-3 4-3 10-1 11 3 7 0 7 9 1 9Z"/>
+        <path fill="#f6d487" d="m38 17 2 4 5 1-3 3v5l-4-2-4 2v-5l-3-3 5-1Z"/>
+        <path fill="#fcdfa2" d="m170 10 2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1Z"/>
+        <path fill="none" stroke="#bd9b72" d="M48 65q39 5 102 1m6-1 8-1M6 24h.1m143-13h.1m26 34h.1"/>
+        <path fill="url(#ginger)" d="M139 53c18 4 24-18 36-13 4 2 5 7 1 10-5 0-7-5-13 3-5 8-17 13-28 9Z"/>
+        <path fill="url(#ginger)" d="M86 49c12-5 24-18 41-19 16-1 29 7 28 20-1 14-20 18-46 15-16-2-24-5-23-16Z"/>
+        <path fill="#ad754d" stroke="none" d="M111 35q3 8 0 13l-6-10Zm14-4q4 7 1 13l-7-12Zm14 2q4 6 1 12l-6-13Z"/>
+        <path fill="#fae8cb" d="M105 55c10-3 22-3 25 2 5 8-10 10-25 8-8-1-9-7 0-10Z"/>
+        <path fill="url(#ginger)" d="m60 45-4-17q-1-5 3-3l16 9q10-3 18 1l12-11q3-2 3 2l-1 20q6 4 4 11c-2 7-14 10-28 10-17 0-26-6-26-13 0-4 1-7 3-9Z"/>
+        <path fill="#e3a19a" stroke="none" d="m61 30 10 6-8 5Zm43-1-2 13-7-5Z"/>
+        <path fill="#fff1d8" stroke="none" d="M69 53c4-4 10-3 14 2 4-5 11-6 16-2 5 6-5 12-16 12-12 0-20-7-14-12Z"/>
+        <path fill="#ad754d" stroke="none" d="m77 34 4 11-8-9Zm8 0 1 11 4-10Z"/>
+        <path fill="none" d="M66 50q4 5 8 0m17 0q4 5 8 0M79 58q4 4 8 0m-4-2v3"/>
+        <path fill="#8f5c4c" stroke="none" d="M79 54q4-2 8 0l-4 3Z"/>
+      </g>
+    </symbol>
+
+    <symbol id="puppy" viewBox="0 0 98 80">
+      <g stroke="#76513b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+        <path fill="url(#milk)" d="M18 36C19 18 33 10 49 10c17 0 30 8 32 26 2 21-11 32-32 32S16 57 18 36Z"/>
+        <path fill="url(#ginger)" d="M29 16C19 9 12 16 8 27 3 38 2 51 9 55c7 3 14-4 14-13 1-11 2-20 6-26Zm40 0c10-7 17 0 21 11 5 11 6 24-1 28-7 3-14-4-14-13-1-11-2-20-6-26Z"/>
+        <path fill="#e6b584" stroke="none" d="M49 11c-16 0-24 9-26 22 6 6 12 6 15-2 3-5 10-10 11-20Z"/>
+        <ellipse cx="36" cy="39" rx="3.3" ry="4.7" fill="#604331" stroke="none"/>
+        <ellipse cx="62" cy="39" rx="3.3" ry="4.7" fill="#604331" stroke="none"/>
+        <path fill="#fffdf5" stroke="none" d="M37 47q12-9 24 0c4 8-4 13-12 13s-16-5-12-13Z"/>
+        <path fill="#6a4938" d="M44 45q5-4 10 0-2 6-5 6-3 0-5-6Z"/>
+        <path fill="none" d="M49 51v3m-6 0q3 4 6 0 3 4 6 0"/>
+        <path fill="#efb6a0" stroke="none" d="M28 46q4-3 7 1-3 4-7 1Zm35 1q4-4 8-1v2q-4 3-8-1Z"/>
+        <path fill="url(#milk)" d="M17 65c2-12 17-15 20-5 3 10-3 13-12 13-6 0-10-3-8-8Zm44-5c3-10 18-7 20 5 2 5-2 8-8 8-9 0-15-3-12-13Z"/>
+        <path fill="none" d="m23 65 2 4m5-6 1 4m38-4-1 4m7-2-2 4"/>
+      </g>
+    </symbol>
+
+    <symbol id="squirrel" viewBox="0 0 88 84">
+      <g stroke="#794f34" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+        <path fill="url(#ginger)" d="M44 68c9-10 6-19 6-30 0-15 12-26 25-21 14 6 14 26 1 33-10 5-13 9-12 17 2 9-10 12-20 1Z"/>
+        <path fill="none" stroke="#bd8152" d="M57 51c1-9 2-24 12-25 9 0 11 10 4 15m-5-5q5-5 7-2"/>
+        <path fill="#e9ad74" d="M30 47c14 2 24 12 23 21-2 10-26 11-34 7-8-4 2-20 11-28Z"/>
+        <path fill="url(#milk)" stroke="none" d="M31 53q11 4 9 14-2 9-16 7-7-8 7-21Z"/>
+        <path fill="url(#ginger)" d="m21 26 1-12q1-5 5-1l7 10q5 0 8 3l7-10q4-4 5 2l-1 14q9 13-3 20c-10 7-29 5-35-3-4-6-2-17 6-23Z"/>
+        <path fill="#f3d3a9" stroke="none" d="M21 42q7-4 15 2 3 8-3 10-10 1-16-5Z"/>
+        <circle cx="34" cy="34" r="2.7" fill="#684333" stroke="none"/>
+        <path fill="#835843" d="M16 42q4-3 7 0-2 4-5 3Z"/>
+        <path fill="#bd905d" d="M8 56c-3-3-1-7 3-9 5-2 9 0 11 4l-1 9q-3 8-8 5Z"/>
+        <path fill="#e5b982" d="M7 53c-2-5 4-10 10-8 4 1 6 4 6 7Z"/>
+        <path fill="none" d="m13 45 1-3m11 17q-7-4-9 0-2 6 10 7m0 9q8-3 12 0"/>
+      </g>
+    </symbol>
+
+    <symbol id="waving-cat" viewBox="0 0 96 84">
+      <g stroke="#74513a" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+        <path fill="url(#milk)" d="M26 49c-8 2-16-4-19-16-1-4 2-7 5-5-1-6 3-7 6-3 1-5 5-3 6 1 3-2 7 1 5 6l-2 6 8 5Z"/>
+        <path fill="#eab3a3" stroke="none" d="M12 34q3-4 9 0 1 5-4 6-5-1-5-6Z"/>
+        <path fill="url(#ginger)" d="m30 33-4-17q-1-5 4-3l16 10q11-3 22 0l14-12q4-3 4 3l-1 21c8 6 10 18 1 26-7 7-19 10-35 9-17-1-29-9-28-22 0-6 3-11 7-15Z"/>
+        <path fill="#edb5a5" stroke="none" d="m31 19 10 7-9 5Zm50-2-1 14-7-7Z"/>
+        <path fill="#fff5e3" stroke="none" d="M53 32c-1 10-6 10-10 12-14 1-15 11-7 18 10 10 35 10 47 0 7-8 3-15-8-18-4-1-11-1-15-12Z"/>
+        <path fill="#ae7449" stroke="none" d="m48 24 5 12-8-10Zm16-1-2 13 7-11Zm21 22-9 3 7-8Z"/>
+        <path fill="none" d="M38 47q3-4 7 0m26 0q3-4 7 0m-20 9q-5 7-8 1m8-1q4 7 8 1m18-4 6 1m-7 4 5 2"/>
+        <path fill="#ab6a59" stroke="none" d="M54 52q4-3 8 0l-4 4Z"/>
+        <path fill="url(#milk)" d="M65 67c4-8 17-8 20 0 3 8-4 12-13 11-5 0-10-4-7-11Z"/>
+        <path fill="none" d="m72 69 1 4m5-4 1 4"/>
+      </g>
+    </symbol>
+
+    <symbol id="panda" viewBox="0 0 88 76">
+      <g stroke="#5a483c" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round">
+        <circle cx="20" cy="19" r="12" fill="#57504c"/>
+        <circle cx="68" cy="19" r="12" fill="#57504c"/>
+        <path fill="url(#milk)" d="M9 39c0-19 15-29 35-29s35 10 35 29c0 16-15 26-35 26S9 55 9 39Z"/>
+        <path fill="#57504c" d="M20 36c4-8 14-10 16-3 3 7-4 15-10 15-6 0-9-6-6-12Zm48 0c-4-8-14-10-16-3-3 7 4 15 10 15 6 0 9-6 6-12Z"/>
+        <circle cx="31" cy="36" r="2.3" fill="#fff8ec" stroke="none"/>
+        <circle cx="57" cy="36" r="2.3" fill="#fff8ec" stroke="none"/>
+        <path fill="#5a483c" d="M40 46q4-3 8 0-2 4-4 4t-4-4Z"/>
+        <path fill="none" d="M44 50v3m-5 1q3 3 5-1 3 4 6 1"/>
+        <path fill="#eab3aa" stroke="none" d="M15 49q5-3 10 1-4 5-10 1Zm58 0q-5-3-10 1 4 5 10 1Z"/>
+        <path fill="#57504c" d="M14 60c0-8 10-11 17-5 8 7 4 16-6 16-7 0-12-4-11-11Zm60 0c0-8-10-11-17-5-8 7-4 16 6 16 7 0 12-4 11-11Z"/>
+      </g>
+    </symbol>
+
+    <symbol id="paw" viewBox="0 0 48 45">
+      <g fill="#d69c70" stroke="#8b6344" stroke-width="2.3">
+        <ellipse cx="9" cy="17" rx="4.1" ry="6" transform="rotate(-26 9 17)"/>
+        <ellipse cx="18" cy="10" rx="4.1" ry="6" transform="rotate(-10 18 10)"/>
+        <ellipse cx="29" cy="10" rx="4.1" ry="6" transform="rotate(11 29 10)"/>
+        <ellipse cx="39" cy="17" rx="4.1" ry="6" transform="rotate(25 39 17)"/>
+        <path d="M11 31c1-4 6-9 9-11 4-3 7-1 10 2 5 4 8 8 7 12-1 6-7 7-12 4-4-3-6 2-11 0-3-1-4-4-3-7Z"/>
+      </g>
+    </symbol>
+  </defs>
+
+  <use href="#sleeping-cat" width="192" height="72"/>
+  <use href="#puppy" x="192" width="98" height="80"/>
+  <use href="#squirrel" x="290" width="88" height="84"/>
+  <use href="#waving-cat" x="378" width="96" height="84"/>
+  <use href="#panda" x="474" width="88" height="76"/>
+  <use href="#paw" x="562" width="48" height="45"/>
+</svg>

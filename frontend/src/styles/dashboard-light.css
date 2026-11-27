@@ -6,11 +6,35 @@
     display: none;
   }
 
+  .aw-cream-card {
+    container-type: inline-size;
+  }
+
+  .aw-cream-card-heading {
+    min-block-size: 32px;
+
+    > h2 {
+      font-size: 0.875rem;
+    }
+
+    > h2 > svg {
+      color: var(--color-primary);
+    }
+  }
+
+  .aw-cream-card-art {
+    display: none;
+    flex: none;
+    inline-size: 48px;
+    block-size: 32px;
+    margin-inline-start: auto;
+  }
+
   .aw-core-card {
     background-image: radial-gradient(
       600px circle at 0 0,
-      rgba(245, 158, 11, 0.09),
-      transparent 45%
+      color-mix(in srgb, var(--accent-amber-soft) 52%, transparent),
+      transparent 52%
     );
 
     &[data-actions-open="true"] {
@@ -21,6 +45,11 @@
   .aw-core-header {
     flex-wrap: wrap;
     align-items: center;
+  }
+
+  .aw-core-status > h2 {
+    font-size: 0.9375rem;
+    font-weight: 700;
   }
 
   .aw-core-action-cluster {
@@ -107,7 +136,11 @@
   }
 
   .usage-fill {
-    background: linear-gradient(90deg, var(--accent-amber), #fbbf24);
+    background: linear-gradient(
+      90deg,
+      var(--accent-amber),
+      var(--button-primary-bg)
+    );
     box-shadow: none;
   }
 
@@ -187,6 +220,11 @@
 
   .ip-hero {
     background: transparent;
+    background-image: radial-gradient(
+      ellipse at center,
+      var(--bg-hover),
+      transparent 78%
+    );
 
     &:hover:not(:disabled) {
       background: var(--bg-hover);
@@ -376,6 +414,12 @@
 
   .aw-proxy-initial {
     border-radius: var(--radius-thumb);
+  }
+}
+
+@container (min-width: 14rem) {
+  :root[data-theme="light"] .aw-dashboard .aw-cream-card-art {
+    display: block;
   }
 }
 

@@ -11,6 +11,7 @@ import {
 import { writeClipboardText } from "@/utils/clipboard";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import FlagText from "@/components/ui/FlagText.vue";
 import AnimatedMetric from "@/components/ui/AnimatedMetric.vue";
 import {
@@ -229,13 +230,16 @@ onBeforeUnmount(() => {
 <template>
   <article
     v-spotlight
-    class="ip-card aw-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
+    class="ip-card aw-card aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="topographic" />
-    <header class="mb-3 flex items-center justify-between gap-3">
+    <header
+      class="aw-cream-card-heading mb-3 flex items-center justify-between gap-3"
+    >
       <h2 class="flex items-center gap-2 font-semibold">
         <Globe2 :size="16" class="text-[var(--text-secondary)]" />IP 地址
       </h2>
+      <CreamSticker kind="puppy" class="aw-cream-card-art" />
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingIPs"
@@ -335,13 +339,16 @@ onBeforeUnmount(() => {
   </article>
   <section
     v-spotlight
-    class="aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+    class="aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="topology" />
-    <div class="mb-4 flex items-center justify-between gap-3">
+    <div
+      class="aw-cream-card-heading mb-4 flex items-center justify-between gap-3"
+    >
       <h2 class="flex items-center gap-2 font-semibold">
         <Wifi :size="16" class="text-[var(--text-secondary)]" />访问检查
       </h2>
+      <CreamSticker kind="squirrel" class="aw-cream-card-art" />
       <button
         class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
         :disabled="refreshingAccess"

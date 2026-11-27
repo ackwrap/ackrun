@@ -157,22 +157,33 @@ class _ProbeCardState extends State<_ProbeCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _PanelLabel(
-                        addresses ? Icons.public_rounded : Icons.wifi_rounded,
-                        addresses ? 'IP 地址' : '访问检查',
+                LayoutBuilder(
+                  builder: (context, size) => Row(
+                    children: [
+                      Expanded(
+                        child: _PanelLabel(
+                          addresses ? Icons.public_rounded : Icons.wifi_rounded,
+                          addresses ? 'IP 地址' : '访问检查',
+                        ),
                       ),
-                    ),
-                    AckwrapIconAction(
-                      label: addresses ? '刷新 IP 地址' : '执行访问检查',
-                      icon: Icons.refresh_rounded,
-                      size: AckwrapButtonSize.small,
-                      variant: AckwrapButtonVariant.ghost,
-                      onPressed: _loading ? null : _refresh,
-                    ),
-                  ],
+                      if (!t.dark &&
+                          size.maxWidth >=
+                              MediaQuery.textScalerOf(context).scale(204))
+                        AckwrapCreamSticker(
+                          addresses
+                              ? CreamSticker.puppy
+                              : CreamSticker.squirrel,
+                          width: addresses ? 44 : 35,
+                        ),
+                      AckwrapIconAction(
+                        label: addresses ? '刷新 IP 地址' : '执行访问检查',
+                        icon: Icons.refresh_rounded,
+                        size: AckwrapButtonSize.small,
+                        variant: AckwrapButtonVariant.ghost,
+                        onPressed: _loading ? null : _refresh,
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 if (addresses)
@@ -260,12 +271,24 @@ class _ProbeCardState extends State<_ProbeCard> {
       ),
     );
     final radius = BorderRadius.circular(t.radiusMedium);
+    final highlightedHero = t.dark
+        ? hero
+        : Ink(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: RadialGradient(
+                radius: .8,
+                colors: [t.rowHover, t.rowHover.withValues(alpha: 0)],
+              ),
+            ),
+            child: hero,
+          );
     return [
       Material(
         color: t.dark ? t.inset : Colors.transparent,
         borderRadius: radius,
         child: address == null
-            ? hero
+            ? highlightedHero
             : Tooltip(
                 message: '$address\n$summary\n点击复制 IP',
                 excludeFromSemantics: true,
@@ -273,7 +296,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                   borderRadius: radius,
                   hoverColor: t.dark ? null : t.rowHover,
                   onTap: () => _copy(address),
-                  child: hero,
+                  child: highlightedHero,
                 ),
               ),
       ),

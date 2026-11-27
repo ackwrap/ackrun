@@ -172,7 +172,11 @@ class _TrafficPanelState extends State<TrafficPanel> {
                     mainAxisSize: MainAxisSize.min,
                     spacing: 8,
                     children: [
-                      const Icon(Icons.speed_rounded, size: 15),
+                      Icon(
+                        Icons.speed_rounded,
+                        color: t.dark ? null : t.accent,
+                        size: 15,
+                      ),
                       Text('运行统计', style: theme.textTheme.titleSmall),
                     ],
                   ),
@@ -182,6 +186,13 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: t.warning,
                       ),
+                    ),
+                  if (!t.dark &&
+                      constraints.maxWidth >=
+                          scale.scale(phase == '实时更新' ? 204 : 260))
+                    const AckwrapCreamSticker(
+                      CreamSticker.wavingCat,
+                      width: 41,
                     ),
                 ],
               ),

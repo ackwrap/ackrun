@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { Check, ChevronRight, Layers, Search, X } from "lucide-vue-next";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { getClashClient, type ProxyMap } from "@/services/clash";
 import {
@@ -99,10 +100,12 @@ watch(
 
 <template>
   <section
-    class="aw-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
+    class="aw-card aw-cream-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
     aria-label="策略组"
   >
-    <div class="mb-3 flex h-8 shrink-0 items-center justify-between gap-2">
+    <div
+      class="aw-cream-card-heading mb-3 flex h-8 shrink-0 items-center justify-between gap-2"
+    >
       <h2 class="flex shrink-0 items-center gap-2 text-xs font-semibold">
         <Layers :size="16" class="text-[var(--text-secondary)]" />策略组<span
           class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
@@ -110,6 +113,11 @@ watch(
         >
       </h2>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <CreamSticker
+          v-if="!groupSearchOpen && !error"
+          kind="panda"
+          class="aw-cream-card-art"
+        />
         <button
           v-if="error"
           class="text-xs text-[var(--color-primary)]"

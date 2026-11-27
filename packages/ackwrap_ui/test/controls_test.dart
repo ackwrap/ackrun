@@ -77,7 +77,7 @@ void main() {
           primary.backgroundColor?.resolve({}),
           brightness == Brightness.dark
               ? const Color(0xffff913f)
-              : const Color(0xfff59e0b),
+              : const Color(0xffe9a46d),
         );
         expect(
           primary.backgroundColor?.resolve({WidgetState.hovered}),

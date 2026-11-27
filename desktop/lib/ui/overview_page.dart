@@ -83,10 +83,11 @@ class _PanelLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final t = AckwrapTokens.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: theme.colorScheme.outline),
+        Icon(icon, size: 16, color: t.dark ? t.tertiary : t.accent),
         const SizedBox(width: 7),
         Flexible(
           child: Text(
@@ -154,10 +155,7 @@ class _UsageStrip extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [
-                      t.amber,
-                      t.dark ? t.warning : const Color(0xfffbbf24),
-                    ],
+                    colors: [t.amber, t.dark ? t.warning : t.buttonPrimary],
                   ),
                   borderRadius: BorderRadius.circular(999),
                   boxShadow: [

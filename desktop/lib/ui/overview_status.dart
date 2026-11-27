@@ -40,8 +40,8 @@ class _CoreControlPanel extends StatelessWidget {
                   center: Alignment.topLeft,
                   radius: 1.5,
                   colors: [
-                    t.amber.withValues(alpha: .09),
-                    t.amber.withValues(alpha: 0),
+                    t.amberSoft.withValues(alpha: .52),
+                    t.amberSoft.withValues(alpha: 0),
                   ],
                 ),
               ),

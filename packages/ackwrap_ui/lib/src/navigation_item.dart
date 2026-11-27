@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'cream_sticker.dart';
 import 'tokens.dart';
 
 /// A navigational row for a sidebar, rail or drawer, without owning a route.
@@ -39,7 +40,7 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
     final selected = widget.selected;
     final showLabel = widget.showLabel;
     final foreground = selected ? t.sidebarActiveText : t.sidebarText;
-    final marker = t.dark ? const Color(0xffffd29d) : t.amber;
+    final marker = t.dark ? const Color(0xffffd29d) : t.accent;
     return Semantics(
       label: showLabel ? null : widget.label,
       selected: selected,
@@ -85,8 +86,8 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                     borderRadius: corners,
                     border: _focusVisible
                         ? Border.all(color: t.accent, width: 1.5)
-                        : selected && t.dark
-                        ? Border.all(color: const Color(0xff56616c))
+                        : selected
+                        ? Border.all(color: t.sidebarActiveBorder)
                         : null,
                   ),
                   child: ConstrainedBox(
@@ -144,6 +145,11 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                     ),
                                   ),
                                 ),
+                                if (selected && !t.dark)
+                                  const AckwrapCreamSticker(
+                                    CreamSticker.paw,
+                                    width: 15,
+                                  ),
                               ],
                             ],
                           ),

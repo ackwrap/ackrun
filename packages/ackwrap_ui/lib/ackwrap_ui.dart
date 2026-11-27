@@ -1,5 +1,6 @@
 export 'src/action.dart';
 export 'src/choice.dart';
+export 'src/cream_sticker.dart';
 export 'src/dialog.dart';
 export 'src/field.dart';
 export 'src/feedback.dart';

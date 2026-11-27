@@ -11,6 +11,7 @@ import AnimatedMetric from "@/components/ui/AnimatedMetric.vue";
 import MetricSparkline from "@/components/ui/MetricSparkline.vue";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { appendTrafficSample } from "@/utils/metricMotion";
 
 const props = defineProps<{
@@ -118,10 +119,12 @@ onBeforeUnmount(stop);
 <template>
   <article
     v-spotlight
-    class="runtime-card aw-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
+    class="runtime-card aw-card aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="dots" />
-    <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <header
+      class="aw-cream-card-heading mb-3 flex flex-wrap items-center justify-between gap-2"
+    >
       <h2 class="flex items-center gap-2 text-sm font-semibold">
         <Gauge :size="15" />运行统计
       </h2>
@@ -137,6 +140,7 @@ onBeforeUnmount(stop);
       >
         <Activity :size="12" />{{ status }}
       </span>
+      <CreamSticker kind="waving-cat" class="aw-cream-card-art" />
     </header>
     <dl class="grid flex-1 grid-cols-2 gap-2">
       <div

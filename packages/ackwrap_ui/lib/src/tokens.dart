@@ -50,49 +50,50 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   double get radiusMode => radiusSmall;
   double get radiusModeTrack => radiusMedium;
 
-  Color get amber => _color(0xffff8c38, 0xfff59e0b);
-  Color get amberSoft => _color(0x24ff8c38, 0xfffef3c7);
-  Color get download => _color(0xff55adff, 0xff3b82f6);
-  Color get accent => _color(0xffff8c38, 0xff9a5308);
-  Color get accentHover => _color(0xffffa45e, 0xff92400e);
+  Color get amber => _color(0xffff8c38, 0xffd78345);
+  Color get amberSoft => _color(0x24ff8c38, 0xfff8dfba);
+  Color get download => _color(0xff55adff, 0xff5285b8);
+  Color get accent => _color(0xffff8c38, 0xff995120);
+  Color get accentHover => _color(0xffffa45e, 0xff753e1f);
   Color get accentWash => amberSoft;
-  Color get accentBorder => _color(0x61ff8c38, 0x42b45309);
-  Color get buttonPrimary => _color(0xffff913f, 0xfff59e0b);
-  Color get buttonPrimaryHover => _color(0xffffa45e, 0xffe89108);
-  Color get buttonPrimaryPressed => _color(0xffed7b2b, 0xffdd8104);
-  Color get buttonText => _color(0xff24170d, 0xff0f172a);
-  Color get buttonFill => _color(0xff242527, 0xfff1f5f9);
-  Color get buttonHover => _color(0xff303134, 0xffe8edf3);
+  Color get accentBorder => _color(0x61ff8c38, 0x4d995120);
+  Color get buttonPrimary => _color(0xffff913f, 0xffe9a46d);
+  Color get buttonPrimaryHover => _color(0xffffa45e, 0xffe29a5f);
+  Color get buttonPrimaryPressed => _color(0xffed7b2b, 0xffdc9257);
+  Color get buttonText => _color(0xff24170d, 0xff483122);
+  Color get buttonFill => _color(0xff242527, 0xfff6ebdd);
+  Color get buttonHover => _color(0xff303134, 0xfff1e1ce);
   Color get dangerText => _color(0xff281215, 0xffffffff);
-  Color get success => _color(0xffa1e88d, 0xff15803d);
-  Color get successWash => _color(0x1f80d666, 0xffdcfce7);
-  Color get warning => _color(0xffffc05a, 0xffb45309);
-  Color get error => _color(0xffff858c, 0xffb91c1c);
+  Color get success => _color(0xffa1e88d, 0xff346337);
+  Color get successWash => _color(0x1f80d666, 0xffe7f1de);
+  Color get warning => _color(0xffffc05a, 0xff834515);
+  Color get error => _color(0xffff858c, 0xffa13431);
   Color get errorWash =>
-      dark ? error.withValues(alpha: .12) : const Color(0xfffee2e2);
+      dark ? error.withValues(alpha: .12) : const Color(0xfffae4df);
 
-  Color get base => _color(0xff101113, 0xfff6f8fa);
-  Color get card => _color(0xff191a1c, 0xffffffff);
-  Color get inset => _color(0xff232426, 0xfff1f5f9);
-  Color get elevated => _color(0xff202123, 0xffffffff);
-  Color get sidebar => _color(0xff111214, 0xfff8fafc);
-  Color get sidebarHover => _color(0xff202123, 0xfff1f5f9);
-  Color get sidebarActive => _color(0xff422f23, 0x0d0f172a);
-  Color get sidebarText => _color(0xffdddddf, 0xff475569);
+  Color get base => _color(0xff101113, 0xfffbf4e8);
+  Color get card => _color(0xff191a1c, 0xfffffdfa);
+  Color get inset => _color(0xff232426, 0xfff6ebdd);
+  Color get elevated => _color(0xff202123, 0xfffffdfa);
+  Color get sidebar => _color(0xff111214, 0xfffff9ef);
+  Color get sidebarHover => _color(0xff202123, 0xfff6ebdd);
+  Color get sidebarActive => _color(0xff422f23, 0xfff7e5cd);
+  Color get sidebarActiveBorder => _color(0xff56616c, 0xffd8ad84);
+  Color get sidebarText => _color(0xffdddddf, 0xff654d3e);
   Color get sidebarActiveText => text;
-  Color get rowHover => _color(0xff2b2c2f, 0xfff8fafc);
-  Color get overlay => _color(0xad000000, 0x3d0f172a);
-  Color get text => _color(0xfff5f5f6, 0xff0f172a);
-  Color get secondary => _color(0xffceced1, 0xff475569);
-  Color get tertiary => _color(0xff9b9ca1, 0xff5e6d82);
-  Color get disabled => _color(0xff6d6e73, 0xff94a3b8);
-  Color get border => _color(0x17ffffff, 0xffe2e8f0);
-  Color get line => _color(0x0effffff, 0xfff1f5f9);
+  Color get rowHover => _color(0xff2b2c2f, 0xfffcf3e6);
+  Color get overlay => _color(0xad000000, 0x3d483122);
+  Color get text => _color(0xfff5f5f6, 0xff483122);
+  Color get secondary => _color(0xffceced1, 0xff654d3e);
+  Color get tertiary => _color(0xff9b9ca1, 0xff775b47);
+  Color get disabled => _color(0xff6d6e73, 0xffa28a77);
+  Color get border => _color(0x17ffffff, 0xffe7d2b9);
+  Color get line => _color(0x0effffff, 0xffefe1d0);
   Color get sidebarDivider => dark ? line : border;
-  Color get cardBorder => _color(0x17ffffff, 0x120f172a);
+  Color get cardBorder => _color(0x17ffffff, 0xffe0c6aa);
 
-  Color get pageScrollThumb => _color(0xff606061, 0xff94a3b8);
-  Color get insetScrollThumb => _color(0xff484748, 0xffcbd5e1);
+  Color get pageScrollThumb => _color(0xff606061, 0xffa28a77);
+  Color get insetScrollThumb => _color(0xff484748, 0xffdcc4ab);
 
   List<BoxShadow> get cardShadows => dark
       ? const [
@@ -104,20 +105,19 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
         ]
       : const [
           BoxShadow(
-            color: Color(0x0a0f172a),
+            color: Color(0x0f633b1b),
             offset: Offset(0, 1),
             blurRadius: 2,
           ),
           BoxShadow(
-            color: Color(0x050f172a),
+            color: Color(0x0d633b1b),
             offset: Offset(0, 4),
             blurRadius: 12,
           ),
         ];
 
   static const thumbShadows = [
-    BoxShadow(color: Color(0x140f172a), offset: Offset(0, 1), blurRadius: 3),
-    BoxShadow(color: Color(0x0a0f172a), offset: Offset(0, 1), blurRadius: 1),
+    BoxShadow(color: Color(0x21633b1b), offset: Offset(0, 1), blurRadius: 3),
   ];
 
   /// Chrome paints text fields with a border, but native selects without one

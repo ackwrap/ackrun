@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
   LayoutDashboard,
@@ -17,12 +17,16 @@ import {
   ChevronDown,
   SquareTerminal,
 } from "lucide-vue-next";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 const props = withDefaults(
   defineProps<{ collapsed: boolean; mobileOpen?: boolean }>(),
   { mobileOpen: false },
 );
 const emit = defineEmits<{ toggle: []; close: [] }>();
 const route = useRoute();
+const activePath = computed(() =>
+  route.path === "/control" ? "/" : route.path,
+);
 const advancedOpen = ref(route.path.startsWith("/advanced"));
 const items = [
   ["控制面板", LayoutDashboard, "/"],
@@ -80,17 +84,22 @@ function toggleAdvanced() {
         :key="path"
         :to="path"
         class="aw-nav-item focus-ring flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
-        :data-active="$route.path === path"
+        :data-active="activePath === path"
+        :aria-current="activePath === path ? 'page' : undefined"
         :class="[
-          $route.path !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
+          activePath !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
           collapsed && 'lg:justify-center lg:px-0',
         ]"
         @click="$emit('close')"
-        ><component :is="icon" :size="18" /><span
-          :class="collapsed ? 'lg:hidden' : ''"
-          >{{ label }}</span
-        ></RouterLink
       >
+        <component :is="icon" :size="18" />
+        <span :class="collapsed ? 'lg:hidden' : ''">{{ label }}</span>
+        <CreamSticker
+          v-if="activePath === path && (!collapsed || mobileOpen)"
+          kind="paw"
+          class="aw-cream-nav-art"
+        />
+      </RouterLink>
       <div>
         <button
           class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"

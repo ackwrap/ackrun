@@ -4,6 +4,7 @@ import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
@@ -128,7 +129,15 @@ onBeforeUnmount(() => {
         >
           <Menu :size="18" />
         </button>
-        <div class="hidden w-5 lg:block" />
+        <div
+          v-if="theme === 'light' && ['/', '/control'].includes($route.path)"
+          class="aw-cream-heading"
+          aria-hidden="true"
+        >
+          <span>控制面板</span>
+          <CreamSticker kind="sleeping-cat" class="aw-cream-banner-art" />
+        </div>
+        <div v-else class="hidden w-5 lg:block" />
         <div
           class="aw-header-info ml-auto flex items-center gap-2 text-sm sm:gap-3"
         >

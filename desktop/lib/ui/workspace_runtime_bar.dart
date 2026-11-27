@@ -128,7 +128,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
               child,
             ],
           );
-    return ConstrainedBox(
+    final bar = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 62),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
@@ -141,6 +141,37 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 icon: Icons.menu_rounded,
                 size: AckwrapButtonSize.large,
                 onPressed: open,
+              ),
+            if (!t.dark && session.page == DesktopPage.overview)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: width >= 1024 ? 252 : 112,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    Flexible(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          '控制面板',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: width >= 1024 ? 20 : 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (width >= 1024)
+                      const AckwrapCreamSticker(
+                        CreamSticker.sleepingCat,
+                        width: 128,
+                      ),
+                  ],
+                ),
               ),
             Expanded(
               child: Wrap(
@@ -221,16 +252,15 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                       mainAxisSize: MainAxisSize.min,
                       spacing: 8,
                       children: [
-                        if (t.dark)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: session.realtimeLive
-                                  ? t.success
-                                  : t.tertiary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const SizedBox.square(dimension: 8),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: session.realtimeLive
+                                ? t.success
+                                : (t.dark ? t.tertiary : t.disabled),
+                            shape: BoxShape.circle,
                           ),
+                          child: const SizedBox.square(dimension: 8),
+                        ),
                         Text(
                           session.realtimeLive ? '已连接' : '连接中',
                           style: t.dark
@@ -251,5 +281,14 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
         ),
       ),
     );
+    return t.dark
+        ? bar
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.sidebar,
+              border: Border(bottom: BorderSide(color: t.sidebarDivider)),
+            ),
+            child: bar,
+          );
   }
 }
