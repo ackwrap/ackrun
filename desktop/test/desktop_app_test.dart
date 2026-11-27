@@ -1,19 +1,115 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
+import 'package:ackwrap_desktop/ui/window_title_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('English desktop saves the next launch language locally', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('ackwrap-language-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/language');
+    final preference = DesktopLanguagePreference(file);
+    initializeDesktopLanguage(const [Locale('en', 'GB')]);
+    addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+    final windowCalls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+      windowCalls.add(call);
+      return call.method == 'enableCustomCaption' ? false : null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+    );
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _DashboardFakeApi();
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:18080',
+        apiFactory: (_, _) => api,
+        languagePreference: preference,
+        requestCustomCaption: true,
+        probe: (_) async => (address: null, details: null, milliseconds: null),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Dashboard'), findsWidgets);
+    expect(find.text('Stopped'), findsWidgets);
+    expect(
+      windowCalls.first,
+      isMethodCall(
+        'setTrayLabels',
+        arguments: {'open': 'Open Ackwrap', 'quit': 'Exit Ackwrap Desktop'},
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('desktop-nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Display language'), findsOneWidget);
+    final language = find.byKey(const ValueKey('desktop-language'));
+    await tester.ensureVisible(language);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    expect(find.text('English'), findsWidgets);
+    await tester.tap(find.text('简体中文').hitTestable().last);
+    for (
+      var attempt = 0;
+      attempt < 25 && preference.preferred == null;
+      attempt++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final reloaded = DesktopLanguagePreference(file);
+      await reloaded.load();
+      expect(reloaded.preferred, const Locale('zh'));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Display language'), findsOneWidget);
+    tester.view.physicalSize = const Size(430, 820);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'desktop locale uses preference, system match, then English fallback',
+    () {
+      addTearDown(() => initializeDesktopLanguage(const [Locale('zh')]));
+      initializeDesktopLanguage(const [Locale('zh', 'CN')]);
+      expect(desktopLocale, const Locale('zh'));
+      expect(strings.languageSetting, '显示语言');
+      initializeDesktopLanguage(const [Locale('fr')]);
+      expect(desktopLocale, const Locale('en'));
+      initializeDesktopLanguage(const [
+        Locale('en'),
+      ], preferred: const Locale('zh'));
+      expect(strings.languageSetting, '显示语言');
+      expect(desktopLocaleForTag('invalid'), isNull);
+    },
+  );
+
   testWidgets('loads overview and serializes core commands through readback', (
     tester,
   ) async {

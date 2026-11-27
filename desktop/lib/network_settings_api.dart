@@ -10,16 +10,16 @@ enum NetworkOption {
 }
 
 enum NetworkCoreStatus {
-  noConfig('no_config', '无配置'),
-  stopped('stopped', '已停止'),
-  starting('starting', '启动中'),
-  running('running', '运行中'),
-  stopping('stopping', '停止中'),
-  error('error', '异常'),
-  notInstalled('not_installed', '未安装');
+  noConfig('no_config'),
+  stopped('stopped'),
+  starting('starting'),
+  running('running'),
+  stopping('stopping'),
+  error('error'),
+  notInstalled('not_installed');
 
-  const NetworkCoreStatus(this.wire, this.label);
-  final String wire, label;
+  const NetworkCoreStatus(this.wire);
+  final String wire;
 
   static NetworkCoreStatus? parse(Object? wire) =>
       values.where((status) => status.wire == wire).firstOrNull;
@@ -27,18 +27,36 @@ enum NetworkCoreStatus {
   bool get transitioning => this == starting || this == stopping;
   bool get permitsChanges =>
       this == stopped || this == noConfig || this == error;
+
+  String get label => switch (this) {
+    noConfig => strings.noConfiguration,
+    stopped => strings.stopped,
+    starting => strings.starting,
+    running => strings.running,
+    stopping => strings.stopping,
+    error => strings.error,
+    notInstalled => strings.notInstalled,
+  };
 }
 
 enum LocalTrafficProtectionState {
-  unsupported('当前后端不支持'),
-  disabled('未开启'),
-  protected('系统阻断规则已核验'),
-  blocking('正在阻断直连，等待核心恢复'),
-  paused('已手动停止核心，下次启动时恢复保护'),
-  error('核验异常');
+  unsupported,
+  disabled,
+  protected,
+  blocking,
+  paused,
+  error;
 
-  const LocalTrafficProtectionState(this.label);
-  final String label;
+  const LocalTrafficProtectionState();
+
+  String get label => switch (this) {
+    unsupported => strings.currentBackendNotSupported,
+    disabled => strings.unopened,
+    protected => strings.systemBlockingRulesVerified,
+    blocking => strings.blockingWhileCoreRecovers,
+    paused => strings.protectionPausedAfterManualStop,
+    error => strings.verificationFailed,
+  };
 }
 
 typedef LocalTrafficProtection = ({
@@ -242,11 +260,17 @@ extension NetworkSettingsApi on DesktopSettingsApi {
           },
           systemDns: switch (data['system_dns']) {
             {'status': 'verified'} => (
-              label: '本机 TUN DNS 配置已核验',
+              label: strings.localTunDnsVerified,
               isError: false,
             ),
-            {'status': 'inactive'} => (label: '当前实例未接管本机 DNS', isError: false),
-            {'status': 'error'} => (label: '无法确认本机 TUN DNS', isError: true),
+            {'status': 'inactive'} => (
+              label: strings.localDnsNotTakenOver,
+              isError: false,
+            ),
+            {'status': 'error'} => (
+              label: strings.localTunDnsUnverified,
+              isError: true,
+            ),
             _ => null,
           },
         );
@@ -263,15 +287,24 @@ extension NetworkSettingsApi on DesktopSettingsApi {
     required bool dnsmasq,
   }) {
     if (!dnsmasq && status == 'verified' && message == '本机 TUN 接口和配置地址已核验') {
-      return (label: '网卡已启用，地址与运行配置一致', isError: false);
+      return (label: strings.tunInterfaceMatchesConfiguration, isError: false);
     }
     // Only fixed backend messages are safe to show. Never echo raw firewall
     // errors, device addresses, interface names, or request details.
     final fallback = switch (status) {
-      'inactive' => dnsmasq ? '当前实例未接管 dnsmasq' : '当前实例没有 TUN 入站',
-      'verified' => dnsmasq ? '后端已核验 dnsmasq 转发配置' : 'TUN 检查通过',
-      'error' => dnsmasq ? '无法确认 dnsmasq 接管' : '无法确认 TUN 接管',
-      _ => '未核验，可刷新网络状态',
+      'inactive' =>
+        dnsmasq
+            ? strings.currentInstanceDidNotTakeOver
+            : strings.currentInstanceDoesNotHaveTun,
+      'verified' =>
+        dnsmasq
+            ? strings.backendVerifiedDnsmasqForwardingConfiguration
+            : strings.tunCheckPass,
+      'error' =>
+        dnsmasq
+            ? strings.unableToConfirmDnsmasqTakeover
+            : strings.unableToConfirmTunTakeover,
+      _ => strings.networkNotVerified,
     };
     const safeLabels = {
       'unknown': {

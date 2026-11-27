@@ -16,7 +16,7 @@ class _SshTerminalPane extends StatefulWidget {
 
 class _SshTerminalPaneState extends State<_SshTerminalPane> {
   final _view = GlobalKey<TerminalViewState>();
-  final _focus = FocusNode(debugLabel: 'SSH 终端');
+  final _focus = FocusNode(debugLabel: strings.sshTerminal);
   final _scroll = ScrollController();
   late final _SshTerminalIme _ime;
   late final _selection = _SshTerminalSelection(widget.terminal);
@@ -91,7 +91,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '无法访问系统剪贴板。',
+          strings.clipboardUnavailable,
           kind: AckwrapToastKind.error,
         );
       }
@@ -188,7 +188,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
             onPressed: _selection.selection == null
                 ? null
                 : () => _invoke(CopySelectionTextIntent.copy),
-            child: const Text('复制'),
+            child: Text(strings.copy),
           ),
         ),
         MenuItemButton(
@@ -203,7 +203,7 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
                   const PasteTextIntent(SelectionChangedCause.toolbar),
                 )
               : null,
-          child: const Text('粘贴'),
+          child: Text(strings.paste),
         ),
         MenuItemButton(
           focusNode: _selectAllFocus,
@@ -213,14 +213,14 @@ class _SshTerminalPaneState extends State<_SshTerminalPane> {
             control: true,
           ),
           onPressed: _selection.selectAll,
-          child: const Text('全选'),
+          child: Text(strings.selectAll),
         ),
         Divider(height: 9, color: tokens.line),
         Builder(
           builder: (_) => MenuItemButton(
             leadingIcon: const Icon(Icons.cleaning_services_outlined, size: 16),
             onPressed: widget.terminal.canClearScreen ? _clearScreen : null,
-            child: const Text('清屏'),
+            child: Text(strings.clearScreen),
           ),
         ),
       ],

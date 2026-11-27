@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 class ProxyGroupsPage extends StatefulWidget {
   const ProxyGroupsPage({super.key, required this.session});
@@ -22,7 +23,7 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
     final session = widget.session;
     if (!session.isOnline || session.runtime?.isRunning != true) {
       return AckwrapEmptyState(
-        message: '启动核心后可查看和切换策略组。',
+        message: strings.startsCoreToViewAndSwitch,
         icon: Icons.layers_outlined,
         loading: session.status == ConnectionStatus.checking,
       );
@@ -32,7 +33,10 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
     }
     final groups = session.groups;
     if (groups == null) {
-      return const AckwrapEmptyState(message: '正在读取策略组…', loading: true);
+      return AckwrapEmptyState(
+        message: strings.readingPolicyGroup,
+        loading: true,
+      );
     }
     final term = _query.trim().toLowerCase();
     bool matches(String name) => name.toLowerCase().contains(term);
@@ -52,8 +56,8 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
             children: [
               TextField(
                 onChanged: (value) => setState(() => _query = value),
-                decoration: const InputDecoration(
-                  hintText: '搜索策略组或成员',
+                decoration: InputDecoration(
+                  hintText: strings.searchProxyGroupOrMember,
                   prefixIcon: Icon(Icons.search_rounded, size: 19),
                 ),
               ),
@@ -61,12 +65,14 @@ class _ProxyGroupsPageState extends State<ProxyGroupsPage> {
               if (session.pendingAction case final action?)
                 LinearProgressIndicator(
                   minHeight: 2,
-                  semanticsLabel: '正在$action',
+                  semanticsLabel: strings.inProgress(action.toString()),
                 ),
               Expanded(
                 child: results.isEmpty
                     ? AckwrapEmptyState(
-                        message: groups.isEmpty ? '当前配置没有策略组。' : '没有匹配的策略组。',
+                        message: groups.isEmpty
+                            ? strings.thereNoProxyGroupForCurrent
+                            : strings.noProxyGroupMatches,
                         icon: Icons.layers_outlined,
                       )
                     : ListView.separated(
@@ -159,7 +165,7 @@ class DesktopProxyGroupRow extends StatelessWidget {
                       style: theme.textTheme.titleSmall,
                     ),
                     AckwrapFlagText(
-                      group.selected ?? '尚未选择节点',
+                      group.selected ?? strings.noNodeSelected,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -250,7 +256,14 @@ class _MemberDialogState extends State<_MemberDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${group.type} · ${group.members.length} 个成员 · ${group.isSelectable ? '手动选择' : '由核心自动选择'}',
+              strings.members(
+                group.type.toString(),
+                group.members.length.toString(),
+                (group.isSelectable
+                        ? strings.manualSelection
+                        : strings.automaticallySelectByCore)
+                    .toString(),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -258,15 +271,15 @@ class _MemberDialogState extends State<_MemberDialog> {
             TextField(
               controller: _search,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: '搜索节点',
+              decoration: InputDecoration(
+                hintText: strings.searchNodes,
                 prefixIcon: Icon(Icons.search_rounded, size: 19),
               ),
             ),
             const SizedBox(height: 7),
             Expanded(
               child: members.isEmpty
-                  ? const Center(child: Text('没有匹配的节点'))
+                  ? Center(child: Text(strings.noNodeMatched))
                   : ListView.builder(
                       itemCount: members.length,
                       itemBuilder: (context, index) {
@@ -291,7 +304,7 @@ class _MemberDialogState extends State<_MemberDialog> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: selected ? const Text('当前') : null,
+                          trailing: selected ? Text(strings.current2) : null,
                           onTap: widget.canSelect && !selected
                               ? () => Navigator.pop(context, name)
                               : null,
@@ -305,7 +318,7 @@ class _MemberDialogState extends State<_MemberDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
+          child: Text(strings.close),
         ),
       ],
     );

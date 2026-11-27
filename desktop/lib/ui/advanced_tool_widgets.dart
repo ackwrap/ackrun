@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart' show ApiException;
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 String advancedToolError(Object? error) => switch (error) {
   ApiException(:final message) => message,
-  _ => '操作未完成，请刷新后重试。',
+  _ => strings.operationNotCompleteRefreshAndTry,
 };
 
 class AdvancedToolScroll extends StatelessWidget {
@@ -86,12 +87,13 @@ class AdvancedEditDialog<T> extends StatefulWidget {
     required this.content,
     required this.submit,
     required this.active,
-    this.label = '保存',
+    this.label,
     this.variant = AckwrapButtonVariant.primary,
     this.size = AckwrapDialogSize.medium,
   });
 
-  final String title, label;
+  final String title;
+  final String? label;
   final Widget Function(bool saving) content;
   final Future<T> Function() submit;
   final bool Function() active;
@@ -146,11 +148,11 @@ class _AdvancedEditDialogState<T> extends State<AdvancedEditDialog<T>> {
       ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           onPressed: _saving ? null : () => Navigator.pop(context),
         ),
         AckwrapActionButton(
-          label: _saving ? '处理中…' : widget.label,
+          label: _saving ? strings.working : (widget.label ?? strings.save),
           variant: widget.variant,
           onPressed: _saving ? null : _submit,
         ),

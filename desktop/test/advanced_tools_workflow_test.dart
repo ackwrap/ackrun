@@ -387,7 +387,7 @@ void main() {
       fixture.terminalEnabled = true;
       await _tap(tester, _key('desktop-nav-advanced'));
       await _tap(tester, _key('desktop-nav-sshHosts'));
-      await _action(tester, 'Shell');
+      await _action(tester, '终端');
       await _tap(tester, find.text('核对主机指纹'));
       expect(find.text(_Fixture.firstFingerprint), findsOneWidget);
       expect(find.textContaining(_Fixture.privateError), findsNothing);
@@ -531,7 +531,7 @@ void main() {
       fixture.trusted = _Fixture.firstFingerprint;
       await _tap(tester, _key('desktop-nav-advanced'));
       await _tap(tester, _key('desktop-nav-sshHosts'));
-      await _action(tester, 'Shell');
+      await _action(tester, '终端');
       await _wait(tester, find.text('终端已连接'));
 
       final finder = find.byType(TerminalView);
@@ -660,6 +660,7 @@ void main() {
       await _action(tester, '工作台');
       expect(launches, hasLength(1));
       expect((launches.single as Map)['hostId'], 4);
+      expect((launches.single as Map)['locale'], 'zh');
       expect(find.byType(TerminalView), findsNothing);
       expect(fixture.openedSessions, 0);
       await _tap(tester, _key('ssh-tab-credentials'));

@@ -14,6 +14,8 @@ import 'source_node_groups.dart';
 import 'source_node_inspections.dart';
 import 'source_widgets.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
+import '../l10n/desktop_ui_labels.dart';
 
 part 'source_node_commands.dart';
 part 'source_node_dialogs.dart';
@@ -46,7 +48,7 @@ class SourceNodes extends StatefulWidget {
 }
 
 class _SourceNodesState extends State<SourceNodes> {
-  static const _probeLabel = '节点测速（由本机后端执行）';
+  static final _probeLabel = strings.nodeSpeedMeasurementExecutedByBack;
   final _search = TextEditingController();
   final _scroll = ScrollController();
   final _groupsScroll = ScrollController();
@@ -326,22 +328,27 @@ class _SourceNodesState extends State<SourceNodes> {
 
   Future<void> _setEnabled(DesktopNode node) => _change(
     targets: [node],
-    working: '正在更新启用状态…',
-    failure: '无法更新节点启用状态。',
+    working: strings.updatingState,
+    failure: strings.updateNodeEnabledStatusFailed,
     request: (_) async {
       await widget.api.setNodeEnabled(node.uid, !node.enabled);
-      return (message: node.enabled ? '节点已停用。' : '节点已启用。', isError: false);
+      return (
+        message: node.enabled ? strings.nodeDisabled : strings.nodeEnabled,
+        isError: false,
+      );
     },
   );
 
   Future<void> _setPreferred(DesktopNode node) => _change(
     targets: [node],
-    working: '正在更新节点优先状态…',
-    failure: '无法更新节点优先状态。',
+    working: strings.updatingNodePriority,
+    failure: strings.updateNodePreferredStatusFailed,
     request: (_) async {
       await widget.api.setNodePreferred(node.uid, !node.preferred);
       return (
-        message: node.preferred ? '已取消节点优先。' : '已将节点设为优先。',
+        message: node.preferred
+            ? strings.nodePriorityRemoved
+            : strings.nodesHaveBeenPrioritized,
         isError: false,
       );
     },
@@ -350,8 +357,8 @@ class _SourceNodesState extends State<SourceNodes> {
   Future<void> _probe(List<DesktopNode> targets) => _change(
     targets: targets,
     testNodes: true,
-    working: '正在测试节点…',
-    failure: '无法完成节点测速，请刷新后重试。',
+    working: strings.testingNode,
+    failure: strings.nodeLatencyTestFailed,
     request: (isCurrent) async {
       var tested = 0;
       var reached = 0;
@@ -365,7 +372,10 @@ class _SourceNodesState extends State<SourceNodes> {
         }
       }
       return (
-        message: '节点测速完成：$reached / $tested 个节点可达。',
+        message: strings.speedOfNodesCompletedToBe(
+          reached.toString(),
+          tested.toString(),
+        ),
         isError: reached < tested,
       );
     },
@@ -381,7 +391,7 @@ class _SourceNodesState extends State<SourceNodes> {
     enableSuggestions: false,
     enableIMEPersonalizedLearning: false,
     textInputAction: TextInputAction.search,
-    decoration: const InputDecoration(hintText: '搜索名称 / 地址 / UID'),
+    decoration: InputDecoration(hintText: strings.searchNameAddressUid),
   );
 
   @override
@@ -470,7 +480,7 @@ class _SourceNodesState extends State<SourceNodes> {
                   runSpacing: 6,
                   children: [
                     AckwrapChoice(
-                      label: '节点列表',
+                      label: strings.nodeList,
                       selected: !groups,
                       tab: true,
                       minimumWidth: 108,
@@ -481,7 +491,7 @@ class _SourceNodesState extends State<SourceNodes> {
                           : null,
                     ),
                     AckwrapChoice(
-                      label: '节点分组',
+                      label: strings.groupNodes,
                       selected: groups,
                       tab: true,
                       minimumWidth: 108,
@@ -495,7 +505,7 @@ class _SourceNodesState extends State<SourceNodes> {
                 ),
               ),
               AckwrapIconAction(
-                label: groups ? '刷新节点分组' : '刷新节点',
+                label: groups ? strings.refreshNodeGroup : strings.refreshNode,
                 icon: Icons.refresh,
                 size: narrow
                     ? AckwrapButtonSize.row
@@ -533,9 +543,9 @@ class _SourceNodesState extends State<SourceNodes> {
           ),
           if (_facetsFailed)
             AckwrapNotice(
-              message: '无法读取最新筛选统计。',
+              message: strings.readFilterCountsFailed,
               isError: true,
-              actionLabel: '重试统计',
+              actionLabel: strings.retryStatistics,
               onAction: _loadFacets,
             ),
           if (widget.optionsApi != null)
@@ -549,9 +559,9 @@ class _SourceNodesState extends State<SourceNodes> {
             _searchField(),
           if (_readFailed)
             AckwrapNotice(
-              message: '无法读取节点。',
+              message: strings.readNodesFailed,
               isError: true,
-              actionLabel: '重试',
+              actionLabel: strings.tryAgain,
               onAction: _refresh,
             ),
           _buildList(_page?.items ?? const []),
@@ -590,31 +600,31 @@ class _SourceNodesState extends State<SourceNodes> {
       pinLastColumn: true,
       selected: (index) => _selected.contains(items[index].uid),
       firstHeading: _NodeCheckbox(
-        caption: '选择当前页',
+        caption: strings.selectCurrentPage,
         checked: _pageSelection,
         onChanged: _canSelect ? (_) => _togglePage() : null,
       ),
       cardHeading: items.isEmpty
           ? null
           : _NodeCheckbox(
-              caption: '选择当前页',
+              caption: strings.selectCurrentPage,
               showCaption: true,
               checked: _pageSelection,
               onChanged: _canSelect ? (_) => _togglePage() : null,
             ),
-      columns: const [
+      columns: [
         ('', 40),
-        ('名称', 176),
-        ('协议', 80),
-        ('地址', 160),
-        ('订阅', 80),
+        (strings.name, 176),
+        (strings.agreement, 80),
+        (strings.address, 160),
+        (strings.subscriptions5, 80),
         ('UID', 112),
-        ('延迟', 80),
-        ('状态', 96),
-        ('启用', 80),
-        ('首选', 96),
-        ('更新时间', 144),
-        ('操作', 240),
+        (strings.delay, 80),
+        (strings.status, 96),
+        (strings.enable, 80),
+        (strings.preferred, 96),
+        (strings.updateTime, 144),
+        (strings.operation, 240),
       ],
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
@@ -625,12 +635,12 @@ class _SourceNodesState extends State<SourceNodes> {
         child: Center(
           child: Text(
             _loading
-                ? '正在读取节点…'
+                ? strings.readingNode
                 : _readFailed
-                ? '暂无可显示的结果。'
+                ? strings.untiedResults
                 : _filters.isNotEmpty || _keyword.isNotEmpty
-                ? '未找到匹配的节点。'
-                : '暂无节点，请先同步订阅。',
+                ? strings.noMatchingNodeWasFound
+                : strings.noNodesAvailable,
           ),
         ),
       ),
@@ -638,6 +648,7 @@ class _SourceNodesState extends State<SourceNodes> {
   }
 
   Widget _buildPagination(int total) => AckwrapPagination(
+    labels: desktopPaginationLabels,
     webSpacing: true,
     offset: _offset,
     pageSize: _pageSize,

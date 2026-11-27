@@ -30,7 +30,7 @@ class _RuleStrategyDialog extends StatefulWidget {
       final options = await load();
       return (
         name: name,
-        title: '配置代理策略',
+        title: strings.configureProxyPolicy2,
         options: options,
         initial: null,
         devicePolicy: false,
@@ -51,7 +51,9 @@ class _RuleStrategyDialog extends StatefulWidget {
       final edit = await load();
       return (
         name: edit.name,
-        title: edit.values == null ? '配置代理策略' : '编辑代理策略',
+        title: edit.values == null
+            ? strings.configureProxyPolicy2
+            : strings.editProxyPolicy,
         options: edit.options,
         initial: edit.values,
         devicePolicy: edit.devicePolicy,
@@ -159,14 +161,14 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
             ? _ruleStrategyError(
                 error,
                 _requiresRefresh
-                    ? '未能确认保存结果，请关闭弹窗后重新读取策略。'
-                    : '代理策略保存失败，请检查节点选择和切换容差后重试。',
+                    ? strings.couldNotConfirmSavedResultsClose
+                    : strings.cannotSaveProxyPolicyCheckNode,
               )
             : _ruleSubscriptionError(
                 error,
                 _requiresRefresh
-                    ? '未能确认保存结果，请关闭弹窗并核对规则列表。'
-                    : '无法保存规则与代理策略，请检查名称、匹配值和所选节点。',
+                    ? strings.ruleSaveUnconfirmedCheckList
+                    : strings.couldNotSaveRulesAndProxy,
               );
       });
     }
@@ -183,8 +185,8 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
         )
         .toList();
     final hint = _source == RuleStrategySource.nodeGroupsAndNodes
-        ? '同时包含节点组入口和组内全部匹配节点'
-        : '仅包含节点组入口';
+        ? strings.includeAllNodesAtEntranceAnd
+        : strings.includeOnlyNodeGroupEntrances;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -199,9 +201,9 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 2,
               children: [
-                Text('选择引用的节点组', style: theme.titleSmall),
+                Text(strings.selectReferenceNodeGroup, style: theme.titleSmall),
                 Text(
-                  '$hint；已选择 ${_groups.length} 个',
+                  strings.selected2(hint.toString(), _groups.length.toString()),
                   style: theme.labelSmall?.copyWith(color: t.tertiary),
                 ),
               ],
@@ -210,7 +212,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               spacing: 8,
               children: [
                 AckwrapActionButton(
-                  label: '全选当前',
+                  label: strings.selectCurrent,
                   onPressed: !_editable || visible.isEmpty
                       ? null
                       : () => setState(() {
@@ -220,7 +222,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                         }),
                 ),
                 AckwrapActionButton(
-                  label: '清空',
+                  label: strings.clear2,
                   onPressed: !_editable || _groups.isEmpty
                       ? null
                       : () => setState(_groups.clear),
@@ -237,7 +239,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
           autocorrect: false,
           enableSuggestions: false,
           enableIMEPersonalizedLearning: false,
-          decoration: const InputDecoration(hintText: '搜索节点组'),
+          decoration: InputDecoration(hintText: strings.searchNodeGroup),
         ),
         _SubscriptionBox(
           child: ConstrainedBox(
@@ -249,7 +251,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                       padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
-                          '没有匹配的可用节点组',
+                          strings.noValidNodeGroupMatching,
                           style: theme.bodySmall?.copyWith(color: t.tertiary),
                         ),
                       ),
@@ -296,17 +298,19 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
         children: [
           if (form.devicePolicy)
             Text(
-              '为设备选择一个固定代理节点。默认流量和 DNS 跟随此节点，设备规则中的直连域名白名单除外；'
-              '节点不可用时不会自动切换到直连。仅在规则模式下生效。',
+              strings.selectFixedProxyNodeForDevice,
               style: theme.bodySmall?.copyWith(color: t.secondary),
             ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,
             children: [
-              Text('业务规则 / 策略组名称', style: _subscriptionLabel(context)),
+              Text(
+                strings.businessRuleProxyGroupName,
+                style: _subscriptionLabel(context),
+              ),
               _SubscriptionBox(child: AckwrapFlagText(form.name)),
-              Text('名称与规则绑定固定，保存时由后端再次校正', style: hint),
+              Text(strings.strategyNameFollowsRule, style: hint),
             ],
           ),
           if (!form.devicePolicy)
@@ -317,7 +321,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               children: [
                 AckwrapSelect<NodeGroupKind>(
                   fieldKey: const ValueKey('reference-strategy-kind'),
-                  label: '切换方式',
+                  label: strings.toggleMode,
                   value: _kind,
                   items: [
                     for (final kind in NodeGroupKind.values)
@@ -331,7 +335,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                 ),
                 AckwrapSelect<RuleStrategySource>(
                   fieldKey: const ValueKey('reference-strategy-source'),
-                  label: '节点来源',
+                  label: strings.nodeSource,
                   value: _source,
                   items: [
                     for (final source in RuleStrategySource.values)
@@ -348,7 +352,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                 ),
                 SourceGroupChoice(
                   key: const ValueKey('reference-strategy-enabled'),
-                  label: '启用此代理策略',
+                  label: strings.enableThisProxyPolicy,
                   checked: _enabled,
                   highlight: false,
                   onChanged: !_editable
@@ -366,13 +370,13 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  '测速地址与间隔统一使用“设置 → 常规功能 → 连通性测速”。',
+                  strings.speedMeasurementAddressUsedConsistentlyWith,
                   style: theme.bodySmall?.copyWith(color: t.secondary),
                 ),
               ),
             ),
             AckwrapField(
-              label: '切换容差（ms）',
+              label: strings.toggleConformityMs,
               child: TextFormField(
                 key: const ValueKey('reference-strategy-tolerance'),
                 controller: _tolerance,
@@ -384,7 +388,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
                           tolerance >= 0 &&
                           tolerance <= 1000
                       ? null
-                      : '请输入 0–1000 毫秒。';
+                      : strings.enter01000Ms;
                 },
               ),
             ),
@@ -394,16 +398,16 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 6,
               children: [
-                Text('内置节点组', style: theme.titleSmall),
+                Text(strings.builtNodeGroup, style: theme.titleSmall),
                 SourceGroupChoice(
                   key: const ValueKey('reference-strategy-direct'),
-                  label: '全球直连（DIRECT）  固定直连出口 · 仅限手动选择',
+                  label: strings.directFixedDirectExportOnlyManual,
                   checked: _direct,
                   onChanged: !_editable || _auto
                       ? null
                       : () => setState(() => _includeDirect = !_includeDirect),
                 ),
-                Text('勾选后可在此业务策略中切换到直连；直连使用本机公网出口 IP，不参与自动测速。', style: hint),
+                Text(strings.checkThisStrategyToSwitchTo, style: hint),
               ],
             ),
           if (_manual) ...[
@@ -411,7 +415,9 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               alignment: AlignmentDirectional.centerStart,
               child: AckwrapActionButton(
                 key: const ValueKey('reference-strategy-pick'),
-                label: '手动选择节点（已选择 ${_nodes.length} 个）',
+                label: strings.manualNodeSelectionSelected(
+                  _nodes.length.toString(),
+                ),
                 onPressed: !_editable
                     ? null
                     : () => widget.pick(_nodes, (nodes) {
@@ -420,7 +426,7 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
               ),
             ),
             if (form.devicePolicy && _nodes.length != 1)
-              Text('请只选择一个节点后保存。', style: hint),
+              Text(strings.selectOnlyOneNodeToSave, style: hint),
           ] else
             _groupChoices(form.options),
           if (_error case final error?)
@@ -442,7 +448,10 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
           size: AckwrapDialogSize.large,
           panelKey: const ValueKey('reference-strategy-dialog'),
           title: Text(
-            options?.title ?? (widget.existing ? '编辑代理策略' : '配置代理策略'),
+            options?.title ??
+                (widget.existing
+                    ? strings.editProxyPolicy
+                    : strings.configureProxyPolicy2),
           ),
           focusClose: true,
           reserveScrollbarSpace: true,
@@ -450,29 +459,36 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
           content: switch (options) {
             final value? => _fields(context, value),
             _ when !loaded => LinearProgressIndicator(
-              semanticsLabel: widget.existing ? '正在读取代理策略' : '正在读取节点组和连通性测速设置',
+              semanticsLabel: widget.existing
+                  ? strings.readingReplacementStrategy
+                  : strings.readingNodeGroupAndConnectionSpeeds,
             ),
             _ => AckwrapNotice(
               message: widget.existing
-                  ? _ruleStrategyError(snapshot.error, '无法读取代理策略，请重试。')
-                  : '无法读取节点组或连通性测速设置，请重试。',
+                  ? _ruleStrategyError(
+                      snapshot.error,
+                      strings.couldNotReadAlternativeStrategyTry,
+                    )
+                  : strings.unableToReadNodeGroupOr,
               isError: true,
             ),
           },
           actions: [
             AckwrapActionButton(
-              label: widget.existing && _requiresRefresh ? '关闭' : '取消',
+              label: widget.existing && _requiresRefresh
+                  ? strings.close
+                  : strings.cancel,
               onPressed: _saving ? null : () => Navigator.of(context).pop(),
             ),
             if (options != null)
               AckwrapActionButton(
                 key: const ValueKey('reference-strategy-save'),
-                label: _saving ? '保存中…' : '保存',
+                label: _saving ? strings.saving3 : strings.save,
                 onPressed: _canSave(options) ? () => _save(options) : null,
               )
             else if (loaded)
               AckwrapActionButton(
-                label: '重试',
+                label: strings.tryAgain,
                 onPressed: () => setState(() => _options = _load()),
               ),
           ],
@@ -483,9 +499,10 @@ class _RuleStrategyDialogState extends State<_RuleStrategyDialog> {
 }
 
 String _ruleStrategyError(Object? error, String fallback) => switch (error) {
-  RouteRuleChanged() ||
-  ApiException(statusCode: 404 || 409) => '代理策略或绑定已变化，请关闭弹窗后重新打开。',
-  RouteRuleWriteUnconfirmed() => '已提交，但未能读回确认代理策略。请关闭弹窗后核对草稿，不要重复提交。',
-  ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token 或权限。',
+  RouteRuleChanged() || ApiException(statusCode: 404 || 409) =>
+    strings.proxyPolicyOrBindingHasChanged,
+  RouteRuleWriteUnconfirmed() => strings.confirmationAgentPolicyNotReadBack,
+  ApiException(statusCode: 401 || 403) =>
+    strings.accessDeniedCheckTotokenOrPermissions,
   _ => fallback,
 };

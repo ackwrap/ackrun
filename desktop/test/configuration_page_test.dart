@@ -607,7 +607,7 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, '生成完整配置');
     expect(_action(tester, 'config-save').onPressed, isNotNull);
-    api.generateError = const ConfigValidationException();
+    api.generateError = ConfigValidationException();
     await _tap(tester, '生成完整配置');
     expect(find.text('校验失败'), findsOneWidget);
     expect(find.textContaining('未通过 sing-box 校验'), findsOneWidget);

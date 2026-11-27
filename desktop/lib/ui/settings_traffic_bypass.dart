@@ -63,7 +63,7 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
       if (mounted) setState(() => _useSaved(values));
     } catch (_) {
       if (mounted) {
-        _fail('无法读取已保存的流量排除，请重试。', needsRead: true);
+        _fail(strings.readTrafficExclusionsFailed, needsRead: true);
       }
     } finally {
       if (mounted) setState(() => _reading = false);
@@ -101,7 +101,7 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
     if (listEquals(baseline, intended)) {
       AckwrapToastHost.show(
         context,
-        '没有待保存的排除设置。',
+        strings.thereNoExclusionsToSave,
         kind: AckwrapToastKind.info,
       );
       return;
@@ -117,14 +117,14 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
       // A whole-list PUT must not knowingly overwrite edits made in another
       // client. The existing endpoint has no atomic version precondition.
       if (!listEquals(baseline, latest)) {
-        _fail('后端列表已变化，未保存。重新读取将替换本地草稿。', needsRead: true);
+        _fail(strings.backendListHasBeenChangedAnd, needsRead: true);
         return;
       }
       if (changesInterfaces) {
         final core = await api.getNetworkCoreStatus();
         if (!mounted) return;
         if (core?.permitsChanges != true || !widget.coreStopped) {
-          _fail('请先停止核心，再保存接口排除。');
+          _fail(strings.stopCoreBeforeSavingInterfaceFor);
           return;
         }
       }
@@ -151,18 +151,20 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
         setState(() => _useSaved(confirmed));
         AckwrapToastHost.show(
           context,
-          '流量排除设置已保存，配置将自动更新',
+          strings.flowExclusionSettingsSavedConfigurationWill,
           kind: AckwrapToastKind.success,
         );
       } else if (!accepted && listEquals(baseline, actual)) {
-        _fail('未能保存流量排除。请检查匹配值和设备规则后重试。');
+        _fail(strings.couldNotSaveTrafficExclusionCheck);
       } else {
-        _fail('无法核验保存结果。重新读取将替换本地草稿。', needsRead: true);
+        _fail(strings.couldNotVerifySavedResultsReading, needsRead: true);
       }
     } catch (_) {
       if (mounted) {
         _fail(
-          attempted ? '无法核验保存结果。重新读取将替换本地草稿。' : '无法核对保存前的状态，未发送保存请求。',
+          attempted
+              ? strings.couldNotVerifySavedResultsReading
+              : strings.couldNotVerifyStatusBeforeSave,
           needsRead: true,
         );
       }
@@ -200,12 +202,12 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
             onAdd: _canEdit ? _add : null,
           ),
           if (widget.api == null)
-            const AckwrapNotice(message: '连接本机服务后可管理流量排除。'),
+            AckwrapNotice(message: strings.connectingToServerAllowsForManaged),
           if (_error case final error?)
             AckwrapNotice(
               message: error,
               isError: true,
-              actionLabel: _needsRead ? '重新读取' : null,
+              actionLabel: _needsRead ? strings.reread : null,
               onAction: !_reading && _needsRead ? _load : null,
             ),
           if (_reading || _saved != null)
@@ -216,7 +218,7 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
             ),
           if (lockInterface)
             Text(
-              '接口排除有未保存的修改，须先停止核心。',
+              strings.interfacesExcludeUnsavedChangesAndMust,
               style: _settingCaption(
                 context,
                 color: AckwrapTokens.of(context).warning,
@@ -228,7 +230,9 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
               constraints: const BoxConstraints(minWidth: 130),
               child: AckwrapActionButton(
                 key: const ValueKey('traffic-bypass-save'),
-                label: _saving ? '正在保存…' : '保存流量排除设置',
+                label: _saving
+                    ? strings.saving
+                    : strings.saveTrafficExclusionSettings,
                 size: AckwrapButtonSize.toolbar,
                 onPressed: _canEdit && !lockInterface ? _save : null,
               ),
@@ -269,26 +273,31 @@ class _BypassHeading extends StatelessWidget {
                 Semantics(
                   header: true,
                   child: Text(
-                    '流量排除',
+                    strings.trafficExclusions,
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),
               ],
             ),
-            Text('指定哪些流量绕过透明代理；它不为设备选择代理节点，也不等同于系统防火墙放行。', style: caption),
             Text(
-              '接口排除也会绕开 IP/CIDR 设备绑定、设备 DNS 接管及常驻阻断； MAC 设备规则不能与接口或来源排除并用。'
-              ' 修改接口排除前请停止核心。 设备绑定允许本地网络直连（FakeIP 除外），但不允许外网目标、域名或重叠的来源排除。',
+              strings.specifiesWhichTrafficBypassesTransparencyAgent,
+              style: caption,
+            ),
+            Text(
+              strings.interfaceExclusionAlsoBypassesIpCidr,
               style: caption.copyWith(height: 20 / 12),
             ),
-            _SettingsLink('查看网络与防火墙', onPressed: onOpenNetwork),
+            _SettingsLink(
+              strings.viewNetworkAndFirewall,
+              onPressed: onOpenNetwork,
+            ),
           ],
         ),
         ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 111),
           child: AckwrapActionButton(
             key: const ValueKey('traffic-bypass-add'),
-            label: '添加排除项',
+            label: strings.addExclusions,
             icon: Icons.add_rounded,
             size: AckwrapButtonSize.toolbar,
             onPressed: onAdd,
@@ -322,7 +331,7 @@ class _BypassEditorState extends State<_BypassEditor> {
 
   String? _validateValue(String? input) {
     final text = input?.trim() ?? '';
-    if (text.isEmpty) return '请输入排除项的匹配值。';
+    if (text.isEmpty) return strings.enterMatchingValueForExclusion;
     final comparable = normalizedTrafficBypassValue(_kind, text)?.toLowerCase();
     if (comparable == null) return _kind.invalid;
     final duplicate = widget.existing.any(
@@ -331,7 +340,7 @@ class _BypassEditorState extends State<_BypassEditor> {
           normalizedTrafficBypassValue(_kind, rule.value)?.toLowerCase() ==
               comparable,
     );
-    return duplicate ? '该排除项已存在。' : null;
+    return duplicate ? strings.exclusionAlreadyExists : null;
   }
 
   void _addDraft() {
@@ -350,7 +359,7 @@ class _BypassEditorState extends State<_BypassEditor> {
       panelKey: const ValueKey('traffic-bypass-dialog'),
       size: AckwrapDialogSize.small,
       focusClose: true,
-      title: const Text('添加排除项'),
+      title: Text(strings.addExclusions),
       content: Form(
         key: _form,
         child: Column(
@@ -359,7 +368,7 @@ class _BypassEditorState extends State<_BypassEditor> {
           spacing: 16,
           children: [
             AckwrapField(
-              label: '排除类型',
+              label: strings.exclusionType,
               labelStyle: label,
               child: AckwrapSelect<TrafficBypassKind>(
                 fieldKey: const ValueKey('traffic-bypass-type'),
@@ -375,7 +384,7 @@ class _BypassEditorState extends State<_BypassEditor> {
             ),
             _SettingsField(
               key: const ValueKey('traffic-bypass-value'),
-              label: '匹配值',
+              label: strings.matchValue,
               labelStyle: label,
               controller: _value,
               enabled: true,
@@ -385,29 +394,29 @@ class _BypassEditorState extends State<_BypassEditor> {
             ),
             _SettingsField(
               key: const ValueKey('traffic-bypass-remark'),
-              label: '备注（可选）',
+              label: strings.remarksOptional,
               labelStyle: label,
               controller: _remark,
               enabled: true,
-              hint: '可留空',
+              hint: strings.leaveEmpty,
               maxLength: 200,
               validator: (value) =>
                   validTrafficBypassRemark(value?.trim() ?? '')
                   ? null
-                  : '请输入 200 字以内的单行备注。',
+                  : strings.enterSingleLineCommentWithin200,
             ),
           ],
         ),
       ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           size: AckwrapButtonSize.regular,
           onPressed: () => Navigator.of(context).pop(),
         ),
         AckwrapActionButton(
           key: const ValueKey('traffic-bypass-stage'),
-          label: '添加',
+          label: strings.add,
           size: AckwrapButtonSize.regular,
           variant: AckwrapButtonVariant.primary,
           onPressed: _addDraft,

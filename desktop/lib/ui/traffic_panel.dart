@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../management_api.dart';
+import '../l10n/desktop_language.dart';
 
 const _window = 60;
 const _tileGap = 8.0;
@@ -133,21 +134,21 @@ class _TrafficPanelState extends State<TrafficPanel> {
     final point = _samples.lastOrNull;
     final snapshot = widget.snapshot;
     final phase = !widget.running
-        ? '核心未运行'
+        ? strings.coreNotRunning
         : widget.source == null
-        ? '统计不可用'
+        ? strings.statisticsNotAvailable
         : _interrupted
-        ? '实时流量断开'
+        ? strings.realTimeTrafficDisconnected
         : widget.snapshotUnavailable
-        ? '统计不可用'
+        ? strings.statisticsNotAvailable
         : point == null
-        ? '正在连接'
-        : '实时更新';
+        ? strings.connecting
+        : null;
     final counts = [
-      ('活动连接', snapshot?.activeCount.toString() ?? '--'),
-      ('内存占用', formatDashboardBytes(snapshot?.memoryBytes)),
-      ('策略组', widget.groupCount?.toString() ?? '--'),
-      ('代理端口', widget.proxyPort?.toString() ?? '--'),
+      (strings.activeConnection, snapshot?.activeCount.toString() ?? '--'),
+      (strings.memoryOccupancy, formatDashboardBytes(snapshot?.memoryBytes)),
+      (strings.proxyGroups, widget.groupCount?.toString() ?? '--'),
+      (strings.proxyPort, widget.proxyPort?.toString() ?? '--'),
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
@@ -170,16 +171,18 @@ class _TrafficPanelState extends State<TrafficPanel> {
                 spacing: 8,
                 children: [
                   Icon(Icons.speed_rounded, color: t.accent, size: 15),
-                  Text(
-                    '运行统计',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      strings.runtimeStats,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
               ),
-              if (phase != '实时更新')
+              if (phase != null)
                 Text(
                   phase,
                   style: theme.textTheme.bodySmall?.copyWith(color: t.warning),
@@ -216,7 +219,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                 children: [
                   Expanded(
                     child: _RateTile(
-                      label: '上传',
+                      label: strings.upload,
                       value: formatDashboardBytes(point?.up, rate: true),
                       total: snapshot?.uploadBytes,
                       trend: [for (final sample in _samples) sample.up],
@@ -226,7 +229,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                   ),
                   Expanded(
                     child: _RateTile(
-                      label: '下载',
+                      label: strings.download,
                       value: formatDashboardBytes(point?.down, rate: true),
                       total: snapshot?.downloadBytes,
                       trend: [for (final sample in _samples) sample.down],
@@ -357,7 +360,10 @@ class _RateTile extends StatelessWidget {
     return total == null
         ? tile
         : Tooltip(
-            message: '$label总量：${formatDashboardBytes(total)}',
+            message: strings.total3(
+              label.toString(),
+              (formatDashboardBytes(total)).toString(),
+            ),
             child: tile,
           );
   }

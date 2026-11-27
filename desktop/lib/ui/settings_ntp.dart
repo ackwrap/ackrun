@@ -48,7 +48,7 @@ class _NtpPaneState extends State<_NtpPane>
     );
     await _commitInline(
       (api) => api.setNtp(current),
-      success: 'NTP 设置已保存，下次生成配置时使用。',
+      success: strings.ntpSettingsSavedAndUsedNext,
       verified: (value) => value == current,
     );
   }
@@ -66,7 +66,7 @@ class _NtpPaneState extends State<_NtpPane>
           spacing: 16,
           children: [
             _SettingsHeading(
-              title: 'NTP 时间同步',
+              title: strings.ntpTimeSync,
               tag: Text(
                 'sing-box',
                 style: _settingCaption(
@@ -77,7 +77,7 @@ class _NtpPaneState extends State<_NtpPane>
               icon: Icons.schedule_rounded,
               action: AckwrapCheckbox(
                 key: const ValueKey('settings-ntp-enabled'),
-                label: '启用',
+                label: strings.enable,
                 value: _enabled,
                 inline: true,
                 labelFirst: true,
@@ -89,7 +89,7 @@ class _NtpPaneState extends State<_NtpPane>
             ?_notice,
             if (_saved != null) ...[
               Text(
-                '保持 sing-box 内部时间准确，Reality、VLESS-XTLS 和 TLS 校验场景建议开启。',
+                strings.keepsSingBoxInternalTimeAccurate,
                 style: _settingCaption(context),
               ),
               if (_enabled) ...[
@@ -98,17 +98,17 @@ class _NtpPaneState extends State<_NtpPane>
                   children: [
                     _SettingsField(
                       key: const ValueKey('settings-ntp-server'),
-                      label: 'NTP 服务器',
+                      label: strings.ntpServer,
                       controller: _host,
                       enabled: _canEdit,
                       maxLength: 253,
                       validator: (raw) =>
                           DesktopSettingsApi.validNtpHost(raw?.trim() ?? '')
                           ? null
-                          : '请输入主机名或 IP，不含端口或 URL。',
+                          : strings.enterHostnameOrIpWithoutPort,
                     ),
                     _SettingsField(
-                      label: '端口',
+                      label: strings.port,
                       controller: _port,
                       enabled: _canEdit,
                       numeric: true,
@@ -117,33 +117,33 @@ class _NtpPaneState extends State<_NtpPane>
                         final value = int.tryParse(raw ?? '') ?? 0;
                         return value >= 1 && value <= 65535
                             ? null
-                            : '请输入 1–65535 之间的端口。';
+                            : strings.enterPortBetween165535;
                       },
                     ),
                     _SettingsField(
-                      label: '同步间隔',
+                      label: strings.synchronizationInterval,
                       controller: _interval,
                       enabled: _canEdit,
                       maxLength: 24,
                       validator: (raw) =>
                           DesktopSettingsApi.validNtpInterval(raw?.trim() ?? '')
                           ? null
-                          : '请输入有效间隔，如 30m、1h。',
+                          : strings.enterValidIntervalEG30m,
                     ),
                     AckwrapField(
-                      label: '出站策略',
+                      label: strings.outstationPolicy,
                       labelStyle: _settingLabel(context),
                       child: AckwrapSelect<String>(
                         fieldKey: const ValueKey('settings-ntp-detour'),
                         value: _detour,
-                        items: const [
+                        items: [
                           DropdownMenuItem(
                             value: 'direct',
-                            child: Text('direct - 直连'),
+                            child: Text(strings.directDirect),
                           ),
                           DropdownMenuItem(
                             value: 'proxy',
-                            child: Text('proxy - 代理'),
+                            child: Text(strings.proxyAgent),
                           ),
                         ],
                         onChanged: !_canEdit
@@ -153,14 +153,17 @@ class _NtpPaneState extends State<_NtpPane>
                     ),
                   ],
                 ),
-                const _SettingsInfo('默认每 30 分钟同步一次；支持 30m、1h。', accent: true),
+                _SettingsInfo(
+                  strings.defaultsToSyncEvery30Minutes,
+                  accent: true,
+                ),
               ],
               Flexible(
                 child: Align(
                   alignment: Alignment.bottomLeft,
                   child: AckwrapActionButton(
                     key: const ValueKey('settings-ntp-save'),
-                    label: _saving ? '正在保存…' : '保存 NTP 设置',
+                    label: _saving ? strings.saving : strings.saveNtpSettings,
                     size: AckwrapButtonSize.toolbar,
                     onPressed: _canEdit ? _save : null,
                   ),

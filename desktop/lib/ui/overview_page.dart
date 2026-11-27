@@ -16,6 +16,7 @@ import 'settings_page.dart' show AppUpdateDialog;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'traffic_panel.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'overview_activity.dart';
 part 'overview_probes.dart';
@@ -112,11 +113,11 @@ class _UsageStrip extends StatelessWidget {
     final expiry = usage == null
         ? '—'
         : days != null
-        ? '${days <= 0 ? '已到期' : '$days 天'}'
+        ? '${days <= 0 ? strings.due : strings.days(days.toString())}'
               '${expiryName == null || expiryName.isEmpty ? '' : ' · $expiryName'}'
         : usage.expiredCount > 0
-        ? '有已到期'
-        : '暂无';
+        ? strings.due2
+        : strings.notYet2;
     final quota = usage?.subscriptionBytes;
     final ratio = usage != null && quota != null && quota > 0
         ? (usage.monthlyBytes / quota).clamp(0.0, 1.0).toDouble()
@@ -158,7 +159,7 @@ class _UsageStrip extends StatelessWidget {
     final meter = ratio == null
         ? bar
         : Semantics(
-            label: '本机已用流量相对订阅上报额度，仅供参考',
+            label: strings.localTrafficComparedWithQuota,
             value: '${(ratio * 100).round()}%',
             child: bar,
           );
@@ -166,7 +167,7 @@ class _UsageStrip extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 3,
       children: [
-        Text('本月已用流量', style: caption),
+        Text(strings.monthlyTrafficUsed, style: caption),
         Wrap(
           spacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -174,7 +175,7 @@ class _UsageStrip extends StatelessWidget {
             Text(formatDashboardBytes(usage?.monthlyBytes), style: number),
             if (quota != null && quota > 0)
               Tooltip(
-                message: '订阅上报总额度',
+                message: strings.subscriptionTotal,
                 child: Text(
                   '/ ${formatDashboardBytes(quota)}',
                   style: number?.copyWith(
@@ -213,7 +214,7 @@ class _UsageStrip extends StatelessWidget {
           children: [
             amounts,
             Semantics(
-              label: '最近到期订阅',
+              label: strings.nextSubscriptionExpiry,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -242,13 +243,15 @@ class _UsageStrip extends StatelessWidget {
         ),
         Text(
           usage != null && (quota == null || quota == 0)
-              ? '暂无订阅上报额度。'
-              : '本机统计，订阅额度仅供参考。',
+              ? strings.noSubscriptionsAvailable
+              : strings.subscriptionsCountedForReferencePurposesOnly,
           style: caption,
         ),
         if (session.usageUnavailable || usage?.recordingError == true)
           Text(
-            session.usageUnavailable ? '订阅用量暂不可用，可手动刷新。' : '流量记录异常，显示已累计的用量。',
+            session.usageUnavailable
+                ? strings.subscriptionsNotAvailableForTimeBeing
+                : strings.trafficRecordsAbnormalShowingCumulativeUsage,
             style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
           ),
       ],

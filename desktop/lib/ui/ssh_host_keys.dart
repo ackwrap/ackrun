@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart' show SshHostKeyChallenge;
 import '../ssh_hosts_api.dart';
 import 'advanced_tool_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 class SshTrustDialog extends StatelessWidget {
   const SshTrustDialog({
@@ -21,8 +22,12 @@ class SshTrustDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
-    title: challenge.rotate ? '主机指纹已变化' : '首次信任主机指纹',
-    label: challenge.rotate ? '确认轮换' : '确认信任',
+    title: challenge.rotate
+        ? strings.hostPrintsHaveChanged
+        : strings.firstTimeTrustingHostSFingerprints,
+    label: challenge.rotate
+        ? strings.confirmationOfRotation
+        : strings.confirmTrust,
     variant: challenge.rotate
         ? AckwrapButtonVariant.danger
         : AckwrapButtonVariant.primary,
@@ -31,12 +36,15 @@ class SshTrustDialog extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Text('「$hostName」的连接已中止。请通过可信渠道核对指纹，再决定是否信任。'),
-        Text('密钥类型：${challenge.keyType}'),
+        Text(strings.connectionToHasBeenSuspendedCheck(hostName.toString())),
+        Text(strings.keyType(challenge.keyType.toString())),
         if (challenge.trustedFingerprint case final prior?)
-          AckwrapField(label: '已信任指纹', child: SelectableText(prior)),
+          AckwrapField(
+            label: strings.trustedFingerprint,
+            child: SelectableText(prior),
+          ),
         AckwrapField(
-          label: '收到的 SHA-256 指纹',
+          label: strings.gotSha256Fingerprints,
           child: SelectableText(challenge.fingerprint),
         ),
       ],
@@ -64,8 +72,8 @@ class SshSavedKeyDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
-    title: '已信任的主机指纹',
-    label: '移除信任',
+    title: strings.trustedHostFingerprint,
+    label: strings.removeTrust,
     variant: AckwrapButtonVariant.danger,
     active: active,
     content: (_) => Column(
@@ -74,7 +82,7 @@ class SshSavedKeyDialog extends StatelessWidget {
       children: [
         Text('「$hostName」 · ${hostKey.type}'),
         SelectableText(hostKey.fingerprint),
-        const Text('移除后，下次连接需要再次确认主机指纹。'),
+        Text(strings.whenRemovedHostFingerprintWillNeed),
       ],
     ),
     submit: () async {

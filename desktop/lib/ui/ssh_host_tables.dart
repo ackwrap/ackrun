@@ -37,19 +37,19 @@ class _SshHostTable extends StatelessWidget {
           ? true
           : null,
       tristate: true,
-      semanticLabel: '选择全部显示的 SSH 主机',
+      semanticLabel: strings.selectSshHostForAllDisplays,
       onChanged: toggle == null
           ? null
           : (_) => toggle(hosts.map((host) => host.id), !all),
     );
     Widget selectHost(SshHost host) => Checkbox(
       key: ValueKey('ssh-host-select-${host.id}'),
-      semanticLabel: '选择 ${host.name}',
+      semanticLabel: strings.selection2(host.name.toString()),
       value: selected.contains(host.id),
       onChanged: toggle == null ? null : (value) => toggle([host.id], value!),
     );
     String address(SshHost host) => hidden || host.addressHidden
-        ? '地址已隐藏'
+        ? strings.addressHidden
         : '${host.username}@${host.address}';
     Widget credential(SshHost host) => Row(
       spacing: 6,
@@ -57,9 +57,9 @@ class _SshHostTable extends StatelessWidget {
         Flexible(child: AckwrapTableText(host.credentialName)),
         if (host.keyTrusted)
           Tooltip(
-            message: '查看主机指纹',
+            message: strings.checkHostSFingerprints,
             child: AckwrapActionButton(
-              label: '指纹已信任',
+              label: strings.fingerprintTrusted,
               icon: Icons.fingerprint_rounded,
               size: AckwrapButtonSize.row,
               variant: AckwrapButtonVariant.ghost,
@@ -67,7 +67,7 @@ class _SshHostTable extends StatelessWidget {
             ),
           )
         else
-          const AckwrapTableText('指纹待确认'),
+          AckwrapTableText(strings.fingerprintToBeConfirmed),
       ],
     );
     Widget tags(SshHost host) => Wrap(
@@ -76,17 +76,17 @@ class _SshHostTable extends StatelessWidget {
       children: [for (final tag in host.tags) AckwrapStatusPill(label: tag)],
     );
     final table = AckwrapTable(
-      columns: const [
+      columns: [
         ('', 3),
-        ('主机', 15),
-        ('连接路径', 6),
-        ('凭据 / 指纹', 14),
-        ('状态', 12),
-        ('最近检查', 12),
-        ('操作', 34),
+        (strings.host2, 15),
+        (strings.connectionPath, 6),
+        (strings.credentialsAndFingerprint, 14),
+        (strings.status, 12),
+        (strings.recentInspection, 12),
+        (strings.operation, 34),
       ],
       firstHeading: SizedBox(height: 28, child: selectAll),
-      cardHeading: Row(children: [selectAll, const Text('选择全部主机')]),
+      cardHeading: Row(children: [selectAll, Text(strings.selectAllHosts)]),
       rowCount: hosts.length,
       rowKey: (index) => ValueKey(hosts[index].id),
       minimumWidth: 930,
@@ -136,14 +136,21 @@ class _SshHostTable extends StatelessWidget {
           trailing: _status(host),
           selected: selected.contains(host.id),
           fields: [
-            AckwrapTableField('地址', Text(address(host))),
+            AckwrapTableField(strings.address, Text(address(host))),
             if (host.group.isNotEmpty)
-              AckwrapTableField('分组', Text(host.group)),
-            if (host.tags.isNotEmpty) AckwrapTableField('标签', tags(host)),
-            AckwrapTableField('连接路径', Text(host.connectionLabel)),
-            AckwrapTableField('凭据 / 指纹', credential(host)),
+              AckwrapTableField(strings.group, Text(host.group)),
+            if (host.tags.isNotEmpty)
+              AckwrapTableField(strings.dnsTag2, tags(host)),
             AckwrapTableField(
-              '最近检查',
+              strings.connectionPath,
+              Text(host.connectionLabel),
+            ),
+            AckwrapTableField(
+              strings.credentialsAndFingerprint,
+              credential(host),
+            ),
+            AckwrapTableField(
+              strings.recentInspection,
               Text(_sshTimestamp(context, host.checkedAt)),
             ),
           ],
@@ -156,12 +163,12 @@ class _SshHostTable extends StatelessWidget {
 
   Widget _status(SshHost host) {
     final label = !host.enabled
-        ? '已停用'
+        ? strings.disabled
         : switch (host.status) {
-            'available' => '可用 · ${host.latency} ms',
-            'unavailable' => '连接失败',
-            'host_key_pending' => '待确认指纹',
-            _ => '未测试',
+            'available' => strings.availableMs(host.latency.toString()),
+            'unavailable' => strings.connectionFailed,
+            'host_key_pending' => strings.toBeConfirmed,
+            _ => strings.notTested,
           };
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -191,18 +198,18 @@ class _SshCredentialTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (credentials.isEmpty) {
-      return const _SshTableEmpty(
-        message: '暂无 SSH 凭据。密码和私钥由后端加密保存。',
+      return _SshTableEmpty(
+        message: strings.sshNotAvailablePasswordsAndPrivate,
         icon: Icons.key_outlined,
       );
     }
     final table = AckwrapTable(
-      columns: const [
-        ('名称', 4),
-        ('认证类型', 2),
-        ('公钥指纹', 6),
-        ('更新时间', 4),
-        ('操作', 2),
+      columns: [
+        (strings.name, 4),
+        (strings.authenticationType, 2),
+        (strings.publicKeyFingerprints, 6),
+        (strings.updateTime, 4),
+        (strings.operation, 2),
       ],
       rowCount: credentials.length,
       rowKey: (index) => ValueKey(credentials[index].id),
@@ -231,9 +238,12 @@ class _SshCredentialTable extends StatelessWidget {
           trailing: Text(item.authType.label),
           fields: [
             if (item.fingerprint case final fingerprint?)
-              AckwrapTableField('公钥指纹', Text(fingerprint)),
+              AckwrapTableField(
+                strings.publicKeyFingerprints,
+                Text(fingerprint),
+              ),
             AckwrapTableField(
-              '更新时间',
+              strings.updateTime,
               Text(_sshTimestamp(context, item.updatedAt)),
             ),
           ],

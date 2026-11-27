@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../desktop_settings_api.dart';
+import '../l10n/desktop_language.dart';
 
 class MixedAuthDialog extends StatefulWidget {
   const MixedAuthDialog({
@@ -78,7 +79,11 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
         _unverified = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _problem = '无法读取 Mixed 认证设置，请重试。');
+      if (mounted) {
+        setState(
+          () => _problem = strings.canNotReadMixedAuthenticationSettings,
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -87,7 +92,7 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
   Future<void> _save() async {
     if (!_editable || !_dirty) return;
     if (!widget.canSave()) {
-      setState(() => _problem = '连接或核心状态已变化，请关闭后重试。');
+      setState(() => _problem = strings.connectionOrCoreStatusHasChanged);
       return;
     }
     final input = _draft;
@@ -107,14 +112,16 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
       widget.onSaved();
       AckwrapToastHost.show(
         context,
-        saved.username.isEmpty ? '已关闭 Mixed 认证。' : 'Mixed 认证已保存并读回。',
+        saved.username.isEmpty
+            ? strings.closeedMixedAuthentication
+            : strings.mixedAuthenticationHasBeenSavedAnd,
         kind: AckwrapToastKind.success,
       );
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _unverified = true;
-        _problem = '未能确认 Mixed 认证已保存，请重新加载核对后再修改。';
+        _problem = strings.mixedAuthSaveUnconfirmed;
       });
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -137,7 +144,7 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
         _problem = null;
       });
     } catch (_) {
-      setState(() => _problem = '无法安全生成随机认证，请手动填写。');
+      setState(() => _problem = strings.generateRandomCredentialsFailed);
     }
   }
 
@@ -162,9 +169,13 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
       await Clipboard.setData(
         ClipboardData(text: 'http://$user:$password@$address:${widget.port}'),
       );
-      if (mounted) AckwrapToastHost.show(context, 'Mixed 代理地址已复制。');
+      if (mounted) {
+        AckwrapToastHost.show(context, strings.mixedProxyAddressHasBeenCopied);
+      }
     } catch (_) {
-      if (mounted) setState(() => _problem = '无法复制 Mixed 代理地址。');
+      if (mounted) {
+        setState(() => _problem = strings.copyMixedProxyAddressFailed);
+      }
     }
   }
 
@@ -173,32 +184,34 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
   @override
   Widget build(BuildContext context) {
     final status = _loading
-        ? '正在读取'
+        ? strings.reading3
         : _saved == null || _unverified
-        ? '状态未知'
+        ? strings.statusUnknown
         : !widget.mixedEnabled
-        ? '当前入站不含 Mixed'
+        ? strings.mixedNotIncludedInCurrentSite
         : _saved!.username.isEmpty
-        ? '未配置'
-        : '已配置';
+        ? strings.unconfigurated
+        : strings.configured;
     final error = _problem;
     return PopScope(
       canPop: !_saving,
       child: AckwrapDialog(
         panelKey: const ValueKey('mixed-auth-dialog'),
-        title: const Text('Mixed 代理认证'),
+        title: Text(strings.mixedProxyAuthentication),
         closable: !_saving,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           spacing: 12,
           children: [
-            Text('HTTP / SOCKS 代理认证 · $status'),
+            Text(strings.httpSonksProxyAuthentication(status.toString())),
             if (error != null)
               AckwrapNotice(
                 message: error,
                 isError: true,
-                actionLabel: _saved == null || _unverified ? '重新加载' : null,
+                actionLabel: _saved == null || _unverified
+                    ? strings.reload
+                    : null,
                 onAction: _saved == null || _unverified ? _load : null,
               ),
             AckwrapFormColumns(
@@ -207,7 +220,7 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
               minColumnWidth: 176,
               children: [
                 AckwrapField(
-                  label: '用户名',
+                  label: strings.username,
                   child: TextField(
                     key: const ValueKey('mixed-username'),
                     controller: _username,
@@ -218,7 +231,7 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
                   ),
                 ),
                 AckwrapField(
-                  label: '密码',
+                  label: strings.password,
                   child: TextField(
                     key: const ValueKey('mixed-password'),
                     controller: _password,
@@ -235,7 +248,9 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
                               : Icons.visibility_outlined,
                           size: 16,
                         ),
-                        tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                        tooltip: _showPassword
+                            ? strings.hidePassword
+                            : strings.showPassword,
                         onPressed: _editable
                             ? () =>
                                   setState(() => _showPassword = !_showPassword)
@@ -246,18 +261,18 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
                 ),
               ],
             ),
-            const Text('用户名和密码同时留空可关闭认证。此设置供受管 Mixed 配置使用，自定义配置以文件为准。'),
+            Text(strings.usernameAndPasswordLeftEmptyTo),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 AckwrapActionButton(
-                  label: '生成随机认证',
+                  label: strings.generateRandomAuthentication,
                   icon: Icons.casino_outlined,
                   onPressed: _editable ? _generate : null,
                 ),
                 AckwrapActionButton(
-                  label: '复制代理地址',
+                  label: strings.copyProxyAddress,
                   icon: Icons.content_copy_rounded,
                   onPressed: _canCopy ? _copy : null,
                 ),
@@ -267,12 +282,14 @@ class _MixedAuthDialogState extends State<MixedAuthDialog> {
         ),
         actions: [
           AckwrapActionButton(
-            label: '关闭',
+            label: strings.close,
             onPressed: _saving ? null : () => Navigator.pop(context),
           ),
           AckwrapActionButton(
             key: const ValueKey('mixed-save'),
-            label: _saving ? '正在保存并核对…' : '保存认证',
+            label: _saving
+                ? strings.savingAndChecking
+                : strings.saveAuthentication,
             variant: AckwrapButtonVariant.primary,
             onPressed: _editable && _dirty ? _save : null,
           ),

@@ -7,7 +7,7 @@ class AppUpdateDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AckwrapDialog(
-    title: const Text('检查 Ackwrap 更新'),
+    title: Text(strings.checkAckwrapUpdate),
     size: AckwrapDialogSize.large,
     content: _AppUpdatePane(api: api),
   );

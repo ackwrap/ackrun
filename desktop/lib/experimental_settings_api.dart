@@ -74,7 +74,7 @@ extension ExperimentalSettingsApi on DesktopSettingsApi {
     required ExperimentalSettingsSnapshot latest,
   }) async {
     final port = normalizedExperimentalPort(values.port);
-    if (port == null) throw const ApiException('Clash API 端口无效。');
+    if (port == null) throw ApiException(strings.flashApiPortNotValid);
     if (await _request(
           'PUT',
           _path,

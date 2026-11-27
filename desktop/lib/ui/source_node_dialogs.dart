@@ -33,14 +33,14 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       AckwrapToastHost.show(
         context,
-        '分享链接已复制，请仅发送给可信任的人。',
+        strings.sharedLinkHasBeenCopiedSend,
         kind: AckwrapToastKind.success,
       );
     } catch (_) {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         AckwrapToastHost.show(
           context,
-          '无法复制节点分享链接。',
+          strings.canNotCopyThisMessageNode,
           kind: AckwrapToastKind.error,
         );
       }
@@ -61,18 +61,21 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
       panelKey: const ValueKey('node-detail-dialog'),
       size: AckwrapDialogSize.large,
       focusClose: !canShare,
-      title: const Text('节点详情'),
+      title: Text(strings.nodeDetails),
       headerActions: [
         Tooltip(
-          message: '复制含连接凭据的分享链接，请仅发送给可信任的人。',
+          message: strings.copySharedLinkWithLinkSend,
           child: OutlinedButton(
             style: _nodeDialogButton(context, width: 97),
             autofocus: canShare,
             onPressed: canShare && !_copying ? () => _copy(api, id) : null,
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
-              children: [Icon(Icons.share_outlined, size: 13), Text('分享链接')],
+              children: [
+                Icon(Icons.share_outlined, size: 13),
+                Text(strings.shareLinks),
+              ],
             ),
           ),
         ),
@@ -83,16 +86,16 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AckwrapFlagText('名称：${_nodeName(node)}'),
+            AckwrapFlagText(strings.name2((_nodeName(node)).toString())),
             const SizedBox(height: 12),
             AckwrapFormColumns(
               columns: 2,
               minViewportWidth: 768,
               children: [
                 Text('UID：${_shortUid(node)}'),
-                const Text('地址：已隐藏'),
-                Text('协议：${_nodeProtocol(node)}'),
-                Text('订阅：${_nodeSource(node)}'),
+                Text(strings.addressHidden2),
+                Text(strings.agreement2((_nodeProtocol(node)).toString())),
+                Text(strings.subscriptions6((_nodeSource(node)).toString())),
               ],
             ),
             const SizedBox(height: 16),
@@ -108,14 +111,20 @@ class _NodeDetailsDialogState extends State<_NodeDetailsDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('配置摘要'),
-                      Text('状态：${_nodeStatus(node)}'),
+                      Text(strings.configureSummary),
+                      Text(strings.status2((_nodeStatus(node)).toString())),
                       Text(
-                        '启用：${node.enabled ? '是' : '否'}　首选：${node.preferred ? '是' : '否'}',
+                        strings.enabledPreferred(
+                          (node.enabled ? strings.yes2 : strings.yes)
+                              .toString(),
+                          (node.preferred ? strings.yes2 : strings.yes)
+                              .toString(),
+                        ),
                       ),
-                      Text('更新：${_nodeUpdated(node)}'),
+                      Text(strings.update2((_nodeUpdated(node)).toString())),
                       Text(
-                        '完整配置含连接信息，桌面端不显示。',
+                        strings
+                            .fullConfigurationContainsConnectionInformationAnd,
                         style: TextStyle(color: t.secondary),
                       ),
                     ],
@@ -174,15 +183,17 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
       maxLines: byLine ? 8 : 1,
       autocorrect: false,
       enableIMEPersonalizedLearning: false,
-      decoration: InputDecoration(hintText: replacement ? '查找文本' : _mode.label),
+      decoration: InputDecoration(
+        hintText: replacement ? strings.findText : _mode.label,
+      ),
       validator: (value) {
         final input = value?.trim() ?? '';
-        if (input.isEmpty) return '请输入修改内容。';
+        if (input.isEmpty) return strings.enterChanges;
         if (byLine) {
           final names = input.split(RegExp(r'\r?\n'));
           if (names.length != widget.names.length ||
               names.any((name) => name.trim().isEmpty)) {
-            return '请为每个所选节点输入一行名称。';
+            return strings.enterLineNameForEachSelected;
           }
         }
         return null;
@@ -190,7 +201,7 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
     );
     return AckwrapDialog(
       panelKey: const ValueKey('node-rename-dialog'),
-      title: Text('批量修改名称 (${widget.names.length})'),
+      title: Text(strings.batchNameChanges(widget.names.length.toString())),
       focusClose: true,
       reserveScrollbarSpace: true,
       content: Form(
@@ -201,7 +212,7 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
           children: [
             AckwrapSelect<NodeRenameMode>(
               fieldKey: const ValueKey('node-rename-mode'),
-              label: '改名方式',
+              label: strings.renameMethod,
               showLabel: false,
               value: _mode,
               items: [
@@ -229,7 +240,7 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
                     controller: _replacement,
                     autocorrect: false,
                     enableIMEPersonalizedLearning: false,
-                    decoration: const InputDecoration(hintText: '替换为'),
+                    decoration: InputDecoration(hintText: strings.replaceWith),
                   ),
                 ],
               )
@@ -242,12 +253,12 @@ class _NodeRenameDialogState extends State<_NodeRenameDialog> {
         OutlinedButton(
           style: _nodeDialogButton(context),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(strings.cancel),
         ),
         OutlinedButton(
           style: _nodeDialogButton(context),
           onPressed: _save,
-          child: const Text('保存'),
+          child: Text(strings.save),
         ),
       ],
     );
@@ -262,14 +273,14 @@ class _NodeDeleteDialog extends StatelessWidget {
   Widget build(BuildContext context) => AckwrapDialog(
     size: AckwrapDialogSize.small,
     closable: false,
-    title: const Text('批量删除节点'),
-    content: Text('确定删除所选的 $count 个节点？同一 UID 的所有条目都会受影响，且无法撤销。订阅节点建议禁用。'),
+    title: Text(strings.batchRemoveNode),
+    content: Text(strings.determinesToDeleteSelectedNodesAll(count.toString())),
     actions: [
       OutlinedButton(
         autofocus: true,
         style: _nodeDialogButton(context),
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
+        child: Text(strings.cancel),
       ),
       FilledButton(
         style: ackwrapButtonStyle(
@@ -277,7 +288,7 @@ class _NodeDeleteDialog extends StatelessWidget {
           variant: AckwrapButtonVariant.danger,
         ),
         onPressed: () => Navigator.of(context).pop(true),
-        child: const Text('删除'),
+        child: Text(strings.delete),
       ),
     ],
   );

@@ -8,9 +8,9 @@ const _maxRuleImportCodeBytes = 1024 * 1024;
 String? ruleImportCodeError(String code) {
   if (code.length > _maxRuleImportCodeBytes ||
       utf8.encode(code).length > _maxRuleImportCodeBytes) {
-    return '规则分享码超过 1 MiB 限制。';
+    return strings.ruleSharingCodeExceeds1Mib;
   }
-  return code.trim().isEmpty ? '请粘贴规则分享码。' : null;
+  return code.trim().isEmpty ? strings.pasteRuleSharingCode : null;
 }
 
 extension RuleSharingApi on RoutingApi {

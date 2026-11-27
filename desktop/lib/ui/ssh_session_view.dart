@@ -16,6 +16,7 @@ import 'source_widgets.dart';
 import 'ssh_host_keys.dart';
 import 'ssh_monitor_bar.dart';
 import 'ssh_sftp_pane.dart';
+import '../l10n/desktop_language.dart';
 
 part 'ssh_session_layout.dart';
 part 'ssh_terminal_buffer.dart';
@@ -64,7 +65,7 @@ class SshSessionViewState extends State<SshSessionView> {
   int _generation = 0;
   bool _ending = false;
   var _state = _SshTerminalState.connecting;
-  var _message = '正在建立 SSH 会话…';
+  var _message = strings.creatingSshSessions;
   String? _inputError;
 
   bool get _workbench => widget.onClose == null;
@@ -141,7 +142,7 @@ class SshSessionViewState extends State<SshSessionView> {
       _challenge = null;
       _inputError = null;
       _state = _SshTerminalState.connecting;
-      _message = '正在建立 SSH 会话…';
+      _message = strings.creatingSshSessions;
     });
     try {
       await _closing;
@@ -159,7 +160,7 @@ class SshSessionViewState extends State<SshSessionView> {
       _session = session;
       final remaining = session.expiresAt.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        _finish('SSH 会话已过期，请重连。');
+        _finish(strings.sshSessionExpiredReconnect);
         return;
       }
       final output = StreamController<List<int>>(sync: true);
@@ -169,7 +170,9 @@ class SshSessionViewState extends State<SshSessionView> {
       _output = output;
       const timeout = Duration(seconds: 20);
       _attachDeadline = Timer(remaining < timeout ? remaining : timeout, () {
-        if (_current(generation)) _finish('连接远端终端超时，请重连。');
+        if (_current(generation)) {
+          _finish(strings.connectionToRemoteTerminalTimedOut);
+        }
       });
       _events = widget.sessions
           .events((send) {
@@ -187,16 +190,20 @@ class SshSessionViewState extends State<SshSessionView> {
               if (_current(generation)) _event(event);
             },
             onError: (Object _) {
-              if (_current(generation)) _finish('无法连接终端通道，请重连。');
+              if (_current(generation)) {
+                _finish(strings.terminalChannelConnectionFailed);
+              }
             },
             onDone: () {
-              if (_current(generation)) _finish('终端通道已断开，请重连。');
+              if (_current(generation)) {
+                _finish(strings.terminalAccessDisconnectedReconnect);
+              }
             },
           );
     } on SshHostKeyChallenge catch (challenge) {
       if (!_current(generation)) return;
       setState(() => _challenge = challenge);
-      _finish('需先核对主机指纹。');
+      _finish(strings.checkMainframeFingerprintsFirst);
     } catch (error) {
       if (_current(generation)) _finish(advancedToolError(error));
     }
@@ -207,7 +214,7 @@ class SshSessionViewState extends State<SshSessionView> {
     const maxInput = 64 << 10;
     final bytes = input.length <= maxInput ? utf8.encode(input) : null;
     if (bytes == null || bytes.length > maxInput) {
-      setState(() => _inputError = '单次终端输入不能超过 64 KiB。');
+      setState(() => _inputError = strings.singleTerminalInputCannotExceed64);
       return;
     }
     if (_inputError != null) setState(() => _inputError = null);
@@ -228,7 +235,7 @@ class SshSessionViewState extends State<SshSessionView> {
     try {
       _send?.call(type, {'session_id': session.id, ...fields});
     } catch (_) {
-      _finish('终端通道已断开，请重连。');
+      _finish(strings.terminalAccessDisconnectedReconnect);
     }
   }
 
@@ -243,7 +250,7 @@ class SshSessionViewState extends State<SshSessionView> {
         _attachDeadline?.cancel();
         setState(() {
           _state = _SshTerminalState.connected;
-          _message = '终端已连接';
+          _message = strings.terminalConnected;
           if (_workbench) _files = widget.sessions.files(session);
         });
         _focusTerminal();
@@ -254,20 +261,22 @@ class SshSessionViewState extends State<SshSessionView> {
         try {
           _output?.add(base64Decode(content));
         } on FormatException {
-          _finish('终端输出格式无效，请重连。');
+          _finish(strings.terminalOutputFormatNotValidReconnect);
         }
       case 'ssh.session.closed':
         final message = switch (data['error_code']) {
-          'SSH_SESSION_IDLE_TIMEOUT' => 'SSH 会话空闲超时。',
-          'SSH_SESSION_MAX_AGE' => 'SSH 会话已达到最长时限。',
-          _ => 'SSH 会话已关闭。',
+          'SSH_SESSION_IDLE_TIMEOUT' => strings.sshChatTimedOut,
+          'SSH_SESSION_MAX_AGE' => strings.sshSessionHasReachedItsMaximum,
+          _ => strings.sshSessionClosed,
         };
         _finish(message, closed: data['result'] != 'error');
       case 'ssh.session.error':
         if (!_connected) {
-          _finish('无法启动远端终端，请重连。');
+          _finish(strings.unableToStartRemoteTerminalReconnect);
         } else {
-          setState(() => _inputError = '远端未接受终端操作。');
+          setState(
+            () => _inputError = strings.remoteDidNotAcceptTerminalOperations,
+          );
         }
     }
   }
@@ -298,7 +307,7 @@ class SshSessionViewState extends State<SshSessionView> {
     if (!_active || accepted != true) return;
     setState(() {
       _challenge = null;
-      _message = '主机指纹已确认，可重连。';
+      _message = strings.hostFingerprintConfirmedAndReconnectable;
       _state = _SshTerminalState.closed;
     });
   }
@@ -331,7 +340,9 @@ class SshSessionViewState extends State<SshSessionView> {
           AckwrapNotice(
             message: _challenge != null ? _message : _inputError!,
             isError: true,
-            actionLabel: _challenge != null ? '核对主机指纹' : null,
+            actionLabel: _challenge != null
+                ? strings.checkHostSFingerprints2
+                : null,
             onAction: _challenge != null ? _confirmKey : null,
           ),
         Expanded(

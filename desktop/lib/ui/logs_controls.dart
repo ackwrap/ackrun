@@ -3,7 +3,7 @@ part of 'logs_page.dart';
 // Default control widths measured at 100% zoom. They are minimums so
 // increased text size still determines wrapping rather than clipping.
 enum _LogFilter {
-  all(48, '全部'),
+  all(48),
   trace(50),
   debug(59),
   info(44),
@@ -12,10 +12,20 @@ enum _LogFilter {
   fatal(47),
   panic(53);
 
-  const _LogFilter(this.width, [this.caption]);
+  const _LogFilter(this.width);
 
   final double width;
-  final String? caption;
+
+  String? get caption => switch (this) {
+    all => strings.all,
+    trace => null,
+    debug => null,
+    info => null,
+    warn => null,
+    error => null,
+    fatal => null,
+    panic => null,
+  };
 }
 
 const _logChipText = TextStyle(
@@ -86,7 +96,7 @@ class _LogControls extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Semantics(
-              label: '日志级别',
+              label: strings.logLevel,
               container: true,
               explicitChildNodes: true,
               child: Wrap(
@@ -109,7 +119,7 @@ class _LogControls extends StatelessWidget {
               selected: following,
               child: action(
                 id: 'follow',
-                label: following ? '跟随中' : '跟随',
+                label: following ? strings.following : strings.follow,
                 width: following ? 65 : 52,
                 variant: following
                     ? AckwrapButtonVariant.primary
@@ -119,18 +129,25 @@ class _LogControls extends StatelessWidget {
             ),
             AckwrapIconAction(
               key: const ValueKey('logs-search-toggle'),
-              label: searchOpen ? '收起日志搜索' : '搜索日志（Ctrl+F）',
+              label: searchOpen
+                  ? strings.closeLogSearch
+                  : strings.searchLogCtrlF,
               icon: searchOpen ? Icons.close_rounded : Icons.search_rounded,
               size: AckwrapButtonSize.toolbar,
               focusNode: searchOpener,
               onPressed: onSearch,
             ),
-            action(id: 'refresh', label: '刷新', width: 52, onPressed: onRefresh),
+            action(
+              id: 'refresh',
+              label: strings.refresh,
+              width: 52,
+              onPressed: onRefresh,
+            ),
             Semantics(
-              label: '清空 ${source.title}',
+              label: strings.clear(source.title.toString()),
               child: action(
                 id: 'clear',
-                label: clearing ? '清空中…' : '清空',
+                label: clearing ? strings.clearAir : strings.clear2,
                 width: 50,
                 variant: AckwrapButtonVariant.danger,
                 onPressed: onClear,
@@ -228,7 +245,7 @@ class _LogSourceTabsState extends State<_LogSourceTabs> {
         padding: const EdgeInsets.only(bottom: 8),
         child: Semantics(
           role: SemanticsRole.tabBar,
-          label: '日志来源',
+          label: strings.logSource,
           container: true,
           explicitChildNodes: true,
           child: Row(
@@ -288,10 +305,13 @@ class _LogDetails extends StatelessWidget {
       session.isOnline,
       session.hasSeenRealtime,
     )) {
-      (true, _, _) => ('实时连接正常', t.success),
-      (_, true, true) => ('实时连接已断开，正在重连…', t.error),
-      (_, true, false) => ('正在建立实时连接…', t.tertiary),
-      _ => ('未连接本机服务', t.tertiary),
+      (true, _, _) => (strings.realTimeConnectionNormal, t.success),
+      (_, true, true) => (
+        strings.realTimeConnectionDisconnectedAndReconnecting,
+        t.error,
+      ),
+      (_, true, false) => (strings.creatingRealTimeConnection, t.tertiary),
+      _ => (strings.noLocalServiceConnected, t.tertiary),
     };
     return Column(
       key: const ValueKey('logs-details'),
@@ -303,8 +323,8 @@ class _LogDetails extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            Text('已缓存 $cached 行', style: caption),
-            Text('当前显示 $shown 行', style: caption),
+            Text(strings.cachedLines(cached.toString()), style: caption),
+            Text(strings.currentDisplayLines(shown.toString()), style: caption),
             Semantics(
               liveRegion: true,
               child: Text(connection, style: caption?.copyWith(color: color)),

@@ -51,7 +51,7 @@ mixin _GeoTagLookup<T extends StatefulWidget> on State<T> {
     setState(() {
       _loading = valid;
       _tags = const [];
-      _error = valid ? null : '请输入分类名称，不含 URL 或路径。';
+      _error = valid ? null : strings.enterNameOfCategoryWithoutUrl;
       _notice = null;
     });
     if (!valid) return;
@@ -96,7 +96,7 @@ class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
   @override
   bool get _lookupEnabled => widget.enabled;
   @override
-  String get _lookupFailure => '标签加载失败，请重新搜索或手动添加。';
+  String get _lookupFailure => strings.tabLoadingFailedReSearchOr;
 
   @override
   void initState() {
@@ -125,7 +125,9 @@ class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
     if (tag.isEmpty) return;
     if (!validGeoRuleTag(widget.type, tag)) {
       setState(
-        () => _error = _site ? '请输入有效的 GeoSite 分类。' : '请输入有效的 GeoIP 区域代码。',
+        () => _error = _site
+            ? strings.enterValidGeositeClassification
+            : strings.enterValidGeoipAreaCode,
       );
       return;
     }
@@ -141,7 +143,9 @@ class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context).textTheme;
-    final title = _site ? '搜索并添加 GeoSite 分类' : '搜索并添加 GeoIP 区域';
+    final title = _site
+        ? strings.searchAndAddGeositeClass
+        : strings.searchAndAddGeoipRange;
     final input = AckwrapField(
       label: title,
       showLabel: false,
@@ -158,13 +162,13 @@ class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
         onEditingComplete: () {},
         onSubmitted: _add,
         decoration: InputDecoration(
-          hintText: _site ? '例如 geolocation-!cn' : '例如 cn',
+          hintText: _site ? strings.forExampleGeolocationCn : strings.eGCn,
         ),
       ),
     );
     final add = AckwrapActionButton(
       key: const ValueKey('routing-geo-tag-add'),
-      label: '添加',
+      label: strings.add,
       icon: Icons.add,
       onPressed: widget.enabled && _text.text.trim().isNotEmpty
           ? () => _add(_text.text)
@@ -229,7 +233,7 @@ class _GeoTagSearchState extends State<_GeoTagSearch> with _GeoTagLookup {
                 ),
               ),
             ),
-          if (_error ?? _notice ?? (_loading ? '正在查找分类…' : null)
+          if (_error ?? _notice ?? (_loading ? strings.lookingForClasses : null)
               case final message?)
             Semantics(
               liveRegion: true,

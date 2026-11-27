@@ -42,7 +42,7 @@ class _MixedRuleConditions extends StatelessWidget {
     Widget entry(int index, _MixedConditionDraft row) {
       final (:type, :value) = row.condition;
       final select = AckwrapSelect<ManualRouteType>(
-        label: '匹配类型',
+        label: strings.matchType,
         fieldKey: ValueKey('routing-mixed-type:$index'),
         value: type,
         items: [
@@ -78,13 +78,18 @@ class _MixedRuleConditions extends StatelessWidget {
             Row(
               spacing: 12,
               children: [
-                Expanded(child: Text('条件 #${index + 1}', style: label)),
+                Expanded(
+                  child: Text(
+                    strings.condition((index + 1).toString()),
+                    style: label,
+                  ),
+                ),
                 if (rows.length > 1)
                   Tooltip(
-                    message: '删除条件 #${index + 1}',
+                    message: strings.removeCondition((index + 1).toString()),
                     child: AckwrapActionButton(
                       key: ValueKey('routing-mixed-delete:$index'),
-                      label: '删除',
+                      label: strings.delete,
                       icon: Icons.delete_outline,
                       variant: AckwrapButtonVariant.dangerAction,
                       onPressed: enabled ? () => onDelete(row) : null,
@@ -134,14 +139,14 @@ class _MixedRuleConditions extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 4,
                   children: [
-                    Text('混合匹配条件', style: label),
-                    Text('任一条件命中即可；生成时按类型展开为多条相邻规则。', style: note),
+                    Text(strings.mixedMatchingConditions, style: label),
+                    Text(strings.oneConditionHitsItCreatedWith, style: note),
                   ],
                 ),
               ),
               AckwrapActionButton(
                 key: const ValueKey('routing-mixed-add'),
-                label: '添加条件',
+                label: strings.addCondition,
                 icon: Icons.add,
                 onPressed: enabled ? onAdd : null,
               ),
@@ -186,7 +191,7 @@ class _MixedRuleValueState extends State<_MixedRuleValue> with _GeoTagLookup {
   @override
   bool get _lookupEnabled => widget.enabled && widget.type.isGeo;
   @override
-  String get _lookupFailure => '标签加载失败，请重新搜索或手动填写。';
+  String get _lookupFailure => strings.tabLoadingFailedResearchOrManually;
 
   @override
   void initState() {
@@ -219,7 +224,7 @@ class _MixedRuleValueState extends State<_MixedRuleValue> with _GeoTagLookup {
     final text = Theme.of(context).textTheme;
     final type = widget.type;
     return AckwrapField(
-      label: '匹配值',
+      label: strings.matchValue,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 4,
@@ -255,8 +260,8 @@ class _MixedRuleValueState extends State<_MixedRuleValue> with _GeoTagLookup {
           if (type.isGeo) ...[
             Text(
               type == ManualRouteType.geoSite
-                  ? '可搜索数据库分类；geolocation-!cn 中的 ! 属于分类名。'
-                  : '仅填写区域代码（如 cn），排除请使用“反向匹配”。',
+                  ? strings.searchableDatabaseClassificationGeolocationCnBelongs
+                  : strings.onlyFillInAreaCodesE,
               style: text.labelSmall?.copyWith(color: t.tertiary),
             ),
             if (_error ?? _notice case final message?)

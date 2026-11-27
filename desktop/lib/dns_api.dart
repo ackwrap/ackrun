@@ -4,6 +4,7 @@ import 'dart:io';
 import 'management_routes.dart';
 import 'reorder_ids.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 part 'dns_rule_matches.dart';
 
@@ -84,8 +85,10 @@ class DnsApi {
   }) async {
     final next = List<int>.of(requested);
     final request = _management;
-    if (request == null) throw const DnsException('当前连接不支持 DNS 排序。');
-    const changed = DnsException('DNS 顺序或固定项已变化，请刷新后重试。');
+    if (request == null) {
+      throw DnsException(strings.currentConnectionDoesNotSupportDns);
+    }
+    final changed = DnsException(strings.dnsOrderOrFixedEntryHas);
     final current = await read();
     final currentIds = current.map(idOf).toList();
     if (!sameIdOrder(snapshot, currentIds) ||
@@ -97,7 +100,7 @@ class DnsApi {
       // Unlike route rule ordering, both DNS handlers bind a bare JSON array.
       _requireSuccess(await request(route, body: next));
     } catch (_) {
-      throw const DnsException('未确认 DNS 排序结果，请刷新后核对。');
+      throw DnsException(strings.noDnsSortingResultsConfirmedRefresh);
     }
     final result = await read();
     if (!sameIdOrder(next, result.map(idOf).toList())) throw changed;
@@ -121,7 +124,7 @@ class DnsApi {
     String? clientSubnet,
   }) async {
     if (existing != null && (!existing.isEditable || type != existing.type)) {
-      throw const DnsException('此 DNS 服务器不能在桌面端修改。');
+      throw DnsException(strings.thisDnsServerCannotBeModified);
     }
     // Tags are references in the DNS configuration; the server API does not
     // migrate rules, bootstrap resolvers or Final settings when a tag changes.
@@ -129,7 +132,7 @@ class DnsApi {
     if (tag.isEmpty ||
         tag.toLowerCase() == 'fakeip' ||
         !dnsEditableTypes.contains(type)) {
-      throw const DnsException('请选择支持的类型并填写非保留的 Tag。');
+      throw DnsException(strings.selectTypeOfSupportAndFill);
     }
     final newAddress = type == 'local' ? null : replacementAddress?.trim();
     if (type != 'local' && (newAddress != null || existing == null)) {
@@ -139,23 +142,25 @@ class DnsApi {
     }
     detour = detour.trim();
     if (detour == 'block' || detour == 'reject') {
-      throw const DnsException('DNS 出站不能使用 block 或 reject。');
+      throw DnsException(strings.dnsOutstationCannotUseBlockOr);
     }
     final resolver = addressResolver?.trim();
     if (resolver != null && resolver != existing?.addressResolver) {
       if (dnsAddressResolverError(resolver) case final message?) {
         throw DnsException(message);
       }
-      if (resolver == tag) throw const DnsException('地址解析器不能引用本服务器。');
+      if (resolver == tag) {
+        throw DnsException(strings.selfReferencingAddressResolver);
+      }
     }
     if ([addressStrategy, strategy].any(
       (value) =>
           value != null && value.isNotEmpty && !dnsStrategies.contains(value),
     )) {
-      throw const DnsException('请选择支持的 DNS 策略。');
+      throw DnsException(strings.selectSupportedDnsPolicy);
     }
     if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
-      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
+      throw DnsException(strings.clietSubnetMustBeValidIpv4);
     }
     final body = <String, Object?>{
       'tag': tag,
@@ -185,7 +190,7 @@ class DnsApi {
 
   Future<void> deleteServer(DnsServer server) async {
     if (!server.isEditable) {
-      throw const DnsException('此 DNS 服务器不能在桌面端删除。');
+      throw DnsException(strings.thisDnsServerCannotBeDeleted);
     }
     _requireSuccess(
       await _call(ManagementRoute.deleteDnsServersById, id: server.id),
@@ -201,10 +206,10 @@ class DnsApi {
   }) async {
     if (!_validDomain(domain.trim()) ||
         dnsHostAddressError(addresses) != null) {
-      throw const DnsException('请检查精确域名与 IPv4/IPv6 地址。');
+      throw DnsException(strings.checkExactDomainNameAndIpv4);
     }
     if (comment.trim().runes.length > 200) {
-      throw const DnsException('备注不能超过 200 个字符。');
+      throw DnsException(strings.remarksCannotExceed200Characters);
     }
     DnsHost._fromJson(
       _object(
@@ -242,12 +247,12 @@ class DnsApi {
   }) async {
     final original = existing?.editableMatches;
     if (existing != null && original == null) {
-      throw const DnsException('此 DNS 规则不能在桌面端编辑。');
+      throw DnsException(strings.thisDnsRuleCannotBeEdited);
     }
     if (server.isFakeIp || !server.enabled || server.tag.isEmpty) {
-      throw const DnsException('请选择已启用的非 FakeIP 服务器。');
+      throw DnsException(strings.selectNonFakeipServerThatHas);
     }
-    if (matches.isEmpty) throw const DnsException('请添加至少一个匹配条件。');
+    if (matches.isEmpty) throw DnsException(strings.addAtLeastOneConditionFor);
     final conditions = <String, Object?>{};
     for (final MapEntry(key: condition, value: values) in matches.entries) {
       if (dnsRuleValuesError(condition, values) case final message?) {
@@ -262,10 +267,10 @@ class DnsApi {
           : _encodeDnsRuleValues(condition, values);
     }
     if (rewriteTtl != null && (rewriteTtl < 0 || rewriteTtl > 0xffffffff)) {
-      throw const DnsException('Rewrite TTL 须为 0–4294967295 的整数。');
+      throw DnsException(strings.rewriteTtlShallBeIntegerOf);
     }
     if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
-      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
+      throw DnsException(strings.clietSubnetMustBeValidIpv4);
     }
     final result = await _call(
       existing == null
@@ -292,7 +297,7 @@ class DnsApi {
 
   Future<void> deleteRule(DnsRule rule) async {
     if (rule.editableMatches == null) {
-      throw const DnsException('此 DNS 规则不能在桌面端删除。');
+      throw DnsException(strings.thisDnsRuleCannotBeDeleted);
     }
     _requireSuccess(
       await _call(ManagementRoute.deleteDnsRulesById, id: rule.id),
@@ -308,7 +313,7 @@ class DnsApi {
         server.isFakeIp ||
         !server.enabled ||
         server.tag != rule.server) {
-      throw const DnsException('此 DNS 规则状态不能在桌面端修改。');
+      throw DnsException(strings.thisDnsRuleStateCannotBe);
     }
     _requireSuccess(
       await _call(
@@ -343,10 +348,10 @@ class DnsApi {
     String? clientSubnet,
   }) async {
     if (cacheCapacity != null && cacheCapacity < 0) {
-      throw const DnsException('缓存容量必须为非负整数。');
+      throw DnsException(strings.cacheCapacityMustBeNonNegative);
     }
     if (clientSubnet != null && dnsClientSubnetError(clientSubnet) != null) {
-      throw const DnsException('Client Subnet 必须为有效的 IPv4 或 IPv6 CIDR。');
+      throw DnsException(strings.clietSubnetMustBeValidIpv4);
     }
     // The endpoint replaces the setting set, not just the edited fields.
     final body = Map<String, Object?>.of(current._values)
@@ -394,7 +399,7 @@ class DnsApi {
       );
     } catch (_) {
       // Do not retain/format transport or server error bodies or their causes.
-      throw const DnsException('未确认 DNS 请求结果，请检查连接和配置后刷新。');
+      throw DnsException(strings.dnsRequestResultsNotConfirmedCheck);
     }
   }
 }
@@ -408,7 +413,7 @@ class DnsException implements Exception {
   String toString() => message;
 }
 
-const _invalidResponse = DnsException('DNS 响应格式不符，请刷新核对结果。');
+final _invalidResponse = DnsException(strings.dnsResponseFormatDoesNotMatch);
 
 const dnsRemoteTypes = {'udp', 'tcp', 'tls', 'https', 'quic', 'h3'};
 const dnsEditableTypes = {...dnsRemoteTypes, 'local'};
@@ -454,12 +459,14 @@ class DnsServer {
       _clientSubnet.isEmpty ? '' : _prefixLabel(_clientSubnet);
 
   String get addressLabel {
-    if (_address.trim().isEmpty) return type == 'local' ? '系统解析器' : '未设置地址';
+    if (_address.trim().isEmpty) {
+      return type == 'local' ? strings.systemParser : strings.noAddressSet;
+    }
     final uri = _serverUri(_address.trim());
     if (uri == null ||
         _hasCredentialsOrSuffix(uri) ||
         !const ['', '/', '/dns-query'].contains(uri.path)) {
-      return '地址已隐藏';
+      return strings.addressHidden;
     }
     // Never return the original URL, including its path.
     final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
@@ -544,11 +551,11 @@ class DnsRule {
 
   String get conditionsLabel {
     final conditions = _conditions;
-    if (conditions == null) return '无法读取匹配条件';
-    if (conditions.isEmpty) return '无匹配条件';
+    if (conditions == null) return strings.couldNotReadMatchingConditions;
+    if (conditions.isEmpty) return strings.noMatch;
     return conditions.entries
         .map((entry) {
-          final key = dnsSafeLabel(entry.key) ?? '其他条件';
+          final key = dnsSafeLabel(entry.key) ?? strings.otherConditions;
           final values = switch (entry.value) {
             final List<Object?> list => list,
             final String value => [value],
@@ -570,7 +577,7 @@ class DnsRule {
               : safeValues.firstOrNull ?? '';
           return values.isEmpty
               ? key
-              : '$key: $display${values.length > 4 ? '（共 ${values.length} 项）' : ''}';
+              : '$key: $display${values.length > 4 ? strings.total(values.length.toString()) : ''}';
         })
         .join(', ');
   }
@@ -629,7 +636,7 @@ String? dnsSafeLabel(String value) =>
 
 String? dnsAddressResolverError(String value) =>
     dnsSafeLabel(value) == null || value.toLowerCase() == 'fakeip'
-    ? '请填写 DNS Server 的 Tag，不能使用保留的 fakeip。'
+    ? strings.fillInDnsServerTagWhich
     : null;
 
 final _unsafeLabel = RegExp(r'[:/@?\\#=&\x00-\x1f\x7f]');
@@ -647,13 +654,13 @@ bool _validDomain(String value) {
 }
 
 String? dnsHostDomainError(String value) =>
-    _validDomain(value.trim()) ? null : '请填写精确域名，不支持通配符；国际化域名使用 punycode。';
+    _validDomain(value.trim()) ? null : strings.fillInPreciseDomainNameAnd;
 
 String? dnsClientSubnetError(String value) {
   final text = value.trim();
-  return text.isEmpty || !_prefixLabel(text).startsWith('无效')
+  return text.isEmpty || !_prefixLabel(text).startsWith(strings.invalid)
       ? null
-      : '请输入有效的 IPv4 或 IPv6 CIDR，可留空。';
+      : strings.enterValidIpv4OrIpv6Cidr;
 }
 
 List<String> splitDnsHostAddresses(String value) => value
@@ -664,9 +671,11 @@ List<String> splitDnsHostAddresses(String value) => value
     .toList(growable: false);
 
 String? dnsHostAddressError(List<String> addresses) {
-  if (addresses.isEmpty || addresses.length > 16) return '请填写 1–16 个 IP 地址。';
+  if (addresses.isEmpty || addresses.length > 16) {
+    return strings.fillIn116IpAddresses;
+  }
   if (addresses.any((address) => _tryIp(address.trim()) == null)) {
-    return '请输入有效的 IPv4 或 IPv6，不含端口、网段或作用域。';
+    return strings.enterValidIpv4OrIpv6Without;
   }
   return null;
 }
@@ -674,16 +683,16 @@ String? dnsHostAddressError(List<String> addresses) {
 String? dnsServerAddressError(String address, String type) {
   final uri = _serverUri(address.trim());
   if (uri == null || _hasCredentialsOrSuffix(uri)) {
-    return '请填写主机、IP 或对应协议的 URL，不含凭据、查询参数或片段。';
+    return strings.fillInHostIpOrUrl;
   }
   if (uri.hasScheme &&
       uri.scheme != type &&
       !(type == 'h3' && uri.scheme == 'https')) {
-    return 'URL 协议与服务器类型不一致。';
+    return strings.urlProtocolDoesNotMatchServer;
   }
   if (uri.path.isNotEmpty &&
       (type != 'https' && type != 'h3' || !uri.hasScheme)) {
-    return '仅 HTTPS/H3 的完整 URL 支持路径。';
+    return strings.onlyFullUrlSupportPathFor;
   }
   return null;
 }
@@ -710,9 +719,9 @@ InternetAddress? _tryIp(String text) =>
     text.contains('%') ? null : InternetAddress.tryParse(text);
 
 String _prefixLabel(String value) {
-  if (value.isEmpty) return '未设置';
+  if (value.isEmpty) return strings.unset;
   final parts = value.split('/');
-  if (parts.length != 2) return '无效（已隐藏）';
+  if (parts.length != 2) return strings.invalidHidden;
   if (_tryIp(parts.first) case final ip?) {
     final length = int.tryParse(parts.last, radix: 10);
     if (length != null &&
@@ -721,7 +730,7 @@ String _prefixLabel(String value) {
       return '${parts.first}/$length';
     }
   }
-  return '无效（已隐藏）';
+  return strings.invalidHidden;
 }
 
 Map<String, Object?> _object(Object? value) {

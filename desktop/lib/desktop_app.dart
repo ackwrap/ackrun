@@ -5,6 +5,8 @@ import 'ackwrap_api.dart';
 import 'dashboard_probe_api.dart';
 import 'desktop_settings_api.dart';
 import 'dns_api.dart';
+import 'l10n/desktop_language.dart';
+import 'l10n/desktop_ui_labels.dart';
 import 'library_options_api.dart';
 import 'node_entries_api.dart';
 import 'routing_api.dart';
@@ -40,6 +42,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.apiFactory,
     this.probe,
     this.requestCustomCaption = false,
+    this.languagePreference,
   });
 
   final String initialEndpoint;
@@ -47,6 +50,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
   final bool requestCustomCaption;
+  final DesktopLanguagePreference? languagePreference;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -83,6 +87,8 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     if (widget.requestCustomCaption) {
       // The runner's platform handler is registered by the first frame.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await setWindowsTrayLabels(strings.trayOpen, strings.trayQuit);
+        if (!mounted) return;
         final enabled = await enableCustomWindowsCaption();
         if (mounted && enabled) {
           setState(() => _customCaption = true);
@@ -116,18 +122,23 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Ackwrap',
+    locale: desktopLocale,
+    supportedLocales: supportedDesktopLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
     debugShowCheckedModeBanner: false,
     themeMode: _mode,
     theme: _lightTheme,
     darkTheme: _darkTheme,
     builder: (context, child) => AckwrapToastHost(
       key: _toastHost,
+      labelForKind: desktopToastLabel,
       topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
       child: _customCaption ? WindowsFramedContent(child: child!) : child!,
     ),
     home: _DesktopWorkspace(
       session: _session,
       probe: widget.probe,
+      languagePreference: widget.languagePreference,
       changeTheme: (brightness) => setState(() {
         _mode = brightness == Brightness.dark
             ? ThemeMode.light
@@ -152,17 +163,17 @@ const _advancedPages = [DesktopPage.nodeEntries, DesktopPage.sshHosts];
 
 extension _Destination on DesktopPage {
   String get label => switch (this) {
-    DesktopPage.overview => '控制面板',
-    DesktopPage.groups => '策略组',
-    DesktopPage.subscriptions => '订阅管理',
-    DesktopPage.nodes => '节点管理',
-    DesktopPage.routing => '规则管理',
-    DesktopPage.dns => 'DNS 管理',
-    DesktopPage.configuration => '配置生成',
-    DesktopPage.logs => '日志',
-    DesktopPage.settings => '设置',
-    DesktopPage.nodeEntries => '节点入口',
-    DesktopPage.sshHosts => 'SSH 主机',
+    DesktopPage.overview => strings.dashboard,
+    DesktopPage.groups => strings.proxyGroups,
+    DesktopPage.subscriptions => strings.subscriptions,
+    DesktopPage.nodes => strings.nodes,
+    DesktopPage.routing => strings.routingRules,
+    DesktopPage.dns => strings.dnsManagement,
+    DesktopPage.configuration => strings.configuration,
+    DesktopPage.logs => strings.logs,
+    DesktopPage.settings => strings.settings,
+    DesktopPage.nodeEntries => strings.nodeEntries,
+    DesktopPage.sshHosts => strings.sshHosts,
   };
 
   IconData get icon => switch (this) {
@@ -185,10 +196,12 @@ class _DesktopWorkspace extends StatefulWidget {
     required this.session,
     required this.changeTheme,
     this.probe,
+    this.languagePreference,
   });
 
   final DesktopSession session;
   final DashboardProbe? probe;
+  final DesktopLanguagePreference? languagePreference;
   final ValueChanged<Brightness> changeTheme;
 
   @override
@@ -265,8 +278,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         realtimeEvents: session.workspaceUpdates,
         realtimeReady: () => session.realtimeLive,
       ),
-      null => const AckwrapEmptyState(
-        message: '连接本机服务后可管理订阅与节点。',
+      null => AckwrapEmptyState(
+        message: strings.subscriptionsAndNodesCanBeManaged,
         icon: Icons.hub_outlined,
       ),
     },
@@ -278,8 +291,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         realtimeEvents: session.workspaceUpdates,
         onOpenConfiguration: () => session.goTo(DesktopPage.configuration),
       ),
-      null => const AckwrapEmptyState(
-        message: '连接本机服务后可管理路由规则。',
+      null => AckwrapEmptyState(
+        message: strings.routeRulesCanBeManagedBy,
         icon: Icons.rule_rounded,
       ),
     },
@@ -289,8 +302,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         api: api,
         refreshRevision: _refreshRevision,
       ),
-      null => const AckwrapEmptyState(
-        message: '连接本机服务后可管理 DNS。',
+      null => AckwrapEmptyState(
+        message: strings.dnsCanBeManagedByConnecting,
         icon: Icons.dns_outlined,
       ),
     },
@@ -304,8 +317,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         onChanged: session.refresh,
         refreshRevision: _refreshRevision,
       ),
-      null => const AckwrapEmptyState(
-        message: '连接支持配置管理的本机 Ackwrap 服务后可使用。',
+      null => AckwrapEmptyState(
+        message: strings.connectToAckwrapServiceThatSupports,
         icon: Icons.tune_rounded,
       ),
     },
@@ -319,6 +332,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       endpoint: session.endpoint,
       refreshRevision: _refreshRevision,
       onConnection: _editConnection,
+      languagePreference: widget.languagePreference,
       networkEvents: session.workspaceUpdates,
       networkCoreOperationPending: session.pendingAction != null,
       bypassCoreStopped: session.coreStopped,
@@ -335,8 +349,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         library: library,
         refreshRevision: _refreshRevision,
       ),
-      _ => const AckwrapEmptyState(
-        message: '连接本机服务后可管理节点入口。',
+      _ => AckwrapEmptyState(
+        message: strings.nodeEntranceCanBeManagedBy,
         icon: Icons.settings_input_antenna_rounded,
       ),
     },
@@ -358,8 +372,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         endpoint: session.endpoint,
         refreshRevision: _refreshRevision,
       ),
-      _ => const AckwrapEmptyState(
-        message: '连接本机服务后可管理 SSH 主机。',
+      _ => AckwrapEmptyState(
+        message: strings.sshHostCanBeManagedBy,
         icon: Icons.terminal_rounded,
       ),
     },
@@ -390,10 +404,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             page == DesktopPage.logs ||
             inSettings;
         final refreshLabel = inOverview
-            ? '刷新控制面板'
+            ? strings.refreshDashboard
             : usesPageActions
             ? null
-            : '刷新当前页';
+            : strings.refreshCurrentPage;
         return Scaffold(
           drawer: hasRail
               ? null
@@ -467,7 +481,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                             child: AckwrapNotice(
                               message: error,
                               isError: true,
-                              actionLabel: inSettings ? null : '连接设置',
+                              actionLabel: inSettings
+                                  ? null
+                                  : strings.connectionSettings,
                               onAction: inSettings ? null : _editConnection,
                             ),
                           ),
@@ -597,7 +613,7 @@ class _WorkspaceRail extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 5),
                         child: AckwrapNavigationItem(
                           key: const ValueKey('desktop-nav-advanced'),
-                          label: '高级工具',
+                          label: strings.advancedTools,
                           icon: Icons.build_outlined,
                           height: 35,
                           showLabel: expanded,
@@ -619,7 +635,9 @@ class _WorkspaceRail extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: IconButton(
-                    tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                    tooltip: expanded
+                        ? strings.collapseSidebar
+                        : strings.expandSidebar,
                     icon: Icon(
                       expanded
                           ? Icons.chevron_left_rounded

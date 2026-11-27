@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../library_node_actions.dart';
 import '../node_inspections_api.dart';
+import '../l10n/desktop_language.dart';
 
 part 'source_node_trace.dart';
 
@@ -96,7 +97,7 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
   @override
   Widget build(BuildContext context) => AckwrapDialog(
     panelKey: const ValueKey('node-share-dialog'),
-    title: Text('批量分享节点 (${widget.targets.length})'),
+    title: Text(strings.batchSharingNode(widget.targets.length.toString())),
     size: AckwrapDialogSize.large,
     focusClose: true,
     reserveScrollbarSpace: true,
@@ -104,16 +105,22 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
       spacing: 16,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _InspectionBox(
+        _InspectionBox(
           warning: true,
-          child: Text('分享链接包含节点连接密码，请仅发送给可信任的人。每行一个链接，可直接用于批量导入。'),
+          child: Text(strings.shareLinksContainNodeConnectionsPasswords),
         ),
         Semantics(
           liveRegion: true,
           child: Text(
             _loading
-                ? '正在生成分享链接：${_links.length + _failures.length} / ${widget.targets.length}'
-                : '生成完成：成功 ${_links.length}，失败 ${_failures.length}',
+                ? strings.generatingSharedLinks(
+                    (_links.length + _failures.length).toString(),
+                    widget.targets.length.toString(),
+                  )
+                : strings.generatedSuccessfulFailed(
+                    _links.length.toString(),
+                    _failures.length.toString(),
+                  ),
           ),
         ),
         if (_failures.isNotEmpty)
@@ -123,32 +130,40 @@ class _SourceNodeSharesState extends State<SourceNodeShares> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
               children: [
-                const Text('以下节点分享失败，可重试或仅复制成功的链接：'),
+                Text(strings.followingNodesSharingFailedAndSuccessful),
                 for (final name in _failures) AckwrapFlagText(name),
               ],
             ),
           ),
         if (_links.isNotEmpty)
           _InspectionBox(
-            child: Text('分享链接（${_links.length}）已隐藏。点击「复制」可写入剪贴板。'),
+            child: Text(
+              strings.shareLinksHiddenClickCopyTo(_links.length.toString()),
+            ),
           ),
         if (_copyFailed)
-          const AckwrapNotice(message: '无法写入系统剪贴板，请重试。', isError: true),
+          AckwrapNotice(
+            message: strings.canNotWriteSystemClipboardTry,
+            isError: true,
+          ),
       ],
     ),
     actions: [
-      _InspectionButton('关闭', onPressed: () => Navigator.of(context).pop()),
       _InspectionButton(
-        '重新生成',
+        strings.close,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+      _InspectionButton(
+        strings.regenerate,
         icon: Icons.refresh,
         onPressed: _loading || _copying ? null : _load,
       ),
       _InspectionButton(
         _copied
-            ? '已复制'
+            ? strings.copyed
             : _failures.isEmpty
-            ? '复制全部链接'
-            : '复制成功链接 (${_links.length})',
+            ? strings.copyAllLinks
+            : strings.copySuccessfulLinks(_links.length.toString()),
         icon: Icons.copy_outlined,
         onPressed: _loading || _copying || _links.isEmpty ? null : _copy,
       ),
@@ -207,19 +222,22 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         setState(() {
           _result = result;
-          if (geo && result.geoFailed) _geoError = 'Geo 查询未返回归属结果。';
+          if (geo && result.geoFailed) {
+            _geoError = strings.geoQueryDidNotReturnAttribution;
+          }
         });
       }
     } catch (error) {
       if (mounted) {
         setState(() {
           if (geo) {
-            _geoError = '无法查询 Geo 归属，请重试。';
+            _geoError = strings.geoLookupFailed;
           } else {
             _failure = switch (error) {
-              ApiException(statusCode: 404) => '节点不存在或未载入，请刷新列表并检查活动配置。',
-              ApiException(statusCode: 504) => '后端检测超时，请稍后重试。',
-              _ => '无法获得出口 IP，请检查内嵌核心和当前节点是否在活动配置中。',
+              ApiException(statusCode: 404) => strings.nodeDoesNotExistOrNot,
+              ApiException(statusCode: 504) =>
+                strings.backendDetectionTimedOutTryAgain,
+              _ => strings.ifYouCannotGetExportIp,
             };
           }
         });
@@ -250,7 +268,7 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
             providers.firstOrNull?.key;
       });
     } catch (_) {
-      if (mounted) setState(() => _geoError = '无法读取 Geo 服务列表。');
+      if (mounted) setState(() => _geoError = strings.readGeoProvidersFailed);
     } finally {
       if (mounted) setState(() => _loadingProviders = false);
     }
@@ -266,7 +284,7 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       focusClose: true,
       reserveScrollbarSpace: true,
       title: AckwrapFlagText(
-        '出口 IP · ${widget.name}',
+        strings.exportsIp(widget.name.toString()),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -275,10 +293,10 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_running)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 64),
               child: AckwrapEmptyState(
-                message: '正在通过该节点访问出口 IP 服务…',
+                message: strings.accessingIpServicesThroughThisNode,
                 loading: true,
               ),
             )
@@ -290,17 +308,19 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
                 spacing: 12,
                 children: [
                   Text(
-                    _failure == null ? '出口 IP 检测' : '检测失败',
+                    _failure == null
+                        ? strings.exportIpTesting
+                        : strings.failedToDetect,
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   Text(
                     _failure ??
                         (_usable
-                            ? '后端内嵌核心将通过此节点访问出口 IP 服务，不切换当前策略组。'
-                            : '当前连接不支持此节点的出口 IP 检测。'),
+                            ? strings.backendEmbeddedCoreWillBeAccessed
+                            : strings.currentConnectionDoesNotSupportExport),
                   ),
                   _InspectionButton(
-                    _failure == null ? '开始检测' : '重新检测',
+                    _failure == null ? strings.startTesting : strings.recheck2,
                     icon: Icons.refresh,
                     onPressed: _usable ? _check : null,
                   ),
@@ -316,20 +336,24 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
                 spacing: 4,
                 children: [
                   Text(
-                    result.matched ? '入口 IP 与出口 IP 一致' : '入口 IP 与出口 IP 不一致',
+                    result.matched
+                        ? strings.ipForEntryAndExit
+                        : strings.entryIpNotConsistentWithExport,
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   Text(
-                    result.matched ? '该节点对外访问使用相同的地址。' : '可能存在中转、NAT 或独立出口。',
+                    result.matched
+                        ? strings.sameAddressUsedForExternalAccess
+                        : strings.thereMayBeTransitNatOr,
                   ),
                 ],
               ),
             ),
             _InspectionTiles([
-              ('节点 IP', '已隐藏'),
-              ('实际出口 IP', result.exitIp),
-              ('节点地址解析', result.resolution),
-              ('检测路径', '内嵌核心 → Cloudflare Trace'),
+              (strings.nodeIp, strings.hidden),
+              (strings.actualExportsIp, result.exitIp),
+              (strings.nodeAddressParsing, result.resolution),
+              (strings.detectionPath, strings.embeddedCoreCloudflareTrace),
             ], columns: 2),
             _InspectionBox(
               child: Column(
@@ -342,15 +366,15 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
                       if (_geo) unawaited(_loadProviders());
                     },
                     icon: Icon(_geo ? Icons.expand_less : Icons.expand_more),
-                    label: const Text('出口 IP 归属详情（可选）'),
+                    label: Text(strings.detailsOfIpAttributionOptional),
                   ),
                   if (_geo) ...[
-                    const Text('查询会将此次出口 IP 交由后端使用所选 Geo 服务。'),
+                    Text(strings.queryWillSendExportIpTo),
                     if (_loadingProviders)
-                      const Text('正在读取 Geo 服务…')
+                      Text(strings.readingGeoService)
                     else if (_providers?.isNotEmpty == true)
                       AckwrapSelect<String>(
-                        label: 'Geo API',
+                        label: strings.geoApi,
                         value: _provider,
                         items: [
                           for (final p in _providers!)
@@ -367,32 +391,36 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
                               }),
                       )
                     else
-                      const Text('暂无可用 Geo 服务。'),
+                      Text(strings.geoServiceNotAvailable),
                     if (_geoError case final error?)
                       AckwrapNotice(
                         message: error,
                         isError: true,
-                        actionLabel: _providers == null ? '重试' : null,
+                        actionLabel: _providers == null
+                            ? strings.tryAgain
+                            : null,
                         onAction: _providers == null ? _loadProviders : null,
                       ),
                     if (result.geo case final details?)
                       _InspectionTiles([
-                        ('国家 / 地区', details.location),
+                        (strings.countryArea, details.location),
                         ('ASN', details.asn),
-                        ('运营商 / 组织', details.owner),
-                        ('网段 / Whois', details.prefix),
+                        (strings.operatorOrganization, details.owner),
+                        (strings.networkWhos, details.prefix),
                         (
-                          '坐标',
+                          strings.coordinates,
                           details.lat == null || details.lng == null
                               ? ''
                               : '${details.lat!.toStringAsFixed(4)}, ${details.lng!.toStringAsFixed(4)}',
                         ),
-                        ('数据来源', details.source),
+                        (strings.dataSources, details.source),
                       ], columns: 2),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: _InspectionButton(
-                        _geoRunning ? '正在查询…' : '查询归属',
+                        _geoRunning
+                            ? strings.queries
+                            : strings.queryAttribution,
                         onPressed: _geoRunning || _provider == null
                             ? null
                             : () => _check(geo: true),
@@ -403,7 +431,7 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
               ),
             ),
             Text(
-              '检测不会切换当前 Selector。出口服务会看到本次请求的出口 IP。',
+              strings.testDoesNotChangeCurrentSelector,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: t.tertiary),
@@ -414,11 +442,14 @@ class _SourceNodeExitState extends State<SourceNodeExit> {
       actions: [
         if (result != null)
           _InspectionButton(
-            '重新检测',
+            strings.recheck2,
             icon: Icons.refresh,
             onPressed: _geoRunning ? null : _check,
           ),
-        _InspectionButton('关闭', onPressed: () => Navigator.of(context).pop()),
+        _InspectionButton(
+          strings.close,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
       ],
     );
   }

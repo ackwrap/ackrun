@@ -1,13 +1,20 @@
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 enum NodeRenameMode {
-  prefix('添加前缀'),
-  suffix('添加后缀'),
-  replace('查找替换'),
-  lines('按行改名');
+  prefix,
+  suffix,
+  replace,
+  lines;
 
-  const NodeRenameMode(this.label);
-  final String label;
+  const NodeRenameMode();
+
+  String get label => switch (this) {
+    prefix => strings.addPrefix,
+    suffix => strings.addSuffix,
+    replace => strings.findReplace,
+    lines => strings.changeOfNameByLine,
+  };
 }
 
 typedef NodeBatchResult = ({int success, int failed});
@@ -34,7 +41,7 @@ class LibraryNodeActions {
     bool Function()? isCurrent,
   }) async {
     _validate(uids);
-    if (text.trim().isEmpty) throw const FormatException('请输入修改内容。');
+    if (text.trim().isEmpty) throw FormatException(strings.enterChanges);
     if (mode == NodeRenameMode.lines) {
       final names = text
           .trim()
@@ -42,7 +49,7 @@ class LibraryNodeActions {
           .map((name) => name.trim())
           .toList();
       if (names.length != uids.length || names.any((name) => name.isEmpty)) {
-        throw const FormatException('请按所选节点的顺序，每行输入一个名称。');
+        throw FormatException(strings.enterNameForEachRowIn);
       }
       // The backend selects by UID without a guaranteed result order.
       // Submit one name to one UID, never pair names with SQL result order.
@@ -80,7 +87,7 @@ class LibraryNodeActions {
         uids.length > 200 ||
         uids.toSet().length != uids.length ||
         !uids.every(supportsUid)) {
-      throw const FormatException('所选节点无法进行批量操作。请刷新后重试。');
+      throw FormatException(strings.selectedNodeCannotBeBatchedRefresh);
     }
   }
 
@@ -101,6 +108,6 @@ class LibraryNodeActions {
     } when success >= 0 && failed >= 0) {
       return (success: success, failed: failed);
     }
-    throw const FormatException('节点批量操作响应格式有误。');
+    throw FormatException(strings.nodeBatchOperationRespondedInIncorrect);
   }
 }

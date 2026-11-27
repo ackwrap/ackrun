@@ -15,25 +15,25 @@ constexpr UINT kFinishWorkbenchClose = WM_APP + 4;
 constexpr UINT_PTR kWorkbenchCloseTimer = 1;
 constexpr UINT kWorkbenchCloseTimeoutMs = 12000;
 
-std::wstring WorkbenchTitle(const flutter::EncodableValue& launch) {
-  const auto& config = std::get<flutter::EncodableMap>(launch);
-  const auto name = config.find(flutter::EncodableValue("hostName"));
-  const auto* text = name == config.end()
+std::string StringArgument(const flutter::EncodableMap& values,
+                           const char* key) {
+  const auto entry = values.find(flutter::EncodableValue(key));
+  const auto* text = entry == values.end()
                          ? nullptr
-                         : std::get_if<std::string>(&name->second);
-  std::wstring title = L"SSH \u5DE5\u4F5C\u53F0";
-  if (text && !text->empty() && text->size() <= 1024) {
-    const int bytes = static_cast<int>(text->size());
-    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                                          text->data(), bytes, nullptr, 0);
-    if (length > 0) {
-      std::wstring host(static_cast<size_t>(length), L'\0');
-      MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text->data(), bytes,
-                          host.data(), length);
-      title += L" \u00B7 " + host;
-    }
-  }
-  return title;
+                         : std::get_if<std::string>(&entry->second);
+  return text ? *text : std::string();
+}
+
+std::wstring Utf16Label(const std::string& text) {
+  if (text.empty() || text.size() > 2048) return {};
+  const int bytes = static_cast<int>(text.size());
+  const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                        text.data(), bytes, nullptr, 0);
+  if (length <= 0) return {};
+  std::wstring label(static_cast<size_t>(length), L'\0');
+  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), bytes,
+                      label.data(), length);
+  return label;
 }
 
 }  // namespace
@@ -83,6 +83,20 @@ bool FlutterWindow::OnCreate() {
     if (method == "takeSshWorkbenchLaunch" && main_window_) {
       result->Success(
           std::exchange(workbench_launch_, flutter::EncodableValue()));
+      return;
+    }
+    if (method == "setTrayLabels" && !main_window_) {
+      const auto* arguments = call.arguments();
+      const auto* labels = arguments
+                               ? std::get_if<flutter::EncodableMap>(arguments)
+                               : nullptr;
+      if (!labels) {
+        result->Error("invalid_arguments");
+        return;
+      }
+      tray_.SetLabels(Utf16Label(StringArgument(*labels, "open")),
+                      Utf16Label(StringArgument(*labels, "quit")));
+      result->Success();
       return;
     }
     if (method == "enableCustomCaption") {
@@ -148,11 +162,13 @@ bool FlutterWindow::OpenSshWorkbench(const flutter::EncodableValue& launch) {
     return false;
   }
   auto project = project_;
+  const auto& arguments = std::get<flutter::EncodableMap>(launch);
   project.set_dart_entrypoint("sshWorkbenchMain");
-  project.set_dart_entrypoint_arguments({});
+  project.set_dart_entrypoint_arguments({StringArgument(arguments, "locale")});
   auto workbench = std::make_unique<FlutterWindow>(project, main, launch);
   const HMONITOR monitor = MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST);
-  if (!workbench->Create(WorkbenchTitle(launch), Point(56, 48),
+  const auto title = Utf16Label(StringArgument(arguments, "title"));
+  if (!workbench->Create(title.empty() ? L"Ackwrap" : title, Point(56, 48),
                          Size(1120, 720), monitor)) {
     return false;
   }

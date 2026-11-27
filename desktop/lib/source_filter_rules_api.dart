@@ -1,16 +1,26 @@
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 enum SourceFilterTarget {
-  all('all', '全部字段'),
-  name('name', '节点名称'),
-  type('type', '协议类型'),
-  server('server', '服务器地址'),
-  raw('raw', '原始内容'),
-  rawJson('raw_json', '解析 JSON');
+  all('all'),
+  name('name'),
+  type('type'),
+  server('server'),
+  raw('raw'),
+  rawJson('raw_json');
 
-  const SourceFilterTarget(this.value, this.label);
+  const SourceFilterTarget(this.value);
 
-  final String value, label;
+  final String value;
+
+  String get label => switch (this) {
+    all => strings.allFields,
+    name => strings.nodeName,
+    type => strings.typeOfAgreement,
+    server => strings.chile,
+    raw => strings.originalContents,
+    rawJson => strings.parsingJson,
+  };
 }
 
 class SourceFilterRule {
@@ -29,7 +39,9 @@ class SourceFilterRulesApi {
 
   final WorkspaceRequest _request;
   static const _path = ['settings', 'node-filters'];
-  static const _invalidResponse = FormatException('节点过滤规则响应格式有误。');
+  static final _invalidResponse = FormatException(
+    strings.nodeFilterRulesRespondInIncorrect,
+  );
 
   Future<List<SourceFilterRule>> list() async =>
       List.unmodifiable((await _rows()).map((row) => row.rule));
@@ -43,7 +55,7 @@ class SourceFilterRulesApi {
   }) async {
     final label = name.trim();
     if (label.isEmpty || (id != null && id <= 0)) {
-      throw const FormatException('节点过滤规则无效。');
+      throw FormatException(strings.nodeFilterRuleInvalid);
     }
     var expression = pattern?.trim();
     if (expression == null && id != null) {
@@ -51,7 +63,7 @@ class SourceFilterRulesApi {
       if (target == current.rule.target) expression = current.pattern;
     }
     if (expression == null || expression.isEmpty) {
-      throw const FormatException('请输入过滤规则的正则表达式。');
+      throw FormatException(strings.enterRegularExpressionForFilterRules);
     }
     await _write(id, label, target, expression, enabled);
   }
@@ -69,7 +81,7 @@ class SourceFilterRulesApi {
   }
 
   Future<void> delete(int id) async {
-    if (id <= 0) throw const FormatException('过滤规则编号无效。');
+    if (id <= 0) throw FormatException(strings.filterRuleNumberInvalid);
     final response = await _request('DELETE', [..._path, '$id']);
     if (response case {'success': true}) return;
     throw _invalidResponse;
@@ -105,11 +117,11 @@ class SourceFilterRulesApi {
   }
 
   Future<({SourceFilterRule rule, String pattern})> _current(int id) async {
-    if (id <= 0) throw const FormatException('过滤规则编号无效。');
+    if (id <= 0) throw FormatException(strings.filterRuleNumberInvalid);
     for (final row in await _rows()) {
       if (row.rule.id == id) return row;
     }
-    throw StateError('过滤规则已不存在，请刷新后重试。');
+    throw StateError(strings.filterRulesNoLongerExistRefresh);
   }
 
   static ({SourceFilterRule rule, String pattern}) _decode(Object? response) {

@@ -6,7 +6,9 @@ typedef SshTerminalSend = void Function(String type, Map<String, Object?> data);
 /// Direct access to registered `/api/v1` routes. Existing feature APIs still
 /// own their form validation and DTOs; this facade owns the wire protocol.
 extension AckwrapManagementRoutes on AckwrapApi {
-  static const _badCall = ApiException('管理接口调用方式或参数无效。');
+  static final _badCall = ApiException(
+    strings.managementInterfaceNotValidForCall,
+  );
   static const _sshTextLimit = 13 << 20;
   static const _uploadLimit = 512 << 20;
   static const _contentLimit = 32 << 20;
@@ -190,7 +192,9 @@ extension AckwrapManagementRoutes on AckwrapApi {
               'application/octet-stream') {
         throw AckwrapApi._invalidResponse;
       }
-      if (length > maxBytes) throw const ApiException('SFTP 下载超过允许大小。');
+      if (length > maxBytes) {
+        throw ApiException(strings.sftpDownloadsMoreThanAllowed);
+      }
       await destination.addStream(_exactLength(response, length));
       return length;
     });
@@ -225,7 +229,7 @@ extension AckwrapManagementRoutes on AckwrapApi {
     if (input == null ||
         input.length > 1024 ||
         !AckwrapApi._tokenPattern.hasMatch(input)) {
-      throw const ApiException('请提供有效的 SSH 会话 Token。');
+      throw ApiException(strings.provideEffectiveSshSessionToToken);
     }
     return input;
   }
@@ -236,10 +240,12 @@ extension AckwrapManagementRoutes on AckwrapApi {
   ) async* {
     var remaining = length;
     await for (final chunk in source) {
-      if (chunk.length > remaining) throw const ApiException('SFTP 数据长度不符。');
+      if (chunk.length > remaining) {
+        throw ApiException(strings.sftpDataLengthDoesNotMatch);
+      }
       remaining -= chunk.length;
       yield chunk;
     }
-    if (remaining != 0) throw const ApiException('SFTP 数据长度不符。');
+    if (remaining != 0) throw ApiException(strings.sftpDataLengthDoesNotMatch);
   }
 }

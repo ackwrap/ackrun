@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <optional>
+#include <string>
 
 // Owns only the desktop window's notification icon, never the Ackwrap service.
 class DesktopTray {
@@ -12,6 +13,7 @@ class DesktopTray {
 
   void Start(HWND window) noexcept;
   void Stop() noexcept;
+  void SetLabels(std::wstring open, std::wstring quit) noexcept;
   std::optional<LRESULT> HandleMessage(UINT message, LPARAM lparam) noexcept;
 
  private:
@@ -23,6 +25,8 @@ class DesktopTray {
   UINT taskbar_created_ = 0;
   bool installed_ = false;
   bool quitting_ = false;
+  std::wstring open_label_;
+  std::wstring quit_label_;
 };
 
 #endif  // RUNNER_DESKTOP_TRAY_H_

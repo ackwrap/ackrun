@@ -41,7 +41,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final t = AckwrapTokens.of(context);
     final status = widget.status;
     final title = MediaQuery.sizeOf(context).width < workspaceWideWidth
-        ? '核心'
+        ? strings.core
         : 'sing-box';
     final version = runtime?.version ?? '';
     final ready =
@@ -66,13 +66,21 @@ class _CoreToolbarState extends State<_CoreToolbar> {
           : null,
     );
     final power = running
-        ? core(CoreAction.stop, '停止核心', Icons.stop_rounded)
-        : core(CoreAction.start, '启动核心', Icons.play_arrow_rounded);
-    final restart = core(CoreAction.restart, '重启核心', Icons.restart_alt_rounded);
-    final reload = core(CoreAction.reload, '重载配置', Icons.sync_rounded);
+        ? core(CoreAction.stop, strings.stopCore, Icons.stop_rounded)
+        : core(CoreAction.start, strings.startCore, Icons.play_arrow_rounded);
+    final restart = core(
+      CoreAction.restart,
+      strings.restartCore,
+      Icons.restart_alt_rounded,
+    );
+    final reload = core(
+      CoreAction.reload,
+      strings.reloadConfiguration,
+      Icons.sync_rounded,
+    );
     final secondary = <_CoreCommand>[
       (
-        label: '检查更新',
+        label: strings.checkForUpdates,
         icon: Icons.system_update_alt_rounded,
         run: ready
             ? () {
@@ -85,7 +93,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             : null,
       ),
       (
-        label: 'Mixed 认证',
+        label: strings.mixedAuthentication,
         icon: Icons.key_rounded,
         run: ready && runtime != null && session.inboundMode != null
             ? () {
@@ -110,7 +118,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final actions = [power, restart, reload, ...secondary];
     final primary = [if (!running) power, restart, reload];
     final schedule = (
-      label: '定时重启',
+      label: strings.rebootOnSchedule,
       icon: Icons.schedule_rounded,
       run: ready
           ? () {
@@ -246,7 +254,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                     button(command, primary: command == power && !running),
                 if (overflow.isNotEmpty)
                   PopupMenuButton<int>(
-                    tooltip: '更多核心操作',
+                    tooltip: strings.moreCoreActions,
                     icon: const Icon(Icons.more_horiz_rounded, size: 16),
                     style: defaultStyle.copyWith(
                       minimumSize: const WidgetStatePropertyAll(

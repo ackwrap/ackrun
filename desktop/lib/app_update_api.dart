@@ -1,14 +1,22 @@
 part of 'desktop_settings_api.dart';
 
 enum UpdateAcceleration {
-  direct('', '无加速（直连）'),
-  ghproxy('ghproxy', 'https://gh-proxy.com/'),
-  ghproxyVip('ghproxy_vip', 'https://ghproxy.vip/'),
-  ghfast('ghfast', 'https://ghfast.top/'),
-  custom('custom', '自定义镜像');
+  direct(''),
+  ghproxy('ghproxy'),
+  ghproxyVip('ghproxy_vip'),
+  ghfast('ghfast'),
+  custom('custom');
 
-  const UpdateAcceleration(this.wire, this.label);
-  final String wire, label;
+  const UpdateAcceleration(this.wire);
+  final String wire;
+
+  String get label => switch (this) {
+    direct => strings.noAccelerationContinent,
+    ghproxy => 'https://gh-proxy.com/',
+    ghproxyVip => 'https://ghproxy.vip/',
+    ghfast => 'https://ghfast.top/',
+    custom => strings.customMirror,
+  };
 }
 
 class UpdateDownloadSettings {
@@ -159,35 +167,35 @@ Uri? _officialReleaseNotes(Object? raw) {
 
 // Status notes are fixed by the backend. Do not paint upstream URLs, paths,
 // configuration or credentials from arbitrary diagnostic strings.
-const _releaseMessages = {
-  '当前是开发构建，无法自动判断版本新旧',
-  '当前已是最新版本',
-  '当前系统或架构暂无自动更新包',
-  '自动安装目前仅支持 OpenWrt',
-  '未找到 opkg，无法自动安装',
-  '最新版本缺少当前架构的 OpenWrt IPK',
-  '最新发布未标记为内嵌核心整包，禁止在线安装',
-  '最新整包缺少有效的 SHA-256，禁止在线安装',
-  '最新整包的大小或下载地址无效，禁止在线安装',
-  '发现新版本，可以自动更新',
+final _releaseMessages = {
+  strings.currentlyBuildingBeingDevelopedAndVersion,
+  strings.currentVersionLatest,
+  strings.currentSystemOrArchitectureHasNot,
+  strings.autoInstallationCurrentlyOnlySupportsOpenwrt,
+  strings.okgNotFoundCannotAutomaticallyInstall,
+  strings.openwrtIpkOfLatestVersionMissing,
+  strings.latestReleaseNotMarkedAsEmbedded,
+  strings.latestPackageLacksValidSha256,
+  strings.sizeOrDownloadAddressOfLatest,
+  strings.newVersionFoundCanBeAutomatically,
 };
 
-const _installMilestones = {
-  '开始检查更新版本',
-  '更新包下载完成，大小、SHA-256 和内嵌核心包标记校验通过',
-  '后台安装进程已启动',
-  '已检测到 nohup',
-  '未检测到 nohup，开始执行 opkg update',
-  '软件索引刷新完成，开始安装 coreutils-nohup',
-  'coreutils-nohup 安装完成',
-  '安装脚本已启动',
-  '开始执行 opkg install',
-  '安装完成',
+final _installMilestones = {
+  strings.startCheckingUpdatedVersion,
+  strings.updatePackageDownloadCompletedSizeSha,
+  strings.backstageInstallationProcessStarted,
+  strings.nohupDetected,
+  strings.notDetectedNohupStartOpkgUpdate,
+  strings.softwareIndexingCompletedAndInstallationStarted,
+  strings.coreutilsNohupInstallationCompleted,
+  strings.installScriptStarted,
+  strings.startOpkgInstall,
+  strings.installComplete,
 };
 final _installTimestamp = RegExp(
   r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4})\] ',
 );
-final _installExit = RegExp(r'^安装失败，退出码: [0-9]{1,3}$');
+final _installExit = RegExp(strings.serviceFailedExitCode09);
 
 String _safeInstallLog(String value) {
   const maxLength = 64 * 1024;
@@ -208,6 +216,7 @@ String _safeInstallLog(String value) {
   }
   return [
     ...visible.skip(visible.length > 64 ? visible.length - 64 : 0),
-    if (hidden || visible.length > 64) '部分安装日志已隐藏，请在 WebUI 查看完整日志。',
+    if (hidden || visible.length > 64)
+      strings.partiallyInstalledLogHiddenViewFull,
   ].join('\n');
 }

@@ -1,7 +1,7 @@
 part of 'dns_page.dart';
 
 String _label(String value, {String empty = '—'}) =>
-    value.isEmpty ? empty : dnsSafeLabel(value) ?? '已隐藏';
+    value.isEmpty ? empty : dnsSafeLabel(value) ?? strings.hidden;
 
 typedef _DnsPreset = (
   String label,
@@ -13,13 +13,19 @@ typedef _DnsPreset = (
 
 // Same built-in presets as DNSPage.vue. Selecting a preset pre-fills the
 // editor; only its Save button sends a request.
-const _dnsPresets = <_DnsPreset>[
-  ('阿里 DoH', 'dns_ali', 'https', 'https://dns.alidns.com/dns-query', ''),
-  ('阿里 DNS UDP', 'dns_ali_udp', 'udp', '223.5.5.5', ''),
-  ('阿里 DNS UDP 备用', 'dns_ali_udp_2', 'udp', '223.6.6.6', ''),
-  ('腾讯 DNSPod DoH', 'dns_tencent', 'https', 'https://doh.pub/dns-query', ''),
-  ('腾讯 DNSPod UDP', 'dns_tencent_udp', 'udp', '119.29.29.29', ''),
-  ('腾讯 DNSPod UDP 备用', 'dns_tencent_udp_2', 'udp', '119.28.28.28', ''),
+final _dnsPresets = <_DnsPreset>[
+  (strings.aliDoh, 'dns_ali', 'https', 'https://dns.alidns.com/dns-query', ''),
+  (strings.aliDnsUdp, 'dns_ali_udp', 'udp', '223.5.5.5', ''),
+  (strings.aliDnsUdpStandby, 'dns_ali_udp_2', 'udp', '223.6.6.6', ''),
+  (strings.dnppodDoh, 'dns_tencent', 'https', 'https://doh.pub/dns-query', ''),
+  (strings.dnpspodUdp, 'dns_tencent_udp', 'udp', '119.29.29.29', ''),
+  (
+    strings.communicateDnppdUdpBackup,
+    'dns_tencent_udp_2',
+    'udp',
+    '119.28.28.28',
+    '',
+  ),
   (
     'Cloudflare DoH',
     'dns_cloudflare',
@@ -42,10 +48,10 @@ const _dnsPresets = <_DnsPreset>[
     'proxy',
   ),
   ('114 DNS UDP', 'dns_114', 'udp', '114.114.114.114', ''),
-  ('百度 DNS UDP', 'dns_baidu', 'udp', '180.76.76.76', ''),
-  ('移动 DNS UDP', 'dns_mobile', 'udp', '211.136.192.6', ''),
-  ('联通 DNS UDP', 'dns_unicom', 'udp', '123.125.81.6', ''),
-  ('电信 DNS UDP', 'dns_telecom', 'udp', '202.96.128.86', ''),
+  (strings.text100DnsUdp, 'dns_baidu', 'udp', '180.76.76.76', ''),
+  (strings.moveDnsUdp, 'dns_mobile', 'udp', '211.136.192.6', ''),
+  (strings.chinaUnicomDnsUdp, 'dns_unicom', 'udp', '123.125.81.6', ''),
+  (strings.telecommunicationsDnsUdp, 'dns_telecom', 'udp', '202.96.128.86', ''),
 ];
 
 class _DnsCard extends StatelessWidget {
@@ -185,7 +191,7 @@ Widget _dnsStatus(
   alignment: AlignmentDirectional.centerStart,
   child: AckwrapActionButton(
     key: key,
-    label: enabled ? '启用' : '停用',
+    label: enabled ? strings.enable : strings.disable,
     size: MediaQuery.sizeOf(context).width < 640
         ? AckwrapButtonSize.table
         : AckwrapButtonSize.row,
@@ -230,7 +236,7 @@ Widget _dnsRowAction(
   size: MediaQuery.sizeOf(context).width < 640
       ? AckwrapButtonSize.table
       : AckwrapButtonSize.row,
-  variant: label == '删除'
+  variant: label == strings.delete
       ? AckwrapButtonVariant.dangerAction
       : AckwrapButtonVariant.secondary,
   onPressed: onPressed,
@@ -261,14 +267,14 @@ class _ServerList extends StatefulWidget {
 }
 
 class _ServerListState extends State<_ServerList> {
-  static const _columns = [
-    ('排序', 82),
-    ('Tag', 164),
-    ('类型', 88),
-    ('地址', 330),
-    ('Detour', 97),
-    ('状态', 132),
-    ('操作', 212),
+  static final _columns = [
+    (strings.sort, 82),
+    (strings.dnsTag, 164),
+    (strings.typeLabel, 88),
+    (strings.address, 330),
+    (strings.detour, 97),
+    (strings.status, 132),
+    (strings.operation, 212),
   ];
   _DnsPreset _preset = _dnsPresets.first;
 
@@ -297,15 +303,15 @@ class _ServerListState extends State<_ServerList> {
       if (index == servers.length) {
         return (
           [
-            const Align(
+            Align(
               alignment: AlignmentDirectional.centerStart,
-              child: TableOrderLock('系统 FakeIP 固定在末位'),
+              child: TableOrderLock(strings.systemFakeipStretchToLast),
             ),
             Wrap(
               spacing: 6,
               children: [
                 const AckwrapTableText('fakeip', strong: true),
-                _dnsBadge(context, '系统', highlight: true),
+                _dnsBadge(context, strings.system, highlight: true),
               ],
             ),
             const Text('fakeip'),
@@ -313,14 +319,14 @@ class _ServerListState extends State<_ServerList> {
               '${settings!.fakeIpV4Label} / ${settings.fakeIpV6Label}',
             ),
             const Text('—'),
-            Text('按模式启用', style: TextStyle(color: t.success)),
+            Text(strings.enableByMode, style: TextStyle(color: t.success)),
           ],
-          [Text('只读', style: TextStyle(color: t.tertiary))],
+          [Text(strings.readOnly, style: TextStyle(color: t.tertiary))],
         );
       }
       final server = servers[index];
       final reference = widget.references == null
-          ? '全局设置或规则未读取，无法核对引用'
+          ? strings.globalSettingsOrRulesNotRead
           : widget.references![server.tag];
       final edit = server.isEditable && widget.onEdit != null;
       final canToggle =
@@ -333,7 +339,7 @@ class _ServerListState extends State<_ServerList> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: server.isFakeIp
-                ? const TableOrderLock('旧版 FakeIP 不参与排序')
+                ? TableOrderLock(strings.oldVersionFakeipDoesNotParticipate)
                 : TableOrderGrip(
                     key: ValueKey('dns-server-order:${server.id}'),
                     sort: sort,
@@ -345,14 +351,17 @@ class _ServerListState extends State<_ServerList> {
             spacing: 6,
             children: [
               AckwrapTableText(_label(server.tag), strong: true),
-              if (server.isFakeIp) _dnsBadge(context, '旧版'),
+              if (server.isFakeIp) _dnsBadge(context, strings.oldEdition),
             ],
           ),
           AckwrapTableText(_label(server.type)),
           AckwrapTableText(server.isFakeIp ? '—' : server.addressLabel),
           AckwrapTableText(_label(server.detour)),
           server.isFakeIp
-              ? Text('不参与生成', style: TextStyle(color: t.warning))
+              ? Text(
+                  strings.doNotParticipateInGeneration,
+                  style: TextStyle(color: t.warning),
+                )
               : _dnsStatus(
                   context,
                   server.enabled,
@@ -365,26 +374,26 @@ class _ServerListState extends State<_ServerList> {
             _dnsRowAction(
               context,
               'dns-edit-server-${server.id}',
-              '编辑',
+              strings.edit,
               edit ? () => widget.onEdit!(server, reference) : null,
             ),
           if (server.isEditable && reference == null)
             _dnsRowAction(
               context,
               'dns-delete-server-${server.id}',
-              '删除',
+              strings.delete,
               widget.onDelete == null ? null : () => widget.onDelete!(server),
               icon: Icons.delete_outline,
             )
           else if (!server.isEditable)
-            Text('只读', style: TextStyle(color: t.tertiary)),
+            Text(strings.readOnly, style: TextStyle(color: t.tertiary)),
         ],
       );
     }
 
     return _DnsTableSection(
       key: const ValueKey('dns-servers-section'),
-      title: 'DNS 服务器',
+      title: strings.dnsServers,
       wrap: true,
       action: Wrap(
         spacing: 8,
@@ -395,7 +404,7 @@ class _ServerListState extends State<_ServerList> {
             width: 186,
             child: _dropdown<_DnsPreset>(
               key: const ValueKey('dns-server-preset'),
-              label: '内置 DNS 服务器',
+              label: strings.internalDnsServers,
               showLabel: false,
               value: _preset,
               choices: {for (final preset in _dnsPresets) preset: preset.$1},
@@ -405,13 +414,13 @@ class _ServerListState extends State<_ServerList> {
             ),
           ),
           AckwrapActionButton(
-            label: '加入内置 Server',
+            label: strings.addBuiltupServer,
             onPressed: widget.onAdd == null
                 ? null
                 : () => widget.onAdd!(_preset),
           ),
           AckwrapActionButton(
-            label: '新增 Server',
+            label: strings.newServer,
             icon: Icons.add,
             onPressed: widget.onAdd == null ? null : () => widget.onAdd!(null),
           ),
@@ -425,7 +434,7 @@ class _ServerListState extends State<_ServerList> {
         wrapRow: (_, index, row) => index == servers.length
             ? row
             : sort.dropTarget(servers[index].id, row),
-        empty: '暂无 DNS 服务器',
+        empty: strings.noDnsServerAvailable,
         cells: (context, index) {
           final (fields, actions) = row(context, index);
           return [
@@ -464,12 +473,12 @@ class _HostList extends StatelessWidget {
   final List<DnsHost> hosts;
   final VoidCallback? onAdd;
   final ValueChanged<DnsHost>? onEdit, onDelete, onToggle;
-  static const _columns = [
-    ('精确域名', 226),
-    ('返回地址', 355),
-    ('备注', 128),
-    ('状态', 118),
-    ('操作', 275),
+  static final _columns = [
+    (strings.accurateDomainName, 226),
+    (strings.returnToAddress, 355),
+    (strings.remarks, 128),
+    (strings.status, 118),
+    (strings.operation, 275),
   ];
 
   @override
@@ -518,14 +527,14 @@ class _HostList extends StatelessWidget {
           _dnsRowAction(
             context,
             'dns-edit-host-${host.id}',
-            '编辑',
+            strings.edit,
             onEdit == null ? null : () => onEdit!(host),
             icon: Icons.edit_outlined,
           ),
           _dnsRowAction(
             context,
             'dns-delete-host-${host.id}',
-            '删除',
+            strings.delete,
             onDelete == null ? null : () => onDelete!(host),
             icon: Icons.delete_outline,
           ),
@@ -535,12 +544,12 @@ class _HostList extends StatelessWidget {
 
     return _DnsTableSection(
       key: const ValueKey('dns-hosts-section'),
-      title: 'Hosts 静态映射',
-      message: '为精确域名直接返回固定 IPv4/IPv6，不请求上游 DNS；优先于普通 DNS 规则和 FakeIP。',
+      title: strings.hostsStaticMap,
+      message: strings.forAccurateDomainNamesReturnTo,
       icon: Icons.menu_book_outlined,
       wrap: true,
       action: AckwrapActionButton(
-        label: '新增映射',
+        label: strings.addMap,
         icon: Icons.add,
         onPressed: onAdd,
       ),
@@ -549,7 +558,7 @@ class _HostList extends StatelessWidget {
         columns: _columns,
         count: hosts.length,
         rowKey: rowKey,
-        empty: '暂无 Hosts 静态映射',
+        empty: strings.notAvailableHostsStaticMap,
         cells: (context, index) {
           final (fields, actions) = row(context, index);
           return [
@@ -563,10 +572,10 @@ class _HostList extends StatelessWidget {
             key: rowKey(index),
             title: hosts[index].domain,
             fields: [
-              AckwrapTableField('返回地址', fields[1]),
+              AckwrapTableField(strings.returnToAddress, fields[1]),
               _dnsPairs(
-                AckwrapTableField('备注', fields[2]),
-                AckwrapTableField('状态', fields[3]),
+                AckwrapTableField(strings.remarks, fields[2]),
+                AckwrapTableField(strings.status, fields[3]),
               ),
             ],
             actions: actions,
@@ -595,13 +604,13 @@ class _RuleList extends StatelessWidget {
   final ValueChanged<DnsRule>? onDelete;
   final void Function(DnsRule, DnsServer)? onToggle;
   final void Function(int id, int delta)? onMove;
-  static const _columns = [
-    ('排序', 122),
-    ('匹配条件', 462),
-    ('DNS 服务器', 132),
-    ('禁用缓存', 102),
-    ('状态', 119),
-    ('操作', 165),
+  static final _columns = [
+    (strings.sort, 122),
+    (strings.matchingConditions, 462),
+    (strings.dnsServers, 132),
+    (strings.disableCache, 102),
+    (strings.status, 119),
+    (strings.operation, 165),
   ];
 
   @override
@@ -629,14 +638,14 @@ class _RuleList extends StatelessWidget {
           [
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: _dnsBadge(context, '系统', highlight: true),
+              child: _dnsBadge(context, strings.system, highlight: true),
             ),
             const AckwrapTableText('query_type: ["A", "AAAA"]'),
             const Text('fakeip'),
-            const Text('否'),
-            Text('按模式启用', style: TextStyle(color: t.success)),
+            Text(strings.yes),
+            Text(strings.enableByMode, style: TextStyle(color: t.success)),
           ],
-          [Text('只读', style: TextStyle(color: t.tertiary))],
+          [Text(strings.readOnly, style: TextStyle(color: t.tertiary))],
         );
       }
       final rule = visible[index];
@@ -653,8 +662,8 @@ class _RuleList extends StatelessWidget {
             runSpacing: 4,
             children: [
               for (final (delta, label, icon) in [
-                (-1, '上移', Icons.arrow_upward_rounded),
-                (1, '下移', Icons.arrow_downward_rounded),
+                (-1, strings.moveUp, Icons.arrow_upward_rounded),
+                (1, strings.moveDown, Icons.arrow_downward_rounded),
               ])
                 AckwrapIconAction(
                   key: ValueKey('dns-rule-order:${rule.id}:$delta'),
@@ -674,9 +683,12 @@ class _RuleList extends StatelessWidget {
           ),
           AckwrapTableText(rule.conditionsLabel),
           AckwrapTableText(_label(rule.server)),
-          Text(rule.disableCache ? '是' : '否'),
+          Text(rule.disableCache ? strings.yes2 : strings.yes),
           legacy
-              ? Text('不参与生成', style: TextStyle(color: t.warning))
+              ? Text(
+                  strings.doNotParticipateInGeneration,
+                  style: TextStyle(color: t.warning),
+                )
               : _dnsStatus(
                   context,
                   rule.enabled,
@@ -691,28 +703,28 @@ class _RuleList extends StatelessWidget {
             _dnsRowAction(
               context,
               'dns-edit-rule-${rule.id}',
-              '编辑',
+              strings.edit,
               onEdit == null ? null : () => onEdit!(available, rule),
             ),
           if (editable)
             _dnsRowAction(
               context,
               'dns-delete-rule-${rule.id}',
-              '删除',
+              strings.delete,
               onDelete == null ? null : () => onDelete!(rule),
             )
           else
-            Text('只读', style: TextStyle(color: t.tertiary)),
+            Text(strings.readOnly, style: TextStyle(color: t.tertiary)),
         ],
       );
     }
 
     return _DnsTableSection(
       key: const ValueKey('dns-rules-section'),
-      title: 'DNS 规则',
-      message: '从上到下匹配，适合配置国内、局域网等需要真实 IP 的例外；FakeIP 系统兜底规则始终位于这些显式规则之后。',
+      title: strings.dnsRules2,
+      message: strings.topDownMatchingAppropriateToConfigure,
       action: AckwrapActionButton(
-        label: '新增规则',
+        label: strings.newRule,
         icon: Icons.add,
         onPressed: available.isEmpty || onEdit == null
             ? null
@@ -723,7 +735,7 @@ class _RuleList extends StatelessWidget {
         columns: _columns,
         count: visible.length + (showFakeIp ? 1 : 0),
         rowKey: rowKey,
-        empty: '暂无 DNS 规则',
+        empty: strings.noDnsRulesAvailable,
         cells: (context, index) {
           final (fields, actions) = row(context, index);
           return [

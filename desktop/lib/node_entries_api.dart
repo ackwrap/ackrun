@@ -1,6 +1,7 @@
 import 'ackwrap_api.dart' show ApiException, ManagementRoute;
 import 'library_label.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 typedef NodeEntryTarget = ({
   int subscriptionId,
@@ -39,7 +40,9 @@ class NodeEntriesApi {
   const NodeEntriesApi(this._request);
 
   final WorkspaceRequest _request;
-  static const _invalid = ApiException('节点入口响应格式不受支持。');
+  static final _invalid = ApiException(
+    strings.nodeEntranceResponseFormatNotSupported,
+  );
 
   Future<List<NodeEntry>> list() async {
     final data = await _call(ManagementRoute.getAdvancedNodeExposures);
@@ -146,9 +149,15 @@ class NodeEntriesApi {
         target: (
           subscriptionId: subscriptionId,
           uid: uid,
-          name: libraryDisplayLabel(nodeName, nodeExists ? '未命名节点' : '节点已不存在'),
+          name: libraryDisplayLabel(
+            nodeName,
+            nodeExists ? strings.unnamedNode : strings.nodeNoLongerExists,
+          ),
           protocol: libraryDisplayLabel(protocol, ''),
-          source: libraryDisplayLabel(source, '订阅 #$subscriptionId'),
+          source: libraryDisplayLabel(
+            source,
+            strings.subscriptions2(subscriptionId.toString()),
+          ),
         ),
         inboundType: type,
         listen: listen,

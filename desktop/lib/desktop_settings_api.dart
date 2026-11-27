@@ -4,6 +4,7 @@ import 'dart:io';
 import 'ackwrap_api.dart' show ApiException;
 import 'management_routes.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 part 'settings_resources_api.dart';
 part 'network_settings_api.dart';
@@ -30,7 +31,9 @@ class DesktopSettingsApi {
   final WorkspaceRequest _request;
   static const _restart = ['settings', 'core-restart'];
   static const _ntp = ['settings', 'ntp'];
-  static const _invalid = ApiException('本机服务返回的设置格式不受支持。');
+  static final _invalid = ApiException(
+    strings.configurationFormatReturnedByServerNot,
+  );
 
   Future<CoreRestartSchedule> getRestartSchedule() async =>
       _readSchedule(await _request('GET', _restart));
@@ -41,7 +44,7 @@ class DesktopSettingsApi {
     if (!isScheduleTime(schedule.time) ||
         schedule.weekday < 0 ||
         schedule.weekday > 6) {
-      throw const ApiException('定时重启时间或星期无效。');
+      throw ApiException(strings.scheduledStartTimeOrWeekInvalid);
     }
     return _readSchedule(
       await _request(
@@ -110,7 +113,7 @@ class DesktopSettingsApi {
         settings.port > 65535 ||
         !validNtpInterval(settings.interval) ||
         !_ntpDetours.contains(settings.detour)) {
-      throw const ApiException('NTP 设置无效。');
+      throw ApiException(strings.ntpSettingsNotValid);
     }
     final data = await _request(
       'PUT',

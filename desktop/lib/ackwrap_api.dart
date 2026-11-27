@@ -8,6 +8,7 @@ import 'management_api.dart';
 import 'management_routes.dart';
 import 'node_inspections_api.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 export 'management_routes.dart';
 
@@ -122,7 +123,7 @@ class ApiException implements Exception {
 }
 
 class ConfigValidationException extends ApiException {
-  const ConfigValidationException() : super('候选配置未通过 sing-box 校验，请检查入站与路由设置。');
+  ConfigValidationException() : super(strings.candidateConfigInvalid);
 }
 
 bool isConfigCidr(String value, {required bool ipv6}) {
@@ -176,14 +177,18 @@ class AckwrapApi
     'error',
   };
 
-  static const _invalidBase = ApiException(
-    '请输入 HTTP 环回地址，例如 http://127.0.0.1:8080。',
+  static final _invalidBase = ApiException(strings.enterHttpRingbackAddressEG);
+  static final _invalidResponse = ApiException(
+    strings.responseDoesNotMatchAckwrapApi,
   );
-  static const _invalidResponse = ApiException('响应不符合 Ackwrap API 格式。');
-  static const _transportError = ApiException('无法连接本地 Ackwrap API。');
-  static const _closedClient = ApiException('Ackwrap API 客户端已关闭。');
-  static const _requestTooLarge = ApiException('Ackwrap API 请求内容过大。');
-  static const _manualSubscription = ApiException('本地手动导入来源不可编辑、同步或删除。');
+  static final _transportError = ApiException(
+    strings.localAckwrapApiUnavailable,
+  );
+  static final _closedClient = ApiException(strings.ackwrapApiClientClosed);
+  static final _requestTooLarge = ApiException(strings.ackwrapApiRequestTooBig);
+  static final _manualSubscription = ApiException(
+    strings.localManualImportSourceCannotBe,
+  );
   static const _manualSubscriptionUrl = 'manual://local';
 
   // Check the original string as Uri.parse normalizes away some forbidden
@@ -266,7 +271,7 @@ class AckwrapApi
     final trimmed = token?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
     if (!_tokenPattern.hasMatch(trimmed)) {
-      throw const ApiException('API Token 只能包含非空白的 ASCII 字符。');
+      throw ApiException(strings.apiTokenCanOnlyContainAscii);
     }
     return trimmed;
   }
@@ -331,7 +336,7 @@ class AckwrapApi
       endpoint,
     ], timeout: _coreActionTimeout);
     if (data is! Map<String, Object?> || data['success'] != true) {
-      throw const ApiException('Ackwrap 未确认核心操作成功。');
+      throw ApiException(strings.ackwrapDidNotConfirmSuccessOf);
     }
   }
 
@@ -371,7 +376,7 @@ class AckwrapApi
   Future<void> selectProxy(String group, String member) async {
     // Uri normalizes dot segments, so never substitute either for a name.
     if (group.isEmpty || group == '.' || group == '..' || member.isEmpty) {
-      throw const ApiException('策略组或节点名称无效。');
+      throw ApiException(strings.policyGroupOrNodeNameInvalid);
     }
     await _request(
       'PUT',
@@ -384,7 +389,7 @@ class AckwrapApi
   @override
   Future<List<LogEntry>> getLogs(LogSource source, {int limit = 200}) async {
     if (limit < 1 || limit > _maxLogEntries) {
-      throw const ApiException('日志数量须介于 1 和 1000 之间。');
+      throw ApiException(strings.numberOfLogsMustBeBetween);
     }
     final data = await _request(
       'GET',
@@ -565,7 +570,7 @@ class AckwrapApi
   }
 
   Future<void> _setMode(String setting, String mode, Set<String> modes) async {
-    if (!modes.contains(mode)) throw const ApiException('模式无效。');
+    if (!modes.contains(mode)) throw ApiException(strings.modeInvalid);
     try {
       await _action(
         'PUT',
@@ -575,7 +580,10 @@ class AckwrapApi
       );
     } on ApiException catch (error) {
       if (error.statusCode != HttpStatus.conflict) rethrow;
-      throw const ApiException('请停止核心后再切换模式。', statusCode: HttpStatus.conflict);
+      throw ApiException(
+        strings.stopCoreAndSwitchMode,
+        statusCode: HttpStatus.conflict,
+      );
     }
   }
 
@@ -596,7 +604,7 @@ class AckwrapApi
   }) async {
     if (existing?.isManual ?? false) throw _manualSubscription;
     final label = name.trim();
-    if (label.isEmpty) throw const ApiException('请输入订阅名称。');
+    if (label.isEmpty) throw ApiException(strings.enterSubscriberName);
     final inputUrl = url?.trim() ?? '';
     final replacement = inputUrl.isEmpty
         ? null
@@ -604,7 +612,7 @@ class AckwrapApi
 
     if (existing == null) {
       if (replacement == null) {
-        throw const ApiException('请输入 HTTP 或 HTTPS 订阅地址。');
+        throw ApiException(strings.enterHttpOrHtpsSubscriptionAddress);
       }
       final data = await _request(
         'POST',
@@ -641,7 +649,7 @@ class AckwrapApi
   Future<void> clearLocalSubscription(int id) async {
     final current = await _getSubscription(id);
     if (!current.isManual || current.nodeCount == 0) {
-      throw const ApiException('没有可清空的本地节点。');
+      throw ApiException(strings.thereNoEmptyLocalNodes);
     }
     // The manual-source DELETE clears its nodes, not the subscription row.
     await _action('DELETE', ['subscriptions', '$id']);
@@ -654,13 +662,13 @@ class AckwrapApi
   }
 
   Future<_SavedSubscription> _getSubscription(int id) async {
-    if (id <= 0) throw const ApiException('订阅编号无效。');
+    if (id <= 0) throw ApiException(strings.invalidSubscriptionId);
     // There is no GET by ID. Re-read before a mutation so the source and its
     // current metadata are known, rather than trusting a stale row or draft.
     for (final item in await _readSubscriptions()) {
       if (item.id == id) return item;
     }
-    throw const ApiException('订阅不存在，请刷新列表后重试。');
+    throw ApiException(strings.subscriptionNotFoundRefreshList);
   }
 
   @override
@@ -670,7 +678,7 @@ class AckwrapApi
     int limit = 50,
   }) async {
     if (offset < 0 || limit < 1 || limit > 200) {
-      throw const ApiException('节点分页参数无效。');
+      throw ApiException(strings.nodeBreakArgumentInvalid);
     }
     final filter = keyword.trim();
     final data = await _request(
@@ -719,7 +727,7 @@ class AckwrapApi
       timeout: _nodeProbeTimeout,
     );
     if (data is! List<Object?>) throw _invalidResponse;
-    if (data.isEmpty) throw const ApiException('节点不存在，请刷新列表后重试。');
+    if (data.isEmpty) throw ApiException(strings.nodeDoesNotExistTryAgain);
     int? measured;
     // A stable UID may occur in multiple subscriptions. Accept a successful
     // measurement for that UID even if another copy did not respond.
@@ -752,7 +760,9 @@ class AckwrapApi
         if (item case {'name': final String name, 'type': final String type}) {
           preview.add((
             name: _safeNodeName(name, item['server']),
-            protocol: _nodeProtocolLabel.hasMatch(type) ? type : '未知',
+            protocol: _nodeProtocolLabel.hasMatch(type)
+                ? type
+                : strings.unknown,
           ));
         } else {
           throw _invalidResponse;
@@ -813,7 +823,7 @@ class AckwrapApi
     } when confirmed == fileName) {
       return;
     }
-    throw const ApiException('Ackwrap 未确认该配置通过校验并设为当前配置。');
+    throw ApiException(strings.ackwrapDoesNotConfirmThatConfiguration);
   }
 
   Future<Map<String, Object?>> _getGenerateRequest() async {
@@ -857,13 +867,13 @@ class AckwrapApi
     String? tunIpv6,
   }) async {
     if (mixedPort != null && (mixedPort < 1 || mixedPort > 65535)) {
-      throw const ApiException('Mixed 端口须介于 1 和 65535 之间。');
+      throw ApiException(strings.mixedPortMustBeBetween1);
     }
     if ((outbound != null && outbound != 'direct' && outbound != 'proxy') ||
         (logLevel != null && !configLogLevels.contains(logLevel)) ||
         (tunIpv4 != null && !isConfigCidr(tunIpv4, ipv6: false)) ||
         (tunIpv6 != null && !isConfigCidr(tunIpv6, ipv6: true))) {
-      throw const ApiException('配置生成参数无效。');
+      throw ApiException(strings.configureGenerationParametersInvalid);
     }
     final defaults = await _getGenerateRequest();
     final data = await _request(
@@ -881,7 +891,7 @@ class AckwrapApi
       timeout: _configValidationTimeout,
     );
     if (data case {'valid': false}) {
-      throw const ConfigValidationException();
+      throw ConfigValidationException();
     }
     if (data case {
       'valid': true,
@@ -909,7 +919,7 @@ class AckwrapApi
         rethrow;
       }
       throw ApiException(
-        '未能保存候选配置，请重新生成并确认配置通过校验后重试。',
+        strings.couldNotSaveCandidateProfileRegenerate,
         statusCode: error.statusCode,
       );
     }
@@ -955,7 +965,7 @@ class AckwrapApi
         path.any(
           (segment) => segment.isEmpty || segment == '.' || segment == '..',
         )) {
-      throw const ApiException('管理接口路径无效。');
+      throw ApiException(strings.interfacePathNotValid);
     }
     return _request(
       method,
@@ -1169,7 +1179,7 @@ class AckwrapApi
     HttpClientResponse response,
     int limit,
   ) async {
-    const tooLarge = ApiException('Ackwrap API 响应过大。');
+    final tooLarge = ApiException(strings.ackwrapApiRespondedTooMuch);
     if (response.contentLength > limit) throw tooLarge;
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response) {
@@ -1219,14 +1229,14 @@ class AckwrapApi
         if (discardLateResult != null) {
           unawaited(pending.then<void>(discardLateResult, onError: (_, _) {}));
         }
-        throw const ApiException('Ackwrap API 请求超时。');
+        throw ApiException(strings.ackwrapApiRequestsTimeout);
       }
     } on ApiException {
       rethrow;
     } on WebSocketException catch (error) {
       final status = error.httpStatusCode;
       if (status != null && status >= 300) throw _httpError(status);
-      throw const ApiException('无法建立 Ackwrap 实时连接。');
+      throw ApiException(strings.ackwrapRealtimeConnectionFailed);
     } catch (_) {
       // Do not pass through server bodies, handshake details, or IO errors.
       throw _closed ? _closedClient : _transportError;
@@ -1236,10 +1246,12 @@ class AckwrapApi
   }
 
   static ApiException _httpError(int status) => ApiException(switch (status) {
-    HttpStatus.unauthorized => 'API Token 缺失或无效（HTTP 401）。',
-    HttpStatus.forbidden => 'Ackwrap API 拒绝访问（HTTP 403）。',
-    >= 300 && < 400 => 'Ackwrap API 不允许重定向（HTTP $status）。',
-    _ => 'Ackwrap API 请求失败（HTTP $status）。',
+    HttpStatus.unauthorized => strings.apiTokenMissingOrInvalidHttp,
+    HttpStatus.forbidden => strings.ackwrapApiRefusedAccessHttp403,
+    >= 300 && < 400 => strings.ackwrapApiDoesNotAllowReorientation(
+      status.toString(),
+    ),
+    _ => strings.ackwrapApiRequestFailedHttp(status.toString()),
   }, statusCode: status);
 
   _SavedSubscription _parseSubscription(Object? data) {
@@ -1295,7 +1307,7 @@ class AckwrapApi
         uri == null ||
         uri.host.isEmpty ||
         _urlWhitespace.hasMatch(input)) {
-      throw const ApiException('请输入有效的 HTTP 或 HTTPS 订阅地址。');
+      throw ApiException(strings.enterValidHttpOrHtpsSubscription);
     }
     // The backend expects a lowercase scheme; do not reserialize signed URLs.
     return '${input.substring(0, scheme.end).toLowerCase()}${input.substring(scheme.end)}';
@@ -1333,7 +1345,7 @@ class AckwrapApi
     if (server is String &&
         server.isNotEmpty &&
         name.trim().toLowerCase() == server.trim().toLowerCase()) {
-      return '未命名节点';
+      return strings.unnamedNode;
     }
     return _redactText(name);
   }
@@ -1346,12 +1358,14 @@ class AckwrapApi
       !_invalidNodeUidChars.hasMatch(uid);
 
   static void _checkNodeUid(String uid) {
-    if (!_isNodeUid(uid)) throw const ApiException('节点编号无效。');
+    if (!_isNodeUid(uid)) throw ApiException(strings.nodeNumberInvalid);
   }
 
   static Map<String, Object?> _nodeImportBody(String content) {
     if (content.length > _maxRequestBytes) throw _requestTooLarge;
-    if (content.trim().isEmpty) throw const ApiException('请输入要导入的节点内容。');
+    if (content.trim().isEmpty) {
+      throw ApiException(strings.enterContentsOfNodeToImport);
+    }
     return {'content': content};
   }
 
@@ -1407,7 +1421,9 @@ class AckwrapApi
     String input, {
     bool normalizeExtension = true,
   }) {
-    const invalidName = ApiException('请输入配置目录内的有效 .json 文件名，不能使用备份或系统保留名称。');
+    final invalidName = ApiException(
+      strings.enterValidJsonFilenameInConfiguration,
+    );
     var name = input.trim();
     if (name.isEmpty || _invalidFileNameChars.hasMatch(name)) throw invalidName;
     var extensionIndex = name.lastIndexOf('.');

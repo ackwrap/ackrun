@@ -128,7 +128,7 @@ String? normalizeSshMcpLocalName(String input) {
   if (name.runes.length > 128 || name.contains(RegExp(r'[\r\n\x00]'))) {
     return null;
   }
-  return name.isEmpty ? '本机' : name;
+  return name.isEmpty ? strings.host : name;
 }
 
 /// Validate an address for clipboard export only. Never resolve or connect to

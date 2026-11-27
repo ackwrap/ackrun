@@ -644,13 +644,10 @@ void main() {
           );
           final position = tester.state<ScrollableState>(scrollable).position;
           expect(position.maxScrollExtent, closeTo(42, .1));
-          final tagX = tester.getTopLeft(find.text('Tag')).dx;
+          final tagX = tester.getTopLeft(find.text('标签')).dx;
           position.jumpTo(position.maxScrollExtent);
           await tester.pumpAndSettle();
-          expect(
-            tester.getTopLeft(find.text('Tag')).dx,
-            closeTo(tagX - 42, .1),
-          );
+          expect(tester.getTopLeft(find.text('标签')).dx, closeTo(tagX - 42, .1));
         }
 
         Future<void> press(LogicalKeyboardKey key) async {

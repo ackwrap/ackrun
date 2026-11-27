@@ -60,16 +60,16 @@ class _NodeEntryEditorState extends State<_NodeEntryEditor> {
     final target = _target;
     final name = _name.text.trim();
     if (name.isEmpty || name.runes.length > 100 || target == null) {
-      throw const ApiException('请填写不超过 100 字的名称并选择目标节点。');
+      throw ApiException(strings.fillInNameNotExceeding100);
     }
     if (_enabled && !_targetAvailable) {
-      throw const ApiException('目标节点不可用，请更换目标或停用此入口。');
+      throw ApiException(strings.targetNodesNotAvailableReplaceTarget);
     }
     final listen = _listen.text.trim();
     final address = InternetAddress.tryParse(listen);
     final port = int.tryParse(_port.text.trim());
     if (address == null || port == null || port < 1 || port > 65535) {
-      throw const ApiException('请输入有效的 IPv4 或 IPv6 地址和 1–65535 之间的端口。');
+      throw ApiException(strings.enterPortBetweenValidIpv4Or);
     }
     final username = _clearPassword ? '' : _username.text.trim();
     final password = _clearPassword ? '' : _password.text;
@@ -78,13 +78,13 @@ class _NodeEntryEditorState extends State<_NodeEntryEditor> {
         (password.isNotEmpty || widget.entry?.hasPassword == true);
     if (username.isNotEmpty != hasPassword ||
         (!address.isLoopback && !hasPassword)) {
-      throw const ApiException('用户名和密码需同时设置；非环回监听必须启用认证。');
+      throw ApiException(strings.usernamesAndPasswordsNeedToBe);
     }
     if (username.runes.length > 64 ||
         password.runes.length > 128 ||
         (password.isNotEmpty && password.trim().isEmpty) ||
         RegExp(r'[\r\n\x00]').hasMatch('$username$password')) {
-      throw const ApiException('用户名和密码必须为有效的单行文本。');
+      throw ApiException(strings.usernamesAndPasswordsMustBeValid);
     }
     return widget.api.save(
       id: widget.entry?.id,
@@ -101,49 +101,51 @@ class _NodeEntryEditorState extends State<_NodeEntryEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<NodeEntry>(
-    title: widget.entry == null ? '添加节点入口' : '编辑节点入口',
+    title: widget.entry == null ? strings.addNodeEntry : strings.editNodeEntry,
     submit: _save,
     active: widget.active,
     content: (saving) => Column(
       spacing: 12,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        advancedTextField('入口名称', _name, enabled: !saving),
+        advancedTextField(strings.importName, _name, enabled: !saving),
         AckwrapField(
-          label: '目标节点',
+          label: strings.targetNode,
           child: AckwrapActionButton(
             label: switch (_target) {
               final target? =>
-                '${target.name} · ${target.source}${_targetAvailable ? '' : '（不可用）'}',
-              null => '选择目标节点',
+                '${target.name} · ${target.source}${_targetAvailable ? '' : strings.notAvailable2}',
+              null => strings.selectTargetNode,
             },
             icon: Icons.search_rounded,
             onPressed: saving ? null : _pick,
           ),
         ),
-        advancedTextField('监听地址', _listen, enabled: !saving),
+        advancedTextField(strings.listenToAddress, _listen, enabled: !saving),
         advancedTextField(
-          'Mixed 端口',
+          strings.mixedPort,
           _port,
           enabled: !saving,
           keyboardType: TextInputType.number,
         ),
         advancedTextField(
-          '入口用户名',
+          strings.usernameOfPortal,
           _username,
           enabled: !saving && !_clearPassword,
         ),
         advancedTextField(
-          '入口密码',
+          strings.passwordForEntrance,
           _password,
           enabled: !saving && !_clearPassword,
           secret: true,
-          hint: widget.entry?.hasPassword == true ? '留空保留原密码' : null,
+          hint: widget.entry?.hasPassword == true
+              ? strings.saveEmptyOriginalPassword
+              : null,
         ),
         if (widget.entry?.hasPassword == true)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('清除现有认证'),
+            title: Text(strings.clearExistingAuthentication),
             value: _clearPassword,
             onChanged: saving
                 ? null
@@ -151,13 +153,13 @@ class _NodeEntryEditorState extends State<_NodeEntryEditor> {
           ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('启用此节点入口'),
+          title: Text(strings.enableThisNodeEntrance),
           value: _enabled,
           onChanged: saving
               ? null
               : (value) => setState(() => _enabled = value!),
         ),
-        const Text('保存后由本机后端应用；核心已运行时，端口可能立即开始监听。'),
+        Text(strings.savesAndAppliedByBackendOf),
       ],
     ),
   );
@@ -205,7 +207,7 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
 
   @override
   Widget build(BuildContext context) => AckwrapDialog(
-    title: const Text('选择目标节点'),
+    title: Text(strings.selectTargetNode),
     content: Column(
       spacing: 12,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,9 +218,9 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
           autofocus: true,
           onSubmitted: (_) => _find(),
           decoration: InputDecoration(
-            labelText: '搜索节点名称',
+            labelText: strings.searchNodeName,
             suffixIcon: IconButton(
-              tooltip: '搜索',
+              tooltip: strings.search,
               icon: const Icon(Icons.search_rounded),
               onPressed: _find,
             ),
@@ -228,11 +230,16 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
           future: _result,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const AckwrapEmptyState(message: '正在读取节点…', loading: true);
+              return AckwrapEmptyState(
+                message: strings.readingNode,
+                loading: true,
+              );
             }
             if (snapshot.hasError) {
               return AckwrapNotice(
-                message: '节点读取失败：${advancedToolError(snapshot.error)}',
+                message: strings.nodeReadingFailed(
+                  (advancedToolError(snapshot.error)).toString(),
+                ),
                 isError: true,
               );
             }
@@ -246,7 +253,9 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
               spacing: 8,
               children: [
                 if (choices.isEmpty)
-                  const AckwrapEmptyState(message: '没有匹配的已启用节点。')
+                  AckwrapEmptyState(
+                    message: strings.thereNoEnabledNodesThatMatch,
+                  )
                 else
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 260),
@@ -256,10 +265,15 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
                       itemCount: choices.length,
                       itemBuilder: (context, index) {
                         final node = choices[index];
-                        final name = sourceLabel(node.name, '未命名节点');
+                        final name = sourceLabel(
+                          node.name,
+                          strings.unnamedNode,
+                        );
                         final source = sourceLabel(
                           node.source,
-                          '订阅 #${node.subscriptionId}',
+                          strings.subscriptions2(
+                            node.subscriptionId.toString(),
+                          ),
                         );
                         return ListTile(
                           dense: true,
@@ -286,6 +300,7 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
                   ),
                 if (_offset > 0 || data.total > _pageSize)
                   AckwrapPagination(
+                    labels: desktopPaginationLabels,
                     offset: _offset,
                     pageSize: _pageSize,
                     total: data.total,
@@ -300,7 +315,10 @@ class _NodeEntryPickerState extends State<_NodeEntryPicker> {
       ],
     ),
     actions: [
-      AckwrapActionButton(label: '取消', onPressed: () => Navigator.pop(context)),
+      AckwrapActionButton(
+        label: strings.cancel,
+        onPressed: () => Navigator.pop(context),
+      ),
     ],
   );
 }

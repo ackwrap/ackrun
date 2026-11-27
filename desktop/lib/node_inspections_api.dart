@@ -3,6 +3,7 @@ import 'dart:io';
 import 'library_label.dart';
 import 'library_node_actions.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 typedef NodeGeoOption = ({String key, String label, bool preferred});
 typedef NodeGeo = ({
@@ -112,7 +113,9 @@ class NodeInspectionsApi {
   final WorkspaceRequest _request;
 
   static const geoDisabled = 'disable-geoip';
-  static const _invalid = FormatException('节点诊断响应格式有误。');
+  static final _invalid = FormatException(
+    strings.nodeDiagnosticResponseFormatWasWrong,
+  );
   static final _traceId = RegExp(r'^[A-Za-z0-9-]{8,64}$');
   static final _providerId = RegExp(r'^[a-zA-Z0-9_-]{1,96}$');
   static final _shareScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://\S+$');
@@ -146,7 +149,7 @@ class NodeInspectionsApi {
           } when _providerId.hasMatch(key) && keys.add(key))
             (
               key: key,
-              label: libraryDisplayLabel(name, 'Geo 服务'),
+              label: libraryDisplayLabel(name, strings.geoServices),
               preferred: item['is_default'] == true,
             ),
       ]);
@@ -180,7 +183,7 @@ class NodeInspectionsApi {
         matched: matched,
         resolution: data['resolution'] == 'alidns_doh'
             ? 'AliDNS DoH'
-            : 'IP 字面量',
+            : strings.ipLiterally,
         geo: _geo(data['geo']),
         geoFailed: data['geo_error'] is String && data['geo_error'] != '',
       );

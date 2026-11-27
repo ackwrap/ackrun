@@ -96,7 +96,7 @@ class _ProbeCardState extends State<_ProbeCard> {
           };
         } on TimeoutException {
           result = (
-            text: '请求超时',
+            text: strings.requestTimeout,
             error: true,
             address: null,
             details: null,
@@ -114,7 +114,7 @@ class _ProbeCardState extends State<_ProbeCard> {
   }
 
   _ProbeResult _failed(DashboardProbeTarget target) => (
-    text: target.isAddress ? '获取失败' : '不可达',
+    text: target.isAddress ? strings.fetchingFailed : strings.unreachable,
     error: true,
     address: null,
     details: null,
@@ -124,12 +124,12 @@ class _ProbeCardState extends State<_ProbeCard> {
   Future<void> _copy(String address) async {
     try {
       await Clipboard.setData(ClipboardData(text: address));
-      if (mounted) AckwrapToastHost.show(context, '已复制 IP 地址。');
+      if (mounted) AckwrapToastHost.show(context, strings.ipAddressCopied);
     } catch (_) {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '无法复制 IP 地址。',
+          strings.cannotCopyIpAddress,
           kind: AckwrapToastKind.error,
         );
       }
@@ -162,7 +162,9 @@ class _ProbeCardState extends State<_ProbeCard> {
                               addresses
                                   ? Icons.public_rounded
                                   : Icons.wifi_rounded,
-                              addresses ? 'IP 地址' : '访问检查',
+                              addresses
+                                  ? strings.ipAddress
+                                  : strings.connectivityChecks,
                             ),
                           ),
                           if (size.maxWidth >=
@@ -177,7 +179,9 @@ class _ProbeCardState extends State<_ProbeCard> {
                       ),
                     ),
                     AckwrapIconAction(
-                      label: addresses ? '刷新 IP 地址' : '执行访问检查',
+                      label: addresses
+                          ? strings.refreshIpAddress
+                          : strings.conductOfVisitInspections,
                       icon: Icons.refresh_rounded,
                       size: AckwrapButtonSize.small,
                       variant: AckwrapButtonVariant.ghost,
@@ -226,7 +230,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         ? ''
         : details?.summary.isNotEmpty == true
         ? details!.summary
-        : '归属地暂不可用';
+        : strings.placeOfBelongingNotCurrentlyAvailable;
     final hero = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 132),
       child: Padding(
@@ -239,7 +243,8 @@ class _ProbeCardState extends State<_ProbeCard> {
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                address ?? (waiting ? '检查中…' : '未获取到出口 IP'),
+                address ??
+                    (waiting ? strings.checking : strings.noExportIpObtained),
                 key: const ValueKey('dashboard-primary-ip'),
                 style: theme.textTheme.titleLarge?.copyWith(
                   color: address == null ? t.secondary : t.text,
@@ -296,7 +301,10 @@ class _ProbeCardState extends State<_ProbeCard> {
       child: address == null
           ? highlightedHero
           : Tooltip(
-              message: '$address\n$summary\n点击复制 IP',
+              message: strings.clickCopyIp(
+                address.toString(),
+                summary.toString(),
+              ),
               excludeFromSemantics: true,
               child: InkWell(
                 borderRadius: radius,
@@ -339,8 +347,8 @@ class _ProbeCardState extends State<_ProbeCard> {
     final address = result?.address;
     final ready = address != null;
     final description = ready
-        ? '$label：$address，点击复制 IP'
-        : '$label：${result?.text ?? (_loading ? '检测中…' : '未检测')}';
+        ? strings.clickCopyIp2(label.toString(), address.toString())
+        : '$label：${result?.text ?? (_loading ? strings.testing : strings.notDetected)}';
     final radius = BorderRadius.circular(999);
     return Tooltip(
       message: description,
@@ -398,7 +406,7 @@ class _ProbeCardState extends State<_ProbeCard> {
       ),
     };
     final reading = Text(
-      result?.text ?? (_loading ? '检测中…' : '未检测'),
+      result?.text ?? (_loading ? strings.testing : strings.notDetected),
       textAlign: TextAlign.end,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,

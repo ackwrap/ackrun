@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../ssh_sessions_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 class SshMonitorBar extends StatelessWidget {
   const SshMonitorBar({
@@ -71,7 +72,7 @@ class SshMonitorBar extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: AckwrapIconAction(
-                  label: '重连',
+                  label: strings.reconnect,
                   icon: Icons.refresh_rounded,
                   size: AckwrapButtonSize.row,
                   onPressed: onReconnect,
@@ -220,49 +221,58 @@ class _SshMonitorMetricsState extends State<_SshMonitorMetrics> {
           if (_error case final message?)
             _MonitorItem(
               icon: Icons.monitor_heart_outlined,
-              label: '监控不可用',
+              label: strings.monitorNotAvailable,
               hint: message,
               color: AckwrapTokens.of(context).error,
             )
           else if (sample == null)
-            const _MonitorItem(
+            _MonitorItem(
               icon: Icons.monitor_heart_outlined,
-              label: '正在读取远端监控…',
+              label: strings.readingRemoteMonitor,
             )
           else ...[
             _MonitorItem(
               icon: Icons.monitor_heart_outlined,
               label: sourceLabel(sample.hostName, widget.hostName),
-              hint: '远端监控 · 每 3 秒刷新',
+              hint: strings.remoteSurveillanceRefreshEvery3Seconds,
             ),
             _MonitorItem(icon: Icons.memory_rounded, label: 'CPU $cpu'),
             _MonitorItem(
               icon: Icons.storage_rounded,
-              label:
-                  '内存 ${_bytes(sample.memoryUsed)} / ${_bytes(sample.memoryTotal)}',
+              label: strings.memory(
+                (_bytes(sample.memoryUsed)).toString(),
+                (_bytes(sample.memoryTotal)).toString(),
+              ),
             ),
-            _MonitorItem(icon: Icons.arrow_upward, label: up, hint: '实时上传速率'),
+            _MonitorItem(
+              icon: Icons.arrow_upward,
+              label: up,
+              hint: strings.realTimeUploadRate,
+            ),
             _MonitorItem(
               icon: Icons.arrow_downward,
               label: down,
-              hint: '实时下载速率',
+              hint: strings.realTimeDownloadRate,
             ),
             _MonitorItem(
               icon: Icons.schedule_rounded,
               label: _uptime(sample.uptimeSeconds),
-              hint: '远端主机运行时间',
+              hint: strings.remoteHostRunTime,
             ),
             _MonitorItem(
               icon: Icons.person_outline_rounded,
               label: '${sourceLabel(sample.user, '—')} (${sample.logins})',
-              hint: '登录用户和会话数',
+              hint: strings.loginUsersAndSessions,
             ),
             for (final disk in sample.disks)
               _MonitorItem(
                 icon: Icons.sd_storage_outlined,
                 label: '${disk.mount}: ${disk.percent}%',
-                hint:
-                    '${disk.mount} 已用 ${_bytes(disk.usedBytes)} / ${_bytes(disk.totalBytes)}',
+                hint: strings.used(
+                  disk.mount.toString(),
+                  (_bytes(disk.usedBytes)).toString(),
+                  (_bytes(disk.totalBytes)).toString(),
+                ),
               ),
           ],
         ],
@@ -333,7 +343,17 @@ String _rate(int bytes, int milliseconds) =>
 
 String _uptime(int seconds) {
   final time = Duration(seconds: seconds);
-  if (time.inDays > 0) return '${time.inDays}天 ${time.inHours % 24}小时';
-  if (time.inHours > 0) return '${time.inHours}小时 ${time.inMinutes % 60}分钟';
-  return '${time.inMinutes}分钟';
+  if (time.inDays > 0) {
+    return strings.daysHours(
+      time.inDays.toString(),
+      (time.inHours % 24).toString(),
+    );
+  }
+  if (time.inHours > 0) {
+    return strings.hoursMinutes(
+      time.inHours.toString(),
+      (time.inMinutes % 60).toString(),
+    );
+  }
+  return strings.minutes(time.inMinutes.toString());
 }

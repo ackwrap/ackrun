@@ -33,9 +33,11 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
   String? _validateMirror(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) {
-      return _saved?.mirror.trim().isNotEmpty == true ? null : '请输入自定义镜像 URL。';
+      return _saved?.mirror.trim().isNotEmpty == true
+          ? null
+          : strings.enterCustomMirrorUrl;
     }
-    return validSettingsUrl(text) ? null : '请输入有效的 HTTP(S) URL，不含账号密码或片段。';
+    return validSettingsUrl(text) ? null : strings.enterValidHttpSUrlWithout;
   }
 
   Future<UpdateDownloadSettings?> _verify(DesktopSettingsApi api) async {
@@ -59,7 +61,7 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
           : baseline.mirror.trim(),
     );
     if (intended.matches(baseline)) {
-      AckwrapToastHost.show(context, '没有待保存的更新设置。');
+      AckwrapToastHost.show(context, strings.noUpdateSettingsToSave);
       return;
     }
     setState(() {
@@ -73,8 +75,8 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
         setState(() {
           _saved = null;
           _error = latest == null
-              ? '无法核对后端更新设置，未发送保存请求。'
-              : '后端更新设置已变化，未保存；请重新读取。';
+              ? strings.couldNotVerifyUpdateSettingsBeforeSave
+              : strings.backendUpdateSettingsHaveBeenChanged;
         });
         return;
       }
@@ -95,17 +97,19 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
         });
         AckwrapToastHost.show(
           context,
-          '更新代理设置已保存',
+          strings.updateProxySettingsSaved,
           kind: AckwrapToastKind.success,
         );
       } else if (!accepted &&
           confirmed != null &&
           baseline.matches(confirmed)) {
-        setState(() => _error = '未能保存更新设置，请检查加速方式和镜像地址后重试。');
+        setState(
+          () => _error = strings.cannotSaveUpdatedSettingsCheckAcceleration,
+        );
       } else {
         setState(() {
           _saved = null;
-          _error = '无法核验保存结果，请重新读取更新设置。';
+          _error = strings.updateSettingsSaveUnconfirmed;
         });
       }
     } finally {
@@ -128,8 +132,8 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                 : MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _SettingsHeading(
-                title: '更新设置',
+              _SettingsHeading(
+                title: strings.updateSettings,
                 icon: Icons.file_download_outlined,
               ),
               if (notice != null) ...[const SizedBox(height: 12), notice],
@@ -140,12 +144,12 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                 children: [
                   ExcludeSemantics(
                     child: Text(
-                      '下载加速',
+                      strings.downloadAcceleration,
                       style: _settingLabel(context, large: true),
                     ),
                   ),
                   AckwrapSelect<UpdateAcceleration>(
-                    label: '下载加速',
+                    label: strings.downloadAcceleration,
                     showLabel: false,
                     fieldKey: const ValueKey('update-acceleration'),
                     value: _acceleration,
@@ -167,12 +171,12 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                 const SizedBox(height: 16),
                 _SettingsField(
                   key: const ValueKey('update-custom-mirror'),
-                  label: '自定义镜像 URL',
+                  label: strings.customMirrorUrl,
                   largeLabel: true,
                   controller: _mirror,
                   enabled: _canEdit,
                   hint: _saved?.mirror.trim().isNotEmpty == true
-                      ? '已保存地址，留空保留'
+                      ? strings.savedAddressLeftEmpty
                       : null,
                   maxLength: 2048,
                   validator: _validateMirror,
@@ -200,7 +204,7 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                     ),
                     Expanded(
                       child: Text(
-                        '版本检查直接访问 GitHub API；下载 IPK 使用这里配置的代理。启用代理后不会回退直连。',
+                        strings.versionsCheckToAccessGithubApi,
                         style: _settingCaption(context, color: t.success),
                       ),
                     ),
@@ -215,7 +219,9 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                   constraints: const BoxConstraints(minWidth: 104),
                   child: AckwrapActionButton(
                     key: const ValueKey('update-save'),
-                    label: _saving ? '正在保存…' : '保存更新设置',
+                    label: _saving
+                        ? strings.saving
+                        : strings.saveUpdateSettings,
                     size: AckwrapButtonSize.toolbar,
                     onPressed: _canEdit ? _save : null,
                   ),

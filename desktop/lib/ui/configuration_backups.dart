@@ -50,7 +50,7 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
       if (mounted) {
         setState(() {
           _backups = null;
-          _error = _safeError(error, '无法读取备份，请重试。');
+          _error = _safeError(error, strings.canNotReadBackupTryAgain);
         });
       }
     } finally {
@@ -74,7 +74,7 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
       setState(() {
         _backups = change.backups;
         _confirming = false;
-        _error = '最新备份已变化，未执行恢复。请重新核对。';
+        _error = strings.latestBackupHasChangedAndNo;
       });
     } on _ConfigRestoreFailure catch (failure) {
       if (!mounted) return;
@@ -100,22 +100,32 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
         size: AckwrapDialogSize.large,
         closable: !_restoring,
         focusClose: true,
-        title: Text(confirmation == null ? '配置备份' : '恢复最新备份？'),
+        title: Text(
+          confirmation == null
+              ? strings.configureBackup
+              : strings.getBackUpToDate,
+        ),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           spacing: 12,
           children: [
             if (confirmation != null) ...[
-              Text('备份：${confirmation.fileName}'),
-              Text('目标文件：${confirmation.configName}'),
-              const Text('该操作会用备份覆盖或重新创建目标文件，并将它设为当前选用配置，不会重载或启动核心。'),
+              Text(strings.backup(confirmation.fileName.toString())),
+              Text(strings.targetFile(confirmation.configName.toString())),
+              Text(strings.thisOperationWillOverwriteOrRecreate),
             ] else if (_loading)
-              const _ConfigHint(icon: Icons.sync, message: '正在读取配置备份…')
+              _ConfigHint(
+                icon: Icons.sync,
+                message: strings.readingConfigurationBackup,
+              )
             else if (backups?.isEmpty == true)
-              const _ConfigHint(icon: Icons.history_rounded, message: '暂无配置备份。')
+              _ConfigHint(
+                icon: Icons.history_rounded,
+                message: strings.noConfigBackups,
+              )
             else if (backups != null) ...[
-              const Text('恢复时只能使用服务端最新的一份备份。列表不显示配置内容。'),
+              Text(strings.onlyLatestBackupOfServiceEnd),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
                 child: ListView.separated(
@@ -130,7 +140,7 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                       title: Text(backup.fileName),
                       subtitle: Text(
-                        '${index == 0 ? '最新 · ' : ''}'
+                        '${index == 0 ? strings.latest : ''}'
                         '${_formatModifiedAt(backup.createdAt)} · '
                         '${_formatFileSize(backup.sizeBytes)}',
                       ),
@@ -144,7 +154,9 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
         ),
         actions: [
           AckwrapActionButton(
-            label: confirmation != null && !_uncertain ? '返回列表' : '关闭',
+            label: confirmation != null && !_uncertain
+                ? strings.returnList
+                : strings.close,
             onPressed: _restoring
                 ? null
                 : confirmation != null && !_uncertain
@@ -156,13 +168,13 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
           ),
           if (confirmation == null) ...[
             AckwrapActionButton(
-              label: '刷新备份',
+              label: strings.refreshBackup,
               icon: Icons.refresh_rounded,
               onPressed: _loading ? null : _load,
             ),
             AckwrapActionButton(
               key: const ValueKey('config-restore-latest'),
-              label: '恢复最新备份',
+              label: strings.restoreLatestBackup,
               onPressed: _loading || latest == null
                   ? null
                   : () => setState(() {
@@ -173,7 +185,9 @@ class _ConfigBackupsDialogState extends State<_ConfigBackupsDialog> {
           ] else
             AckwrapActionButton(
               key: const ValueKey('config-restore-confirm'),
-              label: _restoring ? '正在恢复并核对…' : '确认恢复',
+              label: _restoring
+                  ? strings.recoveringAndChecking
+                  : strings.confirmRecovery,
               variant: AckwrapButtonVariant.danger,
               onPressed: _restoring || _uncertain
                   ? null

@@ -33,7 +33,9 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
 
   Future<void> _autoStart(bool enabled) => _commitInline(
     (api) => api.setAutoStartCore(enabled),
-    success: enabled ? '已开启核心自动启动。' : '已关闭核心自动启动。',
+    success: enabled
+        ? strings.coreActivatedAutomatically
+        : strings.coreTurnedOffAutomatically,
     verified: (value) => value.autoStart == enabled,
   );
 
@@ -72,7 +74,9 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       if (latest == null || latest.source != previous) {
         showReadback(
           latest,
-          latest == null ? '无法核对 Geo 数据来源，未发送切换请求。' : '后端 Geo 数据来源已变化，未发送切换请求。',
+          latest == null
+              ? strings.geoDataSourceCheckFailed
+              : strings.backendGeoDataSourceHasChanged,
         );
         return;
       }
@@ -93,23 +97,23 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       final confirmed = await _readForSwitch(api);
       if (!mounted || !owns()) return;
       if (confirmed == null || (!accepted && !rejected)) {
-        showReadback(null, '无法确认 Geo 数据来源切换结果，请稍后重新读取。');
+        showReadback(null, strings.couldNotConfirmGeoDataSource);
       } else if (accepted && confirmed.source == next) {
         showReadback(confirmed);
         AckwrapToastHost.show(
           context,
-          'Geo 数据来源已切换；请按原流程生成并应用配置。',
+          strings.geoDataSourcesHaveBeenSwitched,
           kind: AckwrapToastKind.success,
         );
       } else if (rejected && confirmed.source == previous) {
         showReadback(confirmed);
         AckwrapToastHost.show(
           context,
-          'Geo 数据来源切换失败，已保留原来源。',
+          strings.geoDataSourceSwitchFailedOriginal,
           kind: AckwrapToastKind.error,
         );
       } else {
-        showReadback(confirmed, '未能确认本次切换，已显示后端当前来源。');
+        showReadback(confirmed, strings.geoDataSourceChangeUnconfirmed);
       }
     } finally {
       if (owns()) {
@@ -135,7 +139,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
       key: const ValueKey('settings-auto-start'),
       value: value?.autoStart == true,
       onChanged: _canEdit ? (value) => _autoStart(value!) : null,
-      semanticLabel: '启动时运行内嵌核心',
+      semanticLabel: strings.runEmbeddedCoreOnStartup,
       visualDensity: t.compact ? VisualDensity.compact : VisualDensity.standard,
       materialTapTargetSize: t.tapTargets,
     );
@@ -149,11 +153,8 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
               children: [
-                Text('启动时运行内嵌核心', style: label),
-                Text(
-                  '设备开机或无恢复记录时生效，需要有效配置。同一次开机内，Ackwrap 重启会恢复之前的核心启停状态。',
-                  style: caption,
-                ),
+                Text(strings.runEmbeddedCoreOnStartup, style: label),
+                Text(strings.whenDeviceActivatedOrNoRecovery, style: caption),
               ],
             ),
           ),
@@ -177,7 +178,10 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const _SettingsHeading(title: '核心与 Geo 设置', icon: Icons.tune_rounded),
+          _SettingsHeading(
+            title: strings.coreAndGeoSettings,
+            icon: Icons.tune_rounded,
+          ),
           const SizedBox(height: 16),
           if (_notice case final notice?) ...[
             notice,
@@ -196,7 +200,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final title = Text(
-                        'Geo 数据来源',
+                        strings.geoDataSources,
                         key: const ValueKey('settings-geo-source-label'),
                         style: label,
                       );
@@ -206,7 +210,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
                         child: AckwrapSelect<GeoDataSource>(
                           key: ValueKey(_sourceControlRevision),
                           fieldKey: const ValueKey('settings-geo-source'),
-                          label: 'Geo 数据来源',
+                          label: strings.geoDataSources,
                           showLabel: false,
                           value: _pendingSource ?? value?.source,
                           items: [
@@ -248,7 +252,7 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
                     },
                   ),
                   Text(
-                    '缺失分类自动回退 SagerNet，切换失败保留原来源。',
+                    strings.missingCategoryAutomaticallyReturnsSagernetToggles,
                     key: const ValueKey('settings-geo-source-help'),
                     style: caption,
                   ),
@@ -257,8 +261,8 @@ class _CoreAndGeoPaneState extends State<_CoreAndGeoPane>
                       liveRegion: true,
                       child: Text(
                         _preparingGeo
-                            ? '正在下载并校验 Geo 数据，请稍候…'
-                            : '正在核对 Geo 数据来源…',
+                            ? strings.downloadingAndValidatingGeoDataWait
+                            : strings.checkingGeoDataSource,
                         key: const ValueKey('settings-geo-source-progress'),
                         style: caption.copyWith(color: t.accent),
                       ),

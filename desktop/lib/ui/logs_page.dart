@@ -7,6 +7,7 @@ import '../ackwrap_api.dart' show LogEntry, LogSource;
 import 'desktop_session.dart';
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'logs_controls.dart';
 part 'logs_viewport.dart';
@@ -98,17 +99,19 @@ class _LogsPageState extends State<LogsPage> {
         });
     final empty = !session.isOnline
         ? (session.status == ConnectionStatus.checking
-              ? '正在读取日志历史…'
-              : '连接本机服务后可查看日志。')
+              ? strings.readingLogHistory
+              : strings.youCanViewLogAfterConnecting)
         : session.logsError != null && logs.isEmpty
-        ? '暂时无法显示日志。'
+        ? strings.logsUnavailable
         : matching.isNotEmpty
         ? null
         : logs.isNotEmpty
-        ? (query.isEmpty ? '没有符合当前级别的日志' : '没有匹配的日志。')
+        ? (query.isEmpty
+              ? strings.noLogMatchingCurrentLevel
+              : strings.noLogMatching)
         : session.logsLoaded
-        ? '暂无${source.title}'
-        : '正在读取日志历史…';
+        ? strings.notYet(source.title.toString())
+        : strings.readingLogHistory;
     final t = AckwrapTokens.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
@@ -194,7 +197,7 @@ class _LogsPageState extends State<LogsPage> {
                                   ): _closeSearch,
                                 },
                                 child: AckwrapField(
-                                  label: '搜索日志内容',
+                                  label: strings.searchLogContents,
                                   showLabel: false,
                                   child: TextField(
                                     key: const ValueKey('logs-search-field'),
@@ -203,8 +206,8 @@ class _LogsPageState extends State<LogsPage> {
                                     onChanged: (_) => setState(() {}),
                                     autocorrect: false,
                                     enableSuggestions: false,
-                                    decoration: const InputDecoration(
-                                      hintText: '搜索日志内容',
+                                    decoration: InputDecoration(
+                                      hintText: strings.searchLogContents,
                                     ),
                                   ),
                                 ),
@@ -251,13 +254,14 @@ String _logLevel(String level) => switch (level.toLowerCase()) {
 
 extension _LogSourcePresentation on LogSource {
   String get title => switch (this) {
-    LogSource.core => '核心日志',
-    LogSource.app => '应用日志',
+    LogSource.core => strings.coreLogs,
+    LogSource.app => strings.applicationLogs,
   };
 
   String get description => switch (this) {
-    LogSource.core => '内嵌核心的入站、出站、路由与 DNS 日志。',
-    LogSource.app => 'Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。',
+    LogSource.core => strings.embeddedCoreLogDescription,
+    LogSource.app =>
+      strings.ackwrapConfigurationManagementSubscriptionSynchronizationTime,
   };
 }
 
@@ -271,17 +275,23 @@ class _ClearLogsDialog extends StatelessWidget {
     panelKey: const ValueKey('logs-clear-panel'),
     size: AckwrapDialogSize.small,
     focusClose: true,
-    title: Text('清空${source == LogSource.core ? '核心' : '应用'}日志？'),
-    content: Text('将清空本机后端的「${source.title}」，不会影响另一类日志。此操作不可撤销。'),
+    title: Text(
+      strings.clearLogs(
+        (source == LogSource.core ? strings.core : strings.apply).toString(),
+      ),
+    ),
+    content: Text(
+      strings.emptysBackendWithoutAffectingAnotherType(source.title.toString()),
+    ),
     actions: [
       AckwrapActionButton(
         key: const ValueKey('logs-clear-cancel'),
-        label: '取消',
+        label: strings.cancel,
         onPressed: () => Navigator.of(context).pop(false),
       ),
       AckwrapActionButton(
         key: const ValueKey('logs-clear-submit'),
-        label: '确认清空',
+        label: strings.makeSureItSEmpty,
         variant: AckwrapButtonVariant.danger,
         onPressed: () => Navigator.of(context).pop(true),
       ),

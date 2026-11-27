@@ -20,7 +20,9 @@ class _GenerationActions extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 133),
         child: AckwrapActionButton(
           key: const ValueKey('config-generate'),
-          label: generating ? '生成中…' : '生成完整配置',
+          label: generating
+              ? strings.generating
+              : strings.generateFullConfiguration,
           icon: Icons.play_arrow_outlined,
           size: AckwrapButtonSize.large,
           variant: AckwrapButtonVariant.primary,
@@ -31,7 +33,7 @@ class _GenerationActions extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 159),
         child: AckwrapActionButton(
           key: const ValueKey('config-save'),
-          label: '保存当前生成结果',
+          label: strings.saveCurrentGeneration,
           icon: Icons.save_outlined,
           size: AckwrapButtonSize.large,
           variant: AckwrapButtonVariant.primary,
@@ -79,19 +81,24 @@ class _GeneratePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(header: true, child: Text('生成参数', style: text.titleSmall)),
+          Semantics(
+            header: true,
+            child: Text(strings.generateParameters, style: text.titleSmall),
+          ),
           const SizedBox(height: 4),
-          const _ConfigCaption('生成时由内嵌核心校验候选配置，不会修改活动配置。'),
+          _ConfigCaption(
+            strings.candidateConfigurationGeneratedWithEmbeddedCore,
+          ),
           const SizedBox(height: 16),
           if (defaults?.error case final error?)
             AckwrapNotice(
               message: error,
               isError: true,
-              actionLabel: '重试',
+              actionLabel: strings.tryAgain,
               onAction: onRetry,
             )
           else if (previous == null)
-            const _ConfigCaption('正在从后端加载配置生成参数…')
+            _ConfigCaption(strings.loadingConfigurationToGenerateParametersFrom)
           else
             Form(
               key: formKey,
@@ -103,24 +110,24 @@ class _GeneratePanel extends StatelessWidget {
                   minColumnWidth: 192,
                   children: [
                     AckwrapField(
-                      label: '默认出站',
+                      label: strings.defaultOutbound,
                       labelStyle: label,
                       child: AckwrapSelect<String>(
                         fieldKey: const ValueKey('generation-outbound'),
                         value: selectedOutbound ?? '',
                         items: [
                           if (previous.outbound == null)
-                            const DropdownMenuItem(
+                            DropdownMenuItem(
                               value: '',
-                              child: Text('沿用服务设置'),
+                              child: Text(strings.continueServiceSettings),
                             ),
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: 'proxy',
-                            child: Text('proxy（策略）'),
+                            child: Text(strings.proxyStrategy),
                           ),
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: 'direct',
-                            child: Text('direct（直连）'),
+                            child: Text(strings.direct2),
                           ),
                         ],
                         onChanged: busy
@@ -129,16 +136,16 @@ class _GeneratePanel extends StatelessWidget {
                       ),
                     ),
                     AckwrapField(
-                      label: '日志级别',
+                      label: strings.logLevel,
                       labelStyle: label,
                       child: AckwrapSelect<String>(
                         fieldKey: const ValueKey('generation-log-level'),
                         value: selectedLevel ?? '',
                         items: [
                           if (previous.logLevel == null)
-                            const DropdownMenuItem(
+                            DropdownMenuItem(
                               value: '',
-                              child: Text('沿用服务设置'),
+                              child: Text(strings.continueServiceSettings),
                             ),
                           for (final level in configLogLevels)
                             DropdownMenuItem(value: level, child: Text(level)),
@@ -149,10 +156,10 @@ class _GeneratePanel extends StatelessWidget {
                       ),
                     ),
                     AckwrapField(
-                      label: 'Mixed 监听地址',
+                      label: strings.mixedListeningAddress,
                       labelStyle: label,
                       child: Tooltip(
-                        message: '桌面端仅使用环回地址。',
+                        message: strings.desktopsOnlyUseRingbackAddresses,
                         child: TextFormField(
                           key: const ValueKey('generation-mixed-listen'),
                           initialValue: '127.0.0.1',
@@ -162,7 +169,7 @@ class _GeneratePanel extends StatelessWidget {
                       ),
                     ),
                     AckwrapField(
-                      label: 'Mixed 监听端口',
+                      label: strings.mixedListeningPort,
                       labelStyle: label,
                       child: TextFormField(
                         key: const ValueKey('generation-mixed-port'),
@@ -171,7 +178,9 @@ class _GeneratePanel extends StatelessWidget {
                         onChanged: (_) => onParametersChanged(),
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          hintText: previous.mixedPort?.toString() ?? '沿用服务设置',
+                          hintText:
+                              previous.mixedPort?.toString() ??
+                              strings.continueServiceSettings,
                           errorMaxLines: 2,
                         ),
                         validator: _validateMixedPort,
@@ -182,17 +191,19 @@ class _GeneratePanel extends StatelessWidget {
                         false,
                         tunIpv4,
                         previous.tunIpv4 ?? '172.31.255.1/30',
-                        '使用 CIDR，需避开 LAN、Docker 和 VPN 已占用网段。',
+                        strings.usingCidrYouNeedToAvoid,
                       ),
                       (
                         true,
                         tunIpv6,
                         previous.tunIpv6 ?? 'fdfe:dcba:9875::1/126',
-                        '使用 IPv6 CIDR；修改后需重新生成、保存并重载配置。',
+                        strings.useIpv6CidrModifiedToRegenerate,
                       ),
                     ])
                       AckwrapField(
-                        label: 'TUN ${ipv6 ? 'IPv6' : 'IPv4'} 地址',
+                        label: strings.tunAddress(
+                          (ipv6 ? 'IPv6' : 'IPv4').toString(),
+                        ),
                         labelStyle: label,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,7 +227,8 @@ class _GeneratePanel extends StatelessWidget {
                                 return value.isEmpty ||
                                         isConfigCidr(value, ipv6: ipv6)
                                     ? null
-                                    : '请输入相应地址族的 CIDR。';
+                                    : strings
+                                          .enterCidrOfCorrespondingAddressFamily;
                               },
                             ),
                             _ConfigCaption(help, small: true),
@@ -242,7 +254,7 @@ String? _validateMixedPort(String? input) {
           port >= 1 &&
           port <= 65535
       ? null
-      : '请输入 1–65535 之间的端口。';
+      : strings.enterPortBetween165535;
 }
 
 class _ConfigCaption extends StatelessWidget {

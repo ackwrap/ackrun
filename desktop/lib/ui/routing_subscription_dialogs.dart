@@ -84,8 +84,8 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
         _error = _ruleSubscriptionError(
           error,
           _requiresRefresh
-              ? '未能确认保存结果。请关闭弹窗，按名称或 Tag 核对列表后再试。'
-              : '无法保存规则订阅。请核对 Tag 是否已被使用，以及格式、地址和同步计划。',
+              ? strings.couldNotConfirmSavedResultClose
+              : strings.cannotSaveRuleSubscriptionsCheckThat,
         );
       });
     }
@@ -170,7 +170,9 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
     child: AckwrapDialog(
       size: AckwrapDialogSize.large,
       panelKey: const ValueKey('rule-subscription-form'),
-      title: Text(_editing ? '编辑规则订阅' : '新增规则订阅'),
+      title: Text(
+        _editing ? strings.editRuleSubscription : strings.newRuleSubscription,
+      ),
       focusClose: true,
       closable: !_saving,
       reserveScrollbarSpace: true,
@@ -185,25 +187,25 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
               children: [
                 _field(
                   'name',
-                  '名称',
+                  strings.name,
                   _name,
-                  hint: '订阅名称',
+                  hint: strings.subscriptionName,
                   validate: validateRuleSubscriptionName,
                 ),
                 _field(
                   'tag',
-                  '规则集 Tag',
+                  strings.setOfRulesTag,
                   _tag,
-                  hint: '例如 private',
+                  hint: strings.likePravate,
                   validate: validateRuleSubscriptionTag,
                 ),
               ],
             ),
             _field(
               'url',
-              '下载地址',
+              strings.downloadAddress,
               _url,
-              hint: _editing ? '留空保留原地址' : 'https://...',
+              hint: _editing ? strings.keepEmptyOriginalAddress : 'https://...',
               secret: true,
               keyboard: TextInputType.url,
               validate: (value) =>
@@ -214,21 +216,21 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
               children: [
                 _select(
                   'format',
-                  '格式',
+                  strings.format,
                   _format,
                   ruleSubscriptionFormats,
                   (value) => _format = value,
                 ),
                 _select(
                   'cycle',
-                  '同步周期',
+                  strings.synchronizationCycle,
                   _mode,
                   ruleSubscriptionSyncModes,
                   (value) => _mode = value,
                 ),
                 _field(
                   'time',
-                  '同步时间',
+                  strings.synchronizationTime,
                   _time,
                   hint: '04:00:00',
                   keyboard: TextInputType.datetime,
@@ -239,7 +241,7 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
                 ),
                 _field(
                   'day',
-                  '星期 / 日期',
+                  strings.sundayDate2,
                   _day,
                   keyboard: TextInputType.number,
                   validate: (value) => validateRuleSubscriptionDay(
@@ -258,20 +260,20 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
                 children: [
                   _checkbox(
                     'enabled',
-                    '启用',
+                    strings.enable,
                     _enabled,
                     (value) => _enabled = value,
                   ),
                   _checkbox(
                     'use-proxy',
-                    '下载走代理',
+                    strings.downloadProxy,
                     _useProxy,
                     (value) => _useProxy = value,
                   ),
                   if (!_editing) ...[
                     _checkbox(
                       'generate',
-                      '同时生成引用规则',
+                      strings.generateReferenceRulesSimultaneously,
                       _generate,
                       (value) => _generate = value,
                     ),
@@ -279,14 +281,17 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
                       mainAxisSize: MainAxisSize.min,
                       spacing: 8,
                       children: [
-                        Text('引用动作', style: _subscriptionLabel(context)),
+                        Text(
+                          strings.referenceActions,
+                          style: _subscriptionLabel(context),
+                        ),
                         SizedBox(
                           width: 112,
                           child: AckwrapSelect<RuleReferenceAction>(
                             fieldKey: const ValueKey(
                               'rule-subscription-outbound',
                             ),
-                            label: '引用动作',
+                            label: strings.referenceActions,
                             showLabel: false,
                             value: _outbound,
                             items: [
@@ -318,12 +323,16 @@ class _RuleSubscriptionEditorState extends State<_RuleSubscriptionEditor> {
       ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
         ),
         AckwrapActionButton(
           key: const ValueKey('rule-subscription-save'),
-          label: _saving ? '保存中…' : (_editing ? '更新订阅' : '添加订阅'),
+          label: _saving
+              ? strings.saving3
+              : (_editing
+                    ? strings.updateSubscriptions
+                    : strings.addSubscription),
           icon: Icons.link,
           variant: AckwrapButtonVariant.successAction,
           onPressed: _saving || _requiresRefresh ? null : _submit,
@@ -410,7 +419,7 @@ class _RuleSubscriptionActions extends StatelessWidget {
           ),
         );
     final groups = [
-      group('生成引用规则', Icons.alt_route, [
+      group(strings.generateReferenceRules, Icons.alt_route, [
         for (final choice in RuleReferenceAction.values)
           action(
             choice.name,
@@ -418,40 +427,40 @@ class _RuleSubscriptionActions extends StatelessWidget {
             enabled: item.canEdit,
           ),
       ]),
-      group('内容与更新', Icons.data_object, [
+      group(strings.contentsAndUpdates, Icons.data_object, [
         Tooltip(
           message: item.canPreview
-              ? '读取后端规则集；本机没有缓存时由后端下载。'
-              : '二进制规则集不提供 JSON 预览。',
+              ? strings.readsBackendRuleSetDownloadsFrom
+              : strings.binaryRuleSetDoesNotProvide,
           child: action(
-            '预览 JSON',
+            strings.preview,
             const _SubscriptionPreview(),
             icon: Icons.data_object,
             enabled: item.canPreview,
           ),
         ),
         action(
-          '立即同步',
+          strings.synchronizeImmediately,
           const _SubscriptionSync(),
           icon: Icons.refresh,
           enabled: !syncing,
         ),
       ]),
-      group('订阅管理', Icons.edit_outlined, [
+      group(strings.subscriptions, Icons.edit_outlined, [
         action(
-          item.enabled ? '停用' : '启用',
+          item.enabled ? strings.disable : strings.enable,
           const _SubscriptionToggle(),
           icon: Icons.power_settings_new,
           enabled: item.canEdit,
         ),
         action(
-          '编辑订阅',
+          strings.editSubscription,
           const _SubscriptionEdit(),
           icon: Icons.edit_outlined,
           enabled: item.canEdit,
         ),
         action(
-          '删除订阅',
+          strings.deleteSubscriptions,
           const _SubscriptionDelete(),
           icon: Icons.delete_outline,
           enabled: item.canEdit,
@@ -506,19 +515,19 @@ class _RuleSubscriptionActions extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  '地址已隐藏',
+                  strings.addressHidden,
                   style: _subscriptionLabel(
                     context,
                   )?.copyWith(color: t.secondary),
                 ),
                 if (item.syncStatus == 'failed' && !syncing)
                   Text(
-                    '同步失败，请检查下载地址、格式和代理设置。',
+                    strings.synchronisingFailedCheckDownloadAddressFormat,
                     style: type.bodySmall?.copyWith(color: t.error),
                   ),
                 if (!item.canEdit)
                   Text(
-                    '后端未返回完整的可编辑设置，请刷新并检查后端版本。',
+                    strings.backendDoesNotReturnFullEditable,
                     style: type.bodySmall?.copyWith(color: t.secondary),
                   ),
               ],
@@ -563,16 +572,16 @@ class _DeleteRuleSubscription extends StatelessWidget {
   Widget build(BuildContext context) => AckwrapDialog(
     panelKey: const ValueKey('rule-subscription-delete'),
     size: AckwrapDialogSize.small,
-    title: const Text('删除规则订阅'),
+    title: Text(strings.deleteRuleSubscription),
     focusClose: true,
-    content: Text('确定删除规则订阅「${item.name}」？已存在的引用规则不会一并删除，当前配置不会重载。'),
+    content: Text(strings.confirmDeleteRuleSubscription(item.name.toString())),
     actions: [
       AckwrapActionButton(
-        label: '取消',
+        label: strings.cancel,
         onPressed: () => Navigator.of(context).pop(),
       ),
       AckwrapActionButton(
-        label: '确认删除',
+        label: strings.confirmDelete,
         variant: AckwrapButtonVariant.dangerAction,
         onPressed: () => Navigator.of(context).pop(true),
       ),
@@ -603,23 +612,27 @@ class _RuleSubscriptionContentState extends State<_RuleSubscriptionContent> {
       spacing: 8,
       children: [
         const Icon(Icons.data_object, size: 18),
-        Flexible(child: Text('${widget.item.name} 转换结果')),
+        Flexible(
+          child: Text(strings.conversionResults(widget.item.name.toString())),
+        ),
       ],
     ),
     content: FutureBuilder<RuleSubscriptionPreview>(
       future: _request,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const LinearProgressIndicator(semanticsLabel: '正在读取规则集 JSON');
+          return LinearProgressIndicator(
+            semanticsLabel: strings.readingRuleSet,
+          );
         }
         if (snapshot.hasError) {
           return AckwrapNotice(
             message: _ruleSubscriptionError(
               snapshot.error!,
-              '无法预览规则集。请检查同步状态、内容格式或大小，再重试。',
+              strings.cannotPreviewRuleSetCheckSynchronisation,
             ),
             isError: true,
-            actionLabel: '重试',
+            actionLabel: strings.tryAgain,
             onAction: () => setState(() => _request = widget.read()),
           );
         }
@@ -628,7 +641,7 @@ class _RuleSubscriptionContentState extends State<_RuleSubscriptionContent> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            if (preview.partial) const Text('仅显示受支持且已脱敏的规则内容，过长内容已省略。'),
+            if (preview.partial) Text(strings.onlyContentOfSupportedAndDe),
             SizedBox(
               height: 484,
               child: TextFormField(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../source_filter_rules_api.dart';
 import 'source_filter_rule_dialog.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 class SourceFilterRules extends StatefulWidget {
   const SourceFilterRules({
@@ -89,7 +90,7 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
           rule: rule,
           onSave: (draft) {
             if (!mounted || !widget.active) {
-              throw StateError('来源页面已切换。');
+              throw StateError(strings.sourcePageHasBeenSwitched);
             }
             return widget.api.save(
               id: rule?.id,
@@ -105,7 +106,9 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
       if (!mounted || saved != true) return;
       AckwrapToastHost.show(
         context,
-        rule == null ? '过滤规则已添加。' : '过滤规则已更新。',
+        rule == null
+            ? strings.filterRulesHaveBeenAdded
+            : strings.filterRulesHaveBeenUpdated,
         kind: AckwrapToastKind.success,
       );
       if (widget.active) await _load();
@@ -129,7 +132,7 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '无法更新过滤规则，请刷新后重试。',
+          strings.cannotUpdateFilterRulesRefreshAnd,
           kind: AckwrapToastKind.error,
         );
       }
@@ -144,12 +147,16 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
       context,
       (context) => AckwrapDialog(
         size: AckwrapDialogSize.small,
-        title: const Text('删除过滤规则'),
-        content: Text('确定删除「${sourceLabel(rule.name, '此规则')}」？'),
+        title: Text(strings.removeFilterRule),
+        content: Text(
+          strings.confirmDeleteNamedItem(
+            (sourceLabel(rule.name, strings.thisRule)).toString(),
+          ),
+        ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             style: ackwrapButtonStyle(
@@ -157,14 +164,14 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
               variant: AckwrapButtonVariant.danger,
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确认删除'),
+            child: Text(strings.confirmDelete),
           ),
         ],
       ),
     );
     if (mounted && confirmed == true && _rules.contains(rule)) {
       await _change(
-        success: '过滤规则已删除。',
+        success: strings.filterRulesDeleted,
         request: () => widget.api.delete(rule.id),
       );
     }
@@ -189,7 +196,10 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text('节点过滤规则', style: theme.textTheme.titleSmall),
+                    child: Text(
+                      strings.nodeFilteringRules,
+                      style: theme.textTheme.titleSmall,
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -204,25 +214,25 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
                       ),
                   onPressed: _canWrite ? _edit : null,
                   icon: const Icon(Icons.add, size: 15),
-                  label: const Text('添加规则'),
+                  label: Text(strings.addRule),
                 ),
               ],
             ),
             if (_failed)
               AckwrapNotice(
-                message: '无法读取节点过滤规则。',
+                message: strings.readNodeFiltersFailed,
                 isError: true,
-                actionLabel: '重试',
+                actionLabel: strings.tryAgain,
                 onAction: _load,
               ),
             if (!_failed || _rules.isNotEmpty)
               AckwrapTable(
-                columns: const [
-                  ('名称', 2),
-                  ('目标字段', 3),
-                  ('正则', 2),
-                  ('状态', 2),
-                  ('操作', 2),
+                columns: [
+                  (strings.name, 2),
+                  (strings.targetField, 3),
+                  (strings.regular, 2),
+                  (strings.status, 2),
+                  (strings.operation, 2),
                 ],
                 rowCount: _rules.length,
                 minimumWidth: 680,
@@ -234,7 +244,13 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
                 compactRow: (_, i) => _row(_rules[i]),
                 empty: Padding(
                   padding: EdgeInsets.symmetric(vertical: narrow ? 24 : 40),
-                  child: Center(child: Text(_loading ? '正在读取过滤规则…' : '暂无过滤规则')),
+                  child: Center(
+                    child: Text(
+                      _loading
+                          ? strings.readingFilterRules
+                          : strings.noFilterRulesAvailable,
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -245,13 +261,15 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
 
   _FilterRuleRow _row(SourceFilterRule rule) => _FilterRuleRow(
     key: ValueKey(rule.id),
-    title: sourceLabel(rule.name, '未命名规则'),
+    title: sourceLabel(rule.name, strings.unnamedRule),
     rule: rule,
     onEdit: _canWrite ? () => _edit(rule) : null,
     onDelete: _canWrite ? () => _delete(rule) : null,
     onToggle: _canWrite
         ? () => _change(
-            success: rule.enabled ? '过滤规则已停用。' : '过滤规则已启用。',
+            success: rule.enabled
+                ? strings.filterRulesDisabled
+                : strings.filterRulesEnabled,
             request: () => widget.api.setEnabled(rule.id, !rule.enabled),
           )
         : null,
@@ -281,18 +299,22 @@ class _FilterRuleRow extends StatelessWidget {
 
   Widget _status(BuildContext context) => Align(
     alignment: AlignmentDirectional.centerStart,
-    child: _button(context, rule.enabled ? '启用' : '停用', onToggle),
+    child: _button(
+      context,
+      rule.enabled ? strings.enable : strings.disable,
+      onToggle,
+    ),
   );
 
   List<Widget> _actions(BuildContext context) => [
-    _button(context, '编辑', onEdit),
-    _button(context, '删除', onDelete),
+    _button(context, strings.edit, onEdit),
+    _button(context, strings.delete, onDelete),
   ];
 
   List<Widget> cells(BuildContext context) => [
     AckwrapTableText(title),
     Text(rule.target.label),
-    const Text('已隐藏'),
+    Text(strings.hidden),
     _status(context),
     Wrap(spacing: 8, runSpacing: 8, children: _actions(context)),
   ];
@@ -301,9 +323,9 @@ class _FilterRuleRow extends StatelessWidget {
   Widget build(BuildContext context) => AckwrapTableCard(
     title: title,
     fields: [
-      AckwrapTableField('目标字段', Text(rule.target.label)),
-      const AckwrapTableField('正则', Text('已隐藏')),
-      AckwrapTableField('状态', _status(context)),
+      AckwrapTableField(strings.targetField, Text(rule.target.label)),
+      AckwrapTableField(strings.regular, Text(strings.hidden)),
+      AckwrapTableField(strings.status, _status(context)),
     ],
     actions: _actions(context),
   );

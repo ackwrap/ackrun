@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'ackwrap_api.dart';
+import 'l10n/desktop_language.dart';
 
 part 'ssh_monitor_api.dart';
 part 'ssh_sftp_api.dart';
@@ -19,7 +20,9 @@ class SshSessionsApi {
   final AckwrapApi _api;
   static final _id = RegExp(r'^[a-f0-9]{48}$');
   static final _sessionToken = RegExp(r'^[a-f0-9]{64}$');
-  static const _invalid = ApiException('SSH 会话返回格式无效。');
+  static final _invalid = ApiException(
+    strings.sshSessionReturnsInvalidFormatting,
+  );
 
   Future<SshSession> create(int hostId, int columns, int rows) async {
     final data = await _api.callManagement(

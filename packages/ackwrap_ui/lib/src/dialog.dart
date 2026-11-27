@@ -102,7 +102,9 @@ class AckwrapDialog extends StatelessWidget {
                       ...headerActions,
                       if (closable)
                         IconButton(
-                          tooltip: '关闭',
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).closeButtonTooltip,
                           autofocus: focusClose,
                           onPressed: () => Navigator.of(context).maybePop(),
                           style: ButtonStyle(

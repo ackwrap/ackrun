@@ -15,6 +15,7 @@ import 'source_group_widgets.dart' show SourceGroupChoice;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'table_row_reorder.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'routing_geo.dart';
 part 'routing_geo_queries.dart';
@@ -49,12 +50,17 @@ class RoutingPage extends StatefulWidget {
 }
 
 enum _RuleStatus {
-  all('全部状态'),
-  enabled('已启用'),
-  disabled('已停用');
+  all,
+  enabled,
+  disabled;
 
-  const _RuleStatus(this.label);
-  final String label;
+  const _RuleStatus();
+
+  String get label => switch (this) {
+    all => strings.allStatus,
+    enabled => strings.enabled,
+    disabled => strings.disabled,
+  };
 }
 
 class _RoutingPageState extends State<RoutingPage> {
@@ -142,7 +148,7 @@ class _RoutingPageState extends State<RoutingPage> {
     try {
       rules = await api.listRules();
     } catch (failure) {
-      error = _safeRoutingError(failure, '无法读取路由规则，请刷新重试。');
+      error = _safeRoutingError(failure, strings.readRouteRulesFailed);
     }
     if (!_isCurrent(revision)) return;
     setState(() {
@@ -203,12 +209,14 @@ class _RoutingPageState extends State<RoutingPage> {
     required String failure,
     bool refreshOnSuccess = true,
   }) async {
-    if (!_isCurrent(revision)) return '连接已切换，请关闭窗口后重试。';
-    if (_writing) return '上一项操作尚未完成。';
+    if (!_isCurrent(revision)) {
+      return strings.connectionsHaveBeenSwitchedTryAgain;
+    }
+    if (_writing) return strings.previousOperationHasNotBeenCompleted;
     try {
       await _runWrite(revision, action, refreshOnSuccess: refreshOnSuccess);
       if (!mounted || revision != _connectionRevision) {
-        return '连接已切换，请关闭窗口后重试。';
+        return strings.connectionsHaveBeenSwitchedTryAgain;
       }
       AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
       return null;
@@ -293,7 +301,7 @@ class _RoutingPageState extends State<RoutingPage> {
     }
     AckwrapToastHost.show(
       context,
-      '规则与代理策略已保存为草稿，尚未生效。',
+      strings.rulesAndProxyStrategiesHaveBeen,
       kind: AckwrapToastKind.success,
     );
     return true;
@@ -321,7 +329,7 @@ class _RoutingPageState extends State<RoutingPage> {
         if (saved != true) return;
         AckwrapToastHost.show(
           context,
-          '代理策略已保存为草稿，尚未生效。',
+          strings.proxyStrategyHasBeenRetainedAs,
           kind: AckwrapToastKind.success,
         );
       },
@@ -367,8 +375,10 @@ class _RoutingPageState extends State<RoutingPage> {
             revision,
             () =>
                 verify ? _confirmRuleDraft(api, revision, draft, save) : save(),
-            success: rule == null ? '规则草稿已添加，尚未生效。' : '规则草稿已更新，尚未生效。',
-            failure: '未能确认规则已保存，请检查名称和匹配值，或关闭后刷新列表。',
+            success: rule == null
+                ? strings.draftRulesHaveBeenAddedAnd
+                : strings.draftRulesHaveBeenUpdatedAnd,
+            failure: strings.ruleSaveUnconfirmedCheckMatchers,
             refreshOnSuccess: !verify,
           );
         },
@@ -384,8 +394,10 @@ class _RoutingPageState extends State<RoutingPage> {
     final error = await _write(
       revision,
       () => api.setEnabled(rule, enabled),
-      success: enabled ? '已在草稿中启用规则，尚未生效。' : '已在草稿中停用规则，尚未生效。',
-      failure: '未能确认规则状态已更新，请刷新后重试。',
+      success: enabled
+          ? strings.rulesHaveBeenActivatedInDrafts
+          : strings.ruleHasBeenDiscontinuedInDraft,
+      failure: strings.couldNotConfirmRuleStatusUpdated,
     );
     _showWriteError(revision, error);
   }
@@ -400,8 +412,8 @@ class _RoutingPageState extends State<RoutingPage> {
         final error = await _write(
           revision,
           () => api.deleteRule(rule),
-          success: '规则已从草稿中删除，当前配置未改变。',
-          failure: '未能确认规则已删除，请刷新列表后重试。',
+          success: strings.rulesHaveBeenDeletedFromDraft,
+          failure: strings.ruleDeleteUnconfirmed,
         );
         _showWriteError(revision, error);
       },
@@ -430,17 +442,20 @@ class _RoutingPageState extends State<RoutingPage> {
       try {
         await Clipboard.setData(ClipboardData(text: share.code));
       } catch (_) {
-        _showWriteError(revision, '无法复制规则分享码，请检查剪贴板后重试。');
+        _showWriteError(revision, strings.cannotCopyRuleSharingCodeCheck);
         return;
       }
       if (!mounted || revision != _connectionRevision) return;
       AckwrapToastHost.show(
         context,
-        '规则分享码已复制，共 ${share.ruleCount} 条自定义规则',
+        strings.ruleSharingCodesHaveBeenCopied(share.ruleCount.toString()),
         kind: AckwrapToastKind.success,
       );
     } catch (error) {
-      _showWriteError(revision, _safeRoutingError(error, '规则分享失败，请重试。'));
+      _showWriteError(
+        revision,
+        _safeRoutingError(error, strings.rulesSharingFailedTryAgain),
+      );
     } finally {
       if (_isCurrent(revision)) setState(() => _sharing = false);
     }
@@ -459,7 +474,10 @@ class _RoutingPageState extends State<RoutingPage> {
         }
         AckwrapToastHost.show(
           context,
-          '规则导入完成：新增 ${result.created}，更新 ${result.updated}',
+          strings.ruleImportCompletedNewUpdate(
+            result.created.toString(),
+            result.updated.toString(),
+          ),
           kind: AckwrapToastKind.success,
         );
       },
@@ -510,7 +528,7 @@ class _RoutingPageState extends State<RoutingPage> {
       setState(() => _rules = latest);
       AckwrapToastHost.show(
         context,
-        '规则顺序已保存为草稿，尚未生效。',
+        strings.orderOfRulesHasBeenKept,
         kind: AckwrapToastKind.success,
       );
     } catch (error) {
@@ -520,8 +538,8 @@ class _RoutingPageState extends State<RoutingPage> {
       _showWriteError(
         revision,
         error is RouteRuleChanged
-            ? '规则顺序或固定项已变化，请核对列表。'
-            : _safeRoutingError(error, '未能确认规则排序结果，正在重新读取。'),
+            ? strings.orderOfRulesOrFixedEntries
+            : _safeRoutingError(error, strings.ruleOrderUnconfirmedReloading),
       );
     } finally {
       if (_isCurrent(revision)) {
@@ -592,35 +610,37 @@ class _RoutingPageState extends State<RoutingPage> {
               children: [
                 _RoutingActionBar(
                   title: Text(
-                    '代理路由与设备规则',
+                    strings.proxyRouteAndEquipmentRules,
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  menuLabel: _filtered ? '规则操作（筛选中）' : '规则操作',
+                  menuLabel: _filtered
+                      ? strings.ruleOperationFiltering
+                      : strings.ruleOperation,
                   compactWidth: 780,
                   actions: [
                     (
                       _filtersOpen
-                          ? '收起筛选'
+                          ? strings.closeFilter
                           : _filtered
-                          ? '筛选（已启用）'
-                          : '筛选',
+                          ? strings.filterEnable
+                          : strings.filter,
                       Icons.filter_alt_outlined,
                       () => setState(() => _filtersOpen = !_filtersOpen),
                     ),
                     (
-                      _sharing ? '分享中…' : '分享',
+                      _sharing ? strings.sharing : strings.share,
                       Icons.share_outlined,
                       _canShareOrImport ? _shareRules : null,
                     ),
                     (
-                      '导入',
+                      strings.importData,
                       Icons.file_upload_outlined,
                       _canShareOrImport ? _openRuleImport : null,
                     ),
-                    ('GEO 规则', Icons.add, _canWrite ? _addGeo : null),
-                    ('自定义规则', Icons.add, _canWrite ? _edit : null),
+                    (strings.geoRules, Icons.add, _canWrite ? _addGeo : null),
+                    (strings.customRules, Icons.add, _canWrite ? _edit : null),
                     (
-                      '刷新',
+                      strings.refresh,
                       Icons.refresh,
                       _reading || _writing ? null : _refreshPage,
                     ),
@@ -657,16 +677,18 @@ class _RoutingPageState extends State<RoutingPage> {
                   const SizedBox(height: 10),
                   LinearProgressIndicator(
                     semanticsLabel: _sorting
-                        ? '正在保存排序'
+                        ? strings.savingSorting
                         : _writing
-                        ? '正在保存规则草稿'
-                        : '正在读取路由规则',
+                        ? strings.savingDraftRules
+                        : strings.readingRouteRules,
                   ),
                 ],
                 if (error != null) ...[
                   const SizedBox(height: 10),
                   AckwrapNotice(
-                    message: rules == null ? error : '$error 下方为上次结果，暂不可修改。',
+                    message: rules == null
+                        ? error
+                        : strings.belowLastResultAndCannotBe(error.toString()),
                     isError: true,
                   ),
                 ],
@@ -674,10 +696,12 @@ class _RoutingPageState extends State<RoutingPage> {
                 _RoutingTable(
                   rows: visible,
                   message: rules == null
-                      ? (_reading ? '正在读取路由规则…' : '暂无规则数据')
+                      ? (_reading
+                            ? strings.readingRouteRules2
+                            : strings.noDataAvailable)
                       : rules.isEmpty
-                      ? '暂无路由规则'
-                      : '没有符合当前筛选条件的规则',
+                      ? strings.noWayOutOfIt
+                      : strings.thereNoRulesThatMeetCurrent,
                   onDetails: _details,
                   onEdit: _canWrite ? _edit : null,
                   onEditStrategy: _canWrite ? _editRuleStrategy : null,
@@ -716,12 +740,12 @@ class _RoutingPageState extends State<RoutingPage> {
 }
 
 String _safeRoutingError(Object error, String fallback) => switch (error) {
-  RouteRuleWriteUnconfirmed() => '已提交，但未能从列表确认修改，请关闭弹窗后核对草稿。',
-  RouteRuleChanged() => '规则已变化或不可修改，请关闭对话框（如有）并刷新列表。',
-  ApiException(statusCode: 401) => '访问被拒绝，请检查连接设置中的 Token。',
-  ApiException(statusCode: 403) => '服务拒绝了此操作，请检查连接权限或规则是否受保护。',
-  ApiException(statusCode: 404) => '服务未找到对应功能或规则，请刷新列表并检查后端版本。',
-  ApiException(statusCode: 409) => '规则名称与已有规则或策略冲突，请换一个名称。',
-  TimeoutException() => '本机服务响应超时。$fallback',
+  RouteRuleWriteUnconfirmed() => strings.submittedButNotConfirmedFromList,
+  RouteRuleChanged() => strings.rulesHaveBeenChangedOrCannot,
+  ApiException(statusCode: 401) => strings.accessDeniedCheckTotokenInConnection,
+  ApiException(statusCode: 403) => strings.serviceHasRefusedThisOperationAnd,
+  ApiException(statusCode: 404) => strings.serviceHasNotFoundMatchingFunction,
+  ApiException(statusCode: 409) => strings.changeNameOfRuleToExisting,
+  TimeoutException() => strings.serverRespondedTimedOut(fallback.toString()),
   _ => fallback,
 };

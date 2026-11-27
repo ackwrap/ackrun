@@ -41,7 +41,7 @@ class _ExperimentalApiFields extends StatelessWidget {
       variant: AckwrapButtonVariant.ghost,
       size: AckwrapButtonSize.toolbar,
     );
-    const secretLabel = 'API 密钥（可选）';
+    final secretLabel = strings.apiKeyOptional;
     return AckwrapFormColumns(
       columns: 2,
       columnGap: 16,
@@ -50,13 +50,13 @@ class _ExperimentalApiFields extends StatelessWidget {
         _ExperimentalTab.port.wrap(
           _SettingsField(
             key: const ValueKey('experimental-port'),
-            label: 'Clash API 端口',
+            label: strings.flashApiPort,
             controller: port,
             hint: '9090',
             enabled: enabled,
             validator: (value) =>
                 normalizedExperimentalPort(value ?? '') == null
-                ? '请输入 1–65535 之间的端口。'
+                ? strings.enterPortBetween165535
                 : null,
           ),
         ),
@@ -98,7 +98,7 @@ class _ExperimentalApiFields extends StatelessWidget {
                       textStyle: WidgetStatePropertyAll(label),
                     ),
                     onPressed: enabled ? onGenerate : null,
-                    child: const Text('随机生成'),
+                    child: Text(strings.randomGeneration),
                   ),
                 ),
               ],
@@ -139,7 +139,9 @@ class _ExperimentalApiFields extends StatelessWidget {
                     child: _ExperimentalTab.reveal.wrap(
                       IconButton(
                         key: const ValueKey('experimental-reveal'),
-                        tooltip: showSecret ? '隐藏 API 密钥' : '显示 API 密钥',
+                        tooltip: showSecret
+                            ? strings.hideApiKeys
+                            : strings.showApiKeys,
                         style: ghost.copyWith(
                           minimumSize: WidgetStatePropertyAll(
                             Size.square(t.controlHeight(28)),
@@ -229,7 +231,7 @@ class _ExperimentalCache extends StatelessWidget {
                             Semantics(
                               header: true,
                               child: Text(
-                                '缓存文件',
+                                strings.cacheFile,
                                 style: _settingLabel(
                                   context,
                                   large: true,
@@ -237,7 +239,7 @@ class _ExperimentalCache extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '缓存 FakeIP、规则集和 DNS 数据，提高启动与查询性能。',
+                              strings.cacheFakeipRuleSetAndDns,
                               style: _settingCaption(context),
                             ),
                           ],
@@ -251,7 +253,7 @@ class _ExperimentalCache extends StatelessWidget {
                   child: _ExperimentalTab.cache.wrap(
                     _ExperimentalCacheCheckbox(
                       key: const ValueKey('experimental-cache-enabled'),
-                      label: '启用缓存文件',
+                      label: strings.enableCacheFile,
                       value: cacheEnabled,
                       onChanged: onCache,
                       glyphWidth: width < labelWidth ? 13 : 16,
@@ -269,8 +271,8 @@ class _ExperimentalCache extends StatelessWidget {
               _ExperimentalTab.fakeIp.wrap(
                 _ExperimentalCacheCheckbox(
                   key: const ValueKey('experimental-fake-ip'),
-                  label: '缓存 FakeIP',
-                  caption: '重启后保留已分配的 FakeIP 映射。',
+                  label: strings.fakeipCache,
+                  caption: strings.keepsAllocatedFakeipMapAfterRestart,
                   value: storeFakeIp,
                   onChanged: onFakeIp,
                 ),
@@ -278,8 +280,8 @@ class _ExperimentalCache extends StatelessWidget {
               _ExperimentalTab.dns.wrap(
                 _ExperimentalCacheCheckbox(
                   key: const ValueKey('experimental-dns-cache'),
-                  label: '持久化完整 DNS 缓存',
-                  caption: '重启后继续复用完整 DNS 查询结果。',
+                  label: strings.lastingCompleteDnsCache,
+                  caption: strings.continueToReuseFullDnsQuery,
                   value: storeDns,
                   onChanged: onDns,
                 ),

@@ -7,6 +7,7 @@ import '../library_label.dart';
 import '../library_options_api.dart';
 import '../node_groups_api.dart';
 import 'source_group_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 typedef OpenGroupPicker =
     Future<void> Function(
@@ -69,14 +70,14 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
     if (name.isEmpty ||
         name == '全球直连' ||
         libraryDisplayLabel(name, '') != name) {
-      throw const _GroupInputError('请输入有效的节点组名称，不能使用内置组名称。');
+      throw _GroupInputError(strings.enterNameOfValidNodeGroup);
     }
     if (libraryDisplayLabel(include, '') != include ||
         libraryDisplayLabel(exclude, '') != exclude) {
-      throw const _GroupInputError('关键词不能包含连接地址或凭据。');
+      throw _GroupInputError(strings.keywordsCannotContainConnectionAddressOr);
     }
     if (tolerance == null || tolerance < 0 || tolerance > 2147483647) {
-      throw const _GroupInputError('请输入有效的非负切换容差。');
+      throw _GroupInputError(strings.enterValidNonNegativeSwitchTolerance);
     }
     await widget.save((
       name: name,
@@ -94,13 +95,17 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
   @override
   Widget build(BuildContext context) => _GroupSubmit(
     save: _save,
-    failure: '无法保存节点组，请核对条件或稍后重试。',
+    failure: strings.canNotSaveNodeGroupCheck,
     builder: (context, busy, error, submit) {
       final t = AckwrapTokens.of(context);
       final theme = Theme.of(context);
       return AckwrapDialog(
         panelKey: const ValueKey('node-group-editor'),
-        title: Text(widget.original == null ? '新增节点组' : '编辑节点组'),
+        title: Text(
+          widget.original == null
+              ? strings.addNodeGroup
+              : strings.editNodeGroup,
+        ),
         size: AckwrapDialogSize.large,
         focusClose: true,
         reserveScrollbarSpace: true,
@@ -109,7 +114,7 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
           spacing: 16,
           children: [
             _GroupField(
-              '节点组名称',
+              strings.nodeGroupName,
               TextField(
                 key: const ValueKey('node-group-name'),
                 controller: _name,
@@ -118,7 +123,9 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                 autocorrect: false,
                 enableSuggestions: false,
                 enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(hintText: '例如：香港节点、流媒体节点'),
+                decoration: InputDecoration(
+                  hintText: strings.forExampleHongKongNodesStream,
+                ),
               ),
             ),
             AckwrapFormColumns(
@@ -129,7 +136,7 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
               rowGap: 16,
               children: [
                 _GroupField(
-                  '节点组类型',
+                  strings.nodeGroupType,
                   AckwrapSelect<NodeGroupKind>(
                     fieldKey: const ValueKey('node-group-kind'),
                     showLabel: false,
@@ -157,7 +164,7 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                     top: MediaQuery.sizeOf(context).width >= 768 ? 28 : 0,
                   ),
                   child: SourceGroupChoice(
-                    label: '启用此节点组',
+                    label: strings.enableThisNodeGroup,
                     checked: _enabled,
                     highlight: false,
                     onChanged: busy
@@ -181,7 +188,9 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                         constraints.maxWidth <
                         MediaQuery.textScalerOf(context).scale(550);
                     final button = SourceGroupButton(
-                      '手动选择节点（已选择 ${_fixed.length} 个）',
+                      strings.manualNodeSelectionSelected(
+                        _fixed.length.toString(),
+                      ),
                       width: 196,
                       onPressed: busy
                           ? null
@@ -193,15 +202,15 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 2,
                       children: [
-                        const Text(
-                          '指定固定节点',
+                        Text(
+                          strings.specifyFixedNode,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
-                          '已手动选择节点时优先使用，下面的动态筛选条件不参与匹配',
+                          strings.nodeSelectedManuallyAndPriorityGiven,
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.35,
@@ -242,7 +251,7 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
-                    '测速地址与间隔统一使用“设置 → 常规功能 → 连通性测速”。',
+                    strings.speedMeasurementAddressUsedConsistentlyWith,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: t.secondary,
                     ),
@@ -250,7 +259,7 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                 ),
               ),
               _GroupField(
-                '切换容差（ms）',
+                strings.toggleConformityMs,
                 TextField(
                   key: const ValueKey('node-group-tolerance'),
                   controller: _tolerance,
@@ -261,8 +270,8 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
               ),
             ],
             _GroupRange(
-              title: '协议范围',
-              hint: '不选择表示允许全部协议',
+              title: strings.scopeOfAgreement,
+              hint: strings.doNotSelectToAllowAll,
               entries: widget.facets.protocols,
               selected: _protocols,
               protocol: true,
@@ -272,8 +281,8 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
                   : () => setState(_protocols.clear),
             ),
             _GroupRange(
-              title: '订阅范围',
-              hint: '不选择表示包含全部订阅',
+              title: strings.subscriptions4,
+              hint: strings.doNotSelectToIncludeAll,
               entries: widget.facets.subscriptions,
               selected: _subscriptions,
               onToggle: busy ? null : (value) => _toggle(_subscriptions, value),
@@ -283,12 +292,17 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
             ),
             for (final (label, key, controller, hint) in [
               (
-                '包含关键词',
+                strings.includeKeywords,
                 'node-group-include',
                 _include,
-                '用 | 分隔，例如：香港|HK；留空表示全部',
+                strings.separationWithHongKongHkLeaving,
               ),
-              ('排除关键词', 'node-group-exclude', _exclude, '用 | 分隔，例如：过期|流量'),
+              (
+                strings.excludeKeywords,
+                'node-group-exclude',
+                _exclude,
+                strings.separatingEGExpiredFlow,
+              ),
             ])
               _GroupField(
                 label,
@@ -307,11 +321,11 @@ class _SourceGroupEditorState extends State<SourceGroupEditor> {
         actions: [
           if (error != null) _GroupError(error),
           SourceGroupButton(
-            '取消',
+            strings.cancel,
             onPressed: busy ? null : () => Navigator.of(context).pop(),
           ),
           SourceGroupButton(
-            busy ? '正在保存…' : '保存',
+            busy ? strings.saving : strings.save,
             onPressed: busy || _name.text.trim().isEmpty ? null : submit,
           ),
         ],
@@ -343,10 +357,10 @@ class _SourceGroupQuickState extends State<SourceGroupQuick> {
       _scope(_protocols, widget.facets.protocols),
       _scope(_subscriptions, widget.facets.subscriptions),
     ),
-    failure: '快速配置失败，请刷新核对已有分组后重试。',
+    failure: strings.quickConfigurationFailedRefreshExistingGroup,
     builder: (context, busy, error, submit) => AckwrapDialog(
       panelKey: const ValueKey('node-group-quick'),
-      title: const Text('智能快速配置'),
+      title: Text(strings.smartQuickConfiguration),
       focusClose: true,
       reserveScrollbarSpace: true,
       content: Column(
@@ -354,7 +368,7 @@ class _SourceGroupQuickState extends State<SourceGroupQuick> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _GroupRange(
-            title: '按订阅筛选（不选或全选表示全部，包含未来新增订阅）',
+            title: strings.filterOnSubscriptionsNonSelectOr,
             entries: widget.facets.subscriptions,
             selected: _subscriptions,
             quick: true,
@@ -367,7 +381,7 @@ class _SourceGroupQuickState extends State<SourceGroupQuick> {
                   }),
           ),
           _GroupRange(
-            title: '按协议筛选（不选或全选表示全部）',
+            title: strings.filterByProtocolNotSelectedOr,
             entries: widget.facets.protocols,
             selected: _protocols,
             protocol: true,
@@ -383,9 +397,9 @@ class _SourceGroupQuickState extends State<SourceGroupQuick> {
       actions: [
         if (error != null) _GroupError(error),
         Tooltip(
-          message: '根据地域更新匹配的分组，并补齐后端默认策略；不会从桌面发起测速。',
+          message: strings.groupsThatMatchGeographicalUpdateAnd,
           child: SourceGroupButton(
-            busy ? '配置中…' : '开始配置',
+            busy ? strings.configureing : strings.startConfiguration,
             width: 78,
             onPressed: busy ? null : submit,
           ),
@@ -408,7 +422,7 @@ class SourceGroupDelete extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _GroupSubmit(
     save: save,
-    failure: '删除失败，请刷新后重试。',
+    failure: strings.deleteFailedRefreshAndTryAgain,
     builder: (context, busy, error, submit) {
       final theme = Theme.of(context);
       final t = AckwrapTokens.of(context);
@@ -440,7 +454,10 @@ class SourceGroupDelete extends StatelessWidget {
                     Semantics(
                       header: true,
                       namesRoute: true,
-                      child: Text('确认删除', style: theme.textTheme.titleLarge),
+                      child: Text(
+                        strings.confirmDelete,
+                        style: theme.textTheme.titleLarge,
+                      ),
                     ),
                     Text(
                       message,
@@ -463,7 +480,7 @@ class SourceGroupDelete extends StatelessWidget {
                   spacing: 8,
                   children: [
                     SourceGroupButton(
-                      '取消',
+                      strings.cancel,
                       autofocus: true,
                       width: 60,
                       onPressed: busy
@@ -471,7 +488,7 @@ class SourceGroupDelete extends StatelessWidget {
                           : () => Navigator.of(context).pop(),
                     ),
                     SourceGroupButton(
-                      busy ? '删除中…' : '删除',
+                      busy ? strings.removing : strings.delete,
                       danger: true,
                       width: 58,
                       onPressed: busy ? null : submit,
@@ -540,7 +557,11 @@ class _GroupRange extends StatelessWidget {
     final items = [
       ...entries,
       for (final key in selected.difference(known))
-        (value: key, label: protocol ? key : '订阅 #$key', count: 0),
+        (
+          value: key,
+          label: protocol ? key : strings.subscriptions2(key.toString()),
+          count: 0,
+        ),
     ];
     final grid = AckwrapFormColumns(
       columns: protocol ? (narrow ? 2 : 3) : (narrow ? 1 : 2),
@@ -596,7 +617,8 @@ class _GroupRange extends StatelessWidget {
                 ],
               ),
             ),
-            if (onClear != null) SourceGroupButton('清空', onPressed: onClear),
+            if (onClear != null)
+              SourceGroupButton(strings.clear2, onPressed: onClear),
           ],
         ),
         if (!quick && !protocol)
@@ -612,9 +634,9 @@ class _GroupRange extends StatelessWidget {
                 primary: false,
                 padding: const EdgeInsets.all(9),
                 child: items.isEmpty
-                    ? const Padding(
+                    ? Padding(
                         padding: EdgeInsets.all(16),
-                        child: Center(child: Text('暂无可用订阅')),
+                        child: Center(child: Text(strings.notAvailable4)),
                       )
                     : grid,
               ),
@@ -622,7 +644,7 @@ class _GroupRange extends StatelessWidget {
           )
         else if (items.isEmpty)
           Text(
-            protocol ? '暂无可用协议' : '暂无可用订阅',
+            protocol ? strings.notAvailableForTimeBeing : strings.notAvailable4,
             style: TextStyle(fontSize: 12, color: t.tertiary),
           )
         else
@@ -689,7 +711,7 @@ class _GroupSubmitState extends State<_GroupSubmit> {
         _busy = false;
         _error = switch (error) {
           _GroupInputError(:final text) => text,
-          ApiException(statusCode: 409) => '节点组名称已存在。',
+          ApiException(statusCode: 409) => strings.nodeGroupNameAlreadyExists,
           _ => widget.failure,
         };
       });

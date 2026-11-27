@@ -39,8 +39,16 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         )
         .toList(growable: false);
     final tabs = [
-      (_ActivityKind.live, '实时连接', activity?.activeCount.toString() ?? '—'),
-      (_ActivityKind.recent, '最近请求', '${session.recentFlows.length}'),
+      (
+        _ActivityKind.live,
+        strings.connectInRealTime,
+        activity?.activeCount.toString() ?? '—',
+      ),
+      (
+        _ActivityKind.recent,
+        strings.latestRequest,
+        '${session.recentFlows.length}',
+      ),
     ];
     final buttons = [
       for (final (kind, label, count) in tabs)
@@ -56,7 +64,9 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             children: [
               Expanded(child: Wrap(spacing: 4, children: buttons)),
               IconButton(
-                tooltip: _searching ? '收起搜索' : '搜索连接',
+                tooltip: _searching
+                    ? strings.closeSearch
+                    : strings.searchConnections,
                 icon: Icon(
                   _searching ? Icons.close_rounded : Icons.search_rounded,
                   size: 17,
@@ -73,23 +83,25 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             TextField(
               autofocus: true,
               onChanged: (value) => setState(() => _query = value),
-              decoration: const InputDecoration(hintText: '按来源、目标或出口搜索'),
+              decoration: InputDecoration(
+                hintText: strings.searchBySourceTargetOrExport,
+              ),
             ),
           if (rows.isEmpty)
             _OverviewEmpty(
               icon: Icons.swap_horiz_rounded,
               sticker: CreamSticker.fish,
               message: !running
-                  ? '启动核心后显示连接'
+                  ? strings.showConnectionsAfterStartingCore
                   : session.activityUnavailable
-                  ? '连接暂不可用，请刷新重试'
+                  ? strings.connectionNotAvailableRefresh
                   : source.isNotEmpty
-                  ? '没有匹配的连接'
+                  ? strings.noConnectionMatching
                   : activity == null
-                  ? '等待读取连接'
+                  ? strings.waitingToReadConnections
                   : _kind == _ActivityKind.live
-                  ? '暂无活动连接'
-                  : '暂无近期连接',
+                  ? strings.noActiveConnectionForMoment
+                  : strings.noRecentConnection,
             )
           else
             LayoutBuilder(
@@ -120,7 +132,9 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             ),
           if (_kind == _ActivityKind.recent)
             Text(
-              '仅记录本页观测到的最近 ${DashboardConnections.flowLimit} 条连接。',
+              strings.onlyMostRecentConnectionsObservedOn(
+                DashboardConnections.flowLimit.toString(),
+              ),
               style: theme.textTheme.bodySmall?.copyWith(color: colors.outline),
             ),
         ],
@@ -243,17 +257,17 @@ class _FlowRow extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final data = flow;
     final columns = [
-      if (!compact) ('来源', data?.source, 3, false),
-      ('目标', data?.target, 5, false),
-      if (!compact) ('出口', data?.outbound, 3, false),
+      if (!compact) (strings.source, data?.source, 3, false),
+      (strings.objective, data?.target, 5, false),
+      if (!compact) (strings.exports, data?.outbound, 3, false),
       (
-        '下载',
+        strings.download,
         data == null ? null : formatDashboardBytes(data.downloadBytes),
         2,
         true,
       ),
       (
-        '上传',
+        strings.upload,
         data == null ? null : formatDashboardBytes(data.uploadBytes),
         2,
         true,
@@ -270,7 +284,8 @@ class _FlowRow extends StatelessWidget {
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       );
-      if (data != null && heading == (compact ? '目标' : '来源')) {
+      if (data != null &&
+          heading == (compact ? strings.objective : strings.source)) {
         return Row(
           spacing: 3,
           children: [
@@ -279,7 +294,7 @@ class _FlowRow extends StatelessWidget {
           ],
         );
       }
-      if (heading != '出口' || value == null || value.isEmpty) {
+      if (heading != strings.exports || value == null || value.isEmpty) {
         return label;
       }
       return Align(
@@ -318,8 +333,15 @@ class _FlowRow extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: Tooltip(
-                    message: data != null && compact && heading == '目标'
-                        ? '${value ?? '—'}\n来源 ${data.source.isEmpty ? '—' : data.source} · 出口 ${data.outbound.isEmpty ? '—' : data.outbound}'
+                    message:
+                        data != null && compact && heading == strings.objective
+                        ? strings.sourceExports(
+                            (value ?? '—').toString(),
+                            (data.source.isEmpty ? '—' : data.source)
+                                .toString(),
+                            (data.outbound.isEmpty ? '—' : data.outbound)
+                                .toString(),
+                          )
                         : value ?? heading,
                     excludeFromSemantics: data == null || !compact,
                     child: cell(heading, value, number),
@@ -367,12 +389,15 @@ class _PolicyPanelState extends State<_PolicyPanel> {
               spacing: 7,
               children: [
                 Tooltip(
-                  message: '查看全部策略组',
+                  message: strings.viewAllProxyGroups,
                   child: InkWell(
                     onTap: running
                         ? () => session.goTo(DesktopPage.groups)
                         : null,
-                    child: const _PanelLabel(Icons.layers_outlined, '策略组'),
+                    child: _PanelLabel(
+                      Icons.layers_outlined,
+                      strings.proxyGroups,
+                    ),
                   ),
                 ),
                 if (groups != null)
@@ -380,7 +405,9 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                 const AckwrapCreamSticker(CreamSticker.bag, width: 19),
                 const Spacer(),
                 IconButton(
-                  tooltip: _searching ? '收起策略组搜索' : '搜索策略组',
+                  tooltip: _searching
+                      ? strings.disableGroupSearch
+                      : strings.searchProxyGroup,
                   icon: Icon(
                     _searching ? Icons.close_rounded : Icons.search_rounded,
                     size: 16,
@@ -397,20 +424,20 @@ class _PolicyPanelState extends State<_PolicyPanel> {
               TextField(
                 autofocus: true,
                 onChanged: (value) => setState(() => _query = value),
-                decoration: const InputDecoration(hintText: '搜索策略组'),
+                decoration: InputDecoration(hintText: strings.searchProxyGroup),
               ),
             if (visible == null || visible.isEmpty)
               _OverviewEmpty(
                 icon: Icons.layers_outlined,
                 message: !running
-                    ? '核心未运行'
+                    ? strings.coreNotRunning
                     : session.groupsError != null
-                    ? '策略组暂不可用'
+                    ? strings.proxyGroupNotAvailable
                     : visible == null && session.dashboardApi != null
-                    ? '正在读取策略组…'
+                    ? strings.readingPolicyGroup
                     : term.isNotEmpty
-                    ? '没有匹配的策略组'
-                    : '当前配置暂无策略组',
+                    ? strings.noProxyGroupMatching
+                    : strings.noProxyGroupCurrentlyConfigured,
               )
             else
               ConstrainedBox(

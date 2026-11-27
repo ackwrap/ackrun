@@ -33,7 +33,7 @@ class _McpPaneState extends State<McpSettingsPane> {
 
   bool get _canEdit => _saved != null && !_reading && !_saving;
   bool get _ssh => widget.service == McpService.ssh;
-  String get _title => _ssh ? 'SSH MCP 服务' : 'Ackrun MCP';
+  String get _title => _ssh ? strings.sshMcpService : 'Ackrun MCP';
 
   Uri? get _exportAddress =>
       parseMcpExportAddress(_address.text, service: widget.service);
@@ -89,7 +89,7 @@ class _McpPaneState extends State<McpSettingsPane> {
       _reading = false;
       _saved = settings;
       if (settings == null) {
-        _error = '无法读取 MCP 配置。';
+        _error = strings.readMcpSettingsFailed;
       } else {
         _enabled = settings.enabled;
         _readLocal(settings.local);
@@ -124,7 +124,7 @@ class _McpPaneState extends State<McpSettingsPane> {
           ? normalizeSshMcpLocalName(_localName.text)
           : previous.name;
       if (name == null) {
-        setState(() => _localNameError = '本机名称须在 128 个字符以内，且不能包含换行。');
+        setState(() => _localNameError = strings.nameOfThisMachineMustBe);
         return;
       }
       local = (enabled: _localEnabled, name: name);
@@ -137,16 +137,16 @@ class _McpPaneState extends State<McpSettingsPane> {
         (context) => AckwrapDialog(
           size: AckwrapDialogSize.small,
           focusClose: true,
-          title: const Text('更换 MCP Token？'),
-          content: const Text('更换后旧 Token 立即失效，已连接的客户端需更新配置。'),
+          title: Text(strings.mcpToken),
+          content: Text(strings.oldTokenAfterReplacementDisabledImmediately),
           actions: [
             AckwrapActionButton(
-              label: '取消',
+              label: strings.cancel,
               onPressed: () => Navigator.of(context).pop(false),
             ),
             AckwrapActionButton(
               key: const ValueKey('mcp-confirm-rotate'),
-              label: '更换 Token',
+              label: strings.tokenReplacement,
               variant: AckwrapButtonVariant.danger,
               onPressed: () => Navigator.of(context).pop(true),
             ),
@@ -167,7 +167,9 @@ class _McpPaneState extends State<McpSettingsPane> {
       if (!mounted) return;
       if (latest != baseline) {
         _requireReload(
-          latest == null ? '无法核对 MCP 配置，未发送保存请求。' : '后端 MCP 配置已变化，未发送保存请求。',
+          latest == null
+              ? strings.couldNotVerifyMcpBeforeSave
+              : strings.backendMcpConfigurationChangedNoSaving,
         );
         return;
       }
@@ -190,11 +192,11 @@ class _McpPaneState extends State<McpSettingsPane> {
       });
       AckwrapToastHost.show(
         context,
-        'MCP 配置已保存',
+        strings.mcpConfigurationSaved,
         kind: AckwrapToastKind.success,
       );
     } catch (_) {
-      if (mounted) _requireReload('无法确认 MCP 配置是否已保存，请重新加载。');
+      if (mounted) _requireReload(strings.couldNotConfirmIfMcpConfiguration);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -205,13 +207,17 @@ class _McpPaneState extends State<McpSettingsPane> {
     try {
       await Clipboard.setData(ClipboardData(text: text));
       if (mounted) {
-        AckwrapToastHost.show(context, '已复制', kind: AckwrapToastKind.success);
+        AckwrapToastHost.show(
+          context,
+          strings.copyed,
+          kind: AckwrapToastKind.success,
+        );
       }
     } catch (_) {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '无法写入剪贴板，请重试。',
+          strings.writeClipboardFailed,
           kind: AckwrapToastKind.error,
         );
       }
@@ -223,8 +229,9 @@ class _McpPaneState extends State<McpSettingsPane> {
     final endpoint = _exportAddress;
     if (endpoint == null) {
       setState(
-        () => _addressError =
-            '请输入本机或局域网 IP 的 HTTP(S) ${widget.service.path} 地址，不含凭据、查询或片段。',
+        () => _addressError = strings.enterHttpSAddressForYour(
+          widget.service.path.toString(),
+        ),
       );
       return;
     }
@@ -257,7 +264,7 @@ class _McpPaneState extends State<McpSettingsPane> {
       ),
       child: AckwrapCheckbox(
         key: const ValueKey('mcp-enabled'),
-        label: _ssh ? '启用 HTTP MCP' : '启用 MCP',
+        label: _ssh ? strings.enableHttpMcp : strings.enableMcp,
         labelStyle: _settingLabel(context, large: true),
         inline: true,
         inlineGap: 8,
@@ -307,14 +314,14 @@ class _McpPaneState extends State<McpSettingsPane> {
                     Semantics(
                       liveRegion: true,
                       child: Text(
-                        saved.enabled ? '已启用' : '已关闭',
+                        saved.enabled ? strings.enabled : strings.closed,
                         key: const ValueKey('mcp-status'),
                         style: caption,
                       ),
                     ),
                     if (_ssh)
                       AckwrapIconAction(
-                        label: '重新读取 SSH MCP 配置',
+                        label: strings.rereadSshMcpConfiguration,
                         icon: Icons.refresh_rounded,
                         size: AckwrapButtonSize.toolbar,
                         onPressed: _canEdit ? _load : null,
@@ -325,17 +332,19 @@ class _McpPaneState extends State<McpSettingsPane> {
           ),
           const SizedBox(height: 16),
           if (widget.api == null || widget.endpoint == null)
-            AckwrapNotice(message: '连接本机服务后可管理$_title。')
+            AckwrapNotice(
+              message: strings.wireAccessWillManage(_title.toString()),
+            )
           else if (_reading)
             Semantics(
               liveRegion: true,
-              child: Text('正在读取配置…', style: description),
+              child: Text(strings.readingConfiguration, style: description),
             )
           else if (_error case final error?)
             AckwrapNotice(
               message: error,
               isError: true,
-              actionLabel: '重新加载',
+              actionLabel: strings.reload,
               onAction: _saving ? null : _load,
             )
           else if (saved != null)
@@ -345,8 +354,8 @@ class _McpPaneState extends State<McpSettingsPane> {
               children: [
                 Text(
                   _ssh
-                      ? '通过 MCP 客户端管理已保存的 SSH 主机和连接。'
-                      : '通过 MCP 管理订阅、节点、分组、规则、DNS、配置和核心运行。',
+                      ? strings.managesSavedSshHostsAndConnections
+                      : strings.manageSubscriptionsNodesGroupingRulesDns,
                   key: const ValueKey('mcp-description'),
                   style: description,
                 ),
@@ -354,7 +363,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                   enableControl,
                   AckwrapCheckbox(
                     key: const ValueKey('mcp-local-enabled'),
-                    label: '允许 MCP 操作本机',
+                    label: strings.allowMcpOperationHome,
                     value: _localEnabled,
                     onChanged: _canEdit
                         ? (enabled) => setState(() {
@@ -364,13 +373,10 @@ class _McpPaneState extends State<McpSettingsPane> {
                         : null,
                     inline: true,
                   ),
-                  Text(
-                    '本机指运行 Ackwrap 的设备；开启后，MCP 客户端可以用 Ackwrap 进程的权限执行命令和读写文件。',
-                    style: caption,
-                  ),
+                  Text(strings.thisDeviceThatRunsAckwrapWhen, style: caption),
                   if (_localEnabled)
                     AckwrapField(
-                      label: '本机显示名称',
+                      label: strings.showHostName,
                       child: TextField(
                         key: const ValueKey('mcp-local-name'),
                         controller: _localName,
@@ -378,7 +384,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                         onChanged: (_) =>
                             setState(() => _localNameError = null),
                         decoration: InputDecoration(
-                          hintText: '本机',
+                          hintText: strings.host,
                           errorText: _localNameError,
                         ),
                       ),
@@ -394,17 +400,19 @@ class _McpPaneState extends State<McpSettingsPane> {
                     _McpButton(
                       key: const ValueKey('mcp-save'),
                       label: _saving
-                          ? '正在保存…'
+                          ? strings.saving
                           : _ssh
-                          ? '保存配置'
-                          : '保存',
+                          ? strings.saveConfiguration
+                          : strings.save,
                       minWidth: 52,
                       variant: AckwrapButtonVariant.primary,
                       onPressed: _canEdit ? _save : null,
                     ),
                     _McpButton(
                       key: const ValueKey('mcp-issue'),
-                      label: saved.tokenConfigured ? '更换 Token' : '生成 Token',
+                      label: saved.tokenConfigured
+                          ? strings.tokenReplacement
+                          : strings.generateToken,
                       minWidth: 109,
                       icon: Icons.refresh_rounded,
                       onPressed: _canEdit ? () => _save(issue: true) : null,
@@ -412,14 +420,14 @@ class _McpPaneState extends State<McpSettingsPane> {
                   ],
                 ),
                 Text(
-                  '仅接受本机或局域网 IP 直连。独立 Token 可管理上述功能，更换后旧值立即失效。',
+                  strings.acceptsOnlyHomeServerOrLan,
                   key: const ValueKey('mcp-warning'),
                   style: caption,
                 ),
                 if (hasIssued)
                   _McpFieldRow(
                     key: const ValueKey('mcp-token-row'),
-                    label: '本次 Token（仅显示一次）',
+                    label: strings.thisTokenShowOnlyOnce,
                     actionWidth: 157,
                     field: TextField(
                       key: const ValueKey('mcp-token'),
@@ -433,7 +441,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                     actions: [
                       AckwrapIconAction(
                         key: const ValueKey('mcp-reveal'),
-                        label: _visible ? '隐藏 Token' : '显示 Token',
+                        label: _visible ? strings.hideToken : strings.showToken,
                         icon: _visible
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
@@ -450,7 +458,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                       ),
                       _McpButton(
                         key: const ValueKey('mcp-copy-token'),
-                        label: '复制 Token',
+                        label: strings.copyToken,
                         minWidth: 109,
                         icon: Icons.copy_outlined,
                         onPressed: _canEdit ? () => _copy(_issued.text) : null,
@@ -459,7 +467,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                   ),
                 _McpFieldRow(
                   key: const ValueKey('mcp-address-row'),
-                  label: 'Streamable HTTP 地址',
+                  label: strings.streamableHttpAddress,
                   actionWidth: 230,
                   error: _addressError,
                   field: TextField(
@@ -478,7 +486,7 @@ class _McpPaneState extends State<McpSettingsPane> {
                   actions: [
                     _McpButton(
                       key: const ValueKey('mcp-copy-address'),
-                      label: '复制地址',
+                      label: strings.copyAddress,
                       minWidth: 98,
                       icon: Icons.copy_outlined,
                       onPressed: _canEdit
@@ -487,7 +495,9 @@ class _McpPaneState extends State<McpSettingsPane> {
                     ),
                     _McpButton(
                       key: const ValueKey('mcp-copy-config'),
-                      label: hasIssued ? '复制完整配置' : '复制配置模板',
+                      label: hasIssued
+                          ? strings.copyFullConfiguration
+                          : strings.copyConfigurationTemplate,
                       minWidth: 124,
                       icon: Icons.copy_outlined,
                       onPressed: _canEdit && saved.enabled

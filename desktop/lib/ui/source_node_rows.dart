@@ -1,15 +1,18 @@
 part of 'source_nodes.dart';
 
-String _nodeName(DesktopNode node) => sourceLabel(node.name, '未命名节点');
-String _nodeProtocol(DesktopNode node) => sourceLabel(node.protocol, '未知协议');
-String _nodeSource(DesktopNode node) => sourceLabel(node.source, '未知来源');
+String _nodeName(DesktopNode node) =>
+    sourceLabel(node.name, strings.unnamedNode);
+String _nodeProtocol(DesktopNode node) =>
+    sourceLabel(node.protocol, strings.unknownProtocol);
+String _nodeSource(DesktopNode node) =>
+    sourceLabel(node.source, strings.unknownSource);
 String _nodeStatus(DesktopNode node) => switch (node) {
   LibraryNode(:final status) => status.name,
   _ => '--',
 };
 String _shortUid(DesktopNode node) => LibraryNodeActions.supportsUid(node.uid)
     ? '${node.uid.substring(0, 12)}…'
-    : '已隐藏';
+    : strings.hidden;
 
 String _nodeUpdated(DesktopNode node) {
   if (node case LibraryNode(updatedAt: final time?)) {
@@ -104,16 +107,16 @@ class _NodeRow extends StatelessWidget {
   final ValueChanged<_NodeView>? onDetails;
 
   Widget _checkbox({bool card = false}) => _NodeCheckbox(
-    caption: '选择 ${_nodeName(node)}',
+    caption: strings.selection2((_nodeName(node)).toString()),
     checked: selected,
     onChanged: onSelect,
     compactCard: card,
   );
 
   List<(String, Widget)> _fields(BuildContext context) => [
-    ('协议', AckwrapTableText(_nodeProtocol(node))),
-    ('地址', const Text('已隐藏')),
-    ('订阅', AckwrapTableText(_nodeSource(node))),
+    (strings.agreement, AckwrapTableText(_nodeProtocol(node))),
+    (strings.address, Text(strings.hidden)),
+    (strings.subscriptions5, AckwrapTableText(_nodeSource(node))),
     (
       'UID',
       Text(
@@ -124,39 +127,39 @@ class _NodeRow extends StatelessWidget {
       ),
     ),
     (
-      '延迟',
+      strings.delay,
       _statusButton(
         context,
         _SourceNodesState._probeLabel,
         testing
-            ? '测速中…'
+            ? strings.speeding
             : node.latencyMs == null
             ? '--'
             : '${node.latencyMs} ms',
         onProbe,
       ),
     ),
-    ('状态', Text(_nodeStatus(node))),
+    (strings.status, Text(_nodeStatus(node))),
     (
-      '启用',
+      strings.enable,
       _statusButton(
         context,
-        node.enabled ? '停用节点' : '启用节点',
-        node.enabled ? '启用' : '禁用',
+        node.enabled ? strings.disableNode : strings.enableNode,
+        node.enabled ? strings.enable : strings.disableAction,
         onEnabled,
       ),
     ),
     (
-      '首选',
+      strings.preferred,
       _statusButton(
         context,
-        node.preferred ? '取消优先' : '设为优先',
-        node.preferred ? '首选' : '普通',
+        node.preferred ? strings.undoPriority : strings.setPriority,
+        node.preferred ? strings.preferred : strings.normal,
         onPreferred,
         icon: Icons.star_border,
       ),
     ),
-    ('更新时间', AckwrapTableText(_nodeUpdated(node))),
+    (strings.updateTime, AckwrapTableText(_nodeUpdated(node))),
   ];
 
   Widget _statusButton(
@@ -192,10 +195,10 @@ class _NodeRow extends StatelessWidget {
     ),
   );
 
-  static const _actionLabels = [
-    (_NodeView.trace, '路由追踪', Icons.route_outlined, 85.0),
-    (_NodeView.exit, '出口 IP', Icons.language_outlined, 74.0),
-    (_NodeView.details, '详情', Icons.visibility_outlined, 61.0),
+  static final _actionLabels = [
+    (_NodeView.trace, strings.routeTracking, Icons.route_outlined, 85.0),
+    (_NodeView.exit, strings.iP, Icons.language_outlined, 74.0),
+    (_NodeView.details, strings.details, Icons.visibility_outlined, 61.0),
   ];
 
   List<Widget> _actions({bool card = false, bool compactWidth = false}) => [

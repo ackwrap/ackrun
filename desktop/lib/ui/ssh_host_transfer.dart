@@ -42,7 +42,9 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
     final invalid =
         sshSharePasswordError(password) ??
         (_sharing
-            ? (password == _confirm.text ? null : '两次输入的分享密码不一致。')
+            ? (password == _confirm.text
+                  ? null
+                  : strings.sharingPasswordEnteredTwiceInconsistent)
             : sshShareCodeError(input));
     setState(() {
       _error = invalid;
@@ -74,7 +76,7 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
       setState(() {
         _needsReview = uncertain;
         _error = uncertain
-            ? '无法确认导入结果。请关闭弹窗并核对列表，再决定是否重新导入。'
+            ? strings.couldNotConfirmImportResultClose
             : advancedToolError(error);
       });
       if (uncertain) widget.onUncertainImport();
@@ -95,7 +97,7 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
       await Clipboard.setData(ClipboardData(text: code));
       if (_active) setState(() => _copied = true);
     } catch (_) {
-      if (_active) setState(() => _error = '无法写入剪贴板，请重试复制。');
+      if (_active) setState(() => _error = strings.copyToClipboardFailed);
     } finally {
       if (_active) setState(() => _busy = false);
     }
@@ -109,7 +111,9 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
     return PopScope<SshHostImportResult>(
       canPop: !_busy,
       child: AckwrapDialog(
-        title: Text(_sharing ? '加密分享 SSH 主机' : '导入 SSH 主机'),
+        title: Text(
+          _sharing ? strings.encryptedSharingSshHost : strings.importSshHost,
+        ),
         size: AckwrapDialogSize.medium,
         closable: !_busy,
         focusClose: true,
@@ -121,20 +125,27 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
               Text(
                 hosts.length == 1
                     ? hosts.single.name
-                    : '已选 ${hosts.length} 台主机：'
-                          '${hosts.take(3).map((host) => host.name).join('、')}'
-                          '${hosts.length > 3 ? '等' : ''}',
+                    : strings.selectedHost(
+                        hosts.length.toString(),
+                        (hosts.take(3).map((host) => host.name).join('、'))
+                            .toString(),
+                        (hosts.length > 3 ? strings.wait : '').toString(),
+                      ),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-            const Text('分享码包含主机和关联凭据，并由分享密码加密。节点入口和指纹信任不会随分享迁移，导入后请核对连接路径及指纹。'),
+            Text(strings.shareCodeContainsHostAndConnection),
             if (issued)
-              Text(_copied ? '加密分享码已复制。' : '分享码已生成，可以复制。')
+              Text(
+                _copied
+                    ? strings.encryptionSharingCodeHasBeenCopied
+                    : strings.shareCodeGeneratedAndCanBe,
+              )
             else ...[
               if (!_sharing)
                 AckwrapField(
-                  label: 'SSH 主机分享码',
+                  label: strings.sshHostSharingCode,
                   child: TextField(
                     key: const ValueKey('ssh-import-code'),
                     controller: _input,
@@ -146,21 +157,21 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
                     inputFormatters: [
                       LengthLimitingTextInputFormatter(maxSshShareCodeLength),
                     ],
-                    decoration: const InputDecoration(
-                      hintText: '粘贴以 ackwrap-ssh-v1. 开头的分享码',
+                    decoration: InputDecoration(
+                      hintText: strings.pasteShareCodeStartingWithAckwrap,
                     ),
                   ),
                 ),
               advancedTextField(
-                '分享密码',
+                strings.sharingPassword,
                 _password,
                 enabled: editable,
                 secret: true,
-                hint: '至少 8 个字符',
+                hint: strings.atLeast8Characters,
               ),
               if (_sharing)
                 advancedTextField(
-                  '确认分享密码',
+                  strings.confirmSharedPassword,
                   _confirm,
                   enabled: editable,
                   secret: true,
@@ -172,17 +183,17 @@ class _SshHostTransferDialogState extends State<_SshHostTransferDialog> {
         ),
         actions: [
           AckwrapActionButton(
-            label: '关闭',
+            label: strings.close,
             onPressed: _busy ? null : () => Navigator.pop(context),
           ),
           AckwrapActionButton(
             label: _busy
-                ? '处理中…'
+                ? strings.working
                 : issued
-                ? '复制分享码'
+                ? strings.copySharingCode
                 : _sharing
-                ? '生成分享码'
-                : '解密并导入',
+                ? strings.generateShareCode
+                : strings.decryptImport,
             icon: issued ? Icons.copy_outlined : null,
             variant: AckwrapButtonVariant.primary,
             onPressed: !editable

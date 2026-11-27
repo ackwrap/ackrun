@@ -30,11 +30,12 @@ class _SftpNameDialogState extends State<_SftpNameDialog> {
     title: widget.title,
     size: AckwrapDialogSize.small,
     active: widget.active,
-    content: (saving) => advancedTextField('名称', _name, enabled: !saving),
+    content: (saving) =>
+        advancedTextField(strings.name, _name, enabled: !saving),
     submit: () async {
       final name = _name.text.trim();
       if (!validSftpName(name) || name.contains(r'\')) {
-        throw const ApiException('请输入单个文件或目录名称，不含路径分隔符。');
+        throw ApiException(strings.enterNameOfIndividualFileOr);
       }
       await widget.apply(name);
       return true;
@@ -69,11 +70,11 @@ class _SftpTextDialogState extends State<_SftpTextDialog> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<bool>(
-    title: '编辑 ${widget.name}',
+    title: strings.edit2(widget.name.toString()),
     size: AckwrapDialogSize.large,
     active: widget.active,
     content: (saving) => AckwrapField(
-      label: '远端文本',
+      label: strings.remoteText,
       child: TextField(
         key: const ValueKey('ssh-sftp-text'),
         controller: _text,

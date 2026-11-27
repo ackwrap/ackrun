@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ackwrap_api.dart';
+import 'l10n/desktop_language.dart';
+import 'l10n/desktop_ui_labels.dart';
 import 'ssh_hosts_api.dart';
 import 'ssh_sessions_api.dart';
 import 'ui/ssh_session_view.dart';
@@ -22,13 +24,15 @@ Future<void> openSshWorkbenchWindow(
           'token': token,
           'hostId': host.id,
           'hostName': host.name,
+          'locale': desktopLocale.toLanguageTag(),
+          'title': strings.workbenchTitle(host.name),
           'dark': brightness == Brightness.dark,
         });
     if (opened == true) return;
   } on PlatformException {
     // Window creation errors never include the launch arguments in the UI.
   }
-  throw const ApiException('无法打开独立 SSH 工作台窗口。');
+  throw ApiException(strings.workbenchOpenFailed);
 });
 
 class SshWorkbenchWindow extends StatefulWidget {
@@ -120,14 +124,20 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _hostName.isEmpty ? 'SSH 工作台' : 'SSH 工作台 · $_hostName';
+    final title = _hostName.isEmpty
+        ? strings.sshWorkbench
+        : strings.workbenchTitle(_hostName);
     final api = _api;
     final hostId = _hostId;
     return MaterialApp(
       title: title,
+      locale: desktopLocale,
+      supportedLocales: supportedDesktopLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       debugShowCheckedModeBanner: false,
       theme: ackwrapTheme(_dark ? Brightness.dark : Brightness.light),
       builder: (context, child) => AckwrapToastHost(
+        labelForKind: desktopToastLabel,
         child: _customCaption
             ? WindowsFramedContent(title: title, child: child!)
             : child!,
@@ -144,10 +154,10 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
               )
             : AckwrapEmptyState(
                 message: _closing
-                    ? '正在释放 SSH 会话…'
+                    ? strings.workbenchClosing
                     : _failed
-                    ? '无法初始化 SSH 工作台。'
-                    : '正在打开 SSH 工作台…',
+                    ? strings.workbenchInitFailed
+                    : strings.workbenchOpening,
                 icon: Icons.terminal_rounded,
               ),
       ),

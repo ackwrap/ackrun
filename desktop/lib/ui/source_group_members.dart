@@ -8,6 +8,8 @@ import '../library_node_actions.dart';
 import '../library_options_api.dart';
 import '../node_groups_api.dart';
 import 'source_group_widgets.dart';
+import '../l10n/desktop_language.dart';
+import '../l10n/desktop_ui_labels.dart';
 
 class SourceGroupDetails extends StatefulWidget {
   const SourceGroupDetails({
@@ -56,7 +58,7 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
       focusClose: true,
       reserveScrollbarSpace: true,
       title: AckwrapFlagText(
-        '节点组详情：${group.name}',
+        strings.nodeGroupDetails(group.name.toString()),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -67,9 +69,15 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
           Text(
             _nodes == null
                 ? _failed
-                      ? '没有读到最新匹配结果。'
-                      : '正在读取匹配节点…'
-                : '当前匹配 ${_nodes!.length} 个节点。${fixed ? '此组使用手动指定的启用节点，动态筛选条件不参与匹配。' : '排除关键词优先，随后包含关键词任意命中即加入。'}',
+                      ? strings.latestMatchingResultsWereNotRead
+                      : strings.readingMatchingNodes
+                : strings.currentMatchingNodes(
+                    (_nodes!.length).toString(),
+                    (fixed
+                            ? strings.thisGroupUsesEnablingNodesSpecified
+                            : strings.keyWordExcludedAndSubsequentlyIncluded)
+                        .toString(),
+                  ),
             style: TextStyle(color: t.secondary),
           ),
           DecoratedBox(
@@ -94,25 +102,25 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
                     ),
                   );
                   final protocol = item(
-                    '协议',
+                    strings.agreement,
                     group.protocols.isEmpty
-                        ? '全部'
+                        ? strings.all
                         : group.protocols.join(',').toUpperCase(),
                   );
                   final subscription = item(
-                    '订阅',
+                    strings.subscriptions5,
                     groupSubscriptionLabel(
                       group.subscriptions,
                       widget.subscriptions,
                     ),
                   );
                   final include = item(
-                    '包含',
-                    group.include.isEmpty ? '无' : group.include,
+                    strings.organisation,
+                    group.include.isEmpty ? strings.none : group.include,
                   );
                   final exclude = item(
-                    '排除',
-                    group.exclude.isEmpty ? '无' : group.exclude,
+                    strings.exclude,
+                    group.exclude.isEmpty ? strings.none : group.exclude,
                   );
                   final wide =
                       MediaQuery.sizeOf(context).width >= 768 &&
@@ -146,9 +154,9 @@ class _SourceGroupDetailsState extends State<SourceGroupDetails> {
           ),
           if (_failed)
             AckwrapNotice(
-              message: '无法读取节点组详情。',
+              message: strings.readNodeGroupDetailsFailed,
               isError: true,
-              actionLabel: '重试',
+              actionLabel: strings.tryAgain,
               onAction: _load,
             )
           else
@@ -238,7 +246,7 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
                 seen.add(node.uid))
               (
                 uid: node.uid,
-                name: node.name.isEmpty ? '未命名节点' : node.name,
+                name: node.name.isEmpty ? strings.unnamedNode : node.name,
                 protocol: node.protocol,
                 source: node.source,
                 latency: node.latencyMs ?? 0,
@@ -268,7 +276,7 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
   Widget build(BuildContext context) => AckwrapDialog(
     panelKey: const ValueKey('node-group-picker'),
     size: AckwrapDialogSize.wide,
-    title: const Text('手动选择节点'),
+    title: Text(strings.selectNodeManually),
     focusClose: true,
     reserveScrollbarSpace: true,
     content: Column(
@@ -287,17 +295,17 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
                 enableSuggestions: false,
                 enableIMEPersonalizedLearning: false,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(hintText: '搜索节点名称'),
+                decoration: InputDecoration(hintText: strings.searchNodeName),
               ),
             ),
-            SourceGroupButton('搜索', onPressed: _load),
+            SourceGroupButton(strings.search, onPressed: _load),
           ],
         ),
         if (_failed)
           AckwrapNotice(
-            message: '无法读取启用节点。',
+            message: strings.readEnabledNodesFailed,
             isError: true,
-            actionLabel: '重试',
+            actionLabel: strings.tryAgain,
             onAction: _load,
           )
         else
@@ -315,6 +323,7 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
           ),
         if (_total > _pageSize || _offset > 0)
           AckwrapPagination(
+            labels: desktopPaginationLabels,
             offset: _offset,
             total: _total,
             pageSize: _pageSize,
@@ -361,7 +370,7 @@ class _GroupMemberTable extends StatelessWidget {
     final single = onSelectAndClose != null;
     Widget check(NodeGroupMember row, {bool card = false}) => single
         ? Semantics(
-            label: '选择 ${row.name}',
+            label: strings.selection2(row.name.toString()),
             child: Radio<String>(
               key: ValueKey('node-group-picker-choice:${row.uid}'),
               value: row.uid,
@@ -370,48 +379,48 @@ class _GroupMemberTable extends StatelessWidget {
             ),
           )
         : SourceGroupCheck(
-            label: '选择 ${row.name}',
+            label: strings.selection2(row.name.toString()),
             value: selected.contains(row.uid),
             large: card,
             onChanged: onSelect == null ? null : () => onSelect!(row),
           );
     Widget choose(NodeGroupMember row) => AckwrapActionButton(
       key: ValueKey('node-group-picker-select:${row.uid}'),
-      label: '选择',
+      label: strings.selection3,
       icon: Icons.check,
       size: AckwrapButtonSize.row,
       onPressed: () => onSelectAndClose!(row),
     );
     List<(String, String)> fields(NodeGroupMember n) => [
-      ('协议', details ? n.protocol.toUpperCase() : n.protocol),
-      ('订阅来源', n.source.isEmpty ? '—' : n.source),
+      (strings.agreement, details ? n.protocol.toUpperCase() : n.protocol),
+      (strings.subscriptionSource, n.source.isEmpty ? '—' : n.source),
       (
-        '延迟',
+        strings.delay,
         n.latency <= 0
             ? '-'
             : details
             ? '${n.latency} ms'
             : '${n.latency}',
       ),
-      ('状态', n.status),
+      (strings.status, n.status),
     ];
     final table = AckwrapTable(
       columns: details
-          ? const [
-              ('节点名称', 283),
-              ('协议', 197),
-              ('订阅来源', 212),
-              ('延迟', 164),
-              ('状态', 214),
+          ? [
+              (strings.nodeName, 283),
+              (strings.agreement, 197),
+              (strings.subscriptionSource, 212),
+              (strings.delay, 164),
+              (strings.status, 214),
             ]
           : [
-              ('选择', 128),
-              ('节点名称', 255),
-              ('协议', 146),
-              ('订阅来源', 191),
-              ('延迟', 128),
-              ('状态', 222),
-              if (single) ('操作', 84),
+              (strings.selection3, 128),
+              (strings.nodeName, 255),
+              (strings.agreement, 146),
+              (strings.subscriptionSource, 191),
+              (strings.delay, 128),
+              (strings.status, 222),
+              if (single) (strings.operation, 84),
             ],
       cardViewportWidth: 640,
       minimumWidth: 820,
@@ -425,10 +434,10 @@ class _GroupMemberTable extends StatelessWidget {
         child: Center(
           child: Text(
             nodes == null
-                ? '加载中…'
+                ? strings.loading
                 : details
-                ? '没有匹配到节点'
-                : '没有匹配的节点',
+                ? strings.noNodeMatched2
+                : strings.noNodeMatched,
             style: TextStyle(color: t.secondary),
           ),
         ),

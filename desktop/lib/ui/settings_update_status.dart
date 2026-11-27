@@ -1,17 +1,27 @@
 part of 'settings_page.dart';
 
 enum _UpdatePhase {
-  idle('尚未检查'),
-  checking('正在检查'),
-  checkError('检查失败'),
-  current('检查完成'),
-  available('发现新版本'),
-  unsupported('不可在线安装'),
-  installing('正在安装'),
-  installError('安装失败');
+  idle,
+  checking,
+  checkError,
+  current,
+  available,
+  unsupported,
+  installing,
+  installError;
 
-  const _UpdatePhase(this.label);
-  final String label;
+  const _UpdatePhase();
+
+  String get label => switch (this) {
+    idle => strings.notYetInspected,
+    checking => strings.checking2,
+    checkError => strings.checkFailed,
+    current => strings.checkComplete,
+    available => strings.newVersionFound,
+    unsupported => strings.notAvailableOnline,
+    installing => strings.installing,
+    installError => strings.installationFailed,
+  };
 }
 
 class _UpdateStatusCard extends StatefulWidget {
@@ -133,12 +143,12 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     try {
       await Clipboard.setData(ClipboardData(text: url.toString()));
       if (!mounted) return;
-      AckwrapToastHost.show(context, '发布说明链接已复制。');
+      AckwrapToastHost.show(context, strings.releaseNoteLinkHasBeenCopied);
     } catch (_) {
       if (!mounted) return;
       AckwrapToastHost.show(
         context,
-        '无法复制发布说明链接。',
+        strings.copyReleaseNotesLinkFailed,
         kind: AckwrapToastKind.error,
       );
     }
@@ -155,12 +165,14 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         phase == _UpdatePhase.checkError ||
         _statusUnavailable;
     final message = switch (phase) {
-      _UpdatePhase.checkError => '无法检查更新，请重试。',
-      _UpdatePhase.installError => '上次更新安装失败，请在 WebUI 查看详情。',
+      _UpdatePhase.checkError => strings.canNotCheckUpdateTryAgain,
+      _UpdatePhase.installError => strings.lastUpdateInstallationFailed,
       _ when _statusUnavailable =>
-        _installing ? '暂时无法读取安装进度，将继续读取。' : '无法读取后端更新状态。',
-      _UpdatePhase.installing => '更新正在安装，请稍候',
-      _ when widget.api == null => '连接本机服务后可检查更新。',
+        _installing
+            ? strings.itNotPossibleToReadInstallation
+            : strings.readBackendUpdateStatusFailed,
+      _UpdatePhase.installing => strings.updateBeingInstalledWait,
+      _ when widget.api == null => strings.youCanCheckUpdateWhenYou,
       _ => release?.message,
     };
     return _SettingsCard(
@@ -191,15 +203,15 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
             children: [
               _UpdateVersionTile(
                 key: const ValueKey('update-current-version'),
-                title: '当前版本',
+                title: strings.currentVersion,
                 version: observed?.version,
                 detail: release == null
-                    ? (observed == null ? '等待检查' : '/')
+                    ? (observed == null ? strings.waitingForCheck : '/')
                     : '${release.platform} / ${release.architecture}',
               ),
               _UpdateVersionTile(
                 key: const ValueKey('update-latest-version'),
-                title: '最新版本',
+                title: strings.latestVersion,
                 version: release?.latest,
                 detail: _updatePublishedAt(release?.publishedAt),
                 highlight: true,
@@ -242,7 +254,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
                 constraints: const BoxConstraints(minWidth: 102),
                 child: AckwrapActionButton(
                   key: const ValueKey('update-check'),
-                  label: _checked ? '重新检查' : '检查更新',
+                  label: _checked ? strings.recheck : strings.checkForUpdates,
                   icon: Icons.refresh_rounded,
                   size: AckwrapButtonSize.regular,
                   onPressed: _canCheck ? _check : null,
@@ -250,16 +262,16 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
               ),
               if (_statusUnavailable && !_installing)
                 AckwrapActionButton(
-                  label: '重新读取状态',
+                  label: strings.rereadStatus,
                   size: AckwrapButtonSize.regular,
                   onPressed: _reading || _checking ? null : _readStatus,
                 ),
               if (!_checkFailed && !_installing && release?.available == true)
                 Tooltip(
-                  message: '桌面仅检查版本，下载和安装请使用 WebUI。',
+                  message: strings.desktopOnlyChecksVersionDownloadsAnd,
                   child: AckwrapActionButton(
                     key: const ValueKey('update-install-read-only'),
-                    label: '更新到 v${release!.latest}',
+                    label: strings.updateToV((release!.latest).toString()),
                     icon: Icons.file_download_outlined,
                     variant: AckwrapButtonVariant.primary,
                     size: AckwrapButtonSize.regular,
@@ -269,7 +281,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
               if (release?.releaseNotes case final notes?)
                 AckwrapActionButton(
                   key: const ValueKey('update-copy-notes'),
-                  label: '复制说明链接',
+                  label: strings.copyCaptionLink,
                   icon: Icons.open_in_new_rounded,
                   variant: AckwrapButtonVariant.ghost,
                   size: AckwrapButtonSize.table,
@@ -339,12 +351,12 @@ class _UpdateHeader extends StatelessWidget {
                       Semantics(
                         header: true,
                         child: Text(
-                          'Ackwrap 更新',
+                          strings.ackwrapUpdate,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       Text(
-                        'WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。',
+                        strings.webuiBackendAndEmbeddedSingBox,
                         style: _settingCaption(context),
                       ),
                     ],
@@ -460,7 +472,7 @@ class _UpdateInstallLog extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Text(
-              '安装日志',
+              strings.installLog,
               style: caption.copyWith(fontWeight: FontWeight.w500),
             ),
           ),

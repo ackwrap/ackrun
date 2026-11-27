@@ -3,15 +3,21 @@ import 'dart:convert';
 import 'ackwrap_api.dart'
     show ApiException, ManagementRoute, SshHostKeyChallenge;
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 part 'ssh_host_sharing_api.dart';
 
 enum SshAuthType {
-  password('password', '密码'),
-  privateKey('private_key', '私钥');
+  password('password'),
+  privateKey('private_key');
 
-  const SshAuthType(this.value, this.label);
-  final String value, label;
+  const SshAuthType(this.value);
+  final String value;
+
+  String get label => switch (this) {
+    password => strings.password,
+    privateKey => strings.privateKey,
+  };
 }
 
 typedef SshCredential = ({
@@ -58,14 +64,16 @@ class SshHost {
   final DateTime? checkedAt;
 
   String get address {
-    if (addressHidden) return '地址已隐藏';
+    if (addressHidden) return strings.addressHidden;
     return '${host.contains(':') && !host.startsWith('[') ? '[$host]' : host}:$port';
   }
 
   String get connectionLabel {
-    if (!viaEntry) return '直连';
-    if (entryName.isNotEmpty) return '节点入口 · $entryName';
-    return entryId == null ? '节点入口不可用' : '节点入口 #$entryId';
+    if (!viaEntry) return strings.direct;
+    if (entryName.isNotEmpty) return strings.nodeEntrance(entryName.toString());
+    return entryId == null
+        ? strings.nodeEntranceNotAvailable
+        : strings.nodeEntrance2(entryId.toString());
   }
 }
 
@@ -73,7 +81,9 @@ class SshHostsApi {
   const SshHostsApi(this._request);
 
   final WorkspaceRequest _request;
-  static const _invalid = ApiException('SSH 管理响应格式不受支持。');
+  static final _invalid = ApiException(
+    strings.sshManagementResponseFormatNotSupported,
+  );
 
   Future<List<SshHost>> listHosts() async {
     final data = await _call(ManagementRoute.getAdvancedSshHosts);
@@ -152,7 +162,7 @@ class SshHostsApi {
 
   Future<void> trustHostKey(int id, SshHostKeyChallenge challenge) async {
     if (!challenge.expiresAt.isAfter(DateTime.now())) {
-      throw const ApiException('主机指纹确认已过期，请重新测试。');
+      throw ApiException(strings.hostFingerprintConfirmedExpiredAndRe);
     }
     final route = challenge.rotate
         ? ManagementRoute.postAdvancedSshHostsByIdHostKeyRotate

@@ -32,9 +32,9 @@ Future<int> _downloadSftpFile(
     } finally {
       await file.close();
     }
-    if (!active()) throw const ApiException('下载已取消。');
+    if (!active()) throw ApiException(strings.downloadCancelled);
     if (original != await _fileState(destination)) {
-      throw const ApiException('本机目标文件已变化，请重新选择保存位置。');
+      throw ApiException(strings.thisTargetFileHasBeenChanged);
     }
     await partial.rename(destination.path);
     return written;
@@ -48,11 +48,11 @@ Future<_LocalFileState?> _fileState(File file) async {
   final type = await FileSystemEntity.type(file.path, followLinks: false);
   if (type == FileSystemEntityType.notFound) return null;
   if (type != FileSystemEntityType.file) {
-    throw const ApiException('只能保存到普通文件，不能替换目录或链接。');
+    throw ApiException(strings.onlyNormalFilesCanBeSaved);
   }
   final stat = await file.stat();
   if (stat.type != FileSystemEntityType.file) {
-    throw const ApiException('本机目标文件已变化，请重新选择保存位置。');
+    throw ApiException(strings.thisTargetFileHasBeenChanged);
   }
   return (modified: stat.modified, size: stat.size);
 }
@@ -66,7 +66,7 @@ class _SftpDownloadWriter implements StreamConsumer<List<int>> {
   @override
   Future<void> addStream(Stream<List<int>> stream) async {
     await for (final chunk in stream) {
-      if (!active()) throw const ApiException('下载已取消。');
+      if (!active()) throw ApiException(strings.downloadCancelled);
       await file.writeFrom(chunk);
     }
   }

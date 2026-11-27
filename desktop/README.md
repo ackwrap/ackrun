@@ -27,6 +27,8 @@ This preview connects to the backend for TUN and requires its configuration and 
 
 The native layout follows the [WebUI](../frontend/) with components from [ackwrap_ui](../packages/ackwrap_ui/). Narrow windows reflow the dashboard and subscription form. Wide subscription lists scroll horizontally and narrow lists use cards. Existing subscription links and filter patterns remain hidden. Blank edits preserve saved values. Bundled Twemoji render flags, and rule icons can be selected, searched, or pasted. Transient notifications leave controls clickable. Form and connection errors stay in place.
 
+The desktop follows the system language when possible and falls back to English. Choose **Settings > General > Display language** to use English or Simplified Chinese regardless of the system setting. Restart the desktop to apply the choice. The tray and separate SSH Workbench use the same language. Server responses, log contents, and user-defined names keep their original language.
+
 ## Development
 
 Use Flutter 3.44.8, Dart 3.12.2, and the Visual Studio [Desktop development with C++ workload](https://docs.flutter.dev/platform-integration/windows/setup). These are build dependencies. If a local backend is needed, start it from `backend/` with a data directory free of other Ackwrap processes.
@@ -45,6 +47,8 @@ flutter run -d windows
 ```
 
 Enter the management token under **Settings > Connection Settings**. Initial connection settings can also come from `ACKWRAP_DESKTOP_URL` and `ACKWRAP_API_TOKEN`. Keep tokens out of URLs, command-line arguments, and configuration files.
+
+Desktop messages live in [`lib/l10n/`](lib/l10n/). To add a language, add `app_<locale>.arb` with the English template's message keys and placeholders, and set `languageName` to the language's own name. Run `flutter gen-l10n` to regenerate the typed Dart messages; the app gets its language choices from the generated locale list.
 
 ## Verification and Packaging
 

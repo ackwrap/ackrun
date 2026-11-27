@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 enum SourceNodeFilter { subscription, protocol, status, enabled, preferred }
 
@@ -25,31 +26,33 @@ class SourceNodeFilters extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final subscriptions = facets?.subscriptions ?? const <LibraryNodeFacet>[];
     final protocols = facets?.protocols ?? const <LibraryNodeFacet>[];
-    final subscription = _field(SourceNodeFilter.subscription, '全部订阅', {
-      for (final item in subscriptions)
-        item.value: sourceLabel(item.label, '未命名订阅'),
+    final subscription =
+        _field(SourceNodeFilter.subscription, strings.subscriptionAll, {
+          for (final item in subscriptions)
+            item.value: sourceLabel(item.label, strings.unnamedSubscription),
+        });
+    final protocol = _field(SourceNodeFilter.protocol, strings.allProtocols, {
+      for (final item in protocols)
+        item.value: sourceLabel(item.label, strings.unknownProtocol),
     });
-    final protocol = _field(SourceNodeFilter.protocol, '全部协议', {
-      for (final item in protocols) item.value: sourceLabel(item.label, '未知协议'),
-    });
-    final status = _field(SourceNodeFilter.status, '全部状态', const {
-      'unknown': '未知',
-      'available': '可用',
-      'unavailable': '不可用',
+    final status = _field(SourceNodeFilter.status, strings.allStatus, {
+      'unknown': strings.unknown,
+      'available': strings.available2,
+      'unavailable': strings.notAvailable5,
     });
     final toggles = Row(
       spacing: 8,
       children: [
         Expanded(
-          child: _field(SourceNodeFilter.enabled, '启用状态', const {
-            'true': '已启用',
-            'false': '已禁用',
+          child: _field(SourceNodeFilter.enabled, strings.enableStatus, {
+            'true': strings.enabled,
+            'false': strings.disabledStatus,
           }),
         ),
         Expanded(
-          child: _field(SourceNodeFilter.preferred, '首选状态', const {
-            'true': '首选',
-            'false': '非首选',
+          child: _field(SourceNodeFilter.preferred, strings.preferredStatus, {
+            'true': strings.preferred,
+            'false': strings.nonPreferred,
           }),
         ),
       ],
@@ -75,13 +78,13 @@ class SourceNodeFilters extends StatelessWidget {
                   _facetGroup(
                     context,
                     SourceNodeFilter.protocol,
-                    '按协议筛选',
+                    strings.filterOnProtocol,
                     protocols,
                   ),
                   _facetGroup(
                     context,
                     SourceNodeFilter.subscription,
-                    '按订阅筛选',
+                    strings.filterOnSubscription,
                     subscriptions,
                   ),
                 ],
@@ -144,9 +147,12 @@ class SourceNodeFilters extends StatelessWidget {
         runSpacing: 8,
         children: [
           for (final (value, label) in [
-            ('', '全部 (${facets!.total})'),
+            ('', strings.all2((facets!.total).toString())),
             for (final item in options)
-              (item.value, '${sourceLabel(item.label, '未命名')} (${item.count})'),
+              (
+                item.value,
+                '${sourceLabel(item.label, strings.unnamed)} (${item.count})',
+              ),
           ])
             AckwrapChoice(
               label: label,
@@ -175,7 +181,10 @@ class SourceNodeFilters extends StatelessWidget {
       if (value.isNotEmpty && !items.containsKey(value))
         DropdownMenuItem(
           value: value,
-          child: const Text('原筛选无统计', overflow: TextOverflow.ellipsis),
+          child: Text(
+            strings.noStatisticsForOriginalFilters,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
     ];
     return LayoutBuilder(

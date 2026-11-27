@@ -10,13 +10,15 @@ String? sshSharePasswordError(String password) =>
     password.length > 256 ||
         password.runes.length < 8 ||
         utf8.encode(password).length > 256
-    ? '分享密码至少需要 8 个字符，且不能超过 256 字节。'
+    ? strings.sharingPasswordRequiresAtLeast8
     : null;
 
 String? sshShareCodeError(String code) {
-  if (code.length > maxSshShareCodeLength) return 'SSH 主机分享码过大。';
+  if (code.length > maxSshShareCodeLength) {
+    return strings.sshHostSharingCodeTooBig;
+  }
   if (_shareCode.matchAsPrefix(code)?.end != code.length) {
-    return '请输入有效的 SSH 主机分享码。';
+    return strings.enterValidSshHostSharingCode;
   }
   return null;
 }
@@ -27,7 +29,7 @@ extension SshHostSharingApi on SshHostsApi {
         ids.length > maxSshShareHosts ||
         ids.any((id) => id < 1) ||
         ids.toSet().length != ids.length) {
-      throw const ApiException('请选择 1 到 100 台 SSH 主机。');
+      throw ApiException(strings.select1To100SshHosts);
     }
     if (sshSharePasswordError(password) case final error?) {
       throw ApiException(error);

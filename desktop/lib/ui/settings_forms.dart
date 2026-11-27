@@ -377,7 +377,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       setState(() {
         _saved = null;
         _loading = false;
-        _error = '无法读取此项设置，请重试。';
+        _error = strings.canNotReadThisSettingTry;
       });
     }
   }
@@ -391,7 +391,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
   }) async {
     final api = widget.api;
     if (!_canEdit || api == null) {
-      throw const _SettingsProblem('设置或连接已变化，请重新读取。');
+      throw _SettingsProblem(strings.settingsOrConnectionsHaveBeenChanged);
     }
     setState(() {
       _saving = true;
@@ -401,7 +401,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       try {
         await write(api);
       } catch (_) {
-        throw const _SettingsProblem('未能保存，请检查设置或刷新后重试。');
+        throw _SettingsProblem(strings.couldNotSaveCheckSettingsOr);
       }
       if (!_owns(api)) return;
       T? current;
@@ -415,7 +415,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
       setState(() {
         _saved = current;
         if (current != null) populate(current);
-        if (!confirmed) _error = '已提交，但未能核验保存结果。';
+        if (!confirmed) _error = strings.submittedButFailedToVerifyStorage;
       });
       if (mounted && confirmed) {
         AckwrapToastHost.show(context, success, kind: AckwrapToastKind.success);
@@ -439,15 +439,15 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
   }
 
   Widget? get _notice {
-    if (widget.api == null) return const Text('连接本机服务后可管理。');
+    if (widget.api == null) return Text(strings.connectToServerServiceManaged);
     if (_loading && _saved == null) {
-      return const LinearProgressIndicator(semanticsLabel: '正在读取设置');
+      return LinearProgressIndicator(semanticsLabel: strings.readingSettings);
     }
     if (_error case final error?) {
       return AckwrapNotice(
         message: error,
         isError: true,
-        actionLabel: _saved == null ? '重新读取' : null,
+        actionLabel: _saved == null ? strings.reread : null,
         onAction: _saved == null ? _load : null,
       );
     }
@@ -470,7 +470,7 @@ mixin _SettingsState<T, W extends _SettingsPane<T>> on State<W> {
         content: Text(message, style: _settingCaption(context)),
         actions: [
           AckwrapActionButton(
-            label: '取消',
+            label: strings.cancel,
             onPressed: () => Navigator.of(context).pop(false),
           ),
           AckwrapActionButton(
@@ -552,11 +552,11 @@ class _SettingsEditorDialogState extends State<_SettingsEditorDialog> {
       ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
         ),
         AckwrapActionButton(
-          label: _busy ? '正在保存…' : '保存',
+          label: _busy ? strings.saving : strings.save,
           onPressed: _busy ? null : _save,
         ),
       ],

@@ -3,13 +3,23 @@ import 'dart:convert';
 import 'library_label.dart';
 import 'library_node_actions.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 enum NodeGroupKind {
-  selector('手动', '手动切换'),
-  urltest('自动', '自动选择（测速）');
+  selector,
+  urltest;
 
-  const NodeGroupKind(this.label, this.option);
-  final String label, option;
+  const NodeGroupKind();
+
+  String get label => switch (this) {
+    selector => strings.manual,
+    urltest => strings.automatic,
+  };
+
+  String get option => switch (this) {
+    selector => strings.manualSwitch,
+    urltest => strings.autoselectSpeed,
+  };
 }
 
 typedef NodeGroupDraft = ({
@@ -60,7 +70,9 @@ class NodeGroupsApi {
 
   final WorkspaceRequest _request;
   static const _path = ['node-groups'];
-  static const _invalid = FormatException('节点分组响应格式有误。');
+  static final _invalid = FormatException(
+    strings.nodeGroupingRespondedInIncorrectFormat,
+  );
   static final _protocol = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_+-]{0,31}$');
   static final _subscription = RegExp(r'^[1-9][0-9]{0,18}$');
 
@@ -113,7 +125,7 @@ class NodeGroupsApi {
         !draft.fixedNodes.every(LibraryNodeActions.supportsUid) ||
         draft.tolerance < 0 ||
         draft.tolerance > 2147483647) {
-      throw const FormatException('节点组名称或筛选条件无效。');
+      throw FormatException(strings.nodeGroupNameOrFilterCondition);
     }
     final body = {
       'name': name,
@@ -141,7 +153,7 @@ class NodeGroupsApi {
 
   Future<void> remove(Set<int> ids, {bool batch = false}) async {
     if (ids.isEmpty || ids.any((id) => id <= 0)) {
-      throw const FormatException('未选择可删除的节点组。');
+      throw FormatException(strings.noNodeGroupSelectedToBe);
     }
     if (!batch && ids.length == 1) {
       await _action('DELETE', [..._path, '${ids.single}']);
@@ -175,7 +187,7 @@ class NodeGroupsApi {
   ) {
     if (!protocols.every(_protocol.hasMatch) ||
         !subscriptions.every(_subscription.hasMatch)) {
-      throw const FormatException('节点组筛选范围无效。');
+      throw FormatException(strings.nodeGroupFilterRangeNotValid);
     }
     return {
       'filter_protocols': protocols.join(','),
@@ -220,16 +232,16 @@ class NodeGroupsApi {
         id,
         count,
         (
-          name: safeName.isEmpty ? '未命名节点组' : safeName,
+          name: safeName.isEmpty ? strings.unnamedNodeGroup : safeName,
           kind: kind,
           enabled: enabled,
           protocols: selectedProtocols,
           subscriptions: selectedSubscriptions,
           include: safeInclude.isEmpty && include.trim().isNotEmpty
-              ? '已隐藏'
+              ? strings.hidden
               : safeInclude,
           exclude: safeExclude.isEmpty && exclude.trim().isNotEmpty
-              ? '已隐藏'
+              ? strings.hidden
               : safeExclude,
           fixedNodes: Set.unmodifiable(fixedNodes),
           tolerance: tolerance == 0 ? 100 : tolerance,
@@ -269,11 +281,13 @@ class NodeGroupsApi {
     } when LibraryNodeActions.supportsUid(uid) && latency >= 0) {
       return (
         uid: uid,
-        name: libraryDisplayLabel(name, '未命名节点'),
+        name: libraryDisplayLabel(name, strings.unnamedNode),
         protocol: _protocol.hasMatch(protocol) ? protocol : '—',
         source: libraryDisplayLabel(
           source,
-          subscription > 0 ? '订阅 $subscription' : '—',
+          subscription > 0
+              ? strings.subscriptions3(subscription.toString())
+              : '—',
         ),
         latency: latency,
         status: switch (status) {

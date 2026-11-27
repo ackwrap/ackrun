@@ -3,9 +3,17 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'desktop_app.dart';
+import 'l10n/desktop_language.dart';
 import 'ssh_workbench_window.dart';
 
-void main() {
+Future<void> main() async {
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  final language = DesktopLanguagePreference.local();
+  await language.load();
+  initializeDesktopLanguage(
+    binding.platformDispatcher.locales,
+    preferred: language.preferred,
+  );
   final endpoint = Platform.environment['ACKWRAP_DESKTOP_URL']?.trim();
   runApp(
     AckwrapDesktopApp(
@@ -14,9 +22,17 @@ void main() {
           : endpoint,
       initialToken: Platform.environment['ACKWRAP_API_TOKEN'],
       requestCustomCaption: Platform.isWindows,
+      languagePreference: language,
     ),
   );
 }
 
 @pragma('vm:entry-point')
-void sshWorkbenchMain() => runApp(const SshWorkbenchWindow());
+void sshWorkbenchMain(List<String> arguments) {
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  initializeDesktopLanguage(
+    binding.platformDispatcher.locales,
+    preferred: desktopLocaleForTag(arguments.firstOrNull),
+  );
+  runApp(const SshWorkbenchWindow());
+}

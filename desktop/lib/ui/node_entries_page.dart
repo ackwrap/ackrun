@@ -10,6 +10,8 @@ import '../management_api.dart' show DesktopNodePage;
 import '../node_entries_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
+import '../l10n/desktop_ui_labels.dart';
 
 part 'node_entry_editor.dart';
 
@@ -73,7 +75,11 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
       ),
     );
     if (mounted && result != null) {
-      _changed(entry == null ? '节点入口已创建。' : '节点入口已更新。');
+      _changed(
+        entry == null
+            ? strings.nodeEntranceCreated
+            : strings.nodeEntranceUpdated,
+      );
     }
   }
 
@@ -81,19 +87,21 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
     final confirmed = await _dialogs.show<bool>(
       context,
       (_) => AdvancedEditDialog<bool>(
-        title: '删除节点入口？',
-        label: '删除',
+        title: strings.deleteNodeEntrances,
+        label: strings.delete,
         variant: AckwrapButtonVariant.danger,
         size: AckwrapDialogSize.small,
         active: _active,
-        content: (_) => Text('删除「${entry.name}」后，对应的代理端口将停止监听。'),
+        content: (_) => Text(
+          strings.whenDeletedCorrespondingProxyPortWill(entry.name.toString()),
+        ),
         submit: () async {
           await widget.api.remove(entry.id);
           return true;
         },
       ),
     );
-    if (mounted && confirmed == true) _changed('节点入口已删除。');
+    if (mounted && confirmed == true) _changed(strings.nodeEntranceDeleted);
   }
 
   Future<void> _copy(NodeEntry entry) async {
@@ -106,7 +114,7 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '代理链接已复制。',
+          strings.proxyLinkCopied,
           kind: AckwrapToastKind.success,
         );
       }
@@ -114,7 +122,7 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '复制失败：${advancedToolError(error)}',
+          strings.failedToCopy((advancedToolError(error)).toString()),
           kind: AckwrapToastKind.error,
         );
       }
@@ -133,16 +141,16 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
         key: const ValueKey('node-entries-page'),
         children: [
           AdvancedToolSection(
-            title: '入口列表',
-            description: '每个 Mixed 端口固定连接一个节点。',
+            title: strings.entryList,
+            description: strings.eachMixedPortConnectedToNode,
             actions: [
               AckwrapActionButton(
-                label: '刷新列表',
+                label: strings.refreshList,
                 icon: Icons.refresh_rounded,
                 onPressed: loading ? null : _reload,
               ),
               AckwrapActionButton(
-                label: '添加入口',
+                label: strings.addEntry,
                 icon: Icons.add_rounded,
                 variant: AckwrapButtonVariant.primary,
                 onPressed: loading || snapshot.hasError ? null : _edit,
@@ -150,24 +158,26 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
             ],
             child: snapshot.hasError
                 ? AckwrapNotice(
-                    message: '读取节点入口失败：${advancedToolError(snapshot.error)}',
+                    message: strings.readingNodeEntranceFailed(
+                      (advancedToolError(snapshot.error)).toString(),
+                    ),
                     isError: true,
                   )
                 : items.isEmpty
                 ? AckwrapEmptyState(
                     icon: Icons.settings_input_antenna_rounded,
                     message: loading
-                        ? '正在读取节点入口…'
-                        : '暂无节点入口，添加后可为目标节点分配 Mixed 端口。',
+                        ? strings.readingNodeEntrances
+                        : strings.noNodeEntryAvailableAndTarget,
                     loading: loading,
                   )
                 : AckwrapTable(
-                    columns: const [
-                      ('名称 / 状态', 2),
-                      ('目标节点', 3),
-                      ('代理入口', 2),
-                      ('认证', 1),
-                      ('操作', 2),
+                    columns: [
+                      (strings.nameStatus, 2),
+                      (strings.targetNode, 3),
+                      (strings.proxyEntrance, 2),
+                      (strings.authentication, 1),
+                      (strings.operation, 2),
                     ],
                     rowCount: items.length,
                     minimumWidth: 710,
@@ -188,7 +198,11 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
                         AckwrapTableText(
                           '${item.inboundType.toUpperCase()} · ${item.address}',
                         ),
-                        AckwrapTableText(item.hasPassword ? '已配置' : '无认证'),
+                        AckwrapTableText(
+                          item.hasPassword
+                              ? strings.configured
+                              : strings.noAuthentication,
+                        ),
                         Wrap(
                           alignment: WrapAlignment.end,
                           spacing: 4,
@@ -203,16 +217,23 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
                         title: item.name,
                         trailing: _entryStatus(item),
                         fields: [
-                          AckwrapTableField('目标节点', _targetLabel(item)),
                           AckwrapTableField(
-                            '代理入口',
+                            strings.targetNode,
+                            _targetLabel(item),
+                          ),
+                          AckwrapTableField(
+                            strings.proxyEntrance,
                             Text(
                               '${item.inboundType.toUpperCase()} · ${item.address}',
                             ),
                           ),
                           AckwrapTableField(
-                            '认证',
-                            Text(item.hasPassword ? '已配置' : '无认证'),
+                            strings.authentication,
+                            Text(
+                              item.hasPassword
+                                  ? strings.configured
+                                  : strings.noAuthentication,
+                            ),
                           ),
                         ],
                         actions: _actions(item, loading),
@@ -227,10 +248,10 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
 
   Widget _entryStatus(NodeEntry item) => AckwrapStatusPill(
     label: !item.targetAvailable
-        ? '目标失效'
+        ? strings.targetFailed
         : item.enabled
-        ? '已启用'
-        : '已停用',
+        ? strings.enabled
+        : strings.disabled,
     highlight: item.targetAvailable && item.enabled,
     isError: !item.targetAvailable,
   );
@@ -250,19 +271,19 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
 
   List<Widget> _actions(NodeEntry item, bool loading) => [
     AckwrapIconAction(
-      label: '复制链接',
+      label: strings.copyLinks,
       icon: Icons.content_copy_rounded,
       size: AckwrapButtonSize.row,
       onPressed: loading || _copying ? null : () => _copy(item),
     ),
     AckwrapIconAction(
-      label: '编辑入口',
+      label: strings.editEntry,
       icon: Icons.edit_outlined,
       size: AckwrapButtonSize.row,
       onPressed: loading ? null : () => _edit(item),
     ),
     AckwrapIconAction(
-      label: '删除入口',
+      label: strings.removeEntrance,
       icon: Icons.delete_outline,
       size: AckwrapButtonSize.row,
       variant: AckwrapButtonVariant.danger,

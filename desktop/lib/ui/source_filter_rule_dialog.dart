@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../source_filter_rules_api.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 typedef SourceFilterDraft = ({
   String name,
@@ -70,7 +71,9 @@ class _SourceFilterRuleDialogState extends State<SourceFilterRuleDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: AckwrapDialog(
-      title: Text(widget.rule == null ? '添加过滤规则' : '编辑过滤规则'),
+      title: Text(
+        widget.rule == null ? strings.addFilterRule : strings.editFilterRule,
+      ),
       closable: !_saving,
       focusClose: true,
       content: Form(
@@ -80,19 +83,20 @@ class _SourceFilterRuleDialogState extends State<SourceFilterRuleDialog> {
           spacing: 16,
           children: [
             AckwrapField(
-              label: '规则名称',
+              label: strings.ruleName,
               child: TextFormField(
                 key: const ValueKey('source-filter-name'),
                 controller: _name,
                 enabled: !_saving,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(hintText: '规则名称'),
-                validator: (value) =>
-                    (value?.trim().isEmpty ?? true) ? '请输入规则名称。' : null,
+                decoration: InputDecoration(hintText: strings.ruleName),
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? strings.enterNameOfRule
+                    : null,
               ),
             ),
             AckwrapSelect<SourceFilterTarget>(
-              label: '目标字段',
+              label: strings.targetField,
               fieldKey: const ValueKey('source-filter-target'),
               value: _target,
               items: [
@@ -104,7 +108,7 @@ class _SourceFilterRuleDialogState extends State<SourceFilterRuleDialog> {
                   : (target) => setState(() => _target = target ?? _target),
             ),
             AckwrapField(
-              label: '正则表达式',
+              label: strings.regularExpression,
               child: TextFormField(
                 key: const ValueKey('source-filter-pattern'),
                 controller: _pattern,
@@ -116,24 +120,26 @@ class _SourceFilterRuleDialogState extends State<SourceFilterRuleDialog> {
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _save(),
                 decoration: InputDecoration(
-                  hintText: _preservePattern ? '已隐藏，留空保留原表达式' : 'Go 正则表达式',
+                  hintText: _preservePattern
+                      ? strings.hidedLeaveEmptyToKeepOriginal
+                      : strings.goRegularExpression,
                 ),
                 validator: (value) =>
                     !_preservePattern && (value?.trim().isEmpty ?? true)
-                    ? '请输入正则表达式。'
+                    ? strings.enterRegularExpression
                     : null,
               ),
             ),
             AckwrapCheckbox(
-              label: '启用',
+              label: strings.enable,
               value: _enabled,
               onChanged: _saving
                   ? null
                   : (value) => setState(() => _enabled = value),
             ),
             if (_failed)
-              const AckwrapNotice(
-                message: '无法保存过滤规则。请检查 Go 正则语法或刷新后重试。',
+              AckwrapNotice(
+                message: strings.couldNotSaveFilterRuleCheck,
                 isError: true,
               ),
           ],
@@ -142,16 +148,16 @@ class _SourceFilterRuleDialogState extends State<SourceFilterRuleDialog> {
       actions: [
         OutlinedButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(strings.cancel),
         ),
         OutlinedButton(
           onPressed: _saving ? null : _save,
           child: Text(
             _saving
-                ? '保存中…'
+                ? strings.saving3
                 : widget.rule == null
-                ? '导入规则'
-                : '保存',
+                ? strings.importRule
+                : strings.save,
           ),
         ),
       ],

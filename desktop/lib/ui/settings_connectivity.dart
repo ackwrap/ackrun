@@ -48,7 +48,9 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
         active: target != null && _active(target),
         onSave: (name, url, enabled) async {
           if (api == null || !_owns(api)) {
-            throw const _SettingsProblem('连接已变化，请关闭窗口后重试。');
+            throw _SettingsProblem(
+              strings.connectionChangedTryAgainAfterClosing,
+            );
           }
           await _commit(
             (api) => api.putConnectivityTarget(
@@ -57,7 +59,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
               url: url,
               enabled: enabled,
             ),
-            success: '连通性地址已保存。',
+            success: strings.connectivityAddressSaved,
             verified: (value) => value.targets.any(
               (row) =>
                   (target == null || row.id == target.id) &&
@@ -75,16 +77,16 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
   Future<void> _delete(ConnectivityTarget target) async {
     if (target.builtin || _active(target)) return;
     if (!await _confirm(
-      '删除连通性地址',
-      '确定删除“${_targetName(target)}”吗？',
-      '确认删除',
+      strings.removeConnectivityAddress,
+      strings.youSureYouWantToDelete((_targetName(target)).toString()),
+      strings.confirmDelete,
       danger: true,
     )) {
       return;
     }
     await _commitInline(
       (api) => api.deleteConnectivityTarget(target.id),
-      success: '连通性地址已删除。',
+      success: strings.connectivityAddressDeleted,
       verified: (value) => value.targets.every((item) => item.id != target.id),
     );
   }
@@ -96,15 +98,15 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     if (target == null || !_validateSettings(_form)) return;
     final interval = int.parse(_interval.text);
     if (!await _confirm(
-      '保存测速设置',
-      '此设置用于节点组、策略组自动 URLTest 与后台健康检查。本机服务保存后会自动生成并应用配置。',
-      '保存测速设置',
+      strings.saveSpeedSetup,
+      strings.thisSettingUsedForNodeGroups,
+      strings.saveSpeedSetup,
     )) {
       return;
     }
     await _commitInline(
       (api) => api.setConnectivitySettings(target.url, interval),
-      success: '测速设置已保存，配置由本机服务应用。',
+      success: strings.speedSetSavedAndConfiguredFor,
       verified: (value) =>
           value.url == target.url && value.interval == interval,
     );
@@ -113,7 +115,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
   Widget _toggle(ConnectivityTarget item, bool narrow) {
     final blocked = item.enabled && _active(item);
     final button = AckwrapActionButton(
-      label: item.enabled ? '停用' : '启用',
+      label: item.enabled ? strings.disable : strings.enable,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
       onPressed: !_canEdit || blocked
           ? null
@@ -124,7 +126,9 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                 url: item.url,
                 enabled: !item.enabled,
               ),
-              success: item.enabled ? '连通性地址已停用。' : '连通性地址已启用。',
+              success: item.enabled
+                  ? strings.connectivityAddressDisabled
+                  : strings.connectivityAddressEnabled,
               verified: (value) => value.targets.any(
                 (row) => row.id == item.id && row.enabled != item.enabled,
               ),
@@ -133,20 +137,25 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     return Align(
       alignment: Alignment.centerLeft,
       widthFactor: 1,
-      child: blocked ? Tooltip(message: '当前使用的地址不能停用', child: button) : button,
+      child: blocked
+          ? Tooltip(
+              message: strings.addressCurrentlyUsedCannotBeDisabled,
+              child: button,
+            )
+          : button,
     );
   }
 
   List<Widget> _rowActions(ConnectivityTarget item, bool narrow) => [
     AckwrapIconAction(
       key: ValueKey('settings-target-edit-${item.id}'),
-      label: '编辑 ${_targetName(item)}',
+      label: strings.edit2((_targetName(item)).toString()),
       icon: Icons.edit_outlined,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
       onPressed: _canEdit ? () => _edit(item) : null,
     ),
     AckwrapIconAction(
-      label: '删除 ${_targetName(item)}',
+      label: strings.delete2((_targetName(item)).toString()),
       icon: Icons.delete_outline_rounded,
       variant: AckwrapButtonVariant.dangerAction,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
@@ -172,13 +181,13 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
           spacing: 16,
           children: [
             _SettingsHeading(
-              title: '连通性测速',
+              title: strings.connectivitySpeed,
               icon: Icons.speed_rounded,
               action: ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 98),
                 child: AckwrapActionButton(
                   key: const ValueKey('settings-add-target'),
-                  label: '添加地址',
+                  label: strings.addAddress,
                   icon: Icons.add_rounded,
                   size: AckwrapButtonSize.toolbar,
                   onPressed: _canEdit ? _edit : null,
@@ -188,7 +197,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
             ?_notice,
             if (value != null) ...[
               AckwrapField(
-                label: '当前地址',
+                label: strings.currentAddress,
                 labelStyle: _settingLabel(context, large: true),
                 child: AckwrapSelect<int>(
                   fieldKey: const ValueKey('settings-test-url'),
@@ -212,7 +221,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
               ),
               _SettingsField(
                 key: const ValueKey('settings-test-interval'),
-                label: '连通间隔（秒）',
+                label: strings.connectionIntervalSeconds,
                 largeLabel: true,
                 controller: _interval,
                 numeric: true,
@@ -222,28 +231,28 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                   final value = int.tryParse(raw ?? '') ?? 0;
                   return value >= 60 && value <= 3600
                       ? null
-                      : '请输入 60–3600 之间的秒数。';
+                      : strings.enterNumberOfSecondsBetween60;
                 },
               ),
-              const _SettingsInfo(
-                '统一用于节点组、策略组自动 URLTest 与后台健康检查；测速页面只使用此处已启用的地址。',
-              ),
+              _SettingsInfo(strings.harmonizesUseOfNodeGroupsProxy),
               SizedBox(
                 height: narrow ? null : 170,
                 child: AckwrapTable(
                   key: const ValueKey('settings-targets-table'),
-                  columns: const [
-                    ('名称', 159),
+                  columns: [
+                    (strings.name, 159),
                     ('URL', 260),
-                    ('状态', 85),
-                    ('操作', 116),
+                    (strings.status, 85),
+                    (strings.operation, 116),
                   ],
                   cardViewportWidth: 640,
                   minimumWidth: 620,
                   shrinkWrap: narrow,
                   cellInset: 12,
                   rowCount: targets.length,
-                  empty: const Center(child: Text('暂无连通性地址')),
+                  empty: Center(
+                    child: Text(strings.noConnectivityAddressAvailable),
+                  ),
                   cells: (context, i) {
                     final item = targets[i];
                     return [
@@ -253,7 +262,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                           children: [
                             if (item.builtin)
                               TextSpan(
-                                text: ' 内置',
+                                text: strings.internal,
                                 style: TextStyle(color: t.tertiary),
                               ),
                           ],
@@ -274,7 +283,8 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                   compactRow: (context, i) {
                     final item = targets[i];
                     return AckwrapTableCard(
-                      title: '${_targetName(item)}${item.builtin ? ' 内置' : ''}',
+                      title:
+                          '${_targetName(item)}${item.builtin ? strings.internal : ''}',
                       fields: [
                         AckwrapTableField(
                           'URL',
@@ -283,7 +293,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                             style: const TextStyle(fontFamily: 'Consolas'),
                           ),
                         ),
-                        AckwrapTableField('状态', _toggle(item, true)),
+                        AckwrapTableField(strings.status, _toggle(item, true)),
                       ],
                       actions: _rowActions(item, true),
                     );
@@ -293,7 +303,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
               Align(
                 alignment: Alignment.centerLeft,
                 child: AckwrapActionButton(
-                  label: '保存测速设置',
+                  label: strings.saveSpeedSetup,
                   size: AckwrapButtonSize.toolbar,
                   onPressed: _canEdit && _selected != null ? _save : null,
                 ),
@@ -306,8 +316,10 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
   }
 }
 
-String _targetName(ConnectivityTarget item) =>
-    libraryDisplayLabel(item.name, '连通性地址 ${item.id}');
+String _targetName(ConnectivityTarget item) => libraryDisplayLabel(
+  item.name,
+  strings.connectivityAddress(item.id.toString()),
+);
 
 class _ConnectivityDialog extends StatefulWidget {
   const _ConnectivityDialog({
@@ -344,37 +356,41 @@ class _ConnectivityDialogState extends State<_ConnectivityDialog> {
 
   @override
   Widget build(BuildContext context) => _SettingsEditorDialog(
-    title: widget.target == null ? '添加连通性地址' : '编辑连通性地址',
+    title: widget.target == null
+        ? strings.addConnectivityAddress
+        : strings.editConnectivityAddress,
     body: (context, enabled) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
         _SettingsField(
-          label: '名称',
+          label: strings.name,
           largeLabel: true,
           controller: _name,
           maxLength: 128,
           enabled: enabled,
           validator: (name) =>
-              name?.trim().isNotEmpty == true ? null : '请输入名称。',
+              name?.trim().isNotEmpty == true ? null : strings.enterName,
         ),
         _SettingsField(
-          label: 'HTTP/HTTPS URL',
+          label: strings.httpHttpsUrl,
           largeLabel: true,
           controller: _url,
           maxLength: 2048,
           enabled: enabled && !widget.lockUrl,
           hint: widget.target == null
               ? 'https://example.com/generate_204'
-              : (widget.lockUrl ? '当前地址不可修改' : '留空保留原地址'),
+              : (widget.lockUrl
+                    ? strings.currentAddressCannotBeModified
+                    : strings.keepEmptyOriginalAddress),
           validator: (_) =>
               (widget.target != null && _url.text.trim().isEmpty) ||
                   validSettingsUrl(_value)
               ? null
-              : '请输入不含凭据或片段的 HTTP/HTTPS URL。',
+              : strings.enterHttpHttpsUrlThatDoes,
         ),
         AckwrapCheckbox(
-          label: '启用',
+          label: strings.enable,
           value: _enabled,
           inline: true,
           onChanged: enabled && !widget.active

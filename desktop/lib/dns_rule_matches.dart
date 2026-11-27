@@ -1,6 +1,9 @@
 part of 'dns_api.dart';
 
-const dnsDomainConditions = {'domain': '精确域名', 'domain_suffix': '域名后缀'};
+final dnsDomainConditions = {
+  'domain': strings.accurateDomainName,
+  'domain_suffix': strings.domainSuffix,
+};
 
 // The editable match types from DNSPage.vue. Other conditions (in particular
 // device-source matches and custom logical rule trees) are not form fields.
@@ -26,14 +29,16 @@ final _privateDnsRegex = RegExp(
 );
 
 String? dnsRuleValuesError(String condition, List<String> values) {
-  if (!dnsRuleConditions.contains(condition)) return '不支持此 DNS 匹配条件。';
+  if (!dnsRuleConditions.contains(condition)) {
+    return strings.thisDnsMatchingConditionNotSupported;
+  }
   if (condition == 'clash_mode') {
-    if (values.length > 1) return 'Clash 模式只能填写一个值。';
+    if (values.length > 1) return strings.flashModeOnlyFillsOneValue;
     if (values.isEmpty) return null; // WebUI defaults to "rule".
   }
-  if (values.isEmpty) return '请填写至少一个匹配值。';
+  if (values.isEmpty) return strings.fillInAtLeastOneMatching;
   if (values.any((value) => value.isEmpty || value != value.trim())) {
-    return '匹配值不能为空，也不能包含首尾空白。';
+    return strings.matchingValueCannotBeEmptyNor;
   }
   return switch (condition) {
     'domain' || 'domain_suffix' =>
@@ -45,11 +50,13 @@ String? dnsRuleValuesError(String condition, List<String> values) {
             ),
           )
           ? null
-          : '请填写域名或后缀，不支持通配符和 URL。',
+          : strings.fillInDomainNameOrSuffix,
     // The linked core compiles Go (RE2) patterns; Dart's JS-compatible
     // RegExp is not a substitute. Only check for sensitive inputs here.
     'domain_regex' =>
-      values.any(_privateDnsRegex.hasMatch) ? '正则不能包含 URL 或凭据信息。' : null,
+      values.any(_privateDnsRegex.hasMatch)
+          ? strings.regularsCannotContainUrlsOrSupporting
+          : null,
     'query_type' =>
       values.every(
             (value) =>
@@ -57,14 +64,19 @@ String? dnsRuleValuesError(String condition, List<String> values) {
                 _dnsQueryCode(value) != null,
           )
           ? null
-          : '请输入大写 DNS 查询类型（如 A、AAAA）或 0–65535 的类型编号。',
+          : strings.enterTypeNumberForUpperCase,
     'network' =>
-      values.every(const {'tcp', 'udp'}.contains) ? null : '网络类型只支持 tcp 或 udp。',
+      values.every(const {'tcp', 'udp'}.contains)
+          ? null
+          : strings.networkTypeOnlySupportsTcpOr,
     'rule_set' || 'clash_mode' =>
       values.every((value) => dnsSafeLabel(value) != null)
           ? null
-          : '请输入名称或标签，不含 URL 或凭据。',
-    _ => values.every(_ruleToken.hasMatch) ? null : '请输入有效的匹配值，不含 URL 或凭据。',
+          : strings.enterNameOrLabelWithoutUrls,
+    _ =>
+      values.every(_ruleToken.hasMatch)
+          ? null
+          : strings.enterValidMatchingValueWithoutUrls,
   };
 }
 

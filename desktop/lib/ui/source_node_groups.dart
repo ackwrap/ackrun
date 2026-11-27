@@ -9,6 +9,8 @@ import 'source_group_dialogs.dart';
 import 'source_group_members.dart';
 import 'source_group_widgets.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
+import '../l10n/desktop_ui_labels.dart';
 
 class SourceNodeGroups extends StatefulWidget {
   const SourceNodeGroups({
@@ -27,18 +29,18 @@ class SourceNodeGroups extends StatefulWidget {
 }
 
 class _SourceNodeGroupsState extends State<SourceNodeGroups> {
-  static const _directText = '固定 DIRECT 出站，不经过代理，不参与节点筛选或自动测速';
-  static const _columns = [
+  static final _directText = strings.fixedDirectOutstationWithoutProxyNode;
+  static final _columns = [
     ('', 43),
-    ('名称', 148),
-    ('类型', 56),
-    ('协议限制', 84),
-    ('订阅限制', 154),
-    ('包含关键词', 98),
-    ('排除关键词', 98),
-    ('匹配节点', 84),
-    ('状态', 84),
-    ('操作', 271),
+    (strings.name, 148),
+    (strings.typeLabel, 56),
+    (strings.agreedLimitations, 84),
+    (strings.subscriptionRestrictions, 154),
+    (strings.includeKeywords, 98),
+    (strings.excludeKeywords, 98),
+    (strings.matchNode, 84),
+    (strings.status, 84),
+    (strings.operation, 271),
   ];
   final _dialogs = SourceDialogScope();
   final _selected = <int>{};
@@ -181,7 +183,9 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             );
           },
         ),
-        success: group == null ? '节点组已创建。' : '节点组已更新。',
+        success: group == null
+            ? strings.nodeGroupCreated
+            : strings.nodeGroupUpdated,
       ),
     );
   }
@@ -193,7 +197,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
     unawaited(
       _open(
         (_) => SourceGroupQuick(facets: facets, save: api.quickSetup),
-        success: '节点组已同步。',
+        success: strings.nodeGroupSynchronized,
       ),
     );
   }
@@ -221,11 +225,13 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
       _open(
         (_) => SourceGroupDelete(
           message: group == null
-              ? '确定删除选中的 ${ids.length} 个节点组吗？'
-              : '确定删除节点组「${group.values.name}」吗？',
+              ? strings.youSureYouWantToDelete2(ids.length.toString())
+              : strings.youSureYouWantToDelete3(group.values.name.toString()),
           save: () => api.remove(ids, batch: group == null),
         ),
-        success: group == null ? '已删除 ${ids.length} 个节点组。' : '节点组已删除。',
+        success: group == null
+            ? strings.nodesHaveBeenDeleted(ids.length.toString())
+            : strings.nodeGroupDeleted,
         dismissible: false,
       ),
     );
@@ -241,7 +247,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
     final partial = _selected.any(currentIds.contains);
     final canEdit = _canChange && _facets != null && !_facetsFailed;
     Widget selectPage({bool caption = false}) => SourceGroupCheck(
-      label: '选择当前页',
+      label: strings.selectCurrentPage,
       value: all || !partial ? all : null,
       caption: caption,
       onChanged: !_canChange || page.isEmpty
@@ -256,7 +262,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
     );
 
     Widget select(NodeGroup group, {bool card = false}) => SourceGroupCheck(
-      label: '选择 ${group.values.name}',
+      label: strings.selection2(group.values.name.toString()),
       value: _selected.contains(group.id),
       large: card,
       onChanged: !_canChange
@@ -268,19 +274,19 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
 
     List<Widget> rowActions(NodeGroup group) => [
       SourceGroupButton(
-        '详情',
+        strings.details,
         width: 64,
         icon: Icons.visibility_outlined,
         onPressed: widget.active ? () => _details(group) : null,
       ),
       SourceGroupButton(
-        '编辑',
+        strings.edit,
         width: 64,
         icon: Icons.edit_outlined,
         onPressed: canEdit && group.editable ? () => _edit(group) : null,
       ),
       SourceGroupButton(
-        '删除',
+        strings.delete,
         width: 64,
         icon: Icons.delete_outline,
         onPressed: _canChange ? () => _remove(group: group) : null,
@@ -300,7 +306,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Text(
-                '默认按地域自动分组，新增节点、导入和订阅更新后自动归组；支持自定义节点组',
+                strings.byDefaultAutomaticallyGroupGroupsBy,
                 style: theme.textTheme.bodyMedium?.copyWith(color: t.secondary),
               ),
             ),
@@ -310,19 +316,19 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
               children: [
                 if (_selected.isNotEmpty)
                   SourceGroupButton(
-                    '批量删除',
+                    strings.batchRemove,
                     width: 98,
                     icon: Icons.delete_outline,
                     onPressed: _canChange ? _remove : null,
                   ),
                 SourceGroupButton(
-                  '智能快速配置',
+                  strings.smartQuickConfiguration,
                   width: 124,
                   icon: Icons.bolt_outlined,
                   onPressed: canEdit ? _quick : null,
                 ),
                 SourceGroupButton(
-                  '新增节点组',
+                  strings.addNodeGroup,
                   width: 111,
                   icon: Icons.add,
                   onPressed: canEdit ? _edit : null,
@@ -332,12 +338,17 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
           ],
         ),
         if (_loading && _groups.isEmpty)
-          const AckwrapEmptyState(message: '正在读取节点分组…', loading: true),
+          AckwrapEmptyState(
+            message: strings.readingNodeGrouping,
+            loading: true,
+          ),
         if (_failed || _facetsFailed)
           AckwrapNotice(
-            message: _failed ? '无法读取最新节点分组。' : '无法读取协议和订阅范围。',
+            message: _failed
+                ? strings.readLatestNodeGroupsFailed
+                : strings.readProtocolAndSubscriptionFiltersFailed,
             isError: true,
-            actionLabel: '重试',
+            actionLabel: strings.tryAgain,
             onAction: _loading ? null : _load,
           ),
         AckwrapTable(
@@ -359,16 +370,22 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
           cells: (context, index) {
             if (index == 0) {
               return [
-                const SourceGroupCheck(label: '全球直连为固定内置组，不能删除', value: false),
+                SourceGroupCheck(
+                  label: strings.globalDirectBuiltIn,
+                  value: false,
+                ),
                 const _BuiltinGroupTitle(),
-                const Text('直连'),
-                const AckwrapTableSpan(
+                Text(strings.direct),
+                AckwrapTableSpan(
                   columns: 4,
                   child: AckwrapTableText(_directText),
                 ),
                 const Text('—'),
-                const Text('始终启用'),
-                Text('固定内置组', style: TextStyle(color: t.tertiary)),
+                Text(strings.enableAlways),
+                Text(
+                  strings.setBuiltInGroup,
+                  style: TextStyle(color: t.tertiary),
+                ),
               ];
             }
             final group = page[index - 1];
@@ -384,28 +401,31 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
           },
           compactRow: (context, index) {
             if (index == 0) {
-              return const AckwrapTableCard(
-                title: '全球直连　内置',
+              return AckwrapTableCard(
+                title: strings.globalDirect,
                 leading: Icon(Icons.language_outlined, size: 16),
                 trailing: SourceGroupCheck(
-                  label: '全球直连为固定内置组，不能删除',
+                  label: strings.globalDirectBuiltIn,
                   value: false,
                   large: true,
                 ),
                 fields: [
-                  AckwrapTableField('类型', Text('直连')),
-                  AckwrapTableField('节点筛选', Text(_directText)),
+                  AckwrapTableField(strings.typeLabel, Text(strings.direct)),
+                  AckwrapTableField(strings.nodeFilter, Text(_directText)),
                   AckwrapFormColumns(
                     columns: 2,
                     minViewportWidth: 0,
                     minColumnWidth: 80,
                     children: [
-                      AckwrapTableField('匹配节点', Text('—')),
-                      AckwrapTableField('状态', Text('始终启用')),
+                      AckwrapTableField(strings.matchNode, Text('—')),
+                      AckwrapTableField(
+                        strings.status,
+                        Text(strings.enableAlways),
+                      ),
                     ],
                   ),
                 ],
-                actions: [Text('固定内置组')],
+                actions: [Text(strings.setBuiltInGroup)],
               );
             }
             final group = page[index - 1];
@@ -431,6 +451,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
           },
         ),
         AckwrapPagination(
+          labels: desktopPaginationLabels,
           pageSizeKey: const ValueKey('node-groups-page-size'),
           webSpacing: true,
           offset: _offset,
@@ -453,13 +474,19 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
   List<(String, String)> _fields(NodeGroup group) {
     final data = group.values;
     return [
-      ('类型', data.kind.label),
-      ('协议限制', data.protocols.isEmpty ? '全部' : data.protocols.join(',')),
-      ('订阅限制', groupSubscriptionLabel(data.subscriptions, _subscriptions)),
-      ('包含关键词', data.include.isEmpty ? '-' : data.include),
-      ('排除关键词', data.exclude.isEmpty ? '-' : data.exclude),
-      ('匹配节点', '${group.count} 个'),
-      ('状态', data.enabled ? '启用' : '停用'),
+      (strings.typeLabel, data.kind.label),
+      (
+        strings.agreedLimitations,
+        data.protocols.isEmpty ? strings.all : data.protocols.join(','),
+      ),
+      (
+        strings.subscriptionRestrictions,
+        groupSubscriptionLabel(data.subscriptions, _subscriptions),
+      ),
+      (strings.includeKeywords, data.include.isEmpty ? '-' : data.include),
+      (strings.excludeKeywords, data.exclude.isEmpty ? '-' : data.exclude),
+      (strings.matchNode, strings.text(group.count.toString())),
+      (strings.status, data.enabled ? strings.enable : strings.disable),
     ];
   }
 }
@@ -472,11 +499,15 @@ class _BuiltinGroupTitle extends StatelessWidget {
     spacing: 7,
     children: [
       const Icon(Icons.language_outlined, size: 16),
-      const Flexible(
-        child: Text('全球直连', softWrap: false, overflow: TextOverflow.ellipsis),
+      Flexible(
+        child: Text(
+          strings.globalDirectLink,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       Text(
-        '内置',
+        strings.internal2,
         style: TextStyle(
           fontSize: 10,
           color: AckwrapTokens.of(context).tertiary,

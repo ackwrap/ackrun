@@ -36,18 +36,18 @@ class _SshSessionHeader extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text('快速 Shell', style: theme.bodySmall),
+                  Text(strings.quickShell, style: theme.bodySmall),
                 ],
               ),
             ),
             AckwrapIconAction(
-              label: '重连',
+              label: strings.reconnect,
               icon: Icons.refresh_rounded,
               size: AckwrapButtonSize.toolbar,
               onPressed: onReconnect,
             ),
             AckwrapIconAction(
-              label: '关闭 Shell',
+              label: strings.closeShell,
               icon: Icons.close_rounded,
               size: AckwrapButtonSize.toolbar,
               onPressed: onClose,
@@ -102,15 +102,15 @@ class _SshSessionLayoutState extends State<_SshSessionLayout> {
                   vertical: 6,
                 ),
                 child: SegmentedButton<bool>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: false,
-                      label: Text('终端'),
+                      label: Text(strings.terminal),
                       icon: Icon(Icons.terminal_rounded),
                     ),
                     ButtonSegment(
                       value: true,
-                      label: Text('SFTP 文件'),
+                      label: Text(strings.sftpFiles),
                       icon: Icon(Icons.folder_outlined),
                     ),
                   ],
@@ -151,8 +151,8 @@ class _SshSessionLayoutState extends State<_SshSessionLayout> {
                           active: () =>
                               widget.active() && identical(widget.files, files),
                         ),
-                        null => const AckwrapEmptyState(
-                          message: '终端连接后可浏览 SFTP 文件。',
+                        null => AckwrapEmptyState(
+                          message: strings.terminalConnectionAllowsYouToBrowse,
                           icon: Icons.folder_outlined,
                         ),
                       },

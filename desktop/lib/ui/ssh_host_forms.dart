@@ -80,14 +80,14 @@ class _SshHostEditorState extends State<_SshHostEditor> {
         username.isEmpty ||
         credential == null ||
         (!_addressHidden && address.isEmpty)) {
-      throw const ApiException('请填写名称、主机地址、用户名，并选择凭据。');
+      throw ApiException(strings.fillInNameHostAddressUser);
     }
     final port = int.tryParse(_port.text.trim());
     if (port == null || port < 1 || port > 65535) {
-      throw const ApiException('SSH 端口须介于 1 和 65535 之间。');
+      throw ApiException(strings.sshPortMustBeBetween1);
     }
     if (_viaEntry && _entry == null) {
-      throw const ApiException('请选择节点入口，或改用直连。');
+      throw ApiException(strings.selectNodeEntranceOrSwitchTo);
     }
     final existingTags = widget.host?.tags;
     final tags = existingTags != null && _tags.text == existingTags.join(', ')
@@ -120,30 +120,37 @@ class _SshHostEditorState extends State<_SshHostEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<SshHost>(
-    title: widget.host == null ? '新增 SSH 主机' : '编辑 SSH 主机',
+    title: widget.host == null ? strings.addSshHost : strings.editSshHost,
     active: widget.active,
     submit: _save,
     content: (saving) => Column(
       spacing: 12,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        advancedTextField('主机名称', _name, enabled: !saving),
-        advancedTextField('分组', _group, enabled: !saving, hint: '可选'),
+        advancedTextField(strings.hostName, _name, enabled: !saving),
         advancedTextField(
-          '主机地址',
-          _address,
-          enabled: !saving && !_addressHidden,
-          hint: _addressHidden ? '保留原地址；关闭隐藏后可修改' : '域名或 IP',
+          strings.group,
+          _group,
+          enabled: !saving,
+          hint: strings.optional,
         ),
         advancedTextField(
-          'SSH 端口',
+          strings.hostAddress,
+          _address,
+          enabled: !saving && !_addressHidden,
+          hint: _addressHidden
+              ? strings.keepOriginalAddressChangedAfterClosing
+              : strings.domainNameOrIp,
+        ),
+        advancedTextField(
+          strings.sshPort,
           _port,
           enabled: !saving,
           keyboardType: TextInputType.number,
         ),
-        advancedTextField('SSH 用户名', _username, enabled: !saving),
+        advancedTextField(strings.sshUsername, _username, enabled: !saving),
         AckwrapSelect<int>(
-          label: '凭据',
+          label: strings.credentials,
           value: widget.credentials.any((item) => item.id == _credential)
               ? _credential
               : null,
@@ -162,11 +169,14 @@ class _SshHostEditorState extends State<_SshHostEditor> {
               : (value) => setState(() => _credential = value),
         ),
         AckwrapSelect<bool>(
-          label: '连接路径',
+          label: strings.connectionPath,
           value: _viaEntry,
-          items: const [
-            DropdownMenuItem(value: false, child: Text('直连')),
-            DropdownMenuItem(value: true, child: Text('通过节点入口')),
+          items: [
+            DropdownMenuItem(value: false, child: Text(strings.direct)),
+            DropdownMenuItem(
+              value: true,
+              child: Text(strings.throughNodeEntrance),
+            ),
           ],
           onChanged: saving
               ? null
@@ -176,12 +186,17 @@ class _SshHostEditorState extends State<_SshHostEditor> {
                 }),
         ),
         if (_viaEntry) _entrySelect(saving),
-        advancedTextField('终端类型', _terminal, enabled: !saving),
-        advancedTextField('标签', _tags, enabled: !saving, hint: '用逗号分隔'),
-        advancedTextField('备注', _notes, enabled: !saving, lines: 2),
+        advancedTextField(strings.terminalType, _terminal, enabled: !saving),
+        advancedTextField(
+          strings.dnsTag2,
+          _tags,
+          enabled: !saving,
+          hint: strings.separateWithComma,
+        ),
+        advancedTextField(strings.remarks, _notes, enabled: !saving, lines: 2),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('启用此 SSH 主机'),
+          title: Text(strings.enableThisSshHost),
           value: _enabled,
           onChanged: saving
               ? null
@@ -205,7 +220,7 @@ class _SshHostEditorState extends State<_SshHostEditor> {
         spacing: 8,
         children: [
           AckwrapSelect<int>(
-            label: '节点入口',
+            label: strings.nodeEntries,
             fieldKey: ValueKey(_entry),
             value: _entry,
             items: [
@@ -214,8 +229,10 @@ class _SshHostEditorState extends State<_SshHostEditor> {
                   value: original,
                   child: Text(
                     widget.host!.entryName.isEmpty
-                        ? '保留原入口'
-                        : '${widget.host!.entryName}（原入口）',
+                        ? strings.keepOriginalEntry
+                        : strings.formerEntrance(
+                            (widget.host!.entryName).toString(),
+                          ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -229,16 +246,18 @@ class _SshHostEditorState extends State<_SshHostEditor> {
                 ? null
                 : (value) => setState(() => _entry = value),
             helperText: snapshot.connectionState != ConnectionState.done
-                ? '正在读取可用入口…'
+                ? strings.readingAvailablePortals
                 : items.isEmpty
-                ? '暂无可用入口，可在「节点入口」中添加。'
+                ? strings.noEntryAvailableButItCan
                 : null,
           ),
           if (snapshot.hasError)
             AckwrapNotice(
-              message: '读取节点入口失败：${advancedToolError(snapshot.error)}',
+              message: strings.readingNodeEntranceFailed(
+                (advancedToolError(snapshot.error)).toString(),
+              ),
               isError: true,
-              actionLabel: '重试',
+              actionLabel: strings.tryAgain,
               onAction: saving ? null : _loadEntries,
             ),
         ],
@@ -296,13 +315,13 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
       if (!mounted || !widget.active()) return;
       setState(() {
         if (key.isEmpty || key.length > 500 * 1024) {
-          _pasteError = '剪贴板没有可用的私钥文本，或文本过大。';
+          _pasteError = strings.clipboardDoesNotHavePrivateKey;
         } else {
           _privateKey = key;
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _pasteError = '无法读取剪贴板。');
+      if (mounted) setState(() => _pasteError = strings.readClipboardFailed);
     } finally {
       if (mounted) setState(() => _pasting = false);
     }
@@ -311,12 +330,12 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
   Future<SshCredential> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty || name.runes.length > 128) {
-      throw const ApiException('请输入不超过 128 字的凭据名称。');
+      throw ApiException(strings.enterNameOfCertificateThatDoes);
     }
-    if (_pasting) throw const ApiException('正在读取剪贴板，请稍后再保存。');
+    if (_pasting) throw ApiException(strings.readingClipboardSaveItLater);
     final secret = _auth == SshAuthType.password ? _password.text : _privateKey;
     if (secret.isEmpty && !_canKeep) {
-      throw const ApiException('请填写密码或粘贴私钥。');
+      throw ApiException(strings.fillInPasswordOrPastePrivate);
     }
     return widget.api.saveCredential(
       id: widget.credential?.id,
@@ -329,16 +348,18 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
 
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<SshCredential>(
-    title: widget.credential == null ? '新建 SSH 凭据' : '编辑 SSH 凭据',
+    title: widget.credential == null
+        ? strings.newSshDocument
+        : strings.editSshDocuments,
     active: widget.active,
     submit: _save,
     content: (saving) => Column(
       spacing: 12,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        advancedTextField('凭据名称', _name, enabled: !saving),
+        advancedTextField(strings.nameOfCertificate, _name, enabled: !saving),
         AckwrapSelect<SshAuthType>(
-          label: '认证类型',
+          label: strings.authenticationType,
           value: _auth,
           items: [
             for (final item in SshAuthType.values)
@@ -359,19 +380,19 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
         ),
         if (_auth == SshAuthType.password)
           advancedTextField(
-            'SSH 密码',
+            strings.sshPassword,
             _password,
             enabled: !saving,
             secret: true,
-            hint: _canKeep ? '留空保留原密码' : null,
+            hint: _canKeep ? strings.saveEmptyOriginalPassword : null,
           )
         else ...[
           Text(
             _privateKey.isNotEmpty
-                ? '已粘贴私钥'
+                ? strings.pastePrivateKeys
                 : _canKeep
-                ? '未粘贴新私钥，保留原值'
-                : '请从剪贴板粘贴私钥',
+                ? strings.noNewPrivateKeyPastedKeep
+                : strings.pastePrivateKeysFromClipboard,
           ),
           if (_pasteError case final error?)
             AckwrapNotice(message: error, isError: true),
@@ -380,13 +401,13 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
             runSpacing: 6,
             children: [
               AckwrapActionButton(
-                label: '粘贴私钥',
+                label: strings.pastePrivateKeys2,
                 icon: Icons.content_paste_rounded,
                 onPressed: saving || _pasting ? null : _pasteKey,
               ),
               if (_privateKey.isNotEmpty)
                 AckwrapActionButton(
-                  label: '清除本次输入',
+                  label: strings.clearThisInput,
                   onPressed: saving || _pasting
                       ? null
                       : () => setState(() {
@@ -398,11 +419,11 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
             ],
           ),
           advancedTextField(
-            '私钥口令',
+            strings.privateKeyPassword,
             _passphrase,
             enabled: !saving && _privateKey.isNotEmpty,
             secret: true,
-            hint: '可选',
+            hint: strings.optional,
           ),
         ],
       ],

@@ -75,7 +75,10 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
           event.type == 'local.realtime.connected') {
         _requestRead();
         if (event.geoSyncFailures case final count? when count > 0) {
-          _toast('Geo 数据库更新完成，$count 项失败', error: true);
+          _toast(
+            strings.geoDatabaseUpdateCompletedFailed(count.toString()),
+            error: true,
+          );
         }
       }
     });
@@ -96,7 +99,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
     try {
       assets = await widget.api.listGeoAssets();
     } catch (failure) {
-      error = _geoError(failure, '无法读取 Geo 数据库状态。');
+      error = _geoError(failure, strings.readGeoDatabaseStatusFailed);
     }
     if (!mounted) return;
     setState(() {
@@ -169,13 +172,16 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
     });
     try {
       await widget.api.syncGeoAssets(id: item?.id);
-      if (mounted) _toast('Geo 数据库已开始更新');
+      if (mounted) _toast(strings.geoDatabaseHasBeenUpdated);
     } catch (error) {
       if (!mounted) return;
       for (final target in targets) {
         _pending.remove(target.id);
       }
-      _toast(_geoError(error, '未能确认更新已开始，正在重新读取状态。'), error: true);
+      _toast(
+        _geoError(error, strings.couldNotConfirmThatUpdateHas),
+        error: true,
+      );
     } finally {
       if (mounted) {
         setState(() => _writing = false);
@@ -194,7 +200,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
       ),
       dismissible: true,
     );
-    if (mounted && saved == true) _toast('${asset.name} 自动更新设置已保存');
+    if (mounted && saved == true) {
+      _toast(strings.autoupdateSettingsSaved(asset.name.toString()));
+    }
   }
 
   Future<String?> _saveSchedule(
@@ -205,7 +213,7 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
     if (!_canWrite ||
         latest?.schedule != original.schedule ||
         latest?.source != original.source) {
-      return '数据库设置已变化，请关闭窗口、刷新后重试。';
+      return strings.databaseSettingsHaveBeenChangedClose;
     }
     if (original.schedule == draft) return null;
     setState(() {
@@ -215,10 +223,10 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
     var confirmed = false;
     try {
       final saved = await widget.api.saveGeoUpdateSchedule(original.id, draft);
-      if (!mounted) return '连接已切换。';
+      if (!mounted) return strings.connectionsHaveBeenSwitched;
       if (original.schedule?.useProxy != draft.useProxy) _watch([saved]);
       final assets = await widget.api.listGeoAssets();
-      if (!mounted) return '连接已切换。';
+      if (!mounted) return strings.connectionsHaveBeenSwitched;
       setState(() {
         _error = null;
         _acceptAssets(assets);
@@ -226,9 +234,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
       confirmed = true;
       return assets.any((row) => row.id == original.id && row.schedule == draft)
           ? null
-          : '读回的设置与提交不同，请关闭窗口、核对当前设置。';
+          : strings.readsSettingsDifferentlyFromSubmissionClose;
     } catch (error) {
-      return _geoError(error, '未能确认 Geo 自动更新设置，正在重新读取。');
+      return _geoError(error, strings.unableToConfirmGeoAutoupdateSettings);
     } finally {
       if (mounted) {
         setState(() => _writing = false);
@@ -251,11 +259,14 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
         .firstOrNull;
     final progress = _progress[active?.id]?.round();
     final status = switch ((_error, _assets, _syncing, failed)) {
-      (final String _, _, _, _) => '暂不可用',
-      (_, null, _, _) => '读取中…',
-      (_, _, true, _) => progress == null ? '更新中' : '更新中 $progress%',
-      (_, _, _, > 0) => '$failed 项更新失败',
-      _ => '$available / ${_items.length} 可用',
+      (final String _, _, _, _) => strings.notAvailable3,
+      (_, null, _, _) => strings.reading5,
+      (_, _, true, _) =>
+        progress == null
+            ? strings.updating
+            : strings.updateing(progress.toString()),
+      (_, _, _, > 0) => strings.updatesFailed(failed.toString()),
+      _ => strings.available(available.toString(), _items.length.toString()),
     };
     return _RoutingSection(
       key: const ValueKey('routing-geo-section'),
@@ -281,7 +292,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
                 spacing: 8,
                 children: [
                   Icon(Icons.storage_outlined, size: 17, color: t.text),
-                  Expanded(child: Text('Geo 数据库', style: theme.titleSmall)),
+                  Expanded(
+                    child: Text(strings.geoDatabase2, style: theme.titleSmall),
+                  ),
                   Text(
                     status,
                     style: theme.bodySmall?.copyWith(
@@ -310,14 +323,14 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
                 const SizedBox(height: 16),
                 _RoutingActionBar(
                   title: Text(
-                    '更新与查询',
+                    strings.updateAndQuery,
                     style: theme.bodyMedium?.copyWith(color: t.secondary),
                   ),
-                  menuLabel: '数据库操作',
+                  menuLabel: strings.databaseOperations,
                   compactWidth: 192,
                   actions: [
                     (
-                      _syncing ? status : '更新全部',
+                      _syncing ? status : strings.updateAll,
                       Icons.refresh,
                       _canSync && _items.isNotEmpty ? _sync : null,
                     ),
@@ -326,9 +339,9 @@ class _RoutingGeoSectionState extends State<_RoutingGeoSection> {
                 const SizedBox(height: 16),
                 if (_error != null || _delayed) ...[
                   AckwrapNotice(
-                    message: _error ?? '暂未读到新的更新结果，请刷新状态核对。',
+                    message: _error ?? strings.resultsOfNewUpdateNotYet,
                     isError: _error != null,
-                    actionLabel: '刷新状态',
+                    actionLabel: strings.refreshStatus,
                     onAction: _reading
                         ? null
                         : () {
@@ -405,14 +418,16 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
     final theme = Theme.of(context).textTheme;
     final t = AckwrapTokens.of(context);
     final status = syncing
-        ? '更新中${progress == null ? '' : ' ${progress.round()}%'}'
+        ? strings.updated(
+            (progress == null ? '' : ' ${progress.round()}%').toString(),
+          )
         : widget.pending
-        ? '等待更新'
+        ? strings.waitingForUpdate
         : failed
-        ? '更新失败'
+        ? strings.updateFailed
         : asset.available
-        ? '已更新'
-        : '未缓存';
+        ? strings.updated2
+        : strings.uncached;
     return _GeoBox(
       padding: 17,
       child: Column(
@@ -443,15 +458,17 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
                 ),
               ],
             ),
-            menuLabel: '${asset.name}操作',
+            menuLabel: strings.operation2(asset.name.toString()),
             compactWidth: 414,
             actions: [
               (
-                syncing && progress != null ? '${progress.round()}%' : '更新',
+                syncing && progress != null
+                    ? '${progress.round()}%'
+                    : strings.update,
                 Icons.refresh,
                 widget.onUpdate,
               ),
-              ('自动更新', Icons.schedule, widget.onSchedule),
+              (strings.autoupdate, Icons.schedule, widget.onSchedule),
             ],
           ),
           Align(
@@ -477,7 +494,7 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
                       _details ? Icons.arrow_drop_down : Icons.arrow_right,
                       size: 14,
                     ),
-                    const Text('数据说明'),
+                    Text(strings.dataDescription),
                   ],
                 ),
               ),
@@ -486,15 +503,15 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
           if (_details)
             Text(
               asset.source == 'Loyalsoldier' && asset.type == 'GeoSite'
-                  ? 'GeoSite 分类由 DAT 数据库转换为 SRS，用于核心分流。'
-                  : '分类分流使用上游提供的 SRS；查询数据库用于分类选择与内容查询。',
+                  ? strings.geositeClassificationConvertedFromDatDatabase
+                  : strings.classificationStreamsUseSrssAvailableUpstream,
               style: theme.bodySmall?.copyWith(color: t.secondary),
             ),
           if (failed && !widget.pending)
             Text(
               asset.available
-                  ? '更新失败，请检查网络或下载代理设置。现有缓存仍可查询。'
-                  : '更新失败，请检查网络或下载代理设置。数据库尚不可用。',
+                  ? strings.failedToUpdateCheckNetworkOr
+                  : strings.failedToUpdateCheckNetworkOr2,
               style: theme.bodySmall?.copyWith(color: t.error),
             ),
           if (syncing)
@@ -503,7 +520,7 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
                   ? null
                   : (progress < 2 ? 2 : progress) / 100,
               minHeight: 6,
-              semanticsLabel: '${asset.name} 更新进度',
+              semanticsLabel: strings.updateProgress(asset.name.toString()),
             ),
           if (asset.type == 'GeoIP' || asset.type == 'GeoSite') ...[
             const Divider(height: 1),
@@ -516,8 +533,9 @@ class _GeoAssetCardState extends State<_GeoAssetCard> {
 }
 
 String _geoError(Object error, String message) => switch (error) {
-  ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token 或权限。',
-  ApiException(statusCode: 404) => '当前后端未找到数据库或接口，请检查版本后刷新。',
+  ApiException(statusCode: 401 || 403) =>
+    strings.accessDeniedCheckTotokenOrPermissions,
+  ApiException(statusCode: 404) => strings.databaseOrInterfaceNotFoundOn,
   _ => message,
 };
 

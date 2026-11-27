@@ -4,6 +4,14 @@ import 'field.dart';
 import 'theme.dart';
 import 'tokens.dart';
 
+typedef AckwrapPaginationLabels = ({
+  String rowsPerPage,
+  String previousPage,
+  String nextPage,
+  String Function(int first, int last, int total) range,
+  String Function(int page, int pages) page,
+});
+
 /// Pagination controls only; the caller owns queries, loading and readback.
 class AckwrapPagination extends StatelessWidget {
   const AckwrapPagination({
@@ -16,6 +24,7 @@ class AckwrapPagination extends StatelessWidget {
     this.pageSizeKey,
     this.pageSizes = const [10, 25, 50, 100],
     this.webSpacing = false,
+    this.labels,
   }) : assert(offset >= 0),
        assert(pageSize > 0),
        assert(total >= 0);
@@ -25,12 +34,17 @@ class AckwrapPagination extends StatelessWidget {
   final Key? pageSizeKey;
   final List<int> pageSizes;
   final bool webSpacing;
+  final AckwrapPaginationLabels? labels;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final last = (offset + pageSize).clamp(0, total);
     final pages = (total + pageSize - 1) ~/ pageSize;
+    final first = total == 0 ? 0 : offset + 1;
+    final page = offset ~/ pageSize + 1;
+    final pageCount = pages == 0 ? 1 : pages;
+    final material = MaterialLocalizations.of(context);
     final base = ackwrapButtonStyle(
       context,
       size: webSpacing ? AckwrapButtonSize.table : AckwrapButtonSize.action,
@@ -64,7 +78,10 @@ class AckwrapPagination extends StatelessWidget {
           spacing: 12,
           overflowSpacing: 8,
           children: [
-            Text('显示 ${total == 0 ? 0 : offset + 1}-$last / 共 $total 条'),
+            Text(
+              labels?.range(first, last, total) ??
+                  material.pageRowsInfoTitle(first, last, total, false),
+            ),
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -80,7 +97,7 @@ class AckwrapPagination extends StatelessWidget {
                   ),
                   child: AckwrapSelect<int>(
                     fieldKey: pageSizeKey,
-                    label: '每页条数',
+                    label: labels?.rowsPerPage ?? material.rowsPerPageTitle,
                     showLabel: false,
                     contentPadding: webSpacing
                         ? const EdgeInsetsDirectional.fromSTEB(14, 5, 4, 5)
@@ -100,7 +117,7 @@ class AckwrapPagination extends StatelessWidget {
                   ),
                 ),
                 turnPage(
-                  '上一页',
+                  labels?.previousPage ?? material.previousPageTooltip,
                   onOffsetChanged == null || offset == 0
                       ? null
                       : () => onOffsetChanged!(
@@ -108,10 +125,11 @@ class AckwrapPagination extends StatelessWidget {
                         ),
                 ),
                 Text(
-                  '第 ${offset ~/ pageSize + 1} / ${pages == 0 ? 1 : pages} 页',
+                  labels?.page(page, pageCount) ??
+                      '${material.formatDecimal(page)} / ${material.formatDecimal(pageCount)}',
                 ),
                 turnPage(
-                  '下一页',
+                  labels?.nextPage ?? material.nextPageTooltip,
                   onOffsetChanged == null || offset + pageSize >= total
                       ? null
                       : () => onOffsetChanged!(offset + pageSize),

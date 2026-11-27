@@ -58,7 +58,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
     canPop: !_saving,
     child: AckwrapDialog(
       panelKey: const ValueKey('geo-schedule-dialog'),
-      title: Text('${widget.asset.name} 自动更新'),
+      title: Text(strings.autoupdate2(widget.asset.name.toString())),
       width: 576,
       closable: !_saving,
       focusClose: true,
@@ -74,7 +74,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
               children: [
                 AckwrapSelect<String>(
                   fieldKey: const ValueKey('geo-schedule-mode'),
-                  label: '周期',
+                  label: strings.cycle,
                   value: _mode,
                   items: [
                     for (final mode in ruleSubscriptionSyncModes)
@@ -87,7 +87,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
                         },
                 ),
                 AckwrapField(
-                  label: '时间',
+                  label: strings.time,
                   child: TextFormField(
                     key: const ValueKey('geo-schedule-time'),
                     controller: _time,
@@ -102,7 +102,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
                   ),
                 ),
                 AckwrapField(
-                  label: '星期/日期',
+                  label: strings.sundayDate,
                   child: TextFormField(
                     key: const ValueKey('geo-schedule-day'),
                     controller: _day,
@@ -120,7 +120,7 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: AckwrapCheckbox(
-                label: '下载走代理',
+                label: strings.downloadProxy,
                 inline: true,
                 value: _proxy,
                 onChanged: _saving
@@ -135,12 +135,12 @@ class _GeoScheduleDialogState extends State<_GeoScheduleDialog> {
       ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
         ),
         AckwrapActionButton(
           key: const ValueKey('geo-schedule-save'),
-          label: _saving ? '保存中…' : '保存',
+          label: _saving ? strings.saving3 : strings.save,
           variant: AckwrapButtonVariant.successAction,
           onPressed: _saving ? null : _save,
         ),

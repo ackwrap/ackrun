@@ -1,3 +1,5 @@
+import 'l10n/desktop_language.dart';
+
 enum ManagementWire {
   json,
   noContent,
@@ -313,7 +315,9 @@ enum ManagementRoute {
 
   /// Values are unescaped here. The transport encodes each segment once.
   List<String> bind(Map<String, Object> arguments) {
-    const invalid = FormatException('管理接口路径参数无效。');
+    final invalid = FormatException(
+      strings.pathParametersForManagingInterfaceNot,
+    );
     final parameters = pathParameters.toSet();
     if (parameters.length != arguments.length ||
         !parameters.containsAll(arguments.keys)) {

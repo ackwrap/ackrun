@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
@@ -11,12 +12,14 @@ import 'package:flutter/services.dart';
 
 import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../desktop_settings_api.dart';
+import '../l10n/desktop_language.dart';
 import '../library_label.dart';
 import 'desktop_session.dart' show describeEndpoint, ManagedMode;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
 
 part 'settings_connectivity.dart';
+part 'settings_language.dart';
 part 'settings_forms.dart';
 part 'settings_geo_providers.dart';
 part 'settings_network.dart';
@@ -34,17 +37,26 @@ part 'settings_mcp.dart';
 part 'settings_mcp_fields.dart';
 
 enum SettingsCategory {
-  general('常规设置', Icons.settings_outlined, 114),
-  network('网络与防火墙', Icons.verified_user_outlined, 142),
-  bypass('流量排除', Icons.gpp_bad_outlined, 114),
-  experimental('实验性功能', Icons.science_outlined, 128),
-  update('检查更新', Icons.refresh_rounded, 114),
-  mcp('MCP', Icons.power_outlined, 88);
+  general(Icons.settings_outlined, 114),
+  network(Icons.verified_user_outlined, 142),
+  bypass(Icons.gpp_bad_outlined, 114),
+  experimental(Icons.science_outlined, 128),
+  update(Icons.refresh_rounded, 114),
+  mcp(Icons.power_outlined, 88);
 
-  const SettingsCategory(this.label, this.icon, this.width);
-  final String label;
+  const SettingsCategory(this.icon, this.width);
+
   final IconData icon;
   final double width;
+
+  String get label => switch (this) {
+    general => strings.generalSettings,
+    network => strings.networkAndFirewall,
+    bypass => strings.trafficExclusions,
+    experimental => strings.experimentalSettings,
+    update => strings.checkForUpdates,
+    mcp => 'MCP',
+  };
 }
 
 class SettingsPage extends StatefulWidget {
@@ -60,6 +72,7 @@ class SettingsPage extends StatefulWidget {
     this.bypassCoreStopped = false,
     this.onOpenOverview,
     this.onOpenCoreLogs,
+    this.languagePreference,
   });
 
   final DesktopSettingsApi? api;
@@ -71,6 +84,7 @@ class SettingsPage extends StatefulWidget {
   final bool networkCoreOperationPending;
   final bool bypassCoreStopped;
   final VoidCallback? onOpenOverview, onOpenCoreLogs;
+  final DesktopLanguagePreference? languagePreference;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -101,6 +115,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final narrow = screen < 640;
     final inset = screen >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     final endpoint = widget.endpoint;
+    final languagePreference = widget.languagePreference;
     final bottom = _category == SettingsCategory.general ? 28.0 : 0.0;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (note) {
@@ -137,7 +152,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Semantics(
                     container: true,
                     explicitChildNodes: true,
-                    label: '设置分类',
+                    label: strings.setCategories,
                     child: Wrap(
                       key: const ValueKey('settings-categories'),
                       spacing: 6,
@@ -173,7 +188,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       if (_category == SettingsCategory.general &&
                           widget.api != null)
                         AckwrapIconAction(
-                          label: '重新读取常规设置',
+                          label: strings.rereadGeneralSettings,
                           icon: Icons.refresh_rounded,
                           size: AckwrapButtonSize.small,
                           variant: AckwrapButtonVariant.ghost,
@@ -181,11 +196,11 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       Tooltip(
                         message: endpoint == null
-                            ? '未设置管理地址'
+                            ? strings.noManagementAddressSet
                             : describeEndpoint(endpoint),
                         child: AckwrapActionButton(
                           key: const ValueKey('settings-connection'),
-                          label: '连接设置',
+                          label: strings.connectionSettings,
                           icon: Icons.settings_ethernet_rounded,
                           size: AckwrapButtonSize.toolbar,
                           variant: AckwrapButtonVariant.ghost,
@@ -197,6 +212,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
               const SizedBox(height: 24),
+              if (_category == SettingsCategory.general &&
+                  languagePreference != null) ...[
+                _DesktopLanguageSetting(preference: languagePreference),
+                const SizedBox(height: 16),
+              ],
               Visibility(
                 visible: _category == SettingsCategory.general,
                 maintainState: true,

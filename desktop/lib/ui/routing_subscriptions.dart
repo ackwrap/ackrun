@@ -21,13 +21,13 @@ class _RoutingSubscriptionsSection extends StatefulWidget {
 
 class _RoutingSubscriptionsSectionState
     extends State<_RoutingSubscriptionsSection> {
-  static const _columns = [
-    ('名称 / 地址', 248),
-    ('规则集 Tag', 169),
-    ('格式 / 下载', 107),
-    ('自动同步', 132),
-    ('状态', 77),
-    ('操作', 108),
+  static final _columns = [
+    (strings.nameAddress, 248),
+    (strings.setOfRulesTag, 169),
+    (strings.formatDownload, 107),
+    (strings.autosync, 132),
+    (strings.status, 77),
+    (strings.operation, 108),
   ];
   final _dialogs = SourceDialogScope();
   final _expected = <int, (int?, String)>{};
@@ -102,7 +102,10 @@ class _RoutingSubscriptionsSectionState
     try {
       items = await widget.api.listRuleSubscriptions();
     } catch (failure) {
-      error = _ruleSubscriptionError(failure, '无法读取规则订阅，请刷新状态。');
+      error = _ruleSubscriptionError(
+        failure,
+        strings.readRuleSubscriptionsFailed,
+      );
     }
     if (!mounted) return;
     setState(() {
@@ -213,7 +216,11 @@ class _RoutingSubscriptionsSectionState
       dismissible: true,
     );
     if (!mounted || result == null) return;
-    _toast(item == null ? '规则订阅已添加' : '规则订阅已更新');
+    _toast(
+      item == null
+          ? strings.ruleSubscriptionAdded
+          : strings.ruleSubscriptionsUpdated,
+    );
     if (result.reference case final action?) {
       await _reference(result.item, action, subscriptionAlreadySaved: true);
     }
@@ -240,8 +247,8 @@ class _RoutingSubscriptionsSectionState
         if (mounted && confirm == true) {
           await _act(
             () => api.deleteRuleSubscription(item),
-            '规则订阅已删除',
-            '未能确认规则订阅已删除，请刷新核对。',
+            strings.ruleSubscriptionDeleted,
+            strings.ruleSubscriptionDeleteUnconfirmed,
           );
         }
       case _SubscriptionSync():
@@ -252,8 +259,8 @@ class _RoutingSubscriptionsSectionState
             await api.syncRuleSubscription(current);
             _watchSync([current]);
           },
-          '${item.name} 已开始更新',
-          '未能确认同步已开始，请刷新状态。',
+          strings.updateInitiated(item.name.toString()),
+          strings.subscriptionSyncStartUnconfirmed,
         );
       case _SubscriptionToggle():
         await _act(
@@ -261,8 +268,10 @@ class _RoutingSubscriptionsSectionState
             final saved = await api.toggleRuleSubscription(item);
             _watchSync([saved]);
           },
-          item.enabled ? '规则订阅已停用' : '规则订阅已启用',
-          '未能确认订阅状态已更新，请刷新核对。',
+          item.enabled
+              ? strings.ruleSubscriptionDisabled
+              : strings.ruleSubscriptionEnabled,
+          strings.subscriptionStatusUpdateUnconfirmed,
         );
       case _SubscriptionPreview():
         await _dialogs.show<void>(
@@ -288,8 +297,8 @@ class _RoutingSubscriptionsSectionState
         await widget.api.syncAllRuleSubscriptions();
         _watchSync(items);
       },
-      '规则订阅已开始全部更新',
-      '未能确认批量同步已开始，请刷新状态。',
+      strings.ruleSubscriptionsHaveBeenFullyUpdated,
+      strings.couldNotConfirmThatBatchSynchronization,
     );
   }
 
@@ -338,15 +347,23 @@ class _RoutingSubscriptionsSectionState
         ),
         dismissible: true,
       );
-      if (saved == true) _toast('引用规则与代理策略已保存为草稿，尚未生效。');
+      if (saved == true) _toast(strings.quotingRulesAndProxyStrategiesHave);
       return;
     }
     try {
       await save();
-      _toast('引用规则已生成，尚未生效。');
+      _toast(strings.quotedRulesHaveBeenCreatedAnd);
     } catch (error) {
-      final text = _ruleSubscriptionError(error, '未能确认引用规则已生成，请刷新核对。');
-      _toast(subscriptionAlreadySaved ? '订阅已保存。$text' : text, error: true);
+      final text = _ruleSubscriptionError(
+        error,
+        strings.referenceRuleCreationUnconfirmed,
+      );
+      _toast(
+        subscriptionAlreadySaved
+            ? strings.subscriptionSaved(text.toString())
+            : text,
+        error: true,
+      );
     }
   }
 
@@ -364,7 +381,7 @@ class _RoutingSubscriptionsSectionState
     return [
       pair(
         AckwrapTableText(item.name, strong: true),
-        Text('地址已隐藏', style: hint),
+        Text(strings.addressHidden, style: hint),
       ),
       Align(
         alignment: AlignmentDirectional.centerStart,
@@ -387,23 +404,27 @@ class _RoutingSubscriptionsSectionState
       pair(
         Text(item.format),
         Text(switch (item.useProxy) {
-          true => '代理下载',
-          false => '直连下载',
+          true => strings.proxyDownload,
+          false => strings.directDownloads,
           null => '—',
         }, style: hint),
       ),
       Text(switch (item.syncMode) {
-        'off' => '关闭',
-        'daily' => '每天 / ${item.syncTime}',
-        'weekly' when item.syncDay != null =>
-          '每周 ${item.syncDay} / ${item.syncTime}',
-        'monthly' when item.syncDay != null =>
-          '每月 ${item.syncDay} 日 / ${item.syncTime}',
+        'off' => strings.scheduleOff,
+        'daily' => strings.daily(item.syncTime.toString()),
+        'weekly' when item.syncDay != null => strings.perWeek(
+          item.syncDay.toString(),
+          item.syncTime.toString(),
+        ),
+        'monthly' when item.syncDay != null => strings.daysPerMonth(
+          item.syncDay.toString(),
+          item.syncTime.toString(),
+        ),
         _ => '—',
       }),
       pair(
         Text(
-          item.enabled ? '启用' : '停用',
+          item.enabled ? strings.enable : strings.disable,
           style: body?.copyWith(color: item.enabled ? t.success : t.tertiary),
         ),
         Text(
@@ -428,7 +449,7 @@ class _RoutingSubscriptionsSectionState
           ),
           child: AckwrapActionButton(
             key: ValueKey('rule-subscription-manage:${item.id}'),
-            label: '管理',
+            label: strings.management,
             icon: Icons.tune_rounded,
             size: AckwrapButtonSize.row,
             onPressed: _canWrite ? () => _manage(item) : null,
@@ -455,16 +476,19 @@ class _RoutingSubscriptionsSectionState
               children: [
                 const Icon(Icons.cloud_outlined, size: 17),
                 Flexible(
-                  child: Text('规则订阅', style: theme.textTheme.titleSmall),
+                  child: Text(
+                    strings.ruleSubscriptions,
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
               ],
             ),
-            menuLabel: '规则订阅操作',
+            menuLabel: strings.ruleSubscription2,
             compactWidth: 310,
             actions: [
-              ('新增订阅', Icons.add, _canWrite ? _edit : null),
+              (strings.newSubscription, Icons.add, _canWrite ? _edit : null),
               (
-                '同步全部',
+                strings.synchronizeAll,
                 Icons.refresh,
                 _canWrite && items.isNotEmpty && !items.any(_syncing)
                     ? _syncAll
@@ -497,7 +521,10 @@ class _RoutingSubscriptionsSectionState
                       size: 14,
                       color: t.secondary,
                     ),
-                    Text('支持的格式', style: hint?.copyWith(height: 4 / 3)),
+                    Text(
+                      strings.supportedFormat,
+                      style: hint?.copyWith(height: 4 / 3),
+                    ),
                   ],
                 ),
               ),
@@ -506,28 +533,29 @@ class _RoutingSubscriptionsSectionState
           if (_formats) ...[
             const SizedBox(height: 8),
             Text(
-              '支持 sing-box binary / source 和 Clash Rule Provider YAML。'
-              ' auto 会按 .yml / .yaml 识别 Clash 格式并转换为规则集，不支持完整 Clash 节点订阅。',
+              strings.supportsSingBoxBinarySourceAnd,
               style: hint?.copyWith(height: 5 / 3),
             ),
           ],
           if (_reading && _items == null) ...[
             const SizedBox(height: 16),
-            const LinearProgressIndicator(semanticsLabel: '正在读取规则订阅'),
+            LinearProgressIndicator(
+              semanticsLabel: strings.readingRuleSubscriptions,
+            ),
           ],
           if (_readError case final error?) ...[
             const SizedBox(height: 10),
             AckwrapNotice(
               message: error,
               isError: true,
-              actionLabel: '刷新状态',
+              actionLabel: strings.refreshStatus,
               onAction: _reading ? null : _requestRead,
             ),
           ] else if (_delayed) ...[
             const SizedBox(height: 10),
             AckwrapNotice(
-              message: '暂未读到新的同步结果，请刷新状态核对。',
-              actionLabel: '刷新状态',
+              message: strings.newSyncResultUnavailable,
+              actionLabel: strings.refreshStatus,
               onAction: _reading
                   ? null
                   : () {
@@ -546,7 +574,7 @@ class _RoutingSubscriptionsSectionState
               rowKey: (index) => ValueKey(items[index].id),
               shrinkWrap: true,
               cellInset: 12,
-              empty: const _RoutingEmptyRow('暂无规则订阅'),
+              empty: _RoutingEmptyRow(strings.noRulesForSubscriptions),
               cells: (context, index) => _cells(context, items[index]),
               compactRow: (context, index) {
                 final item = items[index];
@@ -580,19 +608,20 @@ String _ruleSubscriptionSyncLabel(
   DesktopRouteSubscription item, {
   bool waiting = false,
 }) => switch (item.syncStatus) {
-  'syncing' => '同步中 ${item.syncProgress.round()}%',
-  _ when waiting => '等待同步',
-  'updated' => '已更新',
-  'failed' => '同步失败',
-  _ => '待同步',
+  'syncing' => strings.syncing((item.syncProgress.round()).toString()),
+  _ when waiting => strings.waitingForSync,
+  'updated' => strings.updated2,
+  'failed' => strings.syncFailed,
+  _ => strings.toSync,
 };
 
 String _ruleSubscriptionError(Object error, String fallback) => switch (error) {
-  RuleSubscriptionChanged() => '规则订阅已变化或不可修改，请关闭弹窗并刷新。',
-  RuleSubscriptionReferenceExists() => '引用规则已存在。',
-  ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token 或权限。',
-  ApiException(statusCode: 404) => '本机服务未找到该订阅或接口，请刷新并检查后端版本。',
-  ApiException(statusCode: 409) => '名称或规则集 Tag 与已有条目冲突，请换一个名称或 Tag。',
+  RuleSubscriptionChanged() => strings.subscriptionToRulesHasChangedOr,
+  RuleSubscriptionReferenceExists() => strings.quotingRulesAlreadyExist,
+  ApiException(statusCode: 401 || 403) =>
+    strings.accessDeniedCheckTotokenOrPermissions,
+  ApiException(statusCode: 404) => strings.subscriptionOrInterfaceHasNotBeen,
+  ApiException(statusCode: 409) => strings.nameOrRuleSetChangeName,
   _ => fallback,
 };
 

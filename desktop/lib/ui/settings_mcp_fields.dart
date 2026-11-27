@@ -165,7 +165,7 @@ class _McpPreviewState extends State<_McpPreview> {
                   _expanded ? Icons.arrow_drop_down : Icons.arrow_right,
                   size: 12,
                 ),
-                const Flexible(child: Text('客户端配置')),
+                Flexible(child: Text(strings.clientConfiguration)),
               ],
             ),
           ),

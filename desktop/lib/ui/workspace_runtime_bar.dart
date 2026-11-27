@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 /// Runtime and connection status shared by all workspace pages.
 class WorkspaceRuntimeBar extends StatefulWidget {
@@ -60,7 +61,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     String pad(int value) => '$value'.padLeft(2, '0');
     final clock =
         '${pad(time.inHours % 24)}:${pad(time.inMinutes % 60)}:${pad(time.inSeconds % 60)}';
-    return time.inDays == 0 ? clock : '${time.inDays}天 $clock';
+    return time.inDays == 0
+        ? clock
+        : strings.days2(time.inDays.toString(), clock.toString());
   }
 
   @override
@@ -78,12 +81,16 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
       _clock.reset();
     }
     final times = [
-      (Icons.schedule_rounded, '运行时间', _duration(runtime?.uptimeSeconds)),
+      (
+        Icons.schedule_rounded,
+        strings.runTime,
+        _duration(runtime?.uptimeSeconds),
+      ),
       (
         Icons.memory_rounded,
-        '核心运行时间',
+        strings.coreRunTime,
         runtime != null && !runtime.isRunning
-            ? '未运行'
+            ? strings.notRunning
             : _duration(runtime?.coreUptimeSeconds),
       ),
     ];
@@ -168,7 +175,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 separated(
                   show: showTimes,
                   Tooltip(
-                    message: t.dark ? '切换浅色界面' : '切换深色界面',
+                    message: t.dark
+                        ? strings.toggleLightInterface
+                        : strings.toggleDarkInterface,
                     child: OutlinedButton.icon(
                       style: style,
                       onPressed: () => widget.changeTheme(t.brightness),
@@ -180,7 +189,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                               size: 14,
                             )
                           : null,
-                      label: Text(t.dark ? '白天' : '夜间'),
+                      label: Text(t.dark ? strings.day : strings.night),
                     ),
                   ),
                 ),
@@ -223,7 +232,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                           child: const SizedBox.square(dimension: 8),
                         ),
                         Text(
-                          session.realtimeLive ? '已连接' : '连接中',
+                          session.realtimeLive
+                              ? strings.connected
+                              : strings.connecting2,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: session.realtimeLive
                                 ? t.success
@@ -241,7 +252,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
               children: [
                 if (widget.openNavigation case final open?)
                   AckwrapIconAction(
-                    label: '展开导航',
+                    label: strings.expandNavigation,
                     icon: Icons.menu_rounded,
                     size: AckwrapButtonSize.large,
                     onPressed: open,
@@ -253,7 +264,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                     children: [
                       if (widget.goBack case final back?)
                         AckwrapIconAction(
-                          label: '返回控制面板',
+                          label: strings.backToDashboard,
                           icon: Icons.arrow_back_rounded,
                           size: AckwrapButtonSize.small,
                           variant: AckwrapButtonVariant.ghost,

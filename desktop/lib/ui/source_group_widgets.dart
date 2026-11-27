@@ -2,14 +2,17 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
+import '../l10n/desktop_language.dart';
 
 String groupSubscriptionLabel(
   Set<String> ids,
   List<LibraryNodeFacet> subscriptions,
 ) {
-  if (ids.isEmpty) return '全部';
+  if (ids.isEmpty) return strings.all;
   final labels = {for (final item in subscriptions) item.value: item.label};
-  return ids.map((id) => labels[id] ?? '订阅 #$id').join('、');
+  return ids
+      .map((id) => labels[id] ?? strings.subscriptions2(id.toString()))
+      .join('、');
 }
 
 /// Requests focus before opening a route so mouse and keyboard both have a

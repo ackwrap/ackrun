@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../reorder_ids.dart';
+import '../l10n/desktop_language.dart';
 
 /// Native grip and drop behavior for the rule and DNS server tables.
 class TableRowReorder {
@@ -108,7 +109,7 @@ class _TableOrderGripState extends State<TableOrderGrip> {
         sort._keyboard(widget.id, -1) != null ||
         sort._keyboard(widget.id, 1) != null;
     final handle = AckwrapIconAction(
-      label: '调整 ${widget.label} 的顺序（拖动或方向键）',
+      label: strings.adjustOrderOfDrawOrArrow(widget.label.toString()),
       icon: Icons.drag_indicator,
       size: AckwrapButtonSize.row,
       focusNode: _focus,

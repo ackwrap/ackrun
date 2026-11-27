@@ -2,6 +2,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_session.dart';
+import '../l10n/desktop_language.dart';
 
 typedef ConnectionSettings = ({Uri endpoint, String? token});
 
@@ -59,7 +60,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     final colors = theme.colorScheme;
     return AckwrapDialog(
       size: AckwrapDialogSize.small,
-      title: const Text('本机服务连接'),
+      title: Text(strings.thisServerConnected),
       content: SizedBox(
         width: 390,
         child: Form(
@@ -70,13 +71,13 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
             spacing: 12,
             children: [
               Text(
-                '填管理端口，不是 Mixed 代理端口。地址和 Token 只在当前会话使用。',
+                strings.fillsManagementPortNotMixedProxy,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
               AckwrapField(
-                label: '管理地址',
+                label: strings.manageAddresses,
                 child: TextFormField(
                   controller: _endpoint,
                   autofocus: true,
@@ -92,7 +93,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                 ),
               ),
               AckwrapField(
-                label: 'API Token（可选）',
+                label: strings.apiTokenOptional,
                 child: TextFormField(
                   controller: _token,
                   obscureText: true,
@@ -101,7 +102,9 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                   enableIMEPersonalizedLearning: false,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(hintText: '留空则不发送 Token'),
+                  decoration: InputDecoration(
+                    hintText: strings.leaveSpaceAndDonTSend,
+                  ),
                 ),
               ),
             ],
@@ -111,9 +114,9 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       actions: [
         OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(strings.cancel),
         ),
-        FilledButton(onPressed: _submit, child: const Text('连接')),
+        FilledButton(onPressed: _submit, child: Text(strings.connection)),
       ],
     );
   }

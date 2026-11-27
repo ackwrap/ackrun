@@ -122,11 +122,12 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
           cacheCapacity: mode ? null : int.parse(_capacity.text.trim()),
           clientSubnet:
               mode ||
-                  (subnet.isEmpty && current.clientSubnetLabel.startsWith('无效'))
+                  (subnet.isEmpty &&
+                      current.clientSubnetLabel.startsWith(strings.invalid))
               ? null
               : subnet,
         ),
-        mode ? 'DNS 模式已保存。' : 'DNS 全局设置已保存。',
+        mode ? strings.dnsModeSaved : strings.dnsGlobalSettingsSaved,
       );
     } catch (error) {
       if (!mounted) return;
@@ -157,11 +158,11 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
       (server) => server.enabled && !server.isFakeIp,
     );
     final finalChoices = {
-      '': '请选择',
+      '': strings.choose,
       for (final server in enabledServers) server.tag: _label(server.tag),
     };
     final proxyChoices = {
-      '': '自动选择（兼容旧配置）',
+      '': strings.autoselectCompatibleWithOldConfiguration,
       for (final server in enabledServers)
         if (dnsRemoteTypes.contains(server.type))
           server.tag:
@@ -187,16 +188,23 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                   spacing: 4,
                   children: [
                     Icon(Icons.dns_outlined, size: 22, color: t.text),
-                    Text('全局设置', style: theme.textTheme.titleLarge),
+                    Text(
+                      strings.globalSettings,
+                      style: theme.textTheme.titleLarge,
+                    ),
                   ],
                 ),
                 Wrap(
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _flag('启用 DNS 管理', _enabled, (value) => _enabled = value),
+                    _flag(
+                      strings.enableDnsAdministration,
+                      _enabled,
+                      (value) => _enabled = value,
+                    ),
                     AckwrapIconAction(
-                      label: '刷新 DNS',
+                      label: strings.refreshDns,
                       icon: Icons.refresh_rounded,
                       size: AckwrapButtonSize.small,
                       variant: AckwrapButtonVariant.ghost,
@@ -225,12 +233,14 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                   children: [
                     _dropdown<String>(
                       key: const ValueKey('dns-global-final'),
-                      label: '默认 Server',
+                      label: strings.defaultServer,
                       value: _final,
                       choices: {
                         ...finalChoices,
                         if (defaultUnavailable)
-                          _final: '${_label(_final)}（不可用）',
+                          _final: strings.notAvailable(
+                            (_label(_final)).toString(),
+                          ),
                       },
                       onChanged: widget.busy
                           ? null
@@ -238,21 +248,25 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                     ),
                     _dropdown<String>(
                       key: const ValueKey('dns-global-proxy-final'),
-                      label: '代理 DNS Final',
+                      label: strings.agentDnsFinancial,
                       value: _proxy,
                       choices: {
                         ...proxyChoices,
-                        if (proxyUnavailable) _proxy: '${_label(_proxy)}（不可用）',
+                        if (proxyUnavailable)
+                          _proxy: strings.notAvailable(
+                            (_label(_proxy)).toString(),
+                          ),
                       },
-                      validator: (_) =>
-                          proxyUnavailable ? '请选择可用的远程服务器。' : null,
+                      validator: (_) => proxyUnavailable
+                          ? strings.selectAvailableRemoteServer
+                          : null,
                       onChanged: widget.busy
                           ? null
                           : (value) => setState(() => _proxy = value),
                     ),
                     _dropdown<String>(
                       key: const ValueKey('dns-global-strategy'),
-                      label: 'IP 返回策略',
+                      label: strings.ipReturnPolicy,
                       value: _strategy,
                       choices: {
                         for (final strategy in dnsStrategies)
@@ -265,7 +279,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                           : (value) => setState(() => _strategy = value),
                     ),
                     AckwrapField(
-                      label: '缓存容量',
+                      label: strings.cacheCapacity,
                       child: TextFormField(
                         key: const ValueKey('dns-global-cache'),
                         controller: _capacity,
@@ -276,12 +290,12 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                             (int.tryParse(text?.trim() ?? '', radix: 10) ??
                                     -1) <
                                 0
-                            ? '请输入非负整数。'
+                            ? strings.enterNonNegativeInteger
                             : null,
                       ),
                     ),
                     AckwrapField(
-                      label: 'Client Subnet',
+                      label: strings.clientSubnet,
                       child: TextFormField(
                         key: const ValueKey('dns-global-subnet'),
                         controller: _subnet,
@@ -300,7 +314,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(minWidth: 131),
                           child: AckwrapActionButton(
-                            label: '保存全局设置',
+                            label: strings.saveGlobalSettings,
                             icon: Icons.save_outlined,
                             variant: AckwrapButtonVariant.successAction,
                             onPressed: widget.busy
@@ -315,9 +329,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
               },
             ),
             const SizedBox(height: 8),
-            const _DnsHint(
-              '代理 DNS Final 用于规则或全局代理模式下未命中显式 DNS 规则的真实查询。未设置 proxy detour 的远程 Server 会由 Ackwrap 强制通过 proxy 发送。',
-            ),
+            _DnsHint(strings.proxyDnsFinancialUsedForReal),
             const SizedBox(height: 12),
             Wrap(
               spacing: 14,
@@ -348,13 +360,11 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
             ),
             if (!_current.fakeIpEnabled) ...[
               const SizedBox(height: 8),
-              const _DnsHint(
-                'redir-host 模式自动开启 reverse_mapping，为真实 IP 连接提供域名分流信息。',
-              ),
+              _DnsHint(strings.redirHostModeAutomaticallyOpensRevers),
             ],
             if (!_current.independentCacheSupported) ...[
               const SizedBox(height: 8),
-              const _DnsHint('当前核心按 DNS transport 隔离缓存，无需 independent_cache。'),
+              _DnsHint(strings.currentCoreSequesteredByDnsTransport),
             ],
             if (_globalError case final error?) ...[
               const SizedBox(height: 8),
@@ -376,14 +386,14 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
             spacing: 12,
             overflowSpacing: 8,
             children: [
-              Text('DNS 模式', style: theme.textTheme.titleLarge),
+              Text(strings.dnsMode, style: theme.textTheme.titleLarge),
               SizedBox(
                 width: 238,
                 child: Row(
                   spacing: 8,
                   children: [
                     Text(
-                      '返回模式',
+                      strings.returnMode,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: t.secondary,
                       ),
@@ -391,12 +401,12 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                     Expanded(
                       child: _dropdown<bool>(
                         key: const ValueKey('dns-global-mode'),
-                        label: '返回模式',
+                        label: strings.returnMode,
                         showLabel: false,
                         value: _fakeIp,
-                        choices: const {
+                        choices: {
                           true: 'FakeIP',
-                          false: '真实 IP（redir-host）',
+                          false: strings.realIpRedirHost,
                         },
                         onChanged: widget.busy
                             ? null
@@ -409,14 +419,12 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
             ],
           ),
           const SizedBox(height: 8),
-          const _DnsHint(
-            'DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后需重新生成并应用配置才会生效。',
-          ),
+          _DnsHint(strings.dnsModeIndependentOfInbound),
           const SizedBox(height: 8),
           _DnsHint(
             _fakeIp
-                ? 'FakeIP：未命中显式规则的 A/AAAA 查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。'
-                : 'redir-host：查询返回真实地址，自动开启反向映射，并结合连接嗅探匹配 GeoSite 等域名规则。',
+                ? strings.fakeipAaaaaQueryForOpenDefault
+                : strings.redirHostQueryReturnsRealAddress,
             muted: false,
           ),
           if (_fakeIp) ...[
@@ -427,12 +435,12 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
               minColumnWidth: 90,
               children: [
                 _dnsReadOnly(
-                  'IPv4 地址池',
+                  strings.ipv4AddressPool,
                   _current.fakeIpV4Label,
                   labelStyle: poolLabel,
                 ),
                 _dnsReadOnly(
-                  'IPv6 地址池',
+                  strings.ipv6AddressPool,
                   _current.fakeIpV6Label,
                   labelStyle: poolLabel,
                 ),
@@ -440,16 +448,13 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
             ),
           ] else ...[
             const SizedBox(height: 8),
-            const _DnsHint(
-              '保留旧 FakeIP 映射用于缓存过渡，但不再向新查询分配 FakeIP。真实地址查询仍按配置选择 DNS 出站。',
-              muted: false,
-            ),
+            _DnsHint(strings.keepsOldFakeipMapForCache, muted: false),
           ],
           const SizedBox(height: 16),
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: AckwrapActionButton(
-              label: '保存 DNS 模式',
+              label: strings.saveDnsMode,
               size: AckwrapButtonSize.regular,
               variant: AckwrapButtonVariant.primary,
               onPressed: widget.busy ? null : () => _save(mode: true),
@@ -462,16 +467,14 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
           const SizedBox(height: 19),
           Divider(height: 1, color: t.line),
           const SizedBox(height: 16),
-          Text('其他功能', style: theme.textTheme.titleSmall),
+          Text(strings.otherFunctions, style: theme.textTheme.titleSmall),
           const SizedBox(height: 4),
-          const _DnsHint(
-            '指定域名使用哪个 DNS Server。两种模式下均保留这些规则，FakeIP 模式下作为真实 IP 例外。',
-          ),
+          _DnsHint(strings.specifiesWhichDnsServerDomainName),
           const SizedBox(height: 16),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: AckwrapActionButton(
-              label: '真实 IP 例外',
+              label: strings.realIpException,
               icon: Icons.verified_user_outlined,
               size: AckwrapButtonSize.regular,
               trailing: count == 0
@@ -485,7 +488,7 @@ class _DnsSettingsCardsState extends State<_DnsSettingsCards> {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text(
                           '$count',
-                          semanticsLabel: '$count 项',
+                          semanticsLabel: strings.items(count.toString()),
                           style: TextStyle(
                             color: t.text,
                             fontSize: 10,
@@ -577,21 +580,26 @@ class _DnsExceptions extends StatelessWidget {
       for (final server in servers)
         if (server.enabled && !server.isFakeIp) server.tag,
     };
-    final columns = [('类型', 128), ('域名', 320), ('DNS Server', 134), ('状态', 78)];
+    final columns = [
+      (strings.typeLabel, 128),
+      (strings.domainName, 320),
+      ('DNS Server', 134),
+      (strings.status, 78),
+    ];
     List<Widget> cells(DnsRule rule) {
       final match = rule.domainMatch!;
       return [
         Text(dnsDomainConditions[match.condition]!),
         AckwrapTableText(match.values.join('、')),
         AckwrapTableText(
-          '${_label(rule.server)}${choices.contains(rule.server) ? '' : '（不可用）'}',
+          '${_label(rule.server)}${choices.contains(rule.server) ? '' : strings.notAvailable2}',
         ),
-        Text(rule.enabled ? '启用' : '停用'),
+        Text(rule.enabled ? strings.enable : strings.disable),
       ];
     }
 
     return AckwrapDialog(
-      title: const Text('真实 IP 例外'),
+      title: Text(strings.realIpException),
       size: AckwrapDialogSize.wide,
       focusClose: true,
       panelKey: const ValueKey('dns-exceptions-panel'),
@@ -599,15 +607,13 @@ class _DnsExceptions extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
-          const Text(
-            '这些域名通过所选 DNS Server 返回真实地址，优先于系统 FakeIP。编辑、启停或新增可在下方 DNS 规则表操作。',
-          ),
+          Text(strings.theseDomainNamesReturnedToReal),
           _dnsTable(
             key: const ValueKey('dns-exceptions-table'),
             columns: columns,
             count: items.length,
             rowKey: (index) => ValueKey(items[index].id),
-            empty: '暂无真实 IP 例外',
+            empty: strings.noRealIpException,
             cells: (_, index) => cells(items[index]),
             cards: (_, index) {
               final fields = cells(items[index]);
@@ -625,11 +631,11 @@ class _DnsExceptions extends StatelessWidget {
       ),
       actions: [
         AckwrapActionButton(
-          label: '关闭',
+          label: strings.close,
           onPressed: () => Navigator.of(context).pop(false),
         ),
         AckwrapActionButton(
-          label: '前往 DNS 规则',
+          label: strings.goToDnsRules,
           onPressed: () => Navigator.of(context).pop(true),
         ),
       ],

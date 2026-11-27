@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../library_options_api.dart';
 import '../management_api.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 typedef SubscriptionDraft = ({
   String name,
@@ -87,9 +88,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
 
   String? _validateUrl(String? value) {
     final input = value?.trim() ?? '';
-    if (input.isEmpty) return _editing ? null : '请输入订阅链接。';
+    if (input.isEmpty) return _editing ? null : strings.enterSubscriptionLink;
     if (LibraryOptionsApi.normalizeSubscriptionUrl(input) == null) {
-      return '请输入有效的 HTTP 或 HTTPS 链接。';
+      return strings.enterValidHttpOrHtpsLink;
     }
     return null;
   }
@@ -147,9 +148,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
     final monthly = _mode == SubscriptionSyncMode.monthly;
     final off = _mode == SubscriptionSyncMode.off;
     final time = AckwrapField(
-      label: '时间',
+      label: strings.time,
       child: Tooltip(
-        message: '按服务端时区、以分钟为单位触发',
+        message: strings.triggerInMinutesByServiceEnd,
         child: TextFormField(
           key: const ValueKey('subscription-sync-time'),
           controller: _time,
@@ -163,15 +164,15 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
           validator: (value) =>
               off || LibrarySubscriptionOptions.isClockTime(value?.trim() ?? '')
               ? null
-              : '请输入有效的 24 小时时间，例如 03:30:00。',
+              : strings.enterValid24HourTimeE2,
         ),
       ),
     );
     final timeout = AckwrapField(
-      label: '同步超时（秒）',
+      label: strings.syncTimeoutSeconds,
       showLabel: false,
       child: Tooltip(
-        message: '同步超时（秒）',
+        message: strings.syncTimeoutSeconds,
         excludeFromSemantics: true,
         child: TextFormField(
           key: const ValueKey('subscription-sync-timeout'),
@@ -179,8 +180,8 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submit(),
-          decoration: const InputDecoration(
-            hintText: '同步超时（秒）',
+          decoration: InputDecoration(
+            hintText: strings.syncTimeoutSeconds,
             errorMaxLines: 2,
           ),
           validator: (value) {
@@ -189,7 +190,7 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
                 LibrarySubscriptionOptions.isTimeout(seconds)) {
               return null;
             }
-            return '同步超时须介于 5 和 300 秒之间。';
+            return strings.synchronizationTimeoutMustBeBetween5;
           },
         ),
       ),
@@ -200,7 +201,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
         label: 'User-Agent',
         showLabel: false,
         value: _agent,
-        helper: widget.presetsUnavailable ? '预设读取失败，仍可自定义。' : null,
+        helper: widget.presetsUnavailable
+            ? strings.presetReadingFailedButStillSelf
+            : null,
         items: [
           for (final preset in _presets.entries)
             DropdownMenuItem(
@@ -216,13 +219,13 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-          const DropdownMenuItem(value: '', child: Text('自定义')),
+          DropdownMenuItem(value: '', child: Text(strings.custom)),
         ],
         onChanged: (value) => setState(() => _agent = value),
       ),
       if (_agent.isEmpty)
         AckwrapField(
-          label: '自定义 User-Agent',
+          label: strings.customUserAgent,
           showLabel: false,
           child: TextFormField(
             key: const ValueKey('subscription-custom-agent'),
@@ -232,14 +235,14 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
             enableSuggestions: false,
             enableIMEPersonalizedLearning: false,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              hintText: '自定义 User-Agent',
+            decoration: InputDecoration(
+              hintText: strings.customUserAgent,
               errorMaxLines: 2,
             ),
             validator: (value) =>
                 LibrarySubscriptionOptions.isUserAgent(value ?? '')
                 ? null
-                : '请输入有效的 User-Agent。',
+                : strings.enterValidUserAgent,
           ),
         ),
       AckwrapFormColumns(
@@ -247,7 +250,7 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
         children: [
           _select<SubscriptionSyncMode>(
             id: 'subscription-sync-mode',
-            label: '周期',
+            label: strings.cycle,
             value: _mode,
             items: [
               for (final entry in _syncModes.entries)
@@ -258,13 +261,17 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
           time,
           _select<int>(
             id: 'subscription-sync-${monthly ? 'day' : 'weekday'}',
-            label: monthly ? '每月' : '每周',
+            label: monthly ? strings.monthly : strings.weekly,
             value: monthly ? _monthDay : _weekday,
             items: [
               for (var i = 1; i <= (monthly ? 31 : 7); i++)
                 DropdownMenuItem(
                   value: i,
-                  child: Text(monthly ? '$i 号' : subscriptionWeekdays[i - 1]),
+                  child: Text(
+                    monthly
+                        ? strings.text2(i.toString())
+                        : subscriptionWeekdays[i - 1],
+                  ),
                 ),
             ],
             onChanged: !weekly && !monthly
@@ -299,7 +306,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
       focusClose: true,
       reserveScrollbarSpace: true,
       panelKey: const ValueKey('subscription-dialog-panel'),
-      title: Text(_editing ? '编辑订阅' : '添加订阅'),
+      title: Text(
+        _editing ? strings.editSubscription : strings.addSubscription,
+      ),
       content: Form(
         key: _form,
         child: Column(
@@ -307,22 +316,25 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
           spacing: 12,
           children: [
             AckwrapField(
-              label: '订阅名称',
+              label: strings.subscriptionName,
               showLabel: false,
               child: TextFormField(
                 key: const ValueKey('subscription-name'),
                 controller: _name,
                 textInputAction: TextInputAction.next,
-                validator: (value) =>
-                    (value?.trim().isEmpty ?? true) ? '请输入订阅名称。' : null,
-                decoration: const InputDecoration(
-                  hintText: '名称',
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? strings.enterSubscriberName
+                    : null,
+                decoration: InputDecoration(
+                  hintText: strings.name,
                   errorMaxLines: 2,
                 ),
               ),
             ),
             AckwrapField(
-              label: _editing ? '替换订阅链接（可选）' : '订阅链接',
+              label: _editing
+                  ? strings.replaceSubscriptionLinksOptional
+                  : strings.subscriptionLinks,
               showLabel: false,
               child: TextFormField(
                 key: const ValueKey('subscription-url'),
@@ -338,7 +350,9 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
                 validator: _validateUrl,
                 onFieldSubmitted: hasOptions ? null : (_) => _submit(),
                 decoration: InputDecoration(
-                  hintText: _editing ? '留空保留原链接' : 'https://...',
+                  hintText: _editing
+                      ? strings.keepEmptyOriginalLink
+                      : 'https://...',
                   errorMaxLines: 2,
                 ),
               ),
@@ -351,23 +365,31 @@ class _SourceSubscriptionDialogState extends State<SourceSubscriptionDialog> {
         OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
           style: actionStyle,
-          child: const Text('取消'),
+          child: Text(strings.cancel),
         ),
         OutlinedButton(
           onPressed: _submit,
           style: actionStyle,
-          child: const Text('保存'),
+          child: Text(strings.save),
         ),
       ],
     );
   }
 }
 
-const _syncModes = {
-  SubscriptionSyncMode.off: '关闭自动同步',
-  SubscriptionSyncMode.daily: '每天',
-  SubscriptionSyncMode.weekly: '每周',
-  SubscriptionSyncMode.monthly: '每月',
+final _syncModes = {
+  SubscriptionSyncMode.off: strings.closeAutosync,
+  SubscriptionSyncMode.daily: strings.everyDay,
+  SubscriptionSyncMode.weekly: strings.weekly,
+  SubscriptionSyncMode.monthly: strings.monthly,
 };
 
-const subscriptionWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+final subscriptionWeekdays = [
+  strings.monday,
+  strings.tuesday,
+  strings.wednesday,
+  strings.thursday,
+  strings.friday,
+  strings.saturday,
+  strings.sunday,
+];

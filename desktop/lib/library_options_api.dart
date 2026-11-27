@@ -5,6 +5,7 @@ import 'node_groups_api.dart';
 import 'node_inspections_api.dart';
 import 'source_filter_rules_api.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 enum SubscriptionSyncMode { off, daily, weekly, monthly }
 
@@ -110,7 +111,9 @@ class LibraryOptionsApi {
   late final nodeGroups = NodeGroupsApi(_request);
   late final nodeInspections = NodeInspectionsApi(_request);
 
-  static const _invalidResponse = FormatException('来源管理响应格式有误。');
+  static final _invalidResponse = FormatException(
+    strings.sourceManagementResponseFormatWasWrong,
+  );
   static const _manualSource = 'manual://local';
   static final _protocol = RegExp(r'^[a-zA-Z0-9_-]{1,32}$');
   static final _invalidUid = RegExp(r'[/\\\x00-\x1f\x7f-\x9f]');
@@ -137,7 +140,10 @@ class LibraryOptionsApi {
       } when LibrarySubscriptionOptions.isUserAgent(value)) {
         presets[value] = (
           value: value,
-          label: libraryDisplayLabel(label, '预设 ${presets.length + 1}'),
+          label: libraryDisplayLabel(
+            label,
+            strings.preset((presets.length + 1).toString()),
+          ),
         );
       } else {
         throw _invalidResponse;
@@ -169,14 +175,16 @@ class LibraryOptionsApi {
             !LibrarySubscriptionOptions.isClockTime(time)) ||
         (mode == SubscriptionSyncMode.weekly && (day < 1 || day > 7)) ||
         (mode == SubscriptionSyncMode.monthly && (day < 1 || day > 31))) {
-      throw const FormatException('订阅设置无效。');
+      throw FormatException(strings.subscriptionSettingsNotValid);
     }
-    if (id != null && id <= 0) throw const FormatException('订阅编号无效。');
+    if (id != null && id <= 0) {
+      throw FormatException(strings.invalidSubscriptionId);
+    }
 
     final replacement = url == null ? null : normalizeSubscriptionUrl(url);
     if ((url != null && replacement == null) ||
         (id == null && replacement == null)) {
-      throw const FormatException('请输入有效的 HTTP 或 HTTPS 订阅链接。');
+      throw FormatException(strings.enterValidHttpOrHtpsSubscription2);
     }
     // PUT requires a full resource. Re-read hidden fields rather than returning
     // a URL to the form or overwriting expiry metadata from a completed sync.
@@ -216,14 +224,14 @@ class LibraryOptionsApi {
           'expire_at': final int expiry,
         } when url.isNotEmpty && interval >= 0) {
           if (url == _manualSource || status == 'syncing') {
-            throw StateError('不可修改本地来源或正在同步的订阅。');
+            throw StateError(strings.canNotModifyThisMessage);
           }
           return (url: url, interval: interval, expiry: expiry);
         }
         throw _invalidResponse;
       }
     }
-    throw StateError('订阅已不存在，请刷新后重试。');
+    throw StateError(strings.subscriptionNotFoundRefresh);
   }
 
   /// Lowercase only the scheme; reserializing can invalidate signed links.
@@ -249,11 +257,15 @@ class LibraryOptionsApi {
     } when total >= 0) {
       return LibraryNodeFacets(
         total: total,
-        protocols: _parseFacets(protocols, _protocol.hasMatch, '未知协议'),
+        protocols: _parseFacets(
+          protocols,
+          _protocol.hasMatch,
+          strings.unknownProtocol,
+        ),
         subscriptions: _parseFacets(
           subscriptions,
           (value) => (int.tryParse(value) ?? 0) > 0,
-          '未命名订阅',
+          strings.unnamedSubscription,
         ),
       );
     }
@@ -275,7 +287,7 @@ class LibraryOptionsApi {
         limit > 200 ||
         (subscriptionId != null && subscriptionId <= 0) ||
         (protocol.isNotEmpty && !_protocol.hasMatch(protocol))) {
-      throw const FormatException('节点筛选或分页参数无效。');
+      throw FormatException(strings.nodeFilterOrPageBreakParameters);
     }
     final filter = keyword.trim();
     final data = await _request(

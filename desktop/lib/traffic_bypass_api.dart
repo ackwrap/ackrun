@@ -1,19 +1,30 @@
 part of 'desktop_settings_api.dart';
 
 enum TrafficBypassKind {
-  process('process_name', '进程名称', 'easytier-core', '请输入有效的进程名称（最多 255 字节）。'),
-  networkInterface('interface', '网络接口', 'easytier-tun', '请输入 1–15 个有效接口名字符。'),
-  target('ip_cidr', '目标 IP/CIDR', '10.0.0.0/8', '请输入带前缀长度的 IPv4 或 IPv6 CIDR。'),
-  source(
-    'source_ip_cidr',
-    '来源 IP/CIDR',
-    '192.168.1.0/24',
-    '请输入带前缀长度的 IPv4 或 IPv6 CIDR。',
-  ),
-  domain('domain_suffix', '域名后缀', 'example.com', '请输入域名后缀，不含协议、端口或路径。');
+  process('process_name', 'easytier-core'),
+  networkInterface('interface', 'easytier-tun'),
+  target('ip_cidr', '10.0.0.0/8'),
+  source('source_ip_cidr', '192.168.1.0/24'),
+  domain('domain_suffix', 'example.com');
 
-  const TrafficBypassKind(this.wire, this.label, this.example, this.invalid);
-  final String wire, label, example, invalid;
+  const TrafficBypassKind(this.wire, this.example);
+  final String wire, example;
+
+  String get label => switch (this) {
+    process => strings.processName,
+    networkInterface => strings.networkInterface,
+    target => strings.objectiveIpCidr,
+    source => strings.sourceIpCidr,
+    domain => strings.domainSuffix,
+  };
+
+  String get invalid => switch (this) {
+    process => strings.enterValidProcessNameUpTo,
+    networkInterface => strings.enter115ValidInterfaceName,
+    target => strings.enterIpv4OrIpv6CidrWith,
+    source => strings.enterIpv4OrIpv6CidrWith,
+    domain => strings.enterDomainNameSuffixWithoutProtocol,
+  };
 }
 
 typedef TrafficBypassRule = ({

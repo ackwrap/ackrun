@@ -19,12 +19,12 @@ final _subscriptionTag = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _subscriptionTime = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
 
 String? validateRuleSubscriptionName(String name) =>
-    name.trim().isEmpty ? '请输入订阅名称。' : null;
+    name.trim().isEmpty ? strings.enterSubscriberName : null;
 
 String? validateRuleSubscriptionTag(String tag) =>
     tag.trim().isEmpty || _subscriptionTag.hasMatch(tag.trim())
     ? null
-    : 'Tag 只能包含字母、数字、连字符和下划线。';
+    : strings.tagCanOnlyContainLettersNumbers;
 
 String? validateRuleSubscriptionUrl(String url, {bool replacing = false}) {
   final text = url.trim();
@@ -36,20 +36,20 @@ String? validateRuleSubscriptionUrl(String url, {bool replacing = false}) {
           !RegExp(r'\s').hasMatch(text) &&
           !hasLibraryControlCharacters(text)
       ? null
-      : '请输入有效的 HTTP(S) 下载地址。';
+      : strings.enterValidHttpSDownloadAddress;
 }
 
 String? validateRuleSubscriptionTime(String value) =>
     value.trim().isEmpty || _subscriptionTime.hasMatch(value.trim())
     ? null
-    : '请输入时:分:秒，例如 04:00:00。';
+    : strings.enterMinutesSecondsEG04;
 
 String? validateRuleSubscriptionDay(String mode, int? day) {
   if (mode == 'weekly' && (day == null || day < 0 || day > 6)) {
-    return '请输入 0–6（0 为星期日）。';
+    return strings.enter060OnSunday;
   }
   if (mode == 'monthly' && (day == null || day < 1 || day > 31)) {
-    return '请输入 1–31。';
+    return strings.enter131;
   }
   return null;
 }
@@ -99,7 +99,9 @@ typedef RuleSubscriptionPreview = ({String json, bool partial});
 
 extension RuleSubscriptionsApi on RoutingApi {
   static const _subscriptionPath = ['rules', 'subscriptions'];
-  static const _invalid = ApiException('规则订阅接口响应格式不符。');
+  static final _invalid = ApiException(
+    strings.formatOfRuleSubscriptionInterfaceResponse,
+  );
 
   /// Metadata only. This neither downloads nor previews a subscription.
   Future<List<DesktopRouteSubscription>> listRuleSubscriptions() async {
@@ -160,7 +162,9 @@ extension RuleSubscriptionsApi on RoutingApi {
   Future<RuleSubscriptionPreview> previewRuleSubscription(
     DesktopRouteSubscription existing,
   ) async {
-    if (!existing.canPreview) throw const ApiException('此格式没有 JSON 预览。');
+    if (!existing.canPreview) {
+      throw ApiException(strings.thisFormatDoesNotHaveJpon);
+    }
     final data = await _request('GET', [
       ..._subscriptionPath,
       '${existing.id}',
@@ -238,7 +242,7 @@ Map<String, Object?> _subscriptionBody(
   if (error != null ||
       !ruleSubscriptionFormats.contains(draft.format) ||
       !ruleSubscriptionSyncModes.contains(draft.syncMode)) {
-    throw ArgumentError(error ?? '规则订阅格式或周期无效。');
+    throw ArgumentError(error ?? strings.ruleSubscriptionFormatOrCycleNot);
   }
   return {
     'name': existing != null && name == existing.name ? stored!.name : name,
@@ -274,8 +278,11 @@ DesktopRouteSubscription _parseRuleSubscription(Object? data) {
     return DesktopRouteSubscription._(
       id: id,
       name: _unsafeSubscriptionName.hasMatch(rawName)
-          ? '规则订阅 #$id'
-          : libraryDisplayLabel(rawName, '规则订阅 #$id'),
+          ? strings.ruleSubscription(id.toString())
+          : libraryDisplayLabel(
+              rawName,
+              strings.ruleSubscription(id.toString()),
+            ),
       tag: validTag ? tag : '—',
       enabled: enabled,
       format: knownFormat ? format : '—',

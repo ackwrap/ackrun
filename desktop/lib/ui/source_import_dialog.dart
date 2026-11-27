@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../management_api.dart';
 import 'source_widgets.dart';
+import '../l10n/desktop_language.dart';
 
 class SourceImportDialog extends StatefulWidget {
   const SourceImportDialog({
@@ -78,14 +79,14 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (!_current || revision != _revision) return;
       if (text == null || text.trim().isEmpty) {
-        setState(() => _actionError = '剪贴板中没有可粘贴的文本。');
+        setState(() => _actionError = strings.clipboardDoesNotHavePastableText);
         return;
       }
       _input.text = text;
       _draftChanged();
     } catch (_) {
       if (_current && revision == _revision) {
-        setState(() => _actionError = '无法读取剪贴板。');
+        setState(() => _actionError = strings.readClipboardFailed);
       }
     } finally {
       if (_current) setState(() => _pasting = false);
@@ -112,7 +113,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
     } catch (_) {
       if (!_current || revision != _revision) return;
       setState(() {
-        _previewError = '无法解析，请检查粘贴内容后重试。';
+        _previewError = strings.canNotParseCheckPastingAnd;
         _previewing = false;
       });
     }
@@ -139,7 +140,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
       if (!_current) return;
       setState(() {
         _importing = false;
-        _actionError = '无法确认导入结果。请检查内容后重试，或关闭后核对本地节点源。';
+        _actionError = strings.couldNotConfirmImportResultsRetry;
       });
     }
   }
@@ -160,7 +161,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
           },
         },
         child: AckwrapDialog(
-          title: const Text('本地订阅导入'),
+          title: Text(strings.importLocalSubscription),
           size: AckwrapDialogSize.wide,
           panelKey: const ValueKey('local-import-panel'),
           closable: !_importing,
@@ -171,7 +172,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
             spacing: 12,
             children: [
               Text(
-                '支持 URI List、Clash YAML 和 sing-box JSON；按 UID 追加或更新。',
+                strings.supportsUriListClashYamlAnd,
                 style: theme.textTheme.bodySmall?.copyWith(color: t.secondary),
               ),
               Align(
@@ -183,13 +184,15 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                   children: [
                     AckwrapActionButton(
                       key: const ValueKey('local-import-clear'),
-                      label: '清空',
+                      label: strings.clear2,
                       icon: Icons.delete_outline_rounded,
                       onPressed: !_importing && _hasContent ? _clear : null,
                     ),
                     AckwrapActionButton(
                       key: const ValueKey('local-import-preview-action'),
-                      label: _previewing ? '预览中…' : '节点预览',
+                      label: _previewing
+                          ? strings.previewing
+                          : strings.nodePreview,
                       icon: Icons.data_object_rounded,
                       onPressed: !_importing && !_previewing && _hasContent
                           ? _requestPreview
@@ -197,7 +200,9 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                     ),
                     AckwrapActionButton(
                       key: const ValueKey('local-import-submit'),
-                      label: _importing ? '导入中…' : '导入节点',
+                      label: _importing
+                          ? strings.importing
+                          : strings.importNodes,
                       icon: Icons.upload_outlined,
                       onPressed:
                           !_importing && !_pasting && (_preview?.count ?? 0) > 0
@@ -235,7 +240,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
           actions: [
             AckwrapActionButton(
               key: const ValueKey('local-import-close'),
-              label: '关闭',
+              label: strings.close,
               onPressed: _importing ? null : () => Navigator.of(context).pop(),
             ),
           ],
@@ -251,7 +256,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
       children: [
         Positioned.fill(
           child: Semantics(
-            label: '本地订阅内容',
+            label: strings.localSubscription,
             child: TextField(
               key: const ValueKey('local-import-input'),
               focusNode: _inputFocus,
@@ -269,8 +274,8 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
               onChanged: (_) => _draftChanged(),
               decoration: InputDecoration(
                 hintText: _hasContent && !_showOriginal
-                    ? '已粘贴内容，原文已隐藏。'
-                    : '粘贴 URI / Clash YAML / sing-box JSON',
+                    ? strings.pasteContentsOriginalsHidden
+                    : strings.pasteUriClashYamlSingBox,
                 contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 52),
               ),
             ),
@@ -286,12 +291,14 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
             children: [
               AckwrapActionButton(
                 key: const ValueKey('local-import-paste'),
-                label: '粘贴',
+                label: strings.paste,
                 icon: Icons.content_paste_outlined,
                 onPressed: _pasting || _importing ? null : _paste,
               ),
               AckwrapActionButton(
-                label: _showOriginal ? '隐藏原文' : '编辑原文',
+                label: _showOriginal
+                    ? strings.hideOriginal
+                    : strings.editOriginal,
                 onPressed: _importing
                     ? null
                     : () {
@@ -326,10 +333,10 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
             liveRegion: true,
             child: Text(
               _previewing
-                  ? '正在解析…'
+                  ? strings.parsing
                   : preview != null
-                  ? '已识别 ${preview.count} 个节点'
-                  : _previewError ?? '粘贴后自动解析',
+                  ? strings.nodesIdentified(preview.count.toString())
+                  : _previewError ?? strings.automaticParsingAfterPasting,
               style: style?.copyWith(
                 color: _previewError == null ? t.text : t.error,
               ),
@@ -356,7 +363,7 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                         children: [
                           Expanded(
                             child: AckwrapFlagText(
-                              sourceLabel(item.name, '未命名节点'),
+                              sourceLabel(item.name, strings.unnamedNode),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -369,7 +376,8 @@ class _SourceImportDialogState extends State<SourceImportDialog> {
                 },
               ),
             ),
-          if ((preview?.count ?? 0) > 50) Text('仅预览前 50 个节点。', style: style),
+          if ((preview?.count ?? 0) > 50)
+            Text(strings.only50NodesBeforePreview, style: style),
         ],
       ),
     );

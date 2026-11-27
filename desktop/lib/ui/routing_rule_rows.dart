@@ -1,45 +1,46 @@
 part of 'routing_page.dart';
 
 String _manualTypeLabel(ManualRouteType type) => switch (type) {
-  ManualRouteType.domain => '完整域名',
-  ManualRouteType.domainSuffix => '域名后缀',
-  ManualRouteType.domainKeyword => '域名关键词',
+  ManualRouteType.domain => strings.fullDomainName,
+  ManualRouteType.domainSuffix => strings.domainSuffix,
+  ManualRouteType.domainKeyword => strings.domainNameKeywords,
   ManualRouteType.ipCidr => 'IP CIDR',
-  ManualRouteType.processName => '进程名称',
+  ManualRouteType.processName => strings.processName,
   ManualRouteType.geoIp => 'GeoIP',
   ManualRouteType.geoSite => 'GeoSite',
-  ManualRouteType.ruleSet => '规则集',
-  ManualRouteType.mixed => '混合规则',
+  ManualRouteType.ruleSet => strings.ruleSets,
+  ManualRouteType.mixed => strings.mixedRules,
 };
 
-String _ruleName(DesktopRouteRule rule) => rule.isFinal ? '最终策略' : rule.name;
+String _ruleName(DesktopRouteRule rule) =>
+    rule.isFinal ? strings.finalStrategy : rule.name;
 
 String _ruleTypeLabel(DesktopRouteRule rule) {
-  if (rule.isFinal) return '最终规则';
+  if (rule.isFinal) return strings.finalRules;
   if (ManualRouteType.fromWireName(rule.ruleType) case final type?) {
     return _manualTypeLabel(type);
   }
   return switch (rule.ruleType) {
-    'source_ip_cidr' => '设备规则（DNS 跟随）',
-    '' => '未知类型',
+    'source_ip_cidr' => strings.deviceRulesDnsFollow,
+    '' => strings.unknownType,
     final type => type,
   };
 }
 
 String _ruleActionLabel(String outbound) => switch (outbound) {
-  'direct' => '直连 direct',
-  'block' => '阻断 block',
-  'proxy' => '策略 proxy',
-  'bypass' => '内核绕过 bypass',
-  'reject' => '阻断 reject',
-  '' => '未知动作',
+  'direct' => strings.direct3,
+  'block' => strings.block,
+  'proxy' => strings.policy,
+  'bypass' => strings.kernelBypassingBypass,
+  'reject' => strings.interrupt,
+  '' => strings.unknownActions,
   _ => outbound,
 };
 
 String _readOnlyLabel(DesktopRouteRule rule) {
-  if (rule.isSystemRule) return '系统 · 只读';
-  if (rule.isDeviceRule) return '设备保护 · 只读';
-  return '高级 · 只读';
+  if (rule.isSystemRule) return strings.systemReadOnly;
+  if (rule.isDeviceRule) return strings.deviceProtectionReadOnly;
+  return strings.advancedReadOnly;
 }
 
 final _ruleMac = RegExp(
@@ -48,28 +49,38 @@ final _ruleMac = RegExp(
 );
 
 String _tableRuleType(DesktopRouteRule rule) {
-  if (!rule.isDeviceRule) return rule.isFinal ? '最终规则' : rule.ruleType;
+  if (!rule.isDeviceRule) {
+    return rule.isFinal ? strings.finalRules : rule.ruleType;
+  }
   final macs = rule.values.any(_ruleMac.hasMatch);
   final ips = rule.values.any((value) => !_ruleMac.hasMatch(value));
-  final identity = [if (macs) 'MAC', if (ips) 'IP/CIDR'].join(' 或 ');
-  return '设备${identity.isEmpty ? '' : ' $identity'} · DNS 跟随';
+  final identity = [if (macs) 'MAC', if (ips) 'IP/CIDR'].join(strings.or);
+  return strings.deviceDnsFollow(
+    (identity.isEmpty ? '' : ' $identity').toString(),
+  );
 }
 
 String _matchSummary(DesktopRouteRule rule) {
-  if (rule.isFinal) return '未匹配流量';
+  if (rule.isFinal) return strings.noFlowMatching;
   if (!rule.isDeviceRule) {
-    return rule.values.isEmpty ? '无匹配值' : rule.values.join(', ');
+    return rule.values.isEmpty
+        ? strings.noMatchingValue
+        : rule.values.join(', ');
   }
   final macs = rule.values.where(_ruleMac.hasMatch);
   final ips = rule.values.where((value) => !_ruleMac.hasMatch(value));
   final identity = [
     if (macs.isNotEmpty) 'MAC: ${macs.join(', ')}',
     if (ips.isNotEmpty) 'IP/CIDR: ${ips.join(', ')}',
-  ].join(' 或 ');
+  ].join(strings.or);
   return [
-    identity.isEmpty ? '无设备匹配值' : '$identity（任一命中）',
+    identity.isEmpty
+        ? strings.noDeviceMatchingValue
+        : strings.anyHits(identity.toString()),
     if (rule.directDomains.isNotEmpty)
-      '直连还需命中域名白名单（${rule.directDomains.length} 项）',
+      strings.directlineStillNeedsToHitDomain(
+        rule.directDomains.length.toString(),
+      ),
   ].join(' · ');
 }
 
@@ -96,14 +107,14 @@ class _RoutingTable extends StatelessWidget {
 
   // The deployed fixed-layout column widths sum to 1200 px; a narrower
   // desktop viewport scrolls instead of compressing cells or pinning actions.
-  static const _columns = [
-    ('排序', 96),
-    ('名称', 176),
-    ('类型', 144),
-    ('匹配值', 288),
-    ('命中后动作', 128),
-    ('状态', 80),
-    ('操作', 288),
+  static final _columns = [
+    (strings.sort, 96),
+    (strings.name, 176),
+    (strings.typeLabel, 144),
+    (strings.matchValue, 288),
+    (strings.actionAfterHit, 128),
+    (strings.status, 80),
+    (strings.operation, 288),
   ];
 
   Key _rowKey(int index) => ValueKey('routing-rule:${rows[index].$2.id}');
@@ -125,7 +136,9 @@ class _RoutingTable extends StatelessWidget {
           child: Text('#${position + 1}', style: TextStyle(color: t.tertiary)),
         ),
         if (rule.fixedOrder)
-          TableOrderLock(rule.isFinal ? '固定在末位' : '固定在首位')
+          TableOrderLock(
+            rule.isFinal ? strings.stretchToBottom : strings.stapleInFirst,
+          )
         else if (sort case final controller?)
           TableOrderGrip(
             key: ValueKey('routing-order:${rule.id}'),
@@ -164,7 +177,7 @@ class _RoutingTable extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: Text(
-                '系统默认',
+                strings.systemDefault,
                 style: TextStyle(
                   fontSize: 10,
                   height: 1.3,
@@ -206,11 +219,11 @@ class _RoutingTable extends StatelessWidget {
       message: !rule.canEdit
           ? _readOnlyLabel(rule)
           : rule.enabled
-          ? '停用规则'
-          : '启用规则',
+          ? strings.disableRule
+          : strings.enableRule,
       child: AckwrapActionButton(
         key: rule.canEdit ? ValueKey('routing-toggle:${rule.id}') : null,
-        label: rule.enabled ? '启用' : '停用',
+        label: rule.enabled ? strings.enable : strings.disable,
         size: AckwrapButtonSize.row,
         variant: rule.enabled
             ? AckwrapButtonVariant.successAction
@@ -229,7 +242,7 @@ class _RoutingTable extends StatelessWidget {
       if (rule.canEdit)
         AckwrapActionButton(
           key: ValueKey('routing-edit:${rule.id}'),
-          label: '编辑',
+          label: strings.edit,
           icon: Icons.edit_outlined,
           size: AckwrapButtonSize.row,
           onPressed: onEdit == null ? null : () => onEdit!(rule),
@@ -237,7 +250,7 @@ class _RoutingTable extends StatelessWidget {
       if (rule.canEditStrategy)
         AckwrapActionButton(
           key: ValueKey('routing-edit-strategy:${rule.id}'),
-          label: '编辑策略',
+          label: strings.editPolicy,
           icon: Icons.tune,
           size: AckwrapButtonSize.row,
           onPressed: onEditStrategy == null
@@ -247,7 +260,7 @@ class _RoutingTable extends StatelessWidget {
       if (rule.canDelete)
         AckwrapActionButton(
           key: ValueKey('routing-delete:${rule.id}'),
-          label: '删除',
+          label: strings.delete,
           icon: Icons.delete_outline,
           size: AckwrapButtonSize.row,
           variant: AckwrapButtonVariant.dangerAction,
@@ -255,7 +268,7 @@ class _RoutingTable extends StatelessWidget {
         ),
       AckwrapActionButton(
         key: ValueKey('routing-details:${rule.id}'),
-        label: '查看',
+        label: strings.view,
         icon: Icons.visibility_outlined,
         size: AckwrapButtonSize.row,
         onPressed: () => onDetails(rule),
@@ -390,16 +403,16 @@ class _RoutingRuleCard extends StatelessWidget {
                         Row(
                           spacing: 7,
                           children: [
-                            label('匹配'),
+                            label(strings.match),
                             Expanded(child: match),
                           ],
                         ),
                         Row(
                           spacing: 7,
                           children: [
-                            label('动作'),
+                            label(strings.actions),
                             Expanded(child: action),
-                            label('状态'),
+                            label(strings.status),
                             status,
                           ],
                         ),
@@ -433,7 +446,7 @@ class _RuleDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = rule.isFinal
-        ? '未匹配流量'
+        ? strings.noFlowMatching
         : rule.values.isEmpty
         ? '—'
         : rule.values.join('\n');
@@ -474,7 +487,7 @@ class _RuleDetails extends StatelessWidget {
       size: AckwrapDialogSize.large,
       panelKey: const ValueKey('routing-rule-detail-panel'),
       title: AckwrapFlagText(
-        '规则详情：${_ruleName(rule)}',
+        strings.detailsOfRules((_ruleName(rule)).toString()),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -490,23 +503,35 @@ class _RuleDetails extends StatelessWidget {
             columnGap: 16,
             rowGap: 16,
             children: [
-              field('类型', rule.isFinal ? '最终规则' : rule.ruleType, mono: true),
-              field('命中后动作', rule.outbound, mono: true),
-              field('状态', rule.enabled ? '启用' : '停用'),
-              field('排序 / 反向', '${rule.priority} / ${rule.invert ? '是' : '否'}'),
+              field(
+                strings.typeLabel,
+                rule.isFinal ? strings.finalRules : rule.ruleType,
+                mono: true,
+              ),
+              field(strings.actionAfterHit, rule.outbound, mono: true),
+              field(
+                strings.status,
+                rule.enabled ? strings.enable : strings.disable,
+              ),
+              field(
+                strings.sortReverse,
+                '${rule.priority} / ${rule.invert ? strings.yes2 : strings.yes}',
+              ),
             ],
           ),
-          field('匹配值', values, mono: true, long: true),
+          field(strings.matchValue, values, mono: true, long: true),
           if (rule.directDomains.isNotEmpty)
             field(
-              '直连域名白名单',
+              strings.directDomainNameWhiteList,
               rule.directDomains.join('\n'),
               mono: true,
               long: true,
             ),
           if (!rule.canEdit)
             Text(
-              '${_readOnlyLabel(rule)}，在桌面端不可修改。',
+              strings.whichCannotBeModifiedOnDesktop(
+                (_readOnlyLabel(rule)).toString(),
+              ),
               style: theme.textTheme.bodySmall?.copyWith(color: t.tertiary),
             ),
         ],

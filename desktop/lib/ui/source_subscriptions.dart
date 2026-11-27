@@ -10,6 +10,7 @@ import 'source_import_dialog.dart';
 import 'source_subscription_dialog.dart';
 import 'source_widgets.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'source_subscription_rows.dart';
 
@@ -262,16 +263,16 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         (item != null && (existing == null || !_canManage(existing)))) {
       AckwrapToastHost.show(
         context,
-        '订阅状态已变化，请刷新后重试。',
+        strings.subscriptionStatusHasChangedRefreshAnd,
         kind: AckwrapToastKind.error,
       );
       return;
     }
     var startsSync = draft.url != null;
     await _write(
-      working: '正在保存订阅…',
-      success: '订阅已保存。',
-      failure: '无法保存订阅，请核对链接与同步设置后重试。',
+      working: strings.savingSubscriptions,
+      success: strings.subscriptionSavedNotice,
+      failure: strings.canNotSaveSubscriptionsCheckLink,
       request: () async {
         final options = draft.options;
         if (optionsApi != null && options != null) {
@@ -327,9 +328,14 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     AckwrapToastHost.show(
       context,
       !readBack
-          ? '后端已接收导入，但未能读回本地节点源，请刷新核对。'
-          : '已导入 ${result.imported} 个节点到手动节点库。'
-                '${result.hasWarning ? '部分自动分组未完成。' : ''}',
+          ? strings.backendHasReceivedImportButCannot
+          : strings.importedNodesToManualNodesLibrary(
+              result.imported.toString(),
+              (result.hasWarning
+                      ? strings.partialAutomaticGroupingNotComplete
+                      : '')
+                  .toString(),
+            ),
       kind: readBack ? AckwrapToastKind.success : AckwrapToastKind.error,
     );
   }
@@ -343,16 +349,20 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       context,
       (context) => AckwrapDialog(
         size: AckwrapDialogSize.small,
-        title: Text(local ? '清空本地节点？' : '删除订阅？'),
+        title: Text(
+          local ? strings.emptyLocalNodes2 : strings.deleteSubscriptions2,
+        ),
         content: Text(
           local
-              ? '将删除本地节点源中的所有节点，保留来源本身。此操作不可撤销。'
-              : '将删除「${sourceLabel(item.name, '此订阅')}」及其节点。此操作不可撤销。',
+              ? strings.allNodesInLocalNodeSource
+              : strings.deleteAndItsNodesThisOperation(
+                  (sourceLabel(item.name, strings.subscription)).toString(),
+                ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             style: ackwrapButtonStyle(
@@ -360,7 +370,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
               variant: AckwrapButtonVariant.danger,
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(local ? '确认清空' : '确认删除'),
+            child: Text(
+              local ? strings.makeSureItSEmpty : strings.confirmDelete,
+            ),
           ),
         ],
       ),
@@ -373,15 +385,19 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         (local ? !_canClearLocal(existing) : !_canManage(existing))) {
       AckwrapToastHost.show(
         context,
-        '订阅状态已变化，请刷新后重试。',
+        strings.subscriptionStatusHasChangedRefreshAnd,
         kind: AckwrapToastKind.error,
       );
       return;
     }
     await _write(
-      working: local ? '正在清空本地节点…' : '正在删除订阅…',
-      success: local ? '本地节点已清空。' : '订阅已删除。',
-      failure: local ? '无法确认本地节点清空，请刷新后核对。' : '无法删除订阅，请重试。',
+      working: local
+          ? strings.clearingLocalNodes
+          : strings.deletingSubscriptions,
+      success: local ? strings.localNodeEmpty : strings.subscriptionsDeleted,
+      failure: local
+          ? strings.clearLocalNodesUnconfirmed
+          : strings.canNotDeleteSubscriptionsTryAgain,
       request: () => local
           ? api.clearLocalSubscription(item.id)
           : api.deleteSubscription(item.id),
@@ -403,9 +419,9 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         .toList();
     if (targets.isEmpty || targets.any((item) => !_isAvailable(item))) return;
     await _write(
-      working: '正在提交同步请求…',
-      success: '已提交后台同步请求，可刷新查看进度。',
-      failure: '无法提交同步请求，请重试。',
+      working: strings.submittingSynchronizationRequest,
+      success: strings.backstageSyncRequestHasBeenSubmitted,
+      failure: strings.canNotSubmitSynchronousRequestTry,
       request: () => widget.api.syncSubscriptions(id: id),
       onAccepted: () {
         for (final item in targets) {
@@ -437,11 +453,13 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         remote.isNotEmpty &&
         remote.every(_isAvailable);
     final status = Tooltip(
-      message:
-          '${remote.length} 个订阅来源'
-          '${manualCount == 0 ? '' : ' · $manualCount 个手动节点'}',
+      message: strings.subscriptionsFrom(
+        remote.length.toString(),
+        (manualCount == 0 ? '' : strings.manualNodes(manualCount.toString()))
+            .toString(),
+      ),
       child: Text(
-        _action ?? '管理外部订阅源，用于从第三方订阅同步节点',
+        _action ?? strings.managesExternalSubscriptionSourcesForSubscriptions,
         style: theme.textTheme.bodySmall?.copyWith(
           color: t.secondary,
           fontSize: 14,
@@ -473,7 +491,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         AckwrapIconAction(
-          label: '添加订阅',
+          label: strings.addSubscription,
           icon: Icons.add_rounded,
           width: 43,
           iconSize: 17,
@@ -486,13 +504,17 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
               : null,
         ),
         action(
-          '同步所有订阅',
+          strings.synchroniseAllSubscriptions,
           Icons.refresh_rounded,
           canSyncAll ? () => _sync(null) : null,
         ),
-        action('本地订阅导入', Icons.upload_outlined, _canWrite ? _openImport : null),
+        action(
+          strings.importLocalSubscription,
+          Icons.upload_outlined,
+          _canWrite ? _openImport : null,
+        ),
         AckwrapIconAction(
-          label: '刷新订阅',
+          label: strings.refreshSubscriptions,
           icon: Icons.refresh,
           variant: AckwrapButtonVariant.ghost,
           onPressed: _loading ? null : _refreshPage,
@@ -541,15 +563,17 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                   ),
                   if (_readFailed)
                     AckwrapNotice(
-                      message: items.isEmpty ? '无法读取订阅。' : '无法读取最新订阅，以下为上次结果。',
+                      message: items.isEmpty
+                          ? strings.readSubscriptionsFailed
+                          : strings.readLatestSubscriptionsFailed,
                       isError: true,
-                      actionLabel: '重试',
+                      actionLabel: strings.tryAgain,
                       onAction: _refresh,
                     ),
                   if (_loading && items.isNotEmpty)
-                    const LinearProgressIndicator(
+                    LinearProgressIndicator(
                       minHeight: 2,
-                      semanticsLabel: '正在更新订阅',
+                      semanticsLabel: strings.updatingSubscriptions,
                     ),
                   if (items.isNotEmpty || !_readFailed)
                     _buildList(items, narrow: narrow),
@@ -596,16 +620,16 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     }
 
     return AckwrapTable(
-      columns: const [
-        ('名称', 154),
-        ('订阅链接', 174),
-        ('节点数', 70),
-        ('流量使用', 120),
-        ('到期时间', 84),
-        ('最后同步', 84),
-        ('同步周期', 139),
-        ('状态', 101),
-        ('操作', 174),
+      columns: [
+        (strings.name, 154),
+        (strings.subscriptionLinks, 174),
+        (strings.nodes2, 70),
+        (strings.flowUse, 120),
+        (strings.due3, 84),
+        (strings.lastSync, 84),
+        (strings.synchronizationCycle, 139),
+        (strings.status, 101),
+        (strings.operation, 174),
       ],
       minimumWidth: _subscriptionTableWidth,
       cardViewportWidth: 640,
@@ -621,7 +645,13 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       compactRow: (_, index) => row(index),
       empty: Padding(
         padding: EdgeInsets.symmetric(vertical: narrow ? 24 : 56),
-        child: Center(child: Text(_loading ? '正在读取订阅…' : '暂无订阅')),
+        child: Center(
+          child: Text(
+            _loading
+                ? strings.readingSubscriptions
+                : strings.noSubscriptionsAtPresent,
+          ),
+        ),
       ),
     );
   }

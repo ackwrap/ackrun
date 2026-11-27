@@ -8,6 +8,7 @@ import '../reorder_ids.dart';
 import 'source_widgets.dart';
 import 'table_row_reorder.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'dns_dialogs.dart';
 part 'dns_sections.dart';
@@ -25,7 +26,7 @@ class DnsPage extends StatefulWidget {
 
 typedef _DnsCommit = Future<void> Function(Future<void> Function(DnsApi) write);
 
-const _writeNotice = '写入后，本机 Ackwrap 可能自动协调核心配置。保存成功不代表运行核心已应用。';
+final _writeNotice = strings.afterWritingHostAckwrapMayAutomatically;
 
 class _DnsPageState extends State<DnsPage> {
   final _scroll = ScrollController();
@@ -117,7 +118,7 @@ class _DnsPageState extends State<DnsPage> {
         if (!mounted ||
             !identical(api, widget.api) ||
             revision != _readRevision) {
-          throw const DnsException('当前连接或数据已刷新，请关闭对话框后重新操作。');
+          throw DnsException(strings.currentConnectionOrDataHasBeen);
         }
         await write(api);
       }),
@@ -135,7 +136,7 @@ class _DnsPageState extends State<DnsPage> {
     String success,
   ) async {
     if (!_canWrite || _dialogs.isOpen) {
-      throw const DnsException('请等待当前 DNS 操作完成。');
+      throw DnsException(strings.waitForCurrentDnsOperationTo);
     }
     final api = widget.api;
     setState(() => _writing = true);
@@ -157,7 +158,13 @@ class _DnsPageState extends State<DnsPage> {
     bool enabled,
   ) async {
     try {
-      await _write(action, '$resource已${enabled ? '启用' : '停用'}。');
+      await _write(
+        action,
+        strings.already(
+          resource.toString(),
+          (enabled ? strings.enable : strings.disable).toString(),
+        ),
+      );
     } catch (error) {
       if (mounted) {
         AckwrapToastHost.show(
@@ -194,7 +201,7 @@ class _DnsPageState extends State<DnsPage> {
       }
       AckwrapToastHost.show(
         context,
-        '$resource顺序已保存。',
+        strings.sequenceSaved(resource.toString()),
         kind: AckwrapToastKind.success,
       );
     } catch (error) {
@@ -223,7 +230,7 @@ class _DnsPageState extends State<DnsPage> {
       rowsInIdOrder(snapshot, ids, (row) => row.id),
       (api) => api.reorderServers(snapshot, ids),
       (items) => _servers = items,
-      'DNS 服务器',
+      strings.dnsServers,
     );
   }
 
@@ -257,7 +264,7 @@ class _DnsPageState extends State<DnsPage> {
       rowsInIdOrder(snapshot, reordered, (row) => row.id),
       (api) => api.reorderRules(snapshot, reordered),
       (items) => _rules = items,
-      'DNS 规则',
+      strings.dnsRules2,
     );
   }
 
@@ -273,30 +280,32 @@ class _DnsPageState extends State<DnsPage> {
       loadDetours: widget.api.listDetours,
       preset: preset,
     ),
-    success: server == null ? 'DNS 服务器已添加。' : 'DNS 服务器已更新。',
+    success: server == null
+        ? strings.dnsServerHasBeenAdded
+        : strings.dnsServerHasBeenUpdated,
   );
 
   void _deleteServer(DnsServer server) => _openDialog(
     (commit) => _DnsDeleteDialog(
-      title: '删除 DNS 服务器',
+      title: strings.deleteDnsServer,
       target: _label(server.tag),
       onConfirm: () => commit((api) => api.deleteServer(server)),
     ),
-    success: 'DNS 服务器已删除。',
+    success: strings.dnsServerDeleted,
   );
 
   void _editHost([DnsHost? host]) => _openDialog(
     (commit) => _HostEditor(existing: host, commit: commit),
-    success: host == null ? 'Hosts 映射已添加。' : 'Hosts 映射已更新。',
+    success: host == null ? strings.hostsMapAdded : strings.hostsMapUpdated,
   );
 
   void _deleteHost(DnsHost host) => _openDialog(
     (commit) => _DnsDeleteDialog(
-      title: '删除 Hosts 映射',
+      title: strings.removeHostsMap,
       target: host.domain,
       onConfirm: () => commit((api) => api.deleteHost(host)),
     ),
-    success: 'Hosts 映射已删除。',
+    success: strings.hostsMapDeleted,
   );
 
   void _editRule(List<DnsServer> servers, [DnsRule? rule]) => _openDialog(
@@ -312,16 +321,18 @@ class _DnsPageState extends State<DnsPage> {
           1,
       commit: commit,
     ),
-    success: rule == null ? 'DNS 规则已添加。' : 'DNS 规则已更新。',
+    success: rule == null
+        ? strings.dnsRuleHasBeenAdded
+        : strings.dnsRulesHaveBeenUpdated,
   );
 
   void _deleteRule(DnsRule rule) => _openDialog(
     (commit) => _DnsDeleteDialog(
-      title: '删除 DNS 规则',
-      target: '规则 #${rule.id}',
+      title: strings.deleteDnsRule,
+      target: strings.rule2(rule.id.toString()),
       onConfirm: () => commit((api) => api.deleteRule(rule)),
     ),
-    success: 'DNS 规则已删除。',
+    success: strings.dnsRuleHasBeenDeleted,
   );
 
   Map<String, String>? _serverReferences(List<DnsServer> servers) {
@@ -332,22 +343,26 @@ class _DnsPageState extends State<DnsPage> {
       for (final server in servers)
         if (server.addressResolver.isNotEmpty &&
             server.addressResolver != server.tag)
-          server.addressResolver: '用作其他 DNS 服务器的地址解析器',
+          server.addressResolver: strings.addressParserForOtherDnsServers,
       for (final rule in rules)
-        if (!rule.hasLegacyOutbound) rule.server: '被 DNS 规则引用',
-      if (global.finalServer.isNotEmpty) global.finalServer: '用作默认服务器',
+        if (!rule.hasLegacyOutbound) rule.server: strings.quotedByDnsRules,
+      if (global.finalServer.isNotEmpty)
+        global.finalServer: strings.useAsDefaultServer,
       if (global.proxyFinalServer.isNotEmpty)
-        global.proxyFinalServer: '用作代理 DNS Final',
+        global.proxyFinalServer: strings.useAsAgentDnsFinancial,
     };
   }
 
   Widget _unavailable(String title) => _DnsCard(
     child: _reading
-        ? AckwrapEmptyState(message: '正在读取$title…', loading: true)
+        ? AckwrapEmptyState(
+            message: strings.reading2(title.toString()),
+            loading: true,
+          )
         : AckwrapNotice(
-            message: '无法读取$title，请检查本机连接或刷新重试。',
+            message: strings.couldNotReadCheckYourHost(title.toString()),
             isError: true,
-            actionLabel: '重试',
+            actionLabel: strings.tryAgain,
             onAction: _refresh,
           ),
   );
@@ -410,7 +425,7 @@ class _DnsPageState extends State<DnsPage> {
                 onExceptions: rules == null ? null : _showExceptions,
               )
             else
-              _unavailable('DNS 全局设置'),
+              _unavailable(strings.dnsGlobalSettings),
             if (servers != null)
               _ServerList(
                 servers: servers,
@@ -436,13 +451,13 @@ class _DnsPageState extends State<DnsPage> {
                           enabled: !server.enabled,
                           detour: server.detour,
                         ),
-                        'DNS 服务器',
+                        strings.dnsServers,
                         !server.enabled,
                       )
                     : null,
               )
             else
-              _unavailable('DNS 服务器'),
+              _unavailable(strings.dnsServers),
             if (hosts != null)
               _HostList(
                 hosts: hosts,
@@ -458,17 +473,17 @@ class _DnsPageState extends State<DnsPage> {
                           enabled: !host.enabled,
                           comment: host.comment,
                         ),
-                        'Hosts 映射',
+                        strings.hostsMap,
                         !host.enabled,
                       )
                     : null,
               )
             else
-              _unavailable('Hosts 静态映射'),
+              _unavailable(strings.hostsStaticMap),
             KeyedSubtree(
               key: _rulesAnchor,
               child: rules == null
-                  ? _unavailable('DNS 规则')
+                  ? _unavailable(strings.dnsRules2)
                   : _RuleList(
                       rules: rules,
                       servers: servers,
@@ -486,7 +501,7 @@ class _DnsPageState extends State<DnsPage> {
                                 server,
                                 !rule.enabled,
                               ),
-                              'DNS 规则',
+                              strings.dnsRules2,
                               !rule.enabled,
                             )
                           : null,
@@ -496,7 +511,9 @@ class _DnsPageState extends State<DnsPage> {
               LinearProgressIndicator(
                 minHeight: 2,
                 color: t.accent,
-                semanticsLabel: _sorting ? '正在保存 DNS 排序' : '正在刷新 DNS',
+                semanticsLabel: _sorting
+                    ? strings.savingDnsSorting
+                    : strings.refreshingDns,
               ),
           ],
         ),
@@ -505,5 +522,6 @@ class _DnsPageState extends State<DnsPage> {
   }
 }
 
-String _dnsWriteError(Object error) =>
-    error is DnsException ? error.message : '未确认 DNS 写入结果，请检查配置后刷新。';
+String _dnsWriteError(Object error) => error is DnsException
+    ? error.message
+    : strings.noDnsWritingConfirmedRefreshAfter;

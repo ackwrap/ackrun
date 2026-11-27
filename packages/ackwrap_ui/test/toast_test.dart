@@ -12,7 +12,15 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ackwrapTheme(brightness),
-          builder: (_, child) => AckwrapToastHost(key: host, child: child!),
+          builder: (_, child) => AckwrapToastHost(
+            key: host,
+            labelForKind: (kind) => switch (kind) {
+              AckwrapToastKind.success => '成功',
+              AckwrapToastKind.error => '失败',
+              AckwrapToastKind.info => '提示',
+            },
+            child: child!,
+          ),
           home: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,

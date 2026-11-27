@@ -2,39 +2,13 @@ part of 'configuration_page.dart';
 
 // Module colors are the deployed WebUI's 5% washes, 50% borders and badges.
 enum _PreviewModule {
-  log(ConfigModule.log, 'log', '日志', '未生成', 0x2b7fff, 0x51a2ff, 0x8ec5ff),
-  inbounds(
-    ConfigModule.inbounds,
-    'inbounds',
-    '入站',
-    '来自运行模式与本地监听设置',
-    0x00b8db,
-    0x00d3f2,
-    0x53eafd,
-  ),
-  outbounds(
-    ConfigModule.outbounds,
-    'outbounds',
-    '出站/策略组',
-    '来自节点、节点组、策略组',
-    0x00bc7d,
-    0x00d492,
-    0x5ee9b5,
-  ),
-  endpoints(
-    ConfigModule.endpoints,
-    'endpoints',
-    '端点',
-    'WireGuard 等 endpoint 类型节点',
-    0x00bba7,
-    0x00d5be,
-    0x46ecd5,
-  ),
+  log(ConfigModule.log, 'log', 0x2b7fff, 0x51a2ff, 0x8ec5ff),
+  inbounds(ConfigModule.inbounds, 'inbounds', 0x00b8db, 0x00d3f2, 0x53eafd),
+  outbounds(ConfigModule.outbounds, 'outbounds', 0x00bc7d, 0x00d492, 0x5ee9b5),
+  endpoints(ConfigModule.endpoints, 'endpoints', 0x00bba7, 0x00d5be, 0x46ecd5),
   routingRules(
     ConfigModule.routingRules,
     'route.rules',
-    '路由规则',
-    '来自规则管理和策略组绑定',
     0xfe9a00,
     0xffb900,
     0xffd230,
@@ -42,27 +16,15 @@ enum _PreviewModule {
   ruleSets(
     ConfigModule.ruleSets,
     'route.rule_set',
-    '规则集',
-    '来自 Geo/规则订阅自动生成',
     0xff6900,
     0xff8904,
     0xffb86a,
   ),
-  dns(
-    ConfigModule.dnsServers,
-    'dns',
-    'DNS',
-    '未启用',
-    0x8e51ff,
-    0xa684ff,
-    0xc4b4ff,
-  ),
-  ntp(ConfigModule.ntp, 'ntp', 'NTP', '未启用', 0xf6339a, 0xfb64b6, 0xfda5d5),
+  dns(ConfigModule.dnsServers, 'dns', 0x8e51ff, 0xa684ff, 0xc4b4ff),
+  ntp(ConfigModule.ntp, 'ntp', 0xf6339a, 0xfb64b6, 0xfda5d5),
   experimental(
     ConfigModule.experimental,
     'experimental',
-    '实验功能',
-    'Clash API / Cache File',
     0x62748e,
     0x90a1b9,
     0xcad5e2,
@@ -71,23 +33,22 @@ enum _PreviewModule {
   const _PreviewModule(
     this.module,
     this.jsonKey,
-    this.label,
-    this.description,
     this.wash,
     this.line,
     this.badge,
   );
 
   final ConfigModule module;
-  final String jsonKey, label, description;
+  final String jsonKey;
   final int wash, line, badge;
 
   int count(ConfigGenerationPreview preview) => preview.counts[module] ?? 0;
 
   String detail(ConfigGenerationPreview preview) => switch (this) {
     log when preview.logLevel != null => 'level=${preview.logLevel}',
-    dns when count(preview) > 0 =>
-      '${preview.counts[ConfigModule.dnsRules] ?? 0} 条 DNS 规则',
+    dns when count(preview) > 0 => strings.dnsRules(
+      (preview.counts[ConfigModule.dnsRules] ?? 0).toString(),
+    ),
     ntp => switch (data(preview)) {
       {'server': final String server} when server.isNotEmpty => server,
       _ => description,
@@ -97,6 +58,30 @@ enum _PreviewModule {
 
   Object? data(ConfigGenerationPreview preview) =>
       this == dns ? preview.config['dns'] : preview.moduleData(module);
+
+  String get label => switch (this) {
+    log => strings.logs,
+    inbounds => strings.inbound,
+    outbounds => strings.outboundsAndProxyGroups,
+    endpoints => strings.end,
+    routingRules => strings.routes,
+    ruleSets => strings.ruleSets,
+    dns => 'DNS',
+    ntp => 'NTP',
+    experimental => strings.experimentalFunctions,
+  };
+
+  String get description => switch (this) {
+    log => strings.ungenerated,
+    inbounds => strings.fromRunningModeAndLocalListening,
+    outbounds => strings.fromNodesNodesAndProxyGroups,
+    endpoints => strings.wireguardEtAlEndpointTypeNode,
+    routingRules => strings.fromRulesManagementAndProxyGroup,
+    ruleSets => strings.automaticallyGeneratedFromGeoRulesSubscription,
+    dns => strings.notEnabled,
+    ntp => strings.notEnabled,
+    experimental => 'Clash API / Cache File',
+  };
 }
 
 const _prettyJson = JsonEncoder.withIndent('  ');
@@ -162,7 +147,11 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
                   SizedBox(
                     height: 256,
                     child: Center(
-                      child: Text(widget.generating ? '生成中…' : '暂无配置预览'),
+                      child: Text(
+                        widget.generating
+                            ? strings.generating
+                            : strings.noConfigurationPreviewAvailable,
+                      ),
                     ),
                   ),
               ],
@@ -180,10 +169,14 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
-        Semantics(header: true, child: Text('模块化配置预览', style: text.titleSmall)),
-        const _ConfigCaption(
-          '每块对应最终 sing-box JSON 的一个顶层字段；生成结果会写入临时文件，由内嵌核心校验。',
+        Semantics(
+          header: true,
+          child: Text(
+            strings.modularConfigurationPreview,
+            style: text.titleSmall,
+          ),
         ),
+        _ConfigCaption(strings.eachBlockCorrespondsToTopField),
       ],
     );
     if (!valid && !invalid) return heading;
@@ -202,7 +195,7 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
           color: color,
         ),
         Text(
-          valid ? '校验通过' : '校验失败',
+          valid ? strings.verifyed : strings.validationFailed,
           style: text.bodyMedium?.copyWith(color: color, letterSpacing: 0),
         ),
       ],
@@ -254,7 +247,10 @@ class _ConfigPreviewPanelState extends State<_ConfigPreviewPanel> {
                     _previewFocus.requestFocus();
                     widget.onPreview!();
                   },
-            child: const Text('预览最终配置文件', textAlign: TextAlign.center),
+            child: Text(
+              strings.previewFinalProfile,
+              textAlign: TextAlign.center,
+            ),
           ),
         );
         final actions = Wrap(
@@ -431,7 +427,7 @@ class _ConfigModuleCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text(
                           count,
-                          semanticsLabel: '$count 项',
+                          semanticsLabel: strings.items(count.toString()),
                           style: badgeStyle,
                         ),
                       ),
@@ -453,7 +449,7 @@ class _ConfigModuleCard extends StatelessWidget {
                   width: copyWidth,
                   child: AckwrapActionButton(
                     key: ValueKey('config-module-copy-${module.jsonKey}'),
-                    label: '复制',
+                    label: strings.copy,
                     size: AckwrapButtonSize.table,
                     onPressed: () => onCopy(code),
                   ),
@@ -521,19 +517,20 @@ class _FinalConfigPreviewDialog extends StatelessWidget {
     final code = _prettyJson.convert(preview.config);
     return AckwrapDialog(
       panelKey: const ValueKey('config-preview-panel'),
-      title: const Text('最终配置文件（脱敏预览）'),
+      title: Text(strings.finalProfileDeSensitizationPreview),
       width: 1152,
       focusClose: true,
       headerActions: [
-        AckwrapActionButton(label: '复制预览', onPressed: () => onCopy(code)),
+        AckwrapActionButton(
+          label: strings.copyPreview,
+          onPressed: () => onCopy(code),
+        ),
       ],
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
-          const _ConfigCaption(
-            '这是已校验配置的只读详情。凭据已遮蔽，设备规则请在 WebUI 查看；不可作为 sing-box 配置使用。',
-          ),
+          _ConfigCaption(strings.thisReadOnlyDetailsOfVerified),
           SizedBox(
             height: MediaQuery.sizeOf(context).height * .68,
             child: _ConfigCodePreview(code: code),

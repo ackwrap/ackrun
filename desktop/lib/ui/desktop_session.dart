@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../ackwrap_api.dart';
 import '../management_api.dart';
 import '../workspace_request.dart';
+import '../l10n/desktop_language.dart';
 
 enum DesktopPage {
   overview,
@@ -24,13 +25,24 @@ enum DesktopPage {
 enum ConnectionStatus { checking, online, offline }
 
 enum ManagedMode {
-  proxy('代理模式', {'rule': '规则', 'global': '全局', 'direct': '直连'}),
-  inbound('入站模式', {'tun_mixed': 'TUN + Mixed', 'tun': 'TUN', 'mixed': 'Mixed'});
+  proxy,
+  inbound;
 
-  const ManagedMode(this.label, this.options);
+  const ManagedMode();
 
-  final String label;
-  final Map<String, String> options;
+  String get label => switch (this) {
+    proxy => strings.proxyMode,
+    inbound => strings.inboundMode,
+  };
+
+  Map<String, String> get options => switch (this) {
+    proxy => {
+      'rule': strings.rule,
+      'global': strings.global,
+      'direct': strings.direct,
+    },
+    inbound => {'tun_mixed': 'TUN + Mixed', 'tun': 'TUN', 'mixed': 'Mixed'},
+  };
 }
 
 class EndpointError implements Exception {
@@ -43,7 +55,7 @@ Uri parseDesktopEndpoint(String input) {
   final value = input.trim();
   final address = value.contains('://') ? value : 'http://$value';
   final uri = Uri.tryParse(address);
-  const invalid = EndpointError('请输入本机管理地址，例如 http://127.0.0.1:8080。');
+  final invalid = EndpointError(strings.enterManagementAddress);
   if (uri == null || uri.host.isEmpty) throw invalid;
 
   // The Uri object can normalize an explicitly entered default port away.
@@ -56,7 +68,7 @@ Uri parseDesktopEndpoint(String input) {
       ? hostAndPort.substring(hostAndPort.indexOf(']') + 1)
       : hostAndPort;
   if (!portPart.contains(':') || portPart.endsWith(':')) {
-    throw const EndpointError('请填写 Ackwrap 管理端口，例如 127.0.0.1:8080。');
+    throw EndpointError(strings.enterManagementPort);
   }
 
   try {
@@ -188,7 +200,7 @@ class DesktopSession extends ChangeNotifier {
       );
       _requestVisible(connection, includeConfig: true);
     } catch (_) {
-      _setupError = '无法使用当前连接设置，请检查管理地址和 Token 格式。';
+      _setupError = strings.couldNotUseCurrentConnectionSettings;
     }
     notifyListeners();
   }
@@ -382,7 +394,10 @@ class DesktopSession extends ChangeNotifier {
     if (latest == null ||
         !latest.isSelectable ||
         !latest.members.contains(member)) {
-      onOperation?.call((message: '策略组已更新，请重新选择成员。', succeeded: false));
+      onOperation?.call((
+        message: strings.proxyGroupHasBeenUpdatedRe,
+        succeeded: false,
+      ));
       return;
     }
     if (latest.selected != member) {
@@ -487,7 +502,7 @@ class DesktopSession extends ChangeNotifier {
       connection.status = ConnectionStatus.offline;
       connection.error = _errorMessage(
         error,
-        '无法读取本机 Ackwrap 状态，请确认服务已运行且管理端口正确。',
+        strings.unableToReadAckwrapStateConfirm,
       );
       connection.runtime = null;
       connection.config = null;
@@ -515,7 +530,10 @@ class DesktopSession extends ChangeNotifier {
     } catch (error) {
       if (!_current(connection)) return;
       connection.config = null;
-      connection.configError = _errorMessage(error, '读取活跃配置失败，请刷新重试。');
+      connection.configError = _errorMessage(
+        error,
+        strings.failedToReadActiveConfigurationRefresh,
+      );
     }
     notifyListeners();
   }
@@ -609,7 +627,10 @@ class DesktopSession extends ChangeNotifier {
     } catch (error) {
       if (!currentView()) return;
       connection.groups = null;
-      connection.groupsError = _errorMessage(error, '读取策略组失败，请刷新重试。');
+      connection.groupsError = _errorMessage(
+        error,
+        strings.readProxyGroupFailedRefreshRetry,
+      );
     }
     notifyListeners();
   }
@@ -631,7 +652,10 @@ class DesktopSession extends ChangeNotifier {
       connection.logsError = null;
     } catch (error) {
       if (!currentView()) return;
-      connection.logsError = _errorMessage(error, '读取日志历史失败，请刷新重试。');
+      connection.logsError = _errorMessage(
+        error,
+        strings.failedToReadLogHistoryRefresh,
+      );
     } finally {
       if (identical(connection.duringHistory, arrivedDuringHistory)) {
         connection.duringHistory = null;
@@ -650,7 +674,7 @@ class DesktopSession extends ChangeNotifier {
             throw const _StaleWrite();
           }
           await connection.api.runCoreAction(action);
-          message = '${write.label}成功。';
+          message = strings.successful(write.label.toString());
         case _DefaultConfigWrite():
           final api = configApi;
           if (api == null || !_isStopped(connection.runtime)) {
@@ -660,7 +684,7 @@ class DesktopSession extends ChangeNotifier {
           if (!_current(connection)) return;
           if (latest.hasConfig) throw const _StaleWrite();
           await api.generateDefaultConfig();
-          message = '默认配置已生成并选用，未启动核心。';
+          message = strings.defaultConfigurationWasGeneratedAndSelected;
         case _ProxyWrite(:final group, :final member):
           final latest = _findGroup(connection, group);
           // Leaving the page clears the visible cache, not an already
@@ -671,7 +695,7 @@ class DesktopSession extends ChangeNotifier {
             throw const _StaleWrite();
           }
           await connection.api.selectProxy(group, member);
-          message = '已切换策略组成员，未修改配置文件。';
+          message = strings.groupMembersHaveBeenSwitchedAnd;
         case _ModeWrite(:final mode, :final value):
           final api = _modeApi;
           if (api == null || !_isStopped(connection.runtime)) {
@@ -680,7 +704,7 @@ class DesktopSession extends ChangeNotifier {
           await (mode == ManagedMode.proxy
               ? api.setProxyMode(value)
               : api.setInboundMode(value));
-          message = '${write.label}已保存，下次启动核心时使用。';
+          message = strings.savedForNextCoreStart(write.label.toString());
         case _ClearLogsWrite(:final source):
           if (!isOnline) throw const _StaleWrite();
           connection.clearingLogs = source;
@@ -689,13 +713,19 @@ class DesktopSession extends ChangeNotifier {
           } finally {
             connection.clearingLogs = null;
           }
-          message = '已清空${source == LogSource.core ? '核心' : '应用'}日志。';
+          message = strings.logsHaveBeenCleared(
+            (source == LogSource.core ? strings.core : strings.apply)
+                .toString(),
+          );
       }
       succeeded = true;
     } on _StaleWrite {
-      message = '服务状态已变化，请刷新后重试。';
+      message = strings.serviceStatusHasChangedRefreshAnd;
     } catch (error) {
-      message = '${write.label}失败。${_errorMessage(error, '请查看日志或刷新后重试。')}';
+      message = strings.failed(
+        write.label.toString(),
+        (_errorMessage(error, strings.readLogOrRefreshItAgain)).toString(),
+      );
     }
     if (!_current(connection)) return;
 
@@ -717,7 +747,7 @@ class DesktopSession extends ChangeNotifier {
               connection.config?.hasConfig != true ||
               connection.config?.fileName != 'config.json')) {
         succeeded = false;
-        message = '未能确认默认配置已生成，请刷新后检查。';
+        message = strings.couldNotConfirmThatDefaultConfiguration;
       }
       if (_current(connection) && _showsGroups) {
         connection.pending.add(_Read.groups);
@@ -731,7 +761,9 @@ class DesktopSession extends ChangeNotifier {
       if (!_current(connection)) return;
       if (succeeded && modeValue(write.mode) != write.value) {
         succeeded = false;
-        message = '未能确认${write.label}，请刷新后检查。';
+        message = strings.couldNotConfirmRefreshPostCheck(
+          write.label.toString(),
+        );
       }
       await _readConfig(connection);
     } else if (write is _ClearLogsWrite) {
@@ -920,10 +952,12 @@ String _errorMessage(Object error, String fallback) {
   // Even server-supplied error summaries and FormatException strings can
   // include secrets. Only use locally authored messages.
   return switch (error) {
-    ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token。',
-    ApiException(statusCode: 404) => '未找到所需资源，请检查管理端口或服务版本。',
-    ApiException(statusCode: 409) => '当前请求与服务状态冲突，请刷新后重试。',
-    TimeoutException() => '本机服务响应超时，请稍后重试。',
+    ApiException(statusCode: 401 || 403) =>
+      strings.accessDeniedCheckTotokenInConnection,
+    ApiException(statusCode: 404) =>
+      strings.resourceRequirementsNotFoundCheckManagement,
+    ApiException(statusCode: 409) => strings.requestConflictsWithServiceState,
+    TimeoutException() => strings.thisServerHasRespondedLateAnd,
     _ => fallback,
   };
 }
@@ -941,10 +975,10 @@ class _CoreWrite implements _Write {
 
   @override
   String get label => switch (action) {
-    CoreAction.start => '启动核心',
-    CoreAction.stop => '停止核心',
-    CoreAction.restart => '重启核心',
-    CoreAction.reload => '重载配置',
+    CoreAction.start => strings.startCore,
+    CoreAction.stop => strings.stopCore,
+    CoreAction.restart => strings.restartCore,
+    CoreAction.reload => strings.reloadConfiguration,
   };
 }
 
@@ -952,7 +986,7 @@ class _DefaultConfigWrite implements _Write {
   const _DefaultConfigWrite();
 
   @override
-  String get label => '生成默认配置';
+  String get label => strings.generateDefaultConfig;
 }
 
 class _ProxyWrite implements _Write {
@@ -962,7 +996,7 @@ class _ProxyWrite implements _Write {
   final String member;
 
   @override
-  String get label => '切换策略组成员';
+  String get label => strings.toggleProxyGroupMembers;
 }
 
 class _ModeWrite implements _Write {
@@ -985,7 +1019,7 @@ class _ClearLogsWrite implements _Write {
   final LogSource source;
 
   @override
-  String get label => '清空日志';
+  String get label => strings.clearLogsNotice;
 }
 
 class _LogBuffer {

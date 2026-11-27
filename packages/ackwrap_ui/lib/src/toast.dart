@@ -10,10 +10,16 @@ enum AckwrapToastKind { success, error, info }
 /// Top-center, non-interactive feedback. Put it above the navigator so alerts
 /// from any page are placed consistently without resizing page content.
 class AckwrapToastHost extends StatefulWidget {
-  const AckwrapToastHost({super.key, required this.child, this.topOffset = 80});
+  const AckwrapToastHost({
+    super.key,
+    required this.child,
+    this.topOffset = 80,
+    this.labelForKind,
+  });
 
   final Widget child;
   final double topOffset;
+  final String Function(AckwrapToastKind kind)? labelForKind;
 
   /// Shows a toast in the nearest host, if the app has installed one.
   static void show(
@@ -124,7 +130,12 @@ class AckwrapToastHostState extends State<AckwrapToastHost> {
                               minWidth: math.min(width, 320.0),
                               maxWidth: width,
                             ),
-                            child: IntrinsicWidth(child: _ToastCard(entry)),
+                            child: IntrinsicWidth(
+                              child: _ToastCard(
+                                entry,
+                                widget.labelForKind?.call(entry.kind),
+                              ),
+                            ),
                           ),
                         ),
                     ],
@@ -147,16 +158,16 @@ class _ToastEntry {
 }
 
 class _ToastCard extends StatelessWidget {
-  const _ToastCard(this.entry);
+  const _ToastCard(this.entry, this.label);
 
   final _ToastEntry entry;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final (
-      label,
       icon,
       from,
       to,
@@ -166,7 +177,6 @@ class _ToastCard extends StatelessWidget {
       iconShadow,
     ) = switch (entry.kind) {
       AckwrapToastKind.success => (
-        '成功',
         Icons.check_rounded,
         const Color(0xff22c55e),
         const Color(0xff06b6d4),
@@ -176,7 +186,6 @@ class _ToastCard extends StatelessWidget {
         const Color(0x3d06b6d4),
       ),
       AckwrapToastKind.error => (
-        '失败',
         Icons.warning_amber_rounded,
         const Color(0xfffb7185),
         const Color(0xfff97316),
@@ -186,7 +195,6 @@ class _ToastCard extends StatelessWidget {
         const Color(0x40f97316),
       ),
       AckwrapToastKind.info => (
-        '提示',
         Icons.info_outline,
         t.dark ? const Color(0xffc87938) : const Color(0xff38bdf8),
         t.dark ? const Color(0xffac6029) : const Color(0xff8b5cf6),
@@ -283,17 +291,18 @@ class _ToastCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           spacing: 2,
                           children: [
-                            Text(
-                              label,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: ink,
-                                fontSize: 13,
-                                height: 18 / 13,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0,
-                                decoration: TextDecoration.none,
+                            if (label case final title?)
+                              Text(
+                                title,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: ink,
+                                  fontSize: 13,
+                                  height: 18 / 13,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0,
+                                  decoration: TextDecoration.none,
+                                ),
                               ),
-                            ),
                             Text(
                               entry.message,
                               style: theme.textTheme.bodyMedium?.copyWith(

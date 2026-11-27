@@ -92,8 +92,8 @@ class _ServerEditorState extends State<_ServerEditor> {
     label: label,
     value: value,
     choices: {
-      if (allowKeep) _keepStrategy: '保留未识别的原值',
-      '': '留空',
+      if (allowKeep) _keepStrategy: strings.keepUndetectedOriginalValue,
+      '': strings.leaveIt,
       for (final strategy in dnsStrategies) strategy: strategy,
     },
     onChanged: (next) => setState(() => onChanged(next)),
@@ -108,7 +108,7 @@ class _ServerEditorState extends State<_ServerEditor> {
     final types = ['udp', 'tcp', 'https', 'tls', 'quic', 'h3', 'local'];
     return _DnsChangeDialog(
       panelKey: const ValueKey('dns-server-panel'),
-      title: existing == null ? '新增 DNS 服务器' : '编辑 DNS 服务器',
+      title: existing == null ? strings.newDnsServer : strings.editDnsServers,
       form: _form,
       onSubmit: _save,
       content: _fields([
@@ -118,10 +118,14 @@ class _ServerEditorState extends State<_ServerEditor> {
           minColumnWidth: 130,
           children: [
             if (existing != null)
-              _dnsReadOnly('Tag', _label(existing.tag), focusable: true)
+              _dnsReadOnly(
+                strings.dnsTag,
+                _label(existing.tag),
+                focusable: true,
+              )
             else
               AckwrapField(
-                label: 'Tag',
+                label: strings.dnsTag,
                 child: TextFormField(
                   key: const ValueKey('dns-server-tag'),
                   initialValue: widget.preset?.$2,
@@ -131,7 +135,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                     return tag.isEmpty ||
                             tag.toLowerCase() == 'fakeip' ||
                             dnsSafeLabel(tag) == null
-                        ? '请输入有效的 Tag，不能使用保留的 fakeip。'
+                        ? strings.enterValidTagWhichCannotUse
                         : null;
                   },
                   onSaved: (value) => _tag = value!.trim(),
@@ -139,7 +143,7 @@ class _ServerEditorState extends State<_ServerEditor> {
               ),
             _dropdown<String>(
               key: const ValueKey('dns-server-type'),
-              label: '类型',
+              label: strings.typeLabel,
               value: _type,
               choices: {for (final type in types) type: type},
               onChanged: existing == null
@@ -147,10 +151,10 @@ class _ServerEditorState extends State<_ServerEditor> {
                   : null,
             ),
             if (_type == 'local')
-              _dnsReadOnly('地址', '系统解析器')
+              _dnsReadOnly(strings.address, strings.systemParser)
             else
               AckwrapField(
-                label: '地址',
+                label: strings.address,
                 child: TextFormField(
                   key: const ValueKey('dns-server-address'),
                   controller: _address,
@@ -163,10 +167,10 @@ class _ServerEditorState extends State<_ServerEditor> {
                         ? _type == 'https' || _type == 'h3'
                               ? 'resolver.example'
                               : '192.0.2.53'
-                        : '留空保留原地址',
+                        : strings.keepEmptyOriginalAddress,
                     helperText: existing == null
                         ? null
-                        : '当前：${existing.addressLabel}',
+                        : strings.current(existing.addressLabel.toString()),
                     helperMaxLines: 2,
                     errorMaxLines: 2,
                   ),
@@ -179,13 +183,15 @@ class _ServerEditorState extends State<_ServerEditor> {
                 ),
               ),
             AckwrapField(
-              label: 'Address Resolver',
+              label: strings.addressResolver,
               child: TextFormField(
                 key: const ValueKey('dns-server-address-resolver'),
                 initialValue: initialResolver,
                 decoration: InputDecoration(
-                  hintText: 'DNS Server Tag（可留空）',
-                  helperText: initialResolver == null ? '原值已隐藏；留空保留。' : null,
+                  hintText: strings.dnsServerTagAvailable,
+                  helperText: initialResolver == null
+                      ? strings.originalValueHiddenLeavingEmpty
+                      : null,
                   helperMaxLines: 2,
                   errorMaxLines: 2,
                 ),
@@ -220,16 +226,19 @@ class _ServerEditorState extends State<_ServerEditor> {
             ),
             _dropdown(
               key: const ValueKey('dns-server-detour-choice'),
-              label: 'Detour',
+              label: strings.detour,
               value: _detourChoice,
               choices: {
-                '': '默认出站',
+                '': strings.defaultOutbound,
                 'direct': 'direct',
                 'proxy': 'proxy',
                 for (final name in _detours) name: name,
                 if (_detourChoice != _customDetour)
-                  _detourChoice: _label(_detourChoice, empty: '默认出站'),
-                _customDetour: '自定义出站…',
+                  _detourChoice: _label(
+                    _detourChoice,
+                    empty: strings.defaultOutbound,
+                  ),
+                _customDetour: strings.customOutstations,
               },
               onChanged: (value) => setState(() => _detourChoice = value),
             ),
@@ -243,7 +252,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                 top: MediaQuery.sizeOf(context).width >= 768 ? 6 : 0,
               ),
               child: AckwrapCheckbox(
-                label: '启用',
+                label: strings.enable,
                 inline: true,
                 value: _enabled,
                 onChanged: canChangeEnabled
@@ -253,12 +262,13 @@ class _ServerEditorState extends State<_ServerEditor> {
             ),
           ],
         ),
-        const _DnsHint('地址解析器与 Address Strategy 仅用于域名地址，解析器留空时自动选择。'),
-        if (!canChangeEnabled) _DnsHint('$protectedBy，当前不能停用。'),
-        if (_detoursUnavailable) const _DnsHint('未能读取策略组，仍可使用默认出站或手动填写标签。'),
+        _DnsHint(strings.addressParserAndAddressStrategyOnly),
+        if (!canChangeEnabled)
+          _DnsHint(strings.cannotBeDisabledAtThisTime(protectedBy.toString())),
+        if (_detoursUnavailable) _DnsHint(strings.unableToReadPolicyGroupYou),
         if (_detourChoice == _customDetour)
           AckwrapField(
-            label: '自定义出站',
+            label: strings.customOutstations2,
             child: TextFormField(
               key: const ValueKey('dns-server-detour'),
               controller: _detour,
@@ -269,7 +279,7 @@ class _ServerEditorState extends State<_ServerEditor> {
                         dnsSafeLabel(detour) == null ||
                         detour == 'block' ||
                         detour == 'reject'
-                    ? '请填写有效的出站标签，不支持 block 或 reject。'
+                    ? strings.fillInValidCheckoutLabelDo
                     : null;
               },
             ),
@@ -311,18 +321,18 @@ class _HostEditorState extends State<_HostEditor> {
     final initialComment = dnsSafeLabel(existing?.comment ?? '');
     return _DnsChangeDialog(
       panelKey: const ValueKey('dns-host-panel'),
-      title: existing == null ? '新增 Hosts 映射' : '编辑 Hosts 映射',
+      title: existing == null ? strings.addHostsMap : strings.editHostsMap,
       form: _form,
       onSubmit: _save,
       content: _fields([
         _DnsFormField(
-          '精确域名',
-          help: '不支持通配符；国际化域名请填写 punycode。',
+          strings.accurateDomainName,
+          help: strings.wildcardsNotSupportedInternationalizedDomainNames,
           child: TextFormField(
             key: const ValueKey('dns-host-domain'),
             initialValue: existing?.domain,
-            decoration: const InputDecoration(
-              hintText: '例如 api.example.com',
+            decoration: InputDecoration(
+              hintText: strings.likeApiExampleCom,
               errorMaxLines: 2,
             ),
             validator: (value) => dnsHostDomainError(value!),
@@ -330,8 +340,8 @@ class _HostEditorState extends State<_HostEditor> {
           ),
         ),
         _DnsFormField(
-          '返回地址',
-          help: '每行一个 IPv4 或 IPv6，最多 16 个；也可用逗号分隔。',
+          strings.returnToAddress,
+          help: strings.oneIpv4OrIpv6UpTo,
           child: _DnsTextArea(
             fieldKey: const ValueKey('dns-host-addresses'),
             value: existing?.addresses.join('\n'),
@@ -343,17 +353,20 @@ class _HostEditorState extends State<_HostEditor> {
           ),
         ),
         AckwrapField(
-          label: '备注',
+          label: strings.remarks,
           child: TextFormField(
             key: const ValueKey('dns-host-comment'),
             initialValue: initialComment,
             decoration: InputDecoration(
-              hintText: '可选',
-              helperText: initialComment == null ? '原备注已隐藏；留空保留。' : null,
+              hintText: strings.optional,
+              helperText: initialComment == null
+                  ? strings.originalNoteHiddenItLeftBlank
+                  : null,
               errorMaxLines: 2,
             ),
-            validator: (value) =>
-                value!.trim().runes.length > 200 ? '备注不能超过 200 个字符。' : null,
+            validator: (value) => value!.trim().runes.length > 200
+                ? strings.remarksCannotExceed200Characters
+                : null,
             onSaved: (value) {
               final comment = value!.trim();
               _comment = comment.isEmpty && initialComment == null
@@ -363,7 +376,7 @@ class _HostEditorState extends State<_HostEditor> {
           ),
         ),
         AckwrapCheckbox(
-          label: '保存后启用此映射',
+          label: strings.enableThisMapAfterSaving,
           inline: true,
           value: _enabled,
           onChanged: (value) => setState(() => _enabled = value),
@@ -451,7 +464,7 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
           key: ValueKey(
             first ? 'dns-rule-condition' : 'dns-rule-condition:${match.id}',
           ),
-          label: '匹配条件',
+          label: strings.matchingConditions,
           value: match.condition,
           choices: {
             for (final item in dnsRuleConditions)
@@ -465,7 +478,7 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
       if (_matches.length > 1)
         AckwrapIconAction(
           key: ValueKey('dns-rule-remove:${match.id}'),
-          label: '移除此匹配条件',
+          label: strings.removeThisMatchingCondition,
           icon: Icons.remove_circle_outline,
           onPressed: () => setState(() => _matches.remove(match)),
         ),
@@ -474,23 +487,23 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
 
   Widget _matchValues(_DnsMatchDraft match, {required bool first}) {
     final (hint, help) = switch (match.condition) {
-      'geosite' => (
-        'cn\ngeolocation-!cn',
-        '每行一个 GeoSite 分类名；生成配置时转为 geosite-* rule_set。',
+      'geosite' => ('cn\ngeolocation-!cn', strings.oneGeositeClassNamePerRow),
+      'rule_set' => ('geosite-cn', strings.configuredRuleSetTabForEach),
+      'query_type' => ('A\nAAAA', strings.oneUppercaseDnsQueryTypeOr),
+      'network' => ('tcp\nudp', strings.oneNetworkTypePerRowTcp),
+      'protocol' => ('dns\ntls', strings.oneNameForEachRowE),
+      'clash_mode' => ('rule', strings.onlyFillsInOneClashMode),
+      'domain_keyword' => ('example\ncdn', strings.domainNameKeywordForEachRow),
+      'domain_regex' => (
+        r'^api\d+\.example\.test$',
+        strings.oneGoRegularExpressionPerRow,
       ),
-      'rule_set' => ('geosite-cn', '每行一个已配置的 rule_set 标签。'),
-      'query_type' => ('A\nAAAA', '每行一个大写 DNS 查询类型或类型编号。'),
-      'network' => ('tcp\nudp', '每行一个网络类型：tcp 或 udp。'),
-      'protocol' => ('dns\ntls', '每行一个协议名，例如 dns、tls、quic。'),
-      'clash_mode' => ('rule', '只填一个 Clash 模式，留空默认为 rule。'),
-      'domain_keyword' => ('example\ncdn', '每行一个域名关键词。'),
-      'domain_regex' => (r'^api\d+\.example\.test$', '每行一个 Go 正则表达式，生成配置时校验。'),
-      _ => ('baidu.com\nqq.com', '每行一个值。'),
+      _ => ('baidu.com\nqq.com', strings.oneValuePerRow),
     };
     return KeyedSubtree(
       key: ObjectKey(match),
       child: _DnsFormField(
-        '匹配值',
+        strings.matchValue,
         help: help,
         child: _DnsTextArea(
           fieldKey: ValueKey(
@@ -519,13 +532,13 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
         )
         .firstOrNull;
     final choices = {
-      '': '请选择 Server',
+      '': strings.selectServer,
       for (final server in widget.availableServers)
         if (server.tag.isNotEmpty) server.tag: _label(server.tag),
     };
     return _DnsChangeDialog(
       panelKey: const ValueKey('dns-rule-panel'),
-      title: existing == null ? '新增 DNS 规则' : '编辑 DNS 规则',
+      title: existing == null ? strings.newDnsRule : strings.editDnsRules,
       form: _form,
       saveVariant: AckwrapButtonVariant.primary,
       onSubmit: _save,
@@ -539,11 +552,12 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
             _matchType(_matches.first, first: true),
             _dropdown<String>(
               key: const ValueKey('dns-rule-server'),
-              label: 'DNS Server',
+              label: strings.dnsServer,
               value: _server,
               choices: choices,
               onChanged: (value) => setState(() => _server = value),
-              validator: (value) => value == '' ? '请选择已启用的服务器。' : null,
+              validator: (value) =>
+                  value == '' ? strings.selectServerThatHasBeenEnabled : null,
             ),
           ],
         ),
@@ -556,7 +570,7 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
           alignment: AlignmentDirectional.centerStart,
           child: AckwrapActionButton(
             key: const ValueKey('dns-rule-add-match'),
-            label: '添加匹配条件',
+            label: strings.addMatchConditions,
             icon: Icons.add,
             onPressed: nextCondition == null
                 ? null
@@ -573,19 +587,19 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
           rowGap: 16,
           children: [
             AckwrapField(
-              label: 'Rewrite TTL',
+              label: strings.rewriteTtl,
               child: TextFormField(
                 key: const ValueKey('dns-rule-ttl'),
                 initialValue: '${existing?.rewriteTtl ?? 0}',
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  hintText: '0 表示不改写',
+                decoration: InputDecoration(
+                  hintText: strings.text0MeansNoRewrite,
                   errorMaxLines: 2,
                 ),
                 validator: (text) {
                   final number = _ttlValue(text);
                   return number == null || number < 0 || number > 0xffffffff
-                      ? '请输入 0–4294967295 的整数。'
+                      ? strings.enterInteger04294967295
                       : null;
                 },
                 onSaved: (text) => _ttl = _ttlValue(text)!,
@@ -611,13 +625,13 @@ class _DnsRuleEditorState extends State<_DnsRuleEditor> {
               runSpacing: 12,
               children: [
                 AckwrapCheckbox(
-                  label: '启用规则',
+                  label: strings.enableRule,
                   inline: true,
                   value: _enabled,
                   onChanged: (value) => setState(() => _enabled = value),
                 ),
                 AckwrapCheckbox(
-                  label: '禁用此规则的 DNS 缓存',
+                  label: strings.disableDnsCacheForThisRule,
                   inline: true,
                   value: _disableCache,
                   onChanged: (value) => setState(() => _disableCache = value),
@@ -641,15 +655,15 @@ Widget _dnsSubnetField({
   required String current,
   required ValueChanged<String?> onSaved,
 }) {
-  final hidden = current.startsWith('无效');
+  final hidden = current.startsWith(strings.invalid);
   return AckwrapField(
-    label: 'Client Subnet',
+    label: strings.clientSubnet,
     child: TextFormField(
       key: key,
       initialValue: hidden ? '' : current,
       decoration: InputDecoration(
-        hintText: '例如 203.0.113.0/24，可留空',
-        helperText: hidden ? '原值已隐藏；留空保留。' : null,
+        hintText: strings.forExample203113024,
+        helperText: hidden ? strings.originalValueHiddenLeavingEmpty : null,
         helperMaxLines: 2,
         errorMaxLines: 2,
       ),
@@ -735,7 +749,9 @@ class _DnsDeleteDialog extends StatelessWidget {
     title: title,
     destructive: true,
     onSubmit: onConfirm,
-    content: Text('确定删除「$target」？此操作无法撤销。'),
+    content: Text(
+      strings.determinesToDeleteThisOperationCannot(target.toString()),
+    ),
   );
 }
 
@@ -812,13 +828,13 @@ class _DnsChangeDialogState extends State<_DnsChangeDialog> {
             excluding: _saving,
             child: IgnorePointer(ignoring: _saving, child: content),
           ),
-          const _DnsHint(_writeNotice),
+          _DnsHint(_writeNotice),
           if (_error case final message?)
             AckwrapNotice(isError: true, message: message),
         ]),
         actions: [
           AckwrapActionButton(
-            label: '取消',
+            label: strings.cancel,
             onPressed: _saving
                 ? null
                 : () {
@@ -834,10 +850,10 @@ class _DnsChangeDialogState extends State<_DnsChangeDialog> {
                 : widget.saveVariant,
             onPressed: _saving ? null : _submit,
             label: _saving
-                ? '处理中…'
+                ? strings.working
                 : widget.destructive
-                ? '确认删除'
-                : '保存',
+                ? strings.confirmDelete
+                : strings.save,
           ),
         ],
       ),
@@ -861,7 +877,7 @@ Widget _dnsReadOnly(
   label: label,
   labelStyle: labelStyle,
   child: Tooltip(
-    message: '只读，保存时保留原值',
+    message: strings.readOnlyKeepOriginalValueWhile,
     child: TextFormField(
       key: ValueKey((label, value)),
       initialValue: value,

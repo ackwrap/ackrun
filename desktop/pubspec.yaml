@@ -12,6 +12,9 @@ dependencies:
   file_picker: 13.4.1
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
   xterm: 4.0.0
 
 dev_dependencies:
@@ -20,6 +23,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - assets/ackwrap.png

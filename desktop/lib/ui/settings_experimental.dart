@@ -80,7 +80,7 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
         _populate(snapshot.values);
       } else {
         _needsRead = true;
-        _error = '无法读取实验性功能设置，请重试。';
+        _error = strings.readExperimentalSettingsFailed;
       }
     });
   }
@@ -111,7 +111,7 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     if (intended.sameValues(baseline)) {
       AckwrapToastHost.show(
         context,
-        '没有待保存的实验性功能设置。',
+        strings.thereNoExperimentalFeatureSetupTo,
         kind: AckwrapToastKind.info,
       );
       return;
@@ -125,13 +125,13 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
       final latest = await _read(api);
       if (!mounted) return;
       if (latest == null) {
-        _fail('无法核对保存前的设置，未发送保存请求。', needsRead: true);
+        _fail(strings.couldNotVerifySettingsBeforeSave, needsRead: true);
         return;
       }
       // Avoid knowingly replacing a newer form value. The existing PUT
       // endpoint does not give clients an atomic version precondition.
       if (!baseline.sameValues(latest.values)) {
-        _fail('后端设置已变化，未保存。重新读取将替换本地草稿。', needsRead: true);
+        _fail(strings.backendSettingsHaveChangedButNot, needsRead: true);
         return;
       }
 
@@ -150,13 +150,13 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
         setState(() => _populate(current));
         AckwrapToastHost.show(
           context,
-          '实验性功能设置已保存',
+          strings.experimentalFeatureSettingsSaved,
           kind: AckwrapToastKind.success,
         );
       } else if (!accepted && current != null && baseline.sameValues(current)) {
-        _fail('未能保存实验性功能设置。请检查端口和后端配置后重试。');
+        _fail(strings.couldNotSaveExperimentalFeatureSettings);
       } else {
-        _fail('无法核验保存结果。重新读取将替换本地草稿。', needsRead: true);
+        _fail(strings.couldNotVerifySavedResultsReading, needsRead: true);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -173,14 +173,14 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
           const _ExperimentalHeading(),
           const SizedBox(height: 20),
           if (widget.api == null)
-            const AckwrapNotice(message: '连接本机服务后可管理实验性功能。')
+            AckwrapNotice(message: strings.experimentalFunctionsCanBeManagedBy)
           else if (_reading && _saved == null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  '正在加载设置...',
+                  strings.loadingSettings,
                   textAlign: TextAlign.center,
                   style: _settingLabel(
                     context,
@@ -193,7 +193,7 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
             AckwrapNotice(
               message: error,
               isError: true,
-              actionLabel: _needsRead ? '重新读取' : null,
+              actionLabel: _needsRead ? strings.reread : null,
               onAction: !_reading && _needsRead ? _load : null,
             ),
             if (_saved != null) const SizedBox(height: 16),
@@ -237,7 +237,9 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
                         child: _ExperimentalTab.save.wrap(
                           AckwrapActionButton(
                             key: const ValueKey('experimental-save'),
-                            label: _saving ? '正在保存…' : '保存实验性功能设置',
+                            label: _saving
+                                ? strings.saving
+                                : strings.saveExperimentalSettings,
                             size: AckwrapButtonSize.toolbar,
                             onPressed: _canEdit ? _save : null,
                           ),
@@ -279,7 +281,7 @@ class _ExperimentalHeading extends StatelessWidget {
                   Semantics(
                     header: true,
                     child: Text(
-                      '实验性功能',
+                      strings.experimentalSettings,
                       style: Theme.of(
                         context,
                       ).textTheme.titleSmall!.copyWith(height: 20 / 13),
@@ -296,21 +298,24 @@ class _ExperimentalHeading extends StatelessWidget {
                         vertical: 2,
                       ),
                       child: Text(
-                        '实验性',
+                        strings.experimental,
                         style: _settingCaption(context, color: t.warning),
                       ),
                     ),
                   ),
                 ],
               ),
-              Text('Clash API 与运行缓存配置。', style: _settingCaption(context)),
+              Text(
+                strings.flashApiWithRunningCacheConfiguration,
+                style: _settingCaption(context),
+              ),
             ],
           ),
         ),
         ConstrainedBox(
           constraints: BoxConstraints(minWidth: scale.scale(123)),
           child: Text(
-            '● Clash API 已强制启用',
+            strings.flashApiMandatory,
             style: _settingCaption(context, color: t.success),
           ),
         ),

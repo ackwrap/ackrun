@@ -56,7 +56,7 @@ class _RuleEditorState extends State<_RuleEditor> {
   void initState() {
     super.initState();
     final rule = widget.existing;
-    var name = rule?.name ?? (widget.newGeo ? 'GeoSite 规则' : '');
+    var name = rule?.name ?? (widget.newGeo ? strings.geositeRules : '');
     final first = name.characters.firstOrNull;
     if (first != null && name.startsWith('$first ') && _isRuleEmoji(first)) {
       _emoji = first;
@@ -166,7 +166,7 @@ class _RuleEditorState extends State<_RuleEditor> {
       spacing: 16,
       children: [
         field(
-          '规则名称',
+          strings.ruleName,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
@@ -187,8 +187,8 @@ class _RuleEditorState extends State<_RuleEditor> {
                   autocorrect: false,
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
-                  decoration: const InputDecoration(
-                    hintText: '例如：🤖 OpenAI 代理',
+                  decoration: InputDecoration(
+                    hintText: strings.forExampleOpenaiProxy,
                     errorMaxLines: 2,
                   ),
                 ),
@@ -201,7 +201,7 @@ class _RuleEditorState extends State<_RuleEditor> {
           rowGap: 12,
           children: [
             field(
-              '匹配类型',
+              strings.matchType,
               AckwrapSelect<ManualRouteType>(
                 fieldKey: const ValueKey('routing-rule-type'),
                 value: _type,
@@ -218,7 +218,7 @@ class _RuleEditorState extends State<_RuleEditor> {
               ),
             ),
             field(
-              '命中后动作',
+              strings.actionAfterHit,
               AckwrapSelect<ManualRouteAction>(
                 fieldKey: const ValueKey('routing-rule-action'),
                 value: _action,
@@ -246,12 +246,12 @@ class _RuleEditorState extends State<_RuleEditor> {
         ),
         if (_boundProxy)
           Text(
-            '仅修改匹配条件和规则状态；名称、出站和已有代理策略保留。',
+            strings.onlyChangesMatchingConditionsAndRule,
             style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
           ),
         if (_action == ManualRouteAction.bypass)
           Text(
-            'OpenWrt 的 TUN 自动重定向下，仅在目标仍为 IP 且条件已可判定时优先绕过代理；GeoSite/域名依赖已有 DNS 映射。',
+            strings.openwrtSTunAutomaticallyReorientedPrefers,
             style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
           ),
         if (_type == ManualRouteType.mixed)
@@ -266,7 +266,7 @@ class _RuleEditorState extends State<_RuleEditor> {
           )
         else
           field(
-            '匹配值',
+            strings.matchValue,
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 6,
@@ -309,11 +309,9 @@ class _RuleEditorState extends State<_RuleEditor> {
                 ),
                 Text(
                   switch (_type) {
-                    ManualRouteType.geoSite =>
-                      '填写或搜索 GeoSite 分类名；geolocation-!cn 中的 ! 是官方分类名的一部分，其他排除请使用“反向匹配”。',
-                    ManualRouteType.geoIp =>
-                      '填写 GeoIP 区域代码，例如 cn、private、us；不要添加 !，排除请使用“反向匹配”。',
-                    _ => '每行一个值，保存时自动清理空行和重复项。',
+                    ManualRouteType.geoSite => strings.fillInOrSearchForGeosite,
+                    ManualRouteType.geoIp => strings.fillInGeoipAreaCodeE,
+                    _ => strings.oneValuePerRowSavesEmpty,
                   },
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: t.tertiary,
@@ -345,7 +343,7 @@ class _RuleEditorState extends State<_RuleEditor> {
               children: [
                 AckwrapCheckbox(
                   key: const ValueKey('routing-rule-enabled'),
-                  label: '启用规则',
+                  label: strings.enableRule,
                   value: _enabled,
                   inline: true,
                   onChanged: _saving
@@ -354,7 +352,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                 ),
                 AckwrapCheckbox(
                   key: const ValueKey('routing-rule-invert'),
-                  label: '反向匹配',
+                  label: strings.reverseMatch,
                   value: _invert,
                   inline: true,
                   onChanged: _saving
@@ -387,7 +385,11 @@ class _RuleEditorState extends State<_RuleEditor> {
           children: [
             const Icon(Icons.alt_route, size: 18),
             Flexible(
-              child: Text(widget.existing == null ? '添加路由规则' : '编辑路由规则'),
+              child: Text(
+                widget.existing == null
+                    ? strings.addRouteRule
+                    : strings.editRouteRules,
+              ),
             ),
           ],
         ),
@@ -424,12 +426,12 @@ class _RuleEditorState extends State<_RuleEditor> {
         ),
         actions: [
           AckwrapActionButton(
-            label: '取消',
+            label: strings.cancel,
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
           ),
           AckwrapActionButton(
             key: const ValueKey('routing-rule-save'),
-            label: _saving ? '正在保存…' : '保存规则',
+            label: _saving ? strings.saving : strings.saveRules,
             icon: Icons.save_outlined,
             variant: AckwrapButtonVariant.successAction,
             onPressed: _saving ? null : _save,
@@ -471,7 +473,12 @@ class _RulePreview extends StatelessWidget {
               spacing: 8,
               children: [
                 Icon(Icons.data_object, size: 16, color: t.text),
-                Expanded(child: Text('sing-box 规则预览', style: type.titleSmall)),
+                Expanded(
+                  child: Text(
+                    strings.sendBoxRulePreview,
+                    style: type.titleSmall,
+                  ),
+                ),
               ],
             ),
           ),
@@ -509,15 +516,17 @@ class _DeleteRuleDialog extends StatelessWidget {
     return AckwrapDialog(
       size: AckwrapDialogSize.small,
       focusClose: true,
-      title: const Text('删除规则'),
-      content: Text('删除「${_ruleName(rule)}」？这只会从草稿中移除规则，当前配置不受影响。'),
+      title: Text(strings.deleteRule),
+      content: Text(
+        strings.deleteThisWillOnlyRemoveRules((_ruleName(rule)).toString()),
+      ),
       actions: [
         AckwrapActionButton(
-          label: '取消',
+          label: strings.cancel,
           onPressed: () => Navigator.of(context).pop(false),
         ),
         AckwrapActionButton(
-          label: '确认删除',
+          label: strings.confirmDelete,
           variant: AckwrapButtonVariant.danger,
           onPressed: () => Navigator.of(context).pop(true),
         ),

@@ -26,9 +26,7 @@ class _RoutingNote extends StatelessWidget {
     return Text.rich(
       style: style,
       TextSpan(
-        text:
-            '代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR 绑定固定节点。'
-            '两者都不替代 OpenWrt 系统防火墙。',
+        text: strings.proxyRouteRulesSelectStopOr,
         children: [
           if (onOpenConfiguration case final open?) ...[
             const TextSpan(text: '  '),
@@ -48,7 +46,7 @@ class _RoutingNote extends StatelessWidget {
                       foregroundColor: WidgetStatePropertyAll(t.accent),
                     ),
                 child: Text(
-                  '前往配置生成',
+                  strings.goToConfigurationGeneration,
                   style: style?.copyWith(
                     color: t.accent,
                     decoration: TextDecoration.underline,
@@ -81,7 +79,7 @@ class _RoutingActionBar extends StatefulWidget {
 }
 
 class _RoutingActionBarState extends State<_RoutingActionBar> {
-  final _menuFocus = FocusNode(debugLabel: '规则操作');
+  final _menuFocus = FocusNode(debugLabel: strings.ruleOperation);
 
   @override
   void dispose() {
@@ -163,7 +161,8 @@ class _RoutingActionBarState extends State<_RoutingActionBar> {
               builder: (_, menu, _) => Semantics(
                 expanded: menu.isOpen,
                 child: AckwrapIconAction(
-                  label: '${menu.isOpen ? '收起' : '展开'}${widget.menuLabel}',
+                  label:
+                      '${menu.isOpen ? strings.closeIt : strings.expand}${widget.menuLabel}',
                   icon: menu.isOpen
                       ? Icons.keyboard_arrow_down
                       : Icons.more_horiz,
@@ -212,7 +211,7 @@ class _RuleFilters extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final scale = MediaQuery.textScalerOf(context);
     final searchField = AckwrapField(
-      label: '搜索规则',
+      label: strings.searchRules,
       showLabel: false,
       child: TextField(
         key: const ValueKey('routing-search'),
@@ -221,15 +220,15 @@ class _RuleFilters extends StatelessWidget {
         autocorrect: false,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
-        decoration: const InputDecoration(
-          hintText: '搜索名称或匹配值',
+        decoration: InputDecoration(
+          hintText: strings.searchNameOrMatchingValue,
           prefixIcon: Icon(Icons.search, size: 16),
         ),
       ),
     );
     final statusField = AckwrapSelect<_RuleStatus>(
       fieldKey: const ValueKey('routing-status-filter'),
-      label: '状态',
+      label: strings.status,
       showLabel: false,
       value: status,
       items: [
@@ -242,18 +241,18 @@ class _RuleFilters extends StatelessWidget {
     );
     final typeField = AckwrapSelect<String>(
       fieldKey: const ValueKey('routing-type-filter'),
-      label: '匹配类型',
+      label: strings.matchType,
       showLabel: false,
       value: type,
       items: [
-        const DropdownMenuItem(value: '', child: Text('全部类型')),
+        DropdownMenuItem(value: '', child: Text(strings.allTypes)),
         for (final type in ManualRouteType.values)
           if (type.supportsStandaloneEditor)
             DropdownMenuItem(
               value: type.wireName,
               child: Text(_manualTypeLabel(type)),
             ),
-        const DropdownMenuItem(value: 'other', child: Text('其他类型')),
+        DropdownMenuItem(value: 'other', child: Text(strings.otherTypes)),
       ],
       onChanged: (value) {
         if (value != null) onType(value);
@@ -297,7 +296,10 @@ class _RuleFilters extends StatelessWidget {
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
-                    '显示 $visibleCount / $count 条',
+                    strings.showLabel(
+                      visibleCount.toString(),
+                      count.toString(),
+                    ),
                     style: Theme.of(
                       context,
                     ).textTheme.bodySmall?.copyWith(color: t.secondary),
@@ -306,7 +308,7 @@ class _RuleFilters extends StatelessWidget {
               ),
               if (onClear != null)
                 AckwrapActionButton(
-                  label: '清空筛选',
+                  label: strings.clearFilter,
                   size: AckwrapButtonSize.row,
                   onPressed: onClear,
                 ),

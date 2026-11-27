@@ -9,6 +9,7 @@ import 'management_routes.dart';
 import 'node_groups_api.dart';
 import 'reorder_ids.dart';
 import 'workspace_request.dart';
+import 'l10n/desktop_language.dart';
 
 part 'geo_database_api.dart';
 part 'mixed_route_rule.dart';
@@ -51,7 +52,11 @@ enum ManualRouteAction {
   bool get isSimple => this == direct || this == block;
 }
 
-const _systemNames = {'广告拦截', '全球直连', '最终策略'};
+final _systemNames = {
+  strings.adBlocking,
+  strings.globalDirectLink,
+  strings.finalStrategy,
+};
 const _reservedOutbounds = {'direct', 'proxy', 'block', 'reject', 'bypass'};
 
 class DesktopRouteRule {
@@ -84,7 +89,8 @@ class DesktopRouteRule {
       systemKey == 'global_direct' ||
       ruleType == 'fallback' ||
       ruleType == 'final' ||
-      (isSystem && const {'全球直连', '最终策略'}.contains(name));
+      (isSystem &&
+          {strings.globalDirectLink, strings.finalStrategy}.contains(name));
 
   bool get isSystemRule =>
       isSystem ||
@@ -160,10 +166,10 @@ class RouteRuleDraft {
 
   static String? validateName(String? input) {
     final name = input?.trim() ?? '';
-    if (name.isEmpty) return '请输入规则名称。';
+    if (name.isEmpty) return strings.enterNameOfRule;
     if (_systemNames.contains(name) ||
         _reservedOutbounds.contains(name.toLowerCase())) {
-      return '此名称由系统保留，请换一个名称。';
+      return strings.thisNameRetainedBySystemChange;
     }
     return null;
   }
@@ -172,25 +178,34 @@ class RouteRuleDraft {
     final values = input
         .map((value) => value.trim())
         .where((value) => value.isNotEmpty);
-    if (values.isEmpty) return '请输入至少一个匹配值。';
+    if (values.isEmpty) return strings.enterAtLeastOneMatchingValue;
     if (type == ManualRouteType.mixed) {
       for (final (index, value) in values.indexed) {
         final condition = parseMixedRouteCondition(value);
-        if (condition == null) return '第 ${index + 1} 条条件的匹配类型无效。';
+        if (condition == null) {
+          return strings.matchingTypeForArticleConditionsInvalid(
+            (index + 1).toString(),
+          );
+        }
         final error = validateMixedRouteCondition(
           condition.type,
           condition.value,
         );
-        if (error != null) return '第 ${index + 1} 条条件：$error';
+        if (error != null) {
+          return strings.articleConditions(
+            (index + 1).toString(),
+            error.toString(),
+          );
+        }
       }
     }
     if (type == ManualRouteType.ipCidr && !values.every(_isIpOrPrefix)) {
-      return '请每行输入一个有效的 IPv4 / IPv6 地址或 CIDR。';
+      return strings.enterValidIpv4Ipv6AddressOr2;
     }
     if (type.isGeo && !values.every((value) => validGeoRuleTag(type, value))) {
       return type == ManualRouteType.geoIp
-          ? '请每行填写一个 GeoIP 区域代码，排除请使用“反向匹配”。'
-          : '请每行填写一个 GeoSite 分类名。';
+          ? strings.enterGeoipAreaCodeForEach
+          : strings.fillOutGeositeClassNameFor;
     }
     return null;
   }
@@ -224,7 +239,7 @@ class RouteRuleDraft {
     if (error != null) throw ArgumentError(error);
     if (!type.supportsStandaloneEditor ||
         (!type.supportsAdvancedActions && !action.isSimple)) {
-      throw UnsupportedError('此匹配类型不支持该出站动作。');
+      throw UnsupportedError(strings.thisMatchingTypeDoesNotSupport);
     }
     return {
       'name': name,
@@ -253,7 +268,9 @@ class RoutingApi {
 
   final WorkspaceRequest _request;
   static const _rulesPath = ['rules'];
-  static const _invalidResponse = ApiException('响应不符合 Ackwrap 路由规则 API 格式。');
+  static final _invalidResponse = ApiException(
+    strings.responseDoesNotMatchAciFormat,
+  );
 
   Future<List<DesktopRouteRule>> listRules() async {
     final data = await _request('GET', _rulesPath);
@@ -308,7 +325,7 @@ class RoutingApi {
     final body = draft._body(0);
     if (draft.action == ManualRouteAction.proxy) {
       if (strategy == null || options == null) {
-        throw ArgumentError('请先配置代理策略。');
+        throw ArgumentError(strings.configureProxyPolicy);
       }
       body['strategy'] = _ruleStrategyBody(draft.name, strategy, options);
     }
@@ -326,7 +343,7 @@ class RoutingApi {
             draft.action == ManualRouteAction.proxy &&
             draft.type.supportsAdvancedActions &&
             draft.name == existing.name)) {
-      throw UnsupportedError('请在 WebUI 中修改代理策略绑定。');
+      throw UnsupportedError(strings.changeProxyPolicyBindingInWebui);
     }
     await _requireCurrent(existing);
     final result = _parseRule(
@@ -356,7 +373,9 @@ class RoutingApi {
   }
 
   Future<void> deleteRule(DesktopRouteRule existing) async {
-    if (!existing.canDelete) throw UnsupportedError('该路由规则不能删除。');
+    if (!existing.canDelete) {
+      throw UnsupportedError(strings.routeRuleCannotBeDeleted);
+    }
     await _requireCurrent(existing);
     final result = await _request('DELETE', ['rules', '${existing.id}']);
     if (result case {'success': true}) return;
@@ -364,7 +383,9 @@ class RoutingApi {
   }
 
   void _requireEditable(DesktopRouteRule rule) {
-    if (!rule.canEdit) throw UnsupportedError('该路由规则只能查看。');
+    if (!rule.canEdit) {
+      throw UnsupportedError(strings.routeRulesCanOnlyBeViewed);
+    }
   }
 
   Future<void> _requireCurrent(DesktopRouteRule rule) async {

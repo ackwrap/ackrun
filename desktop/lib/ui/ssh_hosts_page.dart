@@ -13,19 +13,26 @@ import 'source_widgets.dart';
 import 'ssh_host_keys.dart';
 import 'ssh_session_view.dart';
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'ssh_host_forms.dart';
 part 'ssh_host_tables.dart';
 part 'ssh_host_transfer.dart';
 
 enum _SshTab {
-  hosts('主机', Icons.computer_rounded),
-  credentials('凭据', Icons.key_outlined),
-  mcp('MCP 配置', Icons.cable_rounded);
+  hosts(Icons.computer_rounded),
+  credentials(Icons.key_outlined),
+  mcp(Icons.cable_rounded);
 
-  const _SshTab(this.label, this.icon);
-  final String label;
+  const _SshTab(this.icon);
+
   final IconData icon;
+
+  String get label => switch (this) {
+    hosts => strings.host2,
+    credentials => strings.credentials,
+    mcp => strings.mcpConfiguration,
+  };
 }
 
 typedef _SshWorkspace = ({
@@ -73,7 +80,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
     final hideAddress = await widget.api.getHideAddress();
     final hosts = await widget.api.listHosts();
     if (hideAddress && hosts.any((host) => !host.addressHidden)) {
-      throw const ApiException('地址隐藏设置已变化，请刷新列表。');
+      throw ApiException(strings.addressHidingSettingsHaveChangedRefresh);
     }
     return (
       hideAddress: hideAddress,
@@ -128,7 +135,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
     );
     if (mounted && result != null) {
       _reload();
-      _feedback(host == null ? 'SSH 主机已创建。' : 'SSH 主机已更新。');
+      _feedback(host == null ? strings.sshHostCreated : strings.sshHostUpdated);
     }
   }
 
@@ -149,14 +156,21 @@ class _SshHostsPageState extends State<SshHostsPage> {
     );
     if (mounted && result != null) {
       _reload();
-      _feedback(credential == null ? 'SSH 凭据已创建。' : 'SSH 凭据已更新。');
+      _feedback(
+        credential == null
+            ? strings.sshCreated
+            : strings.sshSupportingDocumentUpdated,
+      );
     }
     return result;
   }
 
   Future<void> _transfer([List<SshHost> hosts = const []]) async {
     if (hosts.length > maxSshShareHosts) {
-      _feedback('单次最多分享 $maxSshShareHosts 台 SSH 主机。', error: true);
+      _feedback(
+        strings.maximumOfSshHostsSharedOn(maxSshShareHosts.toString()),
+        error: true,
+      );
       return;
     }
     final result = await _dialogs.show<SshHostImportResult>(
@@ -173,8 +187,13 @@ class _SshHostsPageState extends State<SshHostsPage> {
     _reload();
     final direct = result.directCount;
     _feedback(
-      '已导入 ${result.hostCount} 台 SSH 主机。'
-      '${direct == 0 ? '' : '其中 $direct 台已改为直连。'}请测试连接并核验主机指纹。',
+      strings.importedSshHostsTestConnectionAnd(
+        result.hostCount.toString(),
+        (direct == 0
+                ? ''
+                : strings.ofTheseHaveBeenConvertedTo(direct.toString()))
+            .toString(),
+      ),
     );
   }
 
@@ -186,8 +205,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
     final removed = await _dialogs.show<bool>(
       context,
       (_) => AdvancedEditDialog<bool>(
-        title: '删除$title？',
-        label: '删除',
+        title: strings.delete3(title.toString()),
+        label: strings.delete,
         variant: AckwrapButtonVariant.danger,
         size: AckwrapDialogSize.small,
         active: _active,
@@ -200,7 +219,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
     );
     if (mounted && removed == true) {
       _reload();
-      _feedback('$title 已删除。');
+      _feedback(strings.deleted(title.toString()));
     }
   }
 
@@ -212,10 +231,23 @@ class _SshHostsPageState extends State<SshHostsPage> {
     });
     try {
       final saved = await widget.api.setHideAddress(hide);
-      if (saved != hide) throw const ApiException('后端未确认地址隐藏设置。');
-      if (mounted) _feedback(hide ? 'SSH 主机地址已隐藏。' : 'SSH 主机地址已显示。');
+      if (saved != hide) {
+        throw ApiException(strings.backendDoesNotConfirmAddressHidden);
+      }
+      if (mounted) {
+        _feedback(
+          hide
+              ? strings.sshHostAddressHidden
+              : strings.sshHostAddressHasBeenShown,
+        );
+      }
     } catch (error) {
-      if (mounted) _feedback('保存失败：${advancedToolError(error)}', error: true);
+      if (mounted) {
+        _feedback(
+          strings.saveFailed((advancedToolError(error)).toString()),
+          error: true,
+        );
+      }
     } finally {
       if (mounted) {
         _busy = false;
@@ -230,7 +262,9 @@ class _SshHostsPageState extends State<SshHostsPage> {
     setState(() => _busy = true);
     try {
       final latency = await widget.api.testHost(host.id);
-      if (mounted) _feedback('SSH 连接成功，耗时 $latency ms。');
+      if (mounted) {
+        _feedback(strings.sshSuccessfullyConnectedTimedMs(latency.toString()));
+      }
     } on SshHostKeyChallenge catch (challenge) {
       if (!mounted) return;
       final trusted = await _dialogs.show<bool>(
@@ -243,11 +277,18 @@ class _SshHostsPageState extends State<SshHostsPage> {
         ),
       );
       if (mounted && trusted == true) {
-        _feedback(challenge.rotate ? '主机指纹已轮换，请重新测试。' : '主机指纹已信任，请重新测试。');
+        _feedback(
+          challenge.rotate
+              ? strings.hostFingerprintsHaveBeenRotatedRetest
+              : strings.hostPrintsTrustedRetestThem,
+        );
       }
     } catch (error) {
       if (mounted) {
-        _feedback('SSH 测试失败：${advancedToolError(error)}', error: true);
+        _feedback(
+          strings.sshTestFailed((advancedToolError(error)).toString()),
+          error: true,
+        );
       }
     } finally {
       if (mounted) {
@@ -274,11 +315,16 @@ class _SshHostsPageState extends State<SshHostsPage> {
       );
       if (mounted && removed == true) {
         _reload();
-        _feedback('主机指纹信任已移除。');
+        _feedback(strings.hostFingerprintTrustRemoved);
       }
     } catch (error) {
       if (mounted) {
-        _feedback('读取主机指纹失败：${advancedToolError(error)}', error: true);
+        _feedback(
+          strings.failedToReadHostFingerprint(
+            (advancedToolError(error)).toString(),
+          ),
+          error: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -331,16 +377,16 @@ class _SshHostsPageState extends State<SshHostsPage> {
     bool editable,
   ) => [
     Tooltip(
-      message: '测试 SSH 连接',
+      message: strings.testSshConnection,
       child: AckwrapActionButton(
-        label: '测试',
+        label: strings.test,
         icon: Icons.play_arrow_rounded,
         size: AckwrapButtonSize.row,
         onPressed: editable && host.enabled ? () => _testHost(host) : null,
       ),
     ),
     AckwrapActionButton(
-      label: 'Shell',
+      label: strings.shell,
       icon: Icons.terminal_rounded,
       size: AckwrapButtonSize.row,
       variant: AckwrapButtonVariant.primary,
@@ -349,7 +395,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
           : null,
     ),
     AckwrapActionButton(
-      label: '工作台',
+      label: strings.workbench,
       icon: Icons.space_dashboard_outlined,
       size: AckwrapButtonSize.row,
       onPressed: editable && host.enabled && widget.openWorkbench != null
@@ -357,26 +403,28 @@ class _SshHostsPageState extends State<SshHostsPage> {
           : null,
     ),
     AckwrapIconAction(
-      label: '编辑 SSH 主机',
+      label: strings.editSshHost,
       icon: Icons.edit_outlined,
       size: AckwrapButtonSize.row,
       onPressed: editable ? () => _editHost(credentials, host) : null,
     ),
     AckwrapIconAction(
-      label: '加密分享主机',
+      label: strings.encryptedSharingHost,
       icon: Icons.share_outlined,
       size: AckwrapButtonSize.row,
       onPressed: editable ? () => _transfer([host]) : null,
     ),
     AckwrapIconAction(
-      label: '删除 SSH 主机',
+      label: strings.removeSshHost,
       icon: Icons.delete_outline,
       size: AckwrapButtonSize.row,
       variant: AckwrapButtonVariant.danger,
       onPressed: editable
           ? () => _remove(
-              title: 'SSH 主机',
-              message: '确定删除「${host.name}」？已保存的凭据不会随主机删除。',
+              title: strings.sshHosts,
+              message: strings.determinesToDeleteSavedDocumentsWill(
+                host.name.toString(),
+              ),
               action: () async {
                 await widget.api.removeHost(host.id);
                 _selectedHosts.remove(host.id);
@@ -388,20 +436,22 @@ class _SshHostsPageState extends State<SshHostsPage> {
 
   List<Widget> _credentialActions(SshCredential item, bool editable) => [
     AckwrapIconAction(
-      label: '编辑凭据',
+      label: strings.editDocuments,
       icon: Icons.edit_outlined,
       size: AckwrapButtonSize.row,
       onPressed: editable ? () => _editCredential(item) : null,
     ),
     AckwrapIconAction(
-      label: '删除凭据',
+      label: strings.deleteSupportingEvidence,
       icon: Icons.delete_outline,
       size: AckwrapButtonSize.row,
       variant: AckwrapButtonVariant.danger,
       onPressed: editable
           ? () => _remove(
-              title: 'SSH 凭据',
-              message: '确定删除「${item.name}」？仍被主机引用的凭据无法删除。',
+              title: strings.sshDocuments,
+              message: strings.determinesToDeleteDocumentsThatStill(
+                item.name.toString(),
+              ),
               action: () => widget.api.removeCredential(item.id),
             )
           : null,
@@ -423,7 +473,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
       children: [
         if (_tab != _SshTab.mcp)
           AckwrapIconAction(
-            label: '刷新列表',
+            label: strings.refreshList,
             icon: Icons.refresh_rounded,
             size: AckwrapButtonSize.toolbar,
             onPressed: loaded && !_busy ? _reload : null,
@@ -431,7 +481,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
         Semantics(
           toggled: hidden,
           child: AckwrapActionButton(
-            label: hidden ? 'IP 已隐藏' : '隐藏 IP',
+            label: hidden ? strings.ipHidden : strings.hideIp,
             icon: hidden
                 ? Icons.visibility_off_outlined
                 : Icons.visibility_outlined,
@@ -441,20 +491,20 @@ class _SshHostsPageState extends State<SshHostsPage> {
         ),
         if (_tab == _SshTab.hosts) ...[
           AckwrapActionButton(
-            label: '导入主机',
+            label: strings.importHost,
             icon: Icons.file_upload_outlined,
             size: AckwrapButtonSize.toolbar,
             onPressed: editable ? _transfer : null,
           ),
           if (selected.isNotEmpty)
             AckwrapActionButton(
-              label: '分享选中（${selected.length}）',
+              label: strings.shareSelection(selected.length.toString()),
               icon: Icons.share_outlined,
               size: AckwrapButtonSize.toolbar,
               onPressed: editable ? () => _transfer(selected) : null,
             ),
           AckwrapActionButton(
-            label: '新增主机',
+            label: strings.addHost,
             icon: Icons.add_rounded,
             size: AckwrapButtonSize.toolbar,
             variant: AckwrapButtonVariant.primary,
@@ -463,7 +513,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
         ],
         if (_tab == _SshTab.credentials)
           AckwrapActionButton(
-            label: '新增凭据',
+            label: strings.addFile,
             icon: Icons.add_rounded,
             size: AckwrapButtonSize.toolbar,
             variant: AckwrapButtonVariant.primary,
@@ -480,15 +530,17 @@ class _SshHostsPageState extends State<SshHostsPage> {
     bool loaded,
   ) {
     if (!loaded) {
-      return const AckwrapEmptyState(message: '正在读取 SSH 列表…', loading: true);
+      return AckwrapEmptyState(message: strings.readingSshList, loading: true);
     }
     if (data == null) {
       return Align(
         alignment: Alignment.topCenter,
         child: AckwrapNotice(
-          message: '读取 SSH 列表失败：${advancedToolError(error)}',
+          message: strings.failedToReadSshList(
+            (advancedToolError(error)).toString(),
+          ),
           isError: true,
-          actionLabel: '重试',
+          actionLabel: strings.tryAgain,
           onAction: _reload,
         ),
       );
@@ -502,8 +554,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
     final table = _SshHostTable(
       hosts: hosts,
       emptyMessage: _search.text.trim().isNotEmpty
-          ? '没有匹配的 SSH 主机。'
-          : '暂无 SSH 主机。新增主机时可以创建登录凭据。',
+          ? strings.noMatchToSshHost
+          : strings.sshHostsNotAvailableYouCan,
       hidden: data.hideAddress,
       selected: _selectedHosts,
       onToggle: _busy
@@ -531,9 +583,9 @@ class _SshHostsPageState extends State<SshHostsPage> {
               key: const ValueKey('ssh-host-search'),
               controller: _search,
               onChanged: (_) => setState(_selectedHosts.clear),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 prefixIcon: Icon(Icons.search_rounded, size: 16),
-                hintText: '按名称、分组或标签搜索',
+                hintText: strings.searchByNameGroupOrLabel,
               ),
             ),
           ),
@@ -614,8 +666,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
                 SizedBox(
                   height: 2,
                   child: _busy
-                      ? const LinearProgressIndicator(
-                          semanticsLabel: '正在处理 SSH 操作',
+                      ? LinearProgressIndicator(
+                          semanticsLabel: strings.processingSshOperations,
                         )
                       : null,
                 ),

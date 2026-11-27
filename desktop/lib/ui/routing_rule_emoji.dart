@@ -1,25 +1,25 @@
 part of 'routing_page.dart';
 
 // Keep the same categories and familiar choices as the WebUI picker.
-const _emojiLists = {
-  '常用':
+final _emojiLists = {
+  strings.common:
       '🌐 🤖 🎬 📺 🎮 💬 🛡️ 🚫 🇨🇳 ✈️ ⚡ 🚀 ✨ 🔎 🧠 ☁️ 🔗 📡 🛰️ 🛜 🧭 🔒 🔑 📍 🎯 🌍 🧩 🛠️',
-  '网络':
+  strings.network:
       '🌐 🛜 📡 🛰️ ☁️ 🔗 🧭 🧬 🧠 🤖 💬 📨 📧 🔎 💻 📱 🖥️ ⌨️ 🖱️ 🧰 🧪 📦 📁 🗂️ 📶 🔌 🕸️ 🗺️ '
       '💾 💿 🔋 🪫 📲 ☎️ 🖨️ 💡 🔧 🔩 🛠️ 🧑‍💻 👾',
-  '娱乐':
+  strings.recreation:
       '🎬 📺 🎵 🎧 🎤 🎮 🕹️ 📹 📷 🎞️ 🎥 🍿 🎭 🎨 📚 📰 🏀 ⚽ 🏈 🎾 🎲 🧩 🎸 🎹 🥁 🎻 🎷 🎺 '
       '📻 🎙️ 🎼 🎟️ 🎫 🎪 🖼️ 🎁 🏆 🥇 🏅 🏓 🏸 🏐 ⚾ 🥊 ⛳ 🎳 🛹 🎿 🏂 🪁',
-  '安全':
+  strings.security:
       '🛡️ 🚫 🔒 🔓 🔐 🔑 🧱 ⚠️ ✅ ❌ ⛔ 🧯 🚨 👁️ 🕵️ 🧹 🗑️ 📛 🔞 ☢️ ☣️ 🧿 ⚔️ 🗝️ 🔏 📜 🧾 '
       '📝 🛑 🚧 🆘 ‼️ ❗ ❓ 👮 🦺 🩹 💊 🏥',
-  '地区':
+  strings.region:
       '🇨🇳 🇭🇰 🇲🇴 🇹🇼 🇯🇵 🇰🇷 🇸🇬 🇺🇸 🇬🇧 🇩🇪 🇫🇷 🇳🇱 🇨🇦 🇦🇺 🇮🇳 🇷🇺 🇧🇷 🇪🇺 🇹🇭 🇻🇳 🇲🇾 🇵🇭 '
       '🇮🇩 🇹🇷 🇵🇱 🇮🇹 🇪🇸 🇵🇹 🇨🇭 🇸🇪 🇳🇴 🇫🇮 🇩🇰 🇳🇿 🇲🇽 🇦🇷 🇨🇱 🇵🇪 🇨🇴 🇪🇬 🇿🇦 🇦🇪 🇮🇱 🇺🇳',
-  '符号':
+  strings.symbol:
       '⭐ 🌟 ✨ 🔥 ⚡ 💎 🎯 📌 📍 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 ⬆️ ⬇️ ⬅️ ➡️ '
       '↗️ ↘️ ↙️ ↖️ 💠 🔘 ⭕ ❌ ✔️ ➕ ➖ ✖️ ➗ ♻️ ♾️ ©️ ®️ ™️',
-  '更多':
+  strings.more:
       '😀 😄 😁 😎 🤔 😺 🐶 🐱 🦊 🐼 🐳 🦄 🌈 ☀️ 🌙 ⭐ 🌍 🏠 🏢 🚗 🚄 ✈️ 🚢 ⏱️ 📅 💰 💡 🔧 🧲 🪄 '
       '😊 😂 🤣 😍 🤩 🥳 😴 😇 🤝 👍 👎 👏 🙏 💪 👀 🫡 🐭 🐹 🐰 🐻 🐨 🐯 🦁 🐸 🐵 🦉 🦋 🐝 🌸 🌺 🌻 '
       '🌲 🍀 🍎 🍔 🍕 🍜 ☕ 🍺 🎉 🎊 🛒 🎒 🧳 📬 📮 ⏰ 🔔 💬 ❤️ 💔 💯',
@@ -52,7 +52,7 @@ class _RuleEmojiPicker extends StatefulWidget {
 
 class _RuleEmojiPickerState extends State<_RuleEmojiPicker> {
   final _menu = MenuController();
-  final _trigger = FocusNode(debugLabel: '选择名称图标');
+  final _trigger = FocusNode(debugLabel: strings.selectNameIcon);
 
   @override
   void dispose() {
@@ -95,7 +95,7 @@ class _RuleEmojiPickerState extends State<_RuleEmojiPicker> {
         ),
       ],
       builder: (_, controller, _) => Tooltip(
-        message: '选择名称图标',
+        message: strings.selectNameIcon,
         child: Semantics(
           expanded: controller.isOpen,
           child: OutlinedButton(
@@ -114,7 +114,9 @@ class _RuleEmojiPickerState extends State<_RuleEmojiPicker> {
                 ),
               ),
             ),
-            child: AckwrapFlagText(widget.value.isEmpty ? '无' : widget.value),
+            child: AckwrapFlagText(
+              widget.value.isEmpty ? strings.none : widget.value,
+            ),
           ),
         ),
       ),
@@ -177,9 +179,9 @@ class _RuleEmojiPanelState extends State<_RuleEmojiPanel> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('选择 emoji', style: theme.textTheme.titleSmall),
+              Text(strings.selectEmoji, style: theme.textTheme.titleSmall),
               AckwrapActionButton(
-                label: '清除',
+                label: strings.clear3,
                 size: AckwrapButtonSize.small,
                 onPressed: () => widget.choose(''),
               ),
@@ -197,7 +199,7 @@ class _RuleEmojiPanelState extends State<_RuleEmojiPanel> {
                 widget.choose(rows.single);
               }
             },
-            decoration: const InputDecoration(hintText: '搜索或粘贴 emoji（如 US）'),
+            decoration: InputDecoration(hintText: strings.searchOrPasteEmojiEG),
           ),
           Wrap(
             spacing: 4,
@@ -219,7 +221,7 @@ class _RuleEmojiPanelState extends State<_RuleEmojiPanel> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
-                '没有匹配的 emoji，可在下方自定义输入',
+                strings.noEmojiMatchesCanBeEntered,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: t.tertiary),
               ),
@@ -280,15 +282,15 @@ class _RuleEmojiPanelState extends State<_RuleEmojiPanel> {
                     if (customValid) widget.choose(_custom);
                   },
                   decoration: InputDecoration(
-                    hintText: '自定义 emoji',
+                    hintText: strings.customEmoji,
                     errorText: _custom.isNotEmpty && !customValid
-                        ? '请输入一个 emoji'
+                        ? strings.enterEmoji
                         : null,
                   ),
                 ),
               ),
               AckwrapActionButton(
-                label: '使用',
+                label: strings.use,
                 onPressed: customValid ? () => widget.choose(_custom) : null,
               ),
             ],

@@ -94,7 +94,11 @@ class _BypassListState extends State<_BypassList> {
             child: Padding(
               padding: EdgeInsetsDirectional.fromSTEB(12, 8, trailing, 8),
               child: _tracks(tracks, [
-                for (final text in ['排除类型', '匹配值', '备注'])
+                for (final text in [
+                  strings.exclusionType,
+                  strings.matchValue,
+                  strings.remarks,
+                ])
                   Semantics(header: true, child: Text(text, style: secondary)),
                 const SizedBox.shrink(),
               ]),
@@ -113,7 +117,9 @@ class _BypassListState extends State<_BypassList> {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                widget.loading ? '加载中…' : '暂无排除项，所有透明代理流量按现有规则处理。',
+                widget.loading
+                    ? strings.loading
+                    : strings.thereNoExclusionsForTimeBeing,
                 style: _settingLabel(
                   context,
                   large: true,
@@ -165,7 +171,7 @@ class _BypassListState extends State<_BypassList> {
         alignment: AlignmentDirectional.centerEnd,
         child: AckwrapIconAction(
           key: ValueKey('traffic-bypass-delete-$index'),
-          label: '删除排除项',
+          label: strings.removeExclusions,
           icon: Icons.delete_outline_rounded,
           iconSize: 14,
           size: AckwrapButtonSize.table,

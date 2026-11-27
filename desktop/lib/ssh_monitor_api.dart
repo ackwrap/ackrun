@@ -28,7 +28,7 @@ class SshMonitorSnapshot {
   final int received, transmitted, uptimeSeconds, collectedAt;
   final List<SshMonitorDisk> disks;
 
-  static const _invalid = ApiException('SSH 监控返回格式无效。');
+  static final _invalid = ApiException(strings.sshMonitorReturnsInvalidFormat);
 
   static SshMonitorSnapshot _parse(Object? data) {
     if (data

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../desktop_settings_api.dart';
+import '../l10n/desktop_language.dart';
 
 Future<void> showRestartSchedule(
   BuildContext context,
@@ -14,19 +15,27 @@ Future<void> showRestartSchedule(
   );
   if (context.mounted && schedule != null) {
     final summary = switch (schedule.mode) {
-      RestartMode.off => '已关闭定时重启',
-      RestartMode.daily => '每天 ${schedule.time}',
+      RestartMode.off => strings.closedTimeReboot,
+      RestartMode.daily => strings.perDay(schedule.time.toString()),
       RestartMode.weekly => '${_weekdays[schedule.weekday]} ${schedule.time}',
     };
     AckwrapToastHost.show(
       context,
-      '定时重启已保存：$summary。',
+      strings.timedRestartSaved(summary.toString()),
       kind: AckwrapToastKind.success,
     );
   }
 }
 
-const _weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+final _weekdays = [
+  strings.sunday,
+  strings.monday,
+  strings.tuesday,
+  strings.wednesday,
+  strings.thursday,
+  strings.friday,
+  strings.saturday,
+];
 
 class _RestartScheduleDialog extends StatefulWidget {
   const _RestartScheduleDialog({required this.api});
@@ -74,7 +83,7 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
         _time.text = _storedTime = state.time;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = '无法读取定时重启设置，请重试。');
+      if (mounted) setState(() => _error = strings.readRestartScheduleFailed);
     } finally {
       if (mounted) setState(() => _reading = false);
     }
@@ -99,7 +108,7 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
       if (!mounted) return;
       setState(() {
         _writing = false;
-        _error = '未能确认定时重启已保存，请重试或重新打开检查。';
+        _error = strings.unableToConfirmThatTimeRestart;
       });
     }
   }
@@ -111,36 +120,38 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
       canPop: !_writing,
       child: AckwrapDialog(
         closable: !_writing,
-        title: const Text('核心定时重启'),
+        title: Text(strings.coreTimedRestart),
         content: Form(
           key: _form,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('按后端的时区执行，仅在核心运行时重启；不会启动已停止的核心。'),
+              Text(strings.executeOnBackendTimeZoneAnd),
               const SizedBox(height: 12),
               if (_reading)
-                const LinearProgressIndicator(semanticsLabel: '读取定时重启设定'),
+                LinearProgressIndicator(
+                  semanticsLabel: strings.readTimedRestartSettings,
+                ),
               if (mode != null)
                 AckwrapFormColumns(
                   columns: 3,
                   children: [
                     AckwrapSelect<RestartMode>(
                       value: mode,
-                      label: '周期',
-                      items: const [
+                      label: strings.cycle,
+                      items: [
                         DropdownMenuItem(
                           value: RestartMode.off,
-                          child: Text('关闭定时重启'),
+                          child: Text(strings.closesTimerRestart),
                         ),
                         DropdownMenuItem(
                           value: RestartMode.daily,
-                          child: Text('每天'),
+                          child: Text(strings.everyDay),
                         ),
                         DropdownMenuItem(
                           value: RestartMode.weekly,
-                          child: Text('每周'),
+                          child: Text(strings.weekly),
                         ),
                       ],
                       onChanged: _writing
@@ -148,7 +159,7 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
                           : (mode) => setState(() => _mode = mode),
                     ),
                     AckwrapField(
-                      label: '时间',
+                      label: strings.time,
                       child: TextFormField(
                         controller: _time,
                         enabled: !_writing && mode != RestartMode.off,
@@ -163,12 +174,12 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
                                   text?.trim() ?? '',
                                 )
                             ? null
-                            : '请输入有效的 24 小时时间，如 04:00。',
+                            : strings.enterValid24HourTimeE,
                       ),
                     ),
                     AckwrapSelect<int>(
                       value: _weekday,
-                      label: '每周',
+                      label: strings.weekly,
                       items: [
                         for (final day in const [1, 2, 3, 4, 5, 6, 0])
                           DropdownMenuItem(
@@ -192,14 +203,14 @@ class _RestartScheduleDialogState extends State<_RestartScheduleDialog> {
         actions: [
           OutlinedButton(
             onPressed: _writing ? null : () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           if (mode == null && !_reading)
-            OutlinedButton(onPressed: _load, child: const Text('重试'))
+            OutlinedButton(onPressed: _load, child: Text(strings.tryAgain))
           else
             FilledButton(
               onPressed: _writing || mode == null ? null : _save,
-              child: Text(_writing ? '正在保存…' : '保存计划'),
+              child: Text(_writing ? strings.saving : strings.saveSchedule),
             ),
         ],
       ),

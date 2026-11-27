@@ -64,7 +64,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   void _disconnect() {
     if (!mounted) return;
     if (_trace case final id?) {
-      _end('实时连接已断开，本次追踪已停止接收结果。');
+      _end(strings.realTimeConnectionsHaveBeenDisconnected);
       unawaited(_cancelQuietly(id));
     }
     setState(() => _connected = false);
@@ -84,7 +84,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     _idle = Timer(_maxSilence, () {
       if (!mounted || id != _trace) return;
       unawaited(_cancelQuietly(id));
-      _end('后端长时间未返回追踪结果，请重试。');
+      _end(strings.backEndDoesNotReturnResults);
     });
   }
 
@@ -120,7 +120,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
     } catch (_) {
       if (mounted && _trace == id) {
         unawaited(_cancelQuietly(id));
-        _end('无法启动路由追踪，请检查后端连接与 ICMP 权限。');
+        _end(strings.unableToStartRouteTrackingCheck);
       }
     }
   }
@@ -144,7 +144,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       if (mounted && _trace == id) {
         setState(() {
           _canceling = false;
-          _failure = '无法确认取消，仍在等候后端结果。';
+          _failure = strings.cancellationCouldNotBeConfirmedAnd;
         });
       }
     }
@@ -182,30 +182,30 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
         case NodeTracePhase.completed:
           _end(null, done: true);
         case NodeTracePhase.failed:
-          _end('后端追踪失败，请检查节点地址解析和后端的 ICMP 权限。');
+          _end(strings.backendTrackingFailedCheckNodeAddress);
         case NodeTracePhase.canceled:
-          _end('追踪已取消。');
+          _end(strings.trackCancelled);
       }
     }
   }
 
   String get _status => _canceling
-      ? '正在取消追踪'
+      ? strings.cancelingTracking
       : _starting
-      ? '正在启动路由追踪'
+      ? strings.startingRouteTracking
       : _trace != null
-      ? '已收到 ${_hops.length} 跳，正在继续追踪'
+      ? strings.gotItJumpsFollowing(_hops.length.toString())
       : _done
       ? _reached
-            ? '追踪完成，已到达目标'
-            : '追踪完成，未到达目标'
+            ? strings.trackCompleteTargetReached
+            : strings.trackCompleteTargetNotReached
       : !_supported
-      ? '当前连接不可用'
+      ? strings.currentConnectionNotAvailable
       : !_connected
-      ? '正在连接实时通道'
+      ? strings.connectingToRealTimeChannel
       : _failure != null
-      ? '追踪已停止'
-      : '准备开始追踪';
+      ? strings.trackStopped
+      : strings.prepareToStartTracking;
 
   @override
   Widget build(BuildContext context) {
@@ -224,13 +224,13 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
             hop.ip.isEmpty
                 ? '*'
                 : hop.ip == _target
-                ? '目标地址已隐藏'
+                ? strings.targetAddressHidden
                 : hop.ip,
           ),
         ),
-        ('ASN / 线路', _TraceLine(geo: hop.geo, compact: compact)),
-        ('地区', cell(hop.geo?.location ?? '')),
-        ('反向 DNS', cell(hop.ip == _target ? '' : hop.hostname)),
+        (strings.asnLine, _TraceLine(geo: hop.geo, compact: compact)),
+        (strings.region, cell(hop.geo?.location ?? '')),
+        (strings.reverseDns, cell(hop.ip == _target ? '' : hop.hostname)),
         (
           'RTT',
           cell(hop.rtt == null ? '' : '${hop.rtt!.toStringAsFixed(2)} ms'),
@@ -244,7 +244,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
       focusClose: true,
       reserveScrollbarSpace: true,
       title: AckwrapFlagText(
-        '路由追踪 · ${widget.name}',
+        strings.routeTracking2(widget.name.toString()),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -253,17 +253,17 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _InspectionTiles([
-            ('目标', '已隐藏'),
-            ('协议', 'ICMP'),
+            (strings.objective, strings.hidden),
+            (strings.agreement, 'ICMP'),
             (
-              '状态',
+              strings.status,
               _trace != null
-                  ? '追踪中'
+                  ? strings.tracking
                   : _done
-                  ? '完成'
+                  ? strings.completed
                   : '—',
             ),
-            ('耗时', _duration > 0 ? '$_duration ms' : '--'),
+            (strings.time2, _duration > 0 ? '$_duration ms' : '--'),
           ], columns: 4),
           _InspectionBox(
             child: OverflowBar(
@@ -277,18 +277,18 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text('Geo API'),
+                    Text(strings.geoApi),
                     SizedBox(
                       width: 151,
                       child: AckwrapSelect<String>(
                         fieldKey: const ValueKey('node-trace-provider'),
-                        label: 'Geo API',
+                        label: strings.geoApi,
                         showLabel: false,
                         value: _provider,
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: NodeInspectionsApi.geoDisabled,
-                            child: Text('关闭 Geo 查询'),
+                            child: Text(strings.closeGeoQuery),
                           ),
                           for (final p in _providers)
                             DropdownMenuItem(
@@ -311,12 +311,14 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                     ),
                     if (_trace != null)
                       _InspectionButton(
-                        '停止追踪',
+                        strings.stopTracing,
                         onPressed: _starting || _canceling ? null : _stop,
                       )
                     else
                       _InspectionButton(
-                        _done || _failure != null ? '重新追踪' : '开始追踪',
+                        _done || _failure != null
+                            ? strings.retrace
+                            : strings.startTracking,
                         icon: Icons.refresh,
                         onPressed: _connected && _supported ? _start : null,
                       ),
@@ -332,12 +334,12 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
             child: ColoredBox(
               color: t.card,
               child: AckwrapTable(
-                columns: const [
-                  ('跳', 64),
+                columns: [
+                  (strings.jump, 64),
                   ('IP', 240),
-                  ('ASN / 线路', 360),
-                  ('地区', 240),
-                  ('反向 DNS', 330),
+                  (strings.asnLine, 360),
+                  (strings.region, 240),
+                  (strings.reverseDns, 330),
                   ('RTT', 150),
                 ],
                 minimumWidth: 1384,
@@ -350,7 +352,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                   for (final (_, value) in fields(hops[index])) value,
                 ],
                 compactRow: (_, index) => AckwrapTableCard(
-                  title: '第 ${hops[index].ttl} 跳',
+                  title: strings.noJumps((hops[index].ttl).toString()),
                   fields: [
                     AckwrapFormColumns(
                       columns: 2,
@@ -367,15 +369,15 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
                   ],
                   actions: const [],
                 ),
-                empty: const Padding(
+                empty: Padding(
                   padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Center(child: Text('没有追踪结果')),
+                  child: Center(child: Text(strings.thereSNoTrace)),
                 ),
               ),
             ),
           ),
           Text(
-            '由后端发送 ICMP。选用第三方 Geo API 时，后端会将逐跳 IP（可能包含节点服务器地址）发送给所选服务。',
+            strings.sendsIcmpFromBackendWhenThird,
             style: Theme.of(
               context,
             ).textTheme.bodySmall?.copyWith(color: t.tertiary),

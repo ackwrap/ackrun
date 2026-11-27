@@ -18,15 +18,15 @@ class _CoreControlPanel extends StatelessWidget {
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
     final status = switch (info?.status) {
-      'running' => '运行中',
-      'starting' => '启动中',
-      'stopping' => '停止中',
-      'stopped' => '已停止',
-      'no_config' => '等待配置',
-      'error' => '核心异常',
-      'not_installed' => '核心不可用',
-      _ when checking => '读取中',
-      _ => '未连接',
+      'running' => strings.running,
+      'starting' => strings.starting,
+      'stopping' => strings.stopping,
+      'stopped' => strings.stopped,
+      'no_config' => strings.waitingForConfig,
+      'error' => strings.coreAnomaly,
+      'not_installed' => strings.coreNotAvailable,
+      _ when checking => strings.reading4,
+      _ => strings.notConnected,
     };
     return Card(
       key: const ValueKey('dashboard-core'),
@@ -53,10 +53,15 @@ class _CoreControlPanel extends StatelessWidget {
               const SizedBox(height: 8),
               LinearProgressIndicator(
                 minHeight: 2,
-                semanticsLabel: '正在${pending ?? '连接本机服务'}',
+                semanticsLabel: strings.inProgress(
+                  (pending ?? strings.connectLocalService).toString(),
+                ),
               ),
               if (pending != null)
-                Text('正在$pending…', style: theme.textTheme.labelMedium),
+                Text(
+                  strings.iMWorkingOn(pending.toString()),
+                  style: theme.textTheme.labelMedium,
+                ),
             ],
             if (session.configError case final error?) ...[
               const SizedBox(height: 12),
@@ -65,8 +70,8 @@ class _CoreControlPanel extends StatelessWidget {
                 session.config?.hasConfig == false) ...[
               const SizedBox(height: 12),
               AckwrapNotice(
-                message: '当前没有配置文件，请生成配置后启动。',
-                actionLabel: '生成默认配置',
+                message: strings.noConfigurationFileCurrentlyAvailableStart,
+                actionLabel: strings.generateDefaultConfig,
                 onAction: session.canGenerateDefault
                     ? () => _confirmDefaultConfig(context)
                     : null,
@@ -112,20 +117,17 @@ class _CoreControlPanel extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AckwrapDialog(
-        title: const Text('生成默认配置？'),
+        title: Text(strings.generateDefaultConfiguration),
         size: AckwrapDialogSize.small,
-        content: const Text(
-          '后端会生成并选用最小配置，不会启动核心。默认 Mixed 监听所有网卡；'
-          '若只需本机访问，请到配置生成页生成环回监听配置。',
-        ),
+        content: Text(strings.backendGeneratesAndSelectsMinimumConfiguration),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认生成'),
+            child: Text(strings.confirmGenerate),
           ),
         ],
       ),
@@ -150,16 +152,16 @@ class _ModeStrip extends StatelessWidget {
         context: context,
         builder: (context) => AckwrapDialog(
           size: AckwrapDialogSize.small,
-          title: Text('切换到 ${mode.options[value]}？'),
-          content: const Text('只保存入站模式，不会启动核心。Windows 上启动 TUN 可能需要管理员权限。'),
+          title: Text(strings.switchTo((mode.options[value]).toString())),
+          content: Text(strings.savesStationAccessOnlyCoreNot),
           actions: [
             OutlinedButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
+              child: Text(strings.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认切换'),
+              child: Text(strings.confirmSwitch),
             ),
           ],
         ),
@@ -192,7 +194,7 @@ class _ModeStrip extends StatelessWidget {
             ),
             if (session.runtime?.isRunning == true)
               Tooltip(
-                message: '停止核心后可修改模式',
+                message: strings.modeCanBeModifiedWhenCore,
                 child: Icon(
                   Icons.lock_outline_rounded,
                   size: 12,

@@ -1,31 +1,37 @@
 part of 'source_nodes.dart';
 
 enum _NodeCommand {
-  probe('节点测速', Icons.bolt_outlined, 98),
-  sync('同步外部订阅', Icons.refresh, 124),
-  share('批量分享', Icons.share_outlined, 98),
-  emoji('添加 emoji', Icons.sentiment_satisfied_alt, 107),
-  rename('修改名称', Icons.edit_outlined, 98),
-  preferred('管理首选', Icons.label_outline, 98),
-  disable('批量禁用', Icons.power_off_outlined, 98),
-  delete(
-    '批量删除',
-    Icons.delete_outline,
-    98,
-    variant: AckwrapButtonVariant.dangerAction,
-  ),
-  enable('批量启用', Icons.power_settings_new, 98);
+  probe(Icons.bolt_outlined, 98),
+  sync(Icons.refresh, 124),
+  share(Icons.share_outlined, 98),
+  emoji(Icons.sentiment_satisfied_alt, 107),
+  rename(Icons.edit_outlined, 98),
+  preferred(Icons.label_outline, 98),
+  disable(Icons.power_off_outlined, 98),
+  delete(Icons.delete_outline, 98, variant: AckwrapButtonVariant.dangerAction),
+  enable(Icons.power_settings_new, 98);
 
   const _NodeCommand(
-    this.label,
     this.icon,
     this.width, {
     this.variant = AckwrapButtonVariant.secondary,
   });
-  final String label;
+
   final IconData icon;
   final double width;
   final AckwrapButtonVariant variant;
+
+  String get label => switch (this) {
+    probe => strings.nodeSpeed,
+    sync => strings.syncExternalSubscriptions,
+    share => strings.batchSharing,
+    emoji => strings.addEmoji,
+    rename => strings.changeName,
+    preferred => strings.managePreferred,
+    disable => strings.bulkDisable,
+    delete => strings.batchRemove,
+    enable => strings.batchEnable,
+  };
 }
 
 extension _NodeCommands on _SourceNodesState {
@@ -86,20 +92,20 @@ extension _NodeCommands on _SourceNodesState {
           ? () => _shareNodes(shareTargets, inspections)
           : null,
       _NodeCommand.emoji: batch
-          ? () => _batch(nodes, '添加 emoji', (_) => api.addEmoji(uids))
+          ? () => _batch(nodes, strings.addEmoji, (_) => api.addEmoji(uids))
           : null,
       _NodeCommand.rename: batch ? () => _rename(nodes, uids, api) : null,
       _NodeCommand.preferred: selected
           ? () => _setBatchFlag(
               nodes,
-              '标记首选',
+              strings.markPreferred,
               (node) => widget.api.setNodePreferred(node.uid, true),
             )
           : null,
       _NodeCommand.disable: selected
           ? () => _setBatchFlag(
               nodes,
-              '批量禁用',
+              strings.bulkDisable,
               (node) => widget.api.setNodeEnabled(node.uid, false),
             )
           : null,
@@ -109,7 +115,7 @@ extension _NodeCommands on _SourceNodesState {
       _NodeCommand.enable: selected
           ? () => _setBatchFlag(
               nodes,
-              '批量启用',
+              strings.batchEnable,
               (node) => widget.api.setNodeEnabled(node.uid, true),
             )
           : null,
@@ -117,11 +123,14 @@ extension _NodeCommands on _SourceNodesState {
   }
 
   Future<void> _sync() => _change(
-    working: '正在提交订阅同步…',
-    failure: '无法提交订阅同步，请稍后重试。',
+    working: strings.submitingSubscriptionSync,
+    failure: strings.canNotSubmitSubscriptionSyncTry,
     request: (_) async {
       await widget.api.syncSubscriptions();
-      return (message: '已提交外部订阅同步，可在订阅管理查看进度。', isError: false);
+      return (
+        message: strings.externalSubscriptionSyncRequested,
+        isError: false,
+      );
     },
   );
 
@@ -150,13 +159,19 @@ extension _NodeCommands on _SourceNodesState {
     bool refreshFacets = false,
   }) => _change(
     targets: nodes,
-    working: '正在$label…',
-    failure: '无法完成$label，请刷新后核对结果。',
+    working: strings.iMWorkingOn(label.toString()),
+    failure: strings.couldNotFinishRefreshReconciliationResults(
+      label.toString(),
+    ),
     refreshFacets: refreshFacets,
     request: (isCurrent) async {
       final result = await request(isCurrent);
       return (
-        message: '$label：成功 ${result.success}，失败 ${result.failed}。',
+        message: strings.successFailed(
+          label.toString(),
+          result.success.toString(),
+          result.failed.toString(),
+        ),
         isError: result.failed > 0 || result.success == 0,
       );
     },
@@ -177,7 +192,7 @@ extension _NodeCommands on _SourceNodesState {
     }
     await _batch(
       nodes,
-      '修改名称',
+      strings.changeName,
       (isCurrent) => api.rename(
         uids,
         draft.mode,
@@ -202,7 +217,12 @@ extension _NodeCommands on _SourceNodesState {
         widget.optionsApi?.nodeActions != api) {
       return;
     }
-    await _batch(nodes, '批量删除', (_) => api.delete(uids), refreshFacets: true);
+    await _batch(
+      nodes,
+      strings.batchRemove,
+      (_) => api.delete(uids),
+      refreshFacets: true,
+    );
   }
 
   void _openNode(DesktopNode node, _NodeView view) {
@@ -255,8 +275,8 @@ class _NodeActionBar extends StatelessWidget {
   final Map<_NodeCommand, VoidCallback?> actions;
 
   String _tooltip(_NodeCommand action) => switch (action) {
-    _NodeCommand.probe => '选择节点后测速；也可单独点击每行的延迟。',
-    _NodeCommand.share => '分享链接含连接凭据，请仅发送给可信任的人。',
+    _NodeCommand.probe => strings.selectSpeedAfterNodeYouCan,
+    _NodeCommand.share => strings.shareLinksWithLinksSendThem,
     _ => action.label,
   };
 
@@ -294,12 +314,12 @@ class _NodeActionBar extends StatelessWidget {
                   Semantics(
                     header: true,
                     child: Text(
-                      '节点列表 ($total)',
+                      strings.listOfNodes(total.toString()),
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
                   Text(
-                    status ?? '管理订阅解析后的节点，控制是否参与后续配置生成。',
+                    status ?? strings.managesPostSubscriptionNodesAndControls,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: t.secondary,
                       height: 4 / 3,
@@ -341,7 +361,7 @@ class _NodeActionBar extends StatelessWidget {
               )
             else
               PopupMenuButton<_NodeCommand>(
-                tooltip: '展开节点操作',
+                tooltip: strings.expandNodeOperations,
                 requestFocus: true,
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.more_horiz, size: 16),

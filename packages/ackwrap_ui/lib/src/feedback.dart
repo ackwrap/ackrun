@@ -50,7 +50,7 @@ class AckwrapNotice extends StatelessWidget {
                 ),
               if (onDismiss != null)
                 IconButton(
-                  tooltip: '关闭提示',
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   onPressed: onDismiss,
                   color: foreground,
                   icon: const Icon(Icons.close, size: 18),

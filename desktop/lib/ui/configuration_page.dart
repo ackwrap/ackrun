@@ -10,6 +10,7 @@ import '../ackwrap_api.dart'
 import '../management_api.dart';
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
+import '../l10n/desktop_language.dart';
 
 part 'configuration_backups.dart';
 part 'configuration_files.dart';
@@ -112,10 +113,13 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   Future<void> _readSnapshot() async {
     final api = widget.api;
     final (files, proxy, inbound, defaults) = await (
-      _read(api.listConfigFiles, '读取配置文件失败，请刷新重试。'),
-      _read(api.getProxyMode, '读取代理模式失败，请刷新重试。'),
-      _read(api.getInboundMode, '读取入站模式失败，请刷新重试。'),
-      _read(api.getGenerationDefaults, '无法读取生成参数，请刷新重试。'),
+      _read(api.listConfigFiles, strings.failedToReadProfileRefreshIt),
+      _read(api.getProxyMode, strings.readReplacementModeFailedRefreshRetry),
+      _read(api.getInboundMode, strings.readingStationAccessModeFailedRefresh),
+      _read(
+        api.getGenerationDefaults,
+        strings.readConfigGenerationOptionsFailed,
+      ),
     ).wait;
     if (!mounted || !identical(api, widget.api)) return;
     if (defaults.value case final current?) {
@@ -190,8 +194,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   }
 
   Future<void> _select(DesktopConfigFile file) => _perform(
-    pending: '正在校验并选用配置…',
-    failure: '未能选用配置。文件可能已移除或未通过校验，请刷新后重试。',
+    pending: strings.verifyingAndSelectingConfiguration,
+    failure: strings.cannotSelectConfigurationFileMayHave,
     readBack: true,
     action: (api) async {
       if (_files?.value?.any(
@@ -201,17 +205,17 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         return null;
       }
       await api.selectConfig(file.name);
-      return '已选用 ${file.name}，未重载核心。';
+      return strings.selectedNotReloadedCore(file.name.toString());
     },
   );
 
   Future<void> _backup() => _perform(
-    pending: '正在备份所选配置…',
-    failure: '未能备份所选配置，请确认已有选中的文件并重试。',
+    pending: strings.backingUpSelectedConfiguration,
+    failure: strings.cannotBackUpSelectedConfigurationConfirm,
     action: (api) async {
       if (_selectedFile == null) return null;
       await api.backupConfig();
-      return '所选配置的今日备份已就绪，未重载核心。';
+      return strings.selectedConfigurationBackedUpTodayAnd;
     },
   );
 
@@ -227,7 +231,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     if (!mounted || !identical(api, widget.api) || restored == null) return;
     AckwrapToastHost.show(
       context,
-      '已恢复并选用 ${restored.configName}，未重载核心。',
+      strings.hasBeenRestoredAndSelectedWithout(restored.configName.toString()),
       kind: AckwrapToastKind.success,
     );
     widget.onChanged();
@@ -238,11 +242,16 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     DesktopConfigBackup expected,
   ) async {
     bool current() => mounted && identical(api, widget.api);
-    const changed = _ConfigRestoreFailure('连接或配置状态已变化，请关闭窗口后重试。');
+    final changed = _ConfigRestoreFailure(
+      strings.connectionOrConfigurationStatusHasChanged,
+    );
     if (!current() || _busy) throw changed;
-    setState(() => _pending = '正在恢复并核对配置…');
+    setState(() => _pending = strings.recoveringAndValidatingConfiguration);
     try {
-      final snapshot = await _read(api.listConfigBackups, '无法核对最新备份，请重试。');
+      final snapshot = await _read(
+        api.listConfigBackups,
+        strings.verifyLatestBackupFailed,
+      );
       if (!current()) throw changed;
       final backups = snapshot.value;
       if (backups == null) throw _ConfigRestoreFailure(snapshot.error!);
@@ -259,7 +268,10 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         // The file may have changed before an error or connection failure.
       }
       if (!current()) throw changed;
-      final files = await _read(api.listConfigFiles, '无法读回所选配置。');
+      final files = await _read(
+        api.listConfigFiles,
+        strings.readSelectedConfigFailed,
+      );
       if (!current()) throw changed;
       setState(() => _files = files);
       final active = files.value?.where((file) => file.active).toList();
@@ -267,8 +279,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           active == null ||
           active.length != 1 ||
           active.single.name != expected.configName) {
-        throw const _ConfigRestoreFailure(
-          '未能确认恢复结果。请关闭窗口核对所选配置，再决定是否重试。',
+        throw _ConfigRestoreFailure(
+          strings.couldNotConfirmRecoveryResultClose,
           attempted: true,
         );
       }
@@ -325,8 +337,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     _invalidateCandidate();
     setState(() => _generating = true);
     await _perform(
-      pending: '正在生成并校验配置…',
-      failure: '未能生成并通过校验。请检查服务设置或查看日志后重试。',
+      pending: strings.generatingAndValidatingConfiguration,
+      failure: strings.couldNotGenerateAndVerifyCheck,
       onFailure: (message, error) => setState(() {
         _generationFailure = (
           message: error is ConfigValidationException ? error.message : message,
@@ -343,7 +355,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         );
         if (!mounted || !identical(api, widget.api)) return null;
         setState(() => _preview = preview);
-        return '完整配置已生成并校验通过。';
+        return strings.completeConfigurationWasGeneratedAndVerified;
       },
     );
     if (mounted) setState(() => _generating = false);
@@ -368,7 +380,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     if (!mounted || name == null) return;
     AckwrapToastHost.show(
       context,
-      '已保存并选用 $name，未重载核心。',
+      strings.savedAndSelectedNotReloadedCore(name.toString()),
       kind: AckwrapToastKind.success,
     );
     widget.onChanged();
@@ -377,22 +389,25 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   Future<void> _commitCandidate(String name, {required bool overwrite}) async {
     final candidate = _preview;
     if (!mounted || _busy || candidate == null) {
-      throw const _ConfigSaveFailure(
-        '候选配置已失效，请关闭窗口并重新生成。',
+      throw _ConfigSaveFailure(
+        strings.canNotOpenMessage,
         needsGeneration: true,
       );
     }
     final api = widget.api;
-    setState(() => _pending = '正在保存生成配置…');
+    setState(() => _pending = strings.savingGeneratedConfiguration);
     try {
       // The backend cannot create a file conditionally. Check again after
       // filename entry even when the name was absent when the dialog opened.
-      final files = await _read(api.listConfigFiles, '无法确认文件是否重名，请重试。');
+      final files = await _read(
+        api.listConfigFiles,
+        strings.couldNotConfirmWhetherDocumentRenameed,
+      );
       if (!mounted ||
           !identical(api, widget.api) ||
           !identical(candidate, _preview)) {
-        throw const _ConfigSaveFailure(
-          '连接或候选配置已变化，请关闭窗口并重新生成。',
+        throw _ConfigSaveFailure(
+          strings.connectionsOrCandidateConfigurationsHaveBeen,
           needsGeneration: true,
         );
       }
@@ -412,7 +427,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         await api.saveGeneratedConfig(name);
       } catch (error) {
         throw _ConfigSaveFailure(
-          _safeError(error, '未确认保存结果。请检查文件列表并重新生成校验后再试。'),
+          _safeError(error, strings.noSavedResultsConfirmedCheckFile),
           needsGeneration: true,
         );
       } finally {
@@ -444,7 +459,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '已复制配置预览。',
+          strings.configurationPreviewHasBeenCopied,
           kind: AckwrapToastKind.success,
         );
       }
@@ -452,7 +467,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       if (mounted) {
         AckwrapToastHost.show(
           context,
-          '无法写入剪贴板，请重试。',
+          strings.writeClipboardFailed,
           kind: AckwrapToastKind.error,
         );
       }
@@ -466,9 +481,11 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         : _inboundMode?.value;
     if (!kind.options.containsKey(current) || current == mode) return;
     await _perform(
-      pending: '正在保存${kind.label}…',
-      failure: '未确认${kind.label}已保存。可能与保护设置或配置校验冲突，请查看日志。',
-      conflict: '服务拒绝切换模式，请确认核心已停止后刷新重试。',
+      pending: strings.saving2(kind.label.toString()),
+      failure: strings.savedNotConfirmedCouldConflictWith(
+        kind.label.toString(),
+      ),
+      conflict: strings.serviceDenialModeConfirmThatCore,
       readBack: true,
       action: (api) async {
         if (kind == _ModeKind.inbound) {
@@ -480,7 +497,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         if (!widget.coreStopped) {
           AckwrapToastHost.show(
             context,
-            '核心状态已变化。请确认核心已停止后再切换模式。',
+            strings.coreStatusHasChangedConfirmThat,
             kind: AckwrapToastKind.error,
           );
           return null;
@@ -491,7 +508,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         } else {
           await api.setInboundMode(mode);
         }
-        return '${kind.label}已保存，未启动核心。';
+        return strings.savedCoreNotActivated(kind.label.toString());
       },
     );
   }
@@ -565,7 +582,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                       spacing: 8,
                       children: [
                         const Icon(Icons.folder_open_outlined, size: 16),
-                        const Expanded(child: Text('配置文件与模式')),
+                        Expanded(child: Text(strings.configFilesAndModes)),
                         Icon(
                           _showLocalTools
                               ? Icons.expand_less
@@ -624,9 +641,13 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
 String _safeError(Object error, String fallback, {String? conflict}) =>
     switch (error) {
-      ApiException(statusCode: 401 || 403) => '访问被拒绝，请检查连接设置中的 Token。',
-      ApiException(statusCode: 409) => conflict ?? '服务状态已变化，请刷新后重试。',
-      TimeoutException() => '本机服务响应超时。$fallback',
+      ApiException(statusCode: 401 || 403) =>
+        strings.accessDeniedCheckTotokenInConnection,
+      ApiException(statusCode: 409) =>
+        conflict ?? strings.serviceStatusHasChangedRefreshAnd,
+      TimeoutException() => strings.serverRespondedTimedOut(
+        fallback.toString(),
+      ),
       _ => fallback,
     };
 
@@ -654,19 +675,22 @@ class _LocalConfigHeader extends StatelessWidget {
     final name =
         fileName ??
         (loadingFiles
-            ? '正在读取…'
+            ? strings.reading
             : fileError
-            ? '未知'
-            : '未选用');
+            ? strings.unknown
+            : strings.unselected);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
-        Text('当前选用：$name', style: theme.textTheme.titleSmall),
+        Text(
+          strings.currentSelection(name.toString()),
+          style: theme.textTheme.titleSmall,
+        ),
         Text(
           coreStopped
-              ? '保存或选用文件不会重载。核心停止时，手动重载只确认配置，不会启动核心。'
-              : '保存或选用文件不会重载核心。要应用当前选用的文件，请手动重载。',
+              ? strings.savesOrSelectsFilesWithoutReloading
+              : strings.savesOrSelectsFileWithoutReloading,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -678,12 +702,12 @@ class _LocalConfigHeader extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: onReload,
               icon: const Icon(Icons.restart_alt_rounded),
-              label: const Text('重载当前配置'),
+              label: Text(strings.reloadCurrentConfiguration),
             ),
             TextButton.icon(
               onPressed: onRefresh,
               icon: const Icon(Icons.refresh_rounded),
-              label: const Text('刷新配置与模式'),
+              label: Text(strings.refreshConfigurationMode),
             ),
           ],
         ),

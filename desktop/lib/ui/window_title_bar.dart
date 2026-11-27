@@ -1,10 +1,22 @@
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/desktop_language.dart';
 
 const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
 const windowsCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
+
+Future<void> setWindowsTrayLabels(String open, String quit) async {
+  try {
+    await ackwrapWindowChannel.invokeMethod<void>('setTrayLabels', {
+      'open': open,
+      'quit': quit,
+    });
+  } on PlatformException {
+    // The native caption still controls the window without a tray menu.
+  }
+}
 
 /// The native runner keeps its standard caption if custom chrome is unavailable.
 Future<bool> enableCustomWindowsCaption() async {
@@ -59,7 +71,11 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
       await ackwrapWindowChannel.invokeMethod<void>(method);
     } on PlatformException {
       if (mounted) {
-        AckwrapToastHost.show(context, '窗口操作失败。', kind: AckwrapToastKind.error);
+        AckwrapToastHost.show(
+          context,
+          strings.windowFailed,
+          kind: AckwrapToastKind.error,
+        );
       }
     }
   }
@@ -97,22 +113,22 @@ class _WindowTitleBarState extends State<_WindowTitleBar> {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Row(
                     children: [
-                      for (final (method, label, color, icon) in const [
+                      for (final (method, label, color, icon) in [
                         (
                           'minimize',
-                          '最小化',
+                          strings.minimize,
                           Color(0xffffbd2e),
                           Icons.remove_rounded,
                         ),
                         (
                           'toggleMaximize',
-                          '最大化 / 还原',
+                          strings.maximizeRestore,
                           Color(0xff29ca42),
                           Icons.open_in_full_rounded,
                         ),
                         (
                           'close',
-                          '关闭窗口',
+                          strings.closeWindow,
                           Color(0xffff6058),
                           Icons.close_rounded,
                         ),

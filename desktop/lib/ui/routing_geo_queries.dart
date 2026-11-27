@@ -70,7 +70,10 @@ class _GeoQueryFieldsState extends State<_GeoQueryFields> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = _geoError(error, '查询失败，请检查数据库或输入后重试。'));
+        setState(
+          () =>
+              _error = _geoError(error, strings.queryFailedCheckDatabaseOrTry),
+        );
       }
     } finally {
       if (mounted) setState(() => _looking = false);
@@ -92,17 +95,21 @@ class _GeoQueryFieldsState extends State<_GeoQueryFields> {
       textInputAction: TextInputAction.search,
       onFieldSubmitted: (_) => _lookup(),
       validator: (value) => _ip
-          ? (validGeoLookupTarget(value ?? '') ? null : '请输入域名或 IP，不含 URL 路径。')
-          : (validGeoSiteTag(value ?? '') ? null : '请输入有效的 GeoSite tag。'),
+          ? (validGeoLookupTarget(value ?? '')
+                ? null
+                : strings.enterDomainNameOrIpWithout)
+          : (validGeoSiteTag(value ?? '')
+                ? null
+                : strings.enterValidGeositeTag),
       decoration: InputDecoration(
-        hintText: _ip ? '域名或 IP' : '输入 GeoSite tag',
+        hintText: _ip ? strings.domainNameOrIp : strings.enterGeositeTag,
         errorMaxLines: 2,
       ),
     );
     final resolver = _ip
         ? AckwrapSelect<String>(
             fieldKey: const ValueKey('geo-lookup-dns'),
-            label: 'DNS 解析',
+            label: strings.dnsParsing,
             showLabel: false,
             value: _dns,
             items: [
@@ -121,7 +128,7 @@ class _GeoQueryFieldsState extends State<_GeoQueryFields> {
         : null;
     final button = AckwrapActionButton(
       key: ValueKey(_ip ? 'geo-lookup-submit' : 'geosite-lookup-submit'),
-      label: _looking ? '查询中…' : '查询',
+      label: _looking ? strings.query : strings.query2,
       icon: Icons.search,
       onPressed: enabled ? _lookup : null,
     );
@@ -133,7 +140,10 @@ class _GeoQueryFieldsState extends State<_GeoQueryFields> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
-            Text(_ip ? 'GeoIP 查询' : 'GeoSite 查询', style: type.titleSmall),
+            Text(
+              _ip ? strings.geoipQuery : strings.geositeQuery,
+              style: type.titleSmall,
+            ),
             LayoutBuilder(
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context);
@@ -160,7 +170,7 @@ class _GeoQueryFieldsState extends State<_GeoQueryFields> {
             ),
             if (!widget.asset.available)
               Text(
-                '数据库文件不存在，请先点击“更新”后查询。',
+                strings.databaseFileDoesNotExistClick,
                 style: type.bodySmall?.copyWith(color: t.tertiary),
               ),
             if (_error case final error?)
@@ -200,11 +210,14 @@ class _GeoLookupDialog extends StatelessWidget {
                 spacing: 8,
                 children: [
                   Expanded(child: Text(title, style: theme.titleSmall)),
-                  Text('${values.length} 条', style: theme.labelSmall),
+                  Text(
+                    strings.articles(values.length.toString()),
+                    style: theme.labelSmall,
+                  ),
                 ],
               ),
               if (values.isEmpty)
-                const Text('暂无匹配结果')
+                Text(strings.noMatchesYet)
               else if (ip)
                 for (final value in values)
                   SizedBox(
@@ -239,7 +252,7 @@ class _GeoLookupDialog extends StatelessWidget {
         );
     return AckwrapDialog(
       panelKey: const ValueKey('geo-lookup-dialog'),
-      title: Text('Geo 查询结果 · ${result.target}'),
+      title: Text(strings.geoQueryResults(result.target.toString())),
       size: AckwrapDialogSize.large,
       focusClose: true,
       reserveScrollbarSpace: true,
@@ -250,9 +263,15 @@ class _GeoLookupDialog extends StatelessWidget {
           AckwrapFormColumns(
             columns: 3,
             children: [
-              fact('查询目标', result.target),
-              fact('目标类型', result.isDomain ? '域名' : 'IP 地址'),
-              fact('DNS 解析', result.isDomain ? result.dnsServer : '无需解析'),
+              fact(strings.queryTarget, result.target),
+              fact(
+                strings.targetType,
+                result.isDomain ? strings.domainName : strings.ipAddress,
+              ),
+              fact(
+                strings.dnsParsing,
+                result.isDomain ? result.dnsServer : strings.noNeedToParse,
+              ),
             ],
           ),
           if (result.isDomain)
@@ -260,9 +279,9 @@ class _GeoLookupDialog extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
-                Text('解析地址', style: theme.titleSmall),
+                Text(strings.parsingAddresses, style: theme.titleSmall),
                 if (result.resolvedIps.isEmpty)
-                  const Text('未解析到 IP 地址')
+                  Text(strings.notParsedToIpAddress)
                 else
                   Wrap(
                     spacing: 8,
@@ -276,11 +295,12 @@ class _GeoLookupDialog extends StatelessWidget {
           AckwrapFormColumns(
             columns: result.isDomain ? 2 : 1,
             children: [
-              match('GeoIP 命中', result.geoIpMatches, ip: true),
-              if (result.isDomain) match('GeoSite 命中', result.geoSiteMatches),
+              match(strings.geoipHit, result.geoIpMatches, ip: true),
+              if (result.isDomain)
+                match(strings.geositeHit, result.geoSiteMatches),
             ],
           ),
-          Text('数据库状态', style: theme.titleSmall),
+          Text(strings.databaseStatus, style: theme.titleSmall),
           AckwrapFormColumns(
             columns: 2,
             children: [
@@ -302,14 +322,16 @@ class _GeoLookupDialog extends StatelessWidget {
                             ),
                             if (asset.hasError)
                               Text(
-                                '最近一次更新失败',
+                                strings.lastUpdateFailed,
                                 style: TextStyle(color: t.error),
                               ),
                           ],
                         ),
                       ),
                       AckwrapStatusPill(
-                        label: asset.ready ? '可用' : '未就绪',
+                        label: asset.ready
+                            ? strings.available2
+                            : strings.notReady,
                         highlight: asset.ready,
                         isError: !asset.ready,
                       ),
@@ -325,7 +347,7 @@ class _GeoLookupDialog extends StatelessWidget {
   }
 
   static String _formatTime(BuildContext context, DateTime? date) {
-    if (date == null) return '尚未更新';
+    if (date == null) return strings.notUpdated;
     final format = MaterialLocalizations.of(context);
     return '${format.formatCompactDate(date)} ${format.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true)}';
   }
@@ -371,7 +393,9 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
       widget.onTag(result.tag);
     } catch (error) {
       if (mounted) {
-        setState(() => _error = _geoError(error, '无法读取此页 GeoSite 条目，已保留上次结果。'));
+        setState(
+          () => _error = _geoError(error, strings.readGeoSitePageFailed),
+        );
       }
     } finally {
       if (mounted) setState(() => _reading = false);
@@ -384,7 +408,7 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
     final first = _page.offset + 1, last = _page.offset + _page.items.length;
     return AckwrapDialog(
       panelKey: const ValueKey('geosite-lookup-dialog'),
-      title: Text('${_page.tag} · 共 ${_page.total} 条'),
+      title: Text(strings.total2(_page.tag.toString(), _page.total.toString())),
       size: AckwrapDialogSize.large,
       focusClose: true,
       reserveScrollbarSpace: true,
@@ -396,7 +420,7 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
             AckwrapNotice(message: error, isError: true),
           if (_page.notice case final notice?) AckwrapNotice(message: notice),
           if (_reading)
-            const LinearProgressIndicator(semanticsLabel: '正在读取 GeoSite'),
+            LinearProgressIndicator(semanticsLabel: strings.readingGeosite),
           if (_page.suggestions.isNotEmpty)
             Wrap(
               spacing: 8,
@@ -455,7 +479,7 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
       ),
       actions: [
         AckwrapActionButton(
-          label: '上一页',
+          label: strings.previousPage,
           onPressed: _reading || _page.offset == 0
               ? null
               : () => _read(
@@ -464,7 +488,7 @@ class _GeoSiteDialogState extends State<_GeoSiteDialog> {
                 ),
         ),
         AckwrapActionButton(
-          label: '下一页',
+          label: strings.nextPage,
           onPressed: _reading || _page.offset + _page.limit >= _page.total
               ? null
               : () => _read(_page.tag, _page.offset + _page.limit),

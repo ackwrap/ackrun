@@ -2,22 +2,34 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'library_label.dart';
+import 'l10n/desktop_language.dart';
 
 enum DashboardProbeTarget {
-  ipv4('IPv4 · IPIFY', 'https://api.ipify.org?format=json'),
-  ipv6('IPv6 · IPIFY', 'https://api6.ipify.org?format=json'),
-  ipSb('IP.SB', 'https://api.ip.sb/ip'),
-  ident('IDENT.ME', 'https://ident.me'),
-  baidu('百度搜索', 'https://www.baidu.com/favicon.ico', 'baidu'),
-  chatgpt('ChatGPT', 'https://chatgpt.com/favicon.ico', 'chatgpt'),
-  github('GitHub', 'https://github.com/favicon.ico', 'github'),
-  youtube('YouTube', 'https://www.youtube.com/favicon.ico', 'youtube');
+  ipv4('https://api.ipify.org?format=json'),
+  ipv6('https://api6.ipify.org?format=json'),
+  ipSb('https://api.ip.sb/ip'),
+  ident('https://ident.me'),
+  baidu('https://www.baidu.com/favicon.ico', 'baidu'),
+  chatgpt('https://chatgpt.com/favicon.ico', 'chatgpt'),
+  github('https://github.com/favicon.ico', 'github'),
+  youtube('https://www.youtube.com/favicon.ico', 'youtube');
 
-  const DashboardProbeTarget(this.label, this._url, [this.asset]);
+  const DashboardProbeTarget(this._url, [this.asset]);
 
-  final String label, _url;
+  final String _url;
   final String? asset;
   bool get isAddress => asset == null;
+
+  String get label => switch (this) {
+    ipv4 => 'IPv4 · IPIFY',
+    ipv6 => 'IPv6 · IPIFY',
+    ipSb => 'IP.SB',
+    ident => 'IDENT.ME',
+    baidu => strings.text100DegreeSearch,
+    chatgpt => 'ChatGPT',
+    github => 'GitHub',
+    youtube => 'YouTube',
+  };
 }
 
 typedef DashboardIPDetails = ({String countryCode, String summary});
@@ -152,4 +164,4 @@ class DashboardProbeApi {
   }
 }
 
-const _invalidAddress = FormatException('无法识别 IP 响应。');
+final _invalidAddress = FormatException(strings.unrecognizedIpResponse);

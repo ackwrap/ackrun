@@ -1,24 +1,39 @@
 part of 'configuration_page.dart';
 
 enum _ModeKind {
-  proxy('代理模式', {'rule': '规则', 'global': '全局', 'direct': '直连'}),
-  inbound('入站模式', {'mixed': 'Mixed', 'tun': 'TUN', 'tun_mixed': '双入站'});
+  proxy,
+  inbound;
 
-  const _ModeKind(this.label, this.options);
-
-  final String label;
-  final Map<String, String> options;
+  const _ModeKind();
 
   String displayName(String mode) =>
       mode == 'tun_mixed' ? 'TUN + Mixed' : options[mode]!;
 
   String tooltip(String mode) => switch (mode) {
-    'rule' => '按配置中的路由规则分流',
-    'global' => '使用全局代理策略',
-    'direct' => '使用直连策略',
-    'mixed' => '启用 HTTP / SOCKS 混合入站',
-    'tun' => '启用 TUN 虚拟网卡入站',
-    _ => '同时启用 TUN 和 Mixed 入站',
+    'rule' => strings.disperseByRoutingRulesInConfiguration,
+    'global' => strings.useGlobalProxyPolicy,
+    'direct' => strings.useStraightLinkPolicy,
+    'mixed' => strings.enableHttpSonksMixedAccess,
+    'tun' => strings.enableTunVirtualWebCardEntry,
+    _ => strings.enableTunAndMixedAccessSimultaneously,
+  };
+
+  String get label => switch (this) {
+    proxy => strings.proxyMode,
+    inbound => strings.inboundMode,
+  };
+
+  Map<String, String> get options => switch (this) {
+    proxy => {
+      'rule': strings.rule,
+      'global': strings.global,
+      'direct': strings.direct,
+    },
+    inbound => {
+      'mixed': 'Mixed',
+      'tun': 'TUN',
+      'tun_mixed': strings.dualInbound,
+    },
   };
 }
 
@@ -43,12 +58,14 @@ class _ModesPanel extends StatelessWidget {
     final colors = theme.colorScheme;
     return _ConfigCard(
       icon: Icons.alt_route_rounded,
-      title: '模式设置',
-      description: '服务的存储值，不代表核心实时生效的模式。',
+      title: strings.modeSettings,
+      description: strings.storageValueOfServiceDoesNot,
       children: [
         _ConfigHint(
           icon: coreStopped ? Icons.lock_open_outlined : Icons.lock_outline,
-          message: coreStopped ? '核心已停止，可以切换模式。' : '仅在确认核心已停止后才能切换模式。',
+          message: coreStopped
+              ? strings.coreHasBeenStoppedAndMode
+              : strings.modeCanBeChangedOnlyAfter,
           highlight: coreStopped,
         ),
         const SizedBox(height: 12),
@@ -67,7 +84,7 @@ class _ModesPanel extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          '双入站同时启用 TUN 和 Mixed。TUN 在 Windows 上可能需要管理员权限；切换模式不会启动核心或自动修改系统代理。',
+          strings.doubleEntrySitesEnableTunAnd,
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -101,10 +118,10 @@ class _ModeSelector extends StatelessWidget {
     final detail =
         read?.error ??
         (read == null
-            ? '正在读取…'
+            ? strings.reading
             : current == null
-            ? '未报告受支持的存储值，请刷新。'
-            : '已存储：${kind.displayName(current)}');
+            ? strings.supportedStoreValueNotReported
+            : strings.stored((kind.displayName(current)).toString()));
     final failure = current == null && read != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,18 +162,16 @@ class _ConfirmInboundMode extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AckwrapDialog(
     size: AckwrapDialogSize.small,
-    title: Text('改用 $mode 入站？'),
-    content: const Text(
-      'Windows 上使用 TUN 可能需要管理员权限。此操作只切换服务保存的模式，不会启动核心，也不会自动修改系统代理。',
-    ),
+    title: Text(strings.switchToForAccess(mode.toString())),
+    content: Text(strings.usingTunsOnWindowsMayRequire),
     actions: [
       OutlinedButton(
         onPressed: () => Navigator.of(context).pop(false),
-        child: const Text('取消'),
+        child: Text(strings.cancel),
       ),
       FilledButton(
         onPressed: () => Navigator.of(context).pop(true),
-        child: const Text('确认切换'),
+        child: Text(strings.confirmSwitch),
       ),
     ],
   );

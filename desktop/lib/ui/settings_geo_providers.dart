@@ -27,10 +27,14 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
         row: row,
         templates: catalog.templates,
         onSave: (draft) async {
-          if (!_owns(api)) throw const _SettingsProblem('连接已变化，请关闭窗口后重试。');
+          if (!_owns(api)) {
+            throw _SettingsProblem(
+              strings.connectionChangedTryAgainAfterClosing,
+            );
+          }
           await _commit(
             (api) => api.putGeoProvider(draft, id: row?.id),
-            success: 'GeoIP Provider 已保存。',
+            success: strings.geoipProcesserSaved,
             verified: (catalog) => catalog.providers.any((item) {
               final value = item.settings;
               return (row == null || row.id == item.id) &&
@@ -49,16 +53,16 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
   Future<void> _delete(GeoProvider row) async {
     if (row.builtin || row.settings.isDefault) return;
     if (!await _confirm(
-      '删除 GeoIP Provider',
-      '确定删除“${_providerName(row)}”吗？',
-      '确认删除',
+      strings.removeGeoipprovider,
+      strings.youSureYouWantToDelete((_providerName(row)).toString()),
+      strings.confirmDelete,
       danger: true,
     )) {
       return;
     }
     await _commitInline(
       (api) => api.deleteGeoProvider(row.id),
-      success: 'GeoIP Provider 已删除。',
+      success: strings.geoipProcesserDeleted,
       verified: (catalog) =>
           catalog.providers.every((item) => item.id != row.id),
     );
@@ -82,8 +86,10 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
     return _commitInline(
       (api) => api.putGeoProvider(changed, id: item.id),
       success: isDefault
-          ? '已切换默认 GeoIP Provider。'
-          : (enabled ? 'GeoIP Provider 已启用。' : 'GeoIP Provider 已停用。'),
+          ? strings.defaultGeoipVideoderHasBeenChanged
+          : (enabled
+                ? strings.geoipProcesserEnabled
+                : strings.geoipProcesserDisabled),
       verified: (catalog) => catalog.providers.any(
         (row) =>
             row.id == item.id &&
@@ -96,7 +102,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
   Widget _status(GeoProvider row, bool narrow) {
     final value = row.settings;
     return AckwrapActionButton(
-      label: value.enabled ? '停用' : '启用',
+      label: value.enabled ? strings.disable : strings.enable,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
       onPressed: !_canEdit || value.isDefault
           ? null
@@ -105,7 +111,9 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
   }
 
   Widget _default(GeoProvider row, bool narrow) => AckwrapActionButton(
-    label: row.settings.isDefault ? '当前默认' : '设为默认',
+    label: row.settings.isDefault
+        ? strings.currentDefault
+        : strings.setAsDefault,
     size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
     onPressed: !_canEdit || row.settings.isDefault
         ? null
@@ -114,13 +122,13 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
 
   List<Widget> _actions(GeoProvider row, bool narrow) => [
     AckwrapIconAction(
-      label: '编辑 ${_providerName(row)}',
+      label: strings.edit2((_providerName(row)).toString()),
       icon: Icons.edit_outlined,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
       onPressed: _canEdit && !row.builtin ? () => _open(row) : null,
     ),
     AckwrapIconAction(
-      label: '删除 ${_providerName(row)}',
+      label: strings.delete2((_providerName(row)).toString()),
       icon: Icons.delete_outline_rounded,
       variant: AckwrapButtonVariant.dangerAction,
       size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
@@ -133,12 +141,12 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
   Widget _table(List<GeoProvider> rows, bool narrow, {double rowHeight = 44}) =>
       AckwrapTable(
         key: const ValueKey('settings-providers-table'),
-        columns: const [
-          ('名称', 150),
-          ('类型', 112),
-          ('状态', 118),
-          ('默认', 160),
-          ('操作', 160),
+        columns: [
+          (strings.name, 150),
+          (strings.typeLabel, 112),
+          (strings.status, 118),
+          (strings.defaultLabel, 160),
+          (strings.operation, 160),
         ],
         minimumWidth: 700,
         minimumRowHeight: rowHeight,
@@ -146,7 +154,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
         cellInset: 12,
         shrinkWrap: narrow,
         rowCount: rows.length,
-        empty: const Center(child: Text('暂无 GeoIP Provider')),
+        empty: Center(child: Text(strings.geoipProvider)),
         cells: (context, i) {
           final row = rows[i];
           return [
@@ -167,12 +175,20 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: AckwrapTableField('类型', Text(_providerType(row))),
+                    child: AckwrapTableField(
+                      strings.typeLabel,
+                      Text(_providerType(row)),
+                    ),
                   ),
-                  Expanded(child: AckwrapTableField('状态', _status(row, true))),
+                  Expanded(
+                    child: AckwrapTableField(
+                      strings.status,
+                      _status(row, true),
+                    ),
+                  ),
                 ],
               ),
-              AckwrapTableField('默认', _default(row, true)),
+              AckwrapTableField(strings.defaultLabel, _default(row, true)),
             ],
             actions: _actions(row, true),
           );
@@ -190,13 +206,13 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _SettingsHeading(
-            title: 'GeoIP Provider',
+            title: strings.geoIpProvider,
             icon: Icons.location_on_outlined,
             action: ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 123),
               child: AckwrapActionButton(
                 key: const ValueKey('settings-add-provider'),
-                label: '添加 Provider',
+                label: strings.addProvider,
                 icon: Icons.add_rounded,
                 size: AckwrapButtonSize.toolbar,
                 onPressed: _canEdit && catalog?.templates.isNotEmpty == true
@@ -207,7 +223,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
           ),
           const SizedBox(height: 16),
           Text(
-            '出口 IP 与路由追踪页面从这里读取已启用接口；自定义接口由后端直连请求，不经过当前代理节点。',
+            strings.exportIpAndRouteTrackerPages,
             style: _settingCaption(context),
           ),
           if (_notice case final notice?) ...[
@@ -256,15 +272,15 @@ String _providerName(GeoProvider row) =>
     libraryDisplayLabel(row.settings.name, 'Provider ${row.id}');
 
 String _providerType(GeoProvider row) => row.builtin
-    ? '内置'
+    ? strings.internal2
     : (row.settings.template == 'ip.sb'
           ? 'ip.sb'
-          : libraryDisplayLabel(row.settings.template, '自定义'));
+          : libraryDisplayLabel(row.settings.template, strings.custom));
 
 String _templateLabel(GeoProviderTemplate template) =>
     template.key == 'ip.sb' && template.name.toLowerCase() == 'ip.sb'
     ? 'IP.SB'
-    : libraryDisplayLabel(template.name, '自定义');
+    : libraryDisplayLabel(template.name, strings.custom);
 
 class _GeoProviderDialog extends StatefulWidget {
   const _GeoProviderDialog({
@@ -347,17 +363,19 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
     final keys = {
       for (final item in widget.templates) item.key: _templateLabel(item),
       if (!widget.templates.any((item) => item.key == _template))
-        _template: '当前模板',
+        _template: strings.currentTemplate,
     };
     return _SettingsEditorDialog(
-      title: _current == null ? '添加 GeoIP Provider' : '编辑 GeoIP Provider',
+      title: _current == null
+          ? strings.addGeoipprovider
+          : strings.editGeoipprovider,
       size: AckwrapDialogSize.large,
       body: (context, enabled) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
           AckwrapField(
-            label: '预置模板',
+            label: strings.presetTemplates,
             labelStyle: _settingLabel(context, large: true),
             child: AckwrapSelect<String>(
               value: _template,
@@ -380,43 +398,43 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
             ),
           ),
           _SettingsField(
-            label: '名称',
+            label: strings.name,
             largeLabel: true,
             controller: _name,
             maxLength: 128,
             enabled: enabled,
             validator: (raw) =>
-                raw?.trim().isNotEmpty == true ? null : '请输入名称。',
+                raw?.trim().isNotEmpty == true ? null : strings.enterName,
           ),
           if (_custom) ...[
             _SettingsField(
-              label: 'HTTPS URL',
+              label: strings.httpsUrl,
               largeLabel: true,
               controller: _url,
               maxLength: 2048,
               enabled: enabled,
               hint: _current == null
                   ? 'https://api.example.com/geo/{ip}'
-                  : '留空保留原地址',
+                  : strings.keepEmptyOriginalAddress,
               validator: (_) => validSettingsUrl(_effectiveUrl, httpsOnly: true)
                   ? null
-                  : '请输入不含凭据或片段的 HTTPS URL。',
+                  : strings.enterHttpsUrlThatDoesNot,
             ),
             _SettingsField(
-              label: 'IP 查询参数名',
+              label: strings.ipQueryParametersName,
               largeLabel: true,
               controller: _parameter,
               maxLength: 128,
               enabled: enabled,
-              hint: 'URL 含 {ip} 时可留空',
+              hint: strings.leaveEmptyOnUrlIncludingIp,
               validator: (raw) =>
                   _effectiveUrl.contains('{ip}') ||
                       RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(raw?.trim() ?? '')
                   ? null
-                  : 'URL 须含 {ip}，或填写有效的参数名。',
+                  : strings.urlMustContainIpOrFill,
             ),
             _SettingsField(
-              label: 'JSON 字段映射',
+              label: strings.jsonFieldMap,
               largeLabel: true,
               controller: _mapping,
               maxLength: 16384,
@@ -424,7 +442,7 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
               lines: 10,
               validator: (_) => _parseMapping() != null
                   ? null
-                  : '请输入含 country 或 country_code 的 JSON 字段映射。',
+                  : strings.enterJsonFieldMapWithCountry,
             ),
           ],
           Wrap(
@@ -432,7 +450,7 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
             runSpacing: 8,
             children: [
               AckwrapCheckbox(
-                label: '启用',
+                label: strings.enable,
                 inline: true,
                 value: _enabled,
                 onChanged: enabled && !_isDefault
@@ -440,7 +458,7 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
                     : null,
               ),
               AckwrapCheckbox(
-                label: '设为默认',
+                label: strings.setAsDefault,
                 inline: true,
                 value: _isDefault,
                 onChanged: enabled && _current?.isDefault != true
@@ -453,7 +471,7 @@ class _GeoProviderDialogState extends State<_GeoProviderDialog> {
             ],
           ),
           Text(
-            '字段路径使用点号，例如 data.country；数组下标使用数字，例如 data.0.location。至少配置 country 或 country_code。',
+            strings.fieldPathEGDataCountry,
             style: _settingCaption(
               context,
               color: AckwrapTokens.of(context).tertiary,

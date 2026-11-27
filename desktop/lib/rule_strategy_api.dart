@@ -7,7 +7,7 @@ class RuleStrategyEdit {
   final _RuleStrategyCollection? _collection;
   final RuleReferenceOptions options;
 
-  String get name => libraryDisplayLabel(_rule.name, '已绑定规则');
+  String get name => libraryDisplayLabel(_rule.name, strings.bindingRules);
   bool get devicePolicy => _rule.isDeviceRule;
   RuleReferenceStrategy? get values => _collection?.values;
 }

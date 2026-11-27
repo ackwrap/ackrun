@@ -22,17 +22,17 @@ class _FilesPanel extends StatelessWidget {
     final entries = files?.value;
     return _ConfigCard(
       icon: Icons.folder_open_rounded,
-      title: '配置文件',
-      description: '本机服务的配置目录 · 修改时间以本地时区显示',
+      title: strings.configFile,
+      description: strings.configurationDirectoryForThisServerChanges,
       children: [
         if (files == null)
-          const _ConfigHint(icon: Icons.sync, message: '正在读取配置文件…')
+          _ConfigHint(icon: Icons.sync, message: strings.readingProfile)
         else if (files?.error case final error?)
           _ConfigHint(icon: Icons.error_outline, message: error, isError: true)
         else if (entries == null || entries.isEmpty)
-          const _ConfigHint(
+          _ConfigHint(
             icon: Icons.folder_off_outlined,
-            message: '还没有可选用的文件。可先生成并保存一份 JSON 配置。',
+            message: strings.thereNoOptionalFileAvailableMr,
           )
         else
           for (final (index, file) in entries.indexed) ...[
@@ -51,16 +51,16 @@ class _FilesPanel extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: enabled ? onBackup : null,
               icon: const Icon(Icons.backup_outlined, size: 18),
-              label: const Text('备份所选配置'),
+              label: Text(strings.backupSelectedConfiguration),
             ),
             AckwrapActionButton(
               key: const ValueKey('config-view-backups'),
               icon: Icons.history_rounded,
-              label: '查看备份',
+              label: strings.viewBackup,
               onPressed: enabled ? onViewBackups : null,
             ),
             Text(
-              '备份由服务保存，同一天可复用已有备份。',
+              strings.backupSavedByServiceAndCan,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -83,16 +83,19 @@ class _ConfigFileRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final action = file.active
-        ? const _ConfigHint(
+        ? _ConfigHint(
             icon: Icons.check_circle_outline,
-            message: '已选用',
+            message: strings.selected,
             highlight: true,
             compact: true,
           )
         : OutlinedButton(
             key: ValueKey('config-select:${file.name}'),
             onPressed: onSelect,
-            child: Text('选用此文件', semanticsLabel: '选用 ${file.name}'),
+            child: Text(
+              strings.selectThisFile,
+              semanticsLabel: strings.selection(file.name.toString()),
+            ),
           );
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -176,7 +179,7 @@ String _formatFileSize(int bytes) {
 }
 
 String _formatModifiedAt(DateTime? timestamp) {
-  if (timestamp == null) return '修改时间未知';
+  if (timestamp == null) return strings.changedAtUnknownTime;
   final date = timestamp.toLocal();
   String pad(int value) => value.toString().padLeft(2, '0');
   return '${date.year}-${pad(date.month)}-${pad(date.day)} '
@@ -257,7 +260,7 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
         focusClose: true,
         reserveScrollbarSpace: true,
         size: AckwrapDialogSize.small,
-        title: const Text('保存为活动配置'),
+        title: Text(strings.saveAsActiveConfiguration),
         content: Form(
           key: _form,
           child: Column(
@@ -266,7 +269,7 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
             spacing: 12,
             children: [
               AckwrapField(
-                label: '配置文件名',
+                label: strings.configureFileName,
                 child: TextFormField(
                   key: const ValueKey('config-save-filename'),
                   controller: _name,
@@ -278,15 +281,15 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
                     if (!_duplicate) unawaited(_submit());
                   },
                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                  decoration: const InputDecoration(
-                    hintText: '例如：home.json',
+                  decoration: InputDecoration(
+                    hintText: strings.forExampleHomeJson,
                     errorMaxLines: 2,
                   ),
                   validator: _validateConfigName,
                 ),
               ),
               Text(
-                '未填写扩展名时自动补充 .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。',
+                strings.automaticallyAddsJsonIfExtensionNot,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   height: 5 / 3,
                   letterSpacing: 0,
@@ -294,9 +297,9 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
                 ),
               ),
               if (_duplicate && !_needsGeneration)
-                const _ConfigHint(
+                _ConfigHint(
                   icon: Icons.warning_amber_rounded,
-                  message: '同名文件已存在。确认后将覆盖原文件。',
+                  message: strings.fileWithSameNameAlreadyExists,
                   isError: true,
                 ),
               if (_error case final error?)
@@ -306,12 +309,14 @@ class _SaveConfigurationDialogState extends State<_SaveConfigurationDialog> {
         ),
         actions: [
           AckwrapActionButton(
-            label: _needsGeneration ? '关闭' : '取消',
+            label: _needsGeneration ? strings.close : strings.cancel,
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
           ),
           AckwrapActionButton(
             key: const ValueKey('config-save-submit'),
-            label: _saving ? '正在保存…' : (_duplicate ? '覆盖并选用' : '保存'),
+            label: _saving
+                ? strings.saving
+                : (_duplicate ? strings.overwriteAndSelect : strings.save),
             variant: _duplicate
                 ? AckwrapButtonVariant.danger
                 : AckwrapButtonVariant.primary,
@@ -354,17 +359,17 @@ String? _validateConfigName(String? input) {
   if (!name.endsWith('.json') ||
       name.runes.length > 128 ||
       _forbiddenNameCharacters.hasMatch(name)) {
-    return '请输入 .json 文件名（不含路径，最多 128 个字符）。';
+    return strings.enterJsonFilenameNotIncludingPath;
   }
   final stem = name.substring(0, name.length - 5);
   if (stem.isEmpty || stem.endsWith('.') || stem.endsWith(' ')) {
-    return '请输入有效的 .json 文件名。';
+    return strings.enterValidJsonFilename;
   }
   final lower = name.toLowerCase();
   if (_reservedName.hasMatch(stem.split('.').first.trimRight()) ||
       lower.endsWith('.bak.json') ||
       lower.startsWith('config.backup.')) {
-    return '不能使用系统保留名或备份文件名。';
+    return strings.reservedOrBackupFilename;
   }
   return null;
 }

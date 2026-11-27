@@ -3,12 +3,18 @@ part of 'routing_api.dart';
 enum RuleReferenceAction { proxy, direct, bypass, block }
 
 enum RuleStrategySource {
-  nodeGroups('node_groups', '引用节点组'),
-  nodeGroupsAndNodes('node_groups_and_nodes', '引用节点组和节点'),
-  manual('manual', '手动选择节点');
+  nodeGroups('node_groups'),
+  nodeGroupsAndNodes('node_groups_and_nodes'),
+  manual('manual');
 
-  const RuleStrategySource(this.wireName, this.label);
-  final String wireName, label;
+  const RuleStrategySource(this.wireName);
+  final String wireName;
+
+  String get label => switch (this) {
+    nodeGroups => strings.referenceNodeGroup,
+    nodeGroupsAndNodes => strings.referenceNodeGroupAndNode,
+    manual => strings.selectNodeManually,
+  };
 }
 
 typedef RuleReferenceStrategy = ({
@@ -73,7 +79,7 @@ extension RuleSubscriptionReferenceApi on RoutingApi {
         !_subscriptionTag.hasMatch(existing.tag) ||
         (action == RuleReferenceAction.proxy) !=
             (strategy != null && options != null)) {
-      throw ArgumentError('引用规则名称或代理策略无效。');
+      throw ArgumentError(strings.referenceRuleNameOrProxyPolicy);
     }
     await RuleSubscriptionsApi(this)._requireSubscriptionCurrent(existing);
     final rules = await listRules();
@@ -129,14 +135,14 @@ Map<String, Object?> _ruleStrategyBody(
           strategy.includeDirect ||
           !strategy.enabled ||
           nodes.length != 1)) {
-    throw ArgumentError('设备策略必须固定一个启用的代理节点。');
+    throw ArgumentError(strings.devicePolicyMustFixEnabledProxy);
   }
   if ((!direct && groupIds.isEmpty && nodes.isEmpty) ||
       !availableIds.containsAll(groupIds) ||
       !nodes.every(LibraryNodeActions.supportsUid) ||
       strategy.tolerance < 0 ||
       strategy.tolerance > 1000) {
-    throw ArgumentError('请选择可用节点组或节点，并检查切换容差。');
+    throw ArgumentError(strings.selectAvailableNodeGroupOrNode);
   }
   return {
     'name': name,

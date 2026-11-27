@@ -30,11 +30,15 @@ typedef GeoProviderCatalog = ({
 });
 
 enum GeoDataSource {
-  sagernet('SagerNet（默认）'),
-  loyalsoldier('Loyalsoldier');
+  sagernet,
+  loyalsoldier;
 
-  const GeoDataSource(this.label);
-  final String label;
+  const GeoDataSource();
+
+  String get label => switch (this) {
+    sagernet => strings.sagernetDefault,
+    loyalsoldier => 'Loyalsoldier',
+  };
 }
 
 typedef CoreAndGeoSettings = ({bool autoStart, GeoDataSource source});
@@ -44,7 +48,7 @@ extension SettingsResourcesApi on DesktopSettingsApi {
   static const _targets = ['settings', 'connectivity-targets'];
   static const _providers = ['settings', 'geoip-providers'];
   static const _general = ['settings', 'general'];
-  static const _invalid = DesktopSettingsApi._invalid;
+  static ApiException get _invalid => DesktopSettingsApi._invalid;
 
   Future<ConnectivitySettings> getConnectivitySettings() async {
     final (settings, targets) = await (
@@ -66,7 +70,7 @@ extension SettingsResourcesApi on DesktopSettingsApi {
 
   Future<void> setConnectivitySettings(String url, int interval) async {
     if (!validSettingsUrl(url) || interval < 60 || interval > 3600) {
-      throw const ApiException('连通性测速设置无效。');
+      throw ApiException(strings.connectivitySpeedMeasurementSettingsNotValid);
     }
     _requireSuccess(
       await _request(
@@ -248,7 +252,7 @@ String settingsUrlLabel(String value) {
   if (uri == null ||
       (uri.scheme != 'https' && uri.scheme != 'http') ||
       uri.host.isEmpty) {
-    return '地址已隐藏';
+    return strings.addressHidden;
   }
   return '${uri.origin}${uri.path.isNotEmpty || uri.hasQuery || uri.hasFragment ? '/…' : ''}';
 }

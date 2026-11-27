@@ -103,7 +103,9 @@ bool validGeoTagQuery(String value) => _geoTagQuery.hasMatch(value.trim());
 typedef GeoRuleTags = ({List<String> tags, String? notice});
 
 extension GeoDatabaseApi on RoutingApi {
-  static const _invalid = ApiException('Geo 数据库接口响应格式不符。');
+  static final _invalid = ApiException(
+    strings.geoDatabaseInterfaceDoesNotMatch,
+  );
 
   Future<List<DesktopGeoAsset>> listGeoAssets() async {
     final data = await _geo(ManagementRoute.getRulesGeo);
@@ -129,7 +131,7 @@ extension GeoDatabaseApi on RoutingApi {
   ) async {
     final text = query.trim();
     if (!type.isGeo || !validGeoTagQuery(text)) {
-      throw const ApiException('请输入有效的分类名称。');
+      throw ApiException(strings.enterValidClassificationName);
     }
     final data = await _geo(
       ManagementRoute.getRulesGeoTags,
@@ -151,18 +153,21 @@ extension GeoDatabaseApi on RoutingApi {
       ];
       final notice = switch (data['message']) {
         'Loyalsoldier 优先；列表包含缺失分类的 SagerNet 回退项' =>
-          'Loyalsoldier 优先；列表包含缺失分类的 SagerNet 回退项',
-        final String value when value.startsWith('Loyalsoldier 分类已加载；') =>
-          'Loyalsoldier 分类已加载；SagerNet 回退分类暂不可用。',
+          strings.loyalsoldierPriorityListContainsMissingCategories,
+        final String value
+            when value.startsWith(
+              strings.loyalsoldierClassificationHasBeenLoaded,
+            ) =>
+          strings.loyalsoldierClassificationHasBeenLoadedSagernet,
         _ => null,
       };
       final label = type == ManualRouteType.geoIp ? 'GeoIP' : 'GeoSite';
       return (
         tags: List<String>.unmodifiable(options.toSet()),
         notice: !ready
-            ? '$label 数据库未就绪'
+            ? strings.databaseNotInPlace(label.toString())
             : options.isEmpty
-            ? ['未找到匹配分类', ?notice].join('；')
+            ? [strings.noMatchingClassificationFound, ?notice].join('；')
             : notice,
       );
     }
@@ -176,7 +181,7 @@ extension GeoDatabaseApi on RoutingApi {
     if (!ruleSubscriptionSyncModes.contains(schedule.mode) ||
         validateRuleSubscriptionTime(schedule.time) != null ||
         validateRuleSubscriptionDay(schedule.mode, schedule.day) != null) {
-      throw const ApiException('Geo 自动更新计划无效。');
+      throw ApiException(strings.geoAutomaticUpdatePlanNotValid);
     }
     final result = await _geo(
       ManagementRoute.putRulesGeoById,
@@ -196,7 +201,7 @@ extension GeoDatabaseApi on RoutingApi {
 
   Future<GeoLookup> lookupGeo(String target, String dns) async {
     if (!validGeoLookupTarget(target) || !geoLookupResolvers.contains(dns)) {
-      throw const ApiException('请填写域名或 IP，并选择 DNS 解析方式。');
+      throw ApiException(strings.fillInDomainNameOrIp);
     }
     final data = await _geo(
       ManagementRoute.getRulesGeoLookup,
@@ -231,8 +236,8 @@ extension GeoDatabaseApi on RoutingApi {
         notice: switch (data['message']) {
           null || '' || '查询完成' => null,
           final String message when message.startsWith('使用 SagerNet 回退分类: ') =>
-            '查询使用了 SagerNet 回退分类。',
-          _ => '部分数据库查询未完成，请检查数据库状态。',
+            strings.queryUsesSagernetRegressionClassification,
+          _ => strings.someDatabaseQueriesNotCompletedCheck,
         },
       );
     }
@@ -241,7 +246,7 @@ extension GeoDatabaseApi on RoutingApi {
 
   Future<GeoSitePage> lookupGeoSite(String tag, {int offset = 0}) async {
     if (!validGeoSiteTag(tag) || offset < 0) {
-      throw const ApiException('请填写有效的 GeoSite tag。');
+      throw ApiException(strings.fillInValidGeositeTag);
     }
     final result = await _geo(
       ManagementRoute.getRulesGeoDomains,
@@ -275,10 +280,10 @@ extension GeoDatabaseApi on RoutingApi {
         limit: limit,
         offset: total == 0 ? 0 : start,
         notice: switch ((ready, result['message'])) {
-          (false, _) => 'GeoSite 数据库未就绪。',
-          (_, '未找到精确 geosite tag') => '未找到精确 GeoSite tag。',
+          (false, _) => strings.geositeDatabaseNotReady,
+          (_, '未找到精确 geosite tag') => strings.noPreciseGeositeTagFound,
           (_, 'Loyalsoldier 缺少该分类，已回退到 SagerNet 同名分类') =>
-            'Loyalsoldier 缺少该分类，已回退到 SagerNet 同名分类。',
+            strings.loyalsoldierLacksThisClassificationAndHas,
           _ => null,
         },
       );
@@ -314,7 +319,7 @@ extension GeoDatabaseApi on RoutingApi {
       };
       return DesktopGeoAsset._(
         id: id,
-        name: libraryDisplayLabel(name, 'Geo 数据库 #$id'),
+        name: libraryDisplayLabel(name, strings.geoDatabase(id.toString())),
         type: type,
         format: format,
         source: switch (data['source']) {
@@ -360,7 +365,7 @@ extension GeoDatabaseApi on RoutingApi {
     }) {
       final timestamp = updated < 1000000000000 ? updated * 1000 : updated;
       return (
-        name: libraryDisplayLabel(name, 'Geo 数据库'),
+        name: libraryDisplayLabel(name, strings.geoDatabase2),
         ready: ready,
         updatedAt: timestamp > 0 && timestamp <= 8640000000000000
             ? DateTime.fromMillisecondsSinceEpoch(timestamp)
@@ -415,7 +420,7 @@ extension GeoDatabaseApi on RoutingApi {
           !_geoSecret.hasMatch(value) &&
           !hasLibraryControlCharacters(value)
       ? value
-      : '内容已隐藏';
+      : strings.contentsHidden;
 
   static String? _geoFileType(Object? value) {
     if (value is! String) return null;

@@ -1,6 +1,7 @@
 #include "desktop_tray.h"
 
 #include <shellapi.h>
+#include <utility>
 
 #include "resource.h"
 
@@ -51,6 +52,11 @@ void DesktopTray::Stop() noexcept {
   window_ = nullptr;
 }
 
+void DesktopTray::SetLabels(std::wstring open, std::wstring quit) noexcept {
+  open_label_ = std::move(open);
+  quit_label_ = std::move(quit);
+}
+
 std::optional<LRESULT> DesktopTray::HandleMessage(UINT message,
                                                   LPARAM lparam) noexcept {
   if (!window_) {
@@ -97,6 +103,9 @@ void DesktopTray::ShowWindowFromTray() noexcept {
 }
 
 void DesktopTray::ShowMenu() noexcept {
+  if (open_label_.empty() || quit_label_.empty()) {
+    return;
+  }
   const HWND window = window_;
   POINT position{};
   if (!GetCursorPos(&position)) {
@@ -106,9 +115,9 @@ void DesktopTray::ShowMenu() noexcept {
   if (!menu) {
     return;
   }
-  AppendMenuW(menu, MF_STRING, kShowPanel, L"\u6253\u5f00 Ackwrap");
+  AppendMenuW(menu, MF_STRING, kShowPanel, open_label_.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kQuitClient, L"\u9000\u51fa\u684c\u9762\u7aef");
+  AppendMenuW(menu, MF_STRING, kQuitClient, quit_label_.c_str());
   SetForegroundWindow(window);
   const int command =
       TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,

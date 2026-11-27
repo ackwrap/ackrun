@@ -16,15 +16,17 @@ String formatMixedRouteCondition(ManualRouteType type, String value) =>
 
 String? validateMixedRouteCondition(ManualRouteType type, String value) {
   final text = value.trim();
-  if (text.isEmpty) return '请输入匹配值，或删除此条件。';
-  if (hasLibraryControlCharacters(text)) return '每个条件只能填写一项匹配值。';
+  if (text.isEmpty) return strings.enterMatchingValueOrDeleteCondition;
+  if (hasLibraryControlCharacters(text)) {
+    return strings.onlyOneMatchingValueCanBe;
+  }
   if (type == ManualRouteType.ipCidr && !RouteRuleDraft._isIpOrPrefix(text)) {
-    return '请输入有效的 IPv4／IPv6 地址或 CIDR。';
+    return strings.enterValidIpv4Ipv6AddressOr;
   }
   if (type.isGeo && !validGeoRuleTag(type, text)) {
     return type == ManualRouteType.geoIp
-        ? '请输入 GeoIP 区域代码，排除请使用“反向匹配”。'
-        : '请输入有效的 GeoSite 分类名。';
+        ? strings.enterGeoipAreaCodeExcludeUse
+        : strings.enterValidGeositeClassName;
   }
   return null;
 }

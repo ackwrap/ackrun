@@ -131,7 +131,9 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
             _eventCore == snapshot?.coreStatus) {
           _eventCore = null;
         }
-        _notice = snapshot == null ? '无法读取网络状态，请刷新重试。' : null;
+        _notice = snapshot == null
+            ? strings.canNotReadNetworkStatusRefresh
+            : null;
       }
     });
     _flushRefresh();
@@ -143,7 +145,9 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
     if (!_canChange(option, enabled) || snapshot == null || _dialogs.isOpen) {
       return;
     }
-    final title = enabled ? '开启流量防泄露' : '关闭流量防泄露';
+    final title = enabled
+        ? strings.turnOnTrafficToProtectAgainst
+        : strings.closeTrafficToAvoidLeaks;
     final revision = _revision;
     _mayConfirm.value = true;
     final confirmed = await _dialogs.show<bool>(
@@ -190,7 +194,7 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
           !latest.allowsChange(option, enabled)) {
         setState(() {
           if (revision == _revision) _snapshot = latest;
-          _notice = '网络状态已变化或无法核验，未提交。请刷新后重新操作。';
+          _notice = strings.networkStateHasChangedOrCannot;
         });
         return;
       }
@@ -219,15 +223,16 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       setState(() {
         if (current) _snapshot = actual;
         _notice = !accepted
-            ? failure ?? '$label未能确认保存，请核验当前状态后再试。'
+            ? failure ??
+                  strings.unableToConfirmStorageVerifyCurrent(label.toString())
             : !verified
-            ? '$label已提交，但未能核验结果。'
+            ? strings.hasBeenSubmittedButResultsHave(label.toString())
             : null;
       });
       if (accepted && verified) {
         AckwrapToastHost.show(
           context,
-          '$label设置已保存',
+          strings.settingsSaved(label.toString()),
           kind: AckwrapToastKind.success,
         );
       }
@@ -262,10 +267,12 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
       onOpenCoreLogs: widget.onOpenCoreLogs,
       onDns:
           _canChange(NetworkOption.dnsmasq, !(prefs?.dnsmasqEnabled ?? false))
-          ? (enabled) => _save(NetworkOption.dnsmasq, enabled, '接管 dnsmasq')
+          ? (enabled) =>
+                _save(NetworkOption.dnsmasq, enabled, strings.takeOverDnsmasq)
           : null,
       onPing: _canChange(NetworkOption.ping, !(prefs?.pingEnabled ?? false))
-          ? (enabled) => _save(NetworkOption.ping, enabled, '真实 IP Ping 直连')
+          ? (enabled) =>
+                _save(NetworkOption.ping, enabled, strings.bypassPingToRealIps)
           : null,
     );
     final protection = _LocalTrafficProtectionCard(
@@ -287,7 +294,8 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
           refreshing: _reading,
           onRefresh: widget.api == null || _busy ? null : _refresh,
         ),
-        if (widget.api == null) const AckwrapNotice(message: '连接本机服务后可读取网络状态。'),
+        if (widget.api == null)
+          AckwrapNotice(message: strings.readsNetworkStatusAfterConnectingTo),
         if (_notice case final message?)
           AckwrapNotice(message: message, isError: true),
         if (platform == 'windows' ||
@@ -324,14 +332,12 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
-                const _SettingsHeading(
-                  title: '网络恢复',
+                _SettingsHeading(
+                  title: strings.networkRestoration,
                   icon: Icons.build_outlined,
                 ),
                 Text(
-                  'DNS 或策略路由残留时，从局域网管理入口打开「LuCI → 服务 → Ackwrap → 网络修复」。'
-                  ' 强制修复保留常驻防泄漏；强制重置还会解除常驻阻断，设备可能恢复直连。'
-                  ' 两者都保留节点、订阅和设备规则，修复后服务保持停止。',
+                  strings.whenDnsOrTacticalRouteLeft,
                   style: _settingCaption(
                     context,
                     color: t.secondary,
@@ -347,13 +353,15 @@ class _NetworkSettingsState extends State<_NetworkSettings> {
 
 String? _localTrafficError(ApiException error) {
   final message = error.message;
-  const reasons = [
-    '请通过本机管理地址修改流量防泄露',
-    '请先启动带自动路由的 TUN 核心',
-    '需要管理员权限',
-    '需要使用明确的代理上游 IP 和端口',
-    '存在其他连接状态',
+  final reasons = [
+    strings.modifyTrafficToPreventLeakageVia,
+    strings.startTunCoreWithAutomaticRoute,
+    strings.requireAdministratorPrivileges,
+    strings.requiresUseOfExplicitProxyUpstream,
+    strings.otherConnectionStatusExists,
   ];
   final reason = reasons.where(message.contains).firstOrNull;
-  return reason == null ? null : '流量防泄露未能应用：$reason。';
+  return reason == null
+      ? null
+      : strings.flowPreventionFailed(reason.toString());
 }

@@ -21,13 +21,18 @@ class _SubscriptionRow extends StatelessWidget {
     final entry = item;
     final details = entry is LibrarySubscription ? entry : null;
     return [
-      ('订阅链接', Text(item.isManual ? '本地导入' : '已隐藏')),
       (
-        '节点数',
+        strings.subscriptionLinks,
+        Text(item.isManual ? strings.localImport : strings.hidden),
+      ),
+      (
+        strings.nodes2,
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Tooltip(
-            message: item.isManual ? '查看本地节点' : '查看此订阅的节点',
+            message: item.isManual
+                ? strings.viewLocalNodes
+                : strings.viewThisSubscriptionNode,
             child: OutlinedButton(
               style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table)
                   .copyWith(
@@ -42,37 +47,47 @@ class _SubscriptionRow extends StatelessWidget {
         ),
       ),
       (
-        '流量使用',
+        strings.flowUse,
         Text(
           item.isManual || details == null ? '--' : _subscriptionUsage(details),
         ),
       ),
-      ('到期时间', Text(_displayTime(item.isManual ? null : details?.expiresAt))),
-      ('最后同步', Text(_displayTime(item.isManual ? null : item.lastSync))),
       (
-        '同步周期',
+        strings.due3,
+        Text(_displayTime(item.isManual ? null : details?.expiresAt)),
+      ),
+      (
+        strings.lastSync,
+        Text(_displayTime(item.isManual ? null : item.lastSync)),
+      ),
+      (
+        strings.synchronizationCycle,
         Text(
           item.isManual
-              ? '本地'
+              ? strings.local
               : details == null
               ? '--'
               : _scheduleLabel(details.options),
         ),
       ),
-      ('状态', Text(_status)),
+      (strings.status, Text(_status)),
     ];
   }
 
-  String get _name => item.isManual ? '本地节点源' : sourceLabel(item.name, '未命名订阅');
+  String get _name => item.isManual
+      ? strings.localNodeSource
+      : sourceLabel(item.name, strings.unnamedSubscription);
 
   String get _status => switch (item.syncStatus) {
-    _ when item.isManual => '本地',
-    'syncing' => '同步中 ${item.syncProgress.clamp(0, 100).round()}%',
-    _ when awaitingSync => '已提交',
-    'failed' => '同步失败',
-    'updated' => '已更新',
-    'idle' || 'pending' => '待同步',
-    _ => '状态未知',
+    _ when item.isManual => strings.local,
+    'syncing' => strings.syncing(
+      (item.syncProgress.clamp(0, 100).round()).toString(),
+    ),
+    _ when awaitingSync => strings.submitted,
+    'failed' => strings.syncFailed,
+    'updated' => strings.updated2,
+    'idle' || 'pending' => strings.toSync,
+    _ => strings.statusUnknown,
   };
 
   List<Widget> cells(BuildContext context) => [
@@ -83,9 +98,25 @@ class _SubscriptionRow extends StatelessWidget {
 
   List<Widget> _actions() => [
     for (final (label, icon, callback) in [
-      (item.isManual ? '本地节点源不可编辑' : '编辑订阅', Icons.edit_outlined, onEdit),
-      (item.isManual ? '本地节点源无需同步' : '同步订阅', Icons.sync, onSync),
-      (item.isManual ? '清空本地节点' : '删除订阅', Icons.delete_outline, onDelete),
+      (
+        item.isManual
+            ? strings.localNodeSourceCannotBeEdited
+            : strings.editSubscription,
+        Icons.edit_outlined,
+        onEdit,
+      ),
+      (
+        item.isManual
+            ? strings.localNodeSourceDoesNotNeed
+            : strings.syncSubscriptions,
+        Icons.sync,
+        onSync,
+      ),
+      (
+        item.isManual ? strings.emptyLocalNodes : strings.deleteSubscriptions,
+        Icons.delete_outline,
+        onDelete,
+      ),
     ])
       AckwrapIconAction(
         label: label,
@@ -122,13 +153,18 @@ class _SubscriptionRow extends StatelessWidget {
 String _scheduleLabel(LibrarySubscriptionOptions options) {
   final time = LibrarySubscriptionOptions.isClockTime(options.time)
       ? options.time
-      : '时间未设置';
+      : strings.timeNotSet;
   return switch (options.mode) {
-    SubscriptionSyncMode.off => '关闭',
-    SubscriptionSyncMode.daily => '每天 $time',
-    SubscriptionSyncMode.weekly =>
-      '每周${subscriptionWeekdays[options.day.clamp(1, 7) - 1]} $time',
-    SubscriptionSyncMode.monthly => '每月${options.day.clamp(1, 31)}号 $time',
+    SubscriptionSyncMode.off => strings.close,
+    SubscriptionSyncMode.daily => strings.perDay(time.toString()),
+    SubscriptionSyncMode.weekly => strings.perWeek2(
+      (subscriptionWeekdays[options.day.clamp(1, 7) - 1]).toString(),
+      time.toString(),
+    ),
+    SubscriptionSyncMode.monthly => strings.perMonth(
+      (options.day.clamp(1, 31)).toString(),
+      time.toString(),
+    ),
   };
 }
 
