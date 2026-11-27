@@ -9,7 +9,7 @@ import type { CoreLogEntry, ToolLogEntry, WSEvent } from "@/services/types";
 
 const logSources = {
   core: {
-    label: "sing-box 核心日志",
+    label: "核心日志",
     description: "内嵌核心的入站、出站、路由与 DNS 日志。",
     levels: [
       "all",
@@ -23,7 +23,7 @@ const logSources = {
     ],
   },
   tool: {
-    label: "Ackwrap 应用日志",
+    label: "应用日志",
     description: "Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。",
     levels: ["all", "info", "error"],
   },
@@ -419,9 +419,7 @@ onMounted(() => void loadLogs());
         <div v-if="loading" class="py-8 text-center">加载日志...</div>
         <div v-else-if="!displayLogs.length" class="py-8 text-center">
           {{
-            cachedCount
-              ? "没有符合当前级别的日志"
-              : `暂无 ${activeSource.label}`
+            cachedCount ? "没有符合当前级别的日志" : `暂无${activeSource.label}`
           }}
         </div>
         <div

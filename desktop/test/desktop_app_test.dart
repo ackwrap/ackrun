@@ -520,7 +520,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('desktop-nav-logs')));
       await tester.pump();
       expect(find.text('正在读取日志历史…'), findsOneWidget);
-      await tester.tap(find.text('Ackwrap 应用日志'));
+      await tester.tap(find.text('应用日志'));
       await tester.pump();
       coreHistory.complete([_log(10, 'old core result')]);
       await tester.pump();
@@ -572,7 +572,7 @@ void main() {
     expect(tester.getTopLeft(power).dx, lessThan(start.dx));
     expect(api.streams, hasLength(1));
     await _navigate(tester, '日志');
-    expect(find.text('暂无 sing-box 核心日志'), findsOneWidget);
+    expect(find.text('暂无核心日志'), findsOneWidget);
   });
 
   testWidgets('filters logs by both content and severity', (tester) async {
@@ -780,7 +780,7 @@ void main() {
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();
     await _navigate(tester, '日志');
-    await tester.tap(find.text('Ackwrap 应用日志'));
+    await tester.tap(find.text('应用日志'));
     await tester.pumpAndSettle();
     expect(find.text('fixture-old'), findsOneWidget);
     await tester.tap(find.text('清空'));
@@ -955,7 +955,7 @@ void main() {
         find.descendant(of: drawer, matching: find.byTooltip('日志')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('暂无 sing-box 核心日志'), findsOneWidget);
+      expect(find.text('暂无核心日志'), findsOneWidget);
       expect(find.text('连接设置'), findsNothing);
       await _navigate(tester, '设置');
       await _openSettings(tester);

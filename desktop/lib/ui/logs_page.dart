@@ -106,7 +106,7 @@ class _LogsPageState extends State<LogsPage> {
         : logs.isNotEmpty
         ? (query.isEmpty ? '没有符合当前级别的日志' : '没有匹配的日志。')
         : session.logsLoaded
-        ? '暂无 ${source.title}'
+        ? '暂无${source.title}'
         : '正在读取日志历史…';
     final t = AckwrapTokens.of(context);
     final width = MediaQuery.sizeOf(context).width;
@@ -248,8 +248,8 @@ String _logLevel(String level) => switch (level.toLowerCase()) {
 
 extension _LogSourcePresentation on LogSource {
   String get title => switch (this) {
-    LogSource.core => 'sing-box 核心日志',
-    LogSource.app => 'Ackwrap 应用日志',
+    LogSource.core => '核心日志',
+    LogSource.app => '应用日志',
   };
 
   String get description => switch (this) {
