@@ -10,25 +10,40 @@ import CreamSticker from "@/components/ui/CreamSticker.vue";
 
 const summary = ref<ControlSummary | null>(null);
 const error = ref("");
+const refreshInterval = 60_000;
 let request: AbortController | undefined;
-let timer: ReturnType<typeof setInterval> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 
 async function refresh() {
-  if (request || disposed) return;
+  if (request || disposed || document.hidden) return;
+  clearTimeout(timer);
   const current = new AbortController();
   request = current;
   try {
     const result = await api.getControlSummary(current.signal);
-    if (disposed) return;
+    if (current.signal.aborted) return;
     summary.value = result;
     error.value = "";
   } catch (cause: any) {
-    if (!disposed && !current.signal.aborted)
-      error.value = cause.message || "概览加载失败";
+    if (!current.signal.aborted) error.value = cause.message || "概览加载失败";
   } finally {
-    request = undefined;
+    if (request === current) {
+      request = undefined;
+      if (!document.hidden) timer = setTimeout(refresh, refreshInterval);
+    }
   }
+}
+
+function stopPolling() {
+  clearTimeout(timer);
+  request?.abort();
+  request = undefined;
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) stopPolling();
+  else void refresh();
 }
 
 const usage = computed(() => summary.value?.monthly_traffic);
@@ -75,13 +90,13 @@ useRealtimeSocket((event) => {
     void refresh();
 });
 onMounted(() => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   void refresh();
-  timer = setInterval(refresh, 15_000);
 });
 onBeforeUnmount(() => {
   disposed = true;
-  if (timer) clearInterval(timer);
-  request?.abort();
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  stopPolling();
 });
 defineExpose({ refresh });
 </script>

@@ -54,6 +54,7 @@ class AckwrapDesktopApp extends StatefulWidget {
 
 class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
   late final DesktopSession _session;
+  late final AppLifecycleListener _lifecycle;
   late final _lightTheme = ackwrapTheme(Brightness.light);
   late final _darkTheme = ackwrapTheme(Brightness.dark);
   final _toastHost = GlobalKey<AckwrapToastHostState>();
@@ -73,7 +74,10 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
             ? AckwrapToastKind.success
             : AckwrapToastKind.error,
       ),
-    )..connectInitial(widget.initialEndpoint, widget.initialToken);
+    );
+    _lifecycle = AppLifecycleListener(onStateChange: _updateWindowVisibility);
+    _updateWindowVisibility(WidgetsBinding.instance.lifecycleState);
+    _session.connectInitial(widget.initialEndpoint, widget.initialToken);
     _toastOwner = _session.connectionIdentity;
     _session.addListener(_clearStaleToasts);
     if (widget.requestCustomCaption) {
@@ -87,6 +91,13 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
     }
   }
 
+  void _updateWindowVisibility(AppLifecycleState? state) {
+    _session.setWindowVisible(switch (state) {
+      null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+      _ => false,
+    });
+  }
+
   void _clearStaleToasts() {
     final owner = _session.connectionIdentity;
     if (!identical(owner, _toastOwner)) {
@@ -97,6 +108,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _session.dispose();
     super.dispose();
   }

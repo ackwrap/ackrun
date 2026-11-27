@@ -89,6 +89,45 @@ void main() {
     ]);
   });
 
+  testWidgets('dashboard usage polls once a minute while visible', (
+    tester,
+  ) async {
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    expect(api.usageReads, 1);
+
+    api.emit(const RealtimeEvent(type: 'subscription.sync'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(api.usageReads, 2);
+    api.disconnect();
+    await tester.pump();
+
+    final runtimeReads = api.runtimeReads;
+    final activityReads = api.activityReads;
+    await tester.pump(const Duration(seconds: 45));
+    expect(api.usageReads, 2);
+    expect(api.runtimeReads, greaterThan(runtimeReads));
+    expect(api.activityReads, greaterThan(activityReads));
+    await tester.pump(const Duration(seconds: 15));
+    expect(api.usageReads, 3);
+
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(minutes: 2));
+    expect(api.usageReads, 3);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(api.usageReads, 4);
+
+    await tester.tap(find.byTooltip('刷新控制面板'));
+    await tester.pumpAndSettle();
+    expect(api.usageReads, 5);
+  });
+
   testWidgets(
     'dashboard starts with the core card and adapts to workspace width',
     (tester) async {
@@ -1239,6 +1278,7 @@ class _DashboardFakeApi extends _FakeApi
   final modeWrites = <(ManagedMode, String)>[];
   int canceled = 0;
   int activityReads = 0;
+  int usageReads = 0;
   String inbound = 'mixed';
   String proxy = 'rule';
   DashboardConnections connections = const DashboardConnections(
@@ -1268,13 +1308,16 @@ class _DashboardFakeApi extends _FakeApi
   }
 
   @override
-  Future<DashboardUsage> getUsage() async => const DashboardUsage(
-    monthlyBytes: 2 * 1024 * 1024,
-    subscriptionBytes: null,
-    expiredCount: 1,
-    nextExpiry: null,
-    recordingError: false,
-  );
+  Future<DashboardUsage> getUsage() async {
+    usageReads++;
+    return const DashboardUsage(
+      monthlyBytes: 2 * 1024 * 1024,
+      subscriptionBytes: null,
+      expiredCount: 1,
+      nextExpiry: null,
+      recordingError: false,
+    );
+  }
 
   @override
   Future<DashboardConnections> getConnections() async {

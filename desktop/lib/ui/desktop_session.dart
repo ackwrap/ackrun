@@ -81,6 +81,7 @@ class DesktopSession extends ChangeNotifier {
 
   static const logLimit = 200;
   static const _fallbackInterval = Duration(seconds: 10);
+  static const _usagePollInterval = Duration(minutes: 1);
   static const _eventDebounce = Duration(milliseconds: 250);
   static const _logDebounce = Duration(milliseconds: 100);
 
@@ -89,6 +90,7 @@ class DesktopSession extends ChangeNotifier {
   final _workspaceUpdates = StreamController<RealtimeEvent>.broadcast();
   _Connection? _connection;
   String? _setupError;
+  bool _windowVisible = true;
   int _viewRevision = 0;
   DesktopPage _page = DesktopPage.overview;
   LogSource _logSource = LogSource.core;
@@ -170,21 +172,18 @@ class DesktopSession extends ChangeNotifier {
       _connection = connection;
       connection.fallback = Timer.periodic(_fallbackInterval, (_) {
         if (!_current(connection) || connection.realtimeLive) return;
-        _requestVisible(connection);
+        _requestVisible(connection, includeUsage: false);
       });
       connection.dashboardPoll = Timer.periodic(
         const Duration(milliseconds: 2500),
-        (timer) {
-          if (!_current(connection) ||
-              page != DesktopPage.overview ||
-              dashboardApi == null) {
-            return;
+        (_) {
+          if (_current(connection) &&
+              page == DesktopPage.overview &&
+              dashboardApi != null &&
+              runtime?.isRunning == true &&
+              pendingAction == null) {
+            _request(connection, const [_Read.activity]);
           }
-          _request(connection, [
-            if (runtime?.isRunning == true && pendingAction == null)
-              _Read.activity,
-            if (timer.tick % 6 == 0) _Read.usage,
-          ]);
         },
       );
       _requestVisible(connection, includeConfig: true);
@@ -198,6 +197,20 @@ class DesktopSession extends ChangeNotifier {
     if (_page == page) return;
     _page = page;
     _changeView();
+  }
+
+  void setWindowVisible(bool visible) {
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    final connection = _connection;
+    if (connection == null) return;
+    if (!visible) {
+      connection.usagePoll?.cancel();
+      connection.pending.remove(_Read.usage);
+      connection.eventReads.remove(_Read.usage);
+    } else if (_usageVisible && dashboardApi != null) {
+      _request(connection, const [_Read.usage]);
+    }
   }
 
   void showLogs(LogSource source) {
@@ -221,6 +234,7 @@ class DesktopSession extends ChangeNotifier {
     _viewRevision++;
     final connection = _connection;
     if (connection != null) {
+      connection.usagePoll?.cancel();
       const pageReads = [
         _Read.modes,
         _Read.groups,
@@ -237,7 +251,7 @@ class DesktopSession extends ChangeNotifier {
       connection.clearLogs();
       if (page != DesktopPage.overview) connection.clearActivity();
       if (isOnline) {
-        _request(connection, _visibleReads);
+        _request(connection, _visibleReads());
       }
     }
     notifyListeners();
@@ -249,13 +263,15 @@ class DesktopSession extends ChangeNotifier {
     }
   }
 
-  Iterable<_Read> get _visibleReads => switch (page) {
+  bool get _usageVisible => _windowVisible && page == DesktopPage.overview;
+
+  Iterable<_Read> _visibleReads({bool includeUsage = true}) => switch (page) {
     DesktopPage.overview => [
       _Read.config,
       if (dashboardApi != null) ...[
         _Read.modes,
         _Read.groups,
-        _Read.usage,
+        if (includeUsage && _usageVisible) _Read.usage,
         _Read.activity,
       ],
     ],
@@ -275,11 +291,15 @@ class DesktopSession extends ChangeNotifier {
       page == DesktopPage.groups ||
       (page == DesktopPage.overview && dashboardApi != null);
 
-  void _requestVisible(_Connection connection, {bool includeConfig = false}) {
+  void _requestVisible(
+    _Connection connection, {
+    bool includeConfig = false,
+    bool includeUsage = true,
+  }) {
     _request(connection, [
       _Read.runtime,
       if (includeConfig) _Read.config,
-      ..._visibleReads,
+      ..._visibleReads(includeUsage: includeUsage),
     ]);
   }
 
@@ -449,7 +469,7 @@ class DesktopSession extends ChangeNotifier {
       connection.error = null;
       if (!wasOnline) {
         connection.pending.add(_Read.config);
-        connection.pending.addAll(_visibleReads);
+        connection.pending.addAll(_visibleReads());
       }
       if (!runtime.isRunning) {
         connection.clearActivity();
@@ -524,7 +544,11 @@ class DesktopSession extends ChangeNotifier {
 
   Future<void> _readUsage(_Connection connection) async {
     final api = dashboardApi;
-    if (api == null || page != DesktopPage.overview) return;
+    if (api == null || !_usageVisible) return;
+    connection.usagePoll?.cancel();
+    connection.usagePoll = Timer(_usagePollInterval, () {
+      _request(connection, const [_Read.usage]);
+    });
     final revision = _viewRevision;
     bool visible() => _current(connection) && revision == _viewRevision;
     try {
@@ -819,7 +843,7 @@ class DesktopSession extends ChangeNotifier {
           connection.nodeGroupRevision++;
           if (page == DesktopPage.nodes) notifyListeners();
         }
-        if (page == DesktopPage.overview && dashboardApi != null) {
+        if (_usageVisible && dashboardApi != null) {
           _debounceReads(connection, [_Read.usage]);
         }
     }
@@ -878,6 +902,7 @@ class DesktopSession extends ChangeNotifier {
     if (previous == null) return;
     previous.fallback?.cancel();
     previous.dashboardPoll?.cancel();
+    previous.usagePoll?.cancel();
     previous.clearLogs();
     _dropEvents(previous);
     previous.api.close();
@@ -1043,6 +1068,7 @@ class _Connection {
   bool hasSeenEvents = false;
   Timer? fallback;
   Timer? dashboardPoll;
+  Timer? usagePoll;
   Timer? eventWatchdog;
   Timer? eventRefresh;
   Timer? logUpdate;
