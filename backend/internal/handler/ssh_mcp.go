@@ -189,6 +189,10 @@ func mcpAuthorityHost(authority string) string {
 }
 
 func mcpOriginAllowed(request *http.Request) bool {
+	return sameOriginAllowed(request, request.TLS != nil)
+}
+
+func sameOriginAllowed(request *http.Request, secure bool) bool {
 	origins := request.Header.Values("Origin")
 	if len(origins) == 0 {
 		return true
@@ -198,7 +202,7 @@ func mcpOriginAllowed(request *http.Request) bool {
 	}
 	origin, err := url.Parse(origins[0])
 	scheme := "http"
-	if request.TLS != nil {
+	if secure {
 		scheme = "https"
 	}
 	return err == nil && origin.Scheme == scheme && strings.EqualFold(origin.Host, request.Host) && origin.User == nil && origin.Path == "" && origin.RawQuery == "" && origin.Fragment == ""

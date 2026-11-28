@@ -326,6 +326,10 @@ enum ManagementRoute {
   ),
   getAdvancedSshCredentials('GET', 'advanced/ssh/credentials'),
   postAdvancedSshCredentials('POST', 'advanced/ssh/credentials'),
+  postAdvancedSshCredentialsByIdRevealPassword(
+    'POST',
+    'advanced/ssh/credentials/:id/reveal-password',
+  ),
   putAdvancedSshCredentialsById('PUT', 'advanced/ssh/credentials/:id'),
   deleteAdvancedSshCredentialsById('DELETE', 'advanced/ssh/credentials/:id'),
   getMcpSettings('GET', 'mcp/settings'),

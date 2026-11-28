@@ -165,6 +165,14 @@ class _SshHostsPageState extends State<SshHostsPage> {
     return result;
   }
 
+  Future<void> _revealCredentialPassword(SshCredential credential) async {
+    await _dialogs.show<void>(
+      context,
+      (_) =>
+          _SshCredentialPasswordDialog(api: widget.api, credential: credential),
+    );
+  }
+
   Future<void> _transfer([List<SshHost> hosts = const []]) async {
     if (hosts.length > maxSshShareHosts) {
       _feedback(
@@ -548,6 +556,7 @@ class _SshHostsPageState extends State<SshHostsPage> {
     if (_tab == _SshTab.credentials) {
       return _SshCredentialTable(
         credentials: data.credentials,
+        onRevealPassword: _busy ? null : _revealCredentialPassword,
         actions: (item) => _credentialActions(item, !_busy),
       );
     }

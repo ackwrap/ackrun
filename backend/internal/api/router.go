@@ -282,6 +282,7 @@ func registerSSHHostRoutes(group *gin.RouterGroup, sshHostH *handler.SSHHostHand
 	group.DELETE("/advanced/ssh/hosts/:id/host-key", sshHostH.DeleteHostKey)
 	group.GET("/advanced/ssh/credentials", sshHostH.ListCredentials)
 	group.POST("/advanced/ssh/credentials", sshHostH.CreateCredential)
+	group.POST("/advanced/ssh/credentials/:id/reveal-password", requireSSHPasswordAccess, sshHostH.RevealCredentialPassword)
 	group.PUT("/advanced/ssh/credentials/:id", sshHostH.UpdateCredential)
 	group.DELETE("/advanced/ssh/credentials/:id", sshHostH.DeleteCredential)
 }

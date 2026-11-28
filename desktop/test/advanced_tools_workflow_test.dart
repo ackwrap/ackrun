@@ -203,6 +203,58 @@ void main() {
     },
   );
 
+  testWidgets('SSH password reveal is explicit and confined to its dialog', (
+    tester,
+  ) async {
+    await _withApp(tester, const Size(1360, 900), (fixture) async {
+      fixture.credential = {
+        'id': 3,
+        'name': '测试密码凭据',
+        'auth_type': 'password',
+        'has_secret': true,
+      };
+      fixture.extraCredentials.add({
+        'id': 8,
+        'name': '测试私钥凭据',
+        'auth_type': 'private_key',
+        'has_secret': true,
+      });
+      fixture.failPasswordReveal = true;
+      await _tap(tester, _key('desktop-nav-advanced'));
+      await _tap(tester, _key('desktop-nav-sshHosts'));
+      await _tap(tester, _key('ssh-tab-credentials'));
+      await _wait(tester, find.text('测试私钥凭据'));
+      final button = find.widgetWithText(AckwrapActionButton, '查看密码');
+      final password = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText && widget.data == _Fixture.savedPassword,
+      );
+      expect(button, findsOneWidget); // The private key has no reveal action.
+      expect(password, findsNothing);
+      expect(fixture.mutations, isEmpty);
+
+      await _tap(tester, button);
+      await _wait(tester, find.text('读取密码失败，请关闭后重试。'));
+      expect(find.textContaining(_Fixture.privateError), findsNothing);
+      await _action(tester, '关闭');
+
+      tester.view.physicalSize = const Size(420, 840);
+      await tester.pump();
+      await _wait(tester, find.byType(AckwrapTableCard));
+      expect(button, findsOneWidget);
+      fixture.failPasswordReveal = false;
+      await _tap(tester, button);
+      await _wait(tester, password);
+      await _action(tester, '关闭');
+      expect(password, findsNothing);
+      expect(fixture.mutations.map((call) => call.path), [
+        '${_Fixture.sshPath}/credentials/3/reveal-password',
+        '${_Fixture.sshPath}/credentials/3/reveal-password',
+      ]);
+      expect(fixture.mutations.every((call) => call.body.isEmpty), isTrue);
+    });
+  });
+
   testWidgets(
     'SSH host table keeps details on one line and adapts to narrow windows',
     (tester) async {
@@ -1049,6 +1101,7 @@ class _Fixture {
   static const secondFingerprint =
       'SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
   static const privateError = 'synthetic ignored raw error';
+  static const savedPassword = '  synthetic <密码>& \t ';
   static const entryPath = '/api/v1/advanced/node-exposures';
   static const sshPath = '/api/v1/advanced/ssh';
   static const sshShare = 'ackwrap-ssh-v1.Zml4dHVyZQ';
@@ -1060,6 +1113,7 @@ class _Fixture {
   final unexpected = <String>[];
   final trustRequests = <String>[];
   Map<String, Object?>? entry, credential, host;
+  final extraCredentials = <Map<String, Object?>>[];
   final extraHosts = <Map<String, Object?>>[];
   Map<String, Object?> mcp = {
     'enabled': false,
@@ -1071,6 +1125,7 @@ class _Fixture {
   int unauthorized = 0, listReads = 0;
   int mcpReads = 0;
   bool hide = false, enabledNodesOnly = false;
+  bool failPasswordReveal = false;
   bool loseImportResponse = false;
   String? trusted;
   String observed = firstFingerprint;
@@ -1171,7 +1226,10 @@ class _Fixture {
       ('PUT', '$sshPath/settings') => {
         'hide_host_address': hide = body['hide_host_address'] as bool,
       },
-      ('GET', '$sshPath/credentials') => [?(credential)],
+      ('GET', '$sshPath/credentials') => [?(credential), ...extraCredentials],
+      ('POST', '$sshPath/credentials/3/reveal-password')
+          when !failPasswordReveal =>
+        {'password': savedPassword},
       ('POST', '$sshPath/credentials') => _saveCredential(body),
       ('GET', '$sshPath/hosts') => [
         for (final other in extraHosts) _viewHost(other),
@@ -1194,6 +1252,11 @@ class _Fixture {
       await _testHost(request);
     } else if (method == 'POST' && path == '$sshPath/hosts/import') {
       await _importHosts(request, body);
+    } else if (method == 'POST' &&
+        path == '$sshPath/credentials/3/reveal-password') {
+      await _reply(request, {
+        'error': {'code': 'SSH_SECRET_DECRYPT_FAILED', 'message': privateError},
+      }, 500);
     } else if (method == 'DELETE' && path == '$sshPath/credentials/3') {
       await _reply(request, {
         'error': {'code': 'SSH_RESOURCE_IN_USE', 'message': privateError},

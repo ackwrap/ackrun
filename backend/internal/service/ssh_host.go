@@ -99,6 +99,24 @@ func (svc *SSHHostService) ListCredentials() ([]model.SSHCredential, error) {
 	return svc.store.ListSSHCredentials()
 }
 
+func (svc *SSHHostService) RevealCredentialPassword(id int64) (string, error) {
+	item, err := svc.store.GetSSHCredential(id)
+	if err != nil {
+		return "", normalizeSSHStoreError(err)
+	}
+	if item.AuthType != "password" || !item.HasSecret {
+		return "", sshError("SSH_CREDENTIAL_INVALID", "Only credentials with a saved SSH password can be viewed", nil)
+	}
+	secret, err := svc.cipher.decrypt(item.SecretContext, "secret", item.SecretCiphertext, item.SecretNonce)
+	if err != nil {
+		logging.Error("ssh_credential.reveal", "Could not decrypt saved SSH password for credential %d", id)
+		return "", sshError("SSH_SECRET_DECRYPT_FAILED", "Could not decrypt the SSH credential", err)
+	}
+	defer clearBytes(secret)
+	logging.Info("ssh_credential.reveal", "Viewed saved SSH password for credential %d", id)
+	return string(secret), nil
+}
+
 func (svc *SSHHostService) CreateCredential(request model.SSHCredentialRequest) (*model.SSHCredential, error) {
 	item, err := svc.buildCredential(request, nil)
 	if err != nil {

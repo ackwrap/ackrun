@@ -15,6 +15,7 @@ import (
 const (
 	apiTokenCookie       = "ackwrap_api_token"
 	apiTokenCookieMaxAge = 30 * 24 * 60 * 60
+	apiTokenVerified     = "ackwrap.api_token_verified"
 )
 
 // SecurityMiddleware protects the API when remote listening is enabled.
@@ -35,11 +36,13 @@ func SecurityMiddleware(apiToken string) gin.HandlerFunc {
 
 		bearer := bearerToken(c)
 		if tokenMatches(bearer, apiToken) {
+			c.Set(apiTokenVerified, true)
 			setAPITokenCookie(c, bearer)
 			c.Next()
 			return
 		}
 		if cookie, err := c.Cookie(apiTokenCookie); err == nil && tokenMatches(cookie, apiToken) {
+			c.Set(apiTokenVerified, true)
 			c.Next()
 			return
 		}
@@ -53,6 +56,19 @@ func SecurityMiddleware(apiToken string) gin.HandlerFunc {
 			Message: "A valid API token is required",
 		}})
 	}
+}
+
+func requireSSHPasswordAccess(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Cross-Origin-Resource-Policy", "same-origin")
+	if c.GetBool(apiTokenVerified) ||
+		isLoopbackHost(c.Request.Host) && isLoopbackHost(c.Request.RemoteAddr) {
+		return
+	}
+	apiresponse.AbortJSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
+		Code:    "SSH_CREDENTIAL_REVEAL_FORBIDDEN",
+		Message: "Viewing saved SSH passwords requires local access or an authenticated management session",
+	}})
 }
 
 func redirectWithoutAccessToken(c *gin.Context) bool {

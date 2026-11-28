@@ -430,3 +430,66 @@ class _SshCredentialEditorState extends State<_SshCredentialEditor> {
     ),
   );
 }
+
+class _SshCredentialPasswordDialog extends StatefulWidget {
+  const _SshCredentialPasswordDialog({
+    required this.api,
+    required this.credential,
+  });
+
+  final SshHostsApi api;
+  final SshCredential credential;
+
+  @override
+  State<_SshCredentialPasswordDialog> createState() =>
+      _SshCredentialPasswordDialogState();
+}
+
+class _SshCredentialPasswordDialogState
+    extends State<_SshCredentialPasswordDialog> {
+  late Future<String>? _password = widget.api.revealCredentialPassword(
+    widget.credential.id,
+  );
+
+  @override
+  Widget build(BuildContext context) => PopScope<void>(
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) setState(() => _password = null);
+    },
+    child: AckwrapDialog(
+      title: Text(strings.viewPassword),
+      size: AckwrapDialogSize.small,
+      focusClose: true,
+      content: _password == null
+          ? const SizedBox.shrink()
+          : FutureBuilder<String>(
+              future: _password,
+              builder: (context, snapshot) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  Text(widget.credential.name),
+                  if (snapshot.data case final password?)
+                    AckwrapField(
+                      label: strings.sshPassword,
+                      child: SelectableText(password),
+                    )
+                  else if (snapshot.hasError)
+                    AckwrapNotice(
+                      message: strings.sshPasswordReadFailed,
+                      isError: true,
+                    )
+                  else
+                    Text(strings.loading),
+                ],
+              ),
+            ),
+      actions: [
+        AckwrapActionButton(
+          label: strings.close,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    ),
+  );
+}

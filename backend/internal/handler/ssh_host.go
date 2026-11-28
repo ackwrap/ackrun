@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -256,6 +257,28 @@ func (h *SSHHostHandler) ListCredentials(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, items)
+}
+
+func (h *SSHHostHandler) RevealCredentialPassword(c *gin.Context) {
+	site := c.GetHeader("Sec-Fetch-Site")
+	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	if (site != "" && site != "same-origin") || !sameOriginAllowed(c.Request, secure) {
+		apiresponse.JSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
+			Code:    "SSH_CREDENTIAL_REVEAL_FORBIDDEN",
+			Message: "Viewing saved SSH passwords requires a same-origin request",
+		}})
+		return
+	}
+	id, ok := parseSSHID(c)
+	if !ok {
+		return
+	}
+	password, err := h.service.RevealCredentialPassword(id)
+	if err != nil {
+		writeSSHError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"password": password})
 }
 
 func (h *SSHHostHandler) CreateCredential(c *gin.Context) {

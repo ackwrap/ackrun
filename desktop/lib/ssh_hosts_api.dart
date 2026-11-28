@@ -96,6 +96,15 @@ class SshHostsApi {
     return List.unmodifiable(data.map(_credential));
   }
 
+  Future<String> revealCredentialPassword(int id) async {
+    final data = await _call(
+      ManagementRoute.postAdvancedSshCredentialsByIdRevealPassword,
+      id: id,
+    );
+    if (data case {'password': final String password}) return password;
+    throw _invalid;
+  }
+
   Future<SshHost> saveHost({
     int? id,
     required Map<String, Object?> body,

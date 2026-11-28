@@ -113,6 +113,16 @@ export const sshApi = {
       method: "DELETE",
     }),
   getCredentials: () => request<SSHCredential[]>("/advanced/ssh/credentials"),
+  revealCredentialPassword: (id: number, signal: AbortSignal) =>
+    request<{ password: string }>(
+      `/advanced/ssh/credentials/${id}/reveal-password`,
+      {
+        method: "POST",
+        mode: "same-origin",
+        cache: "no-store",
+        signal,
+      },
+    ),
   createCredential: (body: SSHCredentialRequest) =>
     request<SSHCredential>("/advanced/ssh/credentials", {
       method: "POST",

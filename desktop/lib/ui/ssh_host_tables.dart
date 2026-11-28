@@ -190,10 +190,26 @@ class _SshHostTable extends StatelessWidget {
 }
 
 class _SshCredentialTable extends StatelessWidget {
-  const _SshCredentialTable({required this.credentials, required this.actions});
+  const _SshCredentialTable({
+    required this.credentials,
+    required this.onRevealPassword,
+    required this.actions,
+  });
 
   final List<SshCredential> credentials;
+  final ValueChanged<SshCredential>? onRevealPassword;
   final List<Widget> Function(SshCredential) actions;
+
+  Widget? _revealButton(SshCredential item) {
+    if (item.authType != SshAuthType.password || !item.hasSecret) return null;
+    final reveal = onRevealPassword;
+    return AckwrapActionButton(
+      label: strings.viewPassword,
+      icon: Icons.visibility_outlined,
+      size: AckwrapButtonSize.table,
+      onPressed: reveal == null ? null : () => reveal(item),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -205,10 +221,10 @@ class _SshCredentialTable extends StatelessWidget {
     }
     final table = AckwrapTable(
       columns: [
-        (strings.name, 4),
-        (strings.authenticationType, 2),
+        (strings.name, 3),
+        (strings.authenticationType, 4),
         (strings.publicKeyFingerprints, 6),
-        (strings.updateTime, 4),
+        (strings.updateTime, 3),
         (strings.operation, 2),
       ],
       rowCount: credentials.length,
@@ -217,9 +233,17 @@ class _SshCredentialTable extends StatelessWidget {
       shrinkWrap: true,
       cells: (context, index) {
         final item = credentials[index];
+        final reveal = _revealButton(item);
         return [
           AckwrapTableText(item.name, strong: true),
-          AckwrapTableText(item.authType.label),
+          if (reveal == null)
+            AckwrapTableText(item.authType.label)
+          else
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [AckwrapTableText(item.authType.label), reveal],
+            ),
           AckwrapTableText(item.fingerprint ?? '—'),
           AckwrapTableText(_sshTimestamp(context, item.updatedAt)),
           Wrap(
@@ -247,7 +271,7 @@ class _SshCredentialTable extends StatelessWidget {
               Text(_sshTimestamp(context, item.updatedAt)),
             ),
           ],
-          actions: actions(item),
+          actions: [?(_revealButton(item)), ...actions(item)],
         );
       },
     );

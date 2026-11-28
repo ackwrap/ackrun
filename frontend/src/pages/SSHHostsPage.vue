@@ -48,6 +48,7 @@ import SSHHostFormModal from "./ssh/SSHHostFormModal.vue";
 import SSHHostDetailsModal from "./ssh/SSHHostDetailsModal.vue";
 import SSHSingboxDeployModal from "./ssh/SSHSingboxDeployModal.vue";
 import SSHCredentialFormModal from "./ssh/SSHCredentialFormModal.vue";
+import SSHCredentialPasswordModal from "./ssh/SSHCredentialPasswordModal.vue";
 import SSHHostShareModal from "./ssh/SSHHostShareModal.vue";
 import SSHHostTable from "./ssh/SSHHostTable.vue";
 import SSHMCPPanel from "./ssh/SSHMCPPanel.vue";
@@ -86,6 +87,7 @@ const editingHost = ref<SSHHost | null>(null);
 const hostFormOpen = ref(false);
 const deletingHost = ref<SSHHost | null>(null);
 const editingCredential = ref<SSHCredential | null>(null);
+const viewingCredential = ref<SSHCredential | null>(null);
 const credentialFormOpen = ref(false);
 const credentialRequestedByHost = ref(false);
 const preferredCredentialID = ref(0);
@@ -668,7 +670,7 @@ onBeforeUnmount(() => {
         class="p-12 text-center text-sm text-[var(--text-secondary)]"
       >
         <KeyRound :size="34" class="mx-auto mb-3 text-[var(--text-tertiary)]" />
-        {{ translate("暂无 SSH 凭据。秘密将由后端加密保存且不会回传。") }}
+        {{ translate("暂无 SSH 凭据。密码和私钥由后端加密保存。") }}
       </div>
       <div
         v-else
@@ -688,11 +690,26 @@ onBeforeUnmount(() => {
             <tr v-for="item in credentials" :key="item.id">
               <td class="aw-mobile-title font-medium">{{ item.name }}</td>
               <td :data-label="translate('认证类型')">
-                {{
-                  item.auth_type === "password"
-                    ? translate("密码")
-                    : translate("私钥")
-                }}
+                <div class="flex flex-wrap items-center gap-x-1">
+                  <span>{{
+                    item.auth_type === "password"
+                      ? translate("密码")
+                      : translate("私钥")
+                  }}</span>
+                  <Button
+                    v-if="item.auth_type === 'password' && item.has_secret"
+                    size="sm"
+                    variant="link"
+                    aria-haspopup="dialog"
+                    :aria-label="translate('查看密码：{0}', item.name)"
+                    @click="viewingCredential = item"
+                  >
+                    <template #icon
+                      ><Eye :size="13" aria-hidden="true"
+                    /></template>
+                    {{ translate("查看密码") }}
+                  </Button>
+                </div>
               </td>
               <td
                 :data-label="translate('公钥指纹')"
@@ -730,6 +747,12 @@ onBeforeUnmount(() => {
         </table>
       </div>
     </Card>
+
+    <SSHCredentialPasswordModal
+      v-if="viewingCredential"
+      :credential="viewingCredential"
+      @close="viewingCredential = null"
+    />
 
     <SSHHostFormModal
       :open="hostFormOpen"
