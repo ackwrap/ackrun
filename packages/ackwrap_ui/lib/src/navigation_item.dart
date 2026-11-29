@@ -11,6 +11,7 @@ class AckwrapNavigationItem extends StatefulWidget {
     required this.selected,
     required this.onPressed,
     this.showLabel = true,
+    this.paintSelection = true,
     this.height = 44,
     this.disclosureExpanded,
   });
@@ -18,6 +19,9 @@ class AckwrapNavigationItem extends StatefulWidget {
   final String label;
   final IconData icon;
   final bool selected, showLabel;
+
+  /// Set to false when the sidebar paints one shared moving highlight.
+  final bool paintSelection;
   final double height;
   final VoidCallback onPressed;
   final bool? disclosureExpanded;
@@ -43,7 +47,6 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
     final selected = widget.selected;
     final showLabel = widget.showLabel;
     final foreground = selected ? t.sidebarActiveText : t.sidebarText;
-    final marker = t.dark ? const Color(0xffffd29d) : t.accent;
     return Semantics(
       label: showLabel ? null : widget.label,
       selected: selected,
@@ -66,110 +69,130 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onPressed,
-            // Keep the selected fill independent of hover and focus effects.
-            child: ClipRRect(
-              borderRadius: corners,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: corners,
+                border: _focusVisible
+                    ? Border.all(color: t.accent, width: 1.5)
+                    : null,
+              ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: selected && !t.dark
-                      ? t.sidebarActive
-                      : !selected && _hovered
-                      ? t.sidebarHover
-                      : null,
-                  gradient: selected && t.dark
-                      ? const LinearGradient(
-                          begin: AlignmentDirectional.centerStart,
-                          end: AlignmentDirectional.centerEnd,
-                          colors: [Color(0xff30251e), Color(0xff343e49)],
-                        )
-                      : null,
+                  borderRadius: corners,
+                  color: !selected && _hovered ? t.sidebarHover : null,
                 ),
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    borderRadius: corners,
-                    border: _focusVisible
-                        ? Border.all(color: t.accent, width: 1.5)
-                        : selected
-                        ? Border.all(color: t.sidebarActiveBorder)
-                        : null,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: t.controlHeight(widget.height),
                   ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: t.controlHeight(widget.height),
-                    ),
-                    child: Stack(
-                      alignment: AlignmentDirectional.centerStart,
-                      children: [
-                        if (selected)
-                          PositionedDirectional(
-                            start: 6,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: marker,
-                                borderRadius: BorderRadius.circular(999),
-                                boxShadow: [
-                                  if (t.dark)
-                                    BoxShadow(
-                                      color: t.accent.withValues(alpha: .72),
-                                      blurRadius: 9,
-                                    ),
-                                ],
-                              ),
-                              child: const SizedBox(width: 3, height: 21),
+                  child: Stack(
+                    alignment: AlignmentDirectional.centerStart,
+                    children: [
+                      if (selected && widget.paintSelection)
+                        const Positioned.fill(
+                          child: AckwrapNavigationHighlight(),
+                        ),
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: showLabel ? 16 : 0,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: showLabel
+                              ? MainAxisAlignment.start
+                              : MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              widget.icon,
+                              color: selected && t.dark
+                                  ? const Color(0xffffd1a4)
+                                  : foreground,
+                              size: 18,
                             ),
-                          ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: showLabel ? 16 : 0,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: showLabel
-                                ? MainAxisAlignment.start
-                                : MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                widget.icon,
-                                color: selected && t.dark
-                                    ? const Color(0xffffd1a4)
-                                    : foreground,
-                                size: 18,
-                              ),
-                              if (showLabel) ...[
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    widget.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: foreground,
-                                      fontWeight: selected && !t.dark
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                    ),
+                            if (showLabel) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  widget.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: foreground,
+                                    fontWeight: selected && !t.dark
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                   ),
                                 ),
-                                if (widget.disclosureExpanded
-                                    case final open?) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    open
-                                        ? Icons.expand_less_rounded
-                                        : Icons.expand_more_rounded,
-                                    size: 15,
-                                    color: foreground,
-                                  ),
-                                ],
+                              ),
+                              if (widget.disclosureExpanded
+                                  case final open?) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  open
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 15,
+                                  color: foreground,
+                                ),
                               ],
                             ],
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The selected fill, border and marker move together behind navigation rows.
+class AckwrapNavigationHighlight extends StatelessWidget {
+  const AckwrapNavigationHighlight({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final corners = BorderRadius.circular(t.radiusNav);
+    return IgnorePointer(
+      child: ClipRRect(
+        borderRadius: corners,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(color: t.sidebarActiveBorder),
+            color: t.dark ? null : t.sidebarActive,
+            gradient: t.dark
+                ? const LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    colors: [Color(0xff30251e), Color(0xff343e49)],
+                  )
+                : null,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: t.dark ? const Color(0xffffd29d) : t.accent,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [
+                    if (t.dark)
+                      BoxShadow(
+                        color: t.accent.withValues(alpha: .72),
+                        blurRadius: 9,
+                      ),
+                  ],
+                ),
+                child: const SizedBox(width: 3, height: 21),
               ),
             ),
           ),

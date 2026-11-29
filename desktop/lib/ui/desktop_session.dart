@@ -119,6 +119,7 @@ class DesktopSession extends ChangeNotifier {
   ConnectionStatus get status =>
       _connection?.status ?? ConnectionStatus.offline;
   bool get isOnline => status == ConnectionStatus.online;
+  bool get windowVisible => _windowVisible;
   DashboardApi? get dashboardApi => _capability<DashboardApi>();
   LibraryApi? get libraryApi => _capability<LibraryApi>();
   DesktopConfigApi? get configApi => _capability<DesktopConfigApi>();
@@ -230,14 +231,16 @@ class DesktopSession extends ChangeNotifier {
     if (_windowVisible == visible) return;
     _windowVisible = visible;
     final connection = _connection;
-    if (connection == null) return;
-    if (!visible) {
-      connection.usagePoll?.cancel();
-      connection.pending.remove(_Read.usage);
-      connection.eventReads.remove(_Read.usage);
-    } else if (_usageVisible && dashboardApi != null) {
-      _request(connection, const [_Read.usage]);
+    if (connection != null) {
+      if (!visible) {
+        connection.usagePoll?.cancel();
+        connection.pending.remove(_Read.usage);
+        connection.eventReads.remove(_Read.usage);
+      } else if (_usageVisible && dashboardApi != null) {
+        _request(connection, const [_Read.usage]);
+      }
     }
+    notifyListeners();
   }
 
   void showLogs(LogSource source) {

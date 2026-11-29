@@ -451,9 +451,7 @@ void main() {
       expect(_textValue(tester, 'dns-server-subnet'), '2001:db8::/32');
       expect(
         tester
-            .widget<DropdownButtonFormField<String>>(
-              _key('dns-server-strategy'),
-            )
+            .widget<FormField<String>>(_key('dns-server-strategy'))
             .initialValue,
         'prefer_ipv6',
       );

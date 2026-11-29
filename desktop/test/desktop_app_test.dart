@@ -311,8 +311,104 @@ void main() {
     expect(api.usageReads, 5);
   });
 
+  testWidgets('sidebar rabbit moves with one selection highlight', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 850);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pumpWidget(_app(_DashboardFakeApi()));
+    await tester.pump();
+    await tester.pump();
+    final highlight = find.byType(AckwrapNavigationHighlight);
+    final rabbit = find.byWidgetPredicate(
+      (widget) =>
+          widget is AckwrapCreamSticker &&
+          widget.sticker == CreamSticker.rabbit,
+    );
+    final overview = find.byKey(const ValueKey('desktop-nav-overview'));
+    final settings = find.byKey(const ValueKey('desktop-nav-settings'));
+    expect(highlight, findsOneWidget);
+    expect(rabbit, findsOneWidget);
+    final initial = tester.getRect(highlight);
+    final rabbitOffset = tester.getTopLeft(rabbit) - initial.topLeft;
+    expect(initial, tester.getRect(overview));
+
+    await tester.tap(settings);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final middle = tester.getRect(highlight);
+    expect(middle.top, greaterThan(initial.top));
+    expect(middle.top, lessThan(tester.getTopLeft(settings).dy));
+    expect(tester.getTopLeft(rabbit), middle.topLeft + rabbitOffset);
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(tester.getRect(highlight), tester.getRect(settings));
+    expect(
+      tester.getTopLeft(rabbit),
+      tester.getTopLeft(settings) + rabbitOffset,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('puppy walks in both directions and respects reduced motion', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(540, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pumpWidget(_app(_DashboardFakeApi()));
+    await tester.pump();
+
+    final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
+    (double, bool) frame() {
+      final canvas = TestRecordingCanvas();
+      tester
+          .widget<CustomPaint>(puppy)
+          .painter!
+          .paint(canvas, tester.getSize(puppy));
+      final calls = canvas.invocations.map((entry) => entry.invocation);
+      final position = calls.firstWhere(
+        (call) => call.memberName == #translate,
+      );
+      final mirrored = calls.any(
+        (call) => call.memberName == #scale && call.positionalArguments[0] < 0,
+      );
+      return (position.positionalArguments[0] as double, mirrored);
+    }
+
+    final start = frame();
+    await tester.pump(const Duration(seconds: 3));
+    final outbound = frame();
+    expect(outbound.$1, greaterThan(start.$1));
+    expect(outbound.$2, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+    final turn = frame();
+    expect(turn.$1, greaterThan(outbound.$1));
+    expect(turn.$2, isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    final returning = frame();
+    expect(returning.$1, lessThan(turn.$1));
+    expect(returning.$2, isTrue);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pump();
+    final paused = frame();
+    await tester.pump(const Duration(seconds: 2));
+    expect(frame(), paused);
+  });
+
   testWidgets(
-    'dashboard starts with the core card and adapts to workspace width',
+    'puppy track sits above the core card and adapts to workspace width',
     (tester) async {
       tester.view
         ..devicePixelRatio = 1
@@ -324,10 +420,20 @@ void main() {
       await tester.pumpAndSettle();
       final top = find.byType(WorkspaceRuntimeBar);
       final core = find.byKey(const ValueKey('dashboard-core'));
+      final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
       final headerHeight = tester.getSize(top).height;
       expect(headerHeight, inInclusiveRange(48, 70));
-      expect(tester.getTopLeft(core), Offset(196, headerHeight + 4));
+      expect(tester.getTopLeft(puppy), Offset(196, headerHeight + 4));
+      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
       expect(tester.getSize(core).width, 837);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is AckwrapCreamSticker &&
+              widget.sticker == CreamSticker.bear,
+        ),
+        findsNothing,
+      );
 
       final panels = [
         for (final title in ['IP 地址', '访问检查', '运行统计'])
@@ -380,7 +486,8 @@ void main() {
       tester.view.physicalSize = const Size(637, 780);
       await tester.pumpAndSettle();
       expect(tester.getSize(top).height, 62);
-      expect(tester.getTopLeft(core), const Offset(16, 70));
+      expect(tester.getTopLeft(puppy), const Offset(16, 70));
+      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
       expect(tester.getSize(core).width, 605);
       expect(
         tester.getTopLeft(panels[1]).dy,
@@ -389,7 +496,8 @@ void main() {
 
       tester.view.physicalSize = const Size(1920, 1014);
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(core), const Offset(196, 52));
+      expect(tester.getTopLeft(puppy), const Offset(196, 52));
+      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
       expect(tester.getSize(core).width, 1702);
       final widePanelHeight = tester.getSize(panels.first).height;
       for (final panel in panels) {
@@ -434,7 +542,7 @@ void main() {
     await tester.pumpAndSettle();
     final header = find.byType(WorkspaceRuntimeBar);
     final content = find.byType(WorkspacePageInsets);
-    final core = find.byKey(const ValueKey('dashboard-core'));
+    final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
 
     for (final width in [1360.0, 637.0]) {
       tester.view.physicalSize = Size(width, 780);
@@ -444,7 +552,7 @@ void main() {
       final insets = tester.widget<WorkspacePageInsets>(content).value;
       expect(headerRect.left, width >= 1024 ? 174 : 0);
       expect(
-        tester.getTopLeft(core),
+        tester.getTopLeft(puppy),
         contentRect.topLeft + Offset(insets.left, insets.top),
       );
 
@@ -513,16 +621,55 @@ void main() {
       expect(find.text('代理模式'), findsOneWidget);
       expect(find.text('规则'), findsOneWidget);
       expect(find.text('正在连接'), findsOneWidget);
+      final uploadTile = find
+          .ancestor(of: upload, matching: find.byType(ClipRRect))
+          .first;
+      final chart = find.descendant(
+        of: uploadTile,
+        matching: find.byType(CustomPaint),
+      );
+
+      double curveBottom() {
+        final canvas = TestRecordingCanvas();
+        tester
+            .widget<CustomPaint>(chart)
+            .painter!
+            .paint(canvas, tester.getSize(chart));
+        final calls = canvas.invocations.map((entry) => entry.invocation);
+        final stroke = calls.lastWhere((call) => call.memberName == #drawPath);
+        return (stroke.positionalArguments[0] as Path).getBounds().bottom;
+      }
+
       api.streams.single.add(const TrafficSample(up: 250, down: 2048));
       await tester.pumpAndSettle();
       expect(find.text('250 B/s'), findsOneWidget);
       expect(find.text('2 KB/s'), findsOneWidget);
+      expect(chart, findsNothing);
+      api.streams.single.add(const TrafficSample(up: 500, down: 4096));
+      await tester.pumpAndSettle();
+      final before = curveBottom();
 
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+      await tester.pump();
+      api.streams.single.add(const TrafficSample(up: 0, down: 8192));
+      await tester.pump();
+      expect(find.text('0 B/s'), findsOneWidget);
+      expect(curveBottom(), before);
+      await tester.pump(const Duration(milliseconds: 120));
+      final middle = curveBottom();
+      expect(middle, greaterThan(before));
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pumpAndSettle();
+      expect(curveBottom(), greaterThan(middle));
       api.streams.single.addError(const ApiException('synthetic error'));
       await tester.pump();
       await tester.pumpAndSettle();
       expect(find.text('实时流量断开'), findsOneWidget);
-      expect(find.text('250 B/s'), findsNothing);
+      expect(find.text('0 B/s'), findsNothing);
+      expect(chart, findsNothing);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(api.streams, hasLength(2));

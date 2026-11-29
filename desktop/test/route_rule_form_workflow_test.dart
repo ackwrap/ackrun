@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/geo_rule_fixture.dart';
+import 'support/select_interaction.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -261,9 +262,7 @@ void main() {
         expect(typesInline, width >= 640);
         expect(previewBesideForm, width >= 1024);
         expect(
-          tester
-              .widget<DropdownButtonFormField<ManualRouteType>>(type)
-              .initialValue,
+          tester.widget<FormField<ManualRouteType>>(type).initialValue,
           ManualRouteType.domainSuffix,
         );
         expect(_preview(tester), []);
@@ -609,7 +608,9 @@ Future<void> _open(WidgetTester tester, {String label = 'GEO 规则'}) async {
 
 Future<void> _choose(WidgetTester tester, String field, String text) async {
   await _tap(tester, _key(field));
-  await _tap(tester, find.text(text).last);
+  await tapMenuChoice(tester, text);
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pump();
 }
 
 Future<void> _search(WidgetTester tester, String query, String result) async {

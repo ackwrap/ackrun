@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import '../l10n/desktop_language.dart';
 
 part 'overview_activity.dart';
 part 'overview_probes.dart';
+part 'overview_puppy.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';
@@ -50,6 +52,12 @@ class OverviewPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          LayoutBuilder(
+            builder: (context, constraints) => _WalkingPuppy(
+              trackWidth: constraints.maxWidth,
+              visible: session.windowVisible,
+            ),
+          ),
           _CoreControlPanel(
             key: ObjectKey(session.connectionIdentity),
             session: session,

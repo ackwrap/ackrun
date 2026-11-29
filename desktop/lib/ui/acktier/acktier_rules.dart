@@ -137,24 +137,21 @@ class _AckTierRuleEditorState extends State<_AckTierRuleEditor> {
       spacing: 10,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AckwrapField(
+        AckwrapSelect<String>(
           label: strings.actions,
-          child: DropdownButton<String>(
-            value: _action,
-            isExpanded: true,
-            items: [
-              DropdownMenuItem(
-                value: 'accept',
-                child: Text(strings.ackTierAllow),
-              ),
-              DropdownMenuItem(value: 'drop', child: Text(strings.ackTierDrop)),
-            ],
-            onChanged: saving
-                ? null
-                : (value) {
-                    if (value != null) setState(() => _action = value);
-                  },
-          ),
+          value: _action,
+          items: [
+            DropdownMenuItem(
+              value: 'accept',
+              child: Text(strings.ackTierAllow),
+            ),
+            DropdownMenuItem(value: 'drop', child: Text(strings.ackTierDrop)),
+          ],
+          onChanged: saving
+              ? null
+              : (value) {
+                  if (value != null) setState(() => _action = value);
+                },
         ),
         advancedTextField(
           strings.ackTierProtocol,

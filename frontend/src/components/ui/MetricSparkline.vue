@@ -4,14 +4,12 @@ import { createSparklineTransition } from "@/utils/sparklineMotion";
 const props = defineProps<{ samples: readonly number[] }>();
 const path = ref<SVGPathElement | null>(null);
 const area = ref<SVGPathElement | null>(null);
-const trim = ref<SVGPathElement | null>(null);
 const gradient = useId();
 const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
 const transition = createSparklineTransition(
   (value) => {
     path.value?.setAttribute("d", value);
     area.value?.setAttribute("d", value ? `${value} L 100 12 H 0 Z` : "");
-    trim.value?.setAttribute("d", value);
   },
   {
     now: () => performance.now(),
@@ -25,7 +23,7 @@ function update(animate = true) {
     animate && !preference.matches && !document.hidden,
   );
 }
-function preferenceChanged() {
+function settle() {
   update(false);
 }
 watch(
@@ -34,11 +32,13 @@ watch(
 );
 onMounted(() => {
   update(false);
-  preference.addEventListener("change", preferenceChanged);
+  preference.addEventListener("change", settle);
+  document.addEventListener("visibilitychange", settle);
 });
 onBeforeUnmount(() => {
   transition.dispose();
-  preference.removeEventListener("change", preferenceChanged);
+  preference.removeEventListener("change", settle);
+  document.removeEventListener("visibilitychange", settle);
 });
 </script>
 
@@ -52,26 +52,16 @@ onBeforeUnmount(() => {
   >
     <defs>
       <linearGradient :id="gradient" x2="0" y2="1">
-        <stop offset="0%" stop-color="currentColor" stop-opacity=".48" />
-        <stop offset="100%" stop-color="currentColor" stop-opacity=".06" />
+        <stop offset="0%" stop-color="currentColor" stop-opacity=".28" />
+        <stop offset="100%" stop-color="currentColor" stop-opacity=".04" />
       </linearGradient>
     </defs>
     <path ref="area" :fill="`url(#${gradient})`" />
     <path
-      ref="trim"
-      class="aw-chart-trim"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1"
-      stroke-dasharray="1 3"
-      stroke-linecap="round"
-      vector-effect="non-scaling-stroke"
-    />
-    <path
       ref="path"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.25"
+      stroke-width="1.35"
       vector-effect="non-scaling-stroke"
       stroke-linejoin="round"
       stroke-linecap="round"
@@ -82,8 +72,5 @@ onBeforeUnmount(() => {
 <style scoped>
 .rate-chart {
   color: var(--rate-color);
-}
-.aw-chart-trim {
-  display: none;
 }
 </style>

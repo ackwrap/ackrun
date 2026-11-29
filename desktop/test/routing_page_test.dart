@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/select_interaction.dart';
+
 void main() {
   testWidgets('English labels preserve legacy system rules and custom names', (
     tester,
@@ -640,5 +642,6 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 Future<void> _choose(WidgetTester tester, String key, String choice) async {
   await _tap(tester, _key(key));
-  await _tap(tester, find.text(choice).last);
+  await tapMenuChoice(tester, choice);
+  await tester.pumpAndSettle();
 }

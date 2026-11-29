@@ -37,17 +37,20 @@ const uploadTrend = ref<number[]>([]);
 const downloadTrend = ref<number[]>([]);
 const client = getClashClient();
 let generation = 0;
-const speed = (value: number) => formatSpeed(Math.round(value));
+const speed = (value: number) => {
+  if (!trafficReady.value || !Number.isFinite(value)) return ["--"];
+  return formatSpeed(Math.round(Math.max(0, value))).split(" ");
+};
 const rates = computed(() => [
   {
     label: translate("上传"),
-    value: trafficReady.value ? upload.value : null,
+    speed: speed(upload.value),
     trend: uploadTrend.value,
     total: totals.value?.uploadTotal,
   },
   {
     label: translate("下载"),
-    value: trafficReady.value ? download.value : null,
+    speed: speed(download.value),
     trend: downloadTrend.value,
     total: totals.value?.downloadTotal,
   },
@@ -159,17 +162,14 @@ onBeforeUnmount(stop);
         <dd
           class="aw-rate-value z-10 max-w-full text-lg leading-tight font-bold tabular-nums"
         >
-          <AnimatedMetric :value="item.value" :format="speed" v-slot="{ text }">
-            {{ text.split(" ")[0]
-            }}<span
-              v-if="text.includes(' ')"
-              class="aw-rate-unit text-sm font-semibold text-[var(--text-secondary)]"
-              >&#32;{{ text.split(" ")[1] }}</span
-            >
-          </AnimatedMetric>
+          {{ item.speed[0]
+          }}<span
+            v-if="item.speed[1]"
+            class="aw-rate-unit text-sm font-semibold text-[var(--text-secondary)]"
+            >&#32;{{ item.speed[1] }}</span
+          >
         </dd>
         <MetricSparkline :samples="item.trend" />
-        <CreamSticker v-if="index === 0" kind="bird" class="aw-rate-bird" />
       </div>
     </dl>
     <dl class="runtime-counts mt-2 grid grid-cols-2 gap-2">

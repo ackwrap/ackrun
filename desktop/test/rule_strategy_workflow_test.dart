@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/geo_rule_fixture.dart';
+import 'support/select_interaction.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -393,7 +394,8 @@ Future<void> _open(WidgetTester tester, int id, {Finder? ready}) async {
 
 Future<void> _choose(WidgetTester tester, Finder field, String label) async {
   await _tap(tester, field);
-  await _tap(tester, find.text(label).last);
+  await tapMenuChoice(tester, label);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _enter(WidgetTester tester, Finder finder, String text) async {

@@ -23,6 +23,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel> {
   List<AckTierDraftInfo> _drafts = const [];
   AckTierActivePolicy? _active;
   AckTierDraft? _draft;
+  String? _selecting;
   Object? _error;
   bool _busy = false;
 
@@ -77,8 +78,13 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel> {
     if (id == null || id == _draft?.info.id) return;
     unawaited(
       _run(() async {
-        final draft = await widget.api.draft(id);
-        if (mounted) setState(() => _draft = draft);
+        setState(() => _selecting = id);
+        try {
+          final draft = await widget.api.draft(id);
+          if (mounted) setState(() => _draft = draft);
+        } finally {
+          if (mounted) setState(() => _selecting = null);
+        }
       }),
     );
   }
@@ -280,24 +286,21 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel> {
           if (active.hasActive) _AckTierReview(review: active.review),
         ],
         if (_drafts.isNotEmpty)
-          AckwrapField(
+          AckwrapSelect<String>(
             label: strings.ackTierChooseDraft,
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: draft?.info.id,
-              hint: Text(strings.ackTierChooseDraft),
-              onChanged: _busy ? null : _select,
-              items: [
-                for (final draft in _drafts)
-                  DropdownMenuItem(
-                    value: draft.id,
-                    child: Text(
-                      _ackTierName(draft.name, draft.id),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+            value: _selecting ?? draft?.info.id,
+            hint: strings.ackTierChooseDraft,
+            onChanged: _busy ? null : _select,
+            items: [
+              for (final draft in _drafts)
+                DropdownMenuItem(
+                  value: draft.id,
+                  child: Text(
+                    _ackTierName(draft.name, draft.id),
+                    overflow: TextOverflow.ellipsis,
                   ),
-              ],
-            ),
+                ),
+            ],
           )
         else if (!_busy && active != null)
           Text(strings.ackTierNoDrafts),

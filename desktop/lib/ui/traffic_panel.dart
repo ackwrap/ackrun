@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import '../management_api.dart';
 import '../l10n/desktop_language.dart';
 
-const _window = 60;
+part 'traffic_sparkline.dart';
+
+const _window = 32;
 const _tileGap = 8.0;
 
 String formatDashboardBytes(int? bytes, {bool rate = false}) {
@@ -224,7 +226,6 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       total: snapshot?.uploadBytes,
                       trend: [for (final sample in _samples) sample.up],
                       color: t.amber,
-                      bird: constraints.maxWidth >= scale.scale(222),
                     ),
                   ),
                   Expanded(
@@ -264,14 +265,12 @@ class _RateTile extends StatelessWidget {
     required this.trend,
     required this.total,
     required this.color,
-    this.bird = false,
   });
 
   final String label, value;
   final List<int> trend;
   final int? total;
   final Color color;
-  final bool bird;
 
   @override
   Widget build(BuildContext context) {
@@ -303,15 +302,9 @@ class _RateTile extends StatelessWidget {
                 height: 61,
                 child: IgnorePointer(
                   child: RepaintBoundary(
-                    child: CustomPaint(painter: _Sparkline(trend, color)),
+                    child: _TrafficSparkline(samples: trend, color: color),
                   ),
                 ),
-              ),
-            if (bird)
-              const PositionedDirectional(
-                end: 15,
-                bottom: 33,
-                child: AckwrapCreamSticker(CreamSticker.bird, width: 25),
               ),
             ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 126),
@@ -433,63 +426,4 @@ class _CountTile extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Sparkline extends CustomPainter {
-  const _Sparkline(this.samples, this.color);
-
-  final List<int> samples;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (samples.length < 2) return;
-    final peak = math.max(1, samples.reduce(math.max));
-    final step = size.width / (samples.length - 1);
-    final baseline = size.height - 3;
-    final path = Path();
-    var lastY = baseline;
-    for (final (index, sample) in samples.indexed) {
-      final x = step * index;
-      final y = baseline - (size.height - 6) * sample / peak;
-      if (index == 0) {
-        path.moveTo(x, y);
-      } else {
-        final mid = x - step / 2;
-        path.cubicTo(mid, lastY, mid, y, x, y);
-      }
-      lastY = y;
-    }
-    final fill = Path.from(path)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [color.withValues(alpha: .48), color.withValues(alpha: .07)],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
-    );
-    final ink = Paint()..color = color.withValues(alpha: .8);
-    for (final metric in path.computeMetrics()) {
-      for (var distance = 2.0; distance < metric.length; distance += 4) {
-        final point = metric.getTangentForOffset(distance)!.position;
-        canvas.drawCircle(point.translate(0, -3), .6, ink);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Sparkline oldDelegate) =>
-      color != oldDelegate.color || !listEquals(samples, oldDelegate.samples);
 }

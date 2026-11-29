@@ -81,13 +81,16 @@ void main() {
     await tester.tap(find.text('定时重启'));
     await tester.pumpAndSettle();
     expect(find.text('04:00'), findsOneWidget);
-    await tester.tap(find.byType(DropdownButtonFormField<RestartMode>));
+    await tester.tap(find.bySubtype<FormField<RestartMode>>());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('每周').last);
+    await tester.tap(find.widgetWithText(MenuItemButton, '每周'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.bySubtype<FormField<int>>());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('周五').last);
+    final friday = find.widgetWithText(MenuItemButton, '周五');
+    await tester.ensureVisible(friday);
+    await tester.pumpAndSettle();
+    await tester.tap(friday);
     await tester.pumpAndSettle();
     final time = find.byType(TextFormField);
     await tester.enterText(time, '25:00');
@@ -330,7 +333,7 @@ void main() {
         tester,
         find.descendant(
           of: dialog,
-          matching: find.byType(DropdownButtonFormField<String>),
+          matching: find.byType(AckwrapSelect<String>),
         ),
       );
       await _tap(tester, find.text('自定义 JSON 接口').last);
@@ -376,7 +379,7 @@ void main() {
       expect((call.method, call.path), ('PUT', 'settings/general'));
       expect(call.body, {'auto_start_core': false});
       expect(_geoValue(tester), GeoDataSource.sagernet);
-      expect(_geoField(tester).onChanged, isNotNull);
+      expect(_geoField(tester).enabled, isTrue);
     },
   );
 
@@ -441,7 +444,7 @@ void main() {
       expect((call.method, call.path), ('PUT', 'settings/general'));
       expect(call.body, {'geo_source': 'loyalsoldier'});
       expect(_geoValue(tester), GeoDataSource.loyalsoldier);
-      expect(_geoField(tester).onChanged, isNull);
+      expect(_geoField(tester).enabled, isFalse);
       expect(
         tester.widget<Checkbox>(_key('settings-auto-start')).onChanged,
         isNull,
@@ -453,7 +456,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET']);
       expect(_geoValue(tester), GeoDataSource.loyalsoldier);
-      expect(_geoField(tester).onChanged, isNotNull);
+      expect(_geoField(tester).enabled, isTrue);
       expect(fixture.general['auto_start_core'], isTrue);
       expect(find.textContaining('Geo 数据来源已切换'), findsOneWidget);
       expect(_key('settings-geo-source-progress'), findsNothing);
@@ -476,7 +479,7 @@ void main() {
       expect(_geoValue(tester), GeoDataSource.loyalsoldier);
       expect(find.text('Geo 数据来源切换失败，已保留原来源。'), findsOneWidget);
       expect(find.textContaining('fixture-private-message'), findsNothing);
-      expect(_geoField(tester).onChanged, isNotNull);
+      expect(_geoField(tester).enabled, isTrue);
     },
   );
 
@@ -501,13 +504,13 @@ void main() {
     await _openGeneral(tester, fixture);
     await _chooseGeo(tester, 'Loyalsoldier');
     expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET']);
-    expect(_geoField(tester).onChanged, isNull);
+    expect(_geoField(tester).enabled, isFalse);
     expect(find.textContaining('无法确认 Geo 数据来源切换结果'), findsOneWidget);
     expect(find.textContaining('Geo 数据来源已切换'), findsNothing);
     await _tap(tester, find.text('重新读取'));
     expect(fixture.generalCalls, ['GET', 'GET', 'PUT', 'GET', 'GET']);
     expect(_geoValue(tester), GeoDataSource.loyalsoldier);
-    expect(_geoField(tester).onChanged, isNotNull);
+    expect(_geoField(tester).enabled, isTrue);
     expect(fixture.writes, hasLength(1));
   });
 
@@ -543,7 +546,7 @@ Future<void> _chooseGeo(WidgetTester tester, String label) async {
   await _tap(tester, find.text(label).last);
 }
 
-DropdownButtonFormField<GeoDataSource> _geoField(WidgetTester tester) =>
+FormField<GeoDataSource> _geoField(WidgetTester tester) =>
     tester.widget(_key('settings-geo-source'));
 
 GeoDataSource? _geoValue(WidgetTester tester) => tester

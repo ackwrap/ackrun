@@ -4,6 +4,74 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('select stays below the field with a scrollable list', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(420, 360);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final field = find.byType(InputDecorator);
+    final form = GlobalKey<FormState>();
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                const SizedBox(height: 305),
+                Form(
+                  key: form,
+                  child: AckwrapSelect<int>(
+                    value: 6,
+                    helperText: 'Help text',
+                    onChanged: (value) => selected = value,
+                    items: [
+                      for (var i = 0; i < 18; i++)
+                        DropdownMenuItem(value: i, child: Text('Option $i')),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 260),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final before = tester.getRect(field);
+    await tester.tapAt(before.topLeft + const Offset(15, 15));
+    await tester.pumpAndSettle();
+    final options = find.byType(MenuItemButton);
+    expect(options, findsNWidgets(18));
+    final scroll = find
+        .ancestor(of: options.first, matching: find.byType(Scrollable))
+        .first;
+    final menu = tester.getRect(scroll);
+    final moved = tester.getRect(field);
+    expect(moved.top, lessThan(before.top));
+    expect(menu.top, greaterThan(moved.top + 34));
+    expect(menu.top, lessThan(moved.bottom + 4));
+    expect(menu.left, closeTo(moved.left, 1));
+    expect(menu.width, closeTo(moved.width, 1));
+    expect(menu.bottom, lessThanOrEqualTo(360));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(selected, 5);
+    expect(options, findsNothing);
+
+    form.currentState!.reset();
+    await tester.pumpAndSettle();
+    expect(selected, 6);
+    expect(find.text('Option 6'), findsOneWidget);
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets(
       '$brightness controls match measured WebUI geometry and states',

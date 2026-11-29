@@ -65,8 +65,7 @@
   .aw-usage-sticker,
   .aw-ip-puppy,
   .aw-access-paw,
-  .aw-policy-animal,
-  .aw-rate-bird {
+  .aw-policy-animal {
     display: none;
   }
 
@@ -396,12 +395,6 @@
     .rate-chart {
       block-size: 3.75rem;
     }
-
-    .aw-chart-trim {
-      display: block;
-      opacity: 0.8;
-      transform: translateY(-3px);
-    }
   }
 
   .rate-upload {
@@ -684,15 +677,6 @@
       flex: none;
       inline-size: 53px;
       block-size: 40px;
-    }
-
-    .aw-rate-bird {
-      position: absolute;
-      display: block;
-      inset-inline-end: 14%;
-      inset-block-end: 2.1rem;
-      inline-size: 29px;
-      block-size: 29px;
     }
   }
 }

@@ -206,13 +206,10 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
-        final mascot =
-            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(690);
         final fits =
-            statusWidth + 2 * _gap + actionsWidth + (mascot ? 12 : 0) <=
-            constraints.maxWidth;
+            statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
         final overflow = fits ? [if (running) power, ...secondary] : actions;
-        final toolbar = Row(
+        return Row(
           spacing: 2 * _gap,
           children: [
             Expanded(
@@ -221,14 +218,11 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (mascot)
-                    const SizedBox(width: 22)
-                  else
-                    Icon(
-                      Icons.power_settings_new_rounded,
-                      size: 20,
-                      color: theme.colorScheme.primary,
-                    ),
+                  Icon(
+                    Icons.power_settings_new_rounded,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
                   Text(title, style: theme.textTheme.titleSmall),
                   AckwrapStatusPill(
                     label: status,
@@ -302,18 +296,6 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                     onSelected: (index) => overflow[index].run?.call(),
                   ),
               ],
-            ),
-          ],
-        );
-        if (!mascot) return toolbar;
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            toolbar,
-            const PositionedDirectional(
-              top: -7,
-              start: -32,
-              child: AckwrapCreamSticker(CreamSticker.bear, width: 59),
             ),
           ],
         );

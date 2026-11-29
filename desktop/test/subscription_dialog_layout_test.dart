@@ -45,28 +45,21 @@ void main() {
     expect(name.height, closeTo(34, 1));
     expect(tester.widget<TextFormField>(_field('sync-time')).enabled, isFalse);
     expect(
-      tester
-          .widget<DropdownButton<int>>(
-            find.descendant(
-              of: _field('sync-weekday'),
-              matching: find.byType(DropdownButton<int>),
-            ),
-          )
-          .onChanged,
-      isNull,
+      tester.widget<FormField<int>>(_field('sync-weekday')).enabled,
+      isFalse,
     );
 
     final nameValue = tester.widget<EditableText>(
       find.descendant(of: _field('name'), matching: find.byType(EditableText)),
     );
-    final agentValue = tester.widget<DropdownButton<String>>(
+    final agentValue = tester.widget<InputDecorator>(
       find.descendant(
         of: _field('user-agent'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(InputDecorator),
       ),
     );
     expect(nameValue.style.fontSize, 12);
-    expect(agentValue.style?.fontSize, 12);
+    expect(agentValue.baseStyle?.fontSize, 12);
     for (final label in ['取消', '保存']) {
       expect(
         tester.getSize(find.widgetWithText(OutlinedButton, label)),

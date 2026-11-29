@@ -123,7 +123,7 @@ void main() {
         await _enter(tester, '主机名称', '测试主机');
         await _enter(tester, '主机地址', 'fixture.invalid');
         await _enter(tester, 'SSH 用户名', 'fixture-user');
-        await _tap(tester, find.byType(DropdownButtonFormField<bool>));
+        await _tap(tester, find.bySubtype<FormField<bool>>());
         await _tap(tester, find.text('通过节点入口').hitTestable());
         final entryField = find.byWidgetPredicate(
           (widget) =>
@@ -134,7 +134,7 @@ void main() {
         await _wait(tester, entryField);
         final entry = find.descendant(
           of: entryField,
-          matching: find.byType(DropdownButtonFormField<int>),
+          matching: find.bySubtype<FormField<int>>(),
         );
         await _tap(tester, entry);
         await _tap(tester, find.text('可用节点入口').hitTestable());

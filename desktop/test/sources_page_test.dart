@@ -10,6 +10,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/select_interaction.dart';
+
 const _remote = DesktopSubscription(id: 1, name: 'Fixture subscription');
 const _manual = DesktopSubscription(
   id: 2,
@@ -1272,7 +1274,8 @@ Future<void> _choose(WidgetTester tester, String key, String option) async {
   final dropdown = find.byKey(ValueKey(key));
   await tester.ensureVisible(dropdown);
   await _tap(tester, dropdown);
-  await _tap(tester, find.text(option).last);
+  await tapMenuChoice(tester, option);
+  await tester.pumpAndSettle();
 }
 
 void _mockClipboard(WidgetTester tester, String Function() contents) {

@@ -553,7 +553,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   );
 }
 
-class _WorkspaceRail extends StatelessWidget {
+class _WorkspaceRail extends StatefulWidget {
   const _WorkspaceRail({
     required this.selected,
     required this.expanded,
@@ -570,26 +570,70 @@ class _WorkspaceRail extends StatelessWidget {
   final VoidCallback? onToggle;
 
   @override
+  State<_WorkspaceRail> createState() => _WorkspaceRailState();
+}
+
+class _WorkspaceRailState extends State<_WorkspaceRail> {
+  final _track = GlobalKey();
+  final _advanced = GlobalKey();
+  final _rows = {for (final page in DesktopPage.values) page: GlobalKey()};
+  Rect? _highlight;
+  bool? _highlightExpanded;
+  bool _measuring = false;
+
+  bool get _showAdvanced => widget.expanded && widget.advancedExpanded;
+  bool get _selectAdvanced =>
+      !_showAdvanced && _advancedPages.contains(widget.selected);
+  DesktopPage get _destination => widget.selected == DesktopPage.groups
+      ? DesktopPage.overview
+      : widget.selected;
+
+  void _measureAfterLayout() {
+    if (_measuring) return;
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      if (!mounted) return;
+      final key = _selectAdvanced ? _advanced : _rows[_destination];
+      final track = _track.currentContext?.findRenderObject();
+      final row = key?.currentContext?.findRenderObject();
+      if (track is! RenderBox || row is! RenderBox || !row.hasSize) return;
+      final bounds = row.localToGlobal(Offset.zero, ancestor: track) & row.size;
+      if (_highlight != bounds || _highlightExpanded != widget.expanded) {
+        setState(() {
+          _highlight = bounds;
+          _highlightExpanded = widget.expanded;
+        });
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
-    final showAdvanced = expanded && advancedExpanded;
+    final expanded = widget.expanded;
+    final onToggle = widget.onToggle;
+    final highlight = _highlightExpanded == expanded ? _highlight : null;
+    _measureAfterLayout();
     Widget destination(
       DesktopPage page, {
       double indent = 0,
       double height = 35,
     }) => Padding(
       padding: EdgeInsetsDirectional.only(start: indent, bottom: 5),
-      child: AckwrapNavigationItem(
-        key: ValueKey('desktop-nav-${page.name}'),
-        label: page.label,
-        icon: page.icon,
-        height: height,
-        showLabel: expanded,
-        selected:
-            page == selected ||
-            (page == DesktopPage.overview && selected == DesktopPage.groups),
-        onPressed: () => onSelect(page),
+      child: SizeChangedLayoutNotifier(
+        key: _rows[page],
+        child: AckwrapNavigationItem(
+          key: ValueKey('desktop-nav-${page.name}'),
+          label: page.label,
+          icon: page.icon,
+          height: height,
+          showLabel: expanded,
+          selected: page == _destination,
+          paintSelection: highlight == null,
+          onPressed: () => widget.onSelect(page),
+        ),
       ),
     );
     return Material(
@@ -604,75 +648,113 @@ class _WorkspaceRail extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 52),
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Image.asset(
-                            'assets/ackwrap.png',
-                            width: 36,
-                            height: 36,
-                            excludeFromSemantics: true,
+              Padding(
+                padding: EdgeInsets.only(bottom: expanded ? 0 : 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/ackwrap.png',
+                      width: 36,
+                      height: 36,
+                      excludeFromSemantics: true,
+                    ),
+                    if (expanded) ...[
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          'AckWrap',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
                           ),
-                          if (expanded) ...[
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Text(
-                                'AckWrap',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                  if (expanded)
-                    const PositionedDirectional(
-                      end: 10,
-                      bottom: -15,
-                      child: AckwrapCreamSticker(
-                        CreamSticker.rabbit,
-                        width: 39,
-                      ),
-                    ),
-                ],
+                    ],
+                  ],
+                ),
               ),
               Expanded(
                 child: TooltipVisibility(
                   visible: !expanded,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(9, 4, 9, 0),
-                    children: [
-                      for (final page in _sidebarPages) destination(page),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 5),
-                        child: AckwrapNavigationItem(
-                          key: const ValueKey('desktop-nav-advanced'),
-                          label: strings.advancedTools,
-                          icon: Icons.build_outlined,
-                          height: 35,
-                          showLabel: expanded,
-                          disclosureExpanded: showAdvanced,
-                          selected: _advancedPages.contains(selected),
-                          onPressed: onToggleAdvanced,
-                        ),
+                  child: SingleChildScrollView(
+                    child: NotificationListener<SizeChangedLayoutNotification>(
+                      onNotification: (_) {
+                        _measureAfterLayout();
+                        return false;
+                      },
+                      child: Stack(
+                        key: _track,
+                        clipBehavior: Clip.none,
+                        fit: StackFit.passthrough,
+                        children: [
+                          if (highlight != null)
+                            AnimatedPositioned.fromRect(
+                              rect: highlight,
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (expanded)
+                                    const PositionedDirectional(
+                                      end: 1,
+                                      top: -19,
+                                      child: AckwrapCreamSticker(
+                                        CreamSticker.rabbit,
+                                        width: 39,
+                                      ),
+                                    ),
+                                  const Positioned.fill(
+                                    child: AckwrapNavigationHighlight(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              9,
+                              expanded ? 20 : 4,
+                              9,
+                              0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final page in _sidebarPages)
+                                  destination(page),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 5),
+                                  child: SizeChangedLayoutNotifier(
+                                    key: _advanced,
+                                    child: AckwrapNavigationItem(
+                                      key: const ValueKey(
+                                        'desktop-nav-advanced',
+                                      ),
+                                      label: strings.advancedTools,
+                                      icon: Icons.build_outlined,
+                                      height: 35,
+                                      showLabel: expanded,
+                                      disclosureExpanded: _showAdvanced,
+                                      selected: _selectAdvanced,
+                                      paintSelection: highlight == null,
+                                      onPressed: widget.onToggleAdvanced,
+                                    ),
+                                  ),
+                                ),
+                                if (_showAdvanced)
+                                  for (final page in _advancedPages)
+                                    destination(page, indent: 10, height: 32),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      if (showAdvanced)
-                        for (final page in _advancedPages)
-                          destination(page, indent: 10, height: 32),
-                    ],
+                    ),
                   ),
                 ),
               ),
