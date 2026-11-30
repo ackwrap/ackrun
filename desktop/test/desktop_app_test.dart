@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
@@ -370,6 +370,86 @@ void main() {
     expect(tester.getRect(highlight), initial);
     expect(tester.getTopLeft(rabbit), initial.topLeft + rabbitOffset);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sidebar hover leaves the rabbit visible and clickable through', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 850);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final focusManager = FocusManager.instance;
+    final previousStrategy = focusManager.highlightStrategy;
+    focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(() => focusManager.highlightStrategy = previousStrategy);
+    const captureKey = ValueKey('sidebar-hover-capture');
+    await tester.pumpWidget(
+      RepaintBoundary(key: captureKey, child: _app(_FakeApi())),
+    );
+    await tester.pumpAndSettle();
+    final nodes = find.byKey(const ValueKey('desktop-nav-nodes'));
+    final previous = find.byKey(const ValueKey('desktop-nav-subscriptions'));
+    await tester.tap(nodes);
+    await tester.pumpAndSettle();
+
+    final rabbit = find.byWidgetPredicate(
+      (widget) =>
+          widget is AckwrapCreamSticker &&
+          widget.sticker == CreamSticker.rabbit,
+    );
+    final context = tester.element(rabbit);
+    await tester.runAsync(
+      () => precacheImage(
+        const AssetImage('assets/cream/stickers.webp', package: 'ackwrap_ui'),
+        context,
+      ),
+    );
+    await tester.pump();
+    // Sample an opaque point inside the right ear where it overlaps the
+    // previous button, below that button's rounded corners.
+    final ear = tester.getTopLeft(rabbit) + const Offset(23.5, 7.5);
+    expect(tester.getRect(previous).contains(ear), isTrue);
+    final tokens = AckwrapTokens.of(context);
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(captureKey),
+    );
+    Future<int> earPixel() async => (await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      try {
+        final rgba = (await image.toByteData(format: ImageByteFormat.rawRgba))!;
+        return rgba.getUint32(
+          (ear.dy.floor() * image.width + ear.dx.floor()) * 4,
+        );
+      } finally {
+        image.dispose();
+      }
+    }))!;
+
+    final before = await earPixel();
+    expect(before >> 8, isNot(tokens.sidebar.toARGB32() & 0xffffff));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(previous));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: previous,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).color == tokens.sidebarHover,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(await earPixel(), before);
+    await tester.tapAt(ear);
+    await tester.pumpAndSettle();
+    expect(tester.widget<AckwrapNavigationItem>(previous).selected, isTrue);
   });
 
   testWidgets('puppy follows the butterfly and both respect reduced motion', (

@@ -621,9 +621,13 @@ class _WorkspaceRail extends StatefulWidget {
 }
 
 class _WorkspaceRailState extends State<_WorkspaceRail> {
+  static const _rabbitWidth = 39.0;
+  static const _rabbitPeekHeight = 19.0;
+
   final _track = GlobalKey();
   final _advanced = GlobalKey();
   final _rows = {for (final page in DesktopPage.values) page: GlobalKey()};
+  final _selectionLink = LayerLink();
   Rect? _highlight;
   bool? _highlightExpanded;
   bool _measuring = false;
@@ -737,8 +741,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                         clipBehavior: Clip.none,
                         fit: StackFit.passthrough,
                         children: [
-                          if (highlight != null)
-                            _selection(context, highlight, expanded),
+                          if (highlight != null) _selection(context, highlight),
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               9,
@@ -776,6 +779,8 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                               ],
                             ),
                           ),
+                          if (highlight != null && expanded)
+                            _rabbitPeek(context),
                         ],
                       ),
                     ),
@@ -814,7 +819,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
     );
   }
 
-  Widget _selection(BuildContext context, Rect bounds, bool expanded) {
+  Widget _selection(BuildContext context, Rect bounds) {
     final motion = DesktopMotion.enabledOf(context);
     return Positioned(
       top: 0,
@@ -830,33 +835,55 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
             offset: motion ? offset : bounds.topLeft,
             child: child,
           ),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (expanded)
-                PositionedDirectional(
-                  end: 1,
-                  top: -19,
-                  child: DesktopMotionCue(
-                    key: const ValueKey('dashboard-rabbit-peek'),
-                    trigger: widget.selected == DesktopPage.overview
-                        ? DesktopPage.overview
-                        : null,
-                    builder: (_, phase, child) => Transform.translate(
-                      offset: Offset(
-                        0,
-                        5 * (1 - DesktopMotion.rebound.transform(phase)),
-                      ),
-                      child: child,
+          child: CompositedTransformTarget(
+            link: _selectionLink,
+            child: const AckwrapNavigationHighlight(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rabbitPeek(BuildContext context) {
+    final direction = Directionality.of(context);
+    // Follow the same highlight above the rows' hover paint, exposing only
+    // the part of the rabbit above the selected row.
+    return Positioned(
+      top: 0,
+      left: 0,
+      child: IgnorePointer(
+        child: CompositedTransformFollower(
+          link: _selectionLink,
+          showWhenUnlinked: false,
+          targetAnchor: AlignmentDirectional.topEnd.resolve(direction),
+          followerAnchor: AlignmentDirectional.bottomEnd.resolve(direction),
+          offset: Offset(direction == TextDirection.ltr ? -1 : 1, 0),
+          child: SizedBox(
+            width: _rabbitWidth,
+            height: _rabbitPeekHeight,
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: DesktopMotionCue(
+                  trigger: widget.selected == DesktopPage.overview
+                      ? DesktopPage.overview
+                      : null,
+                  builder: (_, phase, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      5 * (1 - DesktopMotion.rebound.transform(phase)),
                     ),
-                    child: const AckwrapCreamSticker(
-                      CreamSticker.rabbit,
-                      width: 39,
-                    ),
+                    child: child,
+                  ),
+                  child: const AckwrapCreamSticker(
+                    CreamSticker.rabbit,
+                    width: _rabbitWidth,
                   ),
                 ),
-              const Positioned.fill(child: AckwrapNavigationHighlight()),
-            ],
+              ),
+            ),
           ),
         ),
       ),
