@@ -52,12 +52,6 @@ class OverviewPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) => _WalkingPuppy(
-              trackWidth: constraints.maxWidth,
-              visible: session.windowVisible,
-            ),
-          ),
           _CoreControlPanel(
             key: ObjectKey(session.connectionIdentity),
             session: session,

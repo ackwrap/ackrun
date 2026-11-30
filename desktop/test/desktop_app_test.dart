@@ -355,7 +355,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('puppy walks in both directions and respects reduced motion', (
+  testWidgets('puppy runs in both directions and respects reduced motion', (
     tester,
   ) async {
     tester.view
@@ -368,36 +368,43 @@ void main() {
     await tester.pumpWidget(_app(_DashboardFakeApi()));
     await tester.pump();
 
-    final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
-    (double, bool) frame() {
-      final canvas = TestRecordingCanvas();
-      tester
-          .widget<CustomPaint>(puppy)
-          .painter!
-          .paint(canvas, tester.getSize(puppy));
-      final calls = canvas.invocations.map((entry) => entry.invocation);
-      final position = calls.firstWhere(
-        (call) => call.memberName == #translate,
+    final puppy = find.byKey(const ValueKey('dashboard-running-puppy'));
+    final transforms = find.descendant(
+      of: puppy,
+      matching: find.byType(Transform),
+    );
+    final strip = find
+        .descendant(of: puppy, matching: find.byType(Positioned))
+        .last;
+    ({double x, bool leftward, double pose}) frame() {
+      final position = tester.widget<Transform>(transforms.first).transform;
+      final facing = tester.widget<Transform>(transforms.last).transform;
+      return (
+        x: position.getTranslation().x,
+        leftward: facing.entry(0, 0) < 0,
+        pose: tester.widget<Positioned>(strip).left!,
       );
-      final mirrored = calls.any(
-        (call) => call.memberName == #scale && call.positionalArguments[0] < 0,
-      );
-      return (position.positionalArguments[0] as double, mirrored);
     }
 
     final start = frame();
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 130));
     final outbound = frame();
-    expect(outbound.$1, greaterThan(start.$1));
-    expect(outbound.$2, isFalse);
-    await tester.pump(const Duration(seconds: 3));
-    final turn = frame();
-    expect(turn.$1, greaterThan(outbound.$1));
-    expect(turn.$2, isTrue);
-    await tester.pump(const Duration(seconds: 2));
+    expect(outbound.x, greaterThan(start.x));
+    expect(outbound.leftward, isFalse);
+    final poses = {start.pose, outbound.pose};
+    var turn = outbound;
+    for (var i = 0; i < 30 && !turn.leftward; i++) {
+      await tester.pump(const Duration(milliseconds: 130));
+      turn = frame();
+      poses.add(turn.pose);
+    }
+    expect(poses.length, greaterThan(1));
+    expect(turn.x, greaterThan(outbound.x));
+    expect(turn.leftward, isTrue);
+    await tester.pump(const Duration(milliseconds: 130));
     final returning = frame();
-    expect(returning.$1, lessThan(turn.$1));
-    expect(returning.$2, isTrue);
+    expect(returning.x, lessThan(turn.x));
+    expect(returning.leftward, isTrue);
 
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
@@ -408,7 +415,7 @@ void main() {
   });
 
   testWidgets(
-    'puppy track sits above the core card and adapts to workspace width',
+    'puppy track runs inside the core card without covering the controls',
     (tester) async {
       tester.view
         ..devicePixelRatio = 1
@@ -420,12 +427,32 @@ void main() {
       await tester.pumpAndSettle();
       final top = find.byType(WorkspaceRuntimeBar);
       final core = find.byKey(const ValueKey('dashboard-core'));
-      final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
+      final puppy = find.byKey(const ValueKey('dashboard-running-puppy'));
+      final divider = find
+          .descendant(of: core, matching: find.byType(Divider))
+          .first;
+      final schedule = find.widgetWithText(
+        OutlinedButton,
+        strings.rebootOnSchedule,
+      );
+      final more = find.byTooltip(strings.moreCoreActions);
+
+      void expectTrackInsideCard() {
+        final bounds = tester.getRect(puppy);
+        final card = tester.getRect(core);
+        expect(bounds.top, greaterThan(card.top));
+        expect(bounds.bottom, lessThan(tester.getTopLeft(divider).dy));
+        expect(bounds.left, greaterThan(card.left));
+        expect(bounds.right, lessThan(card.right));
+        expect(bounds.overlaps(tester.getRect(schedule)), isFalse);
+        expect(bounds.overlaps(tester.getRect(more)), isFalse);
+      }
+
       final headerHeight = tester.getSize(top).height;
       expect(headerHeight, inInclusiveRange(48, 70));
-      expect(tester.getTopLeft(puppy), Offset(196, headerHeight + 4));
-      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
+      expect(tester.getTopLeft(core), Offset(196, headerHeight + 4));
       expect(tester.getSize(core).width, 837);
+      expectTrackInsideCard();
       expect(
         find.byWidgetPredicate(
           (widget) =>
@@ -486,19 +513,37 @@ void main() {
       tester.view.physicalSize = const Size(637, 780);
       await tester.pumpAndSettle();
       expect(tester.getSize(top).height, 62);
-      expect(tester.getTopLeft(puppy), const Offset(16, 70));
-      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
+      expect(tester.getTopLeft(core), const Offset(16, 70));
+      expectTrackInsideCard();
       expect(tester.getSize(core).width, 605);
       expect(
         tester.getTopLeft(panels[1]).dy,
         greaterThan(tester.getBottomLeft(panels[0]).dy),
       );
 
+      tester.view.physicalSize = const Size(420, 780);
+      await tester.pumpAndSettle();
+      expectTrackInsideCard();
+      expect(
+        tester.getRect(puppy).top,
+        greaterThanOrEqualTo(tester.getRect(schedule).bottom),
+      );
+
       tester.view.physicalSize = const Size(1920, 1014);
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(puppy), const Offset(196, 52));
-      expect(tester.getTopLeft(core), tester.getBottomLeft(puppy));
+      expect(tester.getTopLeft(core), const Offset(196, 52));
       expect(tester.getSize(core).width, 1702);
+      expectTrackInsideCard();
+      expect(tester.getCenter(puppy).dy, tester.getCenter(schedule).dy);
+      expect(
+        tester.getRect(puppy).left,
+        greaterThan(tester.getRect(schedule).right),
+      );
+      final restart = find.widgetWithText(OutlinedButton, strings.restartCore);
+      expect(
+        tester.getRect(puppy).right,
+        lessThan(tester.getRect(restart).left),
+      );
       final widePanelHeight = tester.getSize(panels.first).height;
       for (final panel in panels) {
         expect(tester.getSize(panel).height, widePanelHeight);
@@ -542,7 +587,7 @@ void main() {
     await tester.pumpAndSettle();
     final header = find.byType(WorkspaceRuntimeBar);
     final content = find.byType(WorkspacePageInsets);
-    final puppy = find.byKey(const ValueKey('dashboard-walking-puppy'));
+    final core = find.byKey(const ValueKey('dashboard-core'));
 
     for (final width in [1360.0, 637.0]) {
       tester.view.physicalSize = Size(width, 780);
@@ -552,7 +597,7 @@ void main() {
       final insets = tester.widget<WorkspacePageInsets>(content).value;
       expect(headerRect.left, width >= 1024 ? 174 : 0);
       expect(
-        tester.getTopLeft(puppy),
+        tester.getTopLeft(core),
         contentRect.topLeft + Offset(insets.left, insets.top),
       );
 

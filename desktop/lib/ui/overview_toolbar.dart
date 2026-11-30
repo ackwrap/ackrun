@@ -209,37 +209,52 @@ class _CoreToolbarState extends State<_CoreToolbar> {
         final fits =
             statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
         final overflow = fits ? [if (running) power, ...secondary] : actions;
-        return Row(
+        final puppyInline =
+            statusWidth +
+                (fits ? actionsWidth : 32) +
+                4 * _gap +
+                _RunningPuppy.minimumTrackWidth <=
+            constraints.maxWidth;
+        final puppy = LayoutBuilder(
+          builder: (context, constraints) => _RunningPuppy(
+            trackWidth: constraints.maxWidth,
+            visible: session.windowVisible,
+          ),
+        );
+        final statusGroup = Wrap(
+          spacing: _gap,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(
+              Icons.power_settings_new_rounded,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+            Text(title, style: theme.textTheme.titleSmall),
+            AckwrapStatusPill(
+              label: status,
+              highlight: running,
+              isError: runtime?.status == 'error',
+            ),
+            if (version.isNotEmpty)
+              Text(
+                version,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            button(schedule),
+          ],
+        );
+        final toolbar = Row(
           spacing: 2 * _gap,
           children: [
-            Expanded(
-              child: Wrap(
-                spacing: _gap,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Icon(
-                    Icons.power_settings_new_rounded,
-                    size: 20,
-                    color: theme.colorScheme.primary,
-                  ),
-                  Text(title, style: theme.textTheme.titleSmall),
-                  AckwrapStatusPill(
-                    label: status,
-                    highlight: running,
-                    isError: runtime?.status == 'error',
-                  ),
-                  if (version.isNotEmpty)
-                    Text(
-                      version,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
-                  button(schedule),
-                ],
-              ),
-            ),
+            if (puppyInline) ...[
+              statusGroup,
+              Expanded(child: puppy),
+            ] else
+              Expanded(child: statusGroup),
             Row(
               spacing: _gap,
               children: [
@@ -299,6 +314,12 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             ),
           ],
         );
+        return puppyInline
+            ? toolbar
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [toolbar, puppy],
+              );
       },
     );
   }
