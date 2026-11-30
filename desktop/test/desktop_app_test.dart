@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
@@ -207,7 +208,10 @@ void main() {
 
     await tester.pumpWidget(_app(api));
     expect(find.text('连接中'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('dashboard-core-progress')),
+      findsOneWidget,
+    );
     expect(api.configReads, 0);
 
     api.readRuntime = null;
@@ -355,7 +359,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('puppy runs in both directions and respects reduced motion', (
+  testWidgets('puppy follows the butterfly and both respect reduced motion', (
     tester,
   ) async {
     tester.view
@@ -365,53 +369,142 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures();
-    await tester.pumpWidget(_app(_DashboardFakeApi()));
-    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final boot = Completer<void>();
+    final api = _DashboardFakeApi()..writeCore = (_) => boot.future;
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
 
-    final puppy = find.byKey(const ValueKey('dashboard-running-puppy'));
-    final transforms = find.descendant(
-      of: puppy,
-      matching: find.byType(Transform),
-    );
-    final strip = find
-        .descendant(of: puppy, matching: find.byType(Positioned))
-        .last;
-    ({double x, bool leftward, double pose}) frame() {
+    final puppy = find.byKey(const ValueKey('dashboard-chase-puppy'));
+    final butterfly = find.byKey(const ValueKey('dashboard-chase-butterfly'));
+    final progress = find.byKey(const ValueKey('dashboard-core-progress'));
+
+    ({Rect bounds, bool leftward, double pose}) frame(Finder sprite) {
+      final transforms = find.descendant(
+        of: sprite,
+        matching: find.byType(Transform),
+      );
       final position = tester.widget<Transform>(transforms.first).transform;
-      final facing = tester.widget<Transform>(transforms.last).transform;
+      final translation = position.getTranslation();
+      final facing = tester.widget<Transform>(transforms.at(1)).transform;
+      final strip = tester.widget<Transform>(transforms.last).transform;
       return (
-        x: position.getTranslation().x,
+        bounds: Offset(translation.x, translation.y) & tester.getSize(sprite),
         leftward: facing.entry(0, 0) < 0,
-        pose: tester.widget<Positioned>(strip).left!,
+        pose: strip.getTranslation().x,
       );
     }
 
-    final start = frame();
+    String puppyArtwork() {
+      final sprite = find.descendant(of: puppy, matching: find.byType(Image));
+      return (tester.widget<Image>(sprite).image as AssetImage).assetName;
+    }
+
+    expect(puppyArtwork(), endsWith('resting-puppy.webp'));
+    expect(progress, findsNothing);
+    await _chooseCoreAction(tester, strings.startCore);
+    expect(progress, findsOneWidget);
+    expect(puppyArtwork(), endsWith('running-puppy.webp'));
+
+    final start = frame(puppy);
+    final initialFlight = frame(butterfly);
+    expect(initialFlight.bounds.center.dx, greaterThan(start.bounds.center.dx));
     await tester.pump(const Duration(milliseconds: 130));
-    final outbound = frame();
-    expect(outbound.x, greaterThan(start.x));
+    final outbound = frame(puppy);
+    expect(outbound.bounds.left, greaterThan(start.bounds.left));
     expect(outbound.leftward, isFalse);
     final poses = {start.pose, outbound.pose};
+    final wingPoses = {initialFlight.pose, frame(butterfly).pose};
+    var butterflyTurnedFirst = false;
     var turn = outbound;
     for (var i = 0; i < 30 && !turn.leftward; i++) {
       await tester.pump(const Duration(milliseconds: 130));
-      turn = frame();
+      turn = frame(puppy);
+      final flight = frame(butterfly);
       poses.add(turn.pose);
+      wingPoses.add(flight.pose);
+      butterflyTurnedFirst |= flight.leftward && !turn.leftward;
+      expect(flight.bounds.overlaps(turn.bounds), isFalse);
     }
     expect(poses.length, greaterThan(1));
-    expect(turn.x, greaterThan(outbound.x));
+    expect(wingPoses.length, greaterThan(1));
+    expect(butterflyTurnedFirst, isTrue);
+    expect(turn.bounds.left, greaterThan(outbound.bounds.left));
     expect(turn.leftward, isTrue);
     await tester.pump(const Duration(milliseconds: 130));
-    final returning = frame();
-    expect(returning.x, lessThan(turn.x));
+    final returning = frame(puppy);
+    final leading = frame(butterfly);
+    expect(returning.bounds.left, lessThan(turn.bounds.left));
     expect(returning.leftward, isTrue);
+    expect(leading.bounds.center.dx, lessThan(returning.bounds.center.dx));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    final unfocused = (frame(puppy), frame(butterfly));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect((frame(puppy), frame(butterfly)), unfocused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(frame(puppy), isNot(unfocused.$1));
 
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     await tester.pump();
-    final paused = frame();
+    final paused = (frame(puppy), frame(butterfly));
     await tester.pump(const Duration(seconds: 2));
-    expect(frame(), paused);
+    expect((frame(puppy), frame(butterfly)), paused);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    api.runtime = _runtime('running');
+    boot.complete();
+    await tester.pumpAndSettle();
+    expect(progress, findsNothing);
+    expect(puppyArtwork(), endsWith('resting-puppy.webp'));
+    final settled = (frame(puppy), frame(butterfly));
+    await tester.pump(const Duration(seconds: 1));
+    expect((frame(puppy), frame(butterfly)), settled);
+  });
+
+  testWidgets('core button lifts and rebounds without changing its hit area', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1920, 860);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pumpWidget(_app(_DashboardFakeApi()));
+    await tester.pumpAndSettle();
+    final start = find.widgetWithText(OutlinedButton, strings.startCore);
+    final transform = find
+        .ancestor(of: start, matching: find.byType(Transform))
+        .first;
+    Matrix4 matrix() => tester.widget<Transform>(transform).transform;
+
+    final original = tester.getCenter(start);
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: Offset.zero);
+    addTearDown(pointer.removePointer);
+    await pointer.moveTo(original);
+    await tester.pumpAndSettle();
+    expect(matrix().getTranslation().y, closeTo(-2, .01));
+    expect(tester.widget<Transform>(transform).transformHitTests, isFalse);
+
+    await pointer.down(original);
+    await tester.pumpAndSettle();
+    expect(matrix().entry(0, 0), closeTo(.96, .01));
+    await pointer.cancel();
+    await tester.pumpAndSettle();
+    expect(matrix().entry(0, 0), closeTo(1, .01));
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    expect(matrix().getTranslation().y, 0);
   });
 
   testWidgets(
@@ -698,6 +791,8 @@ void main() {
           const FakeAccessibilityFeatures();
       await tester.pump();
       api.streams.single.add(const TrafficSample(up: 0, down: 8192));
+      // Deliver the async sample, then draw its first frame on an idle dashboard.
+      await tester.pump();
       await tester.pump();
       expect(find.text('0 B/s'), findsOneWidget);
       expect(curveBottom(), before);

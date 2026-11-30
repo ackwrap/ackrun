@@ -165,6 +165,10 @@ class DesktopSession extends ChangeNotifier {
       logs.isNotEmpty &&
       pendingAction == null;
   String? get pendingAction => _connection?.write?.label;
+  CoreAction? get pendingCoreAction => switch (_connection?.write) {
+    _CoreWrite(:final action) => action,
+    _ => null,
+  };
   bool get coreStopped =>
       isOnline && pendingAction == null && _isStopped(runtime);
 

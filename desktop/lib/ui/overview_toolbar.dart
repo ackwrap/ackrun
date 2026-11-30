@@ -7,11 +7,13 @@ class _CoreToolbar extends StatefulWidget {
     required this.session,
     required this.settings,
     required this.status,
+    required this.chaseProgressLabel,
   });
 
   final DesktopSession session;
   final DesktopSettingsApi? settings;
   final String status;
+  final String? chaseProgressLabel;
 
   @override
   State<_CoreToolbar> createState() => _CoreToolbarState();
@@ -184,7 +186,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
         _gap;
 
     Widget button(_CoreCommand command, {bool primary = false}) =>
-        OutlinedButton(
+        _CoreMotionButton(
           style: primary
               ? ackwrapButtonStyle(
                   context,
@@ -213,12 +215,13 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             statusWidth +
                 (fits ? actionsWidth : 32) +
                 4 * _gap +
-                _RunningPuppy.minimumTrackWidth <=
+                _PuppyChase.minimumTrackWidth <=
             constraints.maxWidth;
         final puppy = LayoutBuilder(
-          builder: (context, constraints) => _RunningPuppy(
+          builder: (context, constraints) => _PuppyChase(
             trackWidth: constraints.maxWidth,
             visible: session.windowVisible,
+            progressLabel: widget.chaseProgressLabel,
           ),
         );
         final statusGroup = Wrap(
@@ -321,6 +324,67 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                 children: [toolbar, puppy],
               );
       },
+    );
+  }
+}
+
+class _CoreMotionButton extends StatefulWidget {
+  const _CoreMotionButton({
+    required this.style,
+    required this.onPressed,
+    required this.child,
+  });
+
+  final ButtonStyle style;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  State<_CoreMotionButton> createState() => _CoreMotionButtonState();
+}
+
+class _CoreMotionButtonState extends State<_CoreMotionButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (_pressed != pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final animated = !reduced && widget.onPressed != null;
+    final lift = animated && _hovered ? -2.0 : 0.0;
+    final scale = animated && _pressed ? .96 : 1.0;
+    return TweenAnimationBuilder<Offset>(
+      duration: reduced ? Duration.zero : const Duration(milliseconds: 170),
+      curve: const Cubic(.34, 1.56, .64, 1),
+      tween: Tween(end: Offset(lift, scale)),
+      builder: (_, motion, child) => Transform(
+        transform: Matrix4.diagonal3Values(motion.dy, motion.dy, 1)
+          ..setTranslationRaw(0, motion.dx, 0),
+        alignment: Alignment.center,
+        transformHitTests: false,
+        child: child,
+      ),
+      child: Listener(
+        onPointerDown: animated
+            ? (event) {
+                if ((event.buttons & kPrimaryButton) != 0) _press(true);
+              }
+            : null,
+        onPointerUp: (_) => _press(false),
+        onPointerCancel: (_) => _press(false),
+        child: OutlinedButton(
+          style: widget.style,
+          onPressed: widget.onPressed,
+          onHover: (hovered) {
+            if (_hovered != hovered) setState(() => _hovered = hovered);
+          },
+          child: widget.child,
+        ),
+      ),
     );
   }
 }

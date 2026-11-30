@@ -17,6 +17,17 @@ class _CoreControlPanel extends StatelessWidget {
     final info = session.runtime;
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
+    final starting = info?.status == 'starting';
+    final chase =
+        checking ||
+        starting ||
+        switch (session.pendingCoreAction) {
+          CoreAction.start || CoreAction.restart || CoreAction.reload => true,
+          _ => false,
+        };
+    final progressLabel = strings.inProgress(
+      pending ?? (starting ? strings.startCore : strings.connectLocalService),
+    );
     final status = switch (info?.status) {
       'running' => strings.running,
       'starting' => strings.starting,
@@ -48,20 +59,23 @@ class _CoreControlPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _CoreToolbar(session: session, settings: settings, status: status),
-            if (checking || pending != null) ...[
+            _CoreToolbar(
+              session: session,
+              settings: settings,
+              status: status,
+              chaseProgressLabel: chase ? progressLabel : null,
+            ),
+            if (pending != null) ...[
               const SizedBox(height: 8),
-              LinearProgressIndicator(
-                minHeight: 2,
-                semanticsLabel: strings.inProgress(
-                  (pending ?? strings.connectLocalService).toString(),
+              if (!chase && !MediaQuery.disableAnimationsOf(context))
+                LinearProgressIndicator(
+                  minHeight: 2,
+                  semanticsLabel: progressLabel,
                 ),
+              Text(
+                strings.iMWorkingOn(pending),
+                style: theme.textTheme.labelMedium,
               ),
-              if (pending != null)
-                Text(
-                  strings.iMWorkingOn(pending.toString()),
-                  style: theme.textTheme.labelMedium,
-                ),
             ],
             if (session.configError case final error?) ...[
               const SizedBox(height: 12),
