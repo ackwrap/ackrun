@@ -20,6 +20,7 @@ import 'workspace_page_insets.dart';
 
 part 'settings_connectivity.dart';
 part 'settings_language.dart';
+part 'settings_motion.dart';
 part 'settings_forms.dart';
 part 'settings_geo_providers.dart';
 part 'settings_network.dart';
@@ -73,6 +74,8 @@ class SettingsPage extends StatefulWidget {
     this.onOpenOverview,
     this.onOpenCoreLogs,
     this.languagePreference,
+    this.simplifiedMotion = false,
+    this.onSimplifiedMotionChanged,
   });
 
   final DesktopSettingsApi? api;
@@ -85,6 +88,8 @@ class SettingsPage extends StatefulWidget {
   final bool bypassCoreStopped;
   final VoidCallback? onOpenOverview, onOpenCoreLogs;
   final DesktopLanguagePreference? languagePreference;
+  final bool simplifiedMotion;
+  final Future<void> Function(bool)? onSimplifiedMotionChanged;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -215,6 +220,14 @@ class _SettingsPageState extends State<SettingsPage> {
               if (_category == SettingsCategory.general &&
                   languagePreference != null) ...[
                 _DesktopLanguageSetting(preference: languagePreference),
+                const SizedBox(height: 16),
+              ],
+              if (_category == SettingsCategory.general &&
+                  widget.onSimplifiedMotionChanged != null) ...[
+                _DesktopMotionSetting(
+                  value: widget.simplifiedMotion,
+                  onChanged: widget.onSimplifiedMotionChanged!,
+                ),
                 const SizedBox(height: 16),
               ],
               Visibility(

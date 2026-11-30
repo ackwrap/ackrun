@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../management_api.dart';
 import '../l10n/desktop_language.dart';
+import 'desktop_motion.dart';
 
 part 'traffic_sparkline.dart';
 
@@ -55,6 +56,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
   Timer? _timer;
   List<TrafficSample> _samples = const [];
   int _generation = 0;
+  int _sampleSequence = 0;
   bool _interrupted = false;
 
   @override
@@ -103,6 +105,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
         if (!current()) return;
         awaitSample();
         setState(() {
+          _sampleSequence++;
           _samples = List.unmodifiable([
             ..._samples.skip(math.max(0, _samples.length - _window + 1)),
             sample,
@@ -225,6 +228,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       value: formatDashboardBytes(point?.up, rate: true),
                       total: snapshot?.uploadBytes,
                       trend: [for (final sample in _samples) sample.up],
+                      sequence: _sampleSequence,
                       color: t.amber,
                     ),
                   ),
@@ -234,6 +238,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                       value: formatDashboardBytes(point?.down, rate: true),
                       total: snapshot?.downloadBytes,
                       trend: [for (final sample in _samples) sample.down],
+                      sequence: _sampleSequence,
                       color: t.download,
                     ),
                   ),
@@ -263,12 +268,14 @@ class _RateTile extends StatelessWidget {
     required this.label,
     required this.value,
     required this.trend,
+    required this.sequence,
     required this.total,
     required this.color,
   });
 
   final String label, value;
   final List<int> trend;
+  final int sequence;
   final int? total;
   final Color color;
 
@@ -302,7 +309,11 @@ class _RateTile extends StatelessWidget {
                 height: 61,
                 child: IgnorePointer(
                   child: RepaintBoundary(
-                    child: _TrafficSparkline(samples: trend, color: color),
+                    child: _TrafficSparkline(
+                      samples: trend,
+                      sequence: sequence,
+                      color: color,
+                    ),
                   ),
                 ),
               ),
@@ -323,22 +334,25 @@ class _RateTile extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,
-                      child: Text.rich(
-                        TextSpan(
-                          text: parts.first,
-                          children: [
-                            if (parts.length > 1)
-                              TextSpan(
-                                text: ' ${parts.last}',
-                                style: TextStyle(fontSize: 14, color: t.text),
-                              ),
-                          ],
-                        ),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontSize: 24,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      child: _TrafficNumber(
+                        value: value,
+                        child: Text.rich(
+                          TextSpan(
+                            text: parts.first,
+                            children: [
+                              if (parts.length > 1)
+                                TextSpan(
+                                  text: ' ${parts.last}',
+                                  style: TextStyle(fontSize: 14, color: t.text),
+                                ),
+                            ],
+                          ),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 24,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
@@ -362,15 +376,41 @@ class _RateTile extends StatelessWidget {
   }
 }
 
-class _CountTile extends StatelessWidget {
+class _TrafficNumber extends StatelessWidget {
+  const _TrafficNumber({required this.value, required this.child});
+
+  final String value;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DesktopMotionCue(
+    trigger: value,
+    duration: DesktopMotion.quick,
+    builder: (context, phase, child) => Transform.translate(
+      offset: Offset(0, 2 * (1 - Curves.easeOutCubic.transform(phase))),
+      child: DesktopMotion.fade(context, phase, child),
+    ),
+    child: child,
+  );
+}
+
+class _CountTile extends StatefulWidget {
   const _CountTile({required this.label, required this.value});
 
   final String label, value;
 
   @override
+  State<_CountTile> createState() => _CountTileState();
+}
+
+class _CountTileState extends State<_CountTile> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final enabled = DesktopMotion.enabledOf(context);
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 54),
       child: Padding(
@@ -381,17 +421,20 @@ class _CountTile extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                label,
+                widget.label,
                 style: theme.textTheme.labelSmall?.copyWith(color: t.text),
               ),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              child: _TrafficNumber(
+                value: widget.value,
+                child: Text(
+                  widget.value,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
@@ -399,31 +442,45 @@ class _CountTile extends StatelessWidget {
         ),
       ),
     );
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        Positioned.fill(
-          child: LayoutBuilder(
-            builder: (_, size) {
-              final badge = AckwrapCreamSticker(
-                CreamSticker.catBadge,
-                width: size.maxWidth,
-                height: size.maxHeight,
-              );
-              return t.dark
-                  ? ColorFiltered(
-                      colorFilter: const ColorFilter.mode(
-                        Color(0xff62554d),
-                        BlendMode.modulate,
-                      ),
-                      child: badge,
-                    )
-                  : badge;
-            },
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: TweenAnimationBuilder<double>(
+              duration: enabled ? DesktopMotion.quick : Duration.zero,
+              curve: DesktopMotion.rebound,
+              tween: Tween(end: enabled && _hovered ? 1 : 0),
+              builder: (_, lift, child) => Transform.translate(
+                key: ValueKey(('traffic-cat-ears', widget.label)),
+                offset: Offset(0, enabled ? -2 * lift : 0),
+                child: child,
+              ),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  final badge = AckwrapCreamSticker(
+                    CreamSticker.catBadge,
+                    width: size.maxWidth,
+                    height: size.maxHeight,
+                  );
+                  return t.dark
+                      ? ColorFiltered(
+                          colorFilter: const ColorFilter.mode(
+                            Color(0xff62554d),
+                            BlendMode.modulate,
+                          ),
+                          child: badge,
+                        )
+                      : badge;
+                },
+              ),
+            ),
           ),
-        ),
-        content,
-      ],
+          content,
+        ],
+      ),
     );
   }
 }

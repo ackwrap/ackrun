@@ -1,9 +1,14 @@
 part of 'traffic_panel.dart';
 
 class _TrafficSparkline extends StatefulWidget {
-  const _TrafficSparkline({required this.samples, required this.color});
+  const _TrafficSparkline({
+    required this.samples,
+    required this.sequence,
+    required this.color,
+  });
 
   final List<int> samples;
+  final int sequence;
   final Color color;
 
   @override
@@ -19,13 +24,14 @@ class _TrafficSparklineState extends State<_TrafficSparkline>
   );
   late List<double> _target = _profile(widget.samples);
   late List<double> _start = _target;
-  bool _reducedMotion = false;
+  int _newSamples = 1;
+  bool _enabled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reducedMotion = MediaQuery.disableAnimationsOf(context);
-    if (_reducedMotion && _motion.isAnimating) _motion.value = 1;
+    _enabled = DesktopMotion.enabledOf(context);
+    if (!_enabled && _motion.isAnimating) _motion.value = 1;
   }
 
   @override
@@ -35,9 +41,10 @@ class _TrafficSparklineState extends State<_TrafficSparkline>
     final next = _profile(widget.samples);
     if (listEquals(_target, next)) return;
     // Retarget from the visible curve even if a sample interrupts a frame.
-    _start = _levels(_start, _target, _motion.value);
+    _start = _levels(_start, _target, _newSamples, _motion.value);
     _target = next;
-    if (_reducedMotion) {
+    _newSamples = (widget.sequence - oldWidget.sequence).clamp(1, _window - 1);
+    if (!_enabled) {
       _motion.value = 1;
     } else {
       _motion.forward(from: 0);
@@ -51,45 +58,58 @@ class _TrafficSparklineState extends State<_TrafficSparkline>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _Sparkline(_start, _target, widget.color, _motion));
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _Sparkline(_start, _target, _newSamples, widget.color, _motion),
+  );
 
   static List<double> _profile(List<int> samples) {
     final peak = math.max(1, samples.reduce(math.max));
-    // Match the WebUI profile: fixed resolution and the same vertical inset.
+    final padding = _window - samples.length;
+    // Hold the first reading at the left until the real window fills.
     return List.generate(_window, (index) {
-      final position = index / (_window - 1) * (samples.length - 1);
-      final left = position.floor();
-      final mix = position - left;
-      final value =
-          samples[left] * (1 - mix) +
-          samples[math.min(left + 1, samples.length - 1)] * mix;
+      final value = samples[math.max(0, index - padding)];
       return (11 - 9 * value / peak) / 12;
     }, growable: false);
   }
 }
 
-List<double> _levels(List<double> start, List<double> target, double time) {
+List<double> _levels(
+  List<double> start,
+  List<double> target,
+  int newSamples,
+  double time,
+) {
   if (time >= 1 || identical(start, target)) return target;
-  final progress = Curves.easeInOutSine.transform(time);
-  return List.generate(
-    target.length,
-    (index) => start[index] + (target[index] - start[index]) * progress,
-    growable: false,
-  );
+  if (time <= 0) return start;
+  final progress = Curves.easeOutCubic.transform(time);
+  double level(List<double> points, double at) {
+    final position = at.clamp(0.0, points.length - 1.0);
+    final left = position.floor();
+    final right = position.ceil();
+    return points[left] + (points[right] - points[left]) * (position - left);
+  }
+
+  // Move the existing readings left by the number of new samples. Blend to
+  // the new scale without drawing a duplicate curve or inventing new samples.
+  return List.generate(target.length, (index) {
+    final before = level(start, index + newSamples * progress);
+    final after = level(target, index - newSamples * (1 - progress));
+    return before + (after - before) * progress;
+  }, growable: false);
 }
 
 class _Sparkline extends CustomPainter {
-  _Sparkline(this.start, this.target, this.color, this.motion)
+  _Sparkline(this.start, this.target, this.newSamples, this.color, this.motion)
     : super(repaint: motion);
 
   final List<double> start, target;
+  final int newSamples;
   final Color color;
   final Animation<double> motion;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final levels = _levels(start, target, motion.value);
+    final levels = _levels(start, target, newSamples, motion.value);
     final step = size.width / (levels.length - 1);
     final path = Path()..moveTo(0, levels.first * size.height);
     // Monotone tangents round the corners without drawing beyond a real peak.
@@ -140,6 +160,7 @@ class _Sparkline extends CustomPainter {
   @override
   bool shouldRepaint(_Sparkline oldDelegate) =>
       color != oldDelegate.color ||
+      newSamples != oldDelegate.newSamples ||
       motion != oldDelegate.motion ||
       !identical(start, oldDelegate.start) ||
       !identical(target, oldDelegate.target);

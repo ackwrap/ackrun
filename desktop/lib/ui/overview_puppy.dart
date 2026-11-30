@@ -55,18 +55,15 @@ class _PuppyChaseState extends State<_PuppyChase>
   bool get _chasing =>
       widget.progressLabel != null && !_reducedMotion && _distance > 0;
 
-  static bool _isForeground(AppLifecycleState? state) =>
-      state == null || state == AppLifecycleState.resumed;
-
   @override
   void initState() {
     super.initState();
     final binding = WidgetsBinding.instance;
-    _foreground = _isForeground(binding.lifecycleState);
+    _foreground = DesktopMotion.isForeground(binding.lifecycleState);
     _lifecycle = AppLifecycleListener(
       binding: binding,
       onStateChange: (state) {
-        _foreground = _isForeground(state);
+        _foreground = DesktopMotion.isForeground(state);
         _updateMotion();
       },
     );

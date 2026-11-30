@@ -235,6 +235,11 @@ class _ModeStrip extends StatelessWidget {
           onChanged: canChange ? (value) => _change(context, value) : null,
           optionKey: (value) => ValueKey((mode, value)),
           outlinedPill: true,
+          slideDuration: DesktopMotion.durationOf(
+            context,
+            DesktopMotion.transition,
+          ),
+          slideCurve: DesktopMotion.rebound,
         ),
       ],
     );
@@ -249,11 +254,19 @@ class _ModeStrip extends StatelessWidget {
               top: -4,
               start: mode == ManagedMode.inbound ? 53 : null,
               end: mode == ManagedMode.inbound ? null : 22,
-              child: AckwrapCreamSticker(
-                mode == ManagedMode.inbound
-                    ? CreamSticker.puppy
-                    : CreamSticker.wavingCat,
-                width: 34,
+              child: DesktopMotionCue(
+                key: ValueKey(('dashboard-mode-reaction', mode)),
+                trigger: current,
+                builder: (_, phase, child) => Transform.translate(
+                  offset: Offset(0, -4 * math.sin(math.pi * phase)),
+                  child: child,
+                ),
+                child: AckwrapCreamSticker(
+                  mode == ManagedMode.inbound
+                      ? CreamSticker.puppy
+                      : CreamSticker.wavingCat,
+                  width: 34,
+                ),
               ),
             ),
         ],

@@ -10,6 +10,8 @@ import '../ackwrap_api.dart';
 import '../dashboard_probe_api.dart';
 import '../desktop_settings_api.dart';
 import '../management_api.dart';
+import 'desktop_motion.dart';
+import 'desktop_refresh_action.dart';
 import 'desktop_session.dart';
 import 'mixed_auth_dialog.dart';
 import 'proxy_groups_page.dart';
@@ -26,6 +28,7 @@ part 'overview_puppy.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';
+part 'overview_usage_meter.dart';
 
 const _gap = 13.0;
 
@@ -122,9 +125,6 @@ class _UsageStrip extends StatelessWidget {
         ? strings.due2
         : strings.notYet2;
     final quota = usage?.subscriptionBytes;
-    final ratio = usage != null && quota != null && quota > 0
-        ? (usage.monthlyBytes / quota).clamp(0.0, 1.0).toDouble()
-        : null;
     final caption = theme.textTheme.bodySmall?.copyWith(
       color: t.tertiary,
       height: 4 / 3,
@@ -135,37 +135,6 @@ class _UsageStrip extends StatelessWidget {
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final bar = Container(
-      height: 6,
-      decoration: BoxDecoration(
-        color: t.inset,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: ratio == null || ratio == 0
-          ? null
-          : FractionallySizedBox(
-              alignment: AlignmentDirectional.centerStart,
-              widthFactor: ratio,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      t.amber,
-                      t.dark ? t.warning : const Color(0xfff0ba51),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-    );
-    final meter = ratio == null
-        ? bar
-        : Semantics(
-            label: strings.localTrafficComparedWithQuota,
-            value: '${(ratio * 100).round()}%',
-            child: bar,
-          );
     final amounts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 3,
@@ -229,21 +198,7 @@ class _UsageStrip extends StatelessWidget {
             ),
           ],
         ),
-        LayoutBuilder(
-          builder: (context, size) => Stack(
-            fit: StackFit.passthrough,
-            clipBehavior: Clip.none,
-            children: [
-              meter,
-              if (size.maxWidth >= MediaQuery.textScalerOf(context).scale(326))
-                const PositionedDirectional(
-                  bottom: -9,
-                  end: 21,
-                  child: AckwrapCreamSticker(CreamSticker.squirrel, width: 36),
-                ),
-            ],
-          ),
-        ),
+        _UsageMeter(bytes: usage?.monthlyBytes, quota: quota),
         Text(
           usage != null && (quota == null || quota == 0)
               ? strings.noSubscriptionsAvailable

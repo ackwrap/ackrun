@@ -5,9 +5,13 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart';
+import 'desktop_motion.dart';
+import 'desktop_refresh_action.dart';
 import 'desktop_session.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
+
+part 'workspace_runtime_art.dart';
 
 /// Runtime and connection status shared by all workspace pages.
 class WorkspaceRuntimeBar extends StatefulWidget {
@@ -43,8 +47,9 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
   void initState() {
     super.initState();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_sample?.uptimeSeconds != null ||
-          _sample?.coreUptimeSeconds != null) {
+      if (DesktopMotion.isForeground(WidgetsBinding.instance.lifecycleState) &&
+          (_sample?.uptimeSeconds != null ||
+              _sample?.coreUptimeSeconds != null)) {
         setState(() {});
       }
     });
@@ -214,57 +219,16 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                   ),
                 ),
                 if (widget.refreshLabel case final label?)
-                  AckwrapIconAction(
+                  DesktopRefreshAction(
                     label: label,
-                    icon: Icons.refresh_rounded,
-                    size: AckwrapButtonSize.small,
+                    busy: session.refreshing,
+                    variant: AckwrapButtonVariant.secondary,
                     width: 32,
                     onPressed: widget.onRefresh,
                   )
                 else
                   const SizedBox(width: 32),
-                separated(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
-                    decoration: session.realtimeLive
-                        ? BoxDecoration(
-                            color: t.successWash,
-                            borderRadius: BorderRadius.circular(99),
-                            boxShadow: [
-                              BoxShadow(color: t.successWash, blurRadius: 12),
-                            ],
-                          )
-                        : null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: session.realtimeLive
-                                ? t.success
-                                : t.disabled,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const SizedBox.square(dimension: 8),
-                        ),
-                        Text(
-                          session.realtimeLive
-                              ? strings.connected
-                              : strings.connecting2,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: session.realtimeLive
-                                ? t.success
-                                : t.secondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                separated(_WorkspaceConnection(session: session)),
               ],
             );
             return Row(
@@ -304,7 +268,12 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                   ),
                 ),
                 if (wide) ...[
-                  const Expanded(child: _WorkspaceSky()),
+                  Expanded(
+                    child: _WorkspaceSky(
+                      coreRunning: runtime?.isRunning == true,
+                      coreStopped: session.coreStopped,
+                    ),
+                  ),
                   ConstrainedBox(
                     constraints: BoxConstraints(
                       maxWidth: space.maxWidth - titleWidth - 16,
@@ -322,25 +291,55 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
   }
 }
 
-class _WorkspaceSky extends StatelessWidget {
-  const _WorkspaceSky();
+class _WorkspaceConnection extends StatelessWidget {
+  const _WorkspaceConnection({required this.session});
+
+  final DesktopSession session;
 
   @override
-  Widget build(BuildContext context) => const SizedBox(
-    height: 48,
-    child: Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final live = session.realtimeLive;
+    final offline = session.status == ConnectionStatus.offline;
+    final (label, ink, fill) = live
+        ? (strings.connected, t.success, t.successWash)
+        : offline
+        ? (strings.notConnected, t.secondary, Colors.transparent)
+        : (strings.connecting2, t.warning, t.amberSoft);
+    return DesktopMotionCue(
+      trigger: (live, offline),
+      duration: DesktopMotion.quick,
+      builder: DesktopMotion.fade,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(99),
+          boxShadow: live
+              ? [BoxShadow(color: t.successWash, blurRadius: 10)]
+              : null,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          spacing: 8,
+          spacing: 6,
           children: [
-            AckwrapCreamSticker(CreamSticker.sky, width: 206),
-            AckwrapCreamSticker(CreamSticker.sleepingCat, width: 106),
+            DecoratedBox(
+              key: const ValueKey('workspace-connection-dot'),
+              decoration: BoxDecoration(
+                color: offline ? t.disabled : ink,
+                shape: BoxShape.circle,
+              ),
+              child: const SizedBox.square(dimension: 8),
+            ),
+            Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: ink),
+            ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }

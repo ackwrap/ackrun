@@ -5,9 +5,11 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
 import 'package:ackwrap_desktop/desktop_app.dart';
+import 'package:ackwrap_desktop/desktop_preferences.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/ui/desktop_refresh_action.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
@@ -356,6 +358,17 @@ void main() {
       tester.getTopLeft(rabbit),
       tester.getTopLeft(settings) + rabbitOffset,
     );
+    await tester.tap(overview);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 65));
+    expect(
+      tester.getTopLeft(rabbit),
+      isNot(tester.getTopLeft(highlight) + rabbitOffset),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getRect(highlight), initial);
+    expect(tester.getTopLeft(rabbit), initial.topLeft + rabbitOffset);
     expect(tester.takeException(), isNull);
   });
 
@@ -373,7 +386,8 @@ void main() {
     final boot = Completer<void>();
     final api = _DashboardFakeApi()..writeCore = (_) => boot.future;
     await tester.pumpWidget(_app(api));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
 
     final puppy = find.byKey(const ValueKey('dashboard-chase-puppy'));
     final butterfly = find.byKey(const ValueKey('dashboard-chase-butterfly'));
@@ -402,7 +416,11 @@ void main() {
 
     expect(puppyArtwork(), endsWith('resting-puppy.webp'));
     expect(progress, findsNothing);
-    await _chooseCoreAction(tester, strings.startCore);
+    await tester.tap(find.byTooltip(strings.moreCoreActions));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(strings.startCore).hitTestable());
+    await tester.pump();
     expect(progress, findsOneWidget);
     expect(puppyArtwork(), endsWith('running-puppy.webp'));
 
@@ -445,6 +463,7 @@ void main() {
     expect((frame(puppy), frame(butterfly)), unfocused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 130));
     expect(frame(puppy), isNot(unfocused.$1));
 
@@ -478,7 +497,12 @@ void main() {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures();
     await tester.pumpWidget(_app(_DashboardFakeApi()));
-    await tester.pumpAndSettle();
+    Future<void> finishButtonMotion() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 190));
+    }
+
+    await finishButtonMotion();
     final start = find.widgetWithText(OutlinedButton, strings.startCore);
     final transform = find
         .ancestor(of: start, matching: find.byType(Transform))
@@ -490,15 +514,15 @@ void main() {
     await pointer.addPointer(location: Offset.zero);
     addTearDown(pointer.removePointer);
     await pointer.moveTo(original);
-    await tester.pumpAndSettle();
+    await finishButtonMotion();
     expect(matrix().getTranslation().y, closeTo(-2, .01));
     expect(tester.widget<Transform>(transform).transformHitTests, isFalse);
 
     await pointer.down(original);
-    await tester.pumpAndSettle();
+    await finishButtonMotion();
     expect(matrix().entry(0, 0), closeTo(.96, .01));
     await pointer.cancel();
-    await tester.pumpAndSettle();
+    await finishButtonMotion();
     expect(matrix().entry(0, 0), closeTo(1, .01));
 
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -648,21 +672,21 @@ void main() {
       for (final viewport in [1920.0, 2560.0]) {
         tester.view.physicalSize = Size(viewport, 1014);
         await tester.pumpAndSettle();
-        for (final (kind, width) in [
-          (CreamSticker.sky, 206.0),
-          (CreamSticker.sleepingCat, 106.0),
-        ]) {
-          final artwork = find.descendant(
-            of: top,
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is AckwrapCreamSticker && widget.sticker == kind,
-            ),
-          );
-          final size = tester.getRect(artwork).size;
-          expect(size.width, closeTo(width, .01));
-          expect(size.aspectRatio, closeTo(kind.width / kind.height, .01));
-        }
+        final sky = find.descendant(
+          of: top,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is AckwrapCreamSticker &&
+                widget.sticker == CreamSticker.sky,
+          ),
+        );
+        expect(tester.getRect(sky).width, closeTo(206, .01));
+        expect(
+          tester
+              .getRect(find.byKey(const ValueKey('workspace-awake-cat')))
+              .size,
+          const Size(106, 40),
+        );
       }
       expect(api.streams, hasLength(1));
     },
@@ -820,6 +844,261 @@ void main() {
       expect(download, findsNothing);
     },
   );
+
+  testWidgets('ambient pets pause and the cat wakes from the runtime state', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    final initial = Completer<RuntimeInfo>();
+    final api = _DashboardFakeApi()..readRuntime = () => initial.future;
+    await tester.pumpWidget(_app(api));
+    final dot = find.byKey(const ValueKey('workspace-connection-dot'));
+    Color? signal() =>
+        (tester.widget<DecoratedBox>(dot).decoration as BoxDecoration).color;
+    final tokens = AckwrapTokens.of(tester.element(dot));
+    expect(signal(), tokens.warning);
+
+    api.readRuntime = null;
+    initial.complete(api.runtime);
+    await tester.pump();
+    await tester.pump();
+    final cat = find.byKey(const ValueKey('workspace-cat-breath'));
+    final fish = find.byKey(const ValueKey('dashboard-empty-fish'));
+    final awake = find.byKey(const ValueKey('workspace-awake-cat'));
+    Offset position(Finder mascot) {
+      final value = tester.widget<Transform>(mascot).transform.getTranslation();
+      return Offset(value.x, value.y);
+    }
+
+    expect(awake, findsNothing);
+    final resting = (position(cat), position(fish));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(position(cat), isNot(resting.$1));
+    expect(position(fish), isNot(resting.$2));
+
+    // Only a confirmed mode change moves the pill.
+    final mode = find.byKey(const ValueKey((ManagedMode.proxy, 'global')));
+    await tester.tap(mode);
+    await tester.pump();
+    await tester.pump();
+    expect(api.modeWrites, [(ManagedMode.proxy, 'global')]);
+    expect(
+      tester.widgetList<AnimatedSlide>(find.byType(AnimatedSlide)),
+      everyElement(
+        isA<AnimatedSlide>().having(
+          (slide) => slide.duration,
+          'duration',
+          const Duration(milliseconds: 280),
+        ),
+      ),
+    );
+
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    final paused = (position(cat), position(fish));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect((position(cat), position(fish)), paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect((position(cat), position(fish)), paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(position(cat), isNot(paused.$1));
+    expect(position(fish), isNot(paused.$2));
+
+    api
+      ..runtime = _runtime('running')
+      ..emit(const RealtimeEvent(type: 'core.status'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(signal(), tokens.success);
+    expect(awake, findsOneWidget);
+    expect(position(cat), Offset.zero);
+    expect(fish, findsOneWidget);
+    expect(position(fish), Offset.zero);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('motion preference applies immediately and survives reopening', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('ackwrap-motion-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/simplified-motion');
+    final preference = DesktopMotionPreference(file);
+    await tester.pumpWidget(
+      _app(_FakeApi()..runtime = _runtime('running'), motion: preference),
+    );
+    await tester.pumpAndSettle();
+    await _navigate(tester, strings.settings);
+    final setting = find.byKey(const ValueKey('desktop-simplified-motion'));
+    bool reduced() => MediaQuery.disableAnimationsOf(
+      tester.element(find.byType(WorkspaceRuntimeBar)),
+    );
+
+    expect(tester.widget<SwitchListTile>(setting).value, isFalse);
+    expect(reduced(), isTrue); // The OS setting takes precedence.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pumpAndSettle();
+    expect(reduced(), isFalse);
+    await tester.ensureVisible(setting);
+    await tester.runAsync(() async {
+      await tester.tap(setting);
+      for (var attempt = 0; attempt < 50 && !preference.simplified; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(preference.simplified, isTrue);
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(setting).value, isTrue);
+    expect(reduced(), isTrue);
+
+    final reopened = DesktopMotionPreference(file);
+    await tester.runAsync(reopened.load);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _app(_FakeApi()..runtime = _runtime('running'), motion: reopened),
+    );
+    await tester.pumpAndSettle();
+    expect(reduced(), isTrue);
+  });
+
+  testWidgets('dashboard refresh and probe motion end with the real reads', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    final pending = {
+      for (final target in DashboardProbeTarget.values)
+        if (!target.isAddress) target: Completer<DashboardProbeReading>(),
+    };
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(
+      _app(
+        api,
+        probe: (target) => pending[target]?.future ?? _offlineProbe(target),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder action(String label) => find.byWidgetPredicate(
+      (widget) => widget is DesktopRefreshAction && widget.label == label,
+    );
+    final access = action(strings.conductOfVisitInspections);
+    await tester.tap(access);
+    await tester.pump();
+    expect(tester.widget<DesktopRefreshAction>(access).busy, isTrue);
+    await tester.pump(const Duration(milliseconds: 180));
+    for (final (index, result) in pending.values.indexed) {
+      result.complete((address: null, details: null, milliseconds: 21 + index));
+    }
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<DesktopRefreshAction>(access).busy, isFalse);
+    expect(find.text('21 ms'), findsOneWidget);
+
+    double badgeOpacity(DashboardProbeTarget target) => tester
+        .widget<Opacity>(
+          find.descendant(
+            of: find.byKey(ValueKey(('dashboard-probe-result', target))),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+    await tester.pump(const Duration(milliseconds: 25));
+    expect(badgeOpacity(DashboardProbeTarget.baidu), greaterThan(0));
+    expect(badgeOpacity(DashboardProbeTarget.chatgpt), 0);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(badgeOpacity(DashboardProbeTarget.chatgpt), greaterThan(0));
+    expect(badgeOpacity(DashboardProbeTarget.github), 0);
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(badgeOpacity(DashboardProbeTarget.youtube), 1);
+
+    final read = Completer<RuntimeInfo>();
+    api.readRuntime = () => read.future;
+    final refresh = action(strings.refreshDashboard);
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(tester.widget<DesktopRefreshAction>(refresh).busy, isTrue);
+    read.completeError(const ApiException('synthetic read failure'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<DesktopRefreshAction>(refresh).busy, isFalse);
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceRuntimeBar),
+        matching: find.text(strings.notConnected),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('usage squirrel follows the exact quota and hops once on hover', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    DashboardUsage usage(int bytes) => DashboardUsage(
+      monthlyBytes: bytes,
+      subscriptionBytes: 49152,
+      expiredCount: 0,
+      nextExpiry: null,
+      recordingError: false,
+    );
+    final api = _DashboardFakeApi()
+      ..runtime = _runtime('running')
+      ..usage = usage(12288);
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final anchor = find.byKey(const ValueKey('dashboard-usage-squirrel'));
+    final squirrel = find.descendant(
+      of: anchor,
+      matching: find.byType(AckwrapCreamSticker),
+    );
+    final origin = tester.getCenter(squirrel);
+    expect(
+      find.byTooltip(
+        '${strings.fieldValue(strings.monthlyTrafficUsed, '12288 B')}\n'
+        '${strings.fieldValue(strings.subscriptionTotal, '49152 B')}',
+      ),
+      findsOneWidget,
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(origin);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 85));
+    expect(tester.getCenter(squirrel).dy, lessThan(origin.dy));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.getCenter(squirrel), origin);
+
+    api.usage = usage(36864);
+    await tester.tap(find.byTooltip(strings.refreshDashboard));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(squirrel).dx, greaterThan(origin.dx));
+  });
 
   testWidgets('control panel only changes saved modes while stopped', (
     tester,
@@ -1627,10 +1906,15 @@ void main() {
   );
 }
 
-Widget _app(_FakeApi api) => AckwrapDesktopApp(
+Widget _app(
+  _FakeApi api, {
+  DesktopMotionPreference? motion,
+  DashboardProbe probe = _offlineProbe,
+}) => AckwrapDesktopApp(
   initialEndpoint: 'http://127.0.0.1:8080',
   apiFactory: (_, _) => api,
-  probe: _offlineProbe,
+  probe: probe,
+  motionPreference: motion,
 );
 
 Future<DashboardProbeReading> _offlineProbe(DashboardProbeTarget _) async =>
@@ -1795,6 +2079,13 @@ class _DashboardFakeApi extends _FakeApi
   String inbound = 'mixed';
   String proxy = 'rule';
   ApiException? inboundError;
+  DashboardUsage usage = const DashboardUsage(
+    monthlyBytes: 2 * 1024 * 1024,
+    subscriptionBytes: null,
+    expiredCount: 1,
+    nextExpiry: null,
+    recordingError: false,
+  );
   DashboardConnections connections = const DashboardConnections(
     activeCount: 0,
     uploadBytes: 0,
@@ -1825,13 +2116,7 @@ class _DashboardFakeApi extends _FakeApi
   @override
   Future<DashboardUsage> getUsage() async {
     usageReads++;
-    return const DashboardUsage(
-      monthlyBytes: 2 * 1024 * 1024,
-      subscriptionBytes: null,
-      expiredCount: 1,
-      nextExpiry: null,
-      recordingError: false,
-    );
+    return usage;
   }
 
   @override

@@ -136,6 +136,7 @@ class DesktopSession extends ChangeNotifier {
   }
 
   bool get realtimeLive => _connection?.realtimeLive ?? false;
+  bool get refreshing => _connection?.toolbarRefresh ?? false;
   bool get hasSeenRealtime => _connection?.hasSeenEvents ?? false;
   late final Stream<RealtimeEvent> workspaceUpdates = _workspaceUpdates.stream;
   int get nodeGroupRevision => _connection?.nodeGroupRevision ?? 0;
@@ -293,6 +294,14 @@ class DesktopSession extends ChangeNotifier {
 
   void refresh() {
     if (_connection case final connection?) {
+      _requestVisible(connection);
+    }
+  }
+
+  void refreshFromToolbar() {
+    if (_connection case final connection? when !connection.toolbarRefresh) {
+      connection.toolbarRefresh = true;
+      notifyListeners();
       _requestVisible(connection);
     }
   }
@@ -497,6 +506,10 @@ class DesktopSession extends ChangeNotifier {
       }
     } finally {
       connection.working = false;
+      if (connection.toolbarRefresh) {
+        connection.toolbarRefresh = false;
+        if (_current(connection)) notifyListeners();
+      }
     }
   }
 
@@ -1143,6 +1156,7 @@ class _Connection {
   _Write? write;
   bool writeQueued = false;
   bool working = false;
+  bool toolbarRefresh = false;
 
   StreamSubscription<RealtimeEvent>? events;
   Object? eventAttempt;

@@ -119,16 +119,23 @@ class AckwrapSegmentedTrack extends StatelessWidget {
     required this.children,
     this.emphasizeSelection = false,
     this.outlinedPill = false,
+    this.slideDuration = const Duration(milliseconds: 200),
+    this.slideCurve = const Cubic(.2, .8, .2, 1),
   }) : assert(children.length >= 2);
 
   final int selected;
   final List<Widget> children;
   final bool emphasizeSelection;
   final bool outlinedPill;
+  final Duration slideDuration;
+  final Curve slideCurve;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : slideDuration;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: t.inset,
@@ -144,30 +151,36 @@ class AckwrapSegmentedTrack extends StatelessWidget {
             if (selected >= 0)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: AnimatedAlign(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 200),
-                    curve: const Cubic(.2, .8, .2, 1),
-                    alignment: AlignmentDirectional(
-                      2 * selected / (children.length - 1) - 1,
-                      0,
-                    ),
-                    child: FractionallySizedBox(
-                      widthFactor: 1 / children.length,
-                      heightFactor: 1,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: emphasizeSelection && !outlinedPill
-                              ? t.amberSoft
-                              : t.card,
-                          border: emphasizeSelection
-                              ? Border.all(color: t.accent)
-                              : null,
-                          borderRadius: BorderRadius.circular(
-                            outlinedPill ? 99 : t.radiusMode,
+                  child: ClipRect(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / children.length,
+                        heightFactor: 1,
+                        child: AnimatedSlide(
+                          key: ValueKey(duration != Duration.zero),
+                          duration: duration,
+                          curve: slideCurve,
+                          offset: Offset(
+                            Directionality.of(context) == TextDirection.rtl
+                                ? -selected.toDouble()
+                                : selected.toDouble(),
+                            0,
                           ),
-                          boxShadow: AckwrapTokens.thumbShadows,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: emphasizeSelection && !outlinedPill
+                                  ? t.amberSoft
+                                  : t.card,
+                              border: emphasizeSelection
+                                  ? Border.all(color: t.accent)
+                                  : null,
+                              borderRadius: BorderRadius.circular(
+                                outlinedPill ? 99 : t.radiusMode,
+                              ),
+                              boxShadow: AckwrapTokens.thumbShadows,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -201,6 +214,8 @@ class AckwrapModeGroup extends StatelessWidget {
     this.tooltip,
     this.dimLocked = false,
     this.outlinedPill = false,
+    this.slideDuration = const Duration(milliseconds: 200),
+    this.slideCurve = const Cubic(.2, .8, .2, 1),
   });
 
   final Map<String, String> options;
@@ -210,6 +225,8 @@ class AckwrapModeGroup extends StatelessWidget {
   final String Function(String)? tooltip;
   final bool dimLocked;
   final bool outlinedPill;
+  final Duration slideDuration;
+  final Curve slideCurve;
 
   @override
   Widget build(BuildContext context) {
@@ -231,6 +248,8 @@ class AckwrapModeGroup extends StatelessWidget {
             selected: options.keys.toList().indexWhere((mode) => mode == value),
             emphasizeSelection: true,
             outlinedPill: outlinedPill,
+            slideDuration: slideDuration,
+            slideCurve: slideCurve,
             children: buttons,
           );
         }

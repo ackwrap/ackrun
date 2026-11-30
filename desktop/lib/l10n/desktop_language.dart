@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
+import '../desktop_preferences.dart';
 import 'generated/app_localizations.dart';
 
 export 'generated/app_localizations.dart' show AppLocalizations;
@@ -37,22 +38,9 @@ void initializeDesktopLanguage(
   _locale.value = locale;
 }
 
-File? _preferenceFile() {
-  final env = Platform.environment;
-  final home = env['HOME'];
-  final base = switch (Platform.operatingSystem) {
-    'windows' => env['APPDATA'] ?? env['LOCALAPPDATA'],
-    'macos' => home == null ? null : '$home/Library/Application Support',
-    _ => env['XDG_CONFIG_HOME'] ?? (home == null ? null : '$home/.config'),
-  };
-  if (base == null || base.isEmpty) return null;
-  final separator = Platform.pathSeparator;
-  return File('$base${separator}Ackwrap Desktop${separator}language');
-}
-
 class DesktopLanguagePreference {
   DesktopLanguagePreference(this._file);
-  DesktopLanguagePreference.local() : _file = _preferenceFile();
+  DesktopLanguagePreference.local() : _file = desktopPreferenceFile('language');
 
   final File? _file;
   Locale? _preferred;
@@ -71,18 +59,7 @@ class DesktopLanguagePreference {
   }
 
   Future<void> save(Locale? locale) async {
-    final file = _file;
-    if (file == null) throw const FileSystemException();
-    await file.parent.create(recursive: true);
-    final temporary = await file.parent.createTemp('.language-');
-    final pending = File('${temporary.path}${Platform.pathSeparator}language');
-    try {
-      await pending.writeAsString(locale?.toLanguageTag() ?? '', flush: true);
-      await pending.rename(file.path);
-      _preferred = locale;
-    } finally {
-      if (await pending.exists()) await pending.delete();
-      await temporary.delete();
-    }
+    await writeDesktopPreference(_file, locale?.toLanguageTag() ?? '');
+    _preferred = locale;
   }
 }

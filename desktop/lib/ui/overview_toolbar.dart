@@ -353,17 +353,19 @@ class _CoreMotionButtonState extends State<_CoreMotionButton> {
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final animated = !reduced && widget.onPressed != null;
+    final enabled = DesktopMotion.enabledOf(context);
+    final animated = enabled && widget.onPressed != null;
     final lift = animated && _hovered ? -2.0 : 0.0;
     final scale = animated && _pressed ? .96 : 1.0;
     return TweenAnimationBuilder<Offset>(
-      duration: reduced ? Duration.zero : const Duration(milliseconds: 170),
-      curve: const Cubic(.34, 1.56, .64, 1),
+      duration: enabled ? DesktopMotion.quick : Duration.zero,
+      curve: DesktopMotion.rebound,
       tween: Tween(end: Offset(lift, scale)),
       builder: (_, motion, child) => Transform(
-        transform: Matrix4.diagonal3Values(motion.dy, motion.dy, 1)
-          ..setTranslationRaw(0, motion.dx, 0),
+        transform: enabled
+            ? (Matrix4.diagonal3Values(motion.dy, motion.dy, 1)
+                ..setTranslationRaw(0, motion.dx, 0))
+            : Matrix4.identity(),
         alignment: Alignment.center,
         transformHitTests: false,
         child: child,

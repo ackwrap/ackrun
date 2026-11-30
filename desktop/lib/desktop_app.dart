@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'ackwrap_api.dart';
 import 'acktier_api.dart';
 import 'dashboard_probe_api.dart';
+import 'desktop_preferences.dart';
 import 'desktop_settings_api.dart';
 import 'dns_api.dart';
 import 'l10n/desktop_language.dart';
@@ -19,6 +20,7 @@ import 'workspace_request.dart';
 import 'ui/acktier/acktier_page.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
+import 'ui/desktop_motion.dart';
 import 'ui/desktop_session.dart';
 import 'ui/dns_page.dart';
 import 'ui/logs_page.dart';
@@ -47,6 +49,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.probe,
     this.requestCustomCaption = false,
     this.languagePreference,
+    this.motionPreference,
   });
 
   final String initialEndpoint;
@@ -55,6 +58,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DashboardProbe? probe;
   final bool requestCustomCaption;
   final DesktopLanguagePreference? languagePreference;
+  final DesktopMotionPreference? motionPreference;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -70,6 +74,9 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   Object? _toastOwner;
   ThemeMode _mode = ThemeMode.system;
   bool _customCaption = false;
+  bool _foreground = true;
+  late bool _simplifiedMotion = widget.motionPreference?.simplified ?? false;
+  bool _savingMotion = false;
 
   @override
   void initState() {
@@ -120,10 +127,23 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   }
 
   void _updateWindowVisibility(AppLifecycleState? state) {
+    final foreground = DesktopMotion.isForeground(state);
+    if (_foreground != foreground) setState(() => _foreground = foreground);
     _session.setWindowVisible(switch (state) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       _ => false,
     });
+  }
+
+  Future<void> _setSimplifiedMotion(bool value) async {
+    if (_savingMotion || _simplifiedMotion == value) return;
+    _savingMotion = true;
+    try {
+      await widget.motionPreference?.save(value);
+      if (mounted) setState(() => _simplifiedMotion = value);
+    } finally {
+      _savingMotion = false;
+    }
   }
 
   void _clearStaleToasts() {
@@ -153,16 +173,37 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     themeMode: _mode,
     theme: _lightTheme,
     darkTheme: _darkTheme,
-    builder: (context, child) => AckwrapToastHost(
-      key: _toastHost,
-      labelForKind: desktopToastLabel,
-      topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
-      child: _customCaption ? WindowsFramedContent(child: child!) : child!,
-    ),
+    themeAnimationDuration:
+        !_foreground ||
+            _simplifiedMotion ||
+            MediaQuery.maybeOf(context)?.disableAnimations == true
+        ? Duration.zero
+        : DesktopMotion.transition,
+    builder: (context, child) {
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(
+          disableAnimations: media.disableAnimations || _simplifiedMotion,
+        ),
+        child: TickerMode(
+          enabled: _foreground,
+          child: AckwrapToastHost(
+            key: _toastHost,
+            labelForKind: desktopToastLabel,
+            topOffset: 80 + (_customCaption ? windowsCaptionHeight : 0),
+            child: _customCaption
+                ? WindowsFramedContent(child: child!)
+                : child!,
+          ),
+        ),
+      );
+    },
     home: _DesktopWorkspace(
       session: _session,
       probe: widget.probe,
       languagePreference: widget.languagePreference,
+      simplifiedMotion: _simplifiedMotion,
+      onSimplifiedMotionChanged: _setSimplifiedMotion,
       changeTheme: (brightness) => setState(() {
         _mode = brightness == Brightness.dark
             ? ThemeMode.light
@@ -225,6 +266,8 @@ class _DesktopWorkspace extends StatefulWidget {
   const _DesktopWorkspace({
     required this.session,
     required this.changeTheme,
+    required this.simplifiedMotion,
+    required this.onSimplifiedMotionChanged,
     this.probe,
     this.languagePreference,
   });
@@ -233,6 +276,8 @@ class _DesktopWorkspace extends StatefulWidget {
   final DashboardProbe? probe;
   final DesktopLanguagePreference? languagePreference;
   final ValueChanged<Brightness> changeTheme;
+  final bool simplifiedMotion;
+  final Future<void> Function(bool) onSimplifiedMotionChanged;
 
   @override
   State<_DesktopWorkspace> createState() => _DesktopWorkspaceState();
@@ -282,7 +327,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
 
   void _refresh() {
     setState(() => _refreshRevision++);
-    session.refresh();
+    session.refreshFromToolbar();
   }
 
   Widget _page() => switch (session.page) {
@@ -365,6 +410,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       refreshRevision: _refreshRevision,
       onConnection: _editConnection,
       languagePreference: widget.languagePreference,
+      simplifiedMotion: widget.simplifiedMotion,
+      onSimplifiedMotionChanged: widget.onSimplifiedMotionChanged,
       networkEvents: session.workspaceUpdates,
       networkCoreOperationPending: session.pendingAction != null,
       bypassCoreStopped: session.coreStopped,
@@ -512,7 +559,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                               ? null
                               : inOverview
                               ? (session.pendingAction == null
-                                    ? session.refresh
+                                    ? session.refreshFromToolbar
                                     : null)
                               : _refresh,
                           openNavigation: hasRail
@@ -691,30 +738,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                         fit: StackFit.passthrough,
                         children: [
                           if (highlight != null)
-                            AnimatedPositioned.fromRect(
-                              rect: highlight,
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  if (expanded)
-                                    const PositionedDirectional(
-                                      end: 1,
-                                      top: -19,
-                                      child: AckwrapCreamSticker(
-                                        CreamSticker.rabbit,
-                                        width: 39,
-                                      ),
-                                    ),
-                                  const Positioned.fill(
-                                    child: AckwrapNavigationHighlight(),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            _selection(context, highlight, expanded),
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               9,
@@ -759,7 +783,14 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                 ),
               ),
               if (expanded && MediaQuery.sizeOf(context).height >= 630)
-                const AckwrapCreamSticker(CreamSticker.sidebarSky, width: 140),
+                DesktopMotionCue(
+                  trigger: theme.brightness,
+                  builder: DesktopMotion.fade,
+                  child: const AckwrapCreamSticker(
+                    CreamSticker.sidebarSky,
+                    width: 140,
+                  ),
+                ),
               if (onToggle != null)
                 Padding(
                   padding: const EdgeInsets.all(12),
@@ -776,6 +807,55 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                     onPressed: onToggle,
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _selection(BuildContext context, Rect bounds, bool expanded) {
+    final motion = DesktopMotion.enabledOf(context);
+    return Positioned(
+      top: 0,
+      left: 0,
+      width: bounds.width,
+      height: bounds.height,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<Offset>(
+          duration: motion ? DesktopMotion.transition : Duration.zero,
+          curve: DesktopMotion.rebound,
+          tween: Tween(end: bounds.topLeft),
+          builder: (_, offset, child) => Transform.translate(
+            offset: motion ? offset : bounds.topLeft,
+            child: child,
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              if (expanded)
+                PositionedDirectional(
+                  end: 1,
+                  top: -19,
+                  child: DesktopMotionCue(
+                    key: const ValueKey('dashboard-rabbit-peek'),
+                    trigger: widget.selected == DesktopPage.overview
+                        ? DesktopPage.overview
+                        : null,
+                    builder: (_, phase, child) => Transform.translate(
+                      offset: Offset(
+                        0,
+                        5 * (1 - DesktopMotion.rebound.transform(phase)),
+                      ),
+                      child: child,
+                    ),
+                    child: const AckwrapCreamSticker(
+                      CreamSticker.rabbit,
+                      width: 39,
+                    ),
+                  ),
+                ),
+              const Positioned.fill(child: AckwrapNavigationHighlight()),
             ],
           ),
         ),

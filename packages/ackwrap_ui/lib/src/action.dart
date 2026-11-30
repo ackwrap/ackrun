@@ -83,6 +83,7 @@ class AckwrapIconAction extends StatelessWidget {
     this.width,
     this.iconSize,
     this.focusNode,
+    this.iconBuilder,
   });
 
   final String label;
@@ -92,24 +93,26 @@ class AckwrapIconAction extends StatelessWidget {
   final AckwrapButtonVariant variant;
   final double? width, iconSize;
   final FocusNode? focusNode;
+  final Widget Function(Widget icon)? iconBuilder;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final height = t.controlHeight(size.height);
     final minWidth = width ?? height;
+    final glyph = Icon(
+      icon,
+      size:
+          iconSize ??
+          switch (size) {
+            AckwrapButtonSize.row || AckwrapButtonSize.table => 14,
+            _ => 16,
+          },
+    );
     return IconButton(
       tooltip: label,
       focusNode: focusNode,
-      icon: Icon(
-        icon,
-        size:
-            iconSize ??
-            switch (size) {
-              AckwrapButtonSize.row || AckwrapButtonSize.table => 14,
-              _ => 16,
-            },
-      ),
+      icon: iconBuilder?.call(glyph) ?? glyph,
       style: ackwrapButtonStyle(context, variant: variant, size: size).copyWith(
         minimumSize: WidgetStatePropertyAll(
           Size(minWidth < height ? height : minWidth, height),

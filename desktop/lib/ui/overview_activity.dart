@@ -89,49 +89,59 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                 hintText: strings.searchBySourceTargetOrExport,
               ),
             ),
-          if (rows.isEmpty)
-            _OverviewEmpty(
-              icon: Icons.swap_horiz_rounded,
-              sticker: CreamSticker.fish,
-              message: !running
-                  ? strings.showConnectionsAfterStartingCore
-                  : session.activityUnavailable
-                  ? strings.connectionNotAvailableRefresh
-                  : source.isNotEmpty
-                  ? strings.noConnectionMatching
-                  : activity == null
-                  ? strings.waitingToReadConnections
-                  : _kind == _ActivityKind.live
-                  ? strings.noActiveConnectionForMoment
-                  : strings.noRecentConnection,
-            )
-          else
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final compact =
-                    constraints.maxWidth <
-                    MediaQuery.textScalerOf(context).scale(445);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _FlowRow(compact: compact),
-                    const Divider(height: 1),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 188),
-                      child: ListView.separated(
-                        primary: false,
-                        shrinkWrap: true,
-                        itemCount: rows.length,
-                        padding: EdgeInsets.zero,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (_, index) =>
-                            _FlowRow(compact: compact, flow: rows[index]),
-                      ),
-                    ),
-                  ],
-                );
-              },
+          DesktopMotionCue(
+            trigger: (
+              _kind,
+              running,
+              session.activityUnavailable,
+              Object.hashAll(rows.map((row) => row.id)),
             ),
+            builder: DesktopMotion.fade,
+            child: rows.isEmpty
+                ? _OverviewEmpty(
+                    icon: Icons.swap_horiz_rounded,
+                    sticker: CreamSticker.fish,
+                    swimming: session.coreStopped,
+                    message: !running
+                        ? strings.showConnectionsAfterStartingCore
+                        : session.activityUnavailable
+                        ? strings.connectionNotAvailableRefresh
+                        : source.isNotEmpty
+                        ? strings.noConnectionMatching
+                        : activity == null
+                        ? strings.waitingToReadConnections
+                        : _kind == _ActivityKind.live
+                        ? strings.noActiveConnectionForMoment
+                        : strings.noRecentConnection,
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact =
+                          constraints.maxWidth <
+                          MediaQuery.textScalerOf(context).scale(445);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _FlowRow(compact: compact),
+                          const Divider(height: 1),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 188),
+                            child: ListView.separated(
+                              primary: false,
+                              shrinkWrap: true,
+                              itemCount: rows.length,
+                              padding: EdgeInsets.zero,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, index) =>
+                                  _FlowRow(compact: compact, flow: rows[index]),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
           if (_kind == _ActivityKind.recent)
             Text(
               strings.onlyMostRecentConnectionsObservedOn(
@@ -213,11 +223,13 @@ class _OverviewEmpty extends StatelessWidget {
     required this.message,
     required this.icon,
     this.sticker,
+    this.swimming = false,
   });
 
   final String message;
   final IconData icon;
   final CreamSticker? sticker;
+  final bool swimming;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +241,19 @@ class _OverviewEmpty extends StatelessWidget {
         spacing: 7,
         children: [
           if (sticker case final kind?)
-            AckwrapCreamSticker(kind, width: 31)
+            DesktopMotionLoop(
+              active: swimming,
+              duration: const Duration(milliseconds: 3700),
+              builder: (_, phase, child) => Transform.translate(
+                key: const ValueKey('dashboard-empty-fish'),
+                offset: Offset(
+                  .9 * math.sin(2 * math.pi * phase),
+                  -.35 * (1 - math.cos(2 * math.pi * phase)),
+                ),
+                child: child,
+              ),
+              child: AckwrapCreamSticker(kind, width: 31),
+            )
           else
             Icon(icon, size: 17, color: theme.colorScheme.outline),
           Flexible(
@@ -431,41 +455,50 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                 onChanged: (value) => setState(() => _query = value),
                 decoration: InputDecoration(hintText: strings.searchProxyGroup),
               ),
-            if (visible == null || visible.isEmpty)
-              _OverviewEmpty(
-                icon: Icons.layers_outlined,
-                message: !running
-                    ? strings.coreNotRunning
-                    : session.groupsError != null
-                    ? strings.proxyGroupNotAvailable
-                    : visible == null && session.dashboardApi != null
-                    ? strings.readingPolicyGroup
-                    : term.isNotEmpty
-                    ? strings.noProxyGroupMatching
-                    : strings.noProxyGroupCurrentlyConfigured,
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 230),
-                child: ListView.separated(
-                  primary: false,
-                  shrinkWrap: true,
-                  padding: EdgeInsets.zero,
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
-                  itemBuilder: (context, index) => DesktopProxyGroupRow(
-                    group: visible[index],
-                    mascot: index % 3 == 0
-                        ? CreamSticker.panda
-                        : CreamSticker.koala,
-                    onTap: () => showDesktopProxyMembers(
-                      context,
-                      session,
-                      visible[index],
-                    ),
-                  ),
-                ),
+            DesktopMotionCue(
+              trigger: (
+                running,
+                session.groupsError,
+                visible == null
+                    ? null
+                    : Object.hashAll(visible.map((g) => (g.name, g.selected))),
               ),
+              builder: DesktopMotion.fade,
+              child: visible == null || visible.isEmpty
+                  ? _OverviewEmpty(
+                      icon: Icons.layers_outlined,
+                      message: !running
+                          ? strings.coreNotRunning
+                          : session.groupsError != null
+                          ? strings.proxyGroupNotAvailable
+                          : visible == null && session.dashboardApi != null
+                          ? strings.readingPolicyGroup
+                          : term.isNotEmpty
+                          ? strings.noProxyGroupMatching
+                          : strings.noProxyGroupCurrentlyConfigured,
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 230),
+                      child: ListView.separated(
+                        primary: false,
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
+                        itemBuilder: (context, index) => DesktopProxyGroupRow(
+                          group: visible[index],
+                          mascot: index % 3 == 0
+                              ? CreamSticker.panda
+                              : CreamSticker.koala,
+                          onTap: () => showDesktopProxyMembers(
+                            context,
+                            session,
+                            visible[index],
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
           ],
         ),
       ),

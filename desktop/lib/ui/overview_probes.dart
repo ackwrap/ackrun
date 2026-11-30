@@ -29,9 +29,11 @@ class _ProbeCardState extends State<_ProbeCard> {
   };
 
   final _results = <DashboardProbeTarget, _ProbeResult>{};
+  final _resultRounds = <DashboardProbeTarget, int>{};
   late final AppLifecycleListener _lifecycle;
   Timer? _refreshTimer;
   var _loading = false;
+  var _round = 0;
   late final _targets = DashboardProbeTarget.values
       .where((target) => target.isAddress == widget.addresses)
       .toList(growable: false);
@@ -67,6 +69,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     if (_loading || !_visible) return;
     _refreshTimer?.cancel();
     final probe = widget.probe;
+    final round = ++_round;
     setState(() => _loading = true);
     await Future.wait(
       _targets.map((target) async {
@@ -105,7 +108,12 @@ class _ProbeCardState extends State<_ProbeCard> {
         } catch (_) {
           result = _failed(target);
         }
-        if (mounted) setState(() => _results[target] = result);
+        if (mounted) {
+          setState(() {
+            _results[target] = result;
+            _resultRounds[target] = round;
+          });
+        }
       }),
     );
     if (!mounted) return;
@@ -178,14 +186,12 @@ class _ProbeCardState extends State<_ProbeCard> {
                         ],
                       ),
                     ),
-                    AckwrapIconAction(
+                    DesktopRefreshAction(
                       label: addresses
                           ? strings.refreshIpAddress
                           : strings.conductOfVisitInspections,
-                      icon: Icons.refresh_rounded,
-                      size: AckwrapButtonSize.small,
-                      variant: AckwrapButtonVariant.ghost,
-                      onPressed: _loading ? null : _refresh,
+                      busy: _loading,
+                      onPressed: _refresh,
                     ),
                   ],
                 ),
@@ -335,15 +341,39 @@ class _ProbeCardState extends State<_ProbeCard> {
         spacing: 4,
         runSpacing: 4,
         children: [
-          for (final entry in _ipSources.entries)
-            _sourceChip(context, entry.value, _results[entry.key]),
+          for (final (index, entry) in _ipSources.entries.indexed)
+            _sourceChip(context, entry.key, entry.value, index),
         ],
       ),
     ];
   }
 
-  Widget _sourceChip(BuildContext context, String label, _ProbeResult? result) {
+  Widget _resultBadge(DashboardProbeTarget target, int index, Widget child) =>
+      DesktopMotionCue(
+        key: ValueKey(('dashboard-probe-result', target)),
+        trigger: _resultRounds[target],
+        duration: DesktopMotion.quick,
+        delay: Duration(milliseconds: index * 50),
+        builder: (_, phase, child) => Transform.translate(
+          offset: Offset(0, 2 * (1 - phase)),
+          transformHitTests: false,
+          child: Opacity(
+            opacity: Curves.easeOut.transform(phase),
+            alwaysIncludeSemantics: true,
+            child: child,
+          ),
+        ),
+        child: child,
+      );
+
+  Widget _sourceChip(
+    BuildContext context,
+    DashboardProbeTarget target,
+    String label,
+    int index,
+  ) {
     final t = AckwrapTokens.of(context);
+    final result = _results[target];
     final address = result?.address;
     final ready = address != null;
     final description = ready
@@ -353,7 +383,7 @@ class _ProbeCardState extends State<_ProbeCard> {
             result?.text ?? (_loading ? strings.testing : strings.notDetected),
           );
     final radius = BorderRadius.circular(999);
-    return Tooltip(
+    final chip = Tooltip(
       message: description,
       child: Material(
         color: t.inset,
@@ -389,6 +419,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         ),
       ),
     );
+    return _resultBadge(target, index, chip);
   }
 
   Widget _accessRow(BuildContext context, DashboardProbeTarget target) {
@@ -418,6 +449,18 @@ class _ProbeCardState extends State<_ProbeCard> {
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
+    final badge = fill == null
+        ? reading
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: reading,
+            ),
+          );
     final label = Text(
       target.label,
       maxLines: 1,
@@ -465,21 +508,7 @@ class _ProbeCardState extends State<_ProbeCard> {
               ),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
-                child: fill == null
-                    ? reading
-                    : DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: fill,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          child: reading,
-                        ),
-                      ),
+                child: _resultBadge(target, _targets.indexOf(target), badge),
               ),
             ],
           ),

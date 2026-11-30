@@ -3,13 +3,15 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'desktop_app.dart';
+import 'desktop_preferences.dart';
 import 'l10n/desktop_language.dart';
 import 'ssh_workbench_window.dart';
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   final language = DesktopLanguagePreference.local();
-  await language.load();
+  final motion = DesktopMotionPreference.local();
+  await Future.wait([language.load(), motion.load()]);
   initializeDesktopLanguage(
     binding.platformDispatcher.locales,
     preferred: language.preferred,
@@ -23,6 +25,7 @@ Future<void> main() async {
       initialToken: Platform.environment['ACKWRAP_API_TOKEN'],
       requestCustomCaption: Platform.isWindows,
       languagePreference: language,
+      motionPreference: motion,
     ),
   );
 }
