@@ -204,7 +204,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                   clipBehavior: Clip.none,
                   children: [
                     Padding(
-                        padding: EdgeInsetsDirectional.only(end: cat ? 62 : 0),
+                      padding: EdgeInsetsDirectional.only(end: cat ? 62 : 0),
                       child: heading,
                     ),
                     if (cat)
