@@ -1,5 +1,7 @@
 part of 'overview_page.dart';
 
+const _accessArtScale = .8;
+
 enum _AccessRaceTone {
   good(1, 460, 340),
   mid(.5, 680, 480),
@@ -73,8 +75,10 @@ class _AccessRaceTrack extends StatelessWidget {
                         ? null
                         : FittedBox(
                             alignment: Alignment.bottomCenter,
-                            child: Transform.flip(
-                              flipX: rtl,
+                            child: Transform.scale(
+                              scaleX: rtl ? -_accessArtScale : _accessArtScale,
+                              scaleY: _accessArtScale,
+                              alignment: Alignment.bottomCenter,
                               child: _AccessRaceSprite(tone: result),
                             ),
                           ),

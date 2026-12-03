@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
   </article>
   <section
     v-spotlight
-    class="aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+    class="aw-access-card aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="topology" />
     <div
@@ -453,6 +453,10 @@ onBeforeUnmount(() => {
   container-type: inline-size;
 }
 
+.aw-access-card {
+  --access-art-scale: 0.8;
+}
+
 .aw-access-row {
   grid-template-columns: minmax(0, 6rem) minmax(92px, 1fr) max-content;
 }
@@ -462,6 +466,7 @@ onBeforeUnmount(() => {
   inline-size: 34px;
   block-size: 34px;
   object-fit: contain;
+  transform: scale(var(--access-art-scale));
 }
 
 .ip-value {

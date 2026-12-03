@@ -68,10 +68,8 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   inline-size: var(--frame-width);
   block-size: var(--frame-height);
   overflow: hidden;
-}
-
-.aw-access-race:dir(rtl) .aw-access-frame {
-  transform: scaleX(-1);
+  transform: scaleX(var(--forward)) scale(var(--access-art-scale, 1));
+  transform-origin: center bottom;
 }
 
 .aw-access-sheet {
