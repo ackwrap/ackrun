@@ -186,8 +186,8 @@ class _ProbeCardState extends State<_ProbeCard> {
                               Image.asset(
                                 'assets/dashboard/access-race-jerry.webp',
                                 package: 'ackwrap_ui',
-                                width: 42,
-                                height: 39,
+                                width: 36,
+                                height: 32,
                                 fit: BoxFit.contain,
                                 excludeFromSemantics: true,
                               ),
@@ -479,7 +479,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 39),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
         child: LayoutBuilder(
           builder: (_, size) => Row(
             spacing: 8,

@@ -12,8 +12,8 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
 
 <style scoped>
 .aw-access-race {
-  --frame-width: 78px;
-  --frame-height: 52px;
+  --frame-width: 63px;
+  --frame-height: 42px;
   --columns: 8;
   --rows: 4;
   --forward: 1;
@@ -22,7 +22,7 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
-  block-size: 54px;
+  block-size: var(--frame-height);
   overflow: hidden;
   pointer-events: none;
 }

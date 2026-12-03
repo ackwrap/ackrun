@@ -402,7 +402,7 @@ onBeforeUnmount(() => {
       <div
         v-for="item in access"
         :key="item.label"
-        class="aw-probe-row aw-access-row grid min-h-8 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs"
+        class="aw-probe-row aw-access-row grid min-h-8 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-base)] px-2.5 text-xs"
       >
         <span
           class="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]"
@@ -454,13 +454,13 @@ onBeforeUnmount(() => {
 }
 
 .aw-access-row {
-  grid-template-columns: minmax(0, 6rem) minmax(78px, 1fr) max-content;
+  grid-template-columns: minmax(0, 6rem) minmax(63px, 1fr) max-content;
 }
 
 .aw-access-mascot {
   flex: none;
-  inline-size: 42px;
-  block-size: 39px;
+  inline-size: 36px;
+  block-size: 32px;
   object-fit: contain;
 }
 
