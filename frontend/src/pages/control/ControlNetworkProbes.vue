@@ -15,6 +15,7 @@ import CardTexture from "@/components/ui/CardTexture.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import FlagText from "@/components/ui/FlagText.vue";
 import AnimatedMetric from "@/components/ui/AnimatedMetric.vue";
+import ControlAccessRace from "./ControlAccessRace.vue";
 import {
   createIPDetailsLookup,
   normalizeIP,
@@ -92,15 +93,17 @@ const access = ref<
   {
     label: string;
     icon: string;
-    latency: number;
-    status: "checking" | "online" | "offline";
+    latency: number | null;
+    tone: "checking" | "good" | "mid" | "bad" | "offline";
+    round: number;
   }[]
 >(
   targets.map(({ label, icon }) => ({
     label,
     icon,
-    latency: 0,
-    status: "checking",
+    latency: null,
+    tone: "checking",
+    round: 0,
   })),
 );
 const refreshingIPs = ref(false);
@@ -195,14 +198,24 @@ async function refreshAccess() {
     targets.map(async ({ url }, index) => {
       const item = access.value[index]!;
       const startedAt = performance.now();
+      let latency: number | null = null;
       try {
         await timedFetch(url, { mode: "no-cors" });
-        if (cancelled) return;
-        item.latency = Math.max(1, Math.round(performance.now() - startedAt));
-        item.status = "online";
+        latency = Math.max(1, Math.round(performance.now() - startedAt));
       } catch {
-        if (!cancelled) item.status = "offline";
+        // A rejected or timed-out probe has no latency.
       }
+      if (cancelled) return;
+      item.latency = latency;
+      item.tone =
+        latency === null
+          ? "offline"
+          : latency < 100
+            ? "good"
+            : latency <= 300
+              ? "mid"
+              : "bad";
+      item.round++;
     }),
   );
   if (cancelled) return;
@@ -370,7 +383,10 @@ onBeforeUnmount(() => {
         :title="translate('从当前浏览器探测，每分钟刷新。')"
         @click="refreshAccess"
       >
-        <RefreshCw :size="15" :class="refreshingAccess && 'animate-spin'" />
+        <RefreshCw
+          :size="15"
+          :class="refreshingAccess && 'motion-safe:animate-spin'"
+        />
       </button>
     </div>
     <div
@@ -380,7 +396,7 @@ onBeforeUnmount(() => {
       <div
         v-for="item in access"
         :key="item.label"
-        class="aw-probe-row flex min-h-8 items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs"
+        class="aw-probe-row aw-access-row grid min-h-8 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs"
       >
         <span
           class="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]"
@@ -391,35 +407,27 @@ onBeforeUnmount(() => {
           >
             <img :src="item.icon" alt="" class="h-3.5 w-3.5 object-contain" />
           </span>
-          <span class="truncate">{{ item.label }}</span>
-          <CreamSticker kind="reaching-paw" class="aw-access-paw" />
+          <span class="truncate" :title="item.label">{{ item.label }}</span>
         </span>
+        <ControlAccessRace :key="item.round" :tone="item.tone" />
         <span
           class="aw-probe-latency min-w-[7ch] whitespace-nowrap text-right tabular-nums transition-colors duration-200"
-          :data-latency="
-            item.status !== 'online'
-              ? undefined
-              : item.latency < 100
-                ? 'good'
-                : item.latency <= 300
-                  ? 'mid'
-                  : 'bad'
-          "
+          :data-latency="item.latency === null ? undefined : item.tone"
           :class="
-            item.status === 'online'
+            item.latency !== null
               ? 'text-[var(--color-success)]'
-              : item.status === 'offline'
+              : item.tone === 'offline'
                 ? 'text-[var(--color-warning)]'
                 : 'text-[var(--text-tertiary)]'
           "
         >
           <AnimatedMetric
-            v-if="item.status === 'online'"
+            v-if="item.latency !== null"
             :value="item.latency"
             :format="formatLatency"
           />
           <template v-else>{{
-            item.status === "offline"
+            item.tone === "offline"
               ? translate("连接失败")
               : translate("检查中…")
           }}</template>
@@ -437,6 +445,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .ip-card {
   container-type: inline-size;
+}
+
+.aw-access-row {
+  grid-template-columns: minmax(0, 6rem) minmax(26px, 1fr) max-content;
 }
 
 .ip-value {

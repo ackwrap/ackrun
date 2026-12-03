@@ -35,6 +35,14 @@ class AckwrapCountryFlag extends StatelessWidget {
     return supports(code) ? code : null;
   }
 
+  static String? firstCodeInText(String text) {
+    for (final match in _regionEmoji.allMatches(text)) {
+      final code = codeForEmoji(match[0]!);
+      if (code != null) return code;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final code = countryCode.toUpperCase();

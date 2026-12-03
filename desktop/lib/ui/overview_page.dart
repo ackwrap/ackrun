@@ -22,6 +22,7 @@ import 'traffic_panel.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
+part 'overview_access_race.dart';
 part 'overview_activity.dart';
 part 'overview_probes.dart';
 part 'overview_puppy.dart';

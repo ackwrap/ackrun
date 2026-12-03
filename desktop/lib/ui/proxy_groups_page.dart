@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../ackwrap_api.dart';
 import 'desktop_session.dart';
+import 'proxy_group_flag.dart';
 import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
@@ -119,6 +120,7 @@ class DesktopProxyGroupRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
     final radius = BorderRadius.circular(mascot == null ? 7 : 9);
+    final region = proxyGroupRegion(group.name);
     return Material(
       color: mascot == null ? Colors.transparent : t.inset,
       borderRadius: radius,
@@ -144,13 +146,15 @@ class DesktopProxyGroupRow extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: EdgeInsets.all(mascot == null ? 0 : 3),
-                  child: Icon(
-                    group.isSelectable
-                        ? Icons.alt_route_rounded
-                        : Icons.auto_mode_rounded,
-                    color: colors.outline,
-                    size: 18,
-                  ),
+                  child: region == null
+                      ? Icon(
+                          group.isSelectable
+                              ? Icons.alt_route_rounded
+                              : Icons.auto_mode_rounded,
+                          color: colors.outline,
+                          size: 18,
+                        )
+                      : AckwrapCountryFlag(region, size: 18),
                 ),
               ),
               const SizedBox(width: 9),

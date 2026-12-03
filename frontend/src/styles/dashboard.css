@@ -56,17 +56,25 @@
   }
 
   .aw-core-header {
-    flex-wrap: wrap;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "status actions"
+      "puppy puppy";
   }
 
-  .aw-core-mascot,
   .aw-mode-sticker,
   .aw-usage-sticker,
   .aw-ip-puppy,
-  .aw-access-paw,
   .aw-policy-animal {
     display: none;
+  }
+
+  .aw-core-status {
+    grid-area: status;
+  }
+
+  .aw-core-puppy {
+    grid-area: puppy;
   }
 
   .aw-core-status > h2 {
@@ -87,6 +95,10 @@
     padding-block-start: 10px;
   }
 
+  .aw-mode-field {
+    container: dashboard-mode / inline-size;
+  }
+
   .aw-mode-field > legend,
   .aw-usage-grid h2 {
     color: var(--text-primary);
@@ -94,6 +106,7 @@
   }
 
   .aw-core-action-cluster {
+    grid-area: actions;
     margin-inline-start: auto;
     max-inline-size: 100%;
   }
@@ -268,6 +281,10 @@
     background: var(--bg-surface);
     border: 1px solid var(--color-primary);
     border-radius: var(--radius-pill);
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform var(--duration-selection) var(--easing-selection);
+    }
   }
 
   .aw-control-modes > .aw-control-mode:has(:checked) {
@@ -593,24 +610,15 @@
       grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
     }
 
-    .aw-core-power {
-      display: none;
+    .aw-core-header {
+      grid-template-columns: minmax(0, max-content) minmax(128px, 1fr) minmax(0, max-content);
+      grid-template-areas: "status puppy actions";
     }
+  }
+}
 
-    .aw-core-status {
-      padding-inline-start: 28px;
-    }
-
-    .aw-core-mascot {
-      position: absolute;
-      z-index: 1;
-      display: block;
-      inset-inline-start: -16px;
-      inset-block-start: 7px;
-      inline-size: 59px;
-      block-size: 60px;
-    }
-
+@container dashboard-mode (min-width: 202px) {
+  :root[data-theme] .aw-dashboard {
     .aw-mode-sticker {
       position: absolute;
       display: block;
@@ -619,11 +627,27 @@
       inset-block-start: -19px;
       inline-size: 39px;
       block-size: 27px;
+
+      @media (prefers-reduced-motion: no-preference) {
+        &[data-mode-ready="true"] {
+          animation: aw-mode-sticker-hop var(--duration-selection);
+        }
+      }
     }
 
     .aw-mode-field[data-mode="inbound"] .aw-mode-sticker {
       inset-inline: 52px auto;
     }
+  }
+}
+
+@keyframes aw-mode-sticker-hop {
+  0%, 100% {
+    translate: 0;
+  }
+
+  50% {
+    translate: 0 -4px;
   }
 }
 
@@ -653,23 +677,6 @@
       inset-block-end: -9px;
       inline-size: 65px;
       block-size: 56px;
-    }
-
-    .aw-access-paw {
-      display: block;
-      align-self: end;
-      flex: none;
-      inline-size: 32px;
-      block-size: 34px;
-      margin-block-end: -6px;
-    }
-
-    .aw-probe-row:nth-child(3n + 2) .aw-access-paw {
-      filter: saturate(1.35);
-    }
-
-    .aw-probe-row:nth-child(3n) .aw-access-paw {
-      filter: saturate(0.7);
     }
 
     .aw-policy-animal {

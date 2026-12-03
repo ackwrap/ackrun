@@ -1086,14 +1086,57 @@ void main() {
     await tester.pump();
     expect(tester.widget<DesktopRefreshAction>(access).busy, isTrue);
     await tester.pump(const Duration(milliseconds: 180));
-    for (final (index, result) in pending.values.indexed) {
-      result.complete((address: null, details: null, milliseconds: 21 + index));
+    const latencies = {
+      DashboardProbeTarget.baidu: 99,
+      DashboardProbeTarget.chatgpt: 300,
+      DashboardProbeTarget.github: 301,
+      DashboardProbeTarget.youtube: null,
+    };
+    for (final entry in pending.entries) {
+      entry.value.complete((
+        address: null,
+        details: null,
+        milliseconds: latencies[entry.key],
+      ));
     }
     await tester.pump();
     await tester.pump();
     expect(tester.widget<DesktopRefreshAction>(access).busy, isFalse);
-    expect(find.text('21 ms'), findsOneWidget);
+    expect(find.text('99 ms'), findsOneWidget);
+    expect(find.text('300 ms'), findsOneWidget);
+    expect(find.text('301 ms'), findsOneWidget);
 
+    Finder lane(DashboardProbeTarget target) =>
+        find.byKey(ValueKey(('dashboard-access-race', target)));
+    Finder racer(DashboardProbeTarget target) =>
+        find.descendant(of: lane(target), matching: find.byType(FittedBox));
+    CreamSticker sticker(DashboardProbeTarget target) => tester
+        .widget<AckwrapCreamSticker>(
+          find.descendant(
+            of: racer(target),
+            matching: find.byType(AckwrapCreamSticker),
+          ),
+        )
+        .sticker;
+    expect(sticker(DashboardProbeTarget.baidu), CreamSticker.rabbit);
+    expect(sticker(DashboardProbeTarget.chatgpt), CreamSticker.squirrel);
+    expect(sticker(DashboardProbeTarget.youtube), CreamSticker.sleepingCat);
+    final turtle = tester.widget<Image>(
+      find.descendant(
+        of: racer(DashboardProbeTarget.github),
+        matching: find.byType(Image),
+      ),
+    );
+    expect(
+      (turtle.image as AssetImage).assetName,
+      endsWith('probe-turtle.webp'),
+    );
+    final start = {
+      for (final target in latencies.keys)
+        target: tester.getTopLeft(racer(target)).dx,
+    };
+    double moved(DashboardProbeTarget target) =>
+        tester.getTopLeft(racer(target)).dx - start[target]!;
     double badgeOpacity(DashboardProbeTarget target) => tester
         .widget<Opacity>(
           find.descendant(
@@ -1108,6 +1151,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(badgeOpacity(DashboardProbeTarget.chatgpt), greaterThan(0));
     expect(badgeOpacity(DashboardProbeTarget.github), 0);
+    expect(
+      moved(DashboardProbeTarget.baidu),
+      greaterThan(moved(DashboardProbeTarget.chatgpt)),
+    );
+    expect(
+      moved(DashboardProbeTarget.chatgpt),
+      greaterThan(moved(DashboardProbeTarget.github)),
+    );
+    expect(moved(DashboardProbeTarget.github), greaterThan(0));
+    expect(moved(DashboardProbeTarget.youtube), 0);
     await tester.pump(const Duration(milliseconds: 280));
     expect(badgeOpacity(DashboardProbeTarget.youtube), 1);
 
@@ -1478,7 +1531,7 @@ void main() {
       ..runtime = _runtime('running')
       ..groups = const [
         ProxyGroup(
-          name: 'Hand pick',
+          name: '香港节点',
           type: 'Selector',
           members: ['Alpha', 'Beta'],
           selected: 'Alpha',
@@ -1495,6 +1548,12 @@ void main() {
     expect(api.groupReads, 0);
     await tester.tap(find.byTooltip('查看全部策略组'));
     await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is AckwrapCountryFlag && widget.countryCode == 'HK',
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Auto'));
     await tester.pumpAndSettle();
@@ -1508,14 +1567,14 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Beta');
     await tester.pumpAndSettle();
     expect(find.text('Auto'), findsNothing);
-    await tester.tap(find.text('Hand pick'));
+    await tester.tap(find.text('香港节点'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey(('Hand pick', 'Alpha'))), findsNothing);
-    final beta = find.byKey(const ValueKey(('Hand pick', 'Beta')));
+    expect(find.byKey(const ValueKey(('香港节点', 'Alpha'))), findsNothing);
+    final beta = find.byKey(const ValueKey(('香港节点', 'Beta')));
     await tester.tap(beta);
     await tester.pumpAndSettle();
     expect(find.byType(AckwrapDialog), findsNothing);
-    expect(api.proxyWrites, [(group: 'Hand pick', member: 'Beta')]);
+    expect(api.proxyWrites, [(group: '香港节点', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
     expect(find.text('Beta'), findsWidgets);
     expect(find.text('已切换策略组成员，未修改配置文件。'), findsOneWidget);

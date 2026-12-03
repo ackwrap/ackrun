@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type CSSProperties } from "vue";
 import { useRoute } from "vue-router";
 import {
   LayoutDashboard,
@@ -35,6 +35,10 @@ const advancedActive = computed(
   () => route.path.startsWith("/advanced") && route.path !== ackTierPath,
 );
 const advancedOpen = ref(advancedActive.value);
+const expanded = computed(() => !props.collapsed || props.mobileOpen);
+const advancedVisible = computed(() => expanded.value && advancedOpen.value);
+const navigationTrack = ref<HTMLElement | null>(null);
+const selectionStyle = ref<CSSProperties | null>(null);
 const items = [
   [translate("控制面板"), LayoutDashboard, "/"],
   [translate("异地组网"), Waypoints, ackTierPath],
@@ -56,6 +60,38 @@ watch(
   () => {
     if (advancedActive.value) advancedOpen.value = true;
   },
+);
+
+watch(
+  [navigationTrack, activePath, advancedVisible],
+  ([track], _, onCleanup) => {
+    const row = track?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!track || !row) {
+      selectionStyle.value = null;
+      return;
+    }
+
+    const measure = () => {
+      const bounds = row.getBoundingClientRect();
+      const origin = track.getBoundingClientRect();
+      selectionStyle.value = bounds.width
+        ? {
+            "--nav-selection-x": `${bounds.left - origin.left}px`,
+            "--nav-selection-y": `${bounds.top - origin.top}px`,
+            "--nav-selection-width": `${bounds.width}px`,
+            "--nav-selection-height": `${bounds.height}px`,
+            "--nav-selection-radius": getComputedStyle(row).borderRadius,
+          }
+        : null;
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    observer.observe(row);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: "post" },
 );
 
 function toggleAdvanced() {
@@ -86,11 +122,6 @@ function toggleAdvanced() {
         class="ml-3 text-lg text-[var(--text-primary)]"
         >AckWrap</b
       >
-      <CreamSticker
-        v-if="!collapsed || mobileOpen"
-        kind="rabbit"
-        class="aw-sidebar-rabbit"
-      />
       <button
         v-if="mobileOpen"
         id="close-workspace-navigation"
@@ -105,71 +136,99 @@ function toggleAdvanced() {
     <nav
       id="workspace-navigation"
       :aria-label="translate('主导航')"
-      class="aw-sidebar-nav flex-1 space-y-0.5 overflow-y-auto px-4 py-5"
+      class="aw-sidebar-nav flex-1 overflow-y-auto px-4 py-5"
     >
-      <RouterLink
-        v-for="[label, icon, path] in items"
-        :key="path"
-        :to="path"
-        class="aw-nav-item focus-ring flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
-        :data-active="activePath === path"
-        :aria-label="label"
-        :aria-current="activePath === path ? 'page' : undefined"
-        :class="[
-          activePath !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
-          collapsed && 'lg:justify-center lg:px-0',
-        ]"
-        @click="$emit('close')"
+      <div
+        ref="navigationTrack"
+        class="aw-sidebar-track flex flex-col gap-0.5"
+        :data-selection-ready="selectionStyle !== null"
+        :style="selectionStyle"
       >
-        <component :is="icon" :size="18" />
-        <span :class="collapsed ? 'lg:hidden' : ''">{{ label }}</span>
-      </RouterLink>
-      <div>
-        <button
-          type="button"
-          class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
-          :data-active="advancedActive"
+        <div
+          v-if="selectionStyle"
+          class="aw-sidebar-highlight"
+          aria-hidden="true"
+        />
+        <RouterLink
+          v-for="[label, icon, path] in items"
+          :key="path"
+          :to="path"
+          class="aw-nav-item focus-ring flex h-10 items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4"
+          :data-active="activePath === path"
+          :aria-label="label"
+          :aria-current="activePath === path ? 'page' : undefined"
           :class="[
-            !advancedActive && 'hover:bg-[var(--bg-sidebar-hover)]',
+            activePath !== path && 'hover:bg-[var(--bg-sidebar-hover)]',
             collapsed && 'lg:justify-center lg:px-0',
           ]"
-          :aria-label="translate('高级功能')"
-          aria-controls="advanced-navigation"
-          :aria-expanded="advancedOpen && (!collapsed || mobileOpen)"
-          @click="toggleAdvanced"
+          @click="$emit('close')"
         >
-          <Wrench :size="18" />
-          <span :class="collapsed ? 'lg:hidden' : ''" class="min-w-0 flex-1">{{
-            translate("高级功能")
-          }}</span>
-          <ChevronDown
-            v-if="!collapsed || mobileOpen"
-            :size="15"
-            class="transition-transform"
-            :class="advancedOpen && 'rotate-180'"
-          />
-        </button>
-        <div
-          id="advanced-navigation"
-          v-show="advancedOpen && (!collapsed || mobileOpen)"
-          class="mt-1 space-y-1 border-l border-[var(--border-light)] pl-3"
-        >
-          <RouterLink
-            v-for="[label, icon, path] in advancedItems"
-            :key="path"
-            :to="path"
-            :aria-current="$route.path === path ? 'page' : undefined"
-            class="focus-ring flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-xs text-[var(--text-secondary)]"
-            :class="
-              $route.path === path
-                ? 'bg-[var(--bg-sidebar-hover)] text-[var(--color-primary-hover)]'
-                : 'hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--text-primary)]'
-            "
-            @click="$emit('close')"
+          <component :is="icon" :size="18" />
+          <span :class="collapsed ? 'lg:hidden' : ''">{{ label }}</span>
+        </RouterLink>
+        <div>
+          <button
+            type="button"
+            class="aw-nav-item focus-ring flex h-10 w-full items-center gap-3 rounded-[var(--radius-lg)] border border-transparent px-4 text-left"
+            :data-active="advancedActive && !advancedVisible"
+            :class="[
+              (!advancedActive || advancedVisible) &&
+                'hover:bg-[var(--bg-sidebar-hover)]',
+              collapsed && 'lg:justify-center lg:px-0',
+            ]"
+            :aria-label="translate('高级功能')"
+            aria-controls="advanced-navigation"
+            :aria-expanded="advancedVisible"
+            @click="toggleAdvanced"
           >
-            <component :is="icon" :size="15" />
-            <span>{{ label }}</span>
-          </RouterLink>
+            <Wrench :size="18" />
+            <span
+              :class="collapsed ? 'lg:hidden' : ''"
+              class="min-w-0 flex-1"
+              >{{ translate("高级功能") }}</span
+            >
+            <ChevronDown
+              v-if="!collapsed || mobileOpen"
+              :size="15"
+              class="transition-transform"
+              :class="advancedVisible && 'rotate-180'"
+            />
+          </button>
+          <div
+            id="advanced-navigation"
+            v-show="advancedVisible"
+            class="mt-1 space-y-1 border-l border-[var(--border-light)] pl-3"
+          >
+            <RouterLink
+              v-for="[label, icon, path] in advancedItems"
+              :key="path"
+              :to="path"
+              :data-active="advancedVisible && activePath === path"
+              :aria-current="activePath === path ? 'page' : undefined"
+              class="focus-ring relative flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent px-3 text-xs text-[var(--text-secondary)]"
+              :class="
+                activePath !== path &&
+                'hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--text-primary)]'
+              "
+              @click="$emit('close')"
+            >
+              <component :is="icon" :size="15" />
+              <span>{{ label }}</span>
+            </RouterLink>
+          </div>
+        </div>
+        <div
+          v-if="selectionStyle && expanded"
+          class="aw-sidebar-rabbit-anchor"
+          aria-hidden="true"
+        >
+          <div class="aw-sidebar-rabbit-clip">
+            <CreamSticker
+              kind="rabbit"
+              class="aw-sidebar-rabbit"
+              :data-overview="activePath === '/'"
+            />
+          </div>
         </div>
       </div>
     </nav>

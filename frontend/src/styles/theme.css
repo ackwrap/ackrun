@@ -28,31 +28,8 @@
   flex-shrink: 0;
 }
 
-:root[data-theme="dark"] .aw-nav-item[data-active="true"] {
-  border-color: #56616c;
-  background: linear-gradient(
-    105deg,
-    #30251e,
-    #343e49
-  );
-  color: var(--nav-active-text);
-}
-
-:root[data-theme="dark"] .aw-nav-item[data-active="true"] > svg:first-child {
+:root[data-theme="dark"] .aw-sidebar-track [data-active="true"] > svg:first-child {
   color: #ffd1a4;
-}
-
-:root[data-theme] .aw-nav-item[data-active="true"]::before {
-  position: absolute;
-  top: 50%;
-  inset-inline-start: 5px;
-  width: 3px;
-  height: 21px;
-  border-radius: var(--radius-full);
-  background: #ffd29d;
-  box-shadow: 0 0 9px var(--color-primary);
-  content: "";
-  transform: translateY(-50%);
 }
 
 :root[data-theme] .aw-topbar {
@@ -208,16 +185,59 @@
   border-radius: var(--radius-control);
 }
 
-:root[data-theme] .aw-nav-item[data-active="true"] {
-  border-color: var(--nav-active-border);
-  background: linear-gradient(95deg, var(--nav-active-start), var(--nav-active-bg));
+.aw-sidebar-track {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-theme] .aw-sidebar-track [data-active="true"] {
   color: var(--nav-active-text);
   font-weight: 700;
 }
 
-:root[data-theme] .aw-nav-item[data-active="true"]::before {
+:root[data-theme] :is(
+  .aw-sidebar-highlight,
+  .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
+) {
+  border-color: var(--nav-active-border);
+  background: linear-gradient(95deg, var(--nav-active-start), var(--nav-active-bg));
+}
+
+:root[data-theme] :is(
+  .aw-sidebar-highlight,
+  .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
+)::before {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 5px;
+  inline-size: 3px;
+  block-size: 21px;
+  border-radius: var(--radius-full);
   background: var(--color-primary);
-  box-shadow: none;
+  content: "";
+  transform: translateY(-50%);
+}
+
+/* The plate and the ears share geometry but paint on either side of the rows. */
+.aw-sidebar-highlight,
+.aw-sidebar-rabbit-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--nav-selection-width);
+  height: var(--nav-selection-height);
+  transform: translate(var(--nav-selection-x), var(--nav-selection-y));
+  pointer-events: none;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform var(--duration-selection) var(--easing-selection);
+  }
+}
+
+.aw-sidebar-highlight {
+  z-index: -1;
+  border: 1px solid transparent;
+  border-radius: var(--nav-selection-radius);
 }
 
 .aw-cream-sticker {
@@ -248,13 +268,35 @@
   position: relative;
 }
 
-.aw-sidebar-rabbit {
-  position: absolute;
+.aw-sidebar-rabbit-anchor {
   z-index: 1;
-  inset-inline-end: 12px;
-  inset-block-end: -14px;
-  inline-size: 40px;
-  block-size: 40px;
+}
+
+.aw-sidebar-rabbit-clip {
+  position: absolute;
+  inset-inline-end: 1px;
+  inset-block-end: 100%;
+  inline-size: 39px;
+  block-size: 19px;
+  overflow: hidden;
+}
+
+.aw-sidebar-rabbit {
+  display: block;
+  inline-size: 100%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-overview="true"] {
+      animation: aw-sidebar-rabbit-peek var(--duration-selection)
+        var(--easing-selection);
+    }
+  }
+}
+
+@keyframes aw-sidebar-rabbit-peek {
+  from {
+    transform: translateY(5px);
+  }
 }
 
 :root[data-theme="light"] [role="tab"] {
@@ -388,6 +430,11 @@
 
     .aw-sidebar-nav {
       padding: 7px 9px;
+    }
+
+    .aw-sidebar[data-collapsed="false"] .aw-sidebar-nav {
+      margin-block-start: -12px;
+      padding-block-start: 19px;
     }
 
     .aw-nav-item {
@@ -526,7 +573,9 @@
 
 @media (forced-colors: active) {
   :root[data-theme] .aw-filter-chip[role="tab"][aria-selected="true"],
-  :root[data-theme] .aw-settings-link[aria-current="location"] {
+  :root[data-theme] .aw-settings-link[aria-current="location"],
+  :root[data-theme] .aw-sidebar-highlight,
+  :root[data-theme] .aw-sidebar-track[data-selection-ready="false"] [data-active="true"] {
     border-color: Highlight;
   }
 }
@@ -555,7 +604,6 @@
 
 @media (max-width: 639px) {
   :root[data-theme] .aw-core-header {
-    flex-wrap: nowrap;
     align-items: flex-start;
   }
 

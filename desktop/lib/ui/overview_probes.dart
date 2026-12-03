@@ -426,18 +426,19 @@ class _ProbeCardState extends State<_ProbeCard> {
     final t = AckwrapTokens.of(context);
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
-    final (ink, fill) = switch (result?.milliseconds) {
-      final int value when value < 100 => (t.success, t.successWash),
-      final int value when value <= 300 => (t.warning, t.amberSoft),
-      final int _ => (t.error, t.errorWash),
-      _ => (
-        result == null
-            ? t.tertiary
-            : result.error
-            ? t.warning
-            : t.success,
-        null,
-      ),
+    final tone = switch (result?.milliseconds) {
+      final int value when value < 100 => _AccessRaceTone.good,
+      final int value when value <= 300 => _AccessRaceTone.mid,
+      final int _ => _AccessRaceTone.bad,
+      null when result?.error == true => _AccessRaceTone.offline,
+      null => null,
+    };
+    final (ink, fill) = switch (tone) {
+      _AccessRaceTone.good => (t.success, t.successWash),
+      _AccessRaceTone.mid => (t.warning, t.amberSoft),
+      _AccessRaceTone.bad => (t.error, t.errorWash),
+      _AccessRaceTone.offline => (t.warning, null),
+      null => (t.tertiary, null),
     };
     final reading = Text(
       result?.text ?? (_loading ? strings.testing : strings.notDetected),
@@ -491,20 +492,19 @@ class _ProbeCardState extends State<_ProbeCard> {
                     ),
                   ),
                 ),
+              SizedBox(
+                width: math.min(
+                  MediaQuery.textScalerOf(context).scale(76),
+                  size.maxWidth * .34,
+                ),
+                child: label,
+              ),
               Expanded(
-                child:
-                    size.maxWidth >= MediaQuery.textScalerOf(context).scale(208)
-                    ? Row(
-                        spacing: 3,
-                        children: [
-                          Flexible(child: label),
-                          const AckwrapCreamSticker(
-                            CreamSticker.reachingPaw,
-                            width: 23,
-                          ),
-                        ],
-                      )
-                    : label,
+                child: _AccessRaceTrack(
+                  key: ValueKey(('dashboard-access-race', target)),
+                  tone: tone,
+                  round: _resultRounds[target],
+                ),
               ),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),

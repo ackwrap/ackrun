@@ -10,6 +10,7 @@ import {
   isProxyGroup,
   resolveProxyName,
 } from "@/utils/controlActivity";
+import { proxyGroupFlagStyle, proxyGroupRegion } from "@/utils/proxyGroupFlags";
 
 const props = defineProps<{
   isRunning: boolean;
@@ -21,7 +22,9 @@ const emit = defineEmits<{
   notify: [message: string, type: "success" | "error" | "info"];
 }>();
 const groups = computed(() =>
-  Object.values(props.proxies || {}).filter(isProxyGroup),
+  Object.values(props.proxies || {})
+    .filter(isProxyGroup)
+    .map((group) => ({ ...group, region: proxyGroupRegion(group.name) })),
 );
 const groupSearch = ref("");
 const groupSearchOpen = ref(false);
@@ -176,8 +179,16 @@ watch(
       >
         <span
           class="aw-proxy-initial flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--button-secondary-bg)] text-xs font-bold text-[var(--text-secondary)]"
-          >{{ activityInitial(group.name) }}</span
+          aria-hidden="true"
         >
+          <span
+            v-if="group.region"
+            class="aw-proxy-flag size-[18px] shrink-0"
+            :data-region="group.region"
+            :style="proxyGroupFlagStyle(group.region)"
+          />
+          <template v-else>{{ activityInitial(group.name) }}</template>
+        </span>
         <span class="min-w-0 flex-1"
           ><span class="block truncate text-sm font-semibold">{{
             group.name

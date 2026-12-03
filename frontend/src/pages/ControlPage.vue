@@ -21,6 +21,7 @@ import type {
 } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
 import Toast from "@/components/ui/Toast.vue";
+import ControlCorePuppy from "./control/ControlCorePuppy.vue";
 import ControlRuntimeStats from "./control/ControlRuntimeStats.vue";
 import ControlUpdateDialog from "./control/ControlUpdateDialog.vue";
 import ControlNetworkProbes from "./control/ControlNetworkProbes.vue";
@@ -40,7 +41,8 @@ const inboundMode = ref("");
 const proxyMode = ref("");
 const loading = ref(false);
 const loadError = ref("");
-const runtimeAction = ref("");
+type CoreAction = "start" | "stop" | "restart" | "reload" | "generate";
+const runtimeAction = ref<{ key: CoreAction; label: string } | null>(null);
 const modeChanging = ref(false);
 const appUpdating = ref(false);
 const mixedSaving = ref(false);
@@ -68,6 +70,13 @@ const labels: Record<RuntimeStatus, string> = {
   no_config: translate("无配置"),
 };
 const isRunning = computed(() => runtime.value?.status === "running");
+const chaseProgressLabel = computed(() => {
+  const pending = runtimeAction.value;
+  if (pending && pending.key !== "stop" && pending.key !== "generate")
+    return pending.label;
+  if (runtime.value?.status === "starting") return labels.starting;
+  return loading.value && !runtime.value ? translate("读取中") : "";
+});
 const activity = useControlActivity(isRunning);
 const noConfig = computed(
   () =>
@@ -87,37 +96,40 @@ const busy = computed(
 const configReady = computed(
   () => !!runtime.value && configStatus.value?.has_config === true,
 );
-const coreCommands = computed(() => [
-  isRunning.value
-    ? {
-        key: "stop",
-        label: translate("停止核心"),
-        icon: Square,
-        run: api.stopCore,
-        disabled: busy.value,
-      }
-    : {
-        key: "start",
-        label: translate("启动核心"),
-        icon: Play,
-        run: api.startCore,
+const coreCommands = computed(
+  () =>
+    [
+      isRunning.value
+        ? {
+            key: "stop" as const,
+            label: translate("停止核心"),
+            icon: Square,
+            run: api.stopCore,
+            disabled: busy.value,
+          }
+        : {
+            key: "start" as const,
+            label: translate("启动核心"),
+            icon: Play,
+            run: api.startCore,
+            disabled: busy.value || !configReady.value,
+          },
+      {
+        key: "restart",
+        label: translate("重启核心"),
+        icon: RotateCcw,
+        run: api.restartCore,
+        disabled: busy.value || !isRunning.value,
+      },
+      {
+        key: "reload",
+        label: translate("重载配置"),
+        icon: RefreshCw,
+        run: api.reloadConfig,
         disabled: busy.value || !configReady.value,
       },
-  {
-    key: "restart",
-    label: translate("重启核心"),
-    icon: RotateCcw,
-    run: api.restartCore,
-    disabled: busy.value || !isRunning.value,
-  },
-  {
-    key: "reload",
-    label: translate("重载配置"),
-    icon: RefreshCw,
-    run: api.reloadConfig,
-    disabled: busy.value || !configReady.value,
-  },
-]);
+    ] as const,
+);
 const modeGroups = [
   {
     key: "proxy",
@@ -184,9 +196,13 @@ async function refresh() {
     loading.value = false;
   }
 }
-async function action(fn: () => Promise<unknown>, label: string) {
+async function action(
+  key: CoreAction,
+  fn: () => Promise<unknown>,
+  label: string,
+) {
   if (busy.value) return;
-  runtimeAction.value = label;
+  runtimeAction.value = { key, label };
   try {
     await fn();
     notify(translate("{0}成功", label));
@@ -194,7 +210,7 @@ async function action(fn: () => Promise<unknown>, label: string) {
     notify(translate("{0}失败: {1}", label, error.message), "error");
   } finally {
     await refresh();
-    runtimeAction.value = "";
+    runtimeAction.value = null;
   }
 }
 async function changeMode(
@@ -281,10 +297,9 @@ onBeforeUnmount(() => {
       class="aw-core-card aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
       :data-actions-open="actionsOpen"
     >
-      <CreamSticker kind="bear" class="aw-core-mascot" />
       <div
         ref="headerRow"
-        class="aw-core-header relative flex flex-wrap items-center justify-between gap-2 sm:gap-4"
+        class="aw-core-header relative grid items-center gap-2 sm:gap-4"
       >
         <div
           ref="statusGroup"
@@ -327,8 +342,8 @@ onBeforeUnmount(() => {
             class="aw-core-command"
             :variant="command.key === 'start' ? 'primary' : 'secondary'"
             :disabled="command.disabled"
-            :loading="runtimeAction === command.label"
-            @click="action(command.run, command.label)"
+            :loading="runtimeAction?.key === command.key"
+            @click="action(command.key, command.run, command.label)"
             ><component :is="command.icon" :size="14" aria-hidden="true" />{{
               command.label
             }}</Button
@@ -362,11 +377,11 @@ onBeforeUnmount(() => {
                 (item) => item.key === 'stop',
               )"
               :key="command.key"
-              :data-stop="command.key === 'stop'"
-              :variant="command.key === 'start' ? 'primary' : 'secondary'"
+              data-stop="true"
+              variant="secondary"
               :disabled="command.disabled"
-              :loading="runtimeAction === command.label"
-              @click="action(command.run, command.label)"
+              :loading="runtimeAction?.key === command.key"
+              @click="action(command.key, command.run, command.label)"
               ><component :is="command.icon" :size="14" aria-hidden="true" />{{
                 command.label
               }}</Button
@@ -391,6 +406,7 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
+        <ControlCorePuppy :progress-label="chaseProgressLabel" />
       </div>
       <div
         v-if="noConfig"
@@ -399,7 +415,13 @@ onBeforeUnmount(() => {
         <span>{{ translate("当前没有配置文件，请生成配置后启动。") }}</span>
         <Button
           :disabled="busy"
-          @click="action(api.generateDefaultConfig, translate('生成默认配置'))"
+          @click="
+            action(
+              'generate',
+              api.generateDefaultConfig,
+              translate('生成默认配置'),
+            )
+          "
           >{{ translate("生成默认配置") }}</Button
         >
       </div>
@@ -423,7 +445,11 @@ onBeforeUnmount(() => {
             {{ group.label }}
           </legend>
           <CreamSticker
+            :key="group.key === 'proxy' ? proxyMode : inboundMode"
             :kind="group.key === 'proxy' ? 'waving-cat' : 'puppy'"
+            :data-mode-ready="
+              !!(group.key === 'proxy' ? proxyMode : inboundMode)
+            "
             class="aw-mode-sticker"
           />
           <span
