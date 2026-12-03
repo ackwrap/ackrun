@@ -178,11 +178,7 @@ watch(
         @click="openGroup(group.name)"
       >
         <span
-          class="flex h-8 w-8 shrink-0 items-center justify-center"
-          :class="
-            !group.region &&
-            'aw-proxy-initial rounded-[var(--radius-md)] bg-[var(--button-secondary-bg)] text-xs font-bold text-[var(--text-secondary)]'
-          "
+          class="flex size-8 shrink-0 items-center justify-center"
           aria-hidden="true"
         >
           <span
@@ -191,7 +187,12 @@ watch(
             :data-region="group.region"
             :style="proxyGroupFlagStyle(group.region)"
           />
-          <template v-else>{{ activityInitial(group.name) }}</template>
+          <span
+            v-else
+            class="aw-proxy-initial grid size-6 place-items-center rounded-[var(--radius-md)] bg-[var(--button-secondary-bg)] text-xs font-bold text-[var(--text-secondary)]"
+          >
+            {{ activityInitial(group.name) }}
+          </span>
         </span>
         <span class="min-w-0 flex-1"
           ><span class="block truncate text-sm font-semibold">{{

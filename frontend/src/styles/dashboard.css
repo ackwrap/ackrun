@@ -586,8 +586,6 @@
   }
 
   .aw-proxy-initial {
-    inline-size: 23px;
-    block-size: 23px;
     border: 1px solid var(--border-card);
     border-radius: var(--radius-pill);
   }
