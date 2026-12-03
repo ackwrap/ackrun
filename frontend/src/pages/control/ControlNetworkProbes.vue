@@ -25,7 +25,7 @@ import baiduIcon from "@/assets/access-icons/baidu.ico";
 import chatGPTIcon from "@/assets/access-icons/chatgpt.ico";
 import githubIcon from "@/assets/access-icons/github.ico";
 import youtubeIcon from "@/assets/access-icons/youtube.ico";
-import jerryWithCheese from "../../../../packages/ackwrap_ui/assets/dashboard/access-race-jerry.svg";
+import jerryWithCheese from "../../../../packages/ackwrap_ui/assets/dashboard/access-race-jerry.webp";
 
 const emit = defineEmits<{
   message: [message: string, type: "success" | "error" | "info"];
@@ -454,13 +454,13 @@ onBeforeUnmount(() => {
 }
 
 .aw-access-row {
-  grid-template-columns: minmax(0, 6rem) minmax(63px, 1fr) max-content;
+  grid-template-columns: minmax(0, 6rem) minmax(92px, 1fr) max-content;
 }
 
 .aw-access-mascot {
   flex: none;
-  inline-size: 36px;
-  block-size: 32px;
+  inline-size: 34px;
+  block-size: 34px;
   object-fit: contain;
 }
 

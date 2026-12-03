@@ -1,10 +1,10 @@
 part of 'overview_page.dart';
 
 enum _AccessRaceTone {
-  good(1, 420, 320),
-  mid(.5, 640, 480),
-  bad(.25, 940, 800),
-  offline(0, 2400, 2400);
+  good(1, 460, 340),
+  mid(.5, 680, 480),
+  bad(.25, 960, 760),
+  offline(0, 1400, 1400);
 
   const _AccessRaceTone(this.distance, this.travelMs, this.gaitMs);
 
@@ -21,10 +21,17 @@ class _AccessRaceTrack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
     final result = tone;
     final distance = result?.distance ?? 0;
     final racing = distance > 0;
     final rtl = Directionality.of(context) == TextDirection.rtl;
+    final trackColor = switch (result) {
+      _AccessRaceTone.good => Color.lerp(t.line, t.success, .34)!,
+      _AccessRaceTone.mid => Color.lerp(t.line, t.warning, .34)!,
+      _AccessRaceTone.bad => Color.lerp(t.line, t.error, .32)!,
+      _AccessRaceTone.offline || null => t.line,
+    };
 
     return IgnorePointer(
       child: SizedBox(
@@ -45,8 +52,13 @@ class _AccessRaceTrack extends StatelessWidget {
                     left: 0,
                     right: 0,
                     bottom: 2,
-                    height: 1,
-                    child: ColoredBox(color: AckwrapTokens.of(context).line),
+                    height: 1.5,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: trackColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
                   ),
                 PositionedDirectional(
                   key: const ValueKey('access-race-runner'),
@@ -56,7 +68,7 @@ class _AccessRaceTrack extends StatelessWidget {
                   height: _AccessRaceSprite.height,
                   child: DesktopMotionCue(
                     trigger: racing ? round : null,
-                    duration: Duration(milliseconds: result?.travelMs ?? 420),
+                    duration: Duration(milliseconds: result?.travelMs ?? 460),
                     child: result == null
                         ? null
                         : FittedBox(
@@ -88,9 +100,9 @@ class _AccessRaceSprite extends StatelessWidget {
   const _AccessRaceSprite({required this.tone});
 
   final _AccessRaceTone tone;
-  static const width = 63.0;
+  static const width = 92.0;
   static const height = 42.0;
-  static const _columns = 8;
+  static const _columns = 4;
   static const _rows = 4;
   static const _atlasWidth = _columns * width;
   static const _atlasHeight = _rows * height;
@@ -108,6 +120,7 @@ class _AccessRaceSprite extends StatelessWidget {
           package: 'ackwrap_ui',
           width: _atlasWidth,
           height: _atlasHeight,
+          filterQuality: FilterQuality.medium,
           excludeFromSemantics: true,
         ),
         builder: (_, phase, child) {

@@ -1,23 +1,34 @@
 <script setup lang="ts">
+import accessRaceSheet from "../../../../packages/ackwrap_ui/assets/dashboard/access-race.webp";
+
 defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
 </script>
 
 <template>
   <span class="aw-access-race" :data-tone="tone" aria-hidden="true">
     <span v-if="tone !== 'checking'" class="aw-access-runner">
-      <span class="aw-access-art" />
+      <span class="aw-access-frame">
+        <img
+          :src="accessRaceSheet"
+          class="aw-access-sheet"
+          alt=""
+          draggable="false"
+          decoding="async"
+        />
+      </span>
     </span>
   </span>
 </template>
 
 <style scoped>
 .aw-access-race {
-  --frame-width: 63px;
+  --frame-width: 92px;
   --frame-height: 42px;
-  --columns: 8;
+  --columns: 4;
   --rows: 4;
   --forward: 1;
   --distance: 0%;
+  --track-color: var(--border-light);
   position: relative;
   display: block;
   inline-size: 100%;
@@ -35,8 +46,9 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   position: absolute;
   inset-inline: 0;
   inset-block-end: 2px;
-  block-size: 1px;
-  background: var(--border-light);
+  block-size: 1.5px;
+  border-radius: 999px;
+  background: var(--track-color);
   content: "";
 }
 
@@ -49,48 +61,70 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   transform: translateX(calc(var(--forward) * var(--distance)));
 }
 
-.aw-access-art {
-  /* The desktop build rasterizes the same 8 × 4 vector atlas. */
+.aw-access-frame {
   position: absolute;
   inset-inline-start: 0;
   inset-block-end: 0;
   inline-size: var(--frame-width);
   block-size: var(--frame-height);
-  background-image: url("../../../../packages/ackwrap_ui/assets/dashboard/access-race.svg");
-  background-repeat: no-repeat;
-  background-size: calc(var(--columns) * var(--frame-width))
-    calc(var(--rows) * var(--frame-height));
-  background-position: 0 calc(-1 * var(--row) * var(--frame-height));
+  overflow: hidden;
 }
 
-.aw-access-race:dir(rtl) .aw-access-art {
+.aw-access-race:dir(rtl) .aw-access-frame {
   transform: scaleX(-1);
+}
+
+.aw-access-sheet {
+  /* Shared 4 × 4 high-DPI WebP atlas rendered via compositor-only transform. */
+  display: block;
+  position: absolute;
+  left: 0;
+  top: calc(-1 * var(--row) * var(--frame-height));
+  inline-size: calc(var(--columns) * var(--frame-width));
+  max-inline-size: none;
+  block-size: calc(var(--rows) * var(--frame-height));
+  user-select: none;
 }
 
 .aw-access-race[data-tone="good"] {
   --row: 0;
   --distance: 100%;
-  --travel-duration: 420ms;
-  --gait-duration: 320ms;
+  --travel-duration: 460ms;
+  --gait-duration: 340ms;
+  --track-color: color-mix(
+    in srgb,
+    var(--color-success) 34%,
+    var(--border-light)
+  );
 }
 
 .aw-access-race[data-tone="mid"] {
   --row: 1;
   --distance: 50%;
-  --travel-duration: 640ms;
+  --travel-duration: 680ms;
   --gait-duration: 480ms;
+  --track-color: color-mix(
+    in srgb,
+    var(--color-warning) 34%,
+    var(--border-light)
+  );
 }
 
 .aw-access-race[data-tone="bad"] {
   --row: 2;
   --distance: 25%;
-  --travel-duration: 940ms;
-  --gait-duration: 800ms;
+  --travel-duration: 960ms;
+  --gait-duration: 760ms;
+  --track-color: color-mix(
+    in srgb,
+    var(--color-error) 32%,
+    var(--border-light)
+  );
 }
 
 .aw-access-race[data-tone="offline"] {
   --row: 3;
-  --gait-duration: 2400ms;
+  --gait-duration: 1400ms;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -98,9 +132,9 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
     animation: aw-access-travel var(--travel-duration) ease-out;
   }
 
-  .aw-access-art {
-    animation: aw-access-gait var(--gait-duration)
-      steps(var(--columns), jump-none) infinite;
+  .aw-access-sheet {
+    animation: aw-access-gait var(--gait-duration) steps(var(--columns), end)
+      infinite;
   }
 }
 
@@ -111,8 +145,12 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
 }
 
 @keyframes aw-access-gait {
+  from {
+    transform: translateX(0);
+  }
+
   to {
-    background-position-x: calc((1 - var(--columns)) * var(--frame-width));
+    transform: translateX(calc(-1 * var(--columns) * var(--frame-width)));
   }
 }
 </style>
