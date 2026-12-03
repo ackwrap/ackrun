@@ -8,7 +8,8 @@
 }
 
 :root[data-theme] .aw-sidebar-nav {
-  padding: 24px 12px;
+  --sidebar-rabbit-peek: 30px;
+  padding: var(--sidebar-rabbit-peek) 12px 24px;
 }
 
 :root[data-theme] .aw-nav-item {
@@ -218,7 +219,7 @@
   transform: translateY(-50%);
 }
 
-/* The plate and the ears share geometry but paint on either side of the rows. */
+/* The plate and the rabbit share geometry but paint on either side of the rows. */
 .aw-sidebar-highlight,
 .aw-sidebar-rabbit-anchor {
   position: absolute;
@@ -277,8 +278,8 @@
   inset-inline-end: 1px;
   inset-block-end: 100%;
   inline-size: 39px;
-  block-size: 19px;
-  overflow: hidden;
+  block-size: var(--sidebar-rabbit-peek);
+  overflow: clip;
 }
 
 .aw-sidebar-rabbit {
@@ -434,7 +435,7 @@
 
     .aw-sidebar[data-collapsed="false"] .aw-sidebar-nav {
       margin-block-start: -12px;
-      padding-block-start: 19px;
+      padding-block-start: var(--sidebar-rabbit-peek);
     }
 
     .aw-nav-item {

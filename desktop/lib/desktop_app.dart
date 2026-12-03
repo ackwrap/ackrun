@@ -622,7 +622,7 @@ class _WorkspaceRail extends StatefulWidget {
 
 class _WorkspaceRailState extends State<_WorkspaceRail> {
   static const _rabbitWidth = 39.0;
-  static const _rabbitPeekHeight = 19.0;
+  static const _rabbitPeekHeight = 30.0;
 
   final _track = GlobalKey();
   final _advanced = GlobalKey();
@@ -745,7 +745,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               9,
-                              expanded ? 20 : 4,
+                               expanded ? _rabbitPeekHeight : 4,
                               9,
                               0,
                             ),

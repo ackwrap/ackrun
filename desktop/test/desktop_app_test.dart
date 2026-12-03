@@ -343,6 +343,8 @@ void main() {
     final initial = tester.getRect(highlight);
     final rabbitOffset = tester.getTopLeft(rabbit) - initial.topLeft;
     expect(initial, tester.getRect(overview));
+    // Both eyes are within the first 26 pixels of the sticker.
+    expect(rabbitOffset.dy, lessThanOrEqualTo(-26));
 
     await tester.tap(settings);
     await tester.pump();
