@@ -28,7 +28,7 @@ class _AccessRaceTrack extends StatelessWidget {
 
     return IgnorePointer(
       child: SizedBox(
-        height: 42,
+        height: 54,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = math.min(
@@ -88,8 +88,8 @@ class _AccessRaceSprite extends StatelessWidget {
   const _AccessRaceSprite({required this.tone});
 
   final _AccessRaceTone tone;
-  static const width = 60.0;
-  static const height = 40.0;
+  static const width = 78.0;
+  static const height = 52.0;
   static const _columns = 8;
   static const _rows = 4;
   static const _atlasWidth = _columns * width;

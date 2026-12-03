@@ -12,8 +12,8 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
 
 <style scoped>
 .aw-access-race {
-  --frame-width: 60px;
-  --frame-height: 40px;
+  --frame-width: 78px;
+  --frame-height: 52px;
   --columns: 8;
   --rows: 4;
   --forward: 1;
@@ -22,7 +22,7 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
-  block-size: 42px;
+  block-size: 54px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -50,13 +50,13 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
 }
 
 .aw-access-art {
-  /* This 8 × 4 atlas is also rendered by the desktop client. */
+  /* The desktop build rasterizes the same 8 × 4 vector atlas. */
   position: absolute;
   inset-inline-start: 0;
   inset-block-end: 0;
   inline-size: var(--frame-width);
   block-size: var(--frame-height);
-  background-image: url("../../../../packages/ackwrap_ui/assets/dashboard/access-race.webp");
+  background-image: url("../../../../packages/ackwrap_ui/assets/dashboard/access-race.svg");
   background-repeat: no-repeat;
   background-size: calc(var(--columns) * var(--frame-width))
     calc(var(--rows) * var(--frame-height));

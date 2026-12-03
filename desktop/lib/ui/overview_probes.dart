@@ -186,8 +186,8 @@ class _ProbeCardState extends State<_ProbeCard> {
                               Image.asset(
                                 'assets/dashboard/access-race-jerry.webp',
                                 package: 'ackwrap_ui',
-                                width: 36,
-                                height: 34,
+                                width: 42,
+                                height: 39,
                                 fit: BoxFit.contain,
                                 excludeFromSemantics: true,
                               ),
