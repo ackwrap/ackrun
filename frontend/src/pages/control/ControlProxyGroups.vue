@@ -178,12 +178,16 @@ watch(
         @click="openGroup(group.name)"
       >
         <span
-          class="aw-proxy-initial flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--button-secondary-bg)] text-xs font-bold text-[var(--text-secondary)]"
+          class="flex h-8 w-8 shrink-0 items-center justify-center"
+          :class="
+            !group.region &&
+            'aw-proxy-initial rounded-[var(--radius-md)] bg-[var(--button-secondary-bg)] text-xs font-bold text-[var(--text-secondary)]'
+          "
           aria-hidden="true"
         >
           <span
             v-if="group.region"
-            class="aw-proxy-flag size-[18px] shrink-0"
+            class="aw-proxy-flag size-6 shrink-0"
             :data-region="group.region"
             :style="proxyGroupFlagStyle(group.region)"
           />

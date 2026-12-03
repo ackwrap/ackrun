@@ -1,149 +1,118 @@
 <script setup lang="ts">
-import CreamSticker from "@/components/ui/CreamSticker.vue";
-import probeTurtle from "@/assets/dashboard/probe-turtle.svg";
-
 defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
-
-const stickers = {
-  good: "rabbit",
-  mid: "squirrel",
-  offline: "sleeping-cat",
-} as const;
 </script>
 
 <template>
   <span class="aw-access-race" :data-tone="tone" aria-hidden="true">
     <span v-if="tone !== 'checking'" class="aw-access-runner">
-      <span class="aw-access-gait">
-        <img
-          v-if="tone === 'bad'"
-          :src="probeTurtle"
-          class="aw-access-art"
-          alt=""
-          draggable="false"
-        />
-        <CreamSticker v-else :kind="stickers[tone]" class="aw-access-art" />
-      </span>
+      <span class="aw-access-art" />
     </span>
   </span>
 </template>
 
 <style scoped>
 .aw-access-race {
-  --runner-width: 26px;
-  --runner-height: 22px;
-  --start-offset: -100%;
+  --frame-width: 60px;
+  --frame-height: 40px;
+  --columns: 8;
+  --rows: 4;
+  --forward: 1;
+  --distance: 0%;
   position: relative;
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
-  block-size: 26px;
+  block-size: 42px;
   overflow: hidden;
   pointer-events: none;
 }
 
 .aw-access-race:dir(rtl) {
-  --start-offset: 100%;
+  --forward: -1;
 }
 
 .aw-access-race:not([data-tone="checking"], [data-tone="offline"])::before {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 1px;
+  inset-block-end: 2px;
   block-size: 1px;
   background: var(--border-light);
   content: "";
 }
 
 .aw-access-runner {
-  /* Its own width is the distance the animal can travel. */
+  /* Percentages use the travel range with room for a full frame at the end. */
   position: absolute;
-  inset-inline: var(--runner-width) 0;
-  inset-block-end: 1px;
-  block-size: var(--runner-height);
-}
-
-.aw-access-race[data-tone="offline"] .aw-access-runner {
-  inset-inline: 0 auto;
-  inline-size: var(--runner-width);
-}
-
-.aw-access-gait {
-  position: absolute;
-  inset-inline-end: 0;
   inset-block-end: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  inline-size: var(--runner-width);
-  block-size: 100%;
+  inset-inline: 0 var(--frame-width);
+  block-size: var(--frame-height);
+  transform: translateX(calc(var(--forward) * var(--distance)));
 }
 
 .aw-access-art {
-  display: block;
-  inline-size: min(100%, calc(var(--runner-height) * (var(--art-ratio))));
-  block-size: auto;
-  aspect-ratio: var(--art-ratio);
-  object-fit: contain;
+  /* This 8 × 4 atlas is also rendered by the desktop client. */
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: var(--frame-width);
+  block-size: var(--frame-height);
+  background-image: url("../../../../packages/ackwrap_ui/assets/dashboard/access-race.webp");
+  background-repeat: no-repeat;
+  background-size: calc(var(--columns) * var(--frame-width))
+    calc(var(--rows) * var(--frame-height));
+  background-position: 0 calc(-1 * var(--row) * var(--frame-height));
+}
+
+.aw-access-race:dir(rtl) .aw-access-art {
+  transform: scaleX(-1);
 }
 
 .aw-access-race[data-tone="good"] {
-  --art-ratio: 76 / 75;
-  --race-duration: 420ms;
-  --strides: 3;
-  --lift: -3px;
+  --row: 0;
+  --distance: 100%;
+  --travel-duration: 420ms;
+  --gait-duration: 320ms;
 }
 
 .aw-access-race[data-tone="mid"] {
-  --art-ratio: 88 / 84;
-  --race-duration: 640ms;
-  --strides: 2;
-  --lift: -1.5px;
+  --row: 1;
+  --distance: 50%;
+  --travel-duration: 640ms;
+  --gait-duration: 480ms;
 }
 
 .aw-access-race[data-tone="bad"] {
-  --art-ratio: 92 / 72;
-  --race-duration: 940ms;
-  --strides: 2;
-  --lift: -0.5px;
+  --row: 2;
+  --distance: 25%;
+  --travel-duration: 940ms;
+  --gait-duration: 800ms;
 }
 
 .aw-access-race[data-tone="offline"] {
-  --art-ratio: 192 / 72;
-}
-
-.aw-access-race[data-tone="mid"]:dir(ltr) .aw-access-art,
-.aw-access-race[data-tone="bad"]:dir(rtl) .aw-access-art {
-  transform: scaleX(-1);
+  --row: 3;
+  --gait-duration: 2400ms;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .aw-access-race:not([data-tone="offline"]) .aw-access-runner {
-    animation: aw-access-travel var(--race-duration) linear;
+    animation: aw-access-travel var(--travel-duration) ease-out;
   }
 
-  .aw-access-race:not([data-tone="offline"]) .aw-access-gait {
-    animation: aw-access-step calc(var(--race-duration) / var(--strides))
-      ease-in-out var(--strides);
+  .aw-access-art {
+    animation: aw-access-gait var(--gait-duration)
+      steps(var(--columns), jump-none) infinite;
   }
 }
 
 @keyframes aw-access-travel {
   from {
-    transform: translateX(var(--start-offset));
-  }
-  to {
     transform: translateX(0);
   }
 }
 
-@keyframes aw-access-step {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(var(--lift));
+@keyframes aw-access-gait {
+  to {
+    background-position-x: calc((1 - var(--columns)) * var(--frame-width));
   }
 }
 </style>

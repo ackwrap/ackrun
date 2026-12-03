@@ -177,12 +177,20 @@ class _ProbeCardState extends State<_ProbeCard> {
                           ),
                           if (size.maxWidth >=
                               MediaQuery.textScalerOf(context).scale(175))
-                            AckwrapCreamSticker(
-                              addresses
-                                  ? CreamSticker.paw
-                                  : CreamSticker.squirrel,
-                              width: addresses ? 19 : 36,
-                            ),
+                            if (addresses)
+                              const AckwrapCreamSticker(
+                                CreamSticker.paw,
+                                width: 19,
+                              )
+                            else
+                              Image.asset(
+                                'assets/dashboard/access-race-jerry.webp',
+                                package: 'ackwrap_ui',
+                                width: 36,
+                                height: 34,
+                                fit: BoxFit.contain,
+                                excludeFromSemantics: true,
+                              ),
                         ],
                       ),
                     ),

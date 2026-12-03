@@ -20,3 +20,5 @@ flutter:
   assets:
     - assets/flags/
     - assets/cream/stickers.webp
+    - assets/dashboard/access-race.webp
+    - assets/dashboard/access-race-jerry.webp

@@ -321,7 +321,6 @@
   :is(
     .aw-ip-title-paw,
     .aw-ip-source-paw,
-    .aw-access-squirrel,
     .aw-policy-bag,
     .aw-activity-fish
   ) {
@@ -372,11 +371,6 @@
     &:last-child {
       border-block-end: 0;
     }
-  }
-
-  .aw-access-squirrel {
-    inline-size: 40px;
-    block-size: 32px;
   }
 
   .aw-probe-latency {

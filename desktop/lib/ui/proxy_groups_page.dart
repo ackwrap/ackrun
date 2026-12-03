@@ -120,7 +120,6 @@ class DesktopProxyGroupRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
     final radius = BorderRadius.circular(mascot == null ? 7 : 9);
-    final region = proxyGroupRegion(group.name);
     return Material(
       color: mascot == null ? Colors.transparent : t.inset,
       borderRadius: radius,
@@ -135,26 +134,32 @@ class DesktopProxyGroupRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: mascot == null
-                      ? null
-                      : group.selected?.toLowerCase() == 'direct'
-                      ? t.successWash
-                      : t.rowHover,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.all(mascot == null ? 0 : 3),
-                  child: region == null
-                      ? Icon(
+              SizedBox(
+                width: 24,
+                child: Center(
+                  child: ProxyGroupFlag(
+                    name: group.name,
+                    fallback: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: mascot == null
+                            ? null
+                            : group.selected?.toLowerCase() == 'direct'
+                            ? t.successWash
+                            : t.rowHover,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(mascot == null ? 0 : 3),
+                        child: Icon(
                           group.isSelectable
                               ? Icons.alt_route_rounded
                               : Icons.auto_mode_rounded,
                           color: colors.outline,
                           size: 18,
-                        )
-                      : AckwrapCountryFlag(region, size: 18),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 9),

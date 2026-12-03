@@ -558,7 +558,8 @@ void main() {
         const FakeAccessibilityFeatures();
     api.runtime = _runtime('running');
     boot.complete();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(progress, findsNothing);
     expect(puppyArtwork(), endsWith('resting-puppy.webp'));
     final settled = (frame(puppy), frame(butterfly));
@@ -1110,27 +1111,27 @@ void main() {
         find.byKey(ValueKey(('dashboard-access-race', target)));
     Finder racer(DashboardProbeTarget target) =>
         find.descendant(of: lane(target), matching: find.byType(FittedBox));
-    CreamSticker sticker(DashboardProbeTarget target) => tester
-        .widget<AckwrapCreamSticker>(
+    AlignmentGeometry spriteFrame(DashboardProbeTarget target) => tester
+        .widget<OverflowBox>(
           find.descendant(
             of: racer(target),
-            matching: find.byType(AckwrapCreamSticker),
+            matching: find.byType(OverflowBox),
           ),
         )
-        .sticker;
-    expect(sticker(DashboardProbeTarget.baidu), CreamSticker.rabbit);
-    expect(sticker(DashboardProbeTarget.chatgpt), CreamSticker.squirrel);
-    expect(sticker(DashboardProbeTarget.youtube), CreamSticker.sleepingCat);
-    final turtle = tester.widget<Image>(
-      find.descendant(
-        of: racer(DashboardProbeTarget.github),
-        matching: find.byType(Image),
-      ),
-    );
-    expect(
-      (turtle.image as AssetImage).assetName,
-      endsWith('probe-turtle.webp'),
-    );
+        .alignment;
+    for (final (index, target) in latencies.keys.indexed) {
+      final sprite = tester.widget<Image>(
+        find.descendant(of: racer(target), matching: find.byType(Image)),
+      );
+      expect(
+        (sprite.image as AssetImage).keyName,
+        'packages/ackwrap_ui/assets/dashboard/access-race.webp',
+      );
+      expect(
+        spriteFrame(target).resolve(TextDirection.ltr).y,
+        closeTo(2 * index / 3 - 1, .001),
+      );
+    }
     final start = {
       for (final target in latencies.keys)
         target: tester.getTopLeft(racer(target)).dx,
@@ -1163,6 +1164,35 @@ void main() {
     expect(moved(DashboardProbeTarget.youtube), 0);
     await tester.pump(const Duration(milliseconds: 280));
     expect(badgeOpacity(DashboardProbeTarget.youtube), 1);
+    await tester.pump(const Duration(milliseconds: 650));
+    final stopped = {
+      for (final target in latencies.keys)
+        target: tester.getTopLeft(racer(target)).dx,
+    };
+    final frames = {
+      for (final target in latencies.keys) target: spriteFrame(target),
+    };
+    for (final (index, target) in latencies.keys.indexed) {
+      final travel =
+          tester.getSize(lane(target)).width -
+          tester.getSize(racer(target)).width;
+      expect(
+        stopped[target]! - tester.getTopLeft(lane(target)).dx,
+        closeTo(travel * [1, .5, .25, 0][index], .01),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 425));
+    for (final target in latencies.keys) {
+      expect(tester.getTopLeft(racer(target)).dx, stopped[target]);
+      expect(spriteFrame(target), isNot(frames[target]));
+    }
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    for (final target in latencies.keys) {
+      expect(spriteFrame(target).resolve(TextDirection.ltr).x, -1);
+      expect(tester.getTopLeft(racer(target)).dx, stopped[target]);
+    }
 
     final read = Completer<RuntimeInfo>();
     api.readRuntime = () => read.future;
@@ -1537,6 +1567,18 @@ void main() {
           selected: 'Alpha',
         ),
         ProxyGroup(
+          name: '英国流媒体',
+          type: 'Selector',
+          members: ['London'],
+          selected: 'London',
+        ),
+        ProxyGroup(
+          name: '肯尼亚节点',
+          type: 'Selector',
+          members: ['Nairobi'],
+          selected: 'Nairobi',
+        ),
+        ProxyGroup(
           name: 'Auto',
           type: 'URLTest',
           members: ['Gamma', 'Delta'],
@@ -1549,10 +1591,10 @@ void main() {
     await tester.tap(find.byTooltip('查看全部策略组'));
     await tester.pumpAndSettle();
     expect(
-      find.byWidgetPredicate(
-        (widget) => widget is AckwrapCountryFlag && widget.countryCode == 'HK',
-      ),
-      findsOneWidget,
+      tester
+          .widgetList<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
+          .map((flag) => flag.countryCode),
+      ['HK', 'GB', 'KE'],
     );
 
     await tester.tap(find.text('Auto'));
