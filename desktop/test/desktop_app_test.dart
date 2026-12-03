@@ -669,7 +669,7 @@ void main() {
               .first,
       ];
       final panelHeight = tester.getSize(panels.first).height;
-      expect(panelHeight, greaterThanOrEqualTo(250));
+      expect(panelHeight, inInclusiveRange(220, 240));
       for (final panel in panels) {
         expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(core).dy + 13);
         expect(tester.getSize(panel).height, panelHeight);

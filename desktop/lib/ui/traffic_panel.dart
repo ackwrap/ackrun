@@ -204,7 +204,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                   clipBehavior: Clip.none,
                   children: [
                     Padding(
-                      padding: EdgeInsetsDirectional.only(end: cat ? 46 : 0),
+                        padding: EdgeInsetsDirectional.only(end: cat ? 62 : 0),
                       child: heading,
                     ),
                     if (cat)
@@ -278,6 +278,7 @@ class _RateTile extends StatelessWidget {
   final int sequence;
   final int? total;
   final Color color;
+  static const _chartHeight = 44.0;
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +307,7 @@ class _RateTile extends StatelessWidget {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: 61,
+                height: _chartHeight,
                 child: IgnorePointer(
                   child: RepaintBoundary(
                     child: _TrafficSparkline(
@@ -318,9 +319,9 @@ class _RateTile extends StatelessWidget {
                 ),
               ),
             ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 126),
+              constraints: const BoxConstraints(minHeight: 100),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(7, 7, 7, 61),
+                padding: const EdgeInsets.fromLTRB(7, 7, 7, _chartHeight),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -411,10 +412,11 @@ class _CountTileState extends State<_CountTile> {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final enabled = DesktopMotion.enabledOf(context);
+    const badge = AckwrapCreamSticker(CreamSticker.catBadge, width: 90);
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
+      constraints: const BoxConstraints(minHeight: 46),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(7, 9, 7, 5),
+        padding: const EdgeInsets.fromLTRB(7, 8, 7, 4),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -458,23 +460,17 @@ class _CountTileState extends State<_CountTile> {
                 offset: Offset(0, enabled ? -2 * lift : 0),
                 child: child,
               ),
-              child: LayoutBuilder(
-                builder: (context, size) {
-                  final badge = AckwrapCreamSticker(
-                    CreamSticker.catBadge,
-                    width: size.maxWidth,
-                    height: size.maxHeight,
-                  );
-                  return t.dark
-                      ? ColorFiltered(
-                          colorFilter: const ColorFilter.mode(
-                            Color(0xff62554d),
-                            BlendMode.modulate,
-                          ),
-                          child: badge,
-                        )
-                      : badge;
-                },
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: t.dark
+                    ? const ColorFiltered(
+                        colorFilter: ColorFilter.mode(
+                          Color(0xff62554d),
+                          BlendMode.modulate,
+                        ),
+                        child: badge,
+                      )
+                    : badge,
               ),
             ),
           ),

@@ -33,7 +33,7 @@ defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
-  block-size: var(--frame-height);
+  block-size: 36px;
   overflow: hidden;
   pointer-events: none;
 }

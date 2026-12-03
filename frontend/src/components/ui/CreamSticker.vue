@@ -29,7 +29,6 @@ defineProps<{ kind: keyof typeof views }>();
     focusable="false"
     class="aw-cream-sticker"
     :viewBox="views[kind]"
-    :preserveAspectRatio="kind === 'cat-badge' ? 'none' : undefined"
   >
     <use :href="`${sheet}#${kind}`" />
   </svg>

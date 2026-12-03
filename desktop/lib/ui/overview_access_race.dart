@@ -37,7 +37,7 @@ class _AccessRaceTrack extends StatelessWidget {
 
     return IgnorePointer(
       child: SizedBox(
-        height: _AccessRaceSprite.height,
+        height: 36,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = math.min(

@@ -151,11 +151,15 @@ class _ProbeCardState extends State<_ProbeCard> {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 250),
+        constraints: const BoxConstraints(minHeight: _dashboardPanelMinHeight),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisAlignment: addresses
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.start,
+            spacing: 7,
             children: [
               LayoutBuilder(
                 builder: (context, size) => Row(
@@ -208,7 +212,6 @@ class _ProbeCardState extends State<_ProbeCard> {
                   ],
                 ),
               ),
-              const SizedBox(height: 7),
               if (addresses)
                 ..._addressOverview(context)
               else
@@ -250,7 +253,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         ? details!.summary
         : strings.placeOfBelongingNotCurrentlyAvailable;
     final hero = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 132),
+      constraints: const BoxConstraints(minHeight: 112),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         child: Column(
@@ -348,7 +351,6 @@ class _ProbeCardState extends State<_ProbeCard> {
           ],
         ),
       ),
-      const SizedBox(height: 8),
       Wrap(
         spacing: 4,
         runSpacing: 4,
@@ -481,7 +483,7 @@ class _ProbeCardState extends State<_ProbeCard> {
       style: small?.copyWith(color: t.secondary),
     );
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 39),
+      constraints: const BoxConstraints(minHeight: 36),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
         child: LayoutBuilder(

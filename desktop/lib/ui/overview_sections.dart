@@ -1,5 +1,7 @@
 part of 'overview_page.dart';
 
+const _dashboardPanelMinHeight = 220.0;
+
 class _DashboardSections extends StatefulWidget {
   const _DashboardSections({required this.session, required this.probe});
 
@@ -36,7 +38,9 @@ class _DashboardSectionsState extends State<_DashboardSections> {
         key: _trafficKey,
         margin: EdgeInsets.zero,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 250),
+          constraints: const BoxConstraints(
+            minHeight: _dashboardPanelMinHeight,
+          ),
           child: TrafficPanel(
             source: session.dashboardApi,
             running: session.runtime?.isRunning == true,
