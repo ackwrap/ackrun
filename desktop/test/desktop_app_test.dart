@@ -2075,9 +2075,22 @@ void main() {
           findsOneWidget,
         );
       }
-      await tester.tap(
-        find.descendant(of: drawer, matching: find.byTooltip('日志')),
+      final advanced = find.byKey(const ValueKey('desktop-nav-advanced'));
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('desktop-nav-ackTier')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('desktop-nav-nodeEntries')),
+        findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('desktop-nav-sshHosts')),
+        findsOneWidget,
+      );
+      final logs = find.descendant(of: drawer, matching: find.byTooltip('日志'));
+      await tester.ensureVisible(logs);
+      await tester.tap(logs);
       await tester.pumpAndSettle();
       expect(find.text('暂无核心日志'), findsOneWidget);
       expect(find.text('连接设置'), findsNothing);

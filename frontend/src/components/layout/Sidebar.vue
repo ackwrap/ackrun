@@ -17,7 +17,6 @@ import {
   Route,
   ChevronDown,
   SquareTerminal,
-  Waypoints,
   X,
 } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
@@ -27,21 +26,13 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ toggle: []; close: [] }>();
 const route = useRoute();
-const ackTierPath = "/advanced/acktier";
 const activePath = computed(() =>
   route.path === "/control" ? "/" : route.path,
 );
-const advancedActive = computed(
-  () => route.path.startsWith("/advanced") && route.path !== ackTierPath,
-);
-const advancedOpen = ref(advancedActive.value);
-const expanded = computed(() => !props.collapsed || props.mobileOpen);
-const advancedVisible = computed(() => expanded.value && advancedOpen.value);
 const navigationTrack = ref<HTMLElement | null>(null);
 const selectionStyle = ref<CSSProperties | null>(null);
 const items = [
   [translate("控制面板"), LayoutDashboard, "/"],
-  [translate("异地组网"), Waypoints, ackTierPath],
   [translate("订阅管理"), RadioTower, "/subscriptions"],
   [translate("节点管理"), Network, "/nodes"],
   [translate("规则管理"), ListChecks, "/rules"],
@@ -54,6 +45,12 @@ const advancedItems = [
   [translate("节点入口"), Route, "/advanced/routing"],
   [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
 ] as const;
+const advancedActive = computed(() =>
+  advancedItems.some(([, , path]) => path === activePath.value),
+);
+const advancedOpen = ref(advancedActive.value);
+const expanded = computed(() => !props.collapsed || props.mobileOpen);
+const advancedVisible = computed(() => expanded.value && advancedOpen.value);
 
 watch(
   () => route.path,

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:ackwrap_desktop/acktier_api.dart';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
-import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_files.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_page.dart';
@@ -75,24 +74,18 @@ void main() {
   );
 
   testWidgets(
-    'advanced navigation opens local mesh and retries a failed start',
+    'local mesh retries a failed start and retains connection settings',
     (tester) async {
       final fixture = (await tester.runAsync(_Fixture.open))!;
+      final transport = fixture.connect();
       fixture
         ..configured = false
         ..failStart = true;
       _size(tester, const Size(1440, 850));
       try {
         await tester.pumpWidget(
-          AckwrapDesktopApp(
-            initialEndpoint: fixture.endpoint.toString(),
-            initialToken: _Fixture.token,
-            probe: (_) async =>
-                (address: null, milliseconds: null, details: null),
-          ),
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
-        await _tap(tester, find.byKey(const ValueKey('desktop-nav-advanced')));
-        await _tap(tester, find.byKey(const ValueKey('desktop-nav-ackTier')));
         await _wait(tester, find.text(strings.ackTierCenterUnconfigured));
         await _action(tester, strings.ackTierStart);
         await _enter(
@@ -147,6 +140,7 @@ void main() {
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
         await tester.runAsync(fixture.close);
       }
     },
@@ -161,15 +155,7 @@ void main() {
       _size(tester, const Size(430, 760));
       try {
         await tester.pumpWidget(
-          MaterialApp(
-            locale: desktopLocale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: supportedDesktopLocales,
-            builder: (_, child) => AckwrapToastHost(child: child!),
-            home: Scaffold(
-              body: AckTierPage(api: AckTierApi(transport), files: files),
-            ),
-          ),
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport), files: files)),
         );
         await _tap(
           tester,
@@ -474,6 +460,14 @@ class _Fixture {
     };
   }
 }
+
+Widget _meshWorkspace(AckTierPage page) => MaterialApp(
+  locale: desktopLocale,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: supportedDesktopLocales,
+  builder: (_, child) => AckwrapToastHost(child: child!),
+  home: Scaffold(body: page),
+);
 
 void _size(WidgetTester tester, Size size) {
   tester.view
