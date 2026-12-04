@@ -88,6 +88,12 @@ The tests use loopback and require TCP `9097` to be free. Run port-sharing cases
 
 Build local packages on x86_64 Linux with the [OpenWrt toolchain](../openwrt/README.md#build-locally). Run the amd64 checks before building ARM64.
 
+### Local backend artifacts
+
+`python build.py --target windows|linux|macos --arch amd64|arm64 --version <version>` builds a standalone backend with the embedded WebUI and the same pinned core as the repository's native build profile. Before starting it for a local desktop client, set `ACKWRAP_LISTEN_ADDR=127.0.0.1:18080`, `ACKWRAP_API_TOKEN` and `ACKWRAP_DATA_DIR`. Windows TUN requires the matching Wintun DLL and administrator rights; Linux TUN requires `/dev/net/tun` and network administration privileges; macOS TUN requires privileges to configure `utun` and routes. This build does not install a system service or modify system proxy settings.
+
+`python build.py --target android --arch arm64` uses `ANDROID_NDK_HOME` and targets API 24 or later. `python build.py --target ios --arch arm64` uses Xcode and the iPhoneOS SDK. Both output a library and its C header. The app calls `AckwrapStart` with its private data directory and receives a JSON object containing the loopback endpoint, session token and version or an error. Call `AckwrapStop` to shut down, and `AckwrapFreeString` on each non-null result. The library runs the Ackwrap API, store and embedded core in the host process. Mobile TUN requires a VPN host integration (`VpnService` / Packet Tunnel) and is currently rejected instead of attempting desktop system routing.
+
 ```sh
 python build.py --arch amd64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive
 python build.py --arch arm64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive --skip-checks

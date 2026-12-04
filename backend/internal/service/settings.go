@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -398,6 +399,9 @@ func (svc *SettingsService) SetInboundMode(mode string) error {
 	case "tun", "mixed", "tun_mixed":
 	default:
 		return fmt.Errorf("Run mode invalid")
+	}
+	if mode != "mixed" && (runtime.GOOS == "android" || runtime.GOOS == "ios") {
+		return errNativeMobileVPNRequired
 	}
 	logging.Info("settings.update", "Toggle running mode: %s,FakeIP: %t", mode, mode != "mixed")
 	return svc.setMode(svc.store.GetInboundMode(), mode, svc.store.SetInboundMode)

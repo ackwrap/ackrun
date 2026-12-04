@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"sync"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
@@ -18,7 +16,7 @@ type Store struct {
 }
 
 func Open(dbPath string) (*Store, error) {
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open(sqliteDriver, sqliteDataSource(dbPath, sqliteStoreOptions))
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}

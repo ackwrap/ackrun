@@ -26,6 +26,8 @@ import (
 // as the Ackwrap library because it does not serve the patched runtime APIs.
 var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
 
+var errNativeMobileVPNRequired = errors.New("TUN requires a native VPN service on this platform")
+
 type embeddedLibrary struct {
 	ruleContent *RouteRuleService
 }
@@ -166,6 +168,9 @@ func checkEmbeddedOptions(options option.Options) error {
 		return errors.New("Embedded core does not support custom network naming spaces or NTP writing system clocks")
 	}
 	for _, item := range options.Inbounds {
+		if item.Type == C.TypeTun && (runtime.GOOS == "android" || runtime.GOOS == "ios") {
+			return errNativeMobileVPNRequired
+		}
 		if inbound, ok := item.Options.(*option.HTTPMixedInboundOptions); ok && inbound.SetSystemProxy {
 			return errors.New("Do not take over system proxy settings from embedded core")
 		}

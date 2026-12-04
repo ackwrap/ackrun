@@ -19,7 +19,7 @@ func DisableDeviceProtectionForRepair(dbPath string) error {
 	} else if err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open(sqliteDriver, sqliteDataSource(dbPath, sqliteRepairOptions))
 	if err != nil {
 		return err
 	}

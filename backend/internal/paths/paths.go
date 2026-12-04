@@ -52,10 +52,20 @@ func Default() *Paths {
 	var binaryDir string
 	if env := os.Getenv("ACKWRAP_BINARY_DIR"); env != "" {
 		binaryDir = env
-	} else {
+	}
+	return newPaths(dataDir, binaryDir)
+}
+
+// ForDataDir constructs paths for an explicitly hosted backend without reading
+// process-wide environment overrides.
+func ForDataDir(dataDir string) *Paths {
+	return newPaths(dataDir, "")
+}
+
+func newPaths(dataDir, binaryDir string) *Paths {
+	if binaryDir == "" {
 		binaryDir = filepath.Join(dataDir, "bin")
 	}
-
 	binaryName := "sing-box"
 	if runtime.GOOS == "windows" {
 		binaryName = "sing-box.exe"

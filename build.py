@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import io
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from mobile import toolchain as mobile_toolchain
 from openwrt import toolchain
 
 
@@ -16,7 +18,9 @@ ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 BACKEND = ROOT / "backend"
 OPENWRT = ROOT / "openwrt"
-BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py"), "--openwrt"]
+NATIVE_BACKEND_GO = [sys.executable, str(BACKEND / "scripts" / "embedded-core.py")]
+BACKEND_GO = [*NATIVE_BACKEND_GO, "--openwrt"]
+NATIVE_TARGETS = {"windows": "windows", "linux": "linux", "macos": "darwin"}
 
 
 def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -38,16 +42,24 @@ def build_frontend() -> None:
     run([npm, "run", "build"], FRONTEND)
 
 
-def run_checks(env: dict[str, str]) -> None:
+def run_checks(env: dict[str, str], runner: list[str] = BACKEND_GO) -> None:
     for command in ("build", "test", "vet"):
-        run([*BACKEND_GO, command, "./..."], BACKEND, env)
+        run([*runner, command, "./..."], BACKEND, env)
 
 
-def build_binary(arch: str, version: str, output_dir: Path, env: dict[str, str]) -> Path:
-    output = output_dir / f"ackwrap-openwrt-{arch}"
+def build_binary(
+    arch: str,
+    version: str,
+    output_dir: Path,
+    env: dict[str, str],
+    target: str = "openwrt",
+) -> Path:
+    extension = ".exe" if target == "windows" else ""
+    output = output_dir / f"ackwrap-{target}-{arch}{extension}"
+    runner = BACKEND_GO if target == "openwrt" else NATIVE_BACKEND_GO
     run(
         [
-            *BACKEND_GO,
+            *runner,
             "build",
             "-trimpath",
             "-ldflags=-s -w "
@@ -59,8 +71,50 @@ def build_binary(arch: str, version: str, output_dir: Path, env: dict[str, str])
         BACKEND,
         env,
     )
-    toolchain.verify_binary(output, arch)
+    if target == "openwrt":
+        toolchain.verify_binary(output, arch)
+    else:
+        metadata = subprocess.check_output(["go", "version", "-m", str(output)], env=env, text=True)
+        settings = {tuple(line.split()) for line in metadata.splitlines() if line.startswith("\tbuild\t")}
+        if ("build", f"GOOS={NATIVE_TARGETS[target]}") not in settings or ("build", f"GOARCH={arch}") not in settings:
+            raise RuntimeError(f"{output} does not match {target}/{arch}")
     return output
+
+
+def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
+    mobile = args.target in mobile_toolchain.TARGETS
+    target_env = (
+        mobile_toolchain.go_environment(args.target, args.arch)
+        if mobile
+        else {"GOOS": NATIVE_TARGETS[args.target], "GOARCH": args.arch, "CGO_ENABLED": "0"}
+    )
+    build_frontend()
+    env = {**os.environ, "CGO_ENABLED": "0"}
+    if not args.skip_checks:
+        host_os, host_arch = subprocess.check_output(
+            ["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True
+        ).splitlines()
+        run_checks({**env, "GOOS": host_os, "GOARCH": host_arch}, NATIVE_BACKEND_GO)
+    env.update(target_env)
+    if mobile:
+        output_dir = output_dir / f"{args.target}-{args.arch}"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if mobile:
+        mode, filename = mobile_toolchain.TARGETS[args.target]
+        library = output_dir / filename
+        run(
+            [*NATIVE_BACKEND_GO, "build", "-trimpath", f"-buildmode={mode}",
+             "-ldflags=-s -w "
+             f"-X github.com/ackwrap/ackrun/internal/buildinfo.Version={args.version}",
+             "-o", str(library), "./cmd/mobile"],
+            BACKEND, env,
+        )
+        header = library.with_suffix(".h")
+        if not library.is_file() or not header.is_file():
+            raise RuntimeError("mobile build did not generate the library and C header")
+        print(f"Built {library}\nBuilt {header}")
+    else:
+        print(f"Built {build_binary(args.arch, args.version, output_dir, env, args.target)}")
 
 
 def executable_path(path: Path) -> bool:
@@ -223,11 +277,11 @@ def build_openwrt_packages(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build the Ackwrap binary and IPK for OpenWrt."
+        description="Build Ackwrap for OpenWrt, a native desktop, or an embedded mobile backend."
     )
     parser.add_argument(
         "--target",
-        choices=("openwrt",),
+        choices=("openwrt", *NATIVE_TARGETS, *mobile_toolchain.TARGETS),
         default="openwrt",
     )
     parser.add_argument("--arch", choices=tuple(toolchain.TARGETS), default="amd64")
@@ -242,6 +296,9 @@ def main() -> None:
     if shutil.which("go") is None:
         raise RuntimeError("go was not found in PATH")
     output_dir = args.output_dir.resolve()
+    if args.target != "openwrt":
+        build_native_backend(args, output_dir)
+        return
     with tempfile.TemporaryDirectory(prefix="ackwrap-openwrt-toolchain-") as directory:
         work = Path(directory)
         env = toolchain.go_environment(work, args.arch)

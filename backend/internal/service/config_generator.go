@@ -297,7 +297,7 @@ func (s *ConfigGeneratorService) currentGenerateRequest() (*model.ConfigGenerate
 	if req == nil {
 		req = &model.ConfigGenerateRequest{
 			DefaultOutbound: "direct",
-			InboundListen:   "0.0.0.0",
+			InboundListen:   defaultMixedListenAddress(),
 			InboundPort:     model.DefaultMixedInboundPort,
 			TUNIPv4Address:  defaultTUNIPv4Address,
 			TUNIPv6Address:  defaultTUNIPv6Address,
@@ -3517,7 +3517,7 @@ func writeActiveConfigMarker(p *paths.Paths, targetPath string) error {
 // generateInbounds 生成入站配置
 func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIPv4Address, tunIPv6Address string, nodeTargets ...*nodeServerBypass) ([]interface{}, error) {
 	if listen == "" {
-		listen = "0.0.0.0"
+		listen = defaultMixedListenAddress()
 	}
 	if port == 0 {
 		port = model.DefaultMixedInboundPort
@@ -3790,19 +3790,9 @@ func (s *ConfigGeneratorService) Preview(defaultOutbound string) (map[string]int
 }
 
 func (s *ConfigGeneratorService) previewRequest(defaultOutbound string) (*model.ConfigGenerateRequest, error) {
-	stored, err := s.loadConfigGenerateRequest()
+	stored, err := s.currentGenerateRequest()
 	if err != nil {
 		return nil, err
-	}
-	if stored == nil {
-		stored = &model.ConfigGenerateRequest{
-			DefaultOutbound: "direct",
-			InboundListen:   "0.0.0.0",
-			InboundPort:     model.DefaultMixedInboundPort,
-			TUNIPv4Address:  defaultTUNIPv4Address,
-			TUNIPv6Address:  defaultTUNIPv6Address,
-			LogLevel:        s.store.GetLogLevel(),
-		}
 	}
 	req := *stored
 	if defaultOutbound != "" {

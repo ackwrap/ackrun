@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -231,7 +232,7 @@ func (svc *ConfigService) GenerateDefault() error {
 			{
 				Type:       "mixed",
 				Tag:        "mixed-in",
-				Listen:     "0.0.0.0",
+				Listen:     defaultMixedListenAddress(),
 				ListenPort: model.DefaultMixedInboundPort,
 			},
 		},
@@ -284,6 +285,13 @@ func (svc *ConfigService) GenerateDefault() error {
 		Status: model.RuntimeStopped, Version: linkedCoreVersion(), CoreMode: "embedded",
 	})
 	return nil
+}
+
+func defaultMixedListenAddress() string {
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		return "127.0.0.1"
+	}
+	return "0.0.0.0"
 }
 
 func (svc *ConfigService) UpdateRules() (*model.ActionResponse, error) {

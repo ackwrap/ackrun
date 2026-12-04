@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -652,6 +653,9 @@ func (s *Store) GetInboundMode() string {
 	var mode string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'inbound.mode'`).Scan(&mode)
 	if err != nil {
+		if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+			return "mixed"
+		}
 		return "tun_mixed" // 默认 TUN + Mixed
 	}
 	return mode
