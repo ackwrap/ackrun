@@ -42,6 +42,10 @@ Joining does not advertise routes or publish the OpenWrt LAN. Ackwrap does
 not change firewall4 zones, forwarding, or NAT for mesh access; firewall4
 still controls access to router services.
 
+The sing-box TUN automatically bypasses traffic entering or routed through
+`acktier`, including member routes from custom IPv4 and IPv6 address pools.
+No manual interface exclusion is required.
+
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and
 disabled flow offload. Existing installations default to off. Stop the core

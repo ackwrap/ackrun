@@ -15,6 +15,7 @@ require (
 	github.com/pkg/sftp v1.13.11
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
+	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b
 	github.com/sagernet/sing v0.9.7-0.20261130041537-fdbcdfd4788f
 	github.com/sagernet/sing-box v1.14.7
 	github.com/sagernet/sing-tun v0.9.7-0.20261130044644-dcdf1d3ba7de
@@ -159,7 +160,6 @@ require (
 	github.com/sagernet/fswatch v0.1.2 // indirect
 	github.com/sagernet/gliderssh v0.3.4-0.20261023092853-e0cad6d28647 // indirect
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1 // indirect
-	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b // indirect
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.16 // indirect
 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261130041832-2a193a6e353e // indirect
 	github.com/sagernet/sing-mux v0.3.10-0.20261130041420-bc4e03cf6f04 // indirect

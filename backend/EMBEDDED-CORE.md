@@ -55,7 +55,7 @@ Existing configurations can use sing-box OpenVPN clients and servers, OpenConnec
 
 ## AckTier on OpenWrt, Linux, Windows, and macOS
 
-The OpenWrt package installs `kmod-tun` and `ip-full`. On other Linux installations, provide `/dev/net/tun` and root or `CAP_NET_ADMIN` permissions. Run Ackwrap as administrator on Windows with the matching `wintun.dll` beside the executable, or as root on macOS. Call `POST /api/v1/acktier/start` with a controller address and enrollment key.
+The OpenWrt package installs `kmod-tun` and `ip-full`. On other Linux installations, provide `/dev/net/tun`, nftables with FIB lookup support, and root or `CAP_NET_ADMIN` permissions. Run Ackwrap as administrator on Windows with the matching `wintun.dll` beside the executable, or as root on macOS. Call `POST /api/v1/acktier/start` with a controller address and enrollment key.
 
 ```json
 {
@@ -68,7 +68,7 @@ Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/ackt
 
 - AckTier reports `standalone` and uses its own OS adapter in every proxy mode. Linux and Windows name it `acktier` and macOS assigns a separate `utunN`.
 - Restarting, stopping, or switching modes in sing-box leaves the AckTier session and adapter running. Stop the mesh through the AckTier API. Shutting down Ackwrap closes both services.
-- sing-box excludes the legacy AckTier overlay prefixes and on Linux excludes traffic arriving from the AckTier interface. The Linux adapter installs assigned host addresses and routes to authorized member addresses; it rejects conflicts with existing routes. Host firewall policy still controls which local services accept peer connections. Advertised subnet routes and system MagicDNS are not installed.
+- sing-box excludes the legacy AckTier overlay prefixes. On Linux, it also bypasses traffic arriving from `acktier` or routed through it, including custom member addresses. The Linux adapter installs assigned host addresses and routes to authorized member addresses; it rejects conflicts with existing routes. Host firewall policy still controls which local services accept peer connections. Advertised subnet routes and system MagicDNS are not installed.
 
 ## Local Verification
 

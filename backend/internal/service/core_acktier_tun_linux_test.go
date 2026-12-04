@@ -4,7 +4,10 @@ package service
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,8 +16,10 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -51,7 +56,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	run("ip", "route", "add", "default", "via", "192.168.250.254")
 
 	ctx := t.Context()
-	control := testAckTierControl(t)
+	control, trustFile := testAckTierControl(t)
 	peerTransport, err := net.ListenPacket("udp4", "192.168.250.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +64,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	t.Cleanup(func() { _ = peerTransport.Close() })
 	peer := &acknet.Server{
 		Hostname: "peer", ControlURL: control.URL, CustomUDPConn: peerTransport, DisableDefaultBind: true,
+		StateDir: t.TempDir(), OwnerTrustFile: trustFile,
 	}
 	t.Cleanup(func() { _ = peer.Close() })
 	joinCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -82,7 +88,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 			"log":{"disabled":true},
 			"inbounds":[%s],
 			"outbounds":[{"type":"direct","tag":"direct"}],
-			"route":{"auto_detect_interface":true,"final":"direct"}
+			"route":{"auto_detect_interface":true,"rules":[{"inbound":"tun-in","ip_cidr":["10.77.77.0/24","fdab:abcd:77::/64"],"action":"reject"}],"final":"direct"}
 		}`, inbounds)
 		var err error
 		core, err = NewEmbeddedCore().New(ctx, []byte(config), nil)
@@ -121,7 +127,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 		t.Fatalf("starting sing-box changed the AckTier state: %+v", status)
 	}
 	status, err := svc.StartAckTier(joinCtx, acktier.Config{
-		ServerURL: control.URL, Hostname: "desktop", UDPListen: "0.0.0.0:0",
+		ServerURL: control.URL, Hostname: "desktop", UDPListen: "0.0.0.0:0", OwnerTrustFile: trustFile,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +135,15 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if status.Status != "running" || status.Mode != "standalone" || status.InterfaceName != acktier.InterfaceName {
 		t.Fatalf("unexpected AckTier status: %+v", status)
 	}
+	// A neighboring IP in the signed pool is not a member and therefore has
+	// no host route through AckTier. The core must still capture and reject it.
+	if conn, err := net.DialTimeout("tcp", "10.77.77.4:80", 3*time.Second); !errors.Is(err, syscall.ECONNREFUSED) {
+		if conn != nil {
+			_ = conn.Close()
+		}
+		t.Fatalf("non-member traffic no longer reaches the sing-box reject rule: %v", err)
+	}
+	checkAckTierForwardBypass(t, run, peerMap.Self.IPv4.String())
 	meshIndex := interfaceIndex(acktier.InterfaceName)
 	if meshIndex == firstCoreIndex {
 		t.Fatal("AckTier reused the sing-box TUN")
@@ -275,15 +290,88 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if _, err := net.InterfaceByName(acktier.InterfaceName); err == nil || svc.AckTierStatus().Status != "stopped" {
 		t.Fatal("stopping AckTier did not release its interface")
 	}
+	tables, err := exec.Command("nft", "list", "tables").Output()
+	if err != nil || strings.Contains(string(tables), "table inet ackwrap_acktier") {
+		t.Fatalf("the mesh bypass table was not released: %v", err)
+	}
 	_ = interfaceIndex("tun0")
 }
 
-func testAckTierControl(t *testing.T) *httptest.Server {
+func checkAckTierForwardBypass(t *testing.T, run func(string, ...string), target string) {
 	t.Helper()
+	// Check the packet at the kernel forward hook before AckTier evaluates ACLs.
+	run("sysctl", "-qw", "net.ipv4.ip_forward=1")
+	run("nft", "add", "table", "inet", "mesh_probe")
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "mesh_probe").Run() })
+	run("nft", "add", "chain", "inet", "mesh_probe", "forward", "{ type filter hook forward priority -1; }")
+	run("nft", "add", "rule", "inet", "mesh_probe", "forward", "oifname", acktier.InterfaceName,
+		"meta mark & 0x2027 == 0x2024", "udp dport 42424 counter drop")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := exec.CommandContext(ctx, "unshare", "-n", "sh", "-c", `echo ready; read -r start
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"mesh probe",(sys.argv[1],42424))' "$1"
+`, "mesh-probe", target)
+	stdin, err := client.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := client.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if client.ProcessState == nil {
+			_ = client.Process.Kill()
+			_ = client.Wait()
+		}
+	})
+	var ready [6]byte
+	if _, err := io.ReadFull(stdout, ready[:]); err != nil || string(ready[:]) != "ready\n" {
+		t.Fatalf("forwarding probe namespace did not start: %v", err)
+	}
+	pid := fmt.Sprint(client.Process.Pid)
+	run("ip", "link", "add", "mesh-lan", "type", "veth", "peer", "name", "mesh-client", "netns", pid)
+	run("ip", "addr", "add", "192.0.2.1/24", "dev", "mesh-lan")
+	run("ip", "link", "set", "mesh-lan", "up")
+	run("nsenter", "-t", pid, "-n", "ip", "addr", "add", "192.0.2.2/24", "dev", "mesh-client")
+	run("nsenter", "-t", pid, "-n", "ip", "link", "set", "mesh-client", "up")
+	run("nsenter", "-t", pid, "-n", "ip", "route", "add", "default", "via", "192.0.2.1")
+	if _, err := io.WriteString(stdin, "start\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := exec.Command("nft", "list", "chain", "inet", "mesh_probe", "forward").Output()
+	if err != nil || !strings.Contains(string(rules), "counter packets 1") {
+		t.Fatalf("forwarded mesh traffic did not bypass sing-box: %v %s", err, rules)
+	}
+}
+
+func testAckTierControl(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	networkID := fmt.Sprintf("%x", sha256.Sum256(pub))
+	trustFile := filepath.Join(t.TempDir(), "trust.json")
+	if err := os.WriteFile(trustFile, []byte(fmt.Sprintf(`{"publicKey":"%x","minimumVersion":1}`, pub)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overlay := types.Overlay{
+		IPv4Pool: netip.MustParsePrefix("10.77.77.0/24"),
+		IPv6Pool: netip.MustParsePrefix("fdab:abcd:77::/64"),
+	}
+	expires := time.Now().Add(time.Hour)
 	peers := map[string]types.PeerNode{
 		"desktop": {
 			ID: 1, Name: "desktop", Online: true,
-			IPv4: netip.MustParseAddr("100.64.0.2"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::2"),
+			IPv4: netip.MustParseAddr("10.77.77.2"), IPv6: netip.MustParseAddr("fdab:abcd:77::2"),
 			ApprovedRoutes: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 		},
 		"peer": {
@@ -293,18 +381,44 @@ func testAckTierControl(t *testing.T) *httptest.Server {
 				netip.MustParsePrefix("0.0.0.0/0"),
 				netip.MustParsePrefix("::/0"),
 			},
-			IPv4: netip.MustParseAddr("100.64.0.3"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::3"),
+			IPv4: netip.MustParseAddr("10.77.77.3"), IPv6: netip.MustParseAddr("fdab:abcd:77::3"),
 		},
 	}
 	var mu sync.Mutex
 	var notify sync.Once
 	registered := make(chan struct{})
 	getMap := func(name string, revision uint64) types.NetMap {
-		nm := types.NetMap{Revision: revision, Self: peers[name]}
-		for other, peer := range peers {
-			if other != name && peer.NodeKey != (types.PublicKey{}) {
+		nm := types.NetMap{Revision: revision, Self: peers[name], OwnerNetworkID: networkID}
+		type member struct {
+			ID      types.NodeID    `json:"id"`
+			NodeKey types.PublicKey `json:"nodeKey"`
+			Name    string          `json:"name"`
+			IPv4    netip.Addr      `json:"ipv4"`
+			IPv6    netip.Addr      `json:"ipv6"`
+			Routes  []netip.Prefix  `json:"routes,omitempty"`
+		}
+		var members []member
+		for _, other := range []string{"desktop", "peer"} {
+			peer := peers[other]
+			if peer.NodeKey.IsZero() {
+				continue
+			}
+			members = append(members, member{peer.ID, peer.NodeKey, peer.Name, peer.IPv4, peer.IPv6, peer.ApprovedRoutes})
+			if other != name {
 				nm.Peers = append(nm.Peers, peer)
 			}
+		}
+		all := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
+		payload, err := json.Marshal(map[string]any{
+			"networkId": networkID, "version": len(members), "expiresAt": expires,
+			"overlay": overlay, "members": members,
+			"packetFilter": []types.FilterRule{{Action: types.FilterAccept, SrcPrefixes: all, DstPrefixes: all}},
+		})
+		if err != nil {
+			panic(err)
+		}
+		nm.OwnerAuthorization = &types.OwnerAuthorization{
+			Payload: payload, Signature: ed25519.Sign(key, append([]byte("AckTier owner authorization v1\x00"), payload...)),
 		}
 		return nm
 	}
@@ -364,5 +478,5 @@ func testAckTierControl(t *testing.T) *httptest.Server {
 		}
 	}))
 	t.Cleanup(server.Close)
-	return server
+	return server, trustFile
 }

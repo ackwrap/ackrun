@@ -20,8 +20,9 @@ func prepareUnderlay(dialer net.Dialer) (net.Dialer, func() error, error) {
 }
 
 type linuxPacketDevice struct {
-	file   *os.File
-	status func() client.StatusResponse
+	file        *os.File
+	status      func() client.StatusResponse
+	closeBypass func() error
 }
 
 func openStandalonePacketDevice(status func() client.StatusResponse) (client.PacketDevice, error) {
@@ -52,7 +53,16 @@ func openStandalonePacketDevice(status func() client.StatusResponse) (client.Pac
 		}
 		return nil, errors.New("Could not create Linux TUN card for AckTier")
 	}
-	return &linuxPacketDevice{file: os.NewFile(uintptr(fd), path), status: status}, nil
+	file := os.NewFile(uintptr(fd), path)
+	iface, err := net.InterfaceByName(InterfaceName)
+	if err != nil {
+		return nil, errors.Join(errors.New("Could not locate the dedicated AckTier interface"), file.Close())
+	}
+	closeBypass, err := installMeshBypass(iface.Index)
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return &linuxPacketDevice{file: file, status: status, closeBypass: closeBypass}, nil
 }
 
 func (*linuxPacketDevice) Name() string { return InterfaceName }
@@ -80,10 +90,11 @@ func (d *linuxPacketDevice) WritePacket(packet []byte) error {
 }
 
 func (d *linuxPacketDevice) Close() error {
-	if err := d.file.Close(); !errors.Is(err, os.ErrClosed) {
-		return err
+	err := d.file.Close()
+	if errors.Is(err, os.ErrClosed) {
+		err = nil
 	}
-	return nil
+	return errors.Join(err, d.closeBypass())
 }
 
 func configureStandaloneCard(name string, self types.PeerNode) error {
