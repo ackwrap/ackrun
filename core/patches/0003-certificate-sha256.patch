@@ -43,10 +43,10 @@ index 36584f9cf55292c3b06245517a6f415622dec0ab..2cfb2b17b22dbd194282b4b70484c5a7
  	if err != nil {
  		return appleSessionConfig{}, err
 diff --git a/common/tls/apple_client_platform.go b/common/tls/apple_client_platform.go
-index 1eb0ccf64751ad7b784c5fcb58ba49753217e627..3d25fd8147176d4f2ed989585f9d380137fa25e9 100644
+index 462780ee6e63ce633b951f77a771c9f816688b5e..ec35d259c1f1580aa8a417ee223161ffa93b01e1 100644
 --- a/common/tls/apple_client_platform.go
 +++ b/common/tls/apple_client_platform.go
-@@ -138,6 +138,14 @@ func (c *appleClientConfig) ClientHandshake(ctx context.Context, conn net.Conn)
+@@ -136,6 +136,14 @@ func (c *appleClientConfig) ClientHandshake(ctx context.Context, conn net.Conn)
  			return nil, err
  		}
  	}
@@ -62,10 +62,10 @@ index 1eb0ccf64751ad7b784c5fcb58ba49753217e627..3d25fd8147176d4f2ed989585f9d3801
  	return &appleTLSConn{
  		rawConn: conn,
 diff --git a/common/tls/reality_client.go b/common/tls/reality_client.go
-index af64ef6f29096770df63eee3b5fb13b43636ec18..f02f2970b3fcec2eb6d6e005a27e01f7d8f66e7e 100644
+index c280e4900134da0d19c6c41ec1b623de36d8f880..92a1beb6a85a363bfa6a1e6e22523921a54a3b1b 100644
 --- a/common/tls/reality_client.go
 +++ b/common/tls/reality_client.go
-@@ -56,6 +56,9 @@ func NewRealityClient(ctx context.Context, logger logger.ContextLogger, serverAd
+@@ -54,6 +54,9 @@ func NewRealityClient(ctx context.Context, logger logger.ContextLogger, serverAd
  }
  
  func newRealityClient(ctx context.Context, logger logger.ContextLogger, serverAddress string, options option.OutboundTLSOptions, allowEmptyServerName bool) (Config, error) {
@@ -76,7 +76,7 @@ index af64ef6f29096770df63eee3b5fb13b43636ec18..f02f2970b3fcec2eb6d6e005a27e01f7
  		return nil, E.New("uTLS is required by reality client")
  	}
 diff --git a/common/tls/std_client.go b/common/tls/std_client.go
-index 80fa6cb284f795572fe7649f5a9dd8008b958e08..235afc26567707d13bc4d4997891afcb1a169562 100644
+index 64a6e30223f9e03b3e817137975e06c4e99fd605..339b4aafa1aed7dedfd7cf579a367b2c8f10fb57 100644
 --- a/common/tls/std_client.go
 +++ b/common/tls/std_client.go
 @@ -7,6 +7,7 @@ import (
@@ -107,17 +107,7 @@ index 80fa6cb284f795572fe7649f5a9dd8008b958e08..235afc26567707d13bc4d4997891afcb
  		if len(options.Certificate) > 0 || options.CertificatePath != "" {
  			return nil, E.New("certificate_public_key_sha256 is conflict with certificate or certificate_path")
  		}
-@@ -276,6 +288,9 @@ func verifyConnection(rootCAs *x509.CertPool, timeFunc func() time.Time, serverN
- }
- 
- func VerifyPublicKeySHA256(knownHashValues [][]byte, rawCerts [][]byte) error {
-+	if len(rawCerts) == 0 {
-+		return E.New("missing remote certificate")
-+	}
- 	leafCertificate, err := x509.ParseCertificate(rawCerts[0])
- 	if err != nil {
- 		return E.Cause(err, "failed to parse leaf certificate")
-@@ -293,3 +308,29 @@ func VerifyPublicKeySHA256(knownHashValues [][]byte, rawCerts [][]byte) error {
+@@ -296,3 +308,29 @@ func VerifyPublicKeySHA256(knownHashValues [][]byte, rawCerts [][]byte) error {
  	}
  	return E.New("unrecognized remote public key: ", base64.StdEncoding.EncodeToString(hashValue[:]))
  }
@@ -233,10 +223,10 @@ index 5fc89959fcef77d7e608092fffa3a4ba22bb3923..f8a3433420d5d9d868d3e11f3c06e5e7
  		timeFunc:                   ntp.TimeFuncFromContext(ctx),
  		store:                      validated.Store,
 diff --git a/common/tls/utls_client.go b/common/tls/utls_client.go
-index 16d0352d08a52df6ba3021f3fa83656c285edeb7..4d5726928fdf9ffdeed2ae36aca0cfb36f5b172e 100644
+index 73444b606aeab40cb546005ba597cc2fb36b5d72..e7e1c607e558adab4f73b764a468b8ec1d749e9e 100644
 --- a/common/tls/utls_client.go
 +++ b/common/tls/utls_client.go
-@@ -209,7 +209,18 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
+@@ -231,7 +231,18 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
  			return nil, E.New("disable_sni is unsupported in reality")
  		}
  	}

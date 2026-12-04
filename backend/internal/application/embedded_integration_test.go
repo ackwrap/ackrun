@@ -25,6 +25,7 @@ import (
 )
 
 func TestEmbeddedApplicationLifecycle(t *testing.T) {
+	const coreVersion = "1.14.7"
 	dataDir := t.TempDir()
 	t.Setenv("ACKWRAP_DATA_DIR", dataDir)
 	legacyDir := filepath.Join(dataDir, "unusable-legacy-bin")
@@ -89,7 +90,7 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &status); err != nil {
 			t.Fatal(err)
 		}
-		if status.Status != model.RuntimeRunning || status.CoreMode != "embedded" || status.Version != "1.14.4" ||
+		if status.Status != model.RuntimeRunning || status.CoreMode != "embedded" || status.Version != coreVersion ||
 			status.ProxyPort != mixedPort || status.CoreUptimeSeconds == nil || strings.Contains(body, `"pid"`) {
 			t.Fatalf("unexpected running status: %+v", status)
 		}
@@ -140,7 +141,7 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	}
 	var installed model.InstallStateResponse
 	if body := request(http.MethodGet, "/installer/sing-box", http.StatusOK); json.Unmarshal([]byte(body), &installed) != nil ||
-		installed.Status != model.InstallDone || installed.Version != "1.14.4" {
+		installed.Status != model.InstallDone || installed.Version != coreVersion {
 		t.Fatal("compatibility status did not report the linked core")
 	}
 	request(http.MethodPost, "/installer/sing-box/install", http.StatusConflict)

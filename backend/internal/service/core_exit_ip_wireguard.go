@@ -236,6 +236,7 @@ type borrowedExitIPWireGuard struct {
 
 func (endpoint borrowedExitIPWireGuard) Tag() string   { return endpoint.tag }
 func (borrowedExitIPWireGuard) Dependencies() []string { return nil }
+func (borrowedExitIPWireGuard) IsEndpoint()            {}
 func (borrowedExitIPWireGuard) Start(adapter.StartStage, *adapter.Scope) error {
 	return nil
 }

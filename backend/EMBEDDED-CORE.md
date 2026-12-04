@@ -12,14 +12,14 @@ Ackwrap Server runs sing-box in process. Mixed, TUN, and TUN + Mixed describe in
 | Interface exclusions, LAN device rules, device DNS redirection, and persistent device protection | Router-only | Router-only | Enabled according to nftables and system capabilities |
 | System DNS | Configure and verify Wintun DNS | Temporarily register the embedded TUN DNS resolver | dnsmasq takeover and restoration |
 
-`GET /api/v1/runtime/network` checks active TUN interfaces and IPv4/IPv6 addresses. Its `system_dns` field checks Wintun DNS on Windows and the default resolver on macOS. macOS registers a session-scoped resolver after confirming a TUN DNS response in automatic route mode. Stopping the core or exiting clears it. Disabling TUN DNS, setting `dns_address`, or using a `type: local` upstream preserves the system resolver. Test firewall behavior, routes, and traffic separately. See the [pinned TUN configuration](https://github.com/sagernet/sing-box/blob/v1.14.4/docs/configuration/inbound/tun.md) and [Apple SystemConfiguration](https://developer.apple.com/documentation/systemconfiguration/scdynamicstoreaddtemporaryvalue(_:_:_:)).
+`GET /api/v1/runtime/network` checks active TUN interfaces and IPv4/IPv6 addresses. Its `system_dns` field checks Wintun DNS on Windows and the default resolver on macOS. macOS registers a session-scoped resolver after confirming a TUN DNS response in automatic route mode. Stopping the core or exiting clears it. Disabling TUN DNS, setting `dns_address`, or using a `type: local` upstream preserves the system resolver. Test firewall behavior, routes, and traffic separately. See the [pinned TUN configuration](https://github.com/sagernet/sing-box/blob/v1.14.7/docs/configuration/inbound/tun.md) and [Apple SystemConfiguration](https://developer.apple.com/documentation/systemconfiguration/scdynamicstoreaddtemporaryvalue(_:_:_:)).
 
 Manage local protection through `GET/PUT /api/v1/settings/local-traffic-protection`. Writes require a loopback request. Protection persists through reloads, restarts, and crashes until TUN is verified or the user explicitly stops the core or disables protection. LAN exceptions cover private, link-local, and discovery addresses, excluding FakeIP and ordinary DNS ports. Windows permits the backend's upstream connections. macOS permits only configured proxy upstreams and rejects enabling protection if PF cannot be verified. On macOS, persistence applies during the same system boot. If the backend cannot start, run `ackwrap network-repair --force-reset` with the same data directory to release protection.
 
 ## Migration Boundaries
 
 1. The SSR prototype at `60829f6` verified protocol registration and UDP domain handling. Production links the full patch stack.
-2. The [build script](scripts/embedded-core.py) archives upstream `c005f353` (`v1.14.4`) and applies [the patch series](../core/patches/series) in a temporary directory. The Go workspace inherits the `sing-vmess` replacement. Local, CI, and OpenWrt builds use this entry point.
+2. The [build script](scripts/embedded-core.py) archives upstream `36c518d` (`v1.14.7`) and applies [the patch series](../core/patches/series) in a temporary directory. The Go workspace inherits the `sing-vmess` replacement. Local, CI, and OpenWrt builds use this entry point.
 3. [Core lifecycle](internal/service/singbox.go) uses `Box.Start/Close`. Validation and startup use the same candidate bytes. Safe startup failures restore the old instance and preserve the active file. Readiness requires network ownership, enabled DNS takeover, and node exposure synchronization. Connections can be interrupted during reload.
 4. REST and WebSocket paths remain compatible. Runtime reports `core_mode: embedded` and instance uptime. Traffic counters and logs come from the instance. The legacy installation GET returns the pinned version and POST returns HTTP 409. Old data and binaries are retained.
 5. Library validation covers generated, active, and protected configurations. Geo SRS compilation, validation, and `geoip-private` decompilation run in process. Candidate validation opens no listeners or TUN interface. SRS replacement follows successful validation.
@@ -49,7 +49,7 @@ Base tags are `with_acme`, `with_clash_api`, `with_dhcp`, `with_gvisor`, `with_q
 
 OpenWrt adds `with_musl,with_naive_outbound,with_openconnect,with_openvpn,with_tailscale,netgo,osusergo`. Use Clang 20, LLD 20, and the matching OpenWrt 23.05.5 musl sysroot. Cronet is statically linked on both architectures. LLD 18 can link a binary with broken Cronet relocations, so also run a loopback test. Ordinary development builds omit Cronet.
 
-[NaiveProxy](https://github.com/SagerNet/sing-box/blob/v1.14.4/docs/configuration/outbound/naive.md) requires normal TLS certificate verification and does not support plaintext, custom ALPN, uTLS, or certificate and public-key SHA-256 pinning through Cronet. Ackwrap rejects incompatible pinning during validation.
+[NaiveProxy](https://github.com/SagerNet/sing-box/blob/v1.14.7/docs/configuration/outbound/naive.md) requires normal TLS certificate verification and does not support plaintext, custom ALPN, uTLS, or certificate and public-key SHA-256 pinning through Cronet. Ackwrap rejects incompatible pinning during validation.
 
 Existing configurations can use sing-box OpenVPN clients and servers, OpenConnect clients, and Tailscale endpoints. Import formats are unchanged. Tailscale `ssh_server`, OpenConnect `wrapper_path`, endpoint `netns` or `protect_path`, `experimental.debug`, custom namespaces, system proxy takeover, and NTP writes to the system clock are rejected. CCM, OCM, Cloudflared, and USB/IP are outside the packaged VPN feature set. Validate custom configurations before upgrading. Review GPLv3 combined distribution, corresponding source, and notices including Cronet before redistribution.
 
@@ -72,7 +72,7 @@ Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/ackt
 
 ## Local Verification
 
-Use Go 1.26.3+, Python 3.10+, Git, and Node.js 22. Run from the repository root with temporary data and synthetic peers.
+Use Go 1.27.4+, Python 3.10+, Git, and Node.js 22. Run from the repository root with temporary data and synthetic peers.
 
 ```sh
 git submodule update --init -- sing-box acktier

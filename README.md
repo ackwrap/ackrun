@@ -183,7 +183,7 @@ Go service (Gin)
 
 ### Validate
 
-Builds require Go 1.26.3+, Python 3.10+, and the initialized `sing-box` and `acktier` submodules.
+Builds require Go 1.27.4+, Python 3.10+, and the initialized `sing-box` and `acktier` submodules.
 See the [embedded-core migration and acceptance plan](backend/EMBEDDED-CORE.md).
 
 ```bash
