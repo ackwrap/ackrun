@@ -72,10 +72,22 @@ export function ackTierWorkbenchBridge(
       source: translate("保存后，下次启动组网时生效。"),
       groups: [
         {
-          labelKey: "navConfig",
+          label: locale === "en" ? "Connection settings" : "连接参数",
           fields: [
-            { key: "server_url", labelKey: "lblServerUrl", type: "url" },
-            { key: "hostname", labelKey: "lblHostname" },
+            {
+              key: "server_url",
+              label: locale === "en" ? "Control server URL" : "控制中心地址",
+              placeholder: "https://mesh.example.com",
+              type: "url",
+            },
+            {
+              key: "hostname",
+              label: locale === "en" ? "Device hostname" : "本机设备名称",
+              placeholder:
+                locale === "en"
+                  ? "Use system hostname when blank"
+                  : "留空默认使用系统主机名",
+            },
           ],
         },
       ],
