@@ -33,7 +33,7 @@ func (h *CoreHandler) SaveAckTierPreferences(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 	var request struct {
 		ServerURL          string   `json:"server_url"`
-		Hostname           string   `json:"hostname"`
+		Hostname           *string  `json:"hostname"`
 		UDPListen          *string  `json:"udp_listen"`
 		TLSCAFile          *string  `json:"tls_ca_file"`
 		AllowInsecureHTTP  *bool    `json:"allow_insecure_http"`
@@ -53,7 +53,9 @@ func (h *CoreHandler) SaveAckTierPreferences(c *gin.Context) {
 	}
 	preferences := current
 	preferences.ServerURL = request.ServerURL
-	preferences.Hostname = request.Hostname
+	if request.Hostname != nil {
+		preferences.Hostname = *request.Hostname
+	}
 	if request.UDPListen != nil {
 		preferences.UDPListen = *request.UDPListen
 	}
@@ -79,7 +81,11 @@ func (h *CoreHandler) SaveAckTierPreferences(c *gin.Context) {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return
 	}
-	saved, err := h.singbox.SaveAckTierPreferences(preferences, request.UDPListen != nil)
+	saved, err := h.singbox.SaveAckTierPreferences(c.Request.Context(), preferences, request.UDPListen != nil, request.Hostname != nil)
+	if errors.Is(err, service.ErrAckTierHostnameSync) {
+		writeAckTierError(c, http.StatusBadGateway, "ACKTIER_HOSTNAME_SYNC_FAILED", err.Error())
+		return
+	}
 	if err != nil {
 		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_CONFIG_FAILED", "Could not save AckTier preferences")
 		return

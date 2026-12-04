@@ -16,6 +16,8 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
+var ErrAckTierHostnameSync = errors.New("AckTier preferences were saved, but the running device name could not be synchronized")
+
 func boolPtr(v bool) *bool { return &v }
 
 func (svc *SingboxService) AckTierOverview() acktier.Overview {
@@ -47,6 +49,9 @@ func (svc *SingboxService) AckTierPreferences() (acktier.Preferences, error) {
 	if err != nil {
 		return preferences, err
 	}
+	if preferences.ServerURL == "" && svc.ackTier != nil {
+		preferences.ServerURL = svc.ackTier.ActiveServerURL()
+	}
 	preferences.EnableUPnP = boolPtr(preferences.UPnPEnabled())
 	preferences.EnableLANDiscovery = boolPtr(preferences.LANDiscoveryEnabled())
 	preferences.RelayMode = preferences.EffectiveRelayMode()
@@ -69,7 +74,7 @@ func (svc *SingboxService) readStoredAckTierPreferences() (acktier.Preferences, 
 	return preferences, err
 }
 
-func (svc *SingboxService) SaveAckTierPreferences(preferences acktier.Preferences, updateUDP bool) (acktier.Preferences, error) {
+func (svc *SingboxService) SaveAckTierPreferences(ctx context.Context, preferences acktier.Preferences, updateUDP, updateHostname bool) (acktier.Preferences, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	current, err := svc.readStoredAckTierPreferences()
@@ -80,8 +85,23 @@ func (svc *SingboxService) SaveAckTierPreferences(preferences acktier.Preference
 	if !updateUDP {
 		preferences.UDPListen = current.UDPListen
 	}
+	if !updateHostname {
+		preferences.Hostname = current.Hostname
+	}
 	if err := svc.writeAckTierPreferences(preferences); err != nil {
 		return current, err
+	}
+	if updateHostname && svc.ackTier != nil {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		changed, err := svc.ackTier.UpdateHostname(ctx, preferences.Hostname)
+		if err != nil {
+			logging.Error("core.acktier", "%s", ErrAckTierHostnameSync)
+			return preferences, ErrAckTierHostnameSync
+		}
+		if changed {
+			logging.Info("core.acktier", "AckTier device name updated without restarting")
+		}
 	}
 	return svc.AckTierPreferences()
 }

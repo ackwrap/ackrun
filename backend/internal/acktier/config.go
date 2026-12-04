@@ -102,6 +102,7 @@ func (p *Preferences) Validate() error {
 	if len(p.Hostname) > 253 || strings.ContainsAny(p.Hostname, "\r\n\x00") {
 		return errors.New("AckTier hostname is invalid")
 	}
+	p.Hostname = types.NormalizeHostname(p.Hostname)
 	if err := validateNetworkOptions(p.TLSCAFile, p.RelayMode, p.RelayMaxMbps); err != nil {
 		return err
 	}
@@ -130,6 +131,7 @@ func (p *Preferences) Validate() error {
 
 type Overview struct {
 	DaemonRunning bool                     `json:"daemonRunning"`
+	SelfHostname  string                   `json:"selfHostname,omitempty"`
 	Status        *client.StatusResponse   `json:"status,omitempty"`
 	Mesh          *client.MeshStatusReport `json:"mesh,omitempty"`
 }

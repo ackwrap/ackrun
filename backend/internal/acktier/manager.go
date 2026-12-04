@@ -14,8 +14,10 @@ import (
 )
 
 type meshSession struct {
-	node  *client.Node
-	close func() error
+	node                *client.Node
+	close               func() error
+	hostname            string
+	hostnameSyncPending bool
 }
 
 type Manager struct {

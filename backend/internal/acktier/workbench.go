@@ -20,7 +20,7 @@ func (m *Manager) Overview() Overview {
 	node := m.session.node
 	status := node.Status()
 	if !status.NetworkAuthorized || status.NetworkError != "" {
-		return Overview{DaemonRunning: true, Status: &client.StatusResponse{
+		return Overview{DaemonRunning: true, SelfHostname: m.session.hostname, Status: &client.StatusResponse{
 			State: "WaitingForControl", TUNName: status.TUNName,
 		}}
 	}
@@ -32,7 +32,29 @@ func (m *Manager) Overview() Overview {
 		status.Peers[i].DirectAddr = ""
 	}
 	mesh := node.MeshStatus()
-	return Overview{DaemonRunning: true, Status: &status, Mesh: &mesh}
+	return Overview{DaemonRunning: true, SelfHostname: m.session.hostname, Status: &status, Mesh: &mesh}
+}
+
+// UpdateHostname applies a saved name to the existing session, if any.
+// The caller serializes updates with start and stop.
+func (m *Manager) UpdateHostname(ctx context.Context, hostname string) (bool, error) {
+	hostname = deviceHostname(hostname)
+	m.mu.Lock()
+	session := m.session
+	if session == nil || (session.hostname == hostname && !session.hostnameSyncPending) {
+		m.mu.Unlock()
+		return false, nil
+	}
+	m.mu.Unlock()
+
+	err := session.node.SetHostname(ctx, hostname)
+	m.mu.Lock()
+	session.hostnameSyncPending = err != nil
+	if err == nil {
+		session.hostname = hostname
+	}
+	m.mu.Unlock()
+	return err == nil, err
 }
 
 func (m *Manager) authorizedNode() (*client.Node, error) {

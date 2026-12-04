@@ -10,7 +10,7 @@ import type {
   TransportListeners,
 } from "@acktier-openwrt/client.js";
 import { automaticListenAddress } from "@acktier-openwrt/client.js";
-import { request } from "./api";
+import { ApiRequestError, request } from "./api";
 import { translate } from "./i18n";
 import {
   buildAckTierConfigGroups,
@@ -126,7 +126,14 @@ export function ackTierWorkbenchBridge(
       serverUrl: String(values?.server_url ?? ""),
       hostname: String(values?.hostname ?? ""),
     }),
-    overview: () => request<Overview>("/acktier/overview"),
+    overview: async () => {
+      const overview = await request<Overview & { selfHostname?: string }>(
+        "/acktier/overview",
+      );
+      const { status, selfHostname } = overview;
+      if (!selfHostname || !status || !("state" in status)) return overview;
+      return { ...overview, status: { ...status, selfName: selfHostname } };
+    },
     ping: (target) =>
       request<PingResult>("/acktier/ping", {
         method: "POST",
@@ -141,7 +148,10 @@ export function ackTierWorkbenchBridge(
     logs: (limit) => request<{ logs: string }>(`/acktier/logs?limit=${limit}`),
     configuration: {
       title: translate("组网配置"),
-      source: translate("保存后，下次启动组网时生效。"),
+      source:
+        locale === "en"
+          ? "Saving the device name syncs it to mesh peers without a restart. Other settings apply the next time mesh networking starts."
+          : "设备名称保存后同步到组网节点，无需重启；其他设置在下次启动组网时生效。",
       backup: true,
       backupName: "acktier-preferences",
       groups: buildAckTierConfigGroups(locale),
@@ -159,10 +169,21 @@ export function ackTierWorkbenchBridge(
         };
       },
       save: async (values) => {
-        await request<AckTierPreferences>("/acktier/preferences", {
-          method: "PUT",
-          body: JSON.stringify(normalizeAckTierPreferencesPayload(values)),
-        });
+        try {
+          await request<AckTierPreferences>("/acktier/preferences", {
+            method: "PUT",
+            body: JSON.stringify(normalizeAckTierPreferencesPayload(values)),
+          });
+        } catch (cause) {
+          if (
+            locale === "zh" &&
+            cause instanceof ApiRequestError &&
+            cause.code === "ACKTIER_HOSTNAME_SYNC_FAILED"
+          ) {
+            return { error: "设置已保存，但设备名称未能同步到中心，请重试。" };
+          }
+          throw cause;
+        }
       },
     },
   };

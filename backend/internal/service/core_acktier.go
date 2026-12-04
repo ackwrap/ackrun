@@ -34,14 +34,21 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 	if svc.closing.Load() {
 		return svc.AckTierStatus(), ErrAckTierShuttingDown
 	}
-	preferences, err := svc.AckTierPreferences()
+	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
 	}
 	if err := svc.prepareAckTierConfig(&cfg, preferences); err != nil {
 		return svc.AckTierStatus(), err
 	}
-	return svc.ackTier.Start(ctx, cfg)
+	status, err := svc.ackTier.Start(ctx, cfg)
+	if err == nil && preferences.ServerURL == "" {
+		if serverURL := svc.ackTier.ActiveServerURL(); serverURL != "" {
+			preferences.ServerURL = serverURL
+			_ = svc.writeAckTierPreferences(preferences)
+		}
+	}
+	return status, err
 }
 
 func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, error) {

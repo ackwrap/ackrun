@@ -27,6 +27,12 @@ function bindClientRef(instance: Element | ComponentPublicInstance | null) {
   topbarInnerEl.value =
     root?.querySelector<HTMLElement>(".topbar-inner") ?? null;
   topbarHostEl.value = root?.querySelector<HTMLElement>(".topbar") ?? null;
+  const trustInput = root?.querySelector<HTMLTextAreaElement>(
+    `textarea[placeholder*='"ownerPublicKey"']`,
+  );
+  if (trustInput) {
+    trustInput.placeholder = '{"publicKey":"…","minimumVersion":1}';
+  }
 }
 
 const capabilities = {
@@ -561,6 +567,15 @@ onMounted(async () => {
   font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--text-secondary);
+}
+
+.acktier-workbench
+  .cockpit-root
+  .cockpit-dialog
+  .dialog-inner
+  > .field-textarea {
+  width: calc(100% - 40px);
+  resize: vertical;
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-footer {

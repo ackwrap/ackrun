@@ -20,6 +20,17 @@ import (
 
 const meshMTU = 1280
 
+func deviceHostname(name string) string {
+	if name = types.NormalizeHostname(name); name != "" {
+		return name
+	}
+	name, _ = os.Hostname()
+	if name = types.NormalizeHostname(name); name != "" {
+		return name
+	}
+	return "acktier-node"
+}
+
 func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer net.Dialer) (*meshSession, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -125,11 +136,12 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	// Keep the host's default routing under Ackwrap. This clears local exit
 	// selection and route advertisements without changing signed route grants.
+	hostname := deviceHostname(cfg.Hostname)
 	nm, err := node.Up(joinCtx, client.UpOptions{
 		ServerURL:         cfg.ServerURL,
 		AuthKey:           cfg.AuthKey,
 		EnrollmentTrust:   cfg.EnrollmentTrust,
-		Hostname:          cfg.Hostname,
+		Hostname:          hostname,
 		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
 		AdvertisedRoutes:  []netip.Prefix{},
 		ExitNode:          "none",
@@ -158,5 +170,5 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	if err := configureStandaloneCard(status.TUNName, nm.Self); err != nil {
 		return nil, errors.Join(err, closeNode())
 	}
-	return &meshSession{node: node, close: closeNode}, nil
+	return &meshSession{node: node, close: closeNode, hostname: hostname}, nil
 }

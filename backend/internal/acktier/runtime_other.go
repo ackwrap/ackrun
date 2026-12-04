@@ -26,6 +26,8 @@ func (*Manager) Stop() error { return nil }
 
 func (*Manager) Overview() Overview { return Overview{} }
 
+func (*Manager) UpdateHostname(context.Context, string) (bool, error) { return false, nil }
+
 func (*Manager) Ping(context.Context, string) (*client.PingResult, error) {
 	return nil, ErrUnsupported
 }
