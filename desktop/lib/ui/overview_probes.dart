@@ -241,6 +241,13 @@ class _ProbeCardState extends State<_ProbeCard> {
         available.firstOrNull;
     final address = main?.address;
     final ipv6 = address?.contains(':') == true;
+    final secondaryIPv6 = address == null || ipv6
+        ? null
+        : _results[DashboardProbeTarget.ipv6]?.address ??
+              available
+                  .where((result) => result.address!.contains(':'))
+                  .firstOrNull
+                  ?.address;
     final waiting = _loading || _results.length < _ipSources.length;
     final ipSb = _results[DashboardProbeTarget.ipSb];
     final details = address != null && ipSb?.address == address
@@ -253,7 +260,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         ? details!.summary
         : strings.placeOfBelongingNotCurrentlyAvailable;
     final hero = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 112),
+      constraints: BoxConstraints(minHeight: secondaryIPv6 == null ? 112 : 80),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         child: Column(
@@ -351,6 +358,35 @@ class _ProbeCardState extends State<_ProbeCard> {
           ],
         ),
       ),
+      if (secondaryIPv6 != null)
+        Tooltip(
+          message: strings.clickCopyIp(secondaryIPv6, 'IPv6'),
+          excludeFromSemantics: true,
+          child: Material(
+            color: t.inset,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              hoverColor: t.rowHover,
+              onTap: () => _copy(secondaryIPv6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                child: Text(
+                  'IPv6  $secondaryIPv6',
+                  key: const ValueKey('dashboard-secondary-ipv6'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: t.text,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       Wrap(
         spacing: 4,
         runSpacing: 4,

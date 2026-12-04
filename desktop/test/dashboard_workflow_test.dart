@@ -122,6 +122,7 @@ void main() {
       final flags = find.byType(AckwrapCountryFlag);
       final summary = find.text('合成国家 · 合成城市 · 合成运营商');
       final primary = _key('dashboard-primary-ip');
+      final secondary = _key('dashboard-secondary-ipv6');
       final actions = find.byWidgetPredicate(
         (widget) =>
             widget is AckwrapIconAction &&
@@ -143,6 +144,7 @@ void main() {
       await finishProbes(8);
       expect(fixture.probes, unorderedEquals([...ipTargets, ...accessTargets]));
       expect(tester.widget<Text>(primary).data, '203.0.113.24');
+      expect(tester.widget<Text>(secondary).data, contains('2001:db8::24'));
       expect(find.byTooltip('IPv6：2001:db8::24，点击复制 IP'), findsOneWidget);
       expect(find.byTooltip('IDENT.ME：获取失败'), findsOneWidget);
       expect(find.text('不可达'), findsOneWidget);
@@ -153,11 +155,14 @@ void main() {
       tester.view.physicalSize = const Size(440, 840);
       await tester.pumpAndSettle();
       expect(fixture.probes, hasLength(8));
+      expect(secondary, findsOneWidget);
       fixture.ipv4 = '203.0.113.25';
+      fixture.ipv6 = '';
       await _tap(tester, find.byTooltip('刷新 IP 地址'));
       await finishProbes(12);
       expect(fixture.probes.skip(8), unorderedEquals(ipTargets));
       expect(tester.widget<Text>(primary).data, '203.0.113.25');
+      expect(secondary, findsNothing);
       expect(flags, findsNothing);
       expect(summary, findsNothing);
 
@@ -303,6 +308,7 @@ class _DashboardFixture {
 
   String? active;
   var ipv4 = '203.0.113.24';
+  var ipv6 = '2001:db8::24';
   bool geoUnavailable = false;
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
@@ -413,7 +419,7 @@ class _DashboardFixture {
       case 'ipv4':
         await _json(request, {'ip': ipv4});
       case 'ipv6':
-        await _json(request, {'ip': '2001:db8::24'});
+        await _json(request, {'ip': ipv6});
       case 'geoip':
         if (geoUnavailable) {
           await _json(request, {}, status: 503);

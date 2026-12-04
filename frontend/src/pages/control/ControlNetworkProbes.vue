@@ -90,6 +90,11 @@ const primaryIP = computed(() => {
   const available = ips.value.filter((item) => item.value);
   return available.find((item) => !item.value.includes(":")) ?? available[0];
 });
+const secondaryIPv6 = computed(() => {
+  if (!primaryIP.value || primaryIP.value.value.includes(":")) return;
+  const available = ips.value.filter((item) => item.value.includes(":"));
+  return available.find((item) => item.label === "IPv6") ?? available[0];
+});
 const access = ref<
   {
     label: string;
@@ -322,6 +327,19 @@ onBeforeUnmount(() => {
         }}</span>
       </span>
       <CreamSticker kind="puppy" class="aw-ip-puppy" />
+    </button>
+    <button
+      v-if="secondaryIPv6"
+      type="button"
+      class="focus-ring mt-2 flex min-h-8 min-w-0 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-2.5 py-1.5 text-center text-sm hover:bg-[var(--table-row-hover)]"
+      :title="ipTitle(secondaryIPv6)"
+      :aria-label="translate('复制出口 IP {0}', secondaryIPv6.value)"
+      @click="copyIP(secondaryIPv6)"
+    >
+      <span class="shrink-0 text-xs text-[var(--text-secondary)]">IPv6</span>
+      <span class="min-w-0 break-all font-semibold tabular-nums">{{
+        secondaryIPv6.value
+      }}</span>
     </button>
     <div class="aw-ip-sources mt-2 flex flex-wrap gap-1.5">
       <button
