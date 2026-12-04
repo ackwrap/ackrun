@@ -25,6 +25,10 @@ const InterfaceName = "acktier"
 const defaultUDPListen = "0.0.0.0:0"
 const maxOwnerTrustBytes = 64 * 1024
 
+func ValidPeerTransport(peer string, proto types.TransportProto) bool {
+	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto.Valid())
+}
+
 type Status struct {
 	Status                string `json:"status"`
 	Mode                  string `json:"mode,omitempty"`

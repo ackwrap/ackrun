@@ -124,7 +124,7 @@ var ErrInvalidPeerTransport = errors.New("Invalid peer or transport protocol")
 
 func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) error {
 	peer = strings.TrimSpace(peer)
-	if peer == "" || len(peer) > 253 || !proto.Valid() {
+	if !ValidPeerTransport(peer, proto) {
 		return ErrInvalidPeerTransport
 	}
 	node, err := m.authorizedNode()

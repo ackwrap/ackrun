@@ -476,19 +476,32 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                         if (peer.nodePublicKey.isNotEmpty)
                           DropdownButton<String>(
                             key: ValueKey('peer-proto-${peer.name}'),
-                            value: const ['udp', 'hy2', 'anytls', 'tcp']
+                            value: const ['auto', 'udp', 'hy2', 'anytls', 'tcp']
                                     .contains(peer.peerTransport)
                                 ? peer.peerTransport
                                 : null,
                             hint: Text(strings.ackTierPeerTransport),
-                            items: const [
-                              DropdownMenuItem(value: 'udp', child: Text('UDP')),
-                              DropdownMenuItem(value: 'hy2', child: Text('HY2')),
+                            items: [
                               DropdownMenuItem(
+                                value: 'auto',
+                                child: Text(strings.automatic),
+                              ),
+                              const DropdownMenuItem(
+                                value: 'udp',
+                                child: Text('UDP'),
+                              ),
+                              const DropdownMenuItem(
+                                value: 'hy2',
+                                child: Text('HY2'),
+                              ),
+                              const DropdownMenuItem(
                                 value: 'anytls',
                                 child: Text('AnyTLS'),
                               ),
-                              DropdownMenuItem(value: 'tcp', child: Text('TCP')),
+                              const DropdownMenuItem(
+                                value: 'tcp',
+                                child: Text('TCP'),
+                              ),
                             ],
                             onChanged: _peerBusy == peer.name
                                 ? null

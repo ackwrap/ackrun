@@ -177,7 +177,7 @@ func (h *CoreHandler) SetAckTierPeerTransport(c *gin.Context) {
 	}
 	proto := types.TransportProto(strings.ToLower(strings.TrimSpace(request.Protocol)))
 	peer := strings.TrimSpace(request.Peer)
-	if peer == "" || len(peer) > 253 || !proto.Valid() {
+	if !acktier.ValidPeerTransport(peer, proto) {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid peer or transport protocol")
 		return
 	}

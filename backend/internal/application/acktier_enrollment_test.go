@@ -76,6 +76,7 @@ func TestAckTierEnrollmentDeletionPreservesTransportPreferences(t *testing.T) {
 	// Peer transport validation & unauthorized guard when stopped.
 	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"invalid"}`, http.StatusBadRequest)
 	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"hy2"}`, http.StatusConflict)
+	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"auto"}`, http.StatusConflict)
 
 	call(http.MethodDelete, "enrollment", `{"confirm":false}`, http.StatusBadRequest)
 	if _, err := os.Stat(statePath); err != nil {
