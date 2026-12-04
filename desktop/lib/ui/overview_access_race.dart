@@ -3,9 +3,9 @@ part of 'overview_page.dart';
 const _accessArtScale = .8;
 
 enum _AccessRaceTone {
-  good(1, 460, 340, 780),
-  mid(.5, 680, 480, 1350),
-  bad(.25, 960, 760, 2600),
+  good(1, 460, 340, 720),
+  mid(.5, 680, 480, 1250),
+  bad(.25, 960, 760, 2400),
   offline(0, 1400, 1400, 0);
 
   const _AccessRaceTone(
@@ -34,39 +34,10 @@ class _AccessRaceTrack extends StatelessWidget {
     final distance = result?.distance ?? 0;
     final racing = distance > 0;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final soilColor = switch (result) {
-      _AccessRaceTone.good => Color.lerp(t.tertiary, t.success, .50)!,
-      _AccessRaceTone.mid => Color.lerp(t.tertiary, t.warning, .52)!,
-      _AccessRaceTone.bad => Color.lerp(t.tertiary, t.error, .46)!,
-      _AccessRaceTone.offline || null => Color.lerp(t.border, t.tertiary, .15)!,
-    };
-    final washColor = switch (result) {
-      _AccessRaceTone.good => t.success.withValues(alpha: .12),
-      _AccessRaceTone.mid => t.warning.withValues(alpha: .11),
-      _AccessRaceTone.bad => t.error.withValues(alpha: .10),
-      _AccessRaceTone.offline || null => t.inset.withValues(alpha: .50),
-    };
-    final grassColor = switch (result) {
-      _AccessRaceTone.good => Color.lerp(t.secondary, t.success, .72)!,
-      _AccessRaceTone.mid => Color.lerp(t.secondary, t.warning, .78)!,
-      _AccessRaceTone.bad => Color.lerp(t.tertiary, t.error, .62)!,
-      _AccessRaceTone.offline || null => t.tertiary.withValues(alpha: .55),
-    };
-    final pebbleColor = switch (result) {
-      _AccessRaceTone.good => Color.lerp(t.tertiary, t.success, .38)!,
-      _AccessRaceTone.mid => Color.lerp(t.tertiary, t.warning, .42)!,
-      _AccessRaceTone.bad => Color.lerp(t.tertiary, t.error, .44)!,
-      _AccessRaceTone.offline || null => t.tertiary.withValues(alpha: .45),
-    };
-    final flowerColor = switch (result) {
-      _AccessRaceTone.good => const Color(0xFFF2BE42),
-      _AccessRaceTone.mid => Color.lerp(t.warning, const Color(0xFFFFF5D6), .15)!,
-      _AccessRaceTone.bad || _AccessRaceTone.offline || null => null,
-    };
 
     return IgnorePointer(
       child: SizedBox(
-        height: 36,
+        height: 38,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = math.min(
@@ -83,21 +54,13 @@ class _AccessRaceTrack extends StatelessWidget {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: 14,
-                    child: _AccessRoadBelt(
-                      tone: result,
-                      soilColor: soilColor,
-                      washColor: washColor,
-                      grassColor: grassColor,
-                      pebbleColor: pebbleColor,
-                      flowerColor: flowerColor,
-                      rtl: rtl,
-                    ),
+                    height: _AccessRoadBelt.roadHeight,
+                    child: _AccessRoadBelt(tone: result, rtl: rtl),
                   ),
                 PositionedDirectional(
                   key: const ValueKey('access-race-runner'),
                   start: 0,
-                  bottom: 2,
+                  bottom: 4,
                   width: width,
                   height: _AccessRaceSprite.height,
                   child: DesktopMotionCue(
@@ -121,7 +84,7 @@ class _AccessRaceTrack extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(999),
                                     gradient: RadialGradient(
                                       colors: [
-                                        t.text.withValues(alpha: .16),
+                                        t.text.withValues(alpha: .18),
                                         t.text.withValues(alpha: 0),
                                       ],
                                     ),
@@ -160,27 +123,56 @@ class _AccessRaceTrack extends StatelessWidget {
 }
 
 class _AccessRoadBelt extends StatelessWidget {
-  const _AccessRoadBelt({
-    required this.tone,
-    required this.soilColor,
-    required this.washColor,
-    required this.grassColor,
-    required this.pebbleColor,
-    required this.flowerColor,
-    required this.rtl,
-  });
+  const _AccessRoadBelt({required this.tone, required this.rtl});
+
+  static const roadPeriod = 94.0;
+  static const roadHeight = 18.0;
 
   final _AccessRaceTone tone;
-  final Color soilColor;
-  final Color washColor;
-  final Color grassColor;
-  final Color pebbleColor;
-  final Color? flowerColor;
   final bool rtl;
 
   @override
   Widget build(BuildContext context) {
     final active = tone.roadMs > 0;
+    final t = AckwrapTokens.of(context);
+    final roadImage = Image.asset(
+      'assets/dashboard/access-race-road.webp',
+      package: 'ackwrap_ui',
+      height: roadHeight,
+      repeat: ImageRepeat.repeatX,
+      alignment: rtl ? Alignment.bottomRight : Alignment.bottomLeft,
+      filterQuality: FilterQuality.medium,
+      excludeFromSemantics: true,
+    );
+
+    final tintedRoad = switch (tone) {
+      _AccessRaceTone.good => roadImage,
+      _AccessRaceTone.mid => ColorFiltered(
+        colorFilter: ColorFilter.mode(
+          t.warning.withValues(alpha: 0.12),
+          BlendMode.srcATop,
+        ),
+        child: roadImage,
+      ),
+      _AccessRaceTone.bad => ColorFiltered(
+        colorFilter: ColorFilter.mode(
+          t.error.withValues(alpha: 0.22),
+          BlendMode.srcATop,
+        ),
+        child: roadImage,
+      ),
+      _AccessRaceTone.offline => Opacity(
+        opacity: 0.72,
+        child: ColorFiltered(
+          colorFilter: ColorFilter.mode(
+            t.inset.withValues(alpha: 0.35),
+            BlendMode.srcATop,
+          ),
+          child: roadImage,
+        ),
+      ),
+    };
+
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) => const LinearGradient(
@@ -192,156 +184,30 @@ class _AccessRoadBelt extends StatelessWidget {
         ],
         stops: [0.0, 0.08, 0.92, 1.0],
       ).createShader(bounds),
-      child: DesktopMotionLoop(
-        active: active,
-        duration: Duration(milliseconds: active ? tone.roadMs : 1350),
-        child: const SizedBox.expand(),
-        builder: (_, phase, _) => CustomPaint(
-          painter: _AccessRoadPainter(
-            phase: active ? phase : 0,
-            soilColor: soilColor,
-            washColor: washColor,
-            grassColor: grassColor,
-            pebbleColor: pebbleColor,
-            flowerColor: flowerColor,
-            rtl: rtl,
-          ),
+      child: ClipRect(
+        child: DesktopMotionLoop(
+          active: active,
+          duration: Duration(milliseconds: active ? tone.roadMs : 1250),
+          child: tintedRoad,
+          builder: (_, phase, child) {
+            final shift = (rtl ? 1 : -1) * (active ? phase : 0.0) * roadPeriod;
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned(
+                  left: rtl ? -roadPeriod + shift : shift,
+                  right: rtl ? -shift : -roadPeriod - shift,
+                  top: 0,
+                  bottom: 0,
+                  child: child!,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
-}
-
-class _AccessRoadPainter extends CustomPainter {
-  const _AccessRoadPainter({
-    required this.phase,
-    required this.soilColor,
-    required this.washColor,
-    required this.grassColor,
-    required this.pebbleColor,
-    required this.flowerColor,
-    required this.rtl,
-  });
-
-  static const _period = 120.0;
-
-  final double phase;
-  final Color soilColor;
-  final Color washColor;
-  final Color grassColor;
-  final Color pebbleColor;
-  final Color? flowerColor;
-  final bool rtl;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-
-    final shift = (rtl ? 1 : -1) * phase * _period;
-    final washPaint = Paint()..color = washColor;
-    final soilPaint = Paint()
-      ..color = soilColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.25
-      ..strokeCap = StrokeCap.round;
-    final tracePaint = Paint()
-      ..color = soilColor.withValues(alpha: 0.45)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..strokeCap = StrokeCap.round;
-    final grassPaint = Paint()
-      ..color = grassColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.15
-      ..strokeCap = StrokeCap.round;
-    final pebblePaint = Paint()..color = pebbleColor;
-    final stemPaint = Paint()
-      ..color = grassColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
-      ..strokeCap = StrokeCap.round;
-    final flowerPaint = flowerColor == null
-        ? null
-        : (Paint()..color = flowerColor!);
-
-    for (var ox = shift - _period; ox < size.width + _period; ox += _period) {
-      final washPath = Path()
-        ..moveTo(ox, 11.2)
-        ..quadraticBezierTo(ox + 30, 10.3, ox + 60, 11.2)
-        ..quadraticBezierTo(ox + 90, 12.1, ox + 120, 11.2)
-        ..lineTo(ox + 120, size.height)
-        ..lineTo(ox, size.height)
-        ..close();
-      canvas.drawPath(washPath, washPaint);
-
-      final soilPath = Path()
-        ..moveTo(ox, 11.2)
-        ..quadraticBezierTo(ox + 30, 10.3, ox + 60, 11.2)
-        ..quadraticBezierTo(ox + 90, 12.1, ox + 120, 11.2);
-      canvas.drawPath(soilPath, soilPaint);
-
-      final tracePath = Path()
-        ..moveTo(ox + 22, 12.7)
-        ..quadraticBezierTo(ox + 28, 12.4, ox + 34, 12.7)
-        ..moveTo(ox + 80, 12.6)
-        ..quadraticBezierTo(ox + 85, 12.9, ox + 91, 12.6);
-      canvas.drawPath(tracePath, tracePaint);
-
-      final grassPath = Path()
-        ..moveTo(ox + 14, 11.0)
-        ..quadraticBezierTo(ox + 12.2, 7.8, ox + 10.6, 6.4)
-        ..moveTo(ox + 14.2, 11.0)
-        ..quadraticBezierTo(ox + 14.5, 6.8, ox + 15.3, 4.8)
-        ..moveTo(ox + 14.5, 11.0)
-        ..quadraticBezierTo(ox + 16.6, 8.0, ox + 18.2, 6.8)
-        ..moveTo(ox + 46, 10.9)
-        ..quadraticBezierTo(ox + 47, 8.2, ox + 48.4, 7.2)
-        ..moveTo(ox + 68, 11.1)
-        ..quadraticBezierTo(ox + 66.2, 8.2, ox + 64.8, 7.0)
-        ..moveTo(ox + 68.3, 11.1)
-        ..quadraticBezierTo(ox + 70.2, 8.0, ox + 71.8, 6.6)
-        ..moveTo(ox + 97.5, 11.0)
-        ..quadraticBezierTo(ox + 96.4, 8.2, ox + 95.2, 6.9)
-        ..moveTo(ox + 98.0, 11.0)
-        ..quadraticBezierTo(ox + 99.8, 7.6, ox + 101.4, 6.0);
-      canvas.drawPath(grassPath, grassPaint);
-
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(ox + 37, 12.1), width: 3.6, height: 1.9),
-        pebblePaint,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(ox + 40.5, 12.4), width: 2.4, height: 1.4),
-        pebblePaint,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(ox + 111, 12.2), width: 2.8, height: 1.6),
-        pebblePaint,
-      );
-
-      if (flowerPaint != null) {
-        final stemPath = Path()
-          ..moveTo(ox + 68.2, 11.0)
-          ..quadraticBezierTo(ox + 68.4, 7.2, ox + 68.8, 5.4);
-        canvas.drawPath(stemPath, stemPaint);
-        canvas.drawCircle(Offset(ox + 68.9, 4.8), 1.35, flowerPaint);
-      }
-    }
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_AccessRoadPainter old) =>
-      old.phase != phase ||
-      old.soilColor != soilColor ||
-      old.washColor != washColor ||
-      old.grassColor != grassColor ||
-      old.pebbleColor != pebbleColor ||
-      old.flowerColor != flowerColor ||
-      old.rtl != rtl;
 }
 
 class _AccessRaceSprite extends StatelessWidget {
