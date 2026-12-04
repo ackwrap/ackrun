@@ -22,15 +22,13 @@ func (h *CoreHandler) StartAckTier(c *gin.Context) {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "The AckTier request body must be a JSON object")
 		return
 	}
-	if err := cfg.Validate(); err != nil {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
-		return
-	}
 	status, err := h.singbox.StartAckTier(c.Request.Context(), cfg)
 	switch {
 	case err == nil:
 		c.Set(ConfigReconcileContextKey, false)
 		c.JSON(http.StatusOK, status)
+	case errors.Is(err, service.ErrInvalidAckTierConfig):
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	case errors.Is(err, acktier.ErrUnsupported):
 		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
 	case errors.Is(err, service.ErrAckTierShuttingDown):

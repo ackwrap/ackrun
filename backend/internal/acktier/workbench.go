@@ -27,6 +27,7 @@ func (m *Manager) Overview() Overview {
 	// The cockpit needs mesh telemetry, not underlay endpoints or the SDK's
 	// unfiltered operating-system error strings.
 	status.ServerURL, status.NetworkWarning = "", ""
+	status.MaxRelayMbps = max(0, status.MaxRelayMbps)
 	for i := range status.Peers {
 		status.Peers[i].DirectAddr = ""
 	}

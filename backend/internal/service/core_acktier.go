@@ -16,6 +16,7 @@ import (
 
 var ErrAckTierShuttingDown = errors.New("Ackwrap is exiting, please restart before starting AckTier")
 var ErrAckTierServerRequired = errors.New("Configure an AckTier control service URL before restarting")
+var ErrInvalidAckTierConfig = errors.New("Invalid AckTier configuration")
 
 func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {
@@ -27,32 +28,26 @@ func (svc *SingboxService) AckTierStatus() acktier.Status {
 func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config) (acktier.Status, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	if svc.ackTier == nil {
+	if svc.AckTierStatus().Status == "unsupported" {
 		return svc.AckTierStatus(), acktier.ErrUnsupported
 	}
 	if svc.closing.Load() {
 		return svc.AckTierStatus(), ErrAckTierShuttingDown
 	}
-	if status := svc.ackTier.Status(); status.InterfaceName != "" || status.Status == "unsupported" {
-		return svc.ackTier.Start(ctx, cfg)
-	}
 	preferences, err := svc.AckTierPreferences()
 	if err != nil {
 		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
 	}
-	svc.applyAckTierPreferences(&cfg, preferences)
-	listeners := preferences.Listeners()
-	if err := listeners.Validate(); err != nil {
+	if err := svc.prepareAckTierConfig(&cfg, preferences); err != nil {
 		return svc.AckTierStatus(), err
 	}
-	cfg.TransportListeners = &listeners
 	return svc.ackTier.Start(ctx, cfg)
 }
 
 func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	if svc.ackTier == nil {
+	if svc.AckTierStatus().Status == "unsupported" {
 		return svc.AckTierStatus(), acktier.ErrUnsupported
 	}
 	if svc.closing.Load() {
@@ -62,26 +57,27 @@ func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, 
 	if err != nil {
 		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
 	}
-	if preferences.ServerURL == "" {
+	serverURL := svc.ackTier.ActiveServerURL()
+	if serverURL == "" {
+		serverURL = preferences.ServerURL
+	}
+	if serverURL == "" {
 		return svc.AckTierStatus(), ErrAckTierServerRequired
 	}
-	listeners := preferences.Listeners()
-	if err := listeners.Validate(); err != nil {
+	cfg := acktier.Config{ServerURL: serverURL}
+	if err := svc.prepareAckTierConfig(&cfg, preferences); err != nil {
+		return svc.AckTierStatus(), err
+	}
+	if err := ctx.Err(); err != nil {
 		return svc.AckTierStatus(), err
 	}
 	if err := svc.stopAckTier(); err != nil {
 		return svc.AckTierStatus(), err
 	}
-	cfg := acktier.Config{
-		ServerURL:          preferences.ServerURL,
-		UDPListen:          preferences.UDPListen,
-		TransportListeners: &listeners,
-	}
-	svc.applyAckTierPreferences(&cfg, preferences)
 	return svc.ackTier.Start(ctx, cfg)
 }
 
-func (svc *SingboxService) applyAckTierPreferences(cfg *acktier.Config, preferences acktier.Preferences) {
+func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences acktier.Preferences) error {
 	if cfg.Hostname == "" {
 		cfg.Hostname = preferences.Hostname
 	}
@@ -110,6 +106,18 @@ func (svc *SingboxService) applyAckTierPreferences(cfg *acktier.Config, preferen
 			cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
 		}
 	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
+	}
+	if preferences.TransportListeners == nil && cfg.UDPListen != "" {
+		preferences.UDPListen = cfg.UDPListen
+	}
+	listeners := preferences.Listeners()
+	if err := listeners.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
+	}
+	cfg.TransportListeners = &listeners
+	return nil
 }
 
 func (svc *SingboxService) StopAckTier() error {

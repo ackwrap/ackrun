@@ -36,6 +36,15 @@ func (m *Manager) Status() Status {
 	return m.statusLocked()
 }
 
+func (m *Manager) ActiveServerURL() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session == nil {
+		return ""
+	}
+	return m.session.node.Status().ServerURL
+}
+
 func (m *Manager) statusLocked() Status {
 	switch {
 	case m.session != nil:

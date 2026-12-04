@@ -85,10 +85,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	nodeConfig.DialContext = dialer.DialContext
 	nodeConfig.HTTPClient = &http.Client{Transport: transport}
-	listeners := (Preferences{TransportListeners: cfg.TransportListeners}).Listeners()
-	if cfg.UDPListen != "" {
-		listeners.UDP = cfg.UDPListen
-	}
+	listeners := (Preferences{TransportListeners: cfg.TransportListeners, UDPListen: cfg.UDPListen}).Listeners()
 	nodeConfig.SetTransportListeners(listeners)
 	if device != nil {
 		nodeConfig.TUNMode = client.TUNCustom
@@ -120,6 +117,12 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	if relayMode == "" {
 		relayMode = types.RelayModeOff
 	}
+	maxRelayMbps := cfg.RelayMaxMbps
+	if maxRelayMbps == 0 {
+		// The SDK treats zero as "keep the saved cap" and a negative cap as
+		// unlimited. Send the latter to explicitly clear a previous limit.
+		maxRelayMbps = -1
+	}
 	// Keep the host's default routing under Ackwrap. This clears local exit
 	// selection and route advertisements without changing signed route grants.
 	nm, err := node.Up(joinCtx, client.UpOptions{
@@ -131,7 +134,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		AdvertisedRoutes:  []netip.Prefix{},
 		ExitNode:          "none",
 		RelayMode:         relayMode,
-		MaxRelayMbps:      cfg.RelayMaxMbps,
+		MaxRelayMbps:      maxRelayMbps,
 	})
 	if err != nil {
 		contextErr := joinCtx.Err()

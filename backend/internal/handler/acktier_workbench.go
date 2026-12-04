@@ -145,7 +145,7 @@ func (h *CoreHandler) RestartAckTier(c *gin.Context) {
 	switch {
 	case err == nil:
 		c.JSON(http.StatusOK, status)
-	case errors.Is(err, service.ErrAckTierServerRequired):
+	case errors.Is(err, service.ErrAckTierServerRequired), errors.Is(err, service.ErrInvalidAckTierConfig):
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	case errors.Is(err, acktier.ErrUnsupported):
 		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())

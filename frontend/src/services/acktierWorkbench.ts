@@ -79,13 +79,26 @@ export function ackTierWorkbenchBridge(
     locale,
     capabilities: {
       ...capabilities,
+      get policy() {
+        return capabilities.policy;
+      },
       saveTrust: supported,
       restart: supported && Boolean(hooks.restart),
       setPeerTransport: supported,
     },
     deleteEnrollment: hooks.deleteEnrollment,
     restart: hooks.restart,
-    saveTrust: hooks.saveTrust ?? saveAckTierTrust,
+    saveTrust: supported
+      ? async (content) => {
+          try {
+            return await (hooks.saveTrust ?? saveAckTierTrust)(content);
+          } catch (cause) {
+            return {
+              error: cause instanceof Error ? cause.message : translate("请求失败"),
+            };
+          }
+        }
+      : undefined,
     setPeerTransport: supported
       ? async (peer, protocol) => {
           await setAckTierPeerTransport(peer, protocol);

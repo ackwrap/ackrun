@@ -16,6 +16,8 @@ func NewManager(string, net.Dialer) *Manager { return &Manager{} }
 
 func (*Manager) Status() Status { return Status{Status: "unsupported"} }
 
+func (*Manager) ActiveServerURL() string { return "" }
+
 func (m *Manager) Start(context.Context, Config) (Status, error) {
 	return m.Status(), ErrUnsupported
 }
