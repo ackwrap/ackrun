@@ -911,9 +911,9 @@ class _HealthStrip extends StatelessWidget {
                 final tier = _latencyTier(delay);
                 final selected = group.selected == member;
                 final color = switch (tier) {
-                  _LatencyTier.good => t.latencyGoodText,
+                  _LatencyTier.good => t.latencyGoodIndicator,
                   _LatencyTier.mid => t.latencyMidText,
-                  _LatencyTier.bad => t.latencyBadText,
+                  _LatencyTier.bad => t.latencyBadIndicator,
                   _LatencyTier.none => t.disabled.withValues(alpha: 0.45),
                 };
                 return Tooltip(
@@ -953,9 +953,9 @@ class _HealthStrip extends StatelessWidget {
       }
     }
     final segments = [
-      (good, t.latencyGoodText),
+      (good, t.latencyGoodIndicator),
       (mid, t.latencyMidText),
-      (bad, t.latencyBadText),
+      (bad, t.latencyBadIndicator),
       (none, t.disabled.withValues(alpha: 0.35)),
     ];
 

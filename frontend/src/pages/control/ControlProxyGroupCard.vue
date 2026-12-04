@@ -370,16 +370,19 @@ function memberCardData(name: string) {
   color: inherit;
 }
 
-.aw-health-dot.aw-latency-good {
-  background: var(--latency-good-text);
+.aw-health-dot.aw-latency-good,
+.aw-health-segment.aw-latency-good {
+  background: var(--latency-good-indicator);
 }
 
-.aw-health-dot.aw-latency-mid {
+.aw-health-dot.aw-latency-mid,
+.aw-health-segment.aw-latency-mid {
   background: var(--latency-mid-text);
 }
 
-.aw-health-dot.aw-latency-bad {
-  background: var(--latency-bad-text);
+.aw-health-dot.aw-latency-bad,
+.aw-health-segment.aw-latency-bad {
+  background: var(--latency-bad-indicator);
 }
 
 .aw-health-dot.aw-latency-none {
@@ -390,18 +393,6 @@ function memberCardData(name: string) {
 .aw-health-dot-selected {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
-}
-
-.aw-health-segment.aw-latency-good {
-  background: var(--latency-good-text);
-}
-
-.aw-health-segment.aw-latency-mid {
-  background: var(--latency-mid-text);
-}
-
-.aw-health-segment.aw-latency-bad {
-  background: var(--latency-bad-text);
 }
 
 .aw-health-segment.aw-latency-none {

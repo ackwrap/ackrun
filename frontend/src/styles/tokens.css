@@ -55,10 +55,12 @@
   --accent-blue: #55ADFF;
   --latency-good-bg: #263D2D;
   --latency-good-text: var(--color-success);
+  --latency-good-indicator: #55D781;
   --latency-mid-bg: #483422;
   --latency-mid-text: var(--color-warning);
   --latency-bad-bg: #482A30;
   --latency-bad-text: #FFABAF;
+  --latency-bad-indicator: #FF5766;
   --workspace-halo: #211B17;
   --nav-active-start: #4A3020;
   --nav-active-border: #846447;
@@ -138,10 +140,12 @@
   --accent-blue: #4584BB;
   --latency-good-bg: #E7F1DE;
   --latency-good-text: #346337;
+  --latency-good-indicator: #259E4C;
   --latency-mid-bg: var(--accent-amber-soft);
   --latency-mid-text: #834515;
   --latency-bad-bg: #FAE4DF;
   --latency-bad-text: #A13431;
+  --latency-bad-indicator: #E83245;
   --radius-card: 14px;
   --radius-control: 10px;
   --radius-thumb: 7px;
