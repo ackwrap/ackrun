@@ -59,9 +59,9 @@ onMounted(load);
       role="region"
       aria-labelledby="acktier-requests-table"
       tabindex="0"
-      class="focus-ring overflow-x-auto"
+      class="aw-data-table-wrap focus-ring"
     >
-      <table class="table table-sm w-full whitespace-nowrap">
+      <table class="aw-data-table min-w-[42rem] whitespace-nowrap">
         <caption id="acktier-requests-table" class="sr-only">
           {{
             translate("中心入网申请")

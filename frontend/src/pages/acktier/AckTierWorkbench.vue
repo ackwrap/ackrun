@@ -85,7 +85,9 @@ const bridge = computed(() => ackTierWorkbenchBridge(displayLanguage.value));
 
 .acktier-workbench :deep(.topbar-inner) {
   display: flex;
+  min-height: 44px;
   min-width: 0;
+  padding-block: 0;
   justify-content: flex-start;
 }
 
@@ -95,10 +97,23 @@ const bridge = computed(() => ackTierWorkbenchBridge(displayLanguage.value));
   display: none;
 }
 
-.acktier-workbench :deep(.main-nav) {
+.acktier-workbench :deep(.main-nav[role="tablist"]) {
   min-width: 0;
   width: 100%;
   justify-content: flex-start;
   overflow-x: auto;
+  padding-block-end: 0;
+  border: 0;
+}
+
+.acktier-workbench :deep(.main-nav .nav-item[role="tab"]) {
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.acktier-workbench :deep(.main-nav .nav-item[aria-selected="true"]) {
+  color: var(--color-primary);
 }
 </style>

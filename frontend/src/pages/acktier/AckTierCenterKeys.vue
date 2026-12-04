@@ -171,9 +171,9 @@ onMounted(load);
       role="region"
       aria-labelledby="acktier-keys-table"
       tabindex="0"
-      class="focus-ring overflow-x-auto"
+      class="aw-data-table-wrap focus-ring"
     >
-      <table class="table table-sm w-full whitespace-nowrap">
+      <table class="aw-data-table min-w-[36rem] whitespace-nowrap">
         <caption id="acktier-keys-table" class="sr-only">
           {{
             translate("中心申请码记录")

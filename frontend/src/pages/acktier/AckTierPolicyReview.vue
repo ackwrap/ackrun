@@ -74,9 +74,9 @@ defineProps<{ review: PolicyReview; compiledLabel?: string }>();
         role="region"
         :aria-label="compiledLabel || translate('中心编译规则')"
         tabindex="0"
-        class="focus-ring mt-2 overflow-x-auto"
+        class="aw-data-table-wrap focus-ring mt-2"
       >
-        <table class="table table-sm w-full">
+        <table class="aw-data-table min-w-[36rem]">
           <thead>
             <tr>
               <th scope="col">{{ translate("动作") }}</th>

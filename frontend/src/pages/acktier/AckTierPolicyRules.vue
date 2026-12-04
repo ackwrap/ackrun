@@ -159,9 +159,9 @@ function remove() {
       role="region"
       aria-labelledby="acktier-acl-rules"
       tabindex="0"
-      class="focus-ring overflow-x-auto"
+      class="aw-data-table-wrap focus-ring"
     >
-      <table class="table table-sm w-full">
+      <table class="aw-data-table min-w-[42rem]">
         <thead>
           <tr>
             <th scope="col">{{ translate("顺序") }}</th>
