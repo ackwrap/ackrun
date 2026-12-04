@@ -4,6 +4,7 @@ export interface AckTierStatus {
   interface_name?: string;
   ipv4?: string;
   ipv6?: string;
+  awaiting_authorization?: boolean;
   error?: string;
 }
 

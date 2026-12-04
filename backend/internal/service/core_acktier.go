@@ -31,6 +31,18 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 	if svc.closing.Load() {
 		return svc.AckTierStatus(), ErrAckTierShuttingDown
 	}
+	if status := svc.ackTier.Status(); status.InterfaceName != "" || status.Status == "unsupported" {
+		return svc.ackTier.Start(ctx, cfg)
+	}
+	preferences, err := svc.AckTierPreferences()
+	if err != nil {
+		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
+	}
+	listeners := preferences.Listeners()
+	if err := listeners.Validate(); err != nil {
+		return svc.AckTierStatus(), err
+	}
+	cfg.TransportListeners = &listeners
 	return svc.ackTier.Start(ctx, cfg)
 }
 

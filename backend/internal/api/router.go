@@ -89,6 +89,8 @@ func RegisterRoutes(
 		v1.GET("/acktier/overview", coreH.AckTierOverview)
 		v1.GET("/acktier/preferences", coreH.AckTierPreferences)
 		v1.PUT("/acktier/preferences", coreH.SaveAckTierPreferences)
+		v1.PUT("/acktier/transport-listeners", coreH.SaveAckTierTransportListeners)
+		v1.DELETE("/acktier/enrollment", coreH.DeleteAckTierEnrollment)
 		v1.POST("/acktier/ping", coreH.AckTierPing)
 		v1.POST("/acktier/netcheck", coreH.AckTierNetCheck)
 		v1.GET("/acktier/dns", coreH.AckTierLookupDNS)

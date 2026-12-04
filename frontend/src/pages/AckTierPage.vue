@@ -6,13 +6,17 @@ import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { ApiRequestError } from "@/services/api";
 import { advancedApi } from "@/services/advancedApi";
 import type { AckTierStatus } from "@/services/advancedTypes";
-import { getAckTierPreferences } from "@/services/acktierWorkbench";
+import {
+  deleteAckTierEnrollment,
+  getAckTierPreferences,
+} from "@/services/acktierWorkbench";
 import { errorMessage } from "./advanced/advancedUi";
 import AckTierWorkbench from "./acktier/AckTierWorkbench.vue";
 
-type Action = "refresh" | "start" | "stop";
+type Action = "refresh" | "start" | "stop" | "deleteEnrollment";
 
 const status = ref<AckTierStatus>();
 const pending = ref<Action | null>(null);
@@ -34,8 +38,10 @@ const badges = {
 const badge = computed(() => {
   if (pending.value === "start")
     return { status: "pending", label: translate("启动中") } as const;
-  if (pending.value === "stop")
+  if (pending.value === "stop" || pending.value === "deleteEnrollment")
     return { status: "pending", label: translate("停止中") } as const;
+  if (status.value?.awaiting_authorization)
+    return { status: "pending", label: translate("等待所有者授权") } as const;
   const current = status.value && badges[status.value.status];
   if (current) return current;
   return pending.value
@@ -73,7 +79,17 @@ async function runAction(
     if (action === "start") startDialog.value?.close();
     if (action !== "refresh") void nextTick(() => statusRegion.value?.focus());
   } catch (cause) {
-    requestError.value = errorMessage(cause);
+    if (
+      action === "start" &&
+      cause instanceof ApiRequestError &&
+      cause.code === "ACKTIER_AWAITING_OWNER"
+    ) {
+      status.value = { status: "stopped", awaiting_authorization: true };
+      startDialog.value?.close();
+      void nextTick(() => statusRegion.value?.focus());
+    } else {
+      requestError.value = errorMessage(cause);
+    }
     if (action !== "refresh") {
       const confirmed = await advancedApi
         .getAckTierStatus()
@@ -96,6 +112,7 @@ function openStartDialog() {
   dialog.showModal();
   startDialogOpen.value = true;
   const initialURL = serverURL.value;
+  if (status.value?.awaiting_authorization && initialURL) return;
   void getAckTierPreferences()
     .then((preferences) => {
       if (
@@ -126,7 +143,6 @@ function start() {
     return advancedApi.startAckTier({
       server_url: serverURL.value.trim(),
       hostname: preferences.hostname || undefined,
-      udp_listen: preferences.udp_listen || undefined,
       auth_key: authKey.value.trim() || undefined,
       enrollment_trust: trustFile ? await trustFile.text() : undefined,
     });
@@ -135,6 +151,26 @@ function start() {
 
 function stop() {
   return runAction("stop", advancedApi.stopAckTier);
+}
+
+async function deleteEnrollment() {
+  if (pending.value) throw new Error(translate("请等待当前操作完成。"));
+  pending.value = "deleteEnrollment";
+  requestError.value = "";
+  try {
+    const result = await deleteAckTierEnrollment();
+    status.value = { status: "stopped" };
+    serverURL.value = "";
+    return result;
+  } catch (cause) {
+    const confirmed = await advancedApi
+      .getAckTierStatus()
+      .catch(() => undefined);
+    if (confirmed) status.value = confirmed;
+    throw cause;
+  } finally {
+    pending.value = null;
+  }
 }
 
 let statusTimer: ReturnType<typeof setInterval> | undefined;
@@ -251,6 +287,12 @@ onUnmounted(() => clearInterval(statusTimer));
           </div>
         </div>
         <p
+          v-if="status?.awaiting_authorization"
+          class="mt-2 text-sm text-[var(--text-secondary)]"
+        >
+          {{ translate("授权发布后请重试启动组网。") }}
+        </p>
+        <p
           role="alert"
           :class="feedback && !startDialogOpen && 'mt-2'"
           class="break-words text-sm text-[var(--color-error)]"
@@ -259,7 +301,11 @@ onUnmounted(() => clearInterval(statusTimer));
         </p>
       </section>
     </Card>
-    <AckTierWorkbench />
+    <AckTierWorkbench
+      :delete-enrollment="
+        status && status.status !== 'unsupported' ? deleteEnrollment : undefined
+      "
+    />
 
     <dialog
       ref="startDialog"

@@ -35,6 +35,8 @@ func (h *CoreHandler) StartAckTier(c *gin.Context) {
 		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
 	case errors.Is(err, service.ErrAckTierShuttingDown):
 		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
+	case errors.Is(err, acktier.ErrAwaitingAuthorization):
+		writeAckTierError(c, http.StatusConflict, "ACKTIER_AWAITING_OWNER", err.Error())
 	default:
 		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_START_FAILED", err.Error())
 	}

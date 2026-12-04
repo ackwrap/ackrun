@@ -11,33 +11,48 @@ import (
 
 var ErrUnsupported = errors.New("AckTier mesh networking supports Linux (including OpenWrt), Windows, and macOS")
 var ErrNotAuthorized = errors.New("Start AckTier and obtain network authorization first")
+var ErrAwaitingAuthorization = errors.New("AckTier has no active owner authorization")
 
 // InterfaceName identifies the dedicated Windows and Linux mesh adapter.
 const InterfaceName = "acktier"
+const defaultUDPListen = "0.0.0.0:0"
 
 type Status struct {
-	Status        string `json:"status"`
-	Mode          string `json:"mode,omitempty"`
-	InterfaceName string `json:"interface_name,omitempty"`
-	IPv4          string `json:"ipv4,omitempty"`
-	IPv6          string `json:"ipv6,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Status                string `json:"status"`
+	Mode                  string `json:"mode,omitempty"`
+	InterfaceName         string `json:"interface_name,omitempty"`
+	IPv4                  string `json:"ipv4,omitempty"`
+	IPv6                  string `json:"ipv6,omitempty"`
+	AwaitingAuthorization bool   `json:"awaiting_authorization,omitempty"`
+	Error                 string `json:"error,omitempty"`
 }
 
 type Config struct {
-	ServerURL         string `json:"server_url"`
-	AuthKey           string `json:"auth_key,omitempty"`
-	Hostname          string `json:"hostname,omitempty"`
-	UDPListen         string `json:"udp_listen,omitempty"`
-	OwnerTrustFile    string `json:"owner_trust_file,omitempty"`
-	EnrollmentTrust   string `json:"enrollment_trust,omitempty"`
-	AllowInsecureHTTP bool   `json:"allow_insecure_http,omitempty"`
+	ServerURL          string                     `json:"server_url"`
+	AuthKey            string                     `json:"auth_key,omitempty"`
+	Hostname           string                     `json:"hostname,omitempty"`
+	UDPListen          string                     `json:"udp_listen,omitempty"`
+	OwnerTrustFile     string                     `json:"owner_trust_file,omitempty"`
+	EnrollmentTrust    string                     `json:"enrollment_trust,omitempty"`
+	AllowInsecureHTTP  bool                       `json:"allow_insecure_http,omitempty"`
+	TransportListeners *client.TransportListeners `json:"-"`
 }
 
 type Preferences struct {
-	ServerURL string `json:"server_url"`
-	Hostname  string `json:"hostname"`
-	UDPListen string `json:"udp_listen"`
+	ServerURL          string                     `json:"server_url"`
+	Hostname           string                     `json:"hostname"`
+	UDPListen          string                     `json:"udp_listen"`
+	TransportListeners *client.TransportListeners `json:"transport_listeners,omitempty"`
+}
+
+func (p Preferences) Listeners() client.TransportListeners {
+	if p.TransportListeners != nil {
+		return *p.TransportListeners
+	}
+	if p.UDPListen != "" {
+		return client.TransportListeners{UDP: p.UDPListen}
+	}
+	return client.TransportListeners{UDP: defaultUDPListen}
 }
 
 func (p *Preferences) Validate() error {
@@ -92,11 +107,10 @@ func (cfg *Config) Validate() error {
 	if u.Scheme != "https" && (u.Scheme != "http" || !(loopback || cfg.AllowInsecureHTTP)) {
 		return errors.New("The AckTier control service requires HTTPS. HTTP is allowed for loopback addresses or when allow_insecure_http is enabled")
 	}
-	if cfg.UDPListen == "" {
-		cfg.UDPListen = "0.0.0.0:0"
-	}
-	if _, err := netip.ParseAddrPort(cfg.UDPListen); err != nil {
-		return errors.New("AckTier udp_listen must be an IP address and port")
+	if cfg.UDPListen != "" {
+		if _, err := netip.ParseAddrPort(cfg.UDPListen); err != nil {
+			return errors.New("AckTier udp_listen must be an IP address and port")
+		}
 	}
 	return nil
 }

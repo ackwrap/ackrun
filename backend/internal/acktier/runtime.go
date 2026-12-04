@@ -30,10 +30,6 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		return nil, err
 	}
 	listener := net.ListenConfig{Control: dialer.Control}
-	conn, err := listener.ListenPacket(ctx, "udp", cfg.UDPListen)
-	if err != nil {
-		return nil, errors.Join(errors.New("Unable to open UDP transfer package for AckTier"), closeUnderlay())
-	}
 	transport := &http.Transport{
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
@@ -43,7 +39,6 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 	closeSetup := func() error {
-		_ = conn.Close()
 		transport.CloseIdleConnections()
 		return closeUnderlay()
 	}
@@ -59,9 +54,24 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		MTU:               meshMTU,
 		OwnerTrustFile:    cfg.OwnerTrustFile,
 		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
-		CustomUDPConn:     conn,
-		HTTPClient:        &http.Client{Transport: transport},
+		Listen: func(network, address string) (net.Listener, error) {
+			bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return listener.Listen(bindCtx, network, address)
+		},
+		ListenPacket: func(network, address string) (net.PacketConn, error) {
+			bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return listener.ListenPacket(bindCtx, network, address)
+		},
+		DialContext: dialer.DialContext,
+		HTTPClient:  &http.Client{Transport: transport},
 	}
+	listeners := (Preferences{TransportListeners: cfg.TransportListeners}).Listeners()
+	if cfg.UDPListen != "" {
+		listeners.UDP = cfg.UDPListen
+	}
+	nodeConfig.SetTransportListeners(listeners)
 	if device != nil {
 		nodeConfig.TUNMode = client.TUNCustom
 		nodeConfig.CustomTUN = device
@@ -100,11 +110,16 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		RelayMode:        types.RelayModeOff,
 	})
 	if err != nil {
+		contextErr := joinCtx.Err()
+		cleanupErr := closeNode()
 		// SDK errors can quote the URL or response body, including credentials.
-		if joinCtx.Err() != nil {
-			return nil, errors.Join(joinCtx.Err(), closeNode())
+		if contextErr != nil {
+			return nil, errors.Join(contextErr, cleanupErr)
 		}
-		return nil, errors.Join(errors.New("Could not join AckTier. Verify the control service, enrollment code, and owner approval"), closeNode())
+		if errors.Is(err, client.ErrAwaitingOwner) && cleanupErr == nil {
+			return nil, ErrAwaitingAuthorization
+		}
+		return nil, errors.Join(errors.New("Could not join AckTier. Verify the control service, enrollment code, and owner approval"), cleanupErr)
 	}
 	if err := joinCtx.Err(); err != nil {
 		return nil, errors.Join(err, closeNode())

@@ -4,6 +4,7 @@ package acktier
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 
@@ -22,7 +23,7 @@ type Manager struct {
 	statePath string
 	dialer    net.Dialer
 	session   *meshSession
-	lastError string
+	lastError error
 }
 
 func NewManager(statePath string, dialer net.Dialer) *Manager {
@@ -48,8 +49,10 @@ func (m *Manager) statusLocked() Status {
 			status.IPv4, status.IPv6 = node.IPv4, node.IPv6
 		}
 		return status
-	case m.lastError != "":
-		return Status{Status: "error", Error: m.lastError}
+	case errors.Is(m.lastError, ErrAwaitingAuthorization):
+		return Status{Status: "stopped", AwaitingAuthorization: true}
+	case m.lastError != nil:
+		return Status{Status: "error", Error: m.lastError.Error()}
 	default:
 		return Status{Status: "stopped"}
 	}
@@ -67,7 +70,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 		return m.statusLocked(), err
 	}
 	m.session = session
-	m.lastError = ""
+	m.lastError = nil
 	logging.Info("core.acktier", "AckTier started on its dedicated interface")
 	return m.statusLocked(), nil
 }
@@ -75,7 +78,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 func (m *Manager) Stop() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.lastError = ""
+	m.lastError = nil
 	if m.session == nil {
 		return nil
 	}
@@ -90,6 +93,10 @@ func (m *Manager) Stop() error {
 }
 
 func (m *Manager) recordErrorLocked(err error) {
-	m.lastError = err.Error()
-	logging.Error("core.acktier", "%s", m.lastError)
+	m.lastError = err
+	if errors.Is(err, ErrAwaitingAuthorization) {
+		logging.Info("core.acktier", "%s", err)
+		return
+	}
+	logging.Error("core.acktier", "%s", err)
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,7 +25,9 @@ import (
 	"time"
 
 	"github.com/ackwrap/acktier/pkg/acknet"
+	"github.com/ackwrap/acktier/pkg/client"
 	"github.com/ackwrap/acktier/pkg/types"
+	"golang.org/x/sys/unix"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -126,8 +129,14 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if status := svc.AckTierStatus(); status.Status != "stopped" {
 		t.Fatalf("starting sing-box changed the AckTier state: %+v", status)
 	}
+	const bind = "192.168.250.1:0"
+	if err := svc.SaveAckTierTransportListeners(client.TransportListeners{
+		UDP: bind, HY2: bind, AnyTLS: bind, TCP: bind,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	status, err := svc.StartAckTier(joinCtx, acktier.Config{
-		ServerURL: control.URL, Hostname: "desktop", UDPListen: "0.0.0.0:0", OwnerTrustFile: trustFile,
+		ServerURL: control.URL, Hostname: "desktop", OwnerTrustFile: trustFile,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +144,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if status.Status != "running" || status.Mode != "standalone" || status.InterfaceName != acktier.InterfaceName {
 		t.Fatalf("unexpected AckTier status: %+v", status)
 	}
+	checkAckTierListenerMarks(t, svc.AckTierOverview().Status, netip.MustParseAddr("192.168.250.1"))
 	// A neighboring IP in the signed pool is not a member and therefore has
 	// no host route through AckTier. The core must still capture and reject it.
 	if conn, err := net.DialTimeout("tcp", "10.77.77.4:80", 3*time.Second); !errors.Is(err, syscall.ECONNREFUSED) {
@@ -295,6 +305,49 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 		t.Fatalf("the mesh bypass table was not released: %v", err)
 	}
 	_ = interfaceIndex("tun0")
+}
+
+func checkAckTierListenerMarks(t *testing.T, status *client.StatusResponse, bindIP netip.Addr) {
+	t.Helper()
+	if status == nil || len(status.ActiveProtocols) != 4 || len(status.TransportListenErrors) != 0 {
+		t.Fatalf("expected four active listeners: %+v", status)
+	}
+	files, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range types.PeerTransports() {
+		port, err := strconv.Atoi(status.ActiveProtocols[protocol])
+		if err != nil {
+			t.Fatalf("%s has no socket port: %v", protocol, err)
+		}
+		socketType := unix.SOCK_STREAM
+		if protocol.UsesUDP() {
+			socketType = unix.SOCK_DGRAM
+		}
+		found := false
+		for _, file := range files {
+			fd, err := strconv.Atoi(file.Name())
+			if err != nil {
+				continue
+			}
+			sock, _ := unix.Getsockname(fd)
+			ipv4, ok := sock.(*unix.SockaddrInet4)
+			if !ok || ipv4.Port != port || netip.AddrFrom4(ipv4.Addr) != bindIP {
+				continue
+			}
+			if kind, _ := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); kind != socketType {
+				continue
+			}
+			if mark, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK); err == nil && mark == defaultAutoRedirectMark {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("%s listener did not use the Ackwrap bypass mark", protocol)
+		}
+	}
 }
 
 func checkAckTierForwardBypass(t *testing.T, run func(string, ...string), target string) {

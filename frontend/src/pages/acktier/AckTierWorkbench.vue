@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { AckTierClient } from "@acktier-openwrt/client.js";
+import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage } from "@/services/i18n";
 import {
   ackTierCenterApi,
@@ -9,6 +10,9 @@ import {
 import { ackTierWorkbenchBridge } from "@/services/acktierWorkbench";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
+const props = defineProps<{
+  deleteEnrollment?: AckTierBridge["deleteEnrollment"];
+}>();
 const centerNodes = ref<AckTierCenterNode[] | null>(null);
 const capabilities = {
   get policy(): "host" | false {
@@ -18,7 +22,11 @@ const capabilities = {
   setExitNode: false,
 };
 const bridge = computed(() =>
-  ackTierWorkbenchBridge(displayLanguage.value, capabilities),
+  ackTierWorkbenchBridge(
+    displayLanguage.value,
+    capabilities,
+    props.deleteEnrollment,
+  ),
 );
 
 onMounted(async () => {
@@ -31,7 +39,10 @@ onMounted(async () => {
   <div
     class="acktier-workbench min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-default)]"
   >
-    <AckTierClient :key="displayLanguage" :bridge="bridge">
+    <AckTierClient
+      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}`"
+      :bridge="bridge"
+    >
       <template #policy>
         <AckTierCenterPanel
           v-if="centerNodes !== null"
