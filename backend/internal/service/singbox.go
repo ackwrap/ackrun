@@ -59,6 +59,7 @@ type SingboxService struct {
 	beforeStop           func()
 	transitionGuard      coreTransitionGuard
 	localTrafficFirewall localTrafficFirewall
+	mobileVPN            MobileVPN
 	runningTUN           bool                     // lifecycleMu: capture old mode before config regeneration
 	runningDeviceIPs     []string                 // lifecycleMu: identities from the loaded config
 	runningFakeIPCIDRs   atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
@@ -86,8 +87,11 @@ func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService
 // SetRuleSetContentService wires the shared content service during application
 // construction, before any requests or core lifecycle actions.
 func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
-	svc.embeddedCore = embeddedLibrary{ruleContent: content}
+	svc.embeddedCore = embeddedLibrary{ruleContent: content, mobileVPN: svc.mobileVPN}
 }
+
+// SetMobileVPN supplies the OS tunnel service during application construction.
+func (svc *SingboxService) SetMobileVPN(vpn MobileVPN) { svc.mobileVPN = vpn }
 
 func (svc *SingboxService) SetRuntimeAPISecret(secret string) {
 	svc.runtimeAPISecret = secret

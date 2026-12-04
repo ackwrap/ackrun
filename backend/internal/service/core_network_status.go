@@ -27,7 +27,9 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 	}
 	if run.tun {
 		status.TUN = model.RuntimeNetworkCheck{Status: "unknown", Message: "No TUN takeover record is available for verification"}
-		if run.ownership != nil {
+		if instance, ok := run.instance.(*embeddedLibraryInstance); ok && instance.vpn != nil && instance.vpn.active.Load() {
+			status.TUN = model.RuntimeNetworkCheck{Status: "verified", Message: "System VPN tunnel established"}
+		} else if run.ownership != nil {
 			status.TUN = verifyCoreTUNOwnership(core.routeTableStatePath(), run.tunInterface)
 		} else {
 			status.TUN = verifyNativeCoreTUN(run.config)

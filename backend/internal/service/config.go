@@ -23,6 +23,7 @@ type ConfigService struct {
 	store           *store.Store
 	realtime        *RealtimeService
 	configValidator func(string) error
+	vpnDefault      bool
 	validationMu    sync.Mutex
 	validationCache map[string]configValidationCacheEntry
 }
@@ -43,6 +44,8 @@ var configFileMu sync.Mutex
 func NewConfigService(p *paths.Paths, s *store.Store, rt *RealtimeService) *ConfigService {
 	return &ConfigService{paths: p, store: s, realtime: rt}
 }
+
+func (svc *ConfigService) UseVPNDefaultConfig() { svc.vpnDefault = true }
 
 type MinimalConfig struct {
 	Log       MinimalLog        `json:"log"`
@@ -220,6 +223,11 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 func (svc *ConfigService) GenerateDefault() error {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
+	if svc.vpnDefault {
+		if _, found, err := svc.paths.ActiveConfigPath(); found || err != nil {
+			return err
+		}
+	}
 
 	logging.Info("config.generate", "generating minimal config")
 	if err := os.MkdirAll(svc.paths.ConfigDir, 0755); err != nil {
@@ -243,7 +251,11 @@ func (svc *ConfigService) GenerateDefault() error {
 		Route: MinimalRoute{Rules: []map[string]interface{}{}},
 	}
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	var profile any = cfg
+	if svc.vpnDefault {
+		profile = initialVPNConfig(cfg)
+	}
+	data, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
@@ -285,6 +297,28 @@ func (svc *ConfigService) GenerateDefault() error {
 		Status: model.RuntimeStopped, Version: linkedCoreVersion(), CoreMode: "embedded",
 	})
 	return nil
+}
+
+func initialVPNConfig(base MinimalConfig) map[string]any {
+	return map[string]any{
+		"log": base.Log,
+		"inbounds": []map[string]any{
+			generatedTUNInbound(runtime.GOOS, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil),
+		},
+		"outbounds": base.Outbounds,
+		"dns": map[string]any{
+			"servers": []map[string]any{{"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"}},
+			"final":   "bootstrap",
+		},
+		"route": map[string]any{
+			"auto_detect_interface":   true,
+			"default_domain_resolver": "bootstrap",
+			"rules": []map[string]any{
+				{"port": 53, "action": "hijack-dns"},
+			},
+			"final": "proxy",
+		},
+	}
 }
 
 func defaultMixedListenAddress() string {

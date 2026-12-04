@@ -16,6 +16,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/application"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/paths"
+	"github.com/ackwrap/ackrun/internal/service"
 )
 
 type Backend struct {
@@ -25,35 +26,49 @@ type Backend struct {
 	app        *application.Application
 	server     *http.Server
 	listener   *localListener
+	releaseDir func() error
+	hasVPN     bool
 	closeOnce  sync.Once
 	closeError error
 }
 
 func Start(dataDir string) (*Backend, error) {
+	return StartWithVPN(dataDir, nil)
+}
+
+func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 	if filepath.Clean(dataDir) != dataDir || !filepath.IsAbs(dataDir) {
 		return nil, errors.New("the backend requires an absolute app data directory")
 	}
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, fmt.Errorf("create app data directory: %w", err)
 	}
+	releaseDir, err := lockDataDir(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("lock app data directory: %w", err)
+	}
 	socket, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("listen for local management: %w", err)
+		return nil, errors.Join(fmt.Errorf("listen for local management: %w", err), releaseDir())
 	}
 	token := rand.Text()
-	app, err := application.New(application.Options{Paths: paths.ForDataDir(dataDir), APIToken: token})
+	app, err := application.New(application.Options{
+		Paths: paths.ForDataDir(dataDir), APIToken: token, MobileVPN: vpn,
+	})
 	if err != nil {
-		return nil, errors.Join(err, socket.Close())
+		return nil, errors.Join(err, socket.Close(), releaseDir())
 	}
 	if err := app.Start(); err != nil {
-		return nil, errors.Join(err, app.Close(), socket.Close())
+		return nil, errors.Join(err, app.Close(), socket.Close(), releaseDir())
 	}
 	listener := &localListener{Listener: socket, sockets: make(map[*localConn]struct{})}
 	backend := &Backend{
-		Endpoint: "http://" + listener.Addr().String(),
-		Token:    token,
-		app:      app,
-		listener: listener,
+		Endpoint:   "http://" + listener.Addr().String(),
+		Token:      token,
+		app:        app,
+		listener:   listener,
+		releaseDir: releaseDir,
+		hasVPN:     vpn != nil,
 	}
 	backend.server = &http.Server{
 		Handler:           app.Handler(),
@@ -64,13 +79,29 @@ func Start(dataDir string) (*Backend, error) {
 			logging.Error("mobile.backend", "local management server stopped: %v", err)
 		}
 	}()
-	go func() {
-		if err := app.StartCoreIfConfigured(); err != nil && !errors.Is(err, application.ErrClosed) {
-			logging.Error("mobile.backend", "embedded core startup failed: %v", err)
-		}
-	}()
+	if vpn == nil {
+		go func() {
+			if err := app.StartCoreIfConfigured(); err != nil && !errors.Is(err, application.ErrClosed) {
+				logging.Error("mobile.backend", "embedded core startup failed: %v", err)
+			}
+		}()
+	}
 	logging.Info("mobile.backend", "local management server started")
 	return backend, nil
+}
+
+func (backend *Backend) ConnectVPN() error {
+	if !backend.hasVPN {
+		return errors.New("No system VPN host is attached to this backend")
+	}
+	return backend.app.ConnectVPN()
+}
+
+func (backend *Backend) DisconnectVPN() error {
+	if !backend.hasVPN {
+		return nil
+	}
+	return backend.app.DisconnectVPN()
 }
 
 func (backend *Backend) Close() error {
@@ -83,7 +114,7 @@ func (backend *Backend) Close() error {
 			closeHTTPError = backend.server.Close()
 		}
 		backend.listener.closeRemaining()
-		backend.closeError = errors.Join(closeHTTPError, backend.app.Close())
+		backend.closeError = errors.Join(closeHTTPError, backend.app.Close(), backend.releaseDir())
 		logging.Info("mobile.backend", "local management server stopped")
 	})
 	return backend.closeError

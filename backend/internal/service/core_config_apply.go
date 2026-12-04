@@ -82,6 +82,16 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	if err != nil {
 		return nil, err
 	}
+	if mobileOS() {
+		if state.Enabled && svc.mobileVPN == nil {
+			return nil, errNativeMobileVPNRequired
+		}
+		if !state.Enabled && svc.mobileVPN != nil {
+			return nil, errors.New("Select a TUN configuration to connect the system VPN")
+		}
+		// Android/iOS own routes through the authorized VPN, not Linux iproute2.
+		state.ManagesRoutes = false
+	}
 	if snapshot.Manifest != nil {
 		state.DeviceSources = snapshot.Manifest.Sources
 	}

@@ -20,8 +20,9 @@ import (
 var ErrClosed = errors.New("application is shutting down")
 
 type Options struct {
-	Paths    *paths.Paths
-	APIToken string
+	Paths     *paths.Paths
+	APIToken  string
+	MobileVPN service.MobileVPN
 }
 
 // Application owns the shared backend services and their lifecycle.
@@ -30,6 +31,7 @@ type Application struct {
 	store                  *store.Store
 	realtime               *service.RealtimeService
 	singbox                *service.SingboxService
+	config                 *service.ConfigService
 	runtime                *service.RuntimeService
 	appUpdate              *service.AppUpdateService
 	reconcile              *service.ConfigReconcileService
@@ -67,6 +69,9 @@ func New(options Options) (*Application, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
+	if options.MobileVPN != nil {
+		db.UseVPNDefaultInboundMode()
+	}
 
 	realtimeSvc := service.NewRealtimeService()
 	toolLogEvents, stopToolLogEvents := logging.SubscribeToolLogs(256)
@@ -81,6 +86,7 @@ func New(options Options) (*Application, error) {
 	coreLogSvc := service.NewCoreLogService()
 	routeRuleSvc := service.NewRouteRuleService(db, options.Paths, realtimeSvc)
 	singboxSvc := service.NewSingboxService(options.Paths, realtimeSvc, coreLogSvc, db)
+	singboxSvc.SetMobileVPN(options.MobileVPN)
 	singboxSvc.SetRuleSetContentService(routeRuleSvc)
 	sshHostSvc, err := service.NewSSHHostService(db, options.Paths, singboxSvc)
 	if err != nil {
@@ -96,6 +102,9 @@ func New(options Options) (*Application, error) {
 	runtimeSvc := service.NewRuntimeService(options.Paths, db, singboxSvc)
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
+	if options.MobileVPN != nil {
+		configSvc.UseVPNDefaultConfig()
+	}
 	dnsSvc := service.NewDNSService(db, options.Paths)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
 		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
@@ -184,6 +193,7 @@ func New(options Options) (*Application, error) {
 		store:                  db,
 		realtime:               realtimeSvc,
 		singbox:                singboxSvc,
+		config:                 configSvc,
 		runtime:                runtimeSvc,
 		appUpdate:              appUpdateSvc,
 		reconcile:              reconcileSvc,
@@ -244,6 +254,38 @@ func (app *Application) StartCoreIfConfigured() error {
 		return fmt.Errorf("load general settings: %w", err)
 	}
 	return app.singbox.StartIfConfigured(settings.AutoStartCore)
+}
+
+// ConnectVPN starts the configured core after the OS has authorized the host.
+// A fresh app has no selected configuration yet, so generate its defaults.
+func (app *Application) ConnectVPN() error {
+	app.lifecycleMu.Lock()
+	defer app.lifecycleMu.Unlock()
+	if app.closed {
+		return ErrClosed
+	}
+	if app.singbox.IsRunning() {
+		return nil
+	}
+	_, err := app.singbox.Start()
+	if !errors.Is(err, service.ErrConfigFileNotFound) {
+		return err
+	}
+	if err := app.config.GenerateDefault(); err != nil {
+		return err
+	}
+	_, err = app.singbox.Start()
+	return err
+}
+
+func (app *Application) DisconnectVPN() error {
+	app.lifecycleMu.Lock()
+	defer app.lifecycleMu.Unlock()
+	if app.closed || !app.singbox.IsRunning() {
+		return nil
+	}
+	_, err := app.singbox.Stop()
+	return err
 }
 
 // PrepareShutdown stops background work and the managed core without closing the store.

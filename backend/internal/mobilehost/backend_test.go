@@ -19,6 +19,9 @@ func TestHostedBackendLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = backend.Close() })
+	if err := backend.ConnectVPN(); err == nil {
+		t.Fatal("a backend without a native VPN host must not report a VPN connection")
+	}
 	if !strings.HasPrefix(backend.Endpoint, "http://127.0.0.1:") || len(backend.Token) < 20 {
 		t.Fatal("expected a loopback endpoint and a private token")
 	}

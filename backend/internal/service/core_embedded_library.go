@@ -30,6 +30,7 @@ var errNativeMobileVPNRequired = errors.New("TUN requires a native VPN service o
 
 type embeddedLibrary struct {
 	ruleContent *RouteRuleService
+	mobileVPN   MobileVPN
 }
 
 type embeddedLibraryInstance struct {
@@ -38,6 +39,7 @@ type embeddedLibraryInstance struct {
 	nodeExposures *boxapi.Service
 	clashReads    http.Handler
 	systemDNS     *desktopTUNDNS
+	vpn           *mobilePlatform
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -68,6 +70,29 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	}
 	if err := checkEmbeddedOptions(options); err != nil {
 		return nil, err
+	}
+	var platform *mobilePlatform
+	if mobileOS() {
+		if err := validateMobileTunnel(options.Inbounds); err != nil {
+			return nil, err
+		}
+		if runtime.GOOS == "ios" {
+			for _, inbound := range options.Inbounds {
+				if tunOptions, ok := inbound.Options.(*option.TunInboundOptions); ok {
+					tunOptions.Stack = "system"
+				}
+			}
+		}
+		platform = &mobilePlatform{host: lib.mobileVPN}
+		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
+		if options.Route == nil {
+			options.Route = new(option.RouteOptions)
+		}
+		if platform.UsePlatformAutoDetectInterfaceControl() {
+			options.Route.AutoDetectInterface = true
+		} else if runtime.GOOS == "ios" {
+			options.Route.AutoDetectInterface = false
+		}
 	}
 	if options.Route != nil {
 		ctx = singservice.ContextWith[rule.RemoteRuleSetResolver](ctx,
@@ -105,6 +130,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		nodeExposures: embeddedNodeExposureController(ctx, options.Services),
 		clashReads:    clashapi.EmbeddedReadHandler(ctx),
 		systemDNS:     planDesktopTUNDNS(runtime.GOOS, options),
+		vpn:           platform,
 	}, nil
 }
 
@@ -112,7 +138,11 @@ func (instance *embeddedLibraryInstance) Close() error {
 	if instance.systemDNS != nil {
 		instance.systemDNS.close()
 	}
-	return instance.Box.Close()
+	err := instance.Box.Close()
+	if instance.vpn != nil {
+		err = errors.Join(err, instance.vpn.closeTunnel())
+	}
+	return err
 }
 
 func configureDesktopTUNOptions(platform string, inbounds []option.Inbound) error {
@@ -168,9 +198,6 @@ func checkEmbeddedOptions(options option.Options) error {
 		return errors.New("Embedded core does not support custom network naming spaces or NTP writing system clocks")
 	}
 	for _, item := range options.Inbounds {
-		if item.Type == C.TypeTun && (runtime.GOOS == "android" || runtime.GOOS == "ios") {
-			return errNativeMobileVPNRequired
-		}
 		if inbound, ok := item.Options.(*option.HTTPMixedInboundOptions); ok && inbound.SetSystemProxy {
 			return errors.New("Do not take over system proxy settings from embedded core")
 		}

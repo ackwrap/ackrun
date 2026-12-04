@@ -193,7 +193,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	if startErr != nil {
 		startErr = fmt.Errorf("Embedded core startup failed: %s", embeddedStartupErrorMessage(embeddedDiagnostic(startErr.Error(), run.logValues)))
 		closeErr := svc.closeEmbeddedRun(run)
-		if tunState.Enabled {
+		if tunState.Enabled && svc.mobileVPN == nil {
 			// Box.Start has already called Close, but does not return the
 			// cleanup error. A second Close cannot prove that TUN is gone.
 			closeErr = errors.Join(closeErr, errors.New("Could not verify that embedded TUN was cleaned up after the startup failure. Exit Ackwrap and check the network"))
@@ -286,7 +286,7 @@ func (svc *SingboxService) stopEmbedded(reason string, retainDNSMasq bool) error
 		defer releaseNetworkLock()
 	}
 	cleanupErr := svc.cleanupStoppedCore(lockErr, stoppedStateRecoveryOptions{
-		flushDNS: run.tun, retainDNSMasq: retainDNSMasq,
+		flushDNS: run.tun && svc.mobileVPN == nil, retainDNSMasq: retainDNSMasq,
 	})
 	run.releaseLease()
 	svc.mu.Lock()

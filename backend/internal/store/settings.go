@@ -653,6 +653,9 @@ func (s *Store) GetInboundMode() string {
 	var mode string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'inbound.mode'`).Scan(&mode)
 	if err != nil {
+		if s.vpnDefault {
+			return "tun"
+		}
 		if runtime.GOOS == "android" || runtime.GOOS == "ios" {
 			return "mixed"
 		}

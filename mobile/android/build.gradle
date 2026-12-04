@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application' version '8.13.1'
+}
+
+def version = providers.gradleProperty('ackwrapVersion').orElse('1.0.0-dev')
+def python = providers.gradleProperty('python').orElse('python')
+def arches = providers.gradleProperty('ackwrapArchitectures').orElse('arm64,amd64')
+def repository = rootDir.parentFile.parentFile
+def nativeOutput = layout.buildDirectory.dir('ackwrap')
+def jniOutput = layout.buildDirectory.dir('ackwrap-jni')
+def androidABI = [arm64: 'arm64-v8a', amd64: 'x86_64']
+
+android {
+    namespace 'org.ackwrap.mobile'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.ackwrap.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName version.get()
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.jniLibs.srcDir(jniOutput)
+}
+
+tasks.register('buildAckwrap') {
+    doLast {
+        def selected = arches.get().split(',').toList()
+        if (selected.any { !androidABI.containsKey(it) }) {
+            throw new GradleException('ackwrapArchitectures must use arm64 and/or amd64')
+        }
+        project.delete(jniOutput)
+        selected.each { arch ->
+            project.exec {
+                workingDir repository
+                commandLine python.get(), 'build.py', '--target', 'android', '--arch', arch,
+                    '--version', version.get(), '--skip-checks', '--output-dir', nativeOutput.get().asFile
+            }
+            project.copy {
+                from nativeOutput.map { it.file("android-$arch/libackwrap.so") }
+                into jniOutput.map { it.dir(androidABI[arch]) }
+            }
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn tasks.named('buildAckwrap') }

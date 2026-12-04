@@ -13,7 +13,11 @@ type Store struct {
 	nodeRefsMu     sync.Mutex
 	dnsDefaultsMu  sync.Mutex
 	configUpdateMu sync.RWMutex
+	vpnDefault     bool
 }
+
+// UseVPNDefaultInboundMode is set by the application before the store is shared.
+func (s *Store) UseVPNDefaultInboundMode() { s.vpnDefault = true }
 
 func Open(dbPath string) (*Store, error) {
 	db, err := sql.Open(sqliteDriver, sqliteDataSource(dbPath, sqliteStoreOptions))
