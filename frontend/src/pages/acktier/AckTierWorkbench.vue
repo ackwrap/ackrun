@@ -313,13 +313,13 @@ onMounted(async () => {
 }
 
 /* Demote transport-panel save action so Config tab keeps a single primary CTA */
-.acktier-workbench .cockpit-root .tl-acts .btn-primary {
+.acktier-workbench .cockpit-root .tl-head > .btn-primary {
   border-color: var(--card-border);
   background: var(--button-secondary-bg);
   color: var(--text-primary);
 }
 
-.acktier-workbench .cockpit-root .tl-acts .btn-primary:hover:not(:disabled) {
+.acktier-workbench .cockpit-root .tl-head > .btn-primary:hover:not(:disabled) {
   background: var(--button-secondary-hover);
   border-color: var(--card-border);
 }
