@@ -507,6 +507,7 @@ onBeforeUnmount(() => {
       :is-running="isRunning"
       :snapshot="activity.connections.value"
       :proxies="activity.proxies.value"
+      :proxy-rates="activity.proxyRates.value"
       :connection-error="activity.connectionError.value"
       :proxy-error="activity.proxyError.value"
       @refresh="activity.refresh"

@@ -3746,5 +3746,46 @@
         "type": "String"
       }
     }
-  }
+  },
+  "allGroups": "All",
+  "policyGroupsTab": "Policy Groups",
+  "nodeGroupsTab": "Node Groups",
+  "sortByLatency": "Sort by latency",
+  "defaultOrder": "Default order",
+  "expandAll": "Expand All",
+  "collapseAll": "Collapse All",
+  "testAll": "Test All",
+  "testCurrentGroup": "Test current policy group",
+  "testLatency": "Test",
+  "testingLatency": "Testing…",
+  "latencyMs": "{arg0} ms",
+  "@latencyMs": {
+    "placeholders": {
+      "arg0": {
+        "type": "int"
+      }
+    }
+  },
+  "speedTestCompleted": "Policy group speed test completed",
+  "nodeLatencyFailed": "{arg0} test failed",
+  "@nodeLatencyFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "groupTestSummary": "{arg0} test complete, {arg1} reachable",
+  "@groupTestSummary": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "autoSelectNodeHint": "This group selects nodes automatically. Click a latency badge to test a node.",
+  "openProxyGroupPanel": "Open Policy Group Panel"
 }

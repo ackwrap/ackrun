@@ -70,6 +70,12 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get error => _color(0xffff858c, 0xffa13431);
   Color get errorWash =>
       dark ? error.withValues(alpha: .12) : const Color(0xfffae4df);
+  Color get latencyGoodBg => _color(0xff263d2d, 0xffe7f1de);
+  Color get latencyGoodText => success;
+  Color get latencyMidBg => _color(0xff483422, 0xfffbe5ac);
+  Color get latencyMidText => warning;
+  Color get latencyBadBg => _color(0xff482a30, 0xfffae4df);
+  Color get latencyBadText => _color(0xffffabaf, 0xffa13431);
 
   Color get base => _color(0xff101113, 0xfff7f1e4);
   Color get card => _color(0xff191a1c, 0xfffffefb);

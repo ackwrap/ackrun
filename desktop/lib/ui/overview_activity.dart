@@ -447,6 +447,14 @@ class _PolicyPanelState extends State<_PolicyPanel> {
                     if (!_searching) _query = '';
                   }),
                 ),
+                IconButton(
+                  tooltip: strings.openProxyGroupPanel,
+                  icon: const Icon(Icons.open_in_full_rounded, size: 15),
+                  style: _panelIconStyle,
+                  onPressed: running
+                      ? () => showDesktopProxyWorkbenchDialog(context, session)
+                      : null,
+                ),
               ],
             ),
             if (_searching)

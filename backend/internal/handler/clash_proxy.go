@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,12 +17,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	defaultProxyDelayTimeout = 5 * time.Second
+	defaultGroupDelayTimeout = 6 * time.Second
+	maxDelayProbeTimeout     = 30 * time.Second
+)
+
 type ClashProxyHandler struct {
-	core clashRuntime
+	core            clashRuntime
+	defaultProbeURL func() string
 }
 
 type clashRuntime interface {
 	SelectProxy(group, member string) error
+	ProbeProxyDelay(ctx context.Context, tag, testURL string, timeout time.Duration) (int, error)
+	ProbeGroupDelay(ctx context.Context, groupTag, testURL string, timeout time.Duration) (map[string]int, error)
 	ClashReadHandler() (http.Handler, error)
 }
 
@@ -29,18 +39,125 @@ func NewClashProxyHandler(core clashRuntime) *ClashProxyHandler {
 	return &ClashProxyHandler{core: core}
 }
 
+func (h *ClashProxyHandler) SetDefaultProbeURL(fn func() string) {
+	h.defaultProbeURL = fn
+}
+
+func parseClashSingleSegment(escapedPath, prefix string) (string, int) {
+	escapedName := strings.TrimPrefix(escapedPath, prefix)
+	escapedName = strings.TrimSuffix(escapedName, "/")
+	if escapedName == "" || strings.Contains(escapedName, "/") {
+		return "", http.StatusNotFound
+	}
+	name, err := url.PathUnescape(escapedName)
+	if err != nil || name == "" || name == "." || name == ".." {
+		return "", http.StatusBadRequest
+	}
+	return name, 0
+}
+
+func parseClashDelaySubroute(escapedPath, prefix string) (string, int) {
+	if !strings.HasPrefix(escapedPath, prefix) || !strings.HasSuffix(escapedPath, "/delay") {
+		return "", http.StatusNotFound
+	}
+	escapedName := strings.TrimSuffix(strings.TrimPrefix(escapedPath, prefix), "/delay")
+	if escapedName == "" || strings.Contains(escapedName, "/") {
+		return "", http.StatusNotFound
+	}
+	name, err := url.PathUnescape(escapedName)
+	if err != nil || name == "" || name == "." || name == ".." {
+		return "", http.StatusBadRequest
+	}
+	return name, 0
+}
+
+func parseClashDelayQuery(c *gin.Context, fallbackTimeout time.Duration, defaultURLFn func() string) (string, time.Duration, bool) {
+	testURL := strings.TrimSpace(c.Query("url"))
+	if testURL == "" && defaultURLFn != nil {
+		testURL = strings.TrimSpace(defaultURLFn())
+	}
+	timeout := fallbackTimeout
+	if raw := strings.TrimSpace(c.Query("timeout")); raw != "" {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms <= 0 || time.Duration(ms)*time.Millisecond > maxDelayProbeTimeout {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid timeout"})
+			return "", 0, false
+		}
+		timeout = time.Duration(ms) * time.Millisecond
+	}
+	return testURL, timeout, true
+}
+
+func (h *ClashProxyHandler) respondDelayError(c *gin.Context, tag string, err error) {
+	logging.Error(tag, "Core delay probe failed: %s", err)
+	switch {
+	case errors.Is(err, service.ErrCoreOutboundNotFound), errors.Is(err, service.ErrCoreOutboundNotGroup):
+		c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
+	case errors.Is(err, service.ErrCoreNotReady):
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
+			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
+		})
+	default:
+		c.JSON(http.StatusGatewayTimeout, gin.H{"message": err.Error()})
+	}
+}
+
+func (h *ClashProxyHandler) ProxySubroute(c *gin.Context) {
+	name, errStatus := parseClashDelaySubroute(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid proxy name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
+		return
+	}
+	testURL, timeout, ok := parseClashDelayQuery(c, defaultProxyDelayTimeout, h.defaultProbeURL)
+	if !ok {
+		return
+	}
+	delay, err := h.core.ProbeProxyDelay(c.Request.Context(), name, testURL, timeout)
+	if err != nil {
+		h.respondDelayError(c, "core.proxy_delay", err)
+		return
+	}
+	logging.Info("core.proxy_delay", "Core proxy delay probe succeeded")
+	c.JSON(http.StatusOK, gin.H{"delay": delay})
+}
+
+func (h *ClashProxyHandler) GroupSubroute(c *gin.Context) {
+	groupName, errStatus := parseClashDelaySubroute(c.Request.URL.EscapedPath(), "/api/v1/clash/group/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid group name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
+		return
+	}
+	testURL, timeout, ok := parseClashDelayQuery(c, defaultGroupDelayTimeout, h.defaultProbeURL)
+	if !ok {
+		return
+	}
+	delays, err := h.core.ProbeGroupDelay(c.Request.Context(), groupName, testURL, timeout)
+	if err != nil {
+		h.respondDelayError(c, "core.group_delay", err)
+		return
+	}
+	logging.Info("core.group_delay", "Core policy group delay probe completed: reachable=%d", len(delays))
+	c.JSON(http.StatusOK, delays)
+}
+
 func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
 	// Use the original encoded path so a slash inside a group name is not
 	// confused with a separator. The Clash route matches a single segment.
-	escapedName := strings.TrimPrefix(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
-	escapedName = strings.TrimSuffix(escapedName, "/")
-	if escapedName == "" || strings.Contains(escapedName, "/") {
-		c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
-		return
-	}
-	group, err := url.PathUnescape(escapedName)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid proxy name"})
+	group, errStatus := parseClashSingleSegment(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid proxy name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
 		return
 	}
 	var req struct {

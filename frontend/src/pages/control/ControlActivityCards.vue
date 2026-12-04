@@ -21,6 +21,7 @@ const props = defineProps<{
   isRunning: boolean;
   snapshot: ConnectionsSnapshot | null;
   proxies: ProxyMap | null;
+  proxyRates: Record<string, number>;
   connectionError: string;
   proxyError: string;
 }>();
@@ -308,6 +309,7 @@ watch(
     <ControlProxyGroups
       :is-running="isRunning"
       :proxies="proxies"
+      :proxy-rates="proxyRates"
       :error="proxyError"
       @refresh="emit('refresh')"
       @notify="(message, type) => emit('notify', message, type)"

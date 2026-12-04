@@ -145,6 +145,20 @@ void main() {
       calls.add('${request.method} ${request.uri}');
       switch (request.method) {
         case 'GET':
+          if (request.uri.pathSegments.length == 6 &&
+              request.uri.pathSegments[3] == 'proxies' &&
+              request.uri.pathSegments.last == 'delay') {
+            expect(request.uri.pathSegments[4], member);
+            await _json(request, {'delay': 108});
+            return;
+          }
+          if (request.uri.pathSegments.length == 6 &&
+              request.uri.pathSegments[3] == 'group' &&
+              request.uri.pathSegments.last == 'delay') {
+            expect(request.uri.pathSegments[4], group);
+            await _json(request, {member: 108});
+            return;
+          }
           await _json(request, {
             'proxies': {
               group: {
@@ -156,6 +170,13 @@ void main() {
                 'type': 'URLTest',
                 'all': [member],
                 'now': '',
+              },
+              member: {
+                'type': 'VLESS',
+                'udp': true,
+                'history': [
+                  {'time': '2026-12-04T00:00:00Z', 'delay': 108},
+                ],
               },
               'DIRECT': {'type': 'Direct'},
             },
@@ -183,11 +204,25 @@ void main() {
     expect(groups.first.members, [member, 'DIRECT']);
     expect(groups.first.selected, 'DIRECT');
     expect(groups.first.isSelectable, isTrue);
+    expect(groups.first.isPolicyGroup, isTrue);
+    expect(groups.first.memberDetails[member]?.protocolLabel, 'vless / udp');
+    expect(groups.first.memberDetails[member]?.delayMs, 108);
     expect(groups.last.selected, isNull);
     expect(groups.last.isSelectable, isFalse);
+    expect(groups.last.isPolicyGroup, isFalse);
     await api.selectProxy(group, member);
+    expect(await api.testProxyDelay(member), 108);
+    expect(await api.testGroupDelay(group), {member: 108});
     await expectLater(
       api.selectProxy('..', member),
+      throwsA(isA<ApiException>()),
+    );
+    await expectLater(
+      api.testProxyDelay('..'),
+      throwsA(isA<ApiException>()),
+    );
+    await expectLater(
+      api.testGroupDelay('.'),
       throwsA(isA<ApiException>()),
     );
     expect(calls, [
@@ -197,6 +232,8 @@ void main() {
       'POST /api/v1/core/restart',
       'GET /api/v1/clash/proxies',
       'PUT /api/v1/clash/proxies/${Uri.encodeComponent(group)}',
+      'GET /api/v1/clash/proxies/${Uri.encodeComponent(member)}/delay?timeout=5000',
+      'GET /api/v1/clash/group/${Uri.encodeComponent(group)}/delay?timeout=6000',
     ]);
   });
 

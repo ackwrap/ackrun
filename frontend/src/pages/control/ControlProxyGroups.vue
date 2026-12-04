@@ -1,20 +1,24 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, nextTick, ref, watch } from "vue";
-import { Check, ChevronRight, Layers, Search, X } from "lucide-vue-next";
+import { computed, nextTick, ref } from "vue";
+import { ChevronRight, Layers, Maximize2, Search, X } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
-import Modal from "@/components/ui/Modal.vue";
-import { getClashClient, type ProxyMap } from "@/services/clash";
+import type { ProxyMap } from "@/services/clash";
 import {
   activityInitial,
   isProxyGroup,
+  latencyTier,
+  latestProxyDelay,
   resolveProxyName,
+  type LatencyTier,
 } from "@/utils/controlActivity";
 import { proxyGroupFlagStyle, proxyGroupRegion } from "@/utils/proxyGroupFlags";
+import ControlProxyWorkbenchModal from "./ControlProxyWorkbenchModal.vue";
 
 const props = defineProps<{
   isRunning: boolean;
   proxies: ProxyMap | null;
+  proxyRates: Record<string, number>;
   error: string;
 }>();
 const emit = defineEmits<{
@@ -36,25 +40,27 @@ const filteredGroups = computed(() => {
     group.name.toLowerCase().includes(keyword),
   );
 });
-const selectedName = ref("");
-const search = ref("");
-const saving = ref("");
-const saveError = ref("");
-const selectedGroup = computed(() =>
-  groups.value.find((group) => group.name === selectedName.value),
-);
-const manual = computed(
-  () => selectedGroup.value?.type.toLowerCase() === "selector",
-);
-const options = computed(() =>
-  (selectedGroup.value?.all || []).filter((name) =>
-    `${name} ${resolveProxyName(name, props.proxies || {})}`
-      .toLowerCase()
-      .includes(search.value.toLowerCase()),
-  ),
-);
+const workbenchOpen = ref(false);
+const workbenchInitialGroup = ref("");
+
 const currentNode = (name: string) =>
   resolveProxyName(name, props.proxies || {});
+const groupDelay = (name: string) =>
+  props.proxies ? latestProxyDelay(name, props.proxies) : null;
+
+function delayPillClass(tier: LatencyTier): string {
+  switch (tier) {
+    case "good":
+      return "bg-[var(--latency-good-bg)] text-[var(--latency-good-text)]";
+    case "mid":
+      return "bg-[var(--latency-mid-bg)] text-[var(--latency-mid-text)]";
+    case "bad":
+      return "bg-[var(--latency-bad-bg)] text-[var(--latency-bad-text)]";
+    default:
+      return "bg-[var(--bg-surface)] text-[var(--text-tertiary)]";
+  }
+}
+
 function closeGroupSearch() {
   groupSearchOpen.value = false;
   groupSearch.value = "";
@@ -69,37 +75,10 @@ async function toggleGroupSearch() {
   await nextTick();
   groupSearchInput.value?.focus();
 }
-function openGroup(name: string) {
-  selectedName.value = name;
-  search.value = "";
-  saveError.value = "";
+function openWorkbench(initialGroup = "") {
+  workbenchInitialGroup.value = initialGroup;
+  workbenchOpen.value = true;
 }
-async function selectNode(name: string) {
-  const group = selectedGroup.value;
-  if (!group || !manual.value || saving.value || !props.isRunning) return;
-  if (group.now === name) {
-    selectedName.value = "";
-    return;
-  }
-  saving.value = name;
-  saveError.value = "";
-  try {
-    await getClashClient().selectProxy(group.name, name);
-    selectedName.value = "";
-    emit("notify", translate("{0} 已切换节点", group.name), "success");
-    emit("refresh");
-  } catch (error: any) {
-    saveError.value = translate("切换失败: {0}", error.message);
-  } finally {
-    saving.value = "";
-  }
-}
-watch(
-  () => props.isRunning,
-  (running) => {
-    if (!running) selectedName.value = "";
-  },
-);
 </script>
 
 <template>
@@ -110,16 +89,25 @@ watch(
     <div
       class="aw-cream-card-heading mb-3 flex h-8 shrink-0 items-center justify-between gap-2"
     >
-      <h2 class="flex shrink-0 items-center gap-2 text-xs font-semibold">
-        <Layers :size="16" class="text-[var(--text-secondary)]" />{{
-          translate("策略组")
-        }}<span
-          class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
-          >{{ proxies ? groups.length : "—" }}</span
+      <h2 class="flex min-w-0 shrink-0 items-center text-xs font-semibold">
+        <button
+          type="button"
+          class="focus-ring flex items-center gap-2 rounded-[var(--radius-md)] px-1 py-0.5 text-left transition-colors hover:bg-[var(--button-secondary-hover)]"
+          :title="translate('打开策略组面板')"
+          :aria-label="translate('打开策略组面板')"
+          :disabled="!isRunning || !groups.length"
+          @click="openWorkbench()"
         >
-        <CreamSticker kind="bag" class="aw-policy-bag" />
+          <Layers :size="16" class="text-[var(--text-secondary)]" />{{
+            translate("策略组")
+          }}<span
+            class="rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
+            >{{ proxies ? groups.length : "—" }}</span
+          >
+        </button>
+        <CreamSticker kind="bag" class="aw-policy-bag ml-1" />
       </h2>
-      <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
+      <div class="flex min-w-0 flex-1 items-center justify-end gap-1.5">
         <button
           v-if="error"
           class="text-xs text-[var(--color-primary)]"
@@ -133,7 +121,7 @@ watch(
           ref="groupSearchInput"
           v-model="groupSearch"
           type="search"
-          class="h-8 w-full min-w-0 max-w-48"
+          class="h-8 w-full min-w-0 max-w-44"
           :placeholder="translate('搜索策略组')"
           :aria-label="translate('按名称筛选策略组')"
           @keydown.esc.stop="closeGroupSearch"
@@ -159,6 +147,16 @@ watch(
           <X v-if="groupSearchOpen" :size="16" />
           <Search v-else :size="16" />
         </button>
+        <button
+          type="button"
+          class="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)] disabled:opacity-45"
+          :aria-label="translate('打开策略组面板')"
+          :title="translate('打开策略组面板')"
+          :disabled="!isRunning || !groups.length"
+          @click="openWorkbench()"
+        >
+          <Maximize2 :size="15" />
+        </button>
       </div>
     </div>
     <div
@@ -175,7 +173,7 @@ watch(
         class="aw-proxy-group focus-ring flex w-full min-w-0 items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--bg-inset)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--button-secondary-hover)]"
         :aria-label="translate('查看策略组 {0}', group.name)"
         :data-direct="group.now?.toLowerCase() === 'direct'"
-        @click="openGroup(group.name)"
+        @click="openWorkbench(group.name)"
       >
         <span
           class="flex size-8 shrink-0 items-center justify-center"
@@ -204,6 +202,13 @@ watch(
             >{{ currentNode(group.now) || translate("尚未选择节点") }}</span
           ></span
         >
+        <span
+          v-if="groupDelay(group.name) !== null"
+          class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
+          :class="delayPillClass(latencyTier(groupDelay(group.name)))"
+        >
+          {{ groupDelay(group.name) }} ms
+        </span>
         <CreamSticker
           :kind="index % 3 === 0 ? 'panda' : 'koala'"
           class="aw-policy-animal"
@@ -227,77 +232,16 @@ watch(
         }}
       </div>
     </div>
-    <Modal
-      :open="!!selectedName"
-      :title="selectedName"
-      size="md"
-      :closable="!saving"
-      :close-on-backdrop="!saving"
-      @close="selectedName = ''"
-    >
-      <input
-        v-model="search"
-        type="search"
-        class="mb-3 w-full"
-        :placeholder="translate('搜索节点')"
-        :aria-label="translate('搜索策略组节点')"
-      />
-      <p v-if="!manual" class="mb-3 text-xs text-[var(--text-secondary)]">
-        {{ translate("该策略组自动选择节点。") }}
-      </p>
-      <div
-        v-if="saveError"
-        role="alert"
-        class="mb-3 rounded-[var(--radius-md)] bg-[var(--color-error-bg)] p-3 text-xs text-[var(--color-error)]"
-      >
-        {{ saveError }}
-      </div>
-      <div class="max-h-96 space-y-2 overflow-y-auto">
-        <div
-          v-for="name in options"
-          :key="name"
-          class="flex min-w-0 items-center gap-3 rounded-[var(--radius-md)] bg-[var(--bg-inset)] p-3"
-        >
-          <Check
-            v-if="selectedGroup?.now === name"
-            :size="16"
-            class="shrink-0 text-[var(--color-primary)]"
-          />
-          <span v-else class="w-4 shrink-0" />
-          <span class="min-w-0 flex-1"
-            ><span class="block truncate text-sm" :title="name">{{ name }}</span
-            ><span
-              v-if="currentNode(name) !== name"
-              class="mt-1 block truncate text-xs text-[var(--text-secondary)]"
-              >{{ currentNode(name) }}</span
-            ></span
-          >
-          <button
-            v-if="manual"
-            class="aw-action-button shrink-0"
-            :disabled="!!saving || !isRunning"
-            @click="selectNode(name)"
-          >
-            {{
-              saving === name
-                ? translate("切换中…")
-                : selectedGroup?.now === name
-                  ? translate("当前")
-                  : translate("选择")
-            }}
-          </button>
-        </div>
-        <p
-          v-if="!options.length"
-          class="py-8 text-center text-xs text-[var(--text-tertiary)]"
-        >
-          {{
-            selectedGroup
-              ? translate("没有匹配的节点")
-              : translate("该策略组已不在当前配置中")
-          }}
-        </p>
-      </div>
-    </Modal>
+    <ControlProxyWorkbenchModal
+      :open="workbenchOpen"
+      :initial-group="workbenchInitialGroup"
+      :is-running="isRunning"
+      :proxies="proxies"
+      :proxy-rates="proxyRates"
+      :groups="groups"
+      @close="workbenchOpen = false"
+      @refresh="emit('refresh')"
+      @notify="(message, type) => emit('notify', message, type)"
+    />
   </section>
 </template>

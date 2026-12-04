@@ -48,20 +48,127 @@ class ConfigInfo {
   final String? fileName;
 }
 
+class ProxyMemberDetail {
+  const ProxyMemberDetail({
+    required this.name,
+    required this.type,
+    this.udp = false,
+    this.delayMs,
+    this.resolvedName,
+    this.isGroup = false,
+  });
+
+  final String name;
+  final String type;
+  final bool udp;
+  final int? delayMs;
+  final String? resolvedName;
+  final bool isGroup;
+
+  bool get isBuiltin => _builtinProxyNames.contains(name.trim().toLowerCase());
+
+  String get protocolLabel {
+    final raw = type.trim().toLowerCase();
+    if (raw.isEmpty) {
+      return isBuiltin ? name.trim().toLowerCase() : 'proxy';
+    }
+    final normalized = switch (raw) {
+      'shadowsocks' => 'ss',
+      'shadowsocksr' => 'ssr',
+      'hysteria' => 'hy',
+      'hysteria2' => 'hy2',
+      'wireguard' => 'wg',
+      'loadbalance' => 'lb',
+      _ => raw,
+    };
+    if (isGroup || raw == 'direct' || raw == 'reject' || raw == 'block') {
+      return normalized;
+    }
+    return udp ? '$normalized / udp' : normalized;
+  }
+
+  ProxyMemberDetail copyWith({int? delayMs, bool clearDelay = false}) =>
+      ProxyMemberDetail(
+        name: name,
+        type: type,
+        udp: udp,
+        delayMs: clearDelay ? null : (delayMs ?? this.delayMs),
+        resolvedName: resolvedName,
+        isGroup: isGroup,
+      );
+}
+
+const _builtinProxyNames = {
+  'direct',
+  'block',
+  'reject',
+  'rejectdrop',
+  'pass',
+  'compatible',
+};
+
 class ProxyGroup {
   const ProxyGroup({
     required this.name,
     required this.type,
     required this.members,
     this.selected,
+    this.udp = false,
+    this.delayMs,
+    this.resolvedSelected,
+    this.memberDetails = const {},
   });
 
   final String name;
   final String type;
   final List<String> members;
   final String? selected;
+  final bool udp;
+  final int? delayMs;
+  final String? resolvedSelected;
+  final Map<String, ProxyMemberDetail> memberDetails;
 
-  bool get isSelectable => type == 'Selector';
+  bool get isSelectable => type.toLowerCase() == 'selector';
+
+  bool get isPolicyGroup {
+    if (name == 'GLOBAL' || members.isEmpty) return true;
+    for (final member in members) {
+      if (_builtinProxyNames.contains(member.trim().toLowerCase())) {
+        return true;
+      }
+      if (memberDetails[member]?.isGroup == true) return true;
+    }
+    return false;
+  }
+
+  int get availableCount {
+    var count = 0;
+    for (final member in members) {
+      final detail = memberDetails[member];
+      if ((detail?.delayMs ?? 0) > 0 ||
+          _builtinProxyNames.contains(member.trim().toLowerCase())) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  ProxyGroup copyWith({
+    String? selected,
+    int? delayMs,
+    bool clearDelay = false,
+    String? resolvedSelected,
+    Map<String, ProxyMemberDetail>? memberDetails,
+  }) => ProxyGroup(
+    name: name,
+    type: type,
+    members: members,
+    selected: selected ?? this.selected,
+    udp: udp,
+    delayMs: clearDelay ? null : (delayMs ?? this.delayMs),
+    resolvedSelected: resolvedSelected ?? this.resolvedSelected,
+    memberDetails: memberDetails ?? this.memberDetails,
+  );
 }
 
 class LogEntry {
@@ -106,6 +213,8 @@ abstract interface class DesktopApi {
   Future<void> runCoreAction(CoreAction action);
   Future<List<ProxyGroup>> getGroups();
   Future<void> selectProxy(String group, String member);
+  Future<int> testProxyDelay(String name, {int timeoutMs = 5000});
+  Future<Map<String, int>> testGroupDelay(String group, {int timeoutMs = 6000});
   Future<List<LogEntry>> getLogs(LogSource source, {int limit = 200});
   Future<void> clearLogs(LogSource source);
   Stream<RealtimeEvent> events();
@@ -343,6 +452,58 @@ class AckwrapApi
     }
   }
 
+  static int? _latestDelay(Object? rawProxy) {
+    if (rawProxy is! Map<String, Object?>) return null;
+    final history = rawProxy['history'];
+    if (history is! List<Object?>) return null;
+    for (var i = history.length - 1; i >= 0; i--) {
+      final item = history[i];
+      if (item is Map<String, Object?>) {
+        final delay = item['delay'];
+        if (delay is int && delay > 0) return delay;
+      }
+    }
+    return null;
+  }
+
+  static String _resolveChain(
+    String name,
+    Map<String, Object?> proxies, [
+    Set<String>? visited,
+  ]) {
+    final seen = visited ?? <String>{};
+    var current = name;
+    while (current.isNotEmpty && seen.add(current)) {
+      final entry = proxies[current];
+      if (entry is! Map<String, Object?> || !entry.containsKey('all')) {
+        break;
+      }
+      final now = entry['now'];
+      if (now is! String || now.isEmpty) break;
+      current = now;
+    }
+    return current;
+  }
+
+  static int? _resolveDelay(
+    String name,
+    Map<String, Object?> proxies, [
+    Set<String>? visited,
+  ]) {
+    final seen = visited ?? <String>{};
+    if (name.isEmpty || !seen.add(name)) return null;
+    final entry = proxies[name];
+    final direct = _latestDelay(entry);
+    if (direct != null) return direct;
+    if (entry is Map<String, Object?> && entry.containsKey('all')) {
+      final now = entry['now'];
+      if (now is String && now.isNotEmpty) {
+        return _resolveDelay(now, proxies, seen);
+      }
+    }
+    return null;
+  }
+
   @override
   Future<List<ProxyGroup>> getGroups() async {
     final data = await _request('GET', ['clash', 'proxies']);
@@ -361,12 +522,49 @@ class AckwrapApi
             (now != null && now is! String)) {
           throw _invalidResponse;
         }
+        final memberNames = List<String>.unmodifiable(all.cast<String>());
+        final details = <String, ProxyMemberDetail>{};
+        for (final memberName in memberNames) {
+          final rawMember = proxies[memberName];
+          final memberMap = rawMember is Map<String, Object?>
+              ? rawMember
+              : null;
+          final memberType = memberMap?['type'] is String
+              ? memberMap!['type'] as String
+              : '';
+          final memberUdp = memberMap?['udp'] == true;
+          final isGroup = memberMap?.containsKey('all') == true;
+          final resolved = isGroup
+              ? _resolveChain(memberName, proxies)
+              : null;
+          details[memberName] = ProxyMemberDetail(
+            name: memberName,
+            type: memberType,
+            udp: memberUdp,
+            delayMs: _resolveDelay(memberName, proxies),
+            resolvedName: resolved != null && resolved != memberName
+                ? resolved
+                : null,
+            isGroup: isGroup,
+          );
+        }
+        final selected = now is String && now.isNotEmpty ? now : null;
+        final resolvedSelected = selected != null
+            ? _resolveChain(selected, proxies)
+            : null;
         groups.add(
           ProxyGroup(
             name: name,
             type: type,
-            members: List<String>.unmodifiable(all.cast<String>()),
-            selected: now is String && now.isNotEmpty ? now : null,
+            members: memberNames,
+            selected: selected,
+            udp: proxy['udp'] == true,
+            delayMs: _resolveDelay(name, proxies),
+            resolvedSelected:
+                resolvedSelected != null && resolvedSelected != selected
+                ? resolvedSelected
+                : null,
+            memberDetails: Map<String, ProxyMemberDetail>.unmodifiable(details),
           ),
         );
       }
@@ -387,6 +585,47 @@ class AckwrapApi
       body: {'name': member},
       expectNoContent: true,
     );
+  }
+
+  @override
+  Future<int> testProxyDelay(String name, {int timeoutMs = 5000}) async {
+    if (name.isEmpty || name == '.' || name == '..') {
+      throw ApiException(strings.policyGroupOrNodeNameInvalid);
+    }
+    final data = await _request(
+      'GET',
+      ['clash', 'proxies', name, 'delay'],
+      query: {'timeout': '$timeoutMs'},
+      timeout: Duration(milliseconds: timeoutMs + 5000),
+    );
+    if (data case {'delay': final int delay} when delay > 0) {
+      return delay;
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<Map<String, int>> testGroupDelay(
+    String group, {
+    int timeoutMs = 6000,
+  }) async {
+    if (group.isEmpty || group == '.' || group == '..') {
+      throw ApiException(strings.policyGroupOrNodeNameInvalid);
+    }
+    final data = await _request(
+      'GET',
+      ['clash', 'group', group, 'delay'],
+      query: {'timeout': '$timeoutMs'},
+      timeout: Duration(milliseconds: timeoutMs + 6000),
+    );
+    if (data is! Map<String, Object?>) throw _invalidResponse;
+    final result = <String, int>{};
+    for (final MapEntry(:key, :value) in data.entries) {
+      if (value is int && value > 0) {
+        result[key] = value;
+      }
+    }
+    return Map<String, int>.unmodifiable(result);
   }
 
   @override

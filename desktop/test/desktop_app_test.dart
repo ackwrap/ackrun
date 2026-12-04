@@ -1596,32 +1596,106 @@ void main() {
       tester
           .widgetList<AckwrapCountryFlag>(find.byType(AckwrapCountryFlag))
           .map((flag) => flag.countryCode),
-      ['HK', 'GB', 'KE'],
+      unorderedEquals(['HK', 'GB', 'KE']),
     );
 
     await tester.tap(find.text('Auto'));
     await tester.pumpAndSettle();
     expect(find.textContaining('URLTest'), findsOneWidget);
     final automatic = find.byKey(const ValueKey(('Auto', 'Delta')));
-    expect(tester.widget<ListTile>(automatic).onTap, isNull);
-    expect(api.proxyWrites, isEmpty);
-    await tester.tap(find.text('关闭'));
+    expect(automatic, findsOneWidget);
+    await tester.tap(automatic);
     await tester.pumpAndSettle();
+    expect(api.proxyWrites, isEmpty);
 
     await tester.enterText(find.byType(TextField), 'Beta');
     await tester.pumpAndSettle();
     expect(find.text('Auto'), findsNothing);
-    await tester.tap(find.text('香港节点'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey(('香港节点', 'Alpha'))), findsNothing);
     final beta = find.byKey(const ValueKey(('香港节点', 'Beta')));
+    expect(beta, findsOneWidget);
     await tester.tap(beta);
     await tester.pumpAndSettle();
-    expect(find.byType(AckwrapDialog), findsNothing);
     expect(api.proxyWrites, [(group: '香港节点', member: 'Beta')]);
     expect(api.coreWrites, isEmpty);
     expect(find.text('Beta'), findsWidgets);
     expect(find.text('已切换策略组成员，未修改配置文件。'), findsOneWidget);
+
+    await tester.tap(find.text('测速').first);
+    await tester.pumpAndSettle();
+    expect(api.groupDelayTests, ['香港节点']);
+  });
+
+  testWidgets('overview opens wide proxy group workbench dialog', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..groups = const [
+        ProxyGroup(
+          name: 'GLOBAL',
+          type: 'Fallback',
+          members: ['香港节点', 'DIRECT'],
+          selected: '香港节点',
+          memberDetails: {
+            '香港节点': ProxyMemberDetail(
+              name: '香港节点',
+              type: 'Selector',
+              isGroup: true,
+              delayMs: 95,
+            ),
+            'DIRECT': ProxyMemberDetail(name: 'DIRECT', type: 'Direct'),
+          },
+        ),
+        ProxyGroup(
+          name: '香港节点',
+          type: 'Selector',
+          members: ['HK-1', 'HK-2'],
+          selected: 'HK-1',
+          delayMs: 95,
+          memberDetails: {
+            'HK-1': ProxyMemberDetail(
+              name: 'HK-1',
+              type: 'VLESS',
+              udp: true,
+              delayMs: 95,
+            ),
+            'HK-2': ProxyMemberDetail(
+              name: 'HK-2',
+              type: 'Hysteria2',
+              udp: true,
+            ),
+          },
+        ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('打开策略组面板'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AckwrapDialog);
+    expect(dialog, findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('全部')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('节点组')), findsOneWidget);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('节点组')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: dialog, matching: find.text('GLOBAL')), findsNothing);
+    final hkCard = find.descendant(of: dialog, matching: find.text('香港节点'));
+    expect(hkCard, findsOneWidget);
+    await tester.tap(hkCard);
+    await tester.pumpAndSettle();
+    final hk2 = find.descendant(
+      of: dialog,
+      matching: find.byKey(const ValueKey(('香港节点', 'HK-2'))),
+    );
+    expect(hk2, findsOneWidget);
+    await tester.tap(hk2);
+    await tester.pumpAndSettle();
+    expect(api.proxyWrites, [(group: '香港节点', member: 'HK-2')]);
   });
 
   testWidgets(
@@ -2177,6 +2251,8 @@ class _FakeApi implements DesktopApi {
 
   final coreWrites = <CoreAction>[];
   final proxyWrites = <({String group, String member})>[];
+  final proxyDelayTests = <String>[];
+  final groupDelayTests = <String>[];
   final logReads = <LogSource>[];
   final clearedLogs = <LogSource>[];
   final logLimits = <int>[];
@@ -2225,15 +2301,28 @@ class _FakeApi implements DesktopApi {
     groups = [
       for (final item in groups)
         if (item.name == group)
-          ProxyGroup(
-            name: item.name,
-            type: item.type,
-            members: item.members,
-            selected: member,
-          )
+          item.copyWith(selected: member)
         else
           item,
     ];
+  }
+
+  @override
+  Future<int> testProxyDelay(String name, {int timeoutMs = 5000}) async {
+    proxyDelayTests.add(name);
+    return 88;
+  }
+
+  @override
+  Future<Map<String, int>> testGroupDelay(
+    String group, {
+    int timeoutMs = 6000,
+  }) async {
+    groupDelayTests.add(group);
+    final target = groups.where((item) => item.name == group).firstOrNull;
+    return {
+      for (final member in target?.members ?? const <String>[]) member: 95,
+    };
   }
 
   @override

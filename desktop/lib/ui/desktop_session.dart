@@ -109,6 +109,7 @@ class DesktopSession extends ChangeNotifier {
   String Function()? _setupError;
   bool _windowVisible = true;
   int _viewRevision = 0;
+  int _groupWorkbenchDialogs = 0;
   DesktopPage _page = DesktopPage.overview;
   LogSource _logSource = LogSource.core;
 
@@ -153,6 +154,11 @@ class DesktopSession extends ChangeNotifier {
   bool get activityUnavailable => _connection?.activityUnavailable ?? false;
   List<ProxyGroup>? get groups => _connection?.groups;
   String? get groupsError => _connection?.groupsError?.call();
+  bool isTestingGroup(String name) =>
+      _connection?.testingGroups.contains(name) ?? false;
+  bool isTestingProxy(String name) =>
+      _connection?.testingProxies.contains(name) ?? false;
+  bool get testingAllGroups => _connection?.testingAllGroups ?? false;
   bool get logsLoaded => _connection?.logsLoaded ?? false;
   String? get logsError => _connection?.logsError?.call();
   List<LogEntry> get logs => _connection?.logs.latestFirst ?? const [];
@@ -333,7 +339,25 @@ class DesktopSession extends ChangeNotifier {
 
   bool get _showsGroups =>
       page == DesktopPage.groups ||
+      _groupWorkbenchDialogs > 0 ||
       (page == DesktopPage.overview && dashboardApi != null);
+
+  void enterGroupWorkbench() {
+    _groupWorkbenchDialogs++;
+    final connection = _connection;
+    if (connection != null &&
+        isOnline &&
+        runtime?.isRunning == true &&
+        connection.groups == null) {
+      _request(connection, const [_Read.groups]);
+    }
+  }
+
+  void exitGroupWorkbench() {
+    if (_groupWorkbenchDialogs > 0) {
+      _groupWorkbenchDialogs--;
+    }
+  }
 
   void _requestVisible(
     _Connection connection, {
@@ -450,6 +474,218 @@ class DesktopSession extends ChangeNotifier {
     return connection.groups?.where((group) => group.name == name).firstOrNull;
   }
 
+  Future<void> testProxyDelay(
+    Object? owner,
+    String groupName,
+    String proxyName,
+  ) async {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        !isOnline ||
+        runtime?.isRunning != true ||
+        connection.testingProxies.contains(proxyName)) {
+      return;
+    }
+    connection.testingProxies.add(proxyName);
+    notifyListeners();
+    try {
+      final delay = await connection.api.testProxyDelay(proxyName);
+      if (!_current(connection) || connection.runtime?.isRunning != true) {
+        return;
+      }
+      _applyProxyDelayToCache(connection, {proxyName: delay});
+      onOperation?.call((
+        message: '$proxyName ${strings.latencyMs(delay)}',
+        succeeded: true,
+      ));
+      _request(connection, const [_Read.groups]);
+    } catch (error) {
+      if (!_current(connection)) return;
+      _applyProxyDelayFailureToCache(connection, proxyName);
+      onOperation?.call((
+        message: _errorMessage(
+          error,
+          () => strings.nodeLatencyFailed(proxyName),
+        )(),
+        succeeded: false,
+      ));
+      _request(connection, const [_Read.groups]);
+    } finally {
+      connection.testingProxies.remove(proxyName);
+      notifyListeners();
+    }
+    voidGroupNote(groupName);
+  }
+
+  Future<void> testGroupDelay(
+    Object? owner,
+    String groupName, {
+    bool quiet = false,
+  }) async {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        !isOnline ||
+        runtime?.isRunning != true ||
+        connection.testingGroups.contains(groupName)) {
+      return;
+    }
+    connection.testingGroups.add(groupName);
+    notifyListeners();
+    try {
+      final delays = await connection.api.testGroupDelay(groupName);
+      if (!_current(connection) || connection.runtime?.isRunning != true) {
+        return;
+      }
+      _applyGroupDelayToCache(connection, groupName, delays);
+      if (!quiet) {
+        onOperation?.call((
+          message: strings.groupTestSummary(groupName, delays.length),
+          succeeded: true,
+        ));
+      }
+      _request(connection, const [_Read.groups]);
+    } catch (error) {
+      if (!_current(connection)) return;
+      if (!quiet) {
+        onOperation?.call((
+          message: _errorMessage(
+            error,
+            () => strings.nodeLatencyFailed(groupName),
+          )(),
+          succeeded: false,
+        ));
+      }
+    } finally {
+      connection.testingGroups.remove(groupName);
+      notifyListeners();
+    }
+  }
+
+  Future<void> testAllGroups(Object? owner, List<String> groupNames) async {
+    final connection = _connection;
+    if (connection == null ||
+        !identical(owner, connection) ||
+        !isOnline ||
+        runtime?.isRunning != true ||
+        connection.testingAllGroups ||
+        groupNames.isEmpty) {
+      return;
+    }
+    connection.testingAllGroups = true;
+    notifyListeners();
+    try {
+      for (final name in groupNames) {
+        if (!_current(connection) || connection.runtime?.isRunning != true) {
+          break;
+        }
+        await testGroupDelay(owner, name, quiet: true);
+      }
+      if (_current(connection) && connection.runtime?.isRunning == true) {
+        onOperation?.call((
+          message: strings.speedTestCompleted,
+          succeeded: true,
+        ));
+      }
+    } finally {
+      connection.testingAllGroups = false;
+      notifyListeners();
+    }
+  }
+
+  void _applyProxyDelayToCache(
+    _Connection connection,
+    Map<String, int> delays,
+  ) {
+    final groups = connection.groups;
+    if (groups == null || delays.isEmpty) return;
+    connection.groups = List.unmodifiable([
+      for (final group in groups) _updateGroupDelays(group, delays),
+    ]);
+  }
+
+  void _applyProxyDelayFailureToCache(
+    _Connection connection,
+    String proxyName,
+  ) {
+    final groups = connection.groups;
+    if (groups == null) return;
+    connection.groups = List.unmodifiable([
+      for (final group in groups)
+        if (group.memberDetails.containsKey(proxyName))
+          group.copyWith(
+            clearDelay: group.selected == proxyName,
+            memberDetails: {
+              ...group.memberDetails,
+              proxyName: group.memberDetails[proxyName]!.copyWith(
+                clearDelay: true,
+              ),
+            },
+          )
+        else
+          group,
+    ]);
+  }
+
+  void _applyGroupDelayToCache(
+    _Connection connection,
+    String groupName,
+    Map<String, int> delays,
+  ) {
+    final groups = connection.groups;
+    if (groups == null) return;
+    connection.groups = List.unmodifiable([
+      for (final group in groups)
+        if (group.name == groupName)
+          _updateGroupDelays(group, delays, clearMissingMembers: true)
+        else
+          _updateGroupDelays(group, delays),
+    ]);
+  }
+
+  ProxyGroup _updateGroupDelays(
+    ProxyGroup group,
+    Map<String, int> delays, {
+    bool clearMissingMembers = false,
+  }) {
+    var changed = false;
+    final nextDetails = <String, ProxyMemberDetail>{};
+    for (final entry in group.memberDetails.entries) {
+      final delay = delays[entry.key];
+      if (delay != null && delay > 0) {
+        nextDetails[entry.key] = entry.value.copyWith(delayMs: delay);
+        changed = true;
+      } else if (clearMissingMembers && !entry.value.isBuiltin) {
+        nextDetails[entry.key] = entry.value.copyWith(clearDelay: true);
+        changed = true;
+      } else {
+        nextDetails[entry.key] = entry.value;
+      }
+    }
+    int? nextGroupDelay = group.delayMs;
+    var clearGroupDelay = false;
+    if (group.selected != null) {
+      final selectedDelay = delays[group.selected!];
+      if (selectedDelay != null && selectedDelay > 0) {
+        nextGroupDelay = selectedDelay;
+        changed = true;
+      } else if (clearMissingMembers &&
+          !(nextDetails[group.selected!]?.isBuiltin ?? false)) {
+        clearGroupDelay = true;
+        changed = true;
+      }
+    }
+    if (!changed) return group;
+    return group.copyWith(
+      delayMs: nextGroupDelay,
+      clearDelay: clearGroupDelay,
+      memberDetails: Map<String, ProxyMemberDetail>.unmodifiable(nextDetails),
+    );
+  }
+
+  void voidGroupNote(String _) {}
+
   bool _current(_Connection connection) => identical(connection, _connection);
 
   void _enqueueWrite(_Connection connection, _Write write) {
@@ -560,6 +796,7 @@ class DesktopSession extends ChangeNotifier {
       connection.clearActivity();
       connection.groups = null;
       connection.groupsError = null;
+      connection.clearGroupProbes();
       connection.clearLogs();
       _dropEvents(connection);
     }
@@ -1141,6 +1378,9 @@ class _Connection {
   bool modeChangeRejected = false;
   List<ProxyGroup>? groups;
   String Function()? groupsError;
+  final testingGroups = <String>{};
+  final testingProxies = <String>{};
+  bool testingAllGroups = false;
   DashboardUsage? usage;
   bool usageUnavailable = false;
   DashboardConnections? activity;
@@ -1175,6 +1415,12 @@ class _Connection {
     activity = null;
     recentFlows = const [];
     activityUnavailable = false;
+  }
+
+  void clearGroupProbes() {
+    testingGroups.clear();
+    testingProxies.clear();
+    testingAllGroups = false;
   }
 
   void clearLogs() {

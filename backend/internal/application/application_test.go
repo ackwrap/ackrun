@@ -80,7 +80,8 @@ func TestApplicationKeepsExternalPanelsAndSharedClashRoutes(t *testing.T) {
 		{http.MethodDelete, "/api/v1/clash/connections"},
 		{http.MethodDelete, "/api/v1/clash/connections/example"},
 		{http.MethodGet, "/api/v1/clash/proxies/example"},
-		{http.MethodGet, "/api/v1/clash/proxies/example/delay"},
+		{http.MethodGet, "/api/v1/clash/proxies/example/other"},
+		{http.MethodGet, "/api/v1/clash/group/example"},
 		{http.MethodGet, "/api/v1/setup"},
 		{http.MethodPost, "/api/v1/setup"},
 		{http.MethodGet, "/api/v1/setup/options"},
@@ -101,7 +102,9 @@ func TestApplicationKeepsExternalPanelsAndSharedClashRoutes(t *testing.T) {
 		"GET /api/v1/clash/traffic":                    false,
 		"GET /api/v1/clash/connections":                false,
 		"GET /api/v1/clash/proxies":                    false,
+		"GET /api/v1/clash/proxies/*name":              false,
 		"PUT /api/v1/clash/proxies/*name":              false,
+		"GET /api/v1/clash/group/*name":                false,
 	}
 	for _, route := range app.Handler().(*gin.Engine).Routes() {
 		if !strings.HasPrefix(route.Path, "/api/v1/clash/") && !strings.HasPrefix(route.Path, "/api/v1/settings/dashboards") {

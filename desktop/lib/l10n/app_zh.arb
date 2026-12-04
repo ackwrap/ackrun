@@ -2275,5 +2275,22 @@
   "youCanViewLogAfterConnecting": "连接本机服务后可查看日志。",
   "youSureYouWantToDelete": "确定删除“{arg0}”吗？",
   "youSureYouWantToDelete2": "确定删除选中的 {arg0} 个节点组吗？",
-  "youSureYouWantToDelete3": "确定删除节点组「{arg0}」吗？"
+  "youSureYouWantToDelete3": "确定删除节点组「{arg0}」吗？",
+  "allGroups": "全部",
+  "policyGroupsTab": "策略组",
+  "nodeGroupsTab": "节点组",
+  "sortByLatency": "按延迟排序",
+  "defaultOrder": "默认排序",
+  "expandAll": "全部展开",
+  "collapseAll": "全部收起",
+  "testAll": "全部测速",
+  "testCurrentGroup": "测速当前策略组",
+  "testLatency": "测速",
+  "testingLatency": "测速中…",
+  "latencyMs": "{arg0} ms",
+  "speedTestCompleted": "策略组测速完成",
+  "nodeLatencyFailed": "{arg0} 测速失败",
+  "groupTestSummary": "{arg0} 测速完成，{arg1} 个节点可用",
+  "autoSelectNodeHint": "该策略组自动选择节点，点击延迟标签可单独测速。",
+  "openProxyGroupPanel": "打开策略组面板"
 }

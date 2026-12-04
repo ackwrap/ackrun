@@ -50,6 +50,13 @@ func RegisterRoutes(
 	sshHostH := handler.NewSSHHostHandler(sshHostSvc)
 
 	clashProxyH := handler.NewClashProxyHandler(singboxSvc)
+	clashProxyH.SetDefaultProbeURL(func() string {
+		settings, err := settingsSvc.GetConnectivitySettings()
+		if err != nil || settings == nil {
+			return ""
+		}
+		return settings.TestURL
+	})
 
 	v1 := r.Group("/api/v1")
 	v1.Use(configMutationMiddleware(reconcileSvc))
@@ -232,11 +239,13 @@ func RegisterRoutes(
 
 		v1.GET("/realtime/ws", realtimeH.HandleWS)
 
-		// 控制面板统计使用的 Clash API。
+		// 控制面板统计与策略组测速使用的 Clash API。
 		v1.GET("/clash/traffic", clashProxyH.Read)
 		v1.GET("/clash/connections", clashProxyH.Read)
 		v1.GET("/clash/proxies", clashProxyH.Read)
+		v1.GET("/clash/proxies/*name", clashProxyH.ProxySubroute)
 		v1.PUT("/clash/proxies/*name", clashProxyH.SelectProxy)
+		v1.GET("/clash/group/*name", clashProxyH.GroupSubroute)
 	}
 }
 

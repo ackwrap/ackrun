@@ -183,6 +183,34 @@ class ClashAPIClient {
     });
   }
 
+  async testProxyDelay(
+    name: string,
+    options?: { url?: string; timeout?: number; signal?: AbortSignal },
+  ): Promise<{ delay: number }> {
+    const params = new URLSearchParams();
+    if (options?.url) params.set("url", options.url);
+    if (options?.timeout) params.set("timeout", String(options.timeout));
+    const query = params.toString();
+    return this.request(
+      `/proxies/${encodeURIComponent(name)}/delay${query ? `?${query}` : ""}`,
+      { signal: options?.signal },
+    );
+  }
+
+  async testGroupDelay(
+    group: string,
+    options?: { url?: string; timeout?: number; signal?: AbortSignal },
+  ): Promise<Record<string, number>> {
+    const params = new URLSearchParams();
+    if (options?.url) params.set("url", options.url);
+    if (options?.timeout) params.set("timeout", String(options.timeout));
+    const query = params.toString();
+    return this.request(
+      `/group/${encodeURIComponent(group)}/delay${query ? `?${query}` : ""}`,
+      { signal: options?.signal },
+    );
+  }
+
   // 获取连接列表
   async getConnections(signal?: AbortSignal): Promise<ConnectionsSnapshot> {
     const data = await this.request<ConnectionsSnapshot>("/connections", {
