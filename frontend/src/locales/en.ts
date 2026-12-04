@@ -865,7 +865,6 @@ const english: Record<string, string> = {
   "组网配置": "Mesh configuration",
   "保存后，下次启动组网时生效。": "Saved settings apply the next time mesh networking starts.",
   "UDP 监听地址": "UDP listen address",
-  "尚未配置 AckTier 中心管理。": "AckTier center management is not configured.",
   "所有者信任文件不能为空或超过 64 KiB。":
     "The owner trust file must be non-empty and at most 64 KiB.",
   "使用普通入网码时可导入所有者提供的公开信任 JSON；托管入网码已包含信任信息。":

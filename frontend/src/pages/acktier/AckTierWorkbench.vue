@@ -1,11 +1,29 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { AckTierClient } from "@acktier-openwrt/client.js";
 import { displayLanguage } from "@/services/i18n";
+import {
+  ackTierCenterApi,
+  type AckTierCenterNode,
+} from "@/services/acktierCenterApi";
 import { ackTierWorkbenchBridge } from "@/services/acktierWorkbench";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
-const bridge = computed(() => ackTierWorkbenchBridge(displayLanguage.value));
+const centerNodes = ref<AckTierCenterNode[] | null>(null);
+const capabilities = {
+  get policy(): "host" | false {
+    return centerNodes.value === null ? false : "host";
+  },
+  advertiseRoutes: false,
+};
+const bridge = computed(() =>
+  ackTierWorkbenchBridge(displayLanguage.value, capabilities),
+);
+
+onMounted(async () => {
+  const center = await ackTierCenterApi.status().catch(() => null);
+  if (center?.status === "available") centerNodes.value = center.nodes;
+});
 </script>
 
 <template>
@@ -14,7 +32,11 @@ const bridge = computed(() => ackTierWorkbenchBridge(displayLanguage.value));
   >
     <AckTierClient :key="displayLanguage" :bridge="bridge">
       <template #policy>
-        <AckTierCenterPanel :show-unconfigured="true" />
+        <AckTierCenterPanel
+          v-if="centerNodes !== null"
+          :initial-nodes="centerNodes"
+          @access-lost="centerNodes = null"
+        />
       </template>
     </AckTierClient>
   </div>

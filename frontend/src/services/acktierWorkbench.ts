@@ -1,5 +1,6 @@
 import type {
   AckTierBridge,
+  ClientCapabilities,
   ConfigValues,
   DnsResult,
   NetCheckResult,
@@ -18,10 +19,13 @@ interface Preferences {
 export const getAckTierPreferences = () =>
   request<Preferences>("/acktier/preferences");
 
-export function ackTierWorkbenchBridge(locale: "zh" | "en"): AckTierBridge {
+export function ackTierWorkbenchBridge(
+  locale: "zh" | "en",
+  capabilities: ClientCapabilities,
+): AckTierBridge {
   return {
     locale,
-    capabilities: { policy: "host", advertiseRoutes: false },
+    capabilities,
     overview: () => request<Overview>("/acktier/overview"),
     ping: (target) =>
       request<PingResult>("/acktier/ping", {

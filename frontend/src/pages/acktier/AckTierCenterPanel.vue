@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { onMounted, ref } from "vue";
+import { ref } from "vue";
 import { RefreshCw } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
@@ -17,6 +17,9 @@ import AckTierCenterRequests from "./AckTierCenterRequests.vue";
 import AckTierCenterPublication from "./AckTierCenterPublication.vue";
 import AckTierCenterPolicy from "./AckTierCenterPolicy.vue";
 
+const props = defineProps<{ initialNodes: AckTierCenterNode[] }>();
+const emit = defineEmits<{ accessLost: [] }>();
+
 const views = [
   ["nodes", translate("设备")],
   ["requests", translate("入网申请")],
@@ -24,10 +27,8 @@ const views = [
   ["keys", translate("申请码")],
   ["publication", translate("签名发布")],
 ] as const;
-defineProps<{ showUnconfigured?: boolean }>();
-
 const view = ref<(typeof views)[number][0]>("nodes");
-const nodes = ref<AckTierCenterNode[] | null>(null);
+const nodes = ref(props.initialNodes);
 const checking = ref(false);
 const centerError = ref("");
 const refreshVersion = ref(0);
@@ -43,12 +44,16 @@ async function refreshCenter() {
   checking.value = true;
   try {
     const status = await ackTierCenterApi.status();
-    nodes.value = status.status === "available" ? status.nodes : null;
+    if (status.status !== "available") {
+      emit("accessLost");
+      return;
+    }
+    nodes.value = status.nodes;
     centerError.value = "";
     refreshVersion.value++;
   } catch (cause) {
-    nodes.value = null;
     centerError.value = errorMessage(cause);
+    handleOperationError(cause);
   } finally {
     checking.value = false;
   }
@@ -57,23 +62,15 @@ async function refreshCenter() {
 function handleOperationError(cause: unknown) {
   if (
     cause instanceof ApiRequestError &&
-    ["ACKTIER_CENTER_FORBIDDEN", "ACKTIER_CENTER_UNCONFIGURED"].includes(
-      cause.code,
-    )
+    (cause.status === 401 || cause.status === 403)
   ) {
-    nodes.value = null;
-    centerError.value = cause.message;
+    emit("accessLost");
   }
 }
-
-onMounted(refreshCenter);
 </script>
 
 <template>
-  <Card
-    v-if="nodes !== null || centerError || showUnconfigured"
-    class="min-w-0"
-  >
+  <Card class="min-w-0">
     <section aria-labelledby="acktier-center-title">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
@@ -81,7 +78,6 @@ onMounted(refreshCenter);
             {{ translate("中心管理") }}
           </h2>
           <StatusBadge
-            v-if="nodes !== null"
             status="online"
             :label="translate('已授权')"
             :pulse="false"
@@ -100,14 +96,7 @@ onMounted(refreshCenter);
       >
         {{ centerError }}
       </p>
-      <p
-        v-else-if="nodes === null && showUnconfigured && !checking"
-        class="mt-3 text-sm text-[var(--text-secondary)]"
-      >
-        {{ translate("尚未配置 AckTier 中心管理。") }}
-      </p>
-
-      <template v-if="nodes !== null">
+      <div>
         <div
           role="group"
           :aria-label="translate('中心管理视图')"
@@ -236,7 +225,7 @@ onMounted(refreshCenter);
           :key="refreshVersion"
           @operation-error="handleOperationError"
         />
-      </template>
+      </div>
     </section>
   </Card>
 </template>
