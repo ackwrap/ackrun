@@ -15,7 +15,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@acktier-openwrt/*": ["../acktier/apps/openwrt/frontend/src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.vue"]

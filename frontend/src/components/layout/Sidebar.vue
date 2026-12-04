@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Wrench,
   Route,
+  Waypoints,
   ChevronDown,
   SquareTerminal,
   X,
@@ -43,6 +44,7 @@ const items = [
 ] as const;
 const advancedItems = [
   [translate("节点入口"), Route, "/advanced/routing"],
+  [translate("异地组网"), Waypoints, "/advanced/acktier"],
   [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
 ] as const;
 const advancedActive = computed(() =>

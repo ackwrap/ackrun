@@ -47,7 +47,8 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		transport.CloseIdleConnections()
 		return closeUnderlay()
 	}
-	device, err := openStandalonePacketDevice()
+	var node *client.Node
+	device, err := openStandalonePacketDevice(func() client.StatusResponse { return node.Status() })
 	if err != nil {
 		return nil, errors.Join(err, closeSetup())
 	}
@@ -69,7 +70,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	if strings.HasPrefix(cfg.ServerURL, "https://") || cfg.AllowInsecureHTTP {
 		nodeConfig.RelayDial = dialer.DialContext
 	}
-	node, err := client.NewNode(nodeConfig)
+	node, err = client.NewNode(nodeConfig)
 	if err != nil {
 		cleanupErr := closeSetup()
 		if device != nil {
@@ -90,6 +91,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	nm, err := node.Up(joinCtx, client.UpOptions{
 		ServerURL:        cfg.ServerURL,
 		AuthKey:          cfg.AuthKey,
+		EnrollmentTrust:  cfg.EnrollmentTrust,
 		Hostname:         cfg.Hostname,
 		AdvertisedRoutes: []netip.Prefix{},
 		ExitNode:         "none",
@@ -100,14 +102,17 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		if joinCtx.Err() != nil {
 			return nil, errors.Join(joinCtx.Err(), closeNode())
 		}
-		return nil, errors.Join(errors.New("AckTier Control Service Connection, Group Authorization or Card Configuration Failed"), closeNode())
+		return nil, errors.Join(errors.New("Could not join AckTier. Verify the control service, enrollment code, and owner approval"), closeNode())
 	}
 	if err := joinCtx.Err(); err != nil {
 		return nil, errors.Join(err, closeNode())
 	}
-	name := node.Status().TUNName
-	if err := configureStandaloneCard(name, nm.Self); err != nil {
+	status := node.Status()
+	if status.NetworkError != "" {
+		return nil, errors.Join(errors.New("AckTier could not configure the mesh interface or routes"), closeNode())
+	}
+	if err := configureStandaloneCard(status.TUNName, nm.Self); err != nil {
 		return nil, errors.Join(err, closeNode())
 	}
-	return &meshSession{name: name, close: closeNode}, nil
+	return &meshSession{node: node, close: closeNode}, nil
 }

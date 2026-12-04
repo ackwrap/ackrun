@@ -7,11 +7,13 @@ import (
 	"net"
 	"sync"
 
+	"github.com/ackwrap/acktier/pkg/client"
+
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
 type meshSession struct {
-	name  string
+	node  *client.Node
 	close func() error
 }
 
@@ -36,7 +38,16 @@ func (m *Manager) Status() Status {
 func (m *Manager) statusLocked() Status {
 	switch {
 	case m.session != nil:
-		return Status{Status: "running", Mode: "standalone", InterfaceName: m.session.name}
+		node := m.session.node.Status()
+		status := Status{Status: "reconnecting", Mode: "standalone", InterfaceName: node.TUNName}
+		if node.NetworkError != "" {
+			status.Status = "error"
+			status.Error = "AckTier could not configure the mesh interface or routes"
+		} else if node.NetworkAuthorized {
+			status.Status = "running"
+			status.IPv4, status.IPv6 = node.IPv4, node.IPv6
+		}
+		return status
 	case m.lastError != "":
 		return Status{Status: "error", Error: m.lastError}
 	default:
@@ -57,7 +68,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	}
 	m.session = session
 	m.lastError = ""
-	logging.Info("core.acktier", "AckTier has been activated. Independent card. %s", session.name)
+	logging.Info("core.acktier", "AckTier started on its dedicated interface")
 	return m.statusLocked(), nil
 }
 
@@ -74,7 +85,7 @@ func (m *Manager) Stop() error {
 		m.recordErrorLocked(err)
 		return err
 	}
-	logging.Info("core.acktier", "AckTier has stopped. Independent card. %s", session.name)
+	logging.Info("core.acktier", "AckTier stopped and released its dedicated interface")
 	return nil
 }
 

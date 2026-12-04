@@ -2,7 +2,7 @@
 
 ## Build locally
 
-Use an x86_64 Linux build host (WSL is fine) with Go 1.26.3+, Python 3.10+,
+Use an x86_64 Linux build host (WSL is fine) with Go 1.27.4+, Python 3.10+,
 Node.js 22, Git, Clang 20 and LLD 20 (`clang-20`, `lld-20`), `curl`, `tar` with
 xz support, `sha256sum`, and `readelf` (binutils). Initialize the `sing-box`
 and `acktier` submodules.
@@ -23,6 +23,21 @@ See the [embedded-core acceptance checklist](../backend/EMBEDDED-CORE.md) for
 upgrade prerequisites and test limits.
 
 ## Network and service management
+
+In the Ackwrap WebUI, open **Advanced > Mesh networking** to add the router
+to an AckTier network. Enter its control service URL and an enrollment code.
+For a plain enrollment code, you can import the owner's public trust JSON.
+If the center requires approval, retry after the owner has approved the node.
+The embedded client includes Overview, Peers, Policy & ACL, Diagnostics,
+Settings, and Logs. Policy management uses the configured Ackwrap center
+delegation. Settings change the next join and do not store enrollment codes.
+Ackwrap runs its own node and keeps its identity under the data directory;
+you do not need to install `luci-app-acktier` or `acktierd`. Open the page
+and start the mesh again after restarting the Ackwrap service.
+
+The `acktier` interface only carries this router and the mesh members. This
+does not advertise the OpenWrt LAN, select an exit node, or change firewall4
+zones, forwarding, or NAT. Firewall4 still controls access to router services.
 
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and

@@ -136,6 +136,10 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if _, err := peer.Resolve(joinCtx, "desktop"); err != nil {
 		t.Fatal(err)
 	}
+	resolved, err := svc.AckTierLookupDNS("peer")
+	if err != nil || resolved.IPv4 != peerMap.Self.IPv4.String() {
+		t.Fatalf("AckTier DNS lookup did not return the peer: %+v, %v", resolved, err)
+	}
 
 	echoConnections := make([]net.Conn, 0, 2)
 	for _, address := range []netip.Addr{peerMap.Self.IPv4, peerMap.Self.IPv6} {
@@ -184,6 +188,19 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 		}
 		if svc.AckTierStatus() != status || interfaceIndex(acktier.InterfaceName) != meshIndex {
 			t.Fatal("core lifecycle changed the mesh adapter or session")
+		}
+		overview := svc.AckTierOverview()
+		if !overview.DaemonRunning || overview.Status == nil || !overview.Status.NetworkAuthorized {
+			t.Fatal("AckTier workbench did not report an authorized mesh")
+		}
+		if overview.Status.ActiveProtocols[types.ProtoUDP] == "" {
+			t.Fatal("AckTier workbench did not report its UDP listening port")
+		}
+		peers := overview.Status.Peers
+		if len(peers) != 1 || peers[0].Name != "peer" ||
+			peers[0].IPv4 != peerMap.Self.IPv4.String() || peers[0].IPv6 != peerMap.Self.IPv6.String() ||
+			peers[0].DirectAddr != "" {
+			t.Fatal("AckTier workbench did not report the expected mesh member and redacted endpoint")
 		}
 	}
 	exchange("while the first core runs")

@@ -860,6 +860,16 @@ const english: Record<string, string> = {
   "开始追踪": "Start tracking.",
   "开始配置": "Start Configuration",
   "异地组网": "Mesh networking",
+  "组网 IPv4 地址": "Mesh IPv4 address",
+  "组网 IPv6 地址": "Mesh IPv6 address",
+  "组网配置": "Mesh configuration",
+  "保存后，下次启动组网时生效。": "Saved settings apply the next time mesh networking starts.",
+  "UDP 监听地址": "UDP listen address",
+  "尚未配置 AckTier 中心管理。": "AckTier center management is not configured.",
+  "所有者信任文件不能为空或超过 64 KiB。":
+    "The owner trust file must be non-empty and at most 64 KiB.",
+  "使用普通入网码时可导入所有者提供的公开信任 JSON；托管入网码已包含信任信息。":
+    "For a plain join code, import the public trust JSON from the owner. Managed enrollment codes already include trust.",
   "异常": "Error",
   "引用动作": "Reference Actions",
   "引用节点组": "Reference Node Group",

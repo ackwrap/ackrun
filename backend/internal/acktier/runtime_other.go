@@ -5,6 +5,8 @@ package acktier
 import (
 	"context"
 	"net"
+
+	"github.com/ackwrap/acktier/pkg/client"
 )
 
 type Manager struct{}
@@ -18,3 +20,17 @@ func (m *Manager) Start(context.Context, Config) (Status, error) {
 }
 
 func (*Manager) Stop() error { return nil }
+
+func (*Manager) Overview() Overview { return Overview{} }
+
+func (*Manager) Ping(context.Context, string) (*client.PingResult, error) {
+	return nil, ErrUnsupported
+}
+
+func (*Manager) NetCheck(context.Context) (*client.NetCheckReport, error) {
+	return nil, ErrUnsupported
+}
+
+func (*Manager) LookupDNS(string) (DNSResult, error) { return DNSResult{}, ErrUnsupported }
+
+func (*Manager) RefreshNetwork() error { return ErrUnsupported }

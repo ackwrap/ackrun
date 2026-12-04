@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 
@@ -9,11 +9,16 @@ export default defineConfig({
     emptyOutDir: true,
   },
   resolve: {
+    dedupe: ['vue'],
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@acktier-openwrt': path.resolve(__dirname, '../acktier/apps/openwrt/frontend/src'),
     },
   },
   server: {
+    fs: {
+      allow: [searchForWorkspaceRoot(__dirname), path.resolve(__dirname, '../acktier')],
+    },
     port: 5173,
     proxy: {
       '/mcp': {

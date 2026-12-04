@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { Play, RefreshCw, Square } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
@@ -8,8 +8,9 @@ import Card from "@/components/ui/Card.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { advancedApi } from "@/services/advancedApi";
 import type { AckTierStatus } from "@/services/advancedTypes";
+import { getAckTierPreferences } from "@/services/acktierWorkbench";
 import { errorMessage } from "./advanced/advancedUi";
-import AckTierCenterPanel from "./acktier/AckTierCenterPanel.vue";
+import AckTierWorkbench from "./acktier/AckTierWorkbench.vue";
 
 type Action = "refresh" | "start" | "stop";
 
@@ -21,7 +22,7 @@ const startDialogOpen = ref(false);
 const statusRegion = ref<HTMLDivElement>();
 const serverURL = ref("");
 const authKey = ref("");
-const ownerTrustFile = ref("");
+const ownerTrustInput = ref<HTMLInputElement>();
 
 const badges = {
   running: { status: "running", label: translate("运行中") },
@@ -42,7 +43,9 @@ const badge = computed(() => {
     : ({ status: "stopped", label: translate("状态未知") } as const);
 });
 const canStart = computed(
-  () => status.value?.status === "stopped" || status.value?.status === "error",
+  () =>
+    status.value?.status === "stopped" ||
+    (status.value?.status === "error" && !status.value.interface_name),
 );
 const canStop = computed(
   () =>
@@ -92,29 +95,62 @@ function openStartDialog() {
   requestError.value = "";
   dialog.showModal();
   startDialogOpen.value = true;
+  const initialURL = serverURL.value;
+  void getAckTierPreferences()
+    .then((preferences) => {
+      if (
+        dialog.open &&
+        serverURL.value === initialURL &&
+        preferences.server_url
+      ) {
+        serverURL.value = preferences.server_url;
+      }
+    })
+    .catch(() => undefined);
 }
 
 function clearStartDialog() {
   startDialogOpen.value = false;
   authKey.value = "";
+  if (ownerTrustInput.value) ownerTrustInput.value.value = "";
 }
 
 function start() {
   if (!startDialog.value?.open || !canStart.value) return;
-  return runAction("start", () =>
-    advancedApi.startAckTier({
+  return runAction("start", async () => {
+    const trustFile = ownerTrustInput.value?.files?.[0];
+    if (trustFile && (!trustFile.size || trustFile.size > 64 * 1024)) {
+      throw new Error(translate("所有者信任文件不能为空或超过 64 KiB。"));
+    }
+    const preferences = await getAckTierPreferences();
+    return advancedApi.startAckTier({
       server_url: serverURL.value.trim(),
+      hostname: preferences.hostname || undefined,
+      udp_listen: preferences.udp_listen || undefined,
       auth_key: authKey.value.trim() || undefined,
-      owner_trust_file: ownerTrustFile.value.trim() || undefined,
-    }),
-  );
+      enrollment_trust: trustFile ? await trustFile.text() : undefined,
+    });
+  });
 }
 
 function stop() {
   return runAction("stop", advancedApi.stopAckTier);
 }
 
-onMounted(refresh);
+let statusTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  void refresh();
+  statusTimer = setInterval(() => {
+    if (
+      !document.hidden &&
+      !startDialogOpen.value &&
+      status.value?.interface_name
+    ) {
+      void refresh();
+    }
+  }, 10_000);
+});
+onUnmounted(() => clearInterval(statusTimer));
 </script>
 
 <template>
@@ -139,7 +175,12 @@ onMounted(refresh);
               <StatusBadge :status="badge.status" :label="badge.label" />
             </div>
             <dl
-              v-if="modeLabel || status?.interface_name"
+              v-if="
+                modeLabel ||
+                status?.interface_name ||
+                status?.ipv4 ||
+                status?.ipv6
+              "
               class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
             >
               <div v-if="modeLabel">
@@ -149,6 +190,14 @@ onMounted(refresh);
               <div v-if="status?.interface_name" class="min-w-0">
                 <dt class="sr-only">{{ translate("网卡名称") }}</dt>
                 <dd class="break-all font-mono">{{ status.interface_name }}</dd>
+              </div>
+              <div v-if="status?.ipv4" class="min-w-0">
+                <dt class="sr-only">{{ translate("组网 IPv4 地址") }}</dt>
+                <dd class="break-all font-mono">{{ status.ipv4 }}</dd>
+              </div>
+              <div v-if="status?.ipv6" class="min-w-0">
+                <dt class="sr-only">{{ translate("组网 IPv6 地址") }}</dt>
+                <dd class="break-all font-mono">{{ status.ipv6 }}</dd>
               </div>
             </dl>
             <p
@@ -210,7 +259,7 @@ onMounted(refresh);
         </p>
       </section>
     </Card>
-    <AckTierCenterPanel />
+    <AckTierWorkbench />
 
     <dialog
       ref="startDialog"
@@ -266,13 +315,18 @@ onMounted(refresh);
               id="acktier-owner-trust-hint"
               class="mt-1 text-xs text-[var(--text-secondary)]"
             >
-              {{ translate("填写 Ackrun 后端所在设备上的信任文件路径。") }}
+              {{
+                translate(
+                  "使用普通入网码时可导入所有者提供的公开信任 JSON；托管入网码已包含信任信息。",
+                )
+              }}
             </p>
             <input
               id="acktier-owner-trust"
-              v-model="ownerTrustFile"
-              class="aw-input mt-1 w-full"
-              name="owner_trust_file"
+              ref="ownerTrustInput"
+              class="mt-1 w-full text-sm"
+              type="file"
+              accept=".json,application/json"
               aria-describedby="acktier-owner-trust-hint"
             />
           </div>

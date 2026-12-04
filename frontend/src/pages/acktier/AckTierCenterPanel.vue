@@ -24,6 +24,8 @@ const views = [
   ["keys", translate("申请码")],
   ["publication", translate("签名发布")],
 ] as const;
+defineProps<{ showUnconfigured?: boolean }>();
+
 const view = ref<(typeof views)[number][0]>("nodes");
 const nodes = ref<AckTierCenterNode[] | null>(null);
 const checking = ref(false);
@@ -68,7 +70,10 @@ onMounted(refreshCenter);
 </script>
 
 <template>
-  <Card v-if="nodes !== null || centerError" class="min-w-0">
+  <Card
+    v-if="nodes !== null || centerError || showUnconfigured"
+    class="min-w-0"
+  >
     <section aria-labelledby="acktier-center-title">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
@@ -94,6 +99,12 @@ onMounted(refreshCenter);
         class="mt-3 break-words text-sm text-[var(--color-error)]"
       >
         {{ centerError }}
+      </p>
+      <p
+        v-else-if="nodes === null && showUnconfigured && !checking"
+        class="mt-3 text-sm text-[var(--text-secondary)]"
+      >
+        {{ translate("尚未配置 AckTier 中心管理。") }}
       </p>
 
       <template v-if="nodes !== null">

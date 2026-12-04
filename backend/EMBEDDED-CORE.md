@@ -68,7 +68,7 @@ Use `GET /api/v1/acktier` to view status and the adapter, and `POST /api/v1/ackt
 
 - AckTier reports `standalone` and uses its own OS adapter in every proxy mode. Linux and Windows name it `acktier` and macOS assigns a separate `utunN`.
 - Restarting, stopping, or switching modes in sing-box leaves the AckTier session and adapter running. Stop the mesh through the AckTier API. Shutting down Ackwrap closes both services.
-- sing-box excludes the AckTier overlay prefixes. On Linux, the dedicated adapter installs only the assigned mesh IPv4/IPv6 addresses so peer subnet advertisements cannot replace connected routes. Host firewall policy still controls which local services accept peer connections. Mesh subnet routes and MagicDNS require separate integration.
+- sing-box excludes the legacy AckTier overlay prefixes and on Linux excludes traffic arriving from the AckTier interface. The Linux adapter installs assigned host addresses and routes to authorized member addresses; it rejects conflicts with existing routes. Host firewall policy still controls which local services accept peer connections. Advertised subnet routes and system MagicDNS are not installed.
 
 ## Local Verification
 

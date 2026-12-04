@@ -16,7 +16,9 @@ import (
 	"github.com/sagernet/sing/common/logger"
 )
 
-func openStandalonePacketDevice() (client.PacketDevice, error) { return nil, nil }
+func openStandalonePacketDevice(func() client.StatusResponse) (client.PacketDevice, error) {
+	return nil, nil
+}
 
 func prepareUnderlay(dialer net.Dialer) (net.Dialer, func() error, error) {
 	log := logger.NOP()

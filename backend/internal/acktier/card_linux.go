@@ -20,10 +20,11 @@ func prepareUnderlay(dialer net.Dialer) (net.Dialer, func() error, error) {
 }
 
 type linuxPacketDevice struct {
-	file *os.File
+	file   *os.File
+	status func() client.StatusResponse
 }
 
-func openStandalonePacketDevice() (client.PacketDevice, error) {
+func openStandalonePacketDevice(status func() client.StatusResponse) (client.PacketDevice, error) {
 	const path = "/dev/net/tun"
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -51,42 +52,20 @@ func openStandalonePacketDevice() (client.PacketDevice, error) {
 		}
 		return nil, errors.New("Could not create Linux TUN card for AckTier")
 	}
-	return &linuxPacketDevice{file: os.NewFile(uintptr(fd), path)}, nil
+	return &linuxPacketDevice{file: os.NewFile(uintptr(fd), path), status: status}, nil
 }
 
 func (*linuxPacketDevice) Name() string { return InterfaceName }
 func (*linuxPacketDevice) MTU() int     { return meshMTU }
 
-// Configure installs only the overlay addresses on this device. Peer subnet
-// advertisements must not replace the router's own connected routes.
-func (*linuxPacketDevice) Configure(ipv4, ipv6 netip.Prefix, _ []netip.Prefix) error {
-	if ipv4.Masked() != types.OverlayIPv4Prefix || ipv6.IsValid() && ipv6.Masked() != types.OverlayIPv6Prefix {
-		return errors.New("AckTier assigns invalid group address")
-	}
+func (d *linuxPacketDevice) Configure(ipv4, ipv6 netip.Prefix, _ []netip.Prefix) error {
 	link, err := netlink.LinkByName(InterfaceName)
 	if err != nil {
-		return errors.New("Unable to locate AckTier independent web card")
+		return errors.New("Could not locate the dedicated AckTier interface")
 	}
-	if err := netlink.LinkSetMTU(link, meshMTU); err != nil {
-		return errors.New("Unable to set MTU for AckTier standalone card")
-	}
-	for _, prefix := range []netip.Prefix{ipv4, ipv6} {
-		if !prefix.IsValid() {
-			continue
-		}
-		address, err := netlink.ParseAddr(prefix.String())
-		if err != nil {
-			return errors.New("Could not parse the AckTier mesh address")
-		}
-		if prefix.Addr().Is6() {
-			address.Flags = unix.IFA_F_NODAD
-		}
-		if err := netlink.AddrAdd(link, address); err != nil && !errors.Is(err, os.ErrExist) {
-			return errors.New("Unable to add AckTier Group Webcard address")
-		}
-	}
-	if err := netlink.LinkSetUp(link); err != nil {
-		return errors.New("Unable to enable AckTier independent webcard")
+	if err := configureMeshRoutes(link, ipv4, ipv6, d.status); err != nil {
+		// Leave no partially configured tunnel active after a failed update.
+		return errors.Join(err, netlink.LinkSetDown(link))
 	}
 	return nil
 }
@@ -116,16 +95,16 @@ func configureStandaloneCard(name string, self types.PeerNode) error {
 	if err != nil {
 		return errors.New("Could not read addresses from the AckTier interface")
 	}
-	hasOverlay := func(addr netip.Addr, network netip.Prefix) bool {
+	hasAddress := func(addr netip.Addr) bool {
 		return slices.ContainsFunc(addresses, func(local net.Addr) bool {
 			prefix, err := netip.ParsePrefix(local.String())
-			return err == nil && prefix.Addr() == addr && prefix.Masked() == network
+			return err == nil && prefix.Addr() == addr && prefix.Bits() == addr.BitLen()
 		})
 	}
-	if !hasOverlay(self.IPv4, types.OverlayIPv4Prefix) {
+	if !hasAddress(self.IPv4) {
 		return errors.New("AckTier Independent Card Unconfigured Group Network IPv4 Address")
 	}
-	if self.IPv6.IsValid() && !hasOverlay(self.IPv6, types.OverlayIPv6Prefix) {
+	if self.IPv6.IsValid() && !hasAddress(self.IPv6) {
 		return errors.New("AckTier Independent Card Unconfigured Group Network IPv6 Address")
 	}
 	return nil
