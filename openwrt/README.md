@@ -35,9 +35,12 @@ Ackwrap runs its own node and keeps its identity under the data directory;
 you do not need to install `luci-app-acktier` or `acktierd`. Open the page
 and start the mesh again after restarting the Ackwrap service.
 
-The `acktier` interface only carries this router and the mesh members. This
-does not advertise the OpenWrt LAN, select an exit node, or change firewall4
-zones, forwarding, or NAT. Firewall4 still controls access to router services.
+The router keeps its own proxy routing under Ackwrap and cannot select an
+AckTier exit node for itself. Other members can use the router as an exit node
+when the AckTier center grants it a default route in the signed policy.
+Joining does not advertise routes or publish the OpenWrt LAN. Ackwrap does
+not change firewall4 zones, forwarding, or NAT for mesh access; firewall4
+still controls access to router services.
 
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and

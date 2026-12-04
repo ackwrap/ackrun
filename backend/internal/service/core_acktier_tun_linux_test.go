@@ -193,6 +193,9 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 		if !overview.DaemonRunning || overview.Status == nil || !overview.Status.NetworkAuthorized {
 			t.Fatal("AckTier workbench did not report an authorized mesh")
 		}
+		if overview.Status.ExitNode != "" || overview.Status.ExitSystemRoutes {
+			t.Fatal("AckTier selected a peer as the system exit")
+		}
 		if overview.Status.ActiveProtocols[types.ProtoUDP] == "" {
 			t.Fatal("AckTier workbench did not report its UDP listening port")
 		}
@@ -220,11 +223,51 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	exchange("after the core restarted in TUN + Mixed")
 	run("nft", "delete", "table", "inet", transitionGuardTable)
 
+	// The fixture center also permits the peer to use Ackwrap as its exit.
+	// Use an unassigned test IP in this namespace as the exit destination.
+	const exitTarget = "192.0.2.9"
+	run("ip", "route", "add", "local", exitTarget+"/32", "dev", "lo", "table", "local")
+	listener, err := net.Listen("tcp", exitTarget+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "via Ackwrap exit")
+	})}
+	t.Cleanup(func() { _ = target.Close() })
+	go func() { _ = target.Serve(listener) }()
+	if err := peer.Node().SetExitNode("desktop"); err != nil {
+		t.Fatalf("the peer could not select Ackwrap as its authorized exit: %v", err)
+	}
+	exitClient := peer.HTTPClient()
+	exitClient.Timeout = 5 * time.Second
+	t.Cleanup(exitClient.CloseIdleConnections)
+	response, err := exitClient.Get("http://" + listener.Addr().String())
+	if err != nil {
+		t.Fatalf("request through the Ackwrap exit: %v", err)
+	}
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "via Ackwrap exit" {
+		t.Fatalf("unexpected response from the Ackwrap exit: HTTP %d, %v", response.StatusCode, err)
+	}
+	if err := peer.Node().SetExitNode(""); err != nil {
+		t.Fatal(err)
+	}
+	exchange("after serving as the peer's exit")
+
 	stopCore()
 	startCore(mixed)
 	exchange("in Mixed mode")
 	stopCore()
 	exchange("without the core")
+
+	for _, family := range []string{"-4", "-6"} {
+		routes, err := exec.Command("ip", family, "route", "show", "default", "dev", acktier.InterfaceName).CombinedOutput()
+		if err != nil || len(routes) != 0 {
+			t.Fatalf("the AckTier interface gained a default route: %v %s", err, routes)
+		}
+	}
 	startCore(proxyTUN)
 	if err := svc.StopAckTier(); err != nil {
 		t.Fatal(err)
@@ -241,11 +284,16 @@ func testAckTierControl(t *testing.T) *httptest.Server {
 		"desktop": {
 			ID: 1, Name: "desktop", Online: true,
 			IPv4: netip.MustParseAddr("100.64.0.2"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::2"),
+			ApprovedRoutes: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 		},
 		"peer": {
 			ID: 2, Name: "peer", Online: true,
-			ApprovedRoutes: []netip.Prefix{netip.MustParsePrefix("192.168.250.0/24")},
-			IPv4:           netip.MustParseAddr("100.64.0.3"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::3"),
+			ApprovedRoutes: []netip.Prefix{
+				netip.MustParsePrefix("192.168.250.0/24"),
+				netip.MustParsePrefix("0.0.0.0/0"),
+				netip.MustParsePrefix("::/0"),
+			},
+			IPv4: netip.MustParseAddr("100.64.0.3"), IPv6: netip.MustParseAddr("fd7a:115c:a1e0::3"),
 		},
 	}
 	var mu sync.Mutex
@@ -266,6 +314,10 @@ func testAckTierControl(t *testing.T) *httptest.Server {
 			var req types.RegisterRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid synthetic registration", http.StatusBadRequest)
+				return
+			}
+			if req.Hostname == "desktop" && len(req.AdvertisedRoutes) != 0 {
+				http.Error(w, "embedded node must not advertise routes", http.StatusBadRequest)
 				return
 			}
 			mu.Lock()

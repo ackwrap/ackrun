@@ -88,6 +88,8 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// Keep the host's default routing under Ackwrap. This clears local exit
+	// selection and route advertisements without changing signed route grants.
 	nm, err := node.Up(joinCtx, client.UpOptions{
 		ServerURL:        cfg.ServerURL,
 		AuthKey:          cfg.AuthKey,

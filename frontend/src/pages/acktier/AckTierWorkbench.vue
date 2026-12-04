@@ -15,6 +15,7 @@ const capabilities = {
     return centerNodes.value === null ? false : "host";
   },
   advertiseRoutes: false,
+  setExitNode: false,
 };
 const bridge = computed(() =>
   ackTierWorkbenchBridge(displayLanguage.value, capabilities),
