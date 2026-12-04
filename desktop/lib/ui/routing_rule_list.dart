@@ -12,55 +12,6 @@ class _RoutingSection extends StatelessWidget {
   );
 }
 
-class _RoutingNote extends StatelessWidget {
-  const _RoutingNote({this.onOpenConfiguration});
-
-  final VoidCallback? onOpenConfiguration;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
-    final style = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: t.secondary, height: 5 / 3);
-    return Text.rich(
-      style: style,
-      TextSpan(
-        text: strings.proxyRouteRulesSelectStopOr,
-        children: [
-          if (onOpenConfiguration case final open?) ...[
-            const TextSpan(text: '  '),
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: TextButton(
-                onPressed: open,
-                style:
-                    ackwrapButtonStyle(
-                      context,
-                      variant: AckwrapButtonVariant.ghost,
-                    ).copyWith(
-                      minimumSize: WidgetStatePropertyAll(
-                        Size(0, t.controlHeight(20)),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                      foregroundColor: WidgetStatePropertyAll(t.accent),
-                    ),
-                child: Text(
-                  strings.goToConfigurationGeneration,
-                  style: style?.copyWith(
-                    color: t.accent,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _RoutingActionBar extends StatefulWidget {
   const _RoutingActionBar({
     required this.title,

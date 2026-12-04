@@ -360,7 +360,6 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         api: api,
         refreshRevision: _refreshRevision,
         realtimeEvents: session.workspaceUpdates,
-        onOpenConfiguration: () => session.goTo(DesktopPage.configuration),
       ),
       null => AckwrapEmptyState(
         message: strings.routeRulesCanBeManagedBy,

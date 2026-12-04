@@ -169,18 +169,6 @@ function actionLabel(rule: RouteRule) {
         <RefreshCw :size="13" />{{ translate("刷新") }}
       </button>
     </AdaptiveActionBar>
-    <p class="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
-      {{
-        translate(
-          "代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR 绑定固定节点。两者都不替代 OpenWrt 系统防火墙。",
-        )
-      }}
-      <RouterLink
-        to="/settings#network"
-        class="focus-ring text-[var(--color-primary)] underline"
-        >{{ translate("查看网络与防火墙") }}</RouterLink
-      >
-    </p>
     <p
       v-if="sorting"
       role="status"

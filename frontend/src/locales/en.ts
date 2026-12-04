@@ -321,7 +321,6 @@ const english: Record<string, string> = {
   "代理端口": "Proxy Port",
   "代理策略已保存为草稿，尚未生效": "Proxy strategy saved as draft, not yet in effect",
   "代理路由与设备规则": "Proxy route and equipment rules",
-  "代理路由规则为核心收到的流量选择出站或阻断；设备规则按 MAC 或 IP/CIDR 绑定固定节点。两者都不替代 OpenWrt 系统防火墙。": "The proxy route rules select a stop or block for the core traffic received; the device rules bind fixed nodes to MAC or IP/CIDR. Neither replaces the OpenWrt system firewall.",
   "代理链接已复制": "Proxy Link Copyed",
   "以下节点分享失败，可重试或仅复制成功的链接：": "The following nodes sharing failed, and successful links could be tried again or reproduced only:",
   "任一条件命中即可；生成时按类型展开为多条相邻规则。": "One condition hits; it is created with multiple adjacent rules, by type.",

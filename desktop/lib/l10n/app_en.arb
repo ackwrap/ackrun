@@ -1597,7 +1597,6 @@
   "globalSettingsOrRulesNotRead": "Global settings or rules not read, cannot check references",
   "goRegularExpression": "Go Regular Expression",
   "goTo": "Go",
-  "goToConfigurationGeneration": "Go to configuration generation",
   "goToDnsRules": "Go to DNS Rules",
   "gotItJumpsFollowing": "Got it. {arg0} jumps. Following.",
   "@gotItJumpsFollowing": {
@@ -2458,7 +2457,6 @@
   "proxyPolicyOrBindingHasChanged": "The proxy policy or binding has changed. Please open the window again after closing.",
   "proxyPort": "Proxy Port",
   "proxyRouteAndEquipmentRules": "Proxy route and equipment rules",
-  "proxyRouteRulesSelectStopOr": "The proxy route rules select a stop or block for the core traffic received; the device rules bind fixed nodes to MAC or IP/CIDR. Neither replaces the OpenWrt system firewall.",
   "proxyStrategy": "Proxy (Strategy)",
   "proxyStrategyHasBeenRetainedAs": "The proxy strategy has been retained as a draft and has not yet entered into force.",
   "publicKeyFingerprints": "Public Key Fingerprints",

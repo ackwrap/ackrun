@@ -36,13 +36,11 @@ class RoutingPage extends StatefulWidget {
     super.key,
     required this.api,
     this.refreshRevision = 0,
-    this.onOpenConfiguration,
     this.realtimeEvents,
   });
 
   final RoutingApi api;
   final int refreshRevision;
-  final VoidCallback? onOpenConfiguration;
   final Stream<RealtimeEvent>? realtimeEvents;
 
   @override
@@ -645,12 +643,6 @@ class _RoutingPageState extends State<RoutingPage> {
                       _reading || _writing ? null : _refreshPage,
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                _RoutingNote(
-                  onOpenConfiguration: _writing
-                      ? null
-                      : widget.onOpenConfiguration,
                 ),
                 if (_filtersOpen) ...[
                   const SizedBox(height: 12),

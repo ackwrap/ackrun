@@ -42,13 +42,10 @@ void main() {
   ) async {
     _setSize(tester, const Size(1040, 900));
     final backend = _TestBackend([_rule(1, 'Original rule')]);
-    var configClicks = 0;
-    await tester.pumpWidget(
-      _host(backend.api, onOpenConfiguration: () => configClicks++),
-    );
+    await tester.pumpWidget(_host(backend.api));
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('前往配置生成'));
-    expect(configClicks, 1);
+    expect(find.textContaining('不替代 OpenWrt'), findsNothing);
+    expect(find.text('前往配置生成'), findsNothing);
     expect(backend.writes, isEmpty);
 
     await _tap(tester, find.text('自定义规则'));
@@ -601,7 +598,6 @@ Map<String, Object?> _rule(
 Widget _host(
   RoutingApi api, {
   int refreshRevision = 0,
-  VoidCallback? onOpenConfiguration,
   bool dark = false,
   double textScale = 1,
 }) => MaterialApp(
@@ -614,13 +610,7 @@ Widget _host(
     ).copyWith(textScaler: TextScaler.linear(textScale)),
     child: AckwrapToastHost(child: child!),
   ),
-  home: Scaffold(
-    body: RoutingPage(
-      api: api,
-      refreshRevision: refreshRevision,
-      onOpenConfiguration: onOpenConfiguration,
-    ),
-  ),
+  home: Scaffold(body: RoutingPage(api: api, refreshRevision: refreshRevision)),
 );
 
 void _setSize(WidgetTester tester, Size size) {
