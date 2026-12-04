@@ -15,6 +15,7 @@ import 'acktier_files.dart';
 part 'acktier_center.dart';
 part 'acktier_keys.dart';
 part 'acktier_local.dart';
+part 'acktier_local_workbench.dart';
 part 'acktier_members.dart';
 part 'acktier_policy.dart';
 part 'acktier_policy_editor.dart';
@@ -35,7 +36,7 @@ class AckTierPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AdvancedToolScroll(
     key: const ValueKey('acktier-page'),
-    children: [_AckTierLocalPanel(api), _AckTierCenterPanel(api, files)],
+    children: [_AckTierLocalPanel(api, files), _AckTierCenterPanel(api, files)],
   );
 }
 

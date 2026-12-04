@@ -239,6 +239,71 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'local workbench saves listeners and preferences together, imports trust, switches peer transport, diagnoses, and deletes enrollment',
+    (tester) async {
+      final fixture = (await tester.runAsync(_Fixture.open))!;
+      final transport = fixture.connect();
+      fixture
+        ..configured = false
+        ..meshState = 'running';
+      _size(tester, const Size(1440, 900));
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _wait(tester, find.text('fixture-peer'));
+
+        // Switch peer transport protocol
+        final protoDropdown = find.byKey(const ValueKey('peer-proto-fixture-peer'));
+        await _tap(tester, protoDropdown);
+        await _tap(tester, find.text('HY2').last);
+        await _wait(tester, find.text(strings.ackTierPeerTransportUpdated));
+        expect(fixture.lastPeerTransport, 'hy2');
+
+        // Diagnostics: ping & dns
+        await _tap(tester, find.widgetWithText(ChoiceChip, strings.ackTierDiagnosticsTab));
+        await _enter(tester, strings.ackTierPingTarget, 'fixture-peer');
+        await _action(tester, strings.ackTierPingAction);
+        await _wait(tester, find.textContaining('12 ms'));
+        await _enter(tester, strings.ackTierDnsQuery, 'peer.mesh');
+        await _action(tester, strings.ackTierDnsLookup);
+        await _wait(tester, find.textContaining('10.77.0.2'));
+
+        // Config tab: toggle HY2 listener + save config together + import trust + delete enrollment
+        await _tap(tester, find.widgetWithText(ChoiceChip, strings.ackTierConfigTab));
+        await _tap(tester, find.byKey(const ValueKey('acktier-listener-switch-hy2')));
+        await _enter(tester, strings.ackTierServerUrl, 'https://mesh.example.test');
+        await _action(tester, strings.ackTierSaveConfig);
+        await _wait(tester, find.text(strings.ackTierConfigSaved));
+        expect(fixture.savedListeners['hy2'], '0.0.0.0:0');
+        expect(fixture.savedServerUrl, 'https://mesh.example.test');
+
+        await _action(tester, strings.ackTierImportTrust);
+        final trustInput = find.byKey(const ValueKey('acktier-trust-json-input'));
+        await _wait(tester, trustInput);
+        await tester.enterText(
+          trustInput,
+          '{"publicKey":"${'a' * 64}","minimumVersion":1}',
+        );
+        await tester.pump();
+        await _action(tester, strings.save, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierTrustSaved));
+        expect(fixture.trustSaved, isTrue);
+
+        await _action(tester, strings.ackTierDeleteEnrollment);
+        await _action(tester, strings.delete, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierEnrollmentDeleted));
+        expect(fixture.enrollmentDeleted, isTrue);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
 }
 
 class _TestFiles extends AckTierFiles {
@@ -276,6 +341,16 @@ class _Fixture {
   bool keyRevoked = false;
   String meshState = 'stopped';
   int unauthorized = 0;
+  String lastPeerTransport = '';
+  String savedServerUrl = '';
+  Map<String, Object?> savedListeners = {
+    'udp': '0.0.0.0:0',
+    'hy2': '',
+    'anytls': '',
+    'tcp': '',
+  };
+  bool trustSaved = false;
+  bool enrollmentDeleted = false;
 
   Uri get endpoint => Uri(scheme: 'http', host: '127.0.0.1', port: server.port);
   Iterable<_Call> get signedCalls => calls.where(
@@ -330,6 +405,60 @@ class _Fixture {
       ('GET', _mesh) => _status(),
       ('POST', '$_mesh/start') => _start(response),
       ('POST', '$_mesh/stop') => _stop(),
+      ('POST', '$_mesh/restart') => _status(),
+      ('GET', '$_mesh/overview') => {
+        'daemonRunning': meshState == 'running',
+        if (meshState == 'running')
+          'status': {
+            'state': 'Running',
+            'networkAuthorized': true,
+            'selfName': 'desktop-node',
+            'ipv4': '10.77.0.1',
+            'tunName': 'acktier',
+            'activeProtocols': {'udp': '0.0.0.0:41234'},
+            'peers': [
+              {
+                'name': 'fixture-peer',
+                'nodePublicKey': 'pk-fixture-peer',
+                'ipv4': '10.77.0.2',
+                'online': true,
+                'peerTransport': lastPeerTransport.isEmpty ? 'udp' : lastPeerTransport,
+                'activePath': 'direct',
+                'rttMillis': 12.4,
+                'lossRate': 0.0,
+                'rxBytes': 1024,
+                'txBytes': 2048,
+              },
+            ],
+          },
+      },
+      ('GET', '$_mesh/preferences') => {
+        'server_url': savedServerUrl,
+        'hostname': 'desktop-node',
+        'udp_listen': '0.0.0.0:0',
+        'allow_insecure_http': false,
+        'enable_upnp': true,
+        'enable_lan_discovery': true,
+        'relay_mode': 'off',
+        'relay_max_mbps': 0,
+        'owner_trust_configured': trustSaved,
+        'transport_listeners': savedListeners,
+      },
+      ('PUT', '$_mesh/preferences') => _savePrefs(body),
+      ('PUT', '$_mesh/transport-listeners') => _saveListeners(body),
+      ('PUT', '$_mesh/trust') => _saveTrust(),
+      ('PUT', '$_mesh/peer-transport') => _savePeerTransport(body),
+      ('DELETE', '$_mesh/enrollment') => _deleteEnrollment(),
+      ('POST', '$_mesh/ping') => {
+        'targetName': 'fixture-peer',
+        'targetIP': '10.77.0.2',
+        'rttMillis': 12,
+        'via': 'udp',
+      },
+      ('POST', '$_mesh/netcheck') => {'relayConnected': true, 'candidates': []},
+      ('GET', '$_mesh/dns') => {'fqdn': 'peer.mesh', 'ipv4': '10.77.0.2'},
+      ('POST', '$_mesh/network-change') => {'ok': true},
+      ('GET', '$_mesh/logs') => {'logs': 'fixture acktier log line'},
       ('GET', _center) =>
         configured
             ? {
@@ -419,6 +548,47 @@ class _Fixture {
   Map<String, Object?> _stop() {
     meshState = 'stopped';
     return _status();
+  }
+
+  Map<String, Object?> _savePrefs(String body) {
+    final fields = jsonDecode(body) as Map<String, Object?>;
+    savedServerUrl = (fields['server_url'] as String?) ?? '';
+    return {
+      'server_url': savedServerUrl,
+      'hostname': fields['hostname'] ?? '',
+      'udp_listen': '0.0.0.0:0',
+      'allow_insecure_http': fields['allow_insecure_http'] ?? false,
+      'enable_upnp': fields['enable_upnp'] ?? true,
+      'enable_lan_discovery': fields['enable_lan_discovery'] ?? true,
+      'relay_mode': fields['relay_mode'] ?? 'off',
+      'relay_max_mbps': fields['relay_max_mbps'] ?? 0,
+      'owner_trust_configured': trustSaved,
+      'transport_listeners': savedListeners,
+    };
+  }
+
+  Map<String, Object?> _saveListeners(String body) {
+    savedListeners = jsonDecode(body) as Map<String, Object?>;
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _saveTrust() {
+    trustSaved = true;
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _savePeerTransport(String body) {
+    final fields = jsonDecode(body) as Map<String, Object?>;
+    lastPeerTransport = (fields['protocol'] as String?) ?? '';
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _deleteEnrollment() {
+    enrollmentDeleted = true;
+    meshState = 'stopped';
+    savedServerUrl = '';
+    trustSaved = false;
+    return {'ok': true};
   }
 
   Map<String, Object?> _status() => {

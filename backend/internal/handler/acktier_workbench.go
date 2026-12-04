@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ackwrap/acktier/pkg/client"
+	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/gin-gonic/gin"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
@@ -31,17 +32,48 @@ func (h *CoreHandler) SaveAckTierPreferences(c *gin.Context) {
 	c.Set(ConfigReconcileContextKey, false)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 	var request struct {
-		ServerURL string  `json:"server_url"`
-		Hostname  string  `json:"hostname"`
-		UDPListen *string `json:"udp_listen"`
+		ServerURL          string   `json:"server_url"`
+		Hostname           string   `json:"hostname"`
+		UDPListen          *string  `json:"udp_listen"`
+		TLSCAFile          *string  `json:"tls_ca_file"`
+		AllowInsecureHTTP  *bool    `json:"allow_insecure_http"`
+		EnableUPnP         *bool    `json:"enable_upnp"`
+		EnableLANDiscovery *bool    `json:"enable_lan_discovery"`
+		RelayMode          *string  `json:"relay_mode"`
+		RelayMaxMbps       *float64 `json:"relay_max_mbps"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier preferences")
 		return
 	}
-	preferences := acktier.Preferences{ServerURL: request.ServerURL, Hostname: request.Hostname}
+	current, err := h.singbox.AckTierPreferences()
+	if err != nil {
+		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_CONFIG_FAILED", "Could not read AckTier preferences")
+		return
+	}
+	preferences := current
+	preferences.ServerURL = request.ServerURL
+	preferences.Hostname = request.Hostname
 	if request.UDPListen != nil {
 		preferences.UDPListen = *request.UDPListen
+	}
+	if request.TLSCAFile != nil {
+		preferences.TLSCAFile = *request.TLSCAFile
+	}
+	if request.AllowInsecureHTTP != nil {
+		preferences.AllowInsecureHTTP = *request.AllowInsecureHTTP
+	}
+	if request.EnableUPnP != nil {
+		preferences.EnableUPnP = request.EnableUPnP
+	}
+	if request.EnableLANDiscovery != nil {
+		preferences.EnableLANDiscovery = request.EnableLANDiscovery
+	}
+	if request.RelayMode != nil {
+		preferences.RelayMode = types.RelayMode(*request.RelayMode)
+	}
+	if request.RelayMaxMbps != nil {
+		preferences.RelayMaxMbps = *request.RelayMaxMbps
 	}
 	if err := preferences.Validate(); err != nil {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
@@ -104,6 +136,74 @@ func (h *CoreHandler) DeleteAckTierEnrollment(c *gin.Context) {
 	default:
 		logging.Error("core.acktier", "Could not finish deleting local AckTier enrollment")
 		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_ENROLLMENT_DELETE_FAILED", "Could not finish deleting local AckTier enrollment")
+	}
+}
+
+func (h *CoreHandler) RestartAckTier(c *gin.Context) {
+	c.Set(ConfigReconcileContextKey, false)
+	status, err := h.singbox.RestartAckTier(c.Request.Context())
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, status)
+	case errors.Is(err, service.ErrAckTierServerRequired):
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	case errors.Is(err, acktier.ErrUnsupported):
+		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
+	case errors.Is(err, service.ErrAckTierShuttingDown):
+		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
+	case errors.Is(err, acktier.ErrAwaitingAuthorization):
+		writeAckTierError(c, http.StatusConflict, "ACKTIER_AWAITING_OWNER", err.Error())
+	default:
+		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_START_FAILED", err.Error())
+	}
+}
+
+func (h *CoreHandler) SetAckTierPeerTransport(c *gin.Context) {
+	c.Set(ConfigReconcileContextKey, false)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+	var request struct {
+		Peer     string `json:"peer"`
+		Protocol string `json:"protocol"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier peer transport request")
+		return
+	}
+	proto := types.TransportProto(strings.ToLower(strings.TrimSpace(request.Protocol)))
+	peer := strings.TrimSpace(request.Peer)
+	if peer == "" || len(peer) > 253 || !proto.Valid() {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid peer or transport protocol")
+		return
+	}
+	switch err := h.singbox.SetAckTierPeerTransport(peer, proto); {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	case errors.Is(err, acktier.ErrInvalidPeerTransport):
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	default:
+		writeAckTierDiagnostic(c, nil, err)
+	}
+}
+
+func (h *CoreHandler) SaveAckTierOwnerTrust(c *gin.Context) {
+	c.Set(ConfigReconcileContextKey, false)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 72*1024)
+	var request struct {
+		Content string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier owner trust payload")
+		return
+	}
+	switch err := h.singbox.SaveAckTierOwnerTrust(request.Content); {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	case errors.Is(err, acktier.ErrUnsupported):
+		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
+	case errors.Is(err, service.ErrAckTierShuttingDown):
+		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
+	default:
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 	}
 }
 

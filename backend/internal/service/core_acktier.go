@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 
 	"github.com/ackwrap/acktier/pkg/types"
@@ -14,6 +15,7 @@ import (
 )
 
 var ErrAckTierShuttingDown = errors.New("Ackwrap is exiting, please restart before starting AckTier")
+var ErrAckTierServerRequired = errors.New("Configure an AckTier control service URL before restarting")
 
 func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {
@@ -38,12 +40,76 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 	if err != nil {
 		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
 	}
+	svc.applyAckTierPreferences(&cfg, preferences)
 	listeners := preferences.Listeners()
 	if err := listeners.Validate(); err != nil {
 		return svc.AckTierStatus(), err
 	}
 	cfg.TransportListeners = &listeners
 	return svc.ackTier.Start(ctx, cfg)
+}
+
+func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, error) {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	if svc.ackTier == nil {
+		return svc.AckTierStatus(), acktier.ErrUnsupported
+	}
+	if svc.closing.Load() {
+		return svc.AckTierStatus(), ErrAckTierShuttingDown
+	}
+	preferences, err := svc.AckTierPreferences()
+	if err != nil {
+		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
+	}
+	if preferences.ServerURL == "" {
+		return svc.AckTierStatus(), ErrAckTierServerRequired
+	}
+	listeners := preferences.Listeners()
+	if err := listeners.Validate(); err != nil {
+		return svc.AckTierStatus(), err
+	}
+	if err := svc.stopAckTier(); err != nil {
+		return svc.AckTierStatus(), err
+	}
+	cfg := acktier.Config{
+		ServerURL:          preferences.ServerURL,
+		UDPListen:          preferences.UDPListen,
+		TransportListeners: &listeners,
+	}
+	svc.applyAckTierPreferences(&cfg, preferences)
+	return svc.ackTier.Start(ctx, cfg)
+}
+
+func (svc *SingboxService) applyAckTierPreferences(cfg *acktier.Config, preferences acktier.Preferences) {
+	if cfg.Hostname == "" {
+		cfg.Hostname = preferences.Hostname
+	}
+	if cfg.TLSCAFile == "" {
+		cfg.TLSCAFile = preferences.TLSCAFile
+	}
+	if !cfg.AllowInsecureHTTP {
+		cfg.AllowInsecureHTTP = preferences.AllowInsecureHTTP
+	}
+	if cfg.EnableUPnP == nil {
+		upnp := preferences.UPnPEnabled()
+		cfg.EnableUPnP = &upnp
+	}
+	if cfg.EnableLANDiscovery == nil {
+		lan := preferences.LANDiscoveryEnabled()
+		cfg.EnableLANDiscovery = &lan
+	}
+	if cfg.RelayMode == "" {
+		cfg.RelayMode = preferences.EffectiveRelayMode()
+	}
+	if cfg.RelayMaxMbps == 0 {
+		cfg.RelayMaxMbps = preferences.RelayMaxMbps
+	}
+	if cfg.OwnerTrustFile == "" && cfg.EnrollmentTrust == "" {
+		if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
+			cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
+		}
+	}
 }
 
 func (svc *SingboxService) StopAckTier() error {

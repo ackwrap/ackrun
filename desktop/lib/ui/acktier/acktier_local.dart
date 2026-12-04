@@ -1,9 +1,10 @@
 part of 'acktier_page.dart';
 
 class _AckTierLocalPanel extends StatefulWidget {
-  const _AckTierLocalPanel(this.api);
+  const _AckTierLocalPanel(this.api, this.files);
 
   final AckTierApi api;
+  final AckTierFiles files;
 
   @override
   State<_AckTierLocalPanel> createState() => _AckTierLocalPanelState();
@@ -16,6 +17,7 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
   bool _busy = false;
   String _lastUrl = '';
   String _lastTrustPath = '';
+  _AckTierLocalTab _tab = _AckTierLocalTab.peers;
 
   @override
   void initState() {
@@ -113,6 +115,10 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
         state == AckTierState.running ||
         state == AckTierState.reconnecting ||
         state == AckTierState.error;
+    final canRestart =
+        state == AckTierState.running || state == AckTierState.reconnecting;
+    final supported =
+        state != null && state != AckTierState.unsupported;
     return AdvancedToolSection(
       title: strings.ackTierLocal,
       description: strings.ackTierLocalDescription,
@@ -122,6 +128,14 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
           icon: Icons.refresh_rounded,
           onPressed: _busy ? null : () => _run(widget.api.status),
         ),
+        if (canRestart)
+          AckwrapActionButton(
+            label: strings.ackTierRestart,
+            icon: Icons.restart_alt_rounded,
+            onPressed: _busy
+                ? null
+                : () => _run(widget.api.restart, readBack: true),
+          ),
         if (canStop)
           AckwrapActionButton(
             label: strings.ackTierStop,
@@ -139,8 +153,8 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
           ),
       ],
       child: Column(
-        spacing: 8,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_busy) const LinearProgressIndicator(),
           Wrap(
@@ -156,6 +170,13 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
               if (mode.isNotEmpty) Text(mode),
               if (status != null && status.interfaceName.isNotEmpty)
                 SelectableText(status.interfaceName),
+              if (supported)
+                for (final tab in _AckTierLocalTab.values)
+                  ChoiceChip(
+                    label: Text(tab.label),
+                    selected: _tab == tab,
+                    onSelected: (_) => setState(() => _tab = tab),
+                  ),
             ],
           ),
           if (_error case final error?)
@@ -164,6 +185,20 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
             AckwrapNotice(message: strings.ackTierRuntimeError, isError: true)
           else if (state == AckTierState.unsupported)
             Text(strings.ackTierUnsupported),
+          if (supported) ...[
+            const Divider(height: 1),
+            _AckTierLocalWorkbench(
+              api: widget.api,
+              files: widget.files,
+              tab: _tab,
+              onTabChanged: (next) => setState(() => _tab = next),
+              busy: _busy,
+              onStatusUpdated: (next) => setState(() {
+                _status = next;
+                _error = null;
+              }),
+            ),
+          ],
         ],
       ),
     );

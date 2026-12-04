@@ -158,6 +158,11 @@ Future<ApiException> _ackTierHttpError(HttpClientResponse response) async {
         'ACKTIER_CORE_CONFLICT' => strings.ackTierBackendClosing,
         'ACKTIER_START_FAILED' => strings.ackTierStartFailed,
         'ACKTIER_STOP_FAILED' => strings.ackTierStopFailed,
+        'ACKTIER_AWAITING_OWNER' => strings.ackTierAwaitingOwner,
+        'ACKTIER_CONFIG_FAILED' => strings.ackTierConfigFailed,
+        'ACKTIER_ENROLLMENT_DELETE_FAILED' => strings.ackTierStopFailed,
+        'ACKTIER_NOT_AUTHORIZED' => strings.ackTierNotAuthorized,
+        'ACKTIER_DIAGNOSTIC_FAILED' => strings.ackTierDiagnosticFailed,
         'ACKTIER_CENTER_UNCONFIGURED' ||
         'ACKTIER_CENTER_CONFIG' => strings.ackTierCenterUnconfigured,
         'ACKTIER_CENTER_FORBIDDEN' => strings.ackTierDelegationRequired,

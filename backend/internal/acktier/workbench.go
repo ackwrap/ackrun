@@ -5,8 +5,10 @@ package acktier
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/ackwrap/acktier/pkg/client"
+	"github.com/ackwrap/acktier/pkg/types"
 )
 
 func (m *Manager) Overview() Overview {
@@ -92,5 +94,22 @@ func (m *Manager) RefreshNetwork() error {
 		return err
 	}
 	node.NotifyNetworkChange()
+	return nil
+}
+
+var ErrInvalidPeerTransport = errors.New("Invalid peer or transport protocol")
+
+func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) error {
+	peer = strings.TrimSpace(peer)
+	if peer == "" || len(peer) > 253 || !proto.Valid() {
+		return ErrInvalidPeerTransport
+	}
+	node, err := m.authorizedNode()
+	if err != nil {
+		return err
+	}
+	if err := node.SetPeerTransport(peer, proto); err != nil {
+		return ErrInvalidPeerTransport
+	}
 	return nil
 }

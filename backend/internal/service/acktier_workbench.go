@@ -10,10 +10,13 @@ import (
 	"time"
 
 	"github.com/ackwrap/acktier/pkg/client"
+	"github.com/ackwrap/acktier/pkg/types"
 
 	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/logging"
 )
+
+func boolPtr(v bool) *bool { return &v }
 
 func (svc *SingboxService) AckTierOverview() acktier.Overview {
 	return svc.ackTier.Overview()
@@ -40,6 +43,20 @@ func (svc *SingboxService) AckTierRefreshNetwork() error {
 }
 
 func (svc *SingboxService) AckTierPreferences() (acktier.Preferences, error) {
+	preferences, err := svc.readStoredAckTierPreferences()
+	if err != nil {
+		return preferences, err
+	}
+	preferences.EnableUPnP = boolPtr(preferences.UPnPEnabled())
+	preferences.EnableLANDiscovery = boolPtr(preferences.LANDiscoveryEnabled())
+	preferences.RelayMode = preferences.EffectiveRelayMode()
+	if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
+		preferences.OwnerTrustConfigured = true
+	}
+	return preferences, nil
+}
+
+func (svc *SingboxService) readStoredAckTierPreferences() (acktier.Preferences, error) {
 	var preferences acktier.Preferences
 	data, err := os.ReadFile(svc.paths.AckTierPreferencesPath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -55,7 +72,7 @@ func (svc *SingboxService) AckTierPreferences() (acktier.Preferences, error) {
 func (svc *SingboxService) SaveAckTierPreferences(preferences acktier.Preferences, updateUDP bool) (acktier.Preferences, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	current, err := svc.AckTierPreferences()
+	current, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return current, err
 	}
@@ -63,13 +80,16 @@ func (svc *SingboxService) SaveAckTierPreferences(preferences acktier.Preference
 	if !updateUDP {
 		preferences.UDPListen = current.UDPListen
 	}
-	return preferences, svc.writeAckTierPreferences(preferences)
+	if err := svc.writeAckTierPreferences(preferences); err != nil {
+		return current, err
+	}
+	return svc.AckTierPreferences()
 }
 
 func (svc *SingboxService) SaveAckTierTransportListeners(listeners client.TransportListeners) error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	preferences, err := svc.AckTierPreferences()
+	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return err
 	}
@@ -81,6 +101,34 @@ func (svc *SingboxService) SaveAckTierTransportListeners(listeners client.Transp
 	return nil
 }
 
+func (svc *SingboxService) SaveAckTierOwnerTrust(content string) error {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	if svc.AckTierStatus().Status == "unsupported" {
+		return acktier.ErrUnsupported
+	}
+	if svc.closing.Load() {
+		return ErrAckTierShuttingDown
+	}
+	raw := []byte(strings.TrimSpace(content))
+	if err := acktier.ValidateOwnerTrustJSON(raw); err != nil {
+		return err
+	}
+	if err := writePrivateStateFile(svc.paths.AckTierOwnerTrustPath(), append(raw, '\n')); err != nil {
+		logging.Error("core.acktier", "Could not write AckTier owner trust file")
+		return err
+	}
+	logging.Info("core.acktier", "AckTier owner trust saved")
+	return nil
+}
+
+func (svc *SingboxService) SetAckTierPeerTransport(peer string, proto types.TransportProto) error {
+	if svc.ackTier == nil {
+		return acktier.ErrUnsupported
+	}
+	return svc.ackTier.SetPeerTransport(peer, proto)
+}
+
 func (svc *SingboxService) DeleteAckTierEnrollment() error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
@@ -90,7 +138,7 @@ func (svc *SingboxService) DeleteAckTierEnrollment() error {
 	if svc.closing.Load() {
 		return ErrAckTierShuttingDown
 	}
-	preferences, err := svc.AckTierPreferences()
+	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return err
 	}
@@ -104,8 +152,10 @@ func (svc *SingboxService) DeleteAckTierEnrollment() error {
 			return err
 		}
 	}
-	if err := os.Remove(svc.paths.AckTierStatePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, stateFile := range []string{svc.paths.AckTierStatePath(), svc.paths.AckTierOwnerTrustPath()} {
+		if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	logging.Info("core.acktier", "AckTier local enrollment deleted")
 	return nil

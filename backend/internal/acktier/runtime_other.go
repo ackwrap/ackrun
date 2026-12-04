@@ -7,6 +7,7 @@ import (
 	"net"
 
 	"github.com/ackwrap/acktier/pkg/client"
+	"github.com/ackwrap/acktier/pkg/types"
 )
 
 type Manager struct{}
@@ -34,3 +35,5 @@ func (*Manager) NetCheck(context.Context) (*client.NetCheckReport, error) {
 func (*Manager) LookupDNS(string) (DNSResult, error) { return DNSResult{}, ErrUnsupported }
 
 func (*Manager) RefreshNetwork() error { return ErrUnsupported }
+
+func (*Manager) SetPeerTransport(string, types.TransportProto) error { return ErrUnsupported }

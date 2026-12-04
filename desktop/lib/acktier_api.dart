@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'ackwrap_api.dart';
 import 'l10n/desktop_language.dart';
 
+part 'acktier_local_models.dart';
 part 'acktier_policy_api.dart';
 part 'acktier_policy_models.dart';
 

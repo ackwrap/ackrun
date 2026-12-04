@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, type ComponentPublicInstance } from "vue";
 import { AckTierClient } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage } from "@/services/i18n";
@@ -12,8 +12,23 @@ import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
 const props = defineProps<{
   deleteEnrollment?: AckTierBridge["deleteEnrollment"];
+  restartEnrollment?: AckTierBridge["restart"];
+  onStatusChange?: () => void | Promise<void>;
 }>();
 const centerNodes = ref<AckTierCenterNode[] | null>(null);
+const topbarInnerEl = ref<HTMLElement | null>(null);
+const topbarHostEl = ref<HTMLElement | null>(null);
+
+function bindClientRef(instance: Element | ComponentPublicInstance | null) {
+  const root =
+    instance && "$el" in instance && instance.$el instanceof HTMLElement
+      ? instance.$el
+      : null;
+  topbarInnerEl.value =
+    root?.querySelector<HTMLElement>(".topbar-inner") ?? null;
+  topbarHostEl.value = root?.querySelector<HTMLElement>(".topbar") ?? null;
+}
+
 const capabilities = {
   get policy(): "host" | false {
     return centerNodes.value === null ? false : "host";
@@ -22,11 +37,11 @@ const capabilities = {
   setExitNode: false,
 };
 const bridge = computed(() =>
-  ackTierWorkbenchBridge(
-    displayLanguage.value,
-    capabilities,
-    props.deleteEnrollment,
-  ),
+  ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
+    deleteEnrollment: props.deleteEnrollment,
+    restart: props.restartEnrollment,
+    onStatusChange: props.onStatusChange,
+  }),
 );
 
 onMounted(async () => {
@@ -37,8 +52,16 @@ onMounted(async () => {
 
 <template>
   <div class="acktier-workbench min-w-0">
+    <div
+      v-if="!topbarInnerEl"
+      class="mb-3 rounded-[var(--radius-card)] border border-[var(--card-border)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-[var(--shadow-card)]"
+    >
+      <slot name="toolbar" />
+      <slot name="banner" />
+    </div>
     <AckTierClient
-      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}`"
+      :ref="bindClientRef"
+      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}:${Boolean(restartEnrollment)}`"
       :bridge="bridge"
     >
       <template #policy>
@@ -49,6 +72,16 @@ onMounted(async () => {
         />
       </template>
     </AckTierClient>
+    <Teleport v-if="topbarInnerEl" :to="topbarInnerEl">
+      <div class="aw-acktier-toolbar-end">
+        <slot name="toolbar" />
+      </div>
+    </Teleport>
+    <Teleport v-if="topbarHostEl" :to="topbarHostEl">
+      <div v-if="$slots.banner" class="aw-acktier-topbar-banner">
+        <slot name="banner" />
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -129,19 +162,40 @@ onMounted(async () => {
 
 .acktier-workbench .cockpit-root .topbar {
   position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   background: var(--bg-surface);
   border: 1px solid var(--card-border);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
-  padding: 5px 8px;
+  padding: 6px 12px;
 }
 
 .acktier-workbench .cockpit-root .topbar-inner {
   display: flex;
+  flex-wrap: wrap;
   min-height: 0;
   min-width: 0;
+  width: 100%;
   padding: 0;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.acktier-workbench .cockpit-root .aw-acktier-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.acktier-workbench .cockpit-root .aw-acktier-topbar-banner:empty {
+  display: none;
 }
 
 .acktier-workbench .cockpit-root .brand-lockup,
@@ -152,7 +206,8 @@ onMounted(async () => {
 
 .acktier-workbench .cockpit-root .main-nav[role="tablist"] {
   min-width: 0;
-  width: 100%;
+  width: auto;
+  flex: 1 1 auto;
   justify-content: flex-start;
   align-items: center;
   gap: 4px;
@@ -255,6 +310,18 @@ onMounted(async () => {
 .acktier-workbench .cockpit-root .btn-primary:hover:not(:disabled) {
   background: var(--button-primary-hover);
   border-color: var(--button-primary-border);
+}
+
+/* Demote transport-panel save action so Config tab keeps a single primary CTA */
+.acktier-workbench .cockpit-root .tl-acts .btn-primary {
+  border-color: var(--card-border);
+  background: var(--button-secondary-bg);
+  color: var(--text-primary);
+}
+
+.acktier-workbench .cockpit-root .tl-acts .btn-primary:hover:not(:disabled) {
+  background: var(--button-secondary-hover);
+  border-color: var(--card-border);
 }
 
 .acktier-workbench .cockpit-root .btn-danger {
@@ -431,7 +498,7 @@ onMounted(async () => {
 }
 
 .acktier-workbench .cockpit-root .cfg-danger-btn {
-  margin-inline-start: 0;
+  margin-inline-start: auto;
 }
 
 /* Native <dialog> centering, scroll containment, and Ackwrap modal interior */

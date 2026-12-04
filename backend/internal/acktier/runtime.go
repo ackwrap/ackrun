@@ -5,10 +5,12 @@ package acktier
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -25,6 +27,21 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	if statePath == "" {
 		return nil, errors.New("Missing AckTier Node Status Path")
 	}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	if cfg.TLSCAFile != "" {
+		pemData, err := os.ReadFile(cfg.TLSCAFile)
+		if err != nil {
+			return nil, errors.New("Could not read AckTier TLS CA file")
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pemData) {
+			return nil, errors.New("AckTier TLS CA file does not contain valid PEM certificates")
+		}
+		tlsConfig.RootCAs = pool
+	}
 	dialer, closeUnderlay, err := prepareUnderlay(baseDialer)
 	if err != nil {
 		return nil, err
@@ -36,7 +53,7 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSClientConfig:       tlsConfig,
 	}
 	closeSetup := func() error {
 		transport.CloseIdleConnections()
@@ -47,26 +64,27 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	if err != nil {
 		return nil, errors.Join(err, closeSetup())
 	}
-	nodeConfig := client.NodeConfig{
-		StatePath:         statePath,
-		TUNMode:           client.TUNSystem,
-		InterfaceName:     InterfaceName,
-		MTU:               meshMTU,
-		OwnerTrustFile:    cfg.OwnerTrustFile,
-		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
-		Listen: func(network, address string) (net.Listener, error) {
-			bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return listener.Listen(bindCtx, network, address)
-		},
-		ListenPacket: func(network, address string) (net.PacketConn, error) {
-			bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return listener.ListenPacket(bindCtx, network, address)
-		},
-		DialContext: dialer.DialContext,
-		HTTPClient:  &http.Client{Transport: transport},
+	nodeConfig := client.DefaultNodeConfig(statePath)
+	nodeConfig.TUNMode = client.TUNSystem
+	nodeConfig.InterfaceName = InterfaceName
+	nodeConfig.MTU = meshMTU
+	nodeConfig.OwnerTrustFile = cfg.OwnerTrustFile
+	nodeConfig.TLSCAFile = cfg.TLSCAFile
+	nodeConfig.AllowInsecureHTTP = cfg.AllowInsecureHTTP
+	nodeConfig.EnableUPnP = cfg.EnableUPnP == nil || *cfg.EnableUPnP
+	nodeConfig.EnableLANDiscovery = cfg.EnableLANDiscovery == nil || *cfg.EnableLANDiscovery
+	nodeConfig.Listen = func(network, address string) (net.Listener, error) {
+		bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return listener.Listen(bindCtx, network, address)
 	}
+	nodeConfig.ListenPacket = func(network, address string) (net.PacketConn, error) {
+		bindCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return listener.ListenPacket(bindCtx, network, address)
+	}
+	nodeConfig.DialContext = dialer.DialContext
+	nodeConfig.HTTPClient = &http.Client{Transport: transport}
 	listeners := (Preferences{TransportListeners: cfg.TransportListeners}).Listeners()
 	if cfg.UDPListen != "" {
 		listeners.UDP = cfg.UDPListen
@@ -98,16 +116,22 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	relayMode := cfg.RelayMode
+	if relayMode == "" {
+		relayMode = types.RelayModeOff
+	}
 	// Keep the host's default routing under Ackwrap. This clears local exit
 	// selection and route advertisements without changing signed route grants.
 	nm, err := node.Up(joinCtx, client.UpOptions{
-		ServerURL:        cfg.ServerURL,
-		AuthKey:          cfg.AuthKey,
-		EnrollmentTrust:  cfg.EnrollmentTrust,
-		Hostname:         cfg.Hostname,
-		AdvertisedRoutes: []netip.Prefix{},
-		ExitNode:         "none",
-		RelayMode:        types.RelayModeOff,
+		ServerURL:         cfg.ServerURL,
+		AuthKey:           cfg.AuthKey,
+		EnrollmentTrust:   cfg.EnrollmentTrust,
+		Hostname:          cfg.Hostname,
+		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
+		AdvertisedRoutes:  []netip.Prefix{},
+		ExitNode:          "none",
+		RelayMode:         relayMode,
+		MaxRelayMbps:      cfg.RelayMaxMbps,
 	})
 	if err != nil {
 		contextErr := joinCtx.Err()

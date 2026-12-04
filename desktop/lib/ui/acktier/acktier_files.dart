@@ -25,6 +25,12 @@ class AckTierFiles {
     invalid: strings.ackTierInvalidAuthorization,
   );
 
+  Future<String?> readOwnerTrust() => _read(
+    title: strings.ackTierImportTrust,
+    limit: 64 * 1024,
+    invalid: strings.ackTierInvalidTrust,
+  );
+
   Future<String?> _read({
     required String title,
     required int limit,

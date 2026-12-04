@@ -4,7 +4,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { Play, RefreshCw, Square } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
-import Card from "@/components/ui/Card.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { ApiRequestError } from "@/services/api";
 import { advancedApi } from "@/services/advancedApi";
@@ -12,11 +11,12 @@ import type { AckTierStatus } from "@/services/advancedTypes";
 import {
   deleteAckTierEnrollment,
   getAckTierPreferences,
+  restartAckTier,
 } from "@/services/acktierWorkbench";
 import { errorMessage } from "./advanced/advancedUi";
 import AckTierWorkbench from "./acktier/AckTierWorkbench.vue";
 
-type Action = "refresh" | "start" | "stop" | "deleteEnrollment";
+type Action = "refresh" | "start" | "stop" | "restart" | "deleteEnrollment";
 
 const status = ref<AckTierStatus>();
 const pending = ref<Action | null>(null);
@@ -153,6 +153,25 @@ function stop() {
   return runAction("stop", advancedApi.stopAckTier);
 }
 
+async function restartFromWorkbench() {
+  if (pending.value) throw new Error(translate("请等待当前操作完成。"));
+  pending.value = "restart";
+  requestError.value = "";
+  try {
+    const next = (await restartAckTier()) as AckTierStatus;
+    status.value = next;
+    return { ok: true };
+  } catch (cause) {
+    const confirmed = await advancedApi
+      .getAckTierStatus()
+      .catch(() => undefined);
+    if (confirmed) status.value = confirmed;
+    throw cause;
+  } finally {
+    pending.value = null;
+  }
+}
+
 async function deleteEnrollment() {
   if (pending.value) throw new Error(translate("请等待当前操作完成。"));
   pending.value = "deleteEnrollment";
@@ -193,13 +212,24 @@ onUnmounted(() => clearInterval(statusTimer));
   <div class="space-y-4">
     <PageHeader :title="translate('异地组网')" />
 
-    <Card padding="sm" class="min-w-0">
-      <section aria-labelledby="acktier-local-title">
-        <div
-          class="flex flex-wrap items-center justify-between gap-x-5 gap-y-2"
+    <AckTierWorkbench
+      :delete-enrollment="
+        status && status.status !== 'unsupported' ? deleteEnrollment : undefined
+      "
+      :restart-enrollment="
+        status && status.status !== 'unsupported'
+          ? restartFromWorkbench
+          : undefined
+      "
+      :on-status-change="refresh"
+    >
+      <template #toolbar>
+        <section
+          aria-labelledby="acktier-local-title"
+          class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2"
         >
-          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 id="acktier-local-title" class="text-sm font-semibold">
+          <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 id="acktier-local-title" class="sr-only">
               {{ translate("本机组网") }}
             </h2>
             <div
@@ -217,7 +247,7 @@ onUnmounted(() => clearInterval(statusTimer));
                 status?.ipv4 ||
                 status?.ipv6
               "
-              class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]"
+              class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-secondary)]"
             >
               <div v-if="modeLabel">
                 <dt class="sr-only">{{ translate("组网模式") }}</dt>
@@ -285,27 +315,25 @@ onUnmounted(() => clearInterval(statusTimer));
               {{ translate("启动组网") }}
             </Button>
           </div>
-        </div>
+        </section>
+      </template>
+
+      <template #banner>
         <p
           v-if="status?.awaiting_authorization"
-          class="mt-2 text-sm text-[var(--text-secondary)]"
+          class="border-t border-[var(--border-divider)] px-1 pt-2 text-xs text-[var(--text-secondary)]"
         >
           {{ translate("授权发布后请重试启动组网。") }}
         </p>
         <p
+          v-if="feedback && !startDialogOpen"
           role="alert"
-          :class="feedback && !startDialogOpen && 'mt-2'"
-          class="break-words text-sm text-[var(--color-error)]"
+          class="border-t border-[var(--border-divider)] px-1 pt-2 break-words text-xs text-[var(--color-error)]"
         >
-          {{ startDialogOpen ? "" : feedback }}
+          {{ feedback }}
         </p>
-      </section>
-    </Card>
-    <AckTierWorkbench
-      :delete-enrollment="
-        status && status.status !== 'unsupported' ? deleteEnrollment : undefined
-      "
-    />
+      </template>
+    </AckTierWorkbench>
 
     <dialog
       ref="startDialog"

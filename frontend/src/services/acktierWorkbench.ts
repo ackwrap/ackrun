@@ -3,6 +3,7 @@ import type {
   ClientCapabilities,
   ConfigValues,
   DnsResult,
+  Locale,
   NetCheckResult,
   Overview,
   PingResult,
@@ -11,16 +12,34 @@ import type {
 import { automaticListenAddress } from "@acktier-openwrt/client.js";
 import { request } from "./api";
 import { translate } from "./i18n";
+import {
+  buildAckTierConfigGroups,
+  normalizeAckTierPreferencesPayload,
+  type AckTierRelayMode,
+} from "./acktierConfigSchema";
 
-interface Preferences {
+export {
+  buildAckTierConfigGroups,
+  normalizeAckTierPreferencesPayload,
+  type AckTierRelayMode,
+};
+
+export interface AckTierPreferences {
   server_url: string;
   hostname: string;
   udp_listen: string;
+  tls_ca_file?: string;
+  allow_insecure_http?: boolean;
+  enable_upnp?: boolean;
+  enable_lan_discovery?: boolean;
+  relay_mode?: AckTierRelayMode;
+  relay_max_mbps?: number;
+  owner_trust_configured?: boolean;
   transport_listeners?: TransportListeners;
 }
 
 export const getAckTierPreferences = () =>
-  request<Preferences>("/acktier/preferences");
+  request<AckTierPreferences>("/acktier/preferences");
 
 export const deleteAckTierEnrollment = () =>
   request<{ ok: true }>("/acktier/enrollment", {
@@ -28,16 +47,52 @@ export const deleteAckTierEnrollment = () =>
     body: JSON.stringify({ confirm: true }),
   });
 
+export const restartAckTier = () =>
+  request<unknown>("/acktier/restart", { method: "POST" });
+
+export const saveAckTierTrust = (content: string) =>
+  request<{ ok: true }>("/acktier/trust", {
+    method: "PUT",
+    body: JSON.stringify({ content }),
+  });
+
+export const setAckTierPeerTransport = (peer: string, protocol: string) =>
+  request<{ ok: true }>("/acktier/peer-transport", {
+    method: "PUT",
+    body: JSON.stringify({ peer, protocol }),
+  });
+
+export interface AckTierWorkbenchHooks {
+  deleteEnrollment?: AckTierBridge["deleteEnrollment"];
+  restart?: AckTierBridge["restart"];
+  saveTrust?: AckTierBridge["saveTrust"];
+  onStatusChange?: () => void | Promise<void>;
+}
+
 export function ackTierWorkbenchBridge(
-  locale: "zh" | "en",
+  locale: Locale,
   capabilities: ClientCapabilities,
-  deleteEnrollment?: AckTierBridge["deleteEnrollment"],
+  hooks: AckTierWorkbenchHooks = {},
 ): AckTierBridge {
+  const supported = Boolean(hooks.deleteEnrollment);
   return {
     locale,
-    capabilities,
-    deleteEnrollment,
-    transportListeners: deleteEnrollment
+    capabilities: {
+      ...capabilities,
+      saveTrust: supported,
+      restart: supported && Boolean(hooks.restart),
+      setPeerTransport: supported,
+    },
+    deleteEnrollment: hooks.deleteEnrollment,
+    restart: hooks.restart,
+    saveTrust: hooks.saveTrust ?? saveAckTierTrust,
+    setPeerTransport: supported
+      ? async (peer, protocol) => {
+          await setAckTierPeerTransport(peer, protocol);
+          await hooks.onStatusChange?.();
+        }
+      : undefined,
+    transportListeners: supported
       ? {
           async load() {
             const preferences = await getAckTierPreferences();
@@ -54,6 +109,10 @@ export function ackTierWorkbenchBridge(
             }),
         }
       : undefined,
+    joinDefaults: (values) => ({
+      serverUrl: String(values?.server_url ?? ""),
+      hostname: String(values?.hostname ?? ""),
+    }),
     overview: () => request<Overview>("/acktier/overview"),
     ping: (target) =>
       request<PingResult>("/acktier/ping", {
@@ -70,35 +129,26 @@ export function ackTierWorkbenchBridge(
     configuration: {
       title: translate("组网配置"),
       source: translate("保存后，下次启动组网时生效。"),
-      groups: [
-        {
-          label: locale === "en" ? "Connection settings" : "连接参数",
-          fields: [
-            {
-              key: "server_url",
-              label: locale === "en" ? "Control server URL" : "控制中心地址",
-              placeholder: "https://mesh.example.com",
-              type: "url",
-            },
-            {
-              key: "hostname",
-              label: locale === "en" ? "Device hostname" : "本机设备名称",
-              placeholder:
-                locale === "en"
-                  ? "Use system hostname when blank"
-                  : "留空默认使用系统主机名",
-            },
-          ],
-        },
-      ],
+      backup: true,
+      backupName: "acktier-preferences",
+      groups: buildAckTierConfigGroups(locale),
       load: async (): Promise<ConfigValues> => {
-        const { server_url, hostname } = await getAckTierPreferences();
-        return { server_url, hostname };
+        const prefs = await getAckTierPreferences();
+        return {
+          server_url: prefs.server_url ?? "",
+          hostname: prefs.hostname ?? "",
+          tls_ca_file: prefs.tls_ca_file ?? "",
+          relay_mode: prefs.relay_mode ?? "off",
+          relay_max_mbps: prefs.relay_max_mbps ?? 0,
+          enable_upnp: prefs.enable_upnp !== false,
+          enable_lan_discovery: prefs.enable_lan_discovery !== false,
+          allow_insecure_http: Boolean(prefs.allow_insecure_http),
+        };
       },
       save: async (values) => {
-        await request<Preferences>("/acktier/preferences", {
+        await request<AckTierPreferences>("/acktier/preferences", {
           method: "PUT",
-          body: JSON.stringify(values),
+          body: JSON.stringify(normalizeAckTierPreferencesPayload(values)),
         });
       },
     },
