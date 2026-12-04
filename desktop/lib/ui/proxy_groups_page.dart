@@ -128,19 +128,12 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
   bool _didScrollInitial = false;
 
   @override
-  void initState() {
-    super.initState();
-    _scheduleScrollToInitial();
-  }
-
-  @override
   void didUpdateWidget(covariant ProxyGroupsWorkbench oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialExpandedGroup != widget.initialExpandedGroup &&
         widget.initialExpandedGroup != null) {
       _expanded[widget.initialExpandedGroup!] = true;
       _didScrollInitial = false;
-      _scheduleScrollToInitial();
     }
   }
 
@@ -148,13 +141,14 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
     final target = widget.initialExpandedGroup;
     if (target == null || _didScrollInitial) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _didScrollInitial) return;
+      if (!mounted || _didScrollInitial || target != widget.initialExpandedGroup) {
+        return;
+      }
       final ctx = _groupKeys[target]?.currentContext;
       if (ctx != null) {
         _didScrollInitial = true;
         Scrollable.ensureVisible(
           ctx,
-          alignment: 0.1,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
@@ -286,6 +280,9 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
             builder: (context, constraints) {
               final twoColumn = constraints.maxWidth >= 720;
               Widget buildCard(ProxyGroup group) {
+                if (group.name == widget.initialExpandedGroup) {
+                  _scheduleScrollToInitial();
+                }
                 final key = _groupKeys.putIfAbsent(group.name, GlobalKey.new);
                 return _WorkbenchGroupCard(
                   key: key,
@@ -302,11 +299,24 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
                       session.selectProxy(owner, group, member),
                   onTestGroup: () => session.testGroupDelay(owner, group.name),
                   onTestMember: (member) =>
-                      session.testProxyDelay(owner, group.name, member),
+                      session.testProxyDelay(owner, member),
                 );
               }
 
+              Widget buildColumn(List<ProxyGroup> items) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [for (final group in items) buildCard(group)],
+              );
+
               if (!twoColumn) {
+                if (widget.initialExpandedGroup != null) {
+                  // Build the target even when it starts outside the viewport.
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: buildColumn(filtered),
+                  );
+                }
                 return ListView.separated(
                   itemCount: filtered.length,
                   padding: const EdgeInsets.only(bottom: 12),
@@ -331,20 +341,8 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 10,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 10,
-                        children: [for (final group in left) buildCard(group)],
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 10,
-                        children: [for (final group in right) buildCard(group)],
-                      ),
-                    ),
+                    Expanded(child: buildColumn(left)),
+                    Expanded(child: buildColumn(right)),
                   ],
                 ),
               );

@@ -18,7 +18,7 @@ const english: Record<string, string> = {
   "{0} 延迟 {1} ms": "{0} latency {1} ms",
   "{0} 测速失败: {1}": "{0} test failed: {1}",
   "{0} 测速完成，{1} 个节点可用": "{0} test complete, {1} reachable",
-  "策略组测速完成": "Policy group speed test completed",
+  "策略组测速：{0} 组完成，{1} 组请求失败": "Policy group tests: {0} completed, {1} requests failed",
   " · 已停用": "• Disabled",
   " 或 ": " or ",
   " 的规则": "Rules",

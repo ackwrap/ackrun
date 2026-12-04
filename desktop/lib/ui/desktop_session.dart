@@ -155,7 +155,7 @@ class DesktopSession extends ChangeNotifier {
   List<ProxyGroup>? get groups => _connection?.groups;
   String? get groupsError => _connection?.groupsError?.call();
   bool isTestingGroup(String name) =>
-      _connection?.testingGroups.contains(name) ?? false;
+      _connection?.testingGroups.containsKey(name) ?? false;
   bool isTestingProxy(String name) =>
       _connection?.testingProxies.contains(name) ?? false;
   bool get testingAllGroups => _connection?.testingAllGroups ?? false;
@@ -474,26 +474,28 @@ class DesktopSession extends ChangeNotifier {
     return connection.groups?.where((group) => group.name == name).firstOrNull;
   }
 
-  Future<void> testProxyDelay(
-    Object? owner,
-    String groupName,
-    String proxyName,
-  ) async {
+  _Connection? _probeConnection(Object? owner) {
     final connection = _connection;
     if (connection == null ||
         !identical(owner, connection) ||
         !isOnline ||
-        runtime?.isRunning != true ||
-        connection.testingProxies.contains(proxyName)) {
-      return;
+        connection.runtime?.isRunning != true) {
+      return null;
     }
-    connection.testingProxies.add(proxyName);
+    return connection;
+  }
+
+  bool _currentProbe(_Connection connection, int revision) =>
+      _current(connection) && connection.groupProbeRevision == revision;
+
+  Future<void> testProxyDelay(Object? owner, String proxyName) async {
+    final connection = _probeConnection(owner);
+    if (connection == null || !connection.testingProxies.add(proxyName)) return;
+    final revision = connection.groupProbeRevision;
     notifyListeners();
     try {
       final delay = await connection.api.testProxyDelay(proxyName);
-      if (!_current(connection) || connection.runtime?.isRunning != true) {
-        return;
-      }
+      if (!_currentProbe(connection, revision)) return;
       _applyProxyDelayToCache(connection, {proxyName: delay});
       onOperation?.call((
         message: '$proxyName ${strings.latencyMs(delay)}',
@@ -501,7 +503,7 @@ class DesktopSession extends ChangeNotifier {
       ));
       _request(connection, const [_Read.groups]);
     } catch (error) {
-      if (!_current(connection)) return;
+      if (!_currentProbe(connection, revision)) return;
       _applyProxyDelayFailureToCache(connection, proxyName);
       onOperation?.call((
         message: _errorMessage(
@@ -512,31 +514,48 @@ class DesktopSession extends ChangeNotifier {
       ));
       _request(connection, const [_Read.groups]);
     } finally {
-      connection.testingProxies.remove(proxyName);
-      notifyListeners();
+      if (_currentProbe(connection, revision)) {
+        connection.testingProxies.remove(proxyName);
+        notifyListeners();
+      }
     }
-    voidGroupNote(groupName);
   }
 
-  Future<void> testGroupDelay(
-    Object? owner,
+  Future<void> testGroupDelay(Object? owner, String groupName) async {
+    final connection = _probeConnection(owner);
+    if (connection == null) return;
+    await _testGroupDelay(connection, groupName, quiet: false);
+  }
+
+  Future<_GroupProbeOutcome> _testGroupDelay(
+    _Connection connection,
     String groupName, {
-    bool quiet = false,
-  }) async {
-    final connection = _connection;
-    if (connection == null ||
-        !identical(owner, connection) ||
-        !isOnline ||
-        runtime?.isRunning != true ||
-        connection.testingGroups.contains(groupName)) {
-      return;
-    }
-    connection.testingGroups.add(groupName);
+    required bool quiet,
+  }) {
+    final active = connection.testingGroups[groupName];
+    if (active != null) return active;
+    final revision = connection.groupProbeRevision;
+    final probe = Future<_GroupProbeOutcome>.microtask(
+      () => _runGroupProbe(connection, groupName, revision, quiet),
+    );
+    connection.testingGroups[groupName] = probe;
     notifyListeners();
+    return probe;
+  }
+
+  Future<_GroupProbeOutcome> _runGroupProbe(
+    _Connection connection,
+    String groupName,
+    int revision,
+    bool quiet,
+  ) async {
     try {
+      if (!_currentProbe(connection, revision)) {
+        return _GroupProbeOutcome.canceled;
+      }
       final delays = await connection.api.testGroupDelay(groupName);
-      if (!_current(connection) || connection.runtime?.isRunning != true) {
-        return;
+      if (!_currentProbe(connection, revision)) {
+        return _GroupProbeOutcome.canceled;
       }
       _applyGroupDelayToCache(connection, groupName, delays);
       if (!quiet) {
@@ -546,8 +565,11 @@ class DesktopSession extends ChangeNotifier {
         ));
       }
       _request(connection, const [_Read.groups]);
+      return _GroupProbeOutcome.completed;
     } catch (error) {
-      if (!_current(connection)) return;
+      if (!_currentProbe(connection, revision)) {
+        return _GroupProbeOutcome.canceled;
+      }
       if (!quiet) {
         onOperation?.call((
           message: _errorMessage(
@@ -557,40 +579,50 @@ class DesktopSession extends ChangeNotifier {
           succeeded: false,
         ));
       }
+      return _GroupProbeOutcome.failed;
     } finally {
-      connection.testingGroups.remove(groupName);
-      notifyListeners();
+      if (_currentProbe(connection, revision)) {
+        connection.testingGroups.remove(groupName);
+        notifyListeners();
+      }
     }
   }
 
   Future<void> testAllGroups(Object? owner, List<String> groupNames) async {
-    final connection = _connection;
+    final connection = _probeConnection(owner);
     if (connection == null ||
-        !identical(owner, connection) ||
-        !isOnline ||
-        runtime?.isRunning != true ||
         connection.testingAllGroups ||
         groupNames.isEmpty) {
       return;
     }
+    final revision = connection.groupProbeRevision;
     connection.testingAllGroups = true;
     notifyListeners();
+    var completed = 0;
+    var failed = 0;
     try {
       for (final name in groupNames) {
-        if (!_current(connection) || connection.runtime?.isRunning != true) {
-          break;
+        if (!_currentProbe(connection, revision)) return;
+        switch (await _testGroupDelay(connection, name, quiet: true)) {
+          case _GroupProbeOutcome.completed:
+            completed++;
+          case _GroupProbeOutcome.failed:
+            failed++;
+          case _GroupProbeOutcome.canceled:
+            return;
         }
-        await testGroupDelay(owner, name, quiet: true);
       }
-      if (_current(connection) && connection.runtime?.isRunning == true) {
+      if (_currentProbe(connection, revision)) {
         onOperation?.call((
-          message: strings.speedTestCompleted,
-          succeeded: true,
+          message: strings.batchGroupTestSummary(completed, failed),
+          succeeded: failed == 0,
         ));
       }
     } finally {
-      connection.testingAllGroups = false;
-      notifyListeners();
+      if (_currentProbe(connection, revision)) {
+        connection.testingAllGroups = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -684,8 +716,6 @@ class DesktopSession extends ChangeNotifier {
     );
   }
 
-  void voidGroupNote(String _) {}
-
   bool _current(_Connection connection) => identical(connection, _connection);
 
   void _enqueueWrite(_Connection connection, _Write write) {
@@ -756,9 +786,11 @@ class DesktopSession extends ChangeNotifier {
       final wasOnline = isOnline;
       final coreChanged = connection.runtime?.status != runtime.status;
       final previousUptime = connection.runtime?.coreUptimeSeconds;
-      if (previousUptime != null &&
-          (runtime.coreUptimeSeconds ?? 0) < previousUptime) {
+      if (!runtime.isRunning ||
+          (previousUptime != null &&
+              (runtime.coreUptimeSeconds ?? 0) < previousUptime)) {
         connection.clearActivity();
+        connection.clearGroupProbes();
       }
       connection.runtime = runtime;
       if (runtime.status != 'error') connection.modeChangeRejected = false;
@@ -769,7 +801,6 @@ class DesktopSession extends ChangeNotifier {
         connection.pending.addAll(_visibleReads());
       }
       if (!runtime.isRunning) {
-        connection.clearActivity();
         connection.groups = null;
         connection.groupsError = null;
       } else if (coreChanged && _showsGroups) {
@@ -1233,6 +1264,7 @@ class DesktopSession extends ChangeNotifier {
     previous.fallback?.cancel();
     previous.dashboardPoll?.cancel();
     previous.usagePoll?.cancel();
+    previous.clearGroupProbes();
     previous.clearLogs();
     _dropEvents(previous);
     previous.api.close();
@@ -1262,6 +1294,8 @@ String Function() _errorMessage(Object error, String Function() fallback) {
 }
 
 enum _Read { runtime, config, modes, groups, logs, usage, activity }
+
+enum _GroupProbeOutcome { completed, failed, canceled }
 
 sealed class _Write {
   String get label;
@@ -1378,9 +1412,10 @@ class _Connection {
   bool modeChangeRejected = false;
   List<ProxyGroup>? groups;
   String Function()? groupsError;
-  final testingGroups = <String>{};
+  final testingGroups = <String, Future<_GroupProbeOutcome>>{};
   final testingProxies = <String>{};
   bool testingAllGroups = false;
+  int groupProbeRevision = 0;
   DashboardUsage? usage;
   bool usageUnavailable = false;
   DashboardConnections? activity;
@@ -1418,6 +1453,7 @@ class _Connection {
   }
 
   void clearGroupProbes() {
+    groupProbeRevision++;
     testingGroups.clear();
     testingProxies.clear();
     testingAllGroups = false;

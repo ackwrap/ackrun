@@ -3766,7 +3766,17 @@
       }
     }
   },
-  "speedTestCompleted": "Policy group speed test completed",
+  "batchGroupTestSummary": "Policy group tests: {completed} completed, {failed} requests failed",
+  "@batchGroupTestSummary": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
   "nodeLatencyFailed": "{arg0} test failed",
   "@nodeLatencyFailed": {
     "placeholders": {

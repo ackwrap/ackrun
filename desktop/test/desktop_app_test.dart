@@ -11,6 +11,7 @@ import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
 import 'package:ackwrap_desktop/ui/desktop_refresh_action.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
+import 'package:ackwrap_desktop/ui/proxy_groups_page.dart';
 import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/ui/workspace_runtime_bar.dart';
 import 'package:ackwrap_desktop/ui/traffic_panel.dart';
@@ -1698,6 +1699,130 @@ void main() {
     expect(api.proxyWrites, [(group: '香港节点', member: 'HK-2')]);
   });
 
+  testWidgets('narrow workbench scrolls to the group opened from overview', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(620, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const groupName = 'Demo group 40';
+    const member = 'Fixture node';
+    final api = _DashboardFakeApi()
+      ..runtime = _runtime('running')
+      ..groups = [
+        for (var index = 1; index <= 40; index++)
+          ProxyGroup(
+            name: 'Demo group $index',
+            type: 'Selector',
+            members: const [member],
+            selected: member,
+          ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+
+    final search = find.byTooltip(strings.searchProxyGroup);
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), groupName);
+    await tester.pumpAndSettle();
+    final group = find.widgetWithText(DesktopProxyGroupRow, groupName);
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+
+    final cardMember = find.descendant(
+      of: find.byType(AckwrapDialog),
+      matching: find.byKey(const ValueKey((groupName, member))),
+    );
+    expect(cardMember.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('batch proxy tests count failures and reuse an in-flight test', (
+    tester,
+  ) async {
+    const groups = ['Group A', 'Group B'];
+    final pending = Completer<Map<String, int>>();
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..readGroupDelay = (name) async {
+        if (name == groups.first) return pending.future;
+        throw const ApiException('Fixture unavailable', statusCode: 502);
+      };
+    final operations = <OperationResult>[];
+    final session = DesktopSession((_, _) => api, onOperation: operations.add)
+      ..connectInitial('127.0.0.1:8080', null);
+    try {
+      await tester.pump();
+      final owner = session.connectionIdentity;
+      final single = session.testGroupDelay(owner, groups.first);
+      await tester.pump();
+      expect(api.groupDelayTests, [groups.first]);
+      final batch = session.testAllGroups(owner, groups);
+      await tester.pump();
+      expect(api.groupDelayTests, [groups.first]);
+      expect(session.testingAllGroups, isTrue);
+
+      pending.complete({'Fixture node': 75});
+      await single;
+      await batch;
+      expect(api.groupDelayTests, groups);
+      expect(
+        operations.last,
+        (message: strings.batchGroupTestSummary(1, 1), succeeded: false),
+      );
+
+      api.readGroupDelay = (_) async {
+        throw const ApiException('Fixture unavailable', statusCode: 502);
+      };
+      operations.clear();
+      await session.testAllGroups(owner, groups);
+      expect(
+        operations,
+        [(message: strings.batchGroupTestSummary(0, 2), succeeded: false)],
+      );
+    } finally {
+      session.dispose();
+    }
+  });
+
+  testWidgets('pending proxy tests cannot publish after session disposal', (
+    tester,
+  ) async {
+    final nodeDelay = Completer<int>();
+    final groupDelay = Completer<Map<String, int>>();
+    final api = _FakeApi()..runtime = _runtime('running');
+    api.readProxyDelay = (_) => nodeDelay.future;
+    api.readGroupDelay = (_) => groupDelay.future;
+    final operations = <OperationResult>[];
+    final session = DesktopSession((_, _) => api, onOperation: operations.add)
+      ..connectInitial('127.0.0.1:8080', null);
+    late final Future<void> node;
+    late final Future<void> batch;
+    try {
+      await tester.pump();
+      final owner = session.connectionIdentity;
+      node = session.testProxyDelay(owner, 'Fixture node');
+      batch = session.testAllGroups(owner, ['Group A', 'Group B']);
+      await tester.pump();
+      expect(api.proxyDelayTests, ['Fixture node']);
+      expect(api.groupDelayTests, ['Group A']);
+    } finally {
+      session.dispose();
+    }
+
+    nodeDelay.complete(75);
+    groupDelay.completeError(
+      const ApiException('Fixture unavailable', statusCode: 502),
+    );
+    await Future.wait([node, batch]);
+    expect(api.groupDelayTests, ['Group A']);
+    expect(operations, isEmpty);
+  });
+
   testWidgets(
     'log source switching discards stale history and merges live rows',
     (tester) async {
@@ -2248,6 +2373,8 @@ class _FakeApi implements DesktopApi {
   Future<void> Function(CoreAction)? writeCore;
   Future<List<LogEntry>> Function(LogSource)? readLogs;
   Future<void> Function(LogSource)? writeClear;
+  Future<int> Function(String)? readProxyDelay;
+  Future<Map<String, int>> Function(String)? readGroupDelay;
 
   final coreWrites = <CoreAction>[];
   final proxyWrites = <({String group, String member})>[];
@@ -2310,6 +2437,7 @@ class _FakeApi implements DesktopApi {
   @override
   Future<int> testProxyDelay(String name, {int timeoutMs = 5000}) async {
     proxyDelayTests.add(name);
+    if (readProxyDelay case final read?) return read(name);
     return 88;
   }
 
@@ -2319,6 +2447,7 @@ class _FakeApi implements DesktopApi {
     int timeoutMs = 6000,
   }) async {
     groupDelayTests.add(group);
+    if (readGroupDelay case final read?) return read(group);
     final target = groups.where((item) => item.name == group).firstOrNull;
     return {
       for (final member in target?.members ?? const <String>[]) member: 95,

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowReactive,
+  watch,
+} from "vue";
 import {
   ArrowDownUp,
   ChevronsDownUp,
@@ -41,18 +50,29 @@ const emit = defineEmits<{
 }>();
 
 type CategoryTab = "all" | ProxyGroupCategory;
+type GroupProbeOutcome = "completed" | "failed" | "canceled";
 
 const activeTab = ref<CategoryTab>("all");
 const search = ref("");
 const sortByDelay = ref(false);
 const expandedGroups = ref<Record<string, boolean>>({});
-const testingGroups = ref<Record<string, boolean>>({});
-const testingNodes = ref<Record<string, boolean>>({});
+const groupProbes = shallowReactive(
+  new Map<string, Promise<GroupProbeOutcome>>(),
+);
+const testingNodes = reactive(new Set<string>());
 const testingAll = ref(false);
 const savingNode = ref("");
 const actionError = ref("");
 const workbenchContainer = ref<HTMLElement | null>(null);
 const probeControllers = new Set<AbortController>();
+let probeRevision = 0;
+
+const desktopLayout = window.matchMedia("(min-width: 48rem)");
+const twoColumns = ref(desktopLayout.matches);
+
+function updateLayout(event: MediaQueryListEvent) {
+  twoColumns.value = event.matches;
+}
 
 const proxyMap = computed<ProxyMap>(() => props.proxies || {});
 
@@ -173,12 +193,13 @@ function toggleAllExpanded() {
 }
 
 function abortActiveProbes() {
+  probeRevision++;
   for (const controller of probeControllers) {
     controller.abort();
   }
   probeControllers.clear();
-  testingGroups.value = {};
-  testingNodes.value = {};
+  groupProbes.clear();
+  testingNodes.clear();
   testingAll.value = false;
 }
 
@@ -200,17 +221,18 @@ async function selectNode(groupName: string, memberName: string) {
   }
 }
 
-async function testSingleNode(groupName: string, memberName: string) {
-  if (!props.isRunning || testingNodes.value[memberName]) return;
+async function testSingleNode(memberName: string) {
+  if (!props.open || !props.isRunning || testingNodes.has(memberName)) return;
   const controller = new AbortController();
   probeControllers.add(controller);
-  testingNodes.value = { ...testingNodes.value, [memberName]: true };
+  testingNodes.add(memberName);
   actionError.value = "";
   try {
     const result = await getClashClient().testProxyDelay(memberName, {
       timeout: 5000,
       signal: controller.signal,
     });
+    if (controller.signal.aborted) return;
     emit(
       "notify",
       translate("{0} 延迟 {1} ms", memberName, result.delay),
@@ -218,7 +240,7 @@ async function testSingleNode(groupName: string, memberName: string) {
     );
     emit("refresh");
   } catch (error: any) {
-    if (error?.name !== "AbortError") {
+    if (!controller.signal.aborted) {
       emit(
         "notify",
         translate("{0} 测速失败: {1}", memberName, error.message),
@@ -227,25 +249,37 @@ async function testSingleNode(groupName: string, memberName: string) {
       emit("refresh");
     }
   } finally {
-    probeControllers.delete(controller);
-    const next = { ...testingNodes.value };
-    delete next[memberName];
-    testingNodes.value = next;
-    void groupName;
+    if (probeControllers.delete(controller)) testingNodes.delete(memberName);
   }
 }
 
-async function testSingleGroup(groupName: string, quiet = false) {
-  if (!props.isRunning || testingGroups.value[groupName]) return;
+async function testSingleGroup(
+  groupName: string,
+  quiet = false,
+): Promise<GroupProbeOutcome> {
+  if (!props.open || !props.isRunning) return "canceled";
+  const active = groupProbes.get(groupName);
+  if (active) return active;
+
   const controller = new AbortController();
   probeControllers.add(controller);
-  testingGroups.value = { ...testingGroups.value, [groupName]: true };
   if (!quiet) actionError.value = "";
+  const probe = runGroupProbe(groupName, controller, quiet);
+  groupProbes.set(groupName, probe);
+  return probe;
+}
+
+async function runGroupProbe(
+  groupName: string,
+  controller: AbortController,
+  quiet: boolean,
+): Promise<GroupProbeOutcome> {
   try {
     const result = await getClashClient().testGroupDelay(groupName, {
       timeout: 6000,
       signal: controller.signal,
     });
+    if (controller.signal.aborted) return "canceled";
     const reachable = Object.keys(result || {}).length;
     if (!quiet) {
       emit(
@@ -255,38 +289,53 @@ async function testSingleGroup(groupName: string, quiet = false) {
       );
     }
     emit("refresh");
+    return "completed";
   } catch (error: any) {
-    if (error?.name !== "AbortError" && !quiet) {
+    if (controller.signal.aborted) return "canceled";
+    if (!quiet) {
       actionError.value = translate(
         "{0} 测速失败: {1}",
         groupName,
         error.message,
       );
     }
+    return "failed";
   } finally {
-    probeControllers.delete(controller);
-    const next = { ...testingGroups.value };
-    delete next[groupName];
-    testingGroups.value = next;
+    if (probeControllers.delete(controller)) groupProbes.delete(groupName);
   }
 }
 
 async function testVisibleGroups() {
-  if (!props.isRunning || testingAll.value || !filteredGroups.value.length)
+  if (
+    !props.open ||
+    !props.isRunning ||
+    testingAll.value ||
+    !filteredGroups.value.length
+  )
     return;
   testingAll.value = true;
   actionError.value = "";
+  const revision = probeRevision;
   const targets = filteredGroups.value.map((item) => item.name);
+  let completed = 0;
+  let failed = 0;
   try {
     for (const groupName of targets) {
-      if (!props.open || !props.isRunning) break;
-      await testSingleGroup(groupName, true);
+      if (revision !== probeRevision) return;
+      const outcome = await testSingleGroup(groupName, true);
+      if (outcome === "canceled") return;
+      if (outcome === "completed") completed++;
+      else failed++;
     }
-    if (props.open && props.isRunning) {
-      emit("notify", translate("策略组测速完成"), "success");
+    if (revision === probeRevision && props.open && props.isRunning) {
+      emit(
+        "notify",
+        translate("策略组测速：{0} 组完成，{1} 组请求失败", completed, failed),
+        failed ? "error" : "success",
+      );
     }
   } finally {
-    testingAll.value = false;
+    if (revision === probeRevision) testingAll.value = false;
   }
 }
 
@@ -323,7 +372,11 @@ watch(
   },
 );
 
-onBeforeUnmount(abortActiveProbes);
+onMounted(() => desktopLayout.addEventListener("change", updateLayout));
+onBeforeUnmount(() => {
+  desktopLayout.removeEventListener("change", updateLayout);
+  abortActiveProbes();
+});
 </script>
 
 <template>
@@ -446,7 +499,7 @@ onBeforeUnmount(abortActiveProbes);
 
       <div v-if="filteredGroups.length" class="space-y-3">
         <!-- 桌面端双列独立瀑布流，展开大组时不产生对侧整行空白 -->
-        <div class="hidden items-start gap-3 md:grid md:grid-cols-2">
+        <div v-if="twoColumns" class="grid grid-cols-2 items-start gap-3">
           <div class="flex min-w-0 flex-col gap-3">
             <ControlProxyGroupCard
               v-for="group in leftColumnGroups"
@@ -456,7 +509,7 @@ onBeforeUnmount(abortActiveProbes);
               :proxy-rates="proxyRates"
               :expanded="isGroupExpanded(group)"
               :is-running="isRunning"
-              :testing-group="Boolean(testingGroups[group.name])"
+              :testing-group="groupProbes.has(group.name)"
               :testing-nodes="testingNodes"
               :saving-node="savingNode"
               :search-query="search"
@@ -475,7 +528,7 @@ onBeforeUnmount(abortActiveProbes);
               :proxy-rates="proxyRates"
               :expanded="isGroupExpanded(group)"
               :is-running="isRunning"
-              :testing-group="Boolean(testingGroups[group.name])"
+              :testing-group="groupProbes.has(group.name)"
               :testing-nodes="testingNodes"
               :saving-node="savingNode"
               :search-query="search"
@@ -488,7 +541,7 @@ onBeforeUnmount(abortActiveProbes);
         </div>
 
         <!-- 移动端单列自适应 -->
-        <div class="flex flex-col gap-3 md:hidden">
+        <div v-else class="flex flex-col gap-3">
           <ControlProxyGroupCard
             v-for="group in filteredGroups"
             :key="group.name"
@@ -497,7 +550,7 @@ onBeforeUnmount(abortActiveProbes);
             :proxy-rates="proxyRates"
             :expanded="isGroupExpanded(group)"
             :is-running="isRunning"
-            :testing-group="Boolean(testingGroups[group.name])"
+            :testing-group="groupProbes.has(group.name)"
             :testing-nodes="testingNodes"
             :saving-node="savingNode"
             :search-query="search"

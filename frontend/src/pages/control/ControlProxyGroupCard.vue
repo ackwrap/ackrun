@@ -24,7 +24,7 @@ const props = defineProps<{
   expanded: boolean;
   isRunning: boolean;
   testingGroup: boolean;
-  testingNodes: Record<string, boolean>;
+  testingNodes: ReadonlySet<string>;
   savingNode: string;
   searchQuery?: string;
 }>();
@@ -33,7 +33,7 @@ const emit = defineEmits<{
   toggle: [groupName: string];
   select: [groupName: string, memberName: string];
   testGroup: [groupName: string];
-  testNode: [groupName: string, memberName: string];
+  testNode: [memberName: string];
 }>();
 
 const region = computed(() => proxyGroupRegion(props.group.name));
@@ -82,7 +82,7 @@ function memberCardData(name: string) {
   const selected = props.group.now === name;
   const isGroup = Boolean(proxy && isProxyGroup(proxy));
   const builtin = isBuiltinProxyName(name);
-  const testing = Boolean(props.testingNodes[name] || props.testingGroup);
+  const testing = props.testingNodes.has(name) || props.testingGroup;
   const protocol = proxyProtocolLabel(proxy, name);
   const resolved = isGroup ? resolveProxyName(name, props.proxies) : "";
   return {
@@ -271,22 +271,12 @@ function memberCardData(name: string) {
               ? emit('select', group.name, member.name)
               : undefined
           "
-          @keydown.enter.prevent="
-            if (
-              $event.target === $event.currentTarget &&
-              manual &&
-              isRunning &&
-              !savingNode
-            )
+          @keydown.enter.self.prevent="
+            if (manual && isRunning && !savingNode)
               emit('select', group.name, member.name);
           "
-          @keydown.space.prevent="
-            if (
-              $event.target === $event.currentTarget &&
-              manual &&
-              isRunning &&
-              !savingNode
-            )
+          @keydown.space.self.prevent="
+            if (manual && isRunning && !savingNode)
               emit('select', group.name, member.name);
           "
         >
@@ -322,7 +312,7 @@ function memberCardData(name: string) {
               :disabled="!isRunning || member.testing"
               :title="translate('测速节点 {0}', member.name)"
               :aria-label="translate('测速节点 {0}', member.name)"
-              @click.stop="emit('testNode', group.name, member.name)"
+              @click.stop="emit('testNode', member.name)"
             >
               <Loader2 v-if="member.testing" :size="11" class="animate-spin" />
               <template v-else-if="member.delay !== null">

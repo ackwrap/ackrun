@@ -2288,7 +2288,7 @@
   "testLatency": "测速",
   "testingLatency": "测速中…",
   "latencyMs": "{arg0} ms",
-  "speedTestCompleted": "策略组测速完成",
+  "batchGroupTestSummary": "策略组测速：{completed} 组完成，{failed} 组请求失败",
   "nodeLatencyFailed": "{arg0} 测速失败",
   "groupTestSummary": "{arg0} 测速完成，{arg1} 个节点可用",
   "autoSelectNodeHint": "该策略组自动选择节点，点击延迟标签可单独测速。",
