@@ -517,6 +517,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                 child: _AccessRaceTrack(
                   key: ValueKey(('dashboard-access-race', target)),
                   tone: tone,
+                  latencyMs: result?.milliseconds,
                   round: _resultRounds[target],
                 ),
               ),

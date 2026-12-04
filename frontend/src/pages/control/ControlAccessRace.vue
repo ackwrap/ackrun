@@ -1,12 +1,35 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import accessRaceSheet from "../../../../packages/ackwrap_ui/assets/dashboard/access-race.webp";
 import accessRaceRoad from "../../../../packages/ackwrap_ui/assets/dashboard/access-race-road.webp";
+import {
+  resolveAccessRaceMotion,
+  type AccessRaceTone,
+} from "../../utils/accessRace";
 
-defineProps<{ tone: "checking" | "good" | "mid" | "bad" | "offline" }>();
+const props = defineProps<{
+  tone: AccessRaceTone;
+  latency?: number | null;
+}>();
+
+const raceStyle = computed(() => {
+  const motion = resolveAccessRaceMotion(props.tone, props.latency);
+  if (!motion) return undefined;
+  return {
+    "--distance": `${(motion.distance * 100).toFixed(2)}%`,
+    "--travel-duration": `${motion.travelMs}ms`,
+    "--road-duration": `${motion.roadMs}ms`,
+  };
+});
 </script>
 
 <template>
-  <span class="aw-access-race" :data-tone="tone" aria-hidden="true">
+  <span
+    class="aw-access-race"
+    :data-tone="tone"
+    :style="raceStyle"
+    aria-hidden="true"
+  >
     <span v-if="tone !== 'checking'" class="aw-access-road">
       <span
         class="aw-access-road-strip"

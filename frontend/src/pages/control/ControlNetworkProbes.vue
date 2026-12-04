@@ -415,7 +415,11 @@ onBeforeUnmount(() => {
           </span>
           <span class="truncate" :title="item.label">{{ item.label }}</span>
         </span>
-        <ControlAccessRace :key="item.round" :tone="item.tone" />
+        <ControlAccessRace
+          :key="item.round"
+          :tone="item.tone"
+          :latency="item.latency"
+        />
         <span
           class="aw-probe-latency min-w-[7ch] whitespace-nowrap text-right tabular-nums transition-colors duration-200"
           :data-latency="item.latency === null ? undefined : item.tone"

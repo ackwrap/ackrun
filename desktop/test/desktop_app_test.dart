@@ -1175,13 +1175,19 @@ void main() {
     final frames = {
       for (final target in latencies.keys) target: spriteFrame(target),
     };
+    final expectedDistances = [
+      1.0 - 0.22 * (99.0 / 100.0),
+      0.42,
+      0.06 + 0.36 / (1.0 + (301.0 - 300.0) / 320.0),
+      0.0,
+    ];
     for (final (index, target) in latencies.keys.indexed) {
       final travel =
           tester.getSize(lane(target)).width -
           tester.getSize(racer(target)).width;
       expect(
         stopped[target]! - tester.getTopLeft(lane(target)).dx,
-        closeTo(travel * [1, .5, .25, 0][index], .01),
+        closeTo(travel * expectedDistances[index], .01),
       );
     }
     await tester.pump(const Duration(milliseconds: 425));
@@ -1212,6 +1218,76 @@ void main() {
         matching: find.text(strings.notConnected),
       ),
       findsOneWidget,
+    );
+  });
+
+  testWidgets('same-tier probe latencies stop proportionally closer to finish', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    const paired = {
+      DashboardProbeTarget.baidu: 53,
+      DashboardProbeTarget.chatgpt: 194,
+      DashboardProbeTarget.github: 286,
+      DashboardProbeTarget.youtube: 567,
+    };
+    await tester.pumpWidget(
+      _app(
+        api,
+        probe: (target) async => target.isAddress
+            ? (await _offlineProbe(target))
+            : (address: null, details: null, milliseconds: paired[target]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final access = find.byWidgetPredicate(
+      (widget) =>
+          widget is DesktopRefreshAction &&
+          widget.label == strings.conductOfVisitInspections,
+    );
+    await tester.tap(access);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+
+    Finder lane(DashboardProbeTarget target) =>
+        find.byKey(ValueKey(('dashboard-access-race', target)));
+    Finder racer(DashboardProbeTarget target) =>
+        find.descendant(of: lane(target), matching: find.byType(FittedBox));
+    double dx(DashboardProbeTarget target) => tester.getTopLeft(racer(target)).dx;
+    double rowY(DashboardProbeTarget target) => tester
+        .widget<OverflowBox>(
+          find.descendant(
+            of: racer(target),
+            matching: find.byType(OverflowBox),
+          ),
+        )
+        .alignment
+        .resolve(TextDirection.ltr)
+        .y;
+
+    expect(
+      rowY(DashboardProbeTarget.chatgpt),
+      closeTo(rowY(DashboardProbeTarget.github), .001),
+    );
+    expect(
+      dx(DashboardProbeTarget.baidu),
+      greaterThan(dx(DashboardProbeTarget.chatgpt)),
+    );
+    expect(
+      dx(DashboardProbeTarget.chatgpt),
+      greaterThan(dx(DashboardProbeTarget.github)),
+    );
+    expect(
+      dx(DashboardProbeTarget.github),
+      greaterThan(dx(DashboardProbeTarget.youtube)),
     );
   });
 

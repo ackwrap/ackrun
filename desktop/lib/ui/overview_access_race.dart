@@ -21,17 +21,53 @@ enum _AccessRaceTone {
   final int roadMs;
 }
 
+double _accessRaceDistance(int latencyMs) {
+  final ms = math.max(0, latencyMs).toDouble();
+  if (ms <= 100) {
+    return 1.0 - 0.22 * (ms / 100.0);
+  }
+  if (ms <= 300) {
+    return 0.78 - 0.36 * ((ms - 100.0) / 200.0);
+  }
+  return 0.06 + 0.36 / (1.0 + (ms - 300.0) / 320.0);
+}
+
 class _AccessRaceTrack extends StatelessWidget {
-  const _AccessRaceTrack({super.key, required this.tone, required this.round});
+  const _AccessRaceTrack({
+    super.key,
+    required this.tone,
+    this.latencyMs,
+    required this.round,
+  });
 
   final _AccessRaceTone? tone;
+  final int? latencyMs;
   final int? round;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final result = tone;
-    final distance = result?.distance ?? 0;
+    final ms = latencyMs;
+    final hasLatency = result != null && result != _AccessRaceTone.offline && ms != null;
+    final distance = switch (result) {
+      null => 0.0,
+      _AccessRaceTone.offline => 0.0,
+      _ when hasLatency => _accessRaceDistance(ms),
+      _ => result.distance,
+    };
+    final travelMs = switch (result) {
+      null => 460,
+      _AccessRaceTone.offline => result.travelMs,
+      _ when hasLatency => (400 + (1.0 - distance) * 560).round(),
+      _ => result.travelMs,
+    };
+    final roadMs = switch (result) {
+      null => 0,
+      _AccessRaceTone.offline => 0,
+      _ when hasLatency => (2500 - distance * 1850).round(),
+      _ => result.roadMs,
+    };
     final racing = distance > 0;
     final rtl = Directionality.of(context) == TextDirection.rtl;
 
@@ -55,7 +91,11 @@ class _AccessRaceTrack extends StatelessWidget {
                     right: 0,
                     bottom: 0,
                     height: _AccessRoadBelt.roadHeight,
-                    child: _AccessRoadBelt(tone: result, rtl: rtl),
+                    child: _AccessRoadBelt(
+                      tone: result,
+                      roadMs: roadMs,
+                      rtl: rtl,
+                    ),
                   ),
                 PositionedDirectional(
                   key: const ValueKey('access-race-runner'),
@@ -65,7 +105,7 @@ class _AccessRaceTrack extends StatelessWidget {
                   height: _AccessRaceSprite.height,
                   child: DesktopMotionCue(
                     trigger: racing ? round : null,
-                    duration: Duration(milliseconds: result?.travelMs ?? 460),
+                    duration: Duration(milliseconds: travelMs),
                     child: result == null
                         ? null
                         : Stack(
@@ -123,17 +163,22 @@ class _AccessRaceTrack extends StatelessWidget {
 }
 
 class _AccessRoadBelt extends StatelessWidget {
-  const _AccessRoadBelt({required this.tone, required this.rtl});
+  const _AccessRoadBelt({
+    required this.tone,
+    required this.roadMs,
+    required this.rtl,
+  });
 
   static const roadPeriod = 94.0;
   static const roadHeight = 18.0;
 
   final _AccessRaceTone tone;
+  final int roadMs;
   final bool rtl;
 
   @override
   Widget build(BuildContext context) {
-    final active = tone.roadMs > 0;
+    final active = roadMs > 0;
     final t = AckwrapTokens.of(context);
     final roadImage = Image.asset(
       'assets/dashboard/access-race-road.webp',
@@ -187,7 +232,7 @@ class _AccessRoadBelt extends StatelessWidget {
       child: ClipRect(
         child: DesktopMotionLoop(
           active: active,
-          duration: Duration(milliseconds: active ? tone.roadMs : 1250),
+          duration: Duration(milliseconds: active ? roadMs : 1250),
           child: tintedRoad,
           builder: (_, phase, child) {
             final shift = (rtl ? 1 : -1) * (active ? phase : 0.0) * roadPeriod;
