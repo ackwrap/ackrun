@@ -36,21 +36,21 @@ The script verifies the app's architecture with `lipo` and runs `codesign --veri
 sudo installer -pkg ackwrap_1.0.10_macos_arm64.pkg -target /
 ```
 
-The preinstall script requires the startup volume. The postinstall script loads `com.ackwrap.service` with `launchctl`.
+The preinstall script requires the startup volume. The postinstall script enables and loads `com.ackwrap.service`, then waits for an authenticated response before reporting success.
 
 If Gatekeeper blocks an unsigned package, open **System Settings > Privacy & Security**, review the blocked item, and choose **Open Anyway**. Only do this for a package you built yourself or obtained from a source you trust.
 
 ## First access
 
-Open **Ackwrap** from `/Applications` or Launchpad. The app connects to `http://127.0.0.1:18080` and asks for the management token.
+Open **Ackwrap** from `/Applications` or Launchpad. The app reads the protected local connection set up for the installing account, without asking you to paste a token.
 
-Read the token as root:
+For a manual connection, read the token as root:
 
 ```sh
 sudo "/Library/Ackwrap/ackwrap" service-token
 ```
 
-Paste it under **Settings > Connection Settings**. The token is kept in memory for the app session.
+Turn off **Use the installed service** under **Settings > Connection Settings** to enter an address and token manually.
 
 ## Installed paths
 
@@ -60,6 +60,7 @@ Paste it under **Settings > Connection Settings**. The token is kept in memory f
 | Launch daemon | `/Library/LaunchDaemons/com.ackwrap.service.plist` |
 | Desktop app | `/Applications/Ackwrap.app` |
 | Service data | `/Library/Application Support/Ackwrap` |
+| Protected panel connection | `/Library/Ackwrap/PanelConnections/<uid>.json` |
 | Management token | `/Library/Application Support/Ackwrap/management-token` |
 | Service log | `/Library/Logs/Ackwrap.log` |
 
@@ -77,7 +78,7 @@ sudo launchctl bootout system/com.ackwrap.service
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.ackwrap.service.plist
 ```
 
-Closing the window does not stop the daemon or the core. Use the control panel to stop the core, or quit the app from its application menu.
+Closing the window hides the panel and leaves its menu-bar icon available. Use the menu bar to reopen or quit the panel. Quitting the panel does not stop the daemon or the core.
 
 ## TUN and networking
 

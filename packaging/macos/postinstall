@@ -1,3 +1,51 @@
 #!/bin/sh
 set -eu
+
+state='/Library/Application Support/Ackwrap'
+connections=/Library/Ackwrap/PanelConnections
+accounts="$state/panel-accounts"
+
+valid_uid() {
+  case "$1" in ''|*[!0-9]*|0|0*) return 1;; esac
+  id -nu "$1" >/dev/null 2>&1
+}
+
+install -d -o root -g wheel -m 0700 "$state" "$accounts"
+install -d -o root -g wheel -m 0711 "$connections"
+uid=${SUDO_UID:-}
+if ! valid_uid "$uid"; then
+  # Installer.app runs the script as root. Do not give a different console
+  # user access when an automated update already has an authorized account.
+  uid=$(stat -f %u /dev/console)
+  for account in "$accounts"/*; do
+    if [ -f "$account" ]; then
+      uid=
+      break
+    fi
+  done
+fi
+if valid_uid "$uid"; then
+  install -m 0600 /dev/null "$accounts/$uid"
+fi
+
+launchctl enable system/com.ackwrap.service
 launchctl bootstrap system /Library/LaunchDaemons/com.ackwrap.service.plist
+
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+  token=$(/Library/Ackwrap/ackwrap service-token 2>/dev/null) || token=
+  case "$token" in
+    ''|*[!0-9a-fA-F]*) ;;
+    *)
+      if printf 'header = "Authorization: Bearer %s"\n' "$token" |
+        curl --config - --noproxy '*' --silent --fail --output /dev/null --max-time 2 \
+          http://127.0.0.1:18080/api/v1/runtime; then
+        exit 0
+      fi
+      ;;
+  esac
+  attempt=$((attempt + 1))
+  sleep 1
+done
+echo 'The Ackwrap service did not become ready on the local management address' >&2
+exit 1
