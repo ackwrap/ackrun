@@ -46,6 +46,7 @@ The application entry point is `backend/cmd/server/main.go`. See `backend/intern
 - `docs/` is a permanently ignored directory for local documentation. Never stage or commit it. Before committing, `git ls-files docs` must produce no output.
 - Do not commit dependency caches or generated artifacts. Only the embedding placeholder is tracked in `backend/internal/webui/dist/`; Vite-generated HTML, JavaScript, CSS, and images are rebuilt for each release.
 - Every release must include an English, user-facing description of its changes on the GitHub release page. Maintain `.github/release-notes/<version>.md` for the requested version and publish it with `--notes-file`; generated commit titles alone are not sufficient release notes.
+- GitHub Releases must display each asset's actual filename, including its platform, architecture, and package extension where applicable. Do not assign display labels (such as `file.ipk#label`) that replace those filenames in the Assets list. Keep compatibility markers in package or separate machine-readable metadata, and preserve existing update clients when migrating a marker.
 
 ## Validation
 
