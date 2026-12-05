@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  onMounted,
-  ref,
-  useId,
-  watch,
-  type ComponentPublicInstance,
-} from "vue";
+import { ref, useId, watch, type ComponentPublicInstance } from "vue";
 import { AckTierClient } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage, translate } from "@/services/i18n";
@@ -33,9 +26,6 @@ const centerNodes = ref<AckTierCenterNode[] | null>(null);
 const trustedRole = ref<
   "unknown" | "unsupported" | "management-required" | "unpaired" | "paired"
 >("unknown");
-const trustedNodeSupported = computed(
-  () => trustedRole.value === "unpaired" || trustedRole.value === "paired",
-);
 const clientRoot = ref<HTMLElement | null>(null);
 const configActionsEl = ref<HTMLElement | null>(null);
 const pairingHelpId = useId();
@@ -80,7 +70,9 @@ watch(
 
 const capabilities = {
   get policy(): "host" | "trusted-node" | false {
-    if (trustedRole.value === "paired") return "trusted-node";
+    // The client checks whether the node is paired before showing this tab.
+    if (trustedRole.value === "unknown" || trustedRole.value === "paired")
+      return "trusted-node";
     if (trustedRole.value === "unsupported" && centerNodes.value !== null)
       return "host";
     return false;
@@ -91,14 +83,21 @@ const capabilities = {
   advertiseRoutes: false,
   setExitNode: false,
 };
-const bridge = computed(() => ({
-  ...ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
-    deleteEnrollment: props.deleteEnrollment,
-    restart: props.restartEnrollment,
-    onStatusChange: props.onStatusChange,
+// The embedded client captures the bridge when it mounts. Keep that object
+// stable so late status responses do not reset navigation or dialogs.
+const bridge = Object.assign(
+  ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
+    get deleteEnrollment() {
+      return props.deleteEnrollment;
+    },
+    get restart() {
+      return props.restartEnrollment;
+    },
+    onStatusChange: () => props.onStatusChange?.(),
   }),
-  ...ackTierTrustedNodeBridge(displayLanguage.value, startPairedMesh),
-}));
+  ackTierTrustedNodeBridge(displayLanguage.value, startPairedMesh),
+  { trustedStatus: refreshTrustedNode },
+);
 
 async function startPairedMesh(serverUrl: string): Promise<string> {
   try {
@@ -122,14 +121,15 @@ async function startPairedMesh(serverUrl: string): Promise<string> {
   }
 }
 
-onMounted(async () => {
+async function refreshTrustedNode() {
   try {
     const status = await getAckTierTrustedNodeStatus();
-    if (status.supported) {
-      trustedRole.value = status.paired ? "paired" : "unpaired";
-      return;
-    }
-    trustedRole.value = "unsupported";
+    trustedRole.value = !status.supported
+      ? "unsupported"
+      : status.paired
+        ? "paired"
+        : "unpaired";
+    return status;
   } catch (cause) {
     if (
       cause instanceof ApiRequestError &&
@@ -143,12 +143,14 @@ onMounted(async () => {
           ? "management-required"
           : "unsupported";
     }
+    throw cause;
+  } finally {
+    if (trustedRole.value === "unsupported") {
+      const center = await ackTierCenterApi.status().catch(() => undefined);
+      if (center?.status === "available") centerNodes.value = center.nodes;
+    }
   }
-  if (trustedRole.value === "unsupported") {
-    const center = await ackTierCenterApi.status().catch(() => undefined);
-    if (center?.status === "available") centerNodes.value = center.nodes;
-  }
-});
+}
 </script>
 
 <template>
@@ -160,11 +162,7 @@ onMounted(async () => {
       <slot name="toolbar" />
       <slot name="banner" />
     </div>
-    <AckTierClient
-      :ref="bindClientRef"
-      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}:${Boolean(restartEnrollment)}:${trustedNodeSupported}`"
-      :bridge="bridge"
-    >
+    <AckTierClient :ref="bindClientRef" :bridge="bridge">
       <template v-if="capabilities.policy === 'host'" #policy>
         <AckTierCenterPanel
           v-if="centerNodes !== null"

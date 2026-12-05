@@ -74,7 +74,21 @@ export function ackTierWorkbenchBridge(
   capabilities: ClientCapabilities,
   hooks: AckTierWorkbenchHooks = {},
 ): AckTierBridge {
-  const supported = Boolean(hooks.deleteEnrollment);
+  const transportListeners: NonNullable<AckTierBridge["transportListeners"]> = {
+    async load() {
+      const preferences = await getAckTierPreferences();
+      return (
+        preferences.transport_listeners ?? {
+          udp: preferences.udp_listen || automaticListenAddress,
+        }
+      );
+    },
+    save: (listeners) =>
+      request<{ ok: true }>("/acktier/transport-listeners", {
+        method: "PUT",
+        body: JSON.stringify(listeners),
+      }),
+  };
   return {
     locale,
     capabilities: {
@@ -85,47 +99,38 @@ export function ackTierWorkbenchBridge(
       get trustedPair() {
         return capabilities.trustedPair;
       },
-      saveTrust: supported,
-      restart: supported && Boolean(hooks.restart),
-      setPeerTransport: supported,
+      get saveTrust() {
+        return Boolean(hooks.deleteEnrollment);
+      },
+      get restart() {
+        return Boolean(hooks.deleteEnrollment && hooks.restart);
+      },
+      get setPeerTransport() {
+        return Boolean(hooks.deleteEnrollment);
+      },
     },
-    deleteEnrollment: hooks.deleteEnrollment,
-    restart: hooks.restart,
-    saveTrust: supported
-      ? async (content) => {
-          try {
-            return await (hooks.saveTrust ?? saveAckTierTrust)(content);
-          } catch (cause) {
-            return {
-              error:
-                cause instanceof Error ? cause.message : translate("请求失败"),
-            };
-          }
-        }
-      : undefined,
-    setPeerTransport: supported
-      ? async (peer, protocol) => {
-          await setAckTierPeerTransport(peer, protocol);
-          await hooks.onStatusChange?.();
-        }
-      : undefined,
-    transportListeners: supported
-      ? {
-          async load() {
-            const preferences = await getAckTierPreferences();
-            return (
-              preferences.transport_listeners ?? {
-                udp: preferences.udp_listen || automaticListenAddress,
-              }
-            );
-          },
-          save: (listeners) =>
-            request<{ ok: true }>("/acktier/transport-listeners", {
-              method: "PUT",
-              body: JSON.stringify(listeners),
-            }),
-        }
-      : undefined,
+    get deleteEnrollment() {
+      return hooks.deleteEnrollment;
+    },
+    get restart() {
+      return hooks.restart;
+    },
+    async saveTrust(content) {
+      try {
+        return await (hooks.saveTrust ?? saveAckTierTrust)(content);
+      } catch (cause) {
+        return {
+          error: cause instanceof Error ? cause.message : translate("请求失败"),
+        };
+      }
+    },
+    async setPeerTransport(peer, protocol) {
+      await setAckTierPeerTransport(peer, protocol);
+      await hooks.onStatusChange?.();
+    },
+    get transportListeners() {
+      return hooks.deleteEnrollment ? transportListeners : undefined;
+    },
     joinDefaults: (values) => ({
       serverUrl: String(values?.server_url ?? ""),
       hostname: String(values?.hostname ?? ""),
