@@ -122,26 +122,28 @@ func (h *CoreHandler) SaveAckTierTransportListeners(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-func (h *CoreHandler) DeleteAckTierEnrollment(c *gin.Context) {
-	c.Set(ConfigReconcileContextKey, false)
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
-	var request struct {
-		Confirm bool `json:"confirm"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil || !request.Confirm {
-		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Deleting local AckTier enrollment requires confirmation")
-		return
-	}
-	switch err := h.singbox.DeleteAckTierEnrollment(); {
-	case err == nil:
-		c.JSON(http.StatusOK, gin.H{"ok": true})
-	case errors.Is(err, acktier.ErrUnsupported):
-		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
-	case errors.Is(err, service.ErrAckTierShuttingDown):
-		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
-	default:
-		logging.Error("core.acktier", "Could not finish deleting local AckTier enrollment")
-		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_ENROLLMENT_DELETE_FAILED", "Could not finish deleting local AckTier enrollment")
+func DeleteAckTierEnrollment(deleteEnrollment func() error, resetTrustedNode bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(ConfigReconcileContextKey, false)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		var request struct {
+			Confirm bool `json:"confirm"`
+		}
+		if err := c.ShouldBindJSON(&request); err != nil || !request.Confirm {
+			writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Deleting local AckTier enrollment requires confirmation")
+			return
+		}
+		switch err := deleteEnrollment(); {
+		case err == nil:
+			c.JSON(http.StatusOK, gin.H{"ok": true, "trustedNodeReset": resetTrustedNode})
+		case errors.Is(err, acktier.ErrUnsupported):
+			writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
+		case errors.Is(err, service.ErrAckTierShuttingDown):
+			writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
+		default:
+			logging.Error("core.acktier", "Could not finish deleting local AckTier enrollment")
+			writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_ENROLLMENT_DELETE_FAILED", "Could not finish deleting local AckTier enrollment")
+		}
 	}
 }
 
