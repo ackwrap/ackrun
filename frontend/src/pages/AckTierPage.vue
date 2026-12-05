@@ -13,6 +13,7 @@ import {
   getAckTierPreferences,
   restartAckTier,
 } from "@/services/acktierWorkbench";
+import { getAckTierTrustedNodeStatus } from "@/services/acktierTrustedNode";
 import { errorMessage } from "./advanced/advancedUi";
 import AckTierWorkbench from "./acktier/AckTierWorkbench.vue";
 
@@ -120,11 +121,18 @@ async function startWithSavedSettings() {
   if (pending.value || !canStart.value) return;
   let needsConfiguration = false;
   await runAction("start", async () => {
-    const preferences = await getAckTierPreferences();
+    const [preferences, trustedNode] = await Promise.all([
+      getAckTierPreferences(),
+      getAckTierTrustedNodeStatus().catch(() => undefined),
+    ]);
     const pendingServer = status.value?.awaiting_authorization
       ? serverURL.value.trim()
       : "";
-    serverURL.value = pendingServer || preferences.server_url.trim();
+    const pairedServer = trustedNode?.paired
+      ? trustedNode.serverUrl?.trim()
+      : "";
+    serverURL.value =
+      pairedServer || pendingServer || preferences.server_url.trim();
     if (!serverURL.value) {
       needsConfiguration = true;
       return;

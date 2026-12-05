@@ -1,10 +1,12 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,6 +36,37 @@ func TestAckTierTrustedNodeAccess(t *testing.T) {
 			}
 			if tc.want == http.StatusOK && res.Header().Get("Cache-Control") != "no-store" {
 				t.Fatal("trusted node response must not be cached")
+			}
+		})
+	}
+}
+
+func TestAckTierTrustedNodeReportsPairingAvailabilityWithoutGrantingAccess(t *testing.T) {
+	router := gin.New()
+	RegisterAckTierTrustedNodeRoutes(router, &service.AckTierTrustedNodeService{})
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/acktier/trusted-node"},
+		{http.MethodPost, "/api/v1/acktier/trusted-node/pair"},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "http://router.test"+tc.path, nil)
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want %d", res.Code, http.StatusForbidden)
+			}
+			var response struct {
+				Error struct {
+					Code    string
+					Details map[string]bool
+				}
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.Error.Code != "ACKTIER_TRUSTED_NODE_FORBIDDEN" ||
+				len(response.Error.Details) != 1 || !response.Error.Details["supported"] {
+				t.Fatalf("unexpected pairing availability response: %+v", response)
 			}
 		})
 	}

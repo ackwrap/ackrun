@@ -834,6 +834,59 @@ void main() {
   });
 
   testWidgets(
+    'managed Windows workbench reconnects through a newly published port',
+    (tester) async {
+      await _withApp(tester, const Size(1360, 900), (first) async {
+        final second = (await tester.runAsync(_Fixture.start))!;
+        for (final fixture in [first, second]) {
+          fixture.terminalEnabled = true;
+          fixture.trusted = _Fixture.firstFingerprint;
+        }
+        var published = first;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(ackwrapWindowChannel, (call) async {
+          return switch (call.method) {
+            'takeSshWorkbenchLaunch' => {
+              'endpoint': null,
+              'token': null,
+              'hostId': 4,
+              'hostName': 'Fixture',
+              'dark': false,
+            },
+            'managedServiceConnection' => {
+              'pid': 42,
+              'record': jsonEncode({
+                'pid': 42,
+                'port': published.server.port,
+                'token': _Fixture.token,
+              }),
+            },
+            'enableCustomCaption' => false,
+            'setSshWorkbenchTitle' => null,
+            _ => throw MissingPluginException(),
+          };
+        });
+        try {
+          await tester.pumpWidget(const SshWorkbenchWindow());
+          await _wait(tester, find.text('fixture.txt'));
+          expect(first.openedSessions, 1);
+          published = second;
+          await _tap(tester, find.byTooltip('重连'));
+          await _until(tester, () => second.openedSessions == 1);
+          await _wait(tester, find.text('fixture.txt'));
+          expect(first.openedSessions, 1);
+          expect(second.unauthorized, 0);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(second.close);
+          messenger.setMockMethodCallHandler(ackwrapWindowChannel, null);
+        }
+      });
+    },
+    skip: !Platform.isWindows,
+  );
+
+  testWidgets(
     'Windows IME registers the workbench view and sends only committed text',
     (tester) async {
       await _withApp(tester, const Size(1360, 900), (fixture) async {
@@ -1447,7 +1500,11 @@ class _Fixture {
   ) async {
     final path = request.uri.path;
     final session = '$sshPath/sessions/$sessionId';
-    if (path == session && request.method == 'DELETE') {
+    if (request.method == 'DELETE' && request.uri.pathSegments.length == 6) {
+      if (path != session) {
+        await _reply(request, null, 404);
+        return;
+      }
       closedSessions++;
       await _reply(request, {'success': true});
       return;

@@ -46,6 +46,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     required this.initialEndpoint,
     this.initialToken,
     this.readManagedConnection,
+    this.managedSocketPath,
     this.discoverManagedService = false,
     this.apiFactory,
     this.probe,
@@ -58,6 +59,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final String initialEndpoint;
   final String? initialToken;
   final Future<ManagedServiceDetails?> Function()? readManagedConnection;
+  final String? managedSocketPath;
   final bool discoverManagedService;
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
@@ -96,6 +98,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
           : (token) => AckwrapApi.managed(
               readConnection: readManagedConnection,
               token: token,
+              socketPath: widget.managedSocketPath,
             ),
       onOperation: (result) => _toastHost.currentState?.show(
         result.message,

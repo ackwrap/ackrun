@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type ComponentPublicInstance } from "vue";
+import { ref, useId, watch, type ComponentPublicInstance } from "vue";
 import { AckTierClient } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
-import { displayLanguage } from "@/services/i18n";
+import { displayLanguage, translate } from "@/services/i18n";
+import { advancedApi } from "@/services/advancedApi";
+import { ApiRequestError } from "@/services/api";
 import {
   ackTierCenterApi,
   type AckTierCenterNode,
@@ -12,6 +14,7 @@ import {
   ackTierTrustedNodeBridge,
   getAckTierTrustedNodeStatus,
 } from "@/services/acktierTrustedNode";
+import { errorMessage } from "../advanced/advancedUi";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
 const props = defineProps<{
@@ -20,8 +23,12 @@ const props = defineProps<{
   onStatusChange?: () => void | Promise<void>;
 }>();
 const centerNodes = ref<AckTierCenterNode[] | null>(null);
-const trustedNodeSupported = ref(false);
-const trustedNodePaired = ref(false);
+const trustedRole = ref<
+  "unknown" | "unsupported" | "management-required" | "unpaired" | "paired"
+>("unknown");
+const clientRoot = ref<HTMLElement | null>(null);
+const configActionsEl = ref<HTMLElement | null>(null);
+const pairingHelpId = useId();
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
 
@@ -30,6 +37,7 @@ function bindClientRef(instance: Element | ComponentPublicInstance | null) {
     instance && "$el" in instance && instance.$el instanceof HTMLElement
       ? instance.$el
       : null;
+  clientRoot.value = root;
   topbarInnerEl.value =
     root?.querySelector<HTMLElement>(".topbar-inner") ?? null;
   topbarHostEl.value = root?.querySelector<HTMLElement>(".topbar") ?? null;
@@ -41,43 +49,108 @@ function bindClientRef(instance: Element | ComponentPublicInstance | null) {
   }
 }
 
+watch(
+  [clientRoot, trustedRole],
+  ([root, role], _, onCleanup) => {
+    configActionsEl.value = null;
+    const workspace = root?.querySelector(".workspace");
+    if (!workspace || role !== "management-required") return;
+    // The embedded client mounts the configuration tab only when selected.
+    const findActions = () => {
+      configActionsEl.value =
+        workspace.querySelector<HTMLElement>(".cfg-ops-row");
+    };
+    const observer = new MutationObserver(findActions);
+    observer.observe(workspace, { childList: true, subtree: true });
+    findActions();
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: "post" },
+);
+
 const capabilities = {
   get policy(): "host" | "trusted-node" | false {
-    if (trustedNodePaired.value) return "trusted-node";
-    if (centerNodes.value !== null) return "host";
-    return trustedNodeSupported.value ? "trusted-node" : false;
+    // The client checks whether the node is paired before showing this tab.
+    if (trustedRole.value === "unknown" || trustedRole.value === "paired")
+      return "trusted-node";
+    if (trustedRole.value === "unsupported" && centerNodes.value !== null)
+      return "host";
+    return false;
   },
   get trustedPair() {
-    return trustedNodeSupported.value;
+    return trustedRole.value === "unpaired";
   },
   advertiseRoutes: false,
   setExitNode: false,
 };
-const bridge = computed(() => ({
-  ...ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
-    deleteEnrollment: props.deleteEnrollment,
-    restart: props.restartEnrollment,
-    onStatusChange: props.onStatusChange,
+// The embedded client captures the bridge when it mounts. Keep that object
+// stable so late status responses do not reset navigation or dialogs.
+const bridge = Object.assign(
+  ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
+    get deleteEnrollment() {
+      return props.deleteEnrollment;
+    },
+    get restart() {
+      return props.restartEnrollment;
+    },
+    onStatusChange: () => props.onStatusChange?.(),
   }),
-  ...ackTierTrustedNodeBridge(displayLanguage.value, () => {
-    trustedNodePaired.value = true;
-  }),
-}));
+  ackTierTrustedNodeBridge(displayLanguage.value, startPairedMesh),
+  { trustedStatus: refreshTrustedNode },
+);
 
-onMounted(() => {
-  void ackTierCenterApi
-    .status()
-    .then((center) => {
-      if (center.status === "available") centerNodes.value = center.nodes;
-    })
-    .catch(() => undefined);
-  void getAckTierTrustedNodeStatus()
-    .then((status) => {
-      trustedNodePaired.value = status.paired;
-      trustedNodeSupported.value = status.supported;
-    })
-    .catch(() => undefined);
-});
+async function startPairedMesh(serverUrl: string): Promise<string> {
+  try {
+    const current = await advancedApi.getAckTierStatus();
+    if (current.status === "running" || current.status === "reconnecting")
+      return translate("可信节点已配对，本机组网已在运行。");
+    const started = await advancedApi.startAckTier({
+      server_url: serverUrl.trim().replace(/\/+$/, ""),
+    });
+    return started.status === "running" || started.status === "reconnecting"
+      ? translate("可信节点已配对，已启动本机组网。")
+      : translate("可信节点已配对，但组网未启动。请重试启动。");
+  } catch (cause) {
+    return translate(
+      "可信节点已配对，但自动启动组网失败：{0}",
+      errorMessage(cause),
+    );
+  } finally {
+    trustedRole.value = "paired";
+    void props.onStatusChange?.();
+  }
+}
+
+async function refreshTrustedNode() {
+  try {
+    const status = await getAckTierTrustedNodeStatus();
+    trustedRole.value = !status.supported
+      ? "unsupported"
+      : status.paired
+        ? "paired"
+        : "unpaired";
+    return status;
+  } catch (cause) {
+    if (
+      cause instanceof ApiRequestError &&
+      cause.code === "ACKTIER_TRUSTED_NODE_FORBIDDEN" &&
+      cause.details &&
+      typeof cause.details === "object" &&
+      "supported" in cause.details
+    ) {
+      trustedRole.value =
+        cause.details.supported === true
+          ? "management-required"
+          : "unsupported";
+    }
+    throw cause;
+  } finally {
+    if (trustedRole.value === "unsupported") {
+      const center = await ackTierCenterApi.status().catch(() => undefined);
+      if (center?.status === "available") centerNodes.value = center.nodes;
+    }
+  }
+}
 </script>
 
 <template>
@@ -89,11 +162,7 @@ onMounted(() => {
       <slot name="toolbar" />
       <slot name="banner" />
     </div>
-    <AckTierClient
-      :ref="bindClientRef"
-      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}:${Boolean(restartEnrollment)}:${trustedNodeSupported}`"
-      :bridge="bridge"
-    >
+    <AckTierClient :ref="bindClientRef" :bridge="bridge">
       <template v-if="capabilities.policy === 'host'" #policy>
         <AckTierCenterPanel
           v-if="centerNodes !== null"
@@ -102,6 +171,23 @@ onMounted(() => {
         />
       </template>
     </AckTierClient>
+    <Teleport v-if="configActionsEl" :to="configActionsEl">
+      <div class="aw-acktier-pairing-help">
+        <button
+          type="button"
+          class="btn btn-sm"
+          disabled
+          :aria-describedby="pairingHelpId"
+        >
+          {{ translate("配对为可信节点") }}
+        </button>
+        <p :id="pairingHelpId" class="sec-desc">
+          {{
+            translate("配对需要已验证管理 Token 的会话，或从路由器本机访问。")
+          }}
+        </p>
+      </div>
+    </Teleport>
     <Teleport v-if="topbarInnerEl" :to="topbarInnerEl">
       <div class="aw-acktier-toolbar-end">
         <slot name="toolbar" />
@@ -222,6 +308,13 @@ onMounted(() => {
   gap: 8px 12px;
   margin-inline-start: auto;
   min-width: 0;
+}
+
+.acktier-workbench .aw-acktier-pairing-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .acktier-workbench .cockpit-root .aw-acktier-topbar-banner:empty {

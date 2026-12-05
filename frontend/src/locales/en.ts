@@ -857,6 +857,17 @@ const english: Record<string, string> = {
   "组网 IPv4 地址": "Mesh IPv4 address",
   "组网 IPv6 地址": "Mesh IPv6 address",
   "组网配置": "Mesh configuration",
+  "配对为可信节点": "Pair as trusted node",
+  "配对需要已验证管理 Token 的会话，或从路由器本机访问。":
+    "Sign in with a management token or access the WebUI from the router itself to pair.",
+  "可信节点已配对，本机组网已在运行。":
+    "The trusted node is paired and mesh networking is already running.",
+  "可信节点已配对，已启动本机组网。":
+    "The trusted node is paired and mesh networking has started.",
+  "可信节点已配对，但组网未启动。请重试启动。":
+    "The trusted node is paired, but mesh networking did not start. Try starting it again.",
+  "可信节点已配对，但自动启动组网失败：{0}":
+    "The trusted node is paired, but mesh networking could not start: {0}",
   "保存后，下次启动组网时生效。": "Saved settings apply the next time mesh networking starts.",
   "UDP 监听地址": "UDP listen address",
   "所有者信任文件不能为空或超过 64 KiB。":

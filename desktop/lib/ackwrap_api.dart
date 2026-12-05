@@ -268,12 +268,15 @@ class AckwrapApi
   AckwrapApi({required Uri baseUri, String? token})
     : _resolvedBaseUri = parseBaseUri(baseUri.toString()),
       _readManagedConnection = null,
+      _managedSocketPath = null,
       _explicitToken = _parseToken(token);
 
   AckwrapApi.managed({
     required Future<ManagedServiceDetails?> Function() readConnection,
     String? token,
+    String? socketPath,
   }) : _readManagedConnection = readConnection,
+       _managedSocketPath = socketPath,
        _explicitToken = _parseToken(token);
 
   static const _requestTimeout = Duration(seconds: 8);
@@ -356,6 +359,7 @@ class AckwrapApi
 
   Uri? _resolvedBaseUri;
   final Future<ManagedServiceDetails?> Function()? _readManagedConnection;
+  final String? _managedSocketPath;
   final String? _explicitToken;
   String? _managedToken;
   String? get _token => _explicitToken ?? _managedToken;
@@ -363,19 +367,26 @@ class AckwrapApi
   final _sockets = <WebSocket>{};
   bool _closed = false;
 
-  /// Hand off the validated local connection to a new in-process window.
+  /// Managed windows rediscover the service instead of inheriting its address
+  /// or generated token. A null address identifies the managed connection.
   Future<void> handOffSshWorkbench(
-    Future<void> Function(Uri, String?) open,
+    Future<void> Function(Uri?, String?) open,
   ) async {
-    return open(await _resolveBaseUri(), _token);
+    if (_closed) throw _closedClient;
+    return open(
+      _readManagedConnection == null ? _resolvedBaseUri : null,
+      _explicitToken,
+    );
   }
 
   Uri? get resolvedEndpoint => _resolvedBaseUri;
 
-  Future<Uri> _resolveBaseUri() async {
+  Future<({Uri uri, String? token})> _resolveConnection() async {
     if (_closed) throw _closedClient;
     final readConnection = _readManagedConnection;
-    if (readConnection == null) return _resolvedBaseUri!;
+    if (readConnection == null) {
+      return (uri: _resolvedBaseUri!, token: _explicitToken);
+    }
     ManagedServiceDetails? connection;
     try {
       connection = await readConnection();
@@ -398,7 +409,7 @@ class AckwrapApi
     );
     _resolvedBaseUri = address;
     _managedToken = connection.token;
-    return address;
+    return (uri: address, token: _explicitToken ?? connection.token);
   }
 
   /// Accepts only HTTP on numeric IPv4 (127/8) or IPv6 (::1) loopback.
@@ -1306,11 +1317,10 @@ class AckwrapApi
     Future<void> connect() async {
       try {
         if (_closed) return;
-        final uri = await _endpoint(path, query);
+        final (:uri, :token) = await _endpoint(path, query);
         if (canceled) return;
         final socket = await _withClient(_requestTimeout, (client) {
           handshake = client;
-          final token = _token;
           return WebSocket.connect(
             uri.replace(scheme: 'ws').toString(),
             headers: token == null
@@ -1382,11 +1392,17 @@ class AckwrapApi
     }
   }
 
-  Future<Uri> _endpoint(List<String> path, [Map<String, String>? query]) async {
-    final base = await _resolveBaseUri();
-    return base.replace(
-      path: '/api/v1/${path.map(Uri.encodeComponent).join('/')}',
-      queryParameters: query,
+  Future<({Uri uri, String? token})> _endpoint(
+    List<String> path, [
+    Map<String, String>? query,
+  ]) async {
+    final (uri: base, :token) = await _resolveConnection();
+    return (
+      uri: base.replace(
+        path: '/api/v1/${path.map(Uri.encodeComponent).join('/')}',
+        queryParameters: query,
+      ),
+      token: token,
     );
   }
 
@@ -1441,13 +1457,10 @@ class AckwrapApi
     String? sshSessionToken,
     String accept = 'application/json',
   }) async {
-    final request = await _openDirect(
-      client,
-      method,
-      await _endpoint(path, query),
-    );
+    final (:uri, :token) = await _endpoint(path, query);
+    final request = await _openDirect(client, method, uri);
     request.headers.set(HttpHeaders.acceptHeader, accept);
-    if (_token case final token?) {
+    if (token != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
     if (sshSessionToken != null) {
@@ -1521,6 +1534,14 @@ class AckwrapApi
       ..connectionTimeout = const Duration(seconds: 3)
       ..autoUncompress = false
       ..findProxy = (_) => 'DIRECT';
+    if (_managedSocketPath case final path?) {
+      // The service owns the socket's directory. Never send these credentials
+      // over TCP if the socket is unavailable.
+      client.connectionFactory = (_, _, _) => Socket.startConnect(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+    }
     _clients.add(client);
     try {
       final pending = operation(client);

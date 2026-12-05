@@ -43,7 +43,6 @@ type appUpdateCore interface {
 
 type appReleaseAsset struct {
 	Name        string `json:"name"`
-	Label       string `json:"label"`
 	Digest      string `json:"digest"`
 	Size        int64  `json:"size"`
 	DownloadURL string `json:"browser_download_url"`
@@ -365,10 +364,6 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 	asset := findAppUpdateAsset(release, assetName)
 	if asset == nil {
 		status.Message = "The latest release has no OpenWrt IPK for this architecture"
-		return status
-	}
-	if asset.Label != embeddedUpdateProfile {
-		status.Message = "The release is missing the embedded-core package marker required for online installation"
 		return status
 	}
 	if _, err := appUpdateSHA256(asset.Digest); err != nil {
