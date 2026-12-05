@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,17 @@ import (
 )
 
 const managedListenAddr = "127.0.0.1:18080"
+
+type panelConnection struct {
+	PID   int    `json:"pid"`
+	Port  int    `json:"port"`
+	Token string `json:"token"`
+}
+
+// This exit code is also consumed by the Windows installer.
+const managedAddressInUseExitCode = 2
+
+var errManagedAddressInUse = errors.New("could not allocate a loopback management port")
 
 func serviceDataDir() string {
 	switch runtime.GOOS {
@@ -50,7 +62,7 @@ func printServiceToken() error {
 	return err
 }
 
-func startManagedBackend(ctx context.Context, ready func()) error {
+func startManagedBackend(ctx context.Context, listenAddr string, publishAddress func(net.Addr) error) error {
 	dir := serviceDataDir()
 	if !filepath.IsAbs(dir) {
 		return errors.New("system service data directory must be absolute")
@@ -68,7 +80,7 @@ func startManagedBackend(ctx context.Context, ready func()) error {
 	if err := os.Setenv("ACKWRAP_MANAGED_SERVICE", "1"); err != nil {
 		return err
 	}
-	return run(ctx, serverConfig{ListenAddr: managedListenAddr, APIToken: token}, paths.ForDataDir(dir), ready)
+	return run(ctx, serverConfig{ListenAddr: listenAddr, APIToken: token}, paths.ForDataDir(dir), publishAddress)
 }
 
 func ensureServiceToken(dir string) (string, error) {

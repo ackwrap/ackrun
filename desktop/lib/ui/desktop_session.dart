@@ -94,7 +94,7 @@ typedef OperationResult = ({String message, bool succeeded});
 
 /// UI state and request ownership for one desktop window.
 class DesktopSession extends ChangeNotifier {
-  DesktopSession(this._createApi, {this.onOperation});
+  DesktopSession(this._createApi, {this.createManagedApi, this.onOperation});
 
   static const logLimit = 200;
   static const _fallbackInterval = Duration(seconds: 10);
@@ -103,6 +103,7 @@ class DesktopSession extends ChangeNotifier {
   static const _logDebounce = Duration(milliseconds: 100);
 
   final DesktopApiFactory _createApi;
+  final DesktopApi Function(String? token)? createManagedApi;
   final ValueChanged<OperationResult>? onOperation;
   final _workspaceUpdates = StreamController<RealtimeEvent>.broadcast();
   _Connection? _connection;
@@ -115,7 +116,13 @@ class DesktopSession extends ChangeNotifier {
 
   DesktopPage get page => _page;
   LogSource get logSource => _logSource;
-  Uri? get endpoint => _connection?.endpoint;
+  Uri? get endpoint => switch (_connection?.api) {
+    AckwrapApi(:final resolvedEndpoint) => resolvedEndpoint,
+    _ => _connection?.endpoint,
+  };
+  bool get supportsManagedService => createManagedApi != null;
+  bool get usesManagedService =>
+      supportsManagedService && _connection?.endpoint == null;
   Object? get connectionIdentity => _connection;
   ConnectionStatus get status =>
       _connection?.status ?? ConnectionStatus.offline;
@@ -203,11 +210,17 @@ class DesktopSession extends ChangeNotifier {
     }
   }
 
-  void connect(Uri endpoint, String? token) {
+  void connect(Uri endpoint, String? token) =>
+      _connect(endpoint, () => _createApi(endpoint, token));
+
+  void connectManaged(String? token) =>
+      _connect(null, () => createManagedApi!(token));
+
+  void _connect(Uri? endpoint, DesktopApi Function() createApi) {
     _detach();
     _setupError = null;
     try {
-      final connection = _Connection(endpoint, _createApi(endpoint, token));
+      final connection = _Connection(endpoint, createApi());
       _connection = connection;
       connection.fallback = Timer.periodic(_fallbackInterval, (_) {
         if (!_current(connection) || connection.realtimeLive) return;
@@ -1282,6 +1295,7 @@ String Function() _errorMessage(Object error, String Function() fallback) {
   // Even server-supplied error summaries and FormatException strings can
   // include secrets. Only use locally authored messages.
   return switch (error) {
+    ManagedServiceUnavailable() => () => strings.managedServiceUnavailable,
     ApiException(statusCode: 401 || 403) =>
       () => strings.accessDeniedCheckTotokenInConnection,
     ApiException(statusCode: 404) =>
@@ -1394,7 +1408,7 @@ class _LogBuffer {
 class _Connection {
   _Connection(this.endpoint, this.api);
 
-  final Uri endpoint;
+  final Uri? endpoint;
   final DesktopApi api;
   late final WorkspaceRequest? workspaceRequest = switch (api as Object) {
     WorkspaceTransport(:final workspaceRequest) => workspaceRequest,

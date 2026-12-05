@@ -45,6 +45,8 @@ class AckwrapDesktopApp extends StatefulWidget {
     super.key,
     required this.initialEndpoint,
     this.initialToken,
+    this.readManagedConnection,
+    this.discoverManagedService = false,
     this.apiFactory,
     this.probe,
     this.requestCustomCaption = false,
@@ -55,6 +57,8 @@ class AckwrapDesktopApp extends StatefulWidget {
 
   final String initialEndpoint;
   final String? initialToken;
+  final Future<ManagedServiceDetails?> Function()? readManagedConnection;
+  final bool discoverManagedService;
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
   final bool requestCustomCaption;
@@ -83,9 +87,16 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   @override
   void initState() {
     super.initState();
+    final readManagedConnection = widget.readManagedConnection;
     _session = DesktopSession(
       widget.apiFactory ??
           (baseUri, token) => AckwrapApi(baseUri: baseUri, token: token),
+      createManagedApi: readManagedConnection == null
+          ? null
+          : (token) => AckwrapApi.managed(
+              readConnection: readManagedConnection,
+              token: token,
+            ),
       onOperation: (result) => _toastHost.currentState?.show(
         result.message,
         kind: result.succeeded
@@ -95,7 +106,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     );
     _lifecycle = AppLifecycleListener(onStateChange: _updateWindowVisibility);
     _updateWindowVisibility(WidgetsBinding.instance.lifecycleState);
-    _session.connectInitial(widget.initialEndpoint, widget.initialToken);
+    if (widget.discoverManagedService) {
+      _session.connectManaged(widget.initialToken);
+    } else {
+      _session.connectInitial(widget.initialEndpoint, widget.initialToken);
+    }
     _toastOwner = _session.connectionIdentity;
     _session.addListener(_clearStaleToasts);
     WidgetsBinding.instance.addObserver(this);
@@ -330,10 +345,18 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   Future<void> _editConnection() async {
     final result = await showDialog<ConnectionSettings>(
       context: context,
-      builder: (context) => ConnectionDialog(endpoint: session.endpoint),
+      builder: (context) => ConnectionDialog(
+        endpoint: session.endpoint,
+        allowManagedService: session.supportsManagedService,
+        useManagedService: session.usesManagedService,
+      ),
     );
     if (mounted && result != null) {
-      session.connect(result.endpoint, result.token);
+      if (result.endpoint case final address?) {
+        session.connect(address, result.token);
+      } else {
+        session.connectManaged(result.token);
+      }
     }
   }
 

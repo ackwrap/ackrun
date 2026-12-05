@@ -10,18 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=for-the-badge&label=Release&color=2563eb"></a>
-  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=for-the-badge&color=0f766e"></a>
-  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=for-the-badge&color=f59e0b">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=for-the-badge&color=10b981">
-  <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=for-the-badge">
+  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=flat-square&label=Release&color=2563eb"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=flat-square&color=0f766e"></a>
+  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=flat-square&color=f59e0b">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=flat-square&color=10b981">
+  <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=flat-square">
 </p>
 
 <p align="center">
-  <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white">
+  <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-00B5E2?style=flat-square&logo=openwrt&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=flat-square">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white">
 </p>
 
 <p align="center">
@@ -29,6 +29,7 @@
   <a href="#install">Install</a> &middot;
   <a href="#features">Features</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
+  <a href="./usage/UsageGuide.md">User Guide</a> &middot;
   <a href="#documentation">Documentation</a> &middot;
   <a href="#development">Development</a>
 </p>
@@ -186,14 +187,15 @@ Parsing, filtering, synchronization, persistence, config generation, validation,
 
 Start with the [Ackwrap User Guide](usage/UsageGuide.md):
 
-- [Getting Started](usage/GettingStarted.md) — first access, permissions, secure remote access
-- [Control Panel](usage/ControlPanel.md) — core controls, modes, updates, restart schedules
-- [Subscriptions and Nodes](usage/SubscriptionsAndNodes.md) — sync, imports, filters, latency
-- [Strategy Groups](usage/StrategyGroups.md) — node groups and automatic selection
-- [Rules and DNS](usage/RulesAndDns.md) — routing, rule subscriptions, Geo assets, DNS
-- [Configuration and Monitoring](usage/ConfigurationAndMonitoring.md) — generation, statistics, logs
-- [Settings](usage/Settings.md) — connectivity, NTP, traffic exclusions, updates
-- [Troubleshooting and Maintenance](usage/TroubleshootingAndMaintenance.md) — backups, upgrades, recovery
+- [Getting Started](usage/GettingStarted.md) — installation summary, first access, permissions, and initial setup checklist
+- [Control Panel](usage/ControlPanel.md) — core controls, modes, probes, traffic stats, and policy workbench
+- [Subscriptions and Nodes](usage/SubscriptionsAndNodes.md) — remote sync, local import, 15 protocols, filters, latency, and diagnostics
+- [Strategy Groups](usage/StrategyGroups.md) — node groups, smart setup, and rule-bound strategies
+- [Rules and DNS](usage/RulesAndDns.md) — routing rules, WebUI device policies, rule subscriptions, Geo assets, and DNS / FakeIP
+- [Configuration and Monitoring](usage/ConfigurationAndMonitoring.md) — config generation, validation, reload loop, and live logs
+- [Settings](usage/Settings.md) — general, OpenWrt firewall/anti-leak, traffic exclusions, experimental, updates, and MCP
+- [Advanced Tools & Platform Differences](usage/AdvancedTools.md) — node inbounds, AckTier mesh, SSH workbench, 1-click sing-box deploy, WebUI vs. Desktop
+- [Troubleshooting and Maintenance](usage/TroubleshootingAndMaintenance.md) — common fixes, `network-repair`, backups, and recovery
 
 ### Integrations
 
@@ -235,7 +237,7 @@ The frontend dev server listens on `http://127.0.0.1:5173` and proxies API reque
 
 ## Security
 
-Ackwrap stores its database and caches on the device. Desktop service installs bind to `127.0.0.1:18080`; the OpenWrt package listens on its configured port (`8080` by default) and should stay behind the router firewall. The management API and both MCP endpoints are separate trust boundaries: MCP is disabled by default, requires its own bearer token, and accepts direct local or LAN peers only. HTTP adds no transport encryption, so use a trusted LAN, VPN, or SSH tunnel. Read [Application MCP](usage/Mcp.md) and [SSH MCP](usage/SshMcp.md) before exposing either endpoint.
+Ackwrap stores its database and caches on the device. Desktop services bind to loopback: Windows uses an assigned port discovered by the panel, while Linux and macOS use `127.0.0.1:18080`. The OpenWrt package listens on its configured port (`8080` by default) and should stay behind the router firewall. The management API and both MCP endpoints are separate trust boundaries: MCP is disabled by default, requires its own bearer token, and accepts direct local or LAN peers only. HTTP adds no transport encryption, so use a trusted LAN, VPN, or SSH tunnel. Read [Application MCP](usage/Mcp.md) and [SSH MCP](usage/SshMcp.md) before exposing either endpoint.
 
 ## License
 

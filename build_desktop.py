@@ -36,7 +36,10 @@ def build_client(target: str, arch: str, version: str) -> Path:
     if not flutter:
         raise RuntimeError("Flutter was not found in PATH")
     run([flutter, "pub", "get"], DESKTOP)
-    run([flutter, "build", target, "--release", "--no-pub", "--build-name", version], DESKTOP)
+    command = [flutter, "build", target, "--release", "--no-pub", "--build-name", version]
+    if target == "macos":
+        command.append("--dart-define=ACKWRAP_PACKAGED_MACOS=true")
+    run(command, DESKTOP)
     if target == "macos":
         app = DESKTOP / "build/macos/Build/Products/Release/Ackwrap.app"
         cpu = "arm64" if arch == "arm64" else "x86_64"
@@ -63,6 +66,18 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
         for source, name in (("bin/amd64/wintun.dll", "wintun.dll"), ("LICENSE.txt", "Wintun-LICENSE.txt")):
             (work / name).write_bytes(archive.read("wintun/" + source))
 
+    license_notice = work / "Licenses.txt"
+    license_sections = [
+        ("Ackwrap — MIT License / MIT 许可证", ROOT / "LICENSE"),
+        ("sing-box — Upstream license notice / 上游许可声明", ROOT / "sing-box" / "LICENSE"),
+        ("Wintun — Driver license / 驱动许可", work / "Wintun-LICENSE.txt"),
+    ]
+    license_notice.write_text(
+        "\n\n".join(f"{title}\n\n{path.read_text(encoding='utf-8-sig').strip()}" for title, path in license_sections)
+        + "\n",
+        encoding="utf-8-sig",
+    )
+
     # Harvest the installed Flutter bundle, excluding CMake intermediates and
     # debug symbols from the Visual Studio output directory.
     bundle = work / "panel"
@@ -81,6 +96,7 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
     run([
         str(compiler), "/Qp", f"/DVersion={version}", f"/DBackend={backend}",
         f"/DDriver={work}", f"/DPanel={bundle}", f"/DOutputDir={output}", f"/DChinese={chinese}",
+        f"/DLicenseNotice={license_notice}",
         str(PACKAGING / "windows/Ackwrap.iss"),
     ], ROOT)
 
@@ -91,10 +107,10 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     install_file(backend, payload / "usr/bin/ackwrap", executable=True)
     shutil.copytree(client, payload / "usr/lib/ackwrap/panel", symlinks=True)
     install_file(source / "ackwrap.service", payload / "usr/lib/systemd/system/ackwrap.service")
+    install_file(source / "setup-panel-access", payload / "usr/lib/ackwrap/setup-panel-access", executable=True)
     install_file(ROOT / "LICENSE", payload / "usr/share/doc/ackwrap/copyright")
     app_id = "com.ackwrap.ackwrap_desktop"
     install_file(source / f"{app_id}.desktop", payload / f"usr/share/applications/{app_id}.desktop")
-    install_file(DESKTOP / "assets/ackwrap.png", payload / f"usr/share/pixmaps/{app_id}.png")
     marker = payload / "usr/lib/ackwrap/package-format"
     package_version = version.replace("-", "~", 1)
     marker.write_text("rpm\n", encoding="ascii")

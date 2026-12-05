@@ -1,13 +1,18 @@
 #!/bin/sh
 set -eu
 if [ "$1" = configure ]; then
+  /usr/lib/ackwrap/setup-panel-access
   if [ -z "${2:-}" ]; then
     deb-systemd-helper enable ackwrap.service
   fi
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
+    state=$(systemctl is-enabled ackwrap.service 2>/dev/null || true)
+    if [ "$state" = disabled ]; then
+      systemctl enable ackwrap.service
+    fi
     if [ -n "${2:-}" ]; then
-      deb-systemd-invoke try-restart ackwrap.service
+      deb-systemd-invoke restart ackwrap.service
     else
       deb-systemd-invoke start ackwrap.service
     fi

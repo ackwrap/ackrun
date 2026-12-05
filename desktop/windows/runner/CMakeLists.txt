@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "desktop_tray.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "managed_panel_connection.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_chrome.cpp"
@@ -35,7 +36,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE dwmapi shell32 comctl32)
+target_link_libraries(${BINARY_NAME} PRIVATE advapi32 dwmapi shell32 comctl32)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

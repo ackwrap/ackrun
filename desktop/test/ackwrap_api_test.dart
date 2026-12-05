@@ -106,6 +106,42 @@ void main() {
   });
 
   test(
+    'managed requests follow a new port and never fall back to a stale one',
+    () async {
+      final calls = <int>[];
+      Future<Uri> serveRuntime(int generation) => _serve((request) {
+        calls.add(generation);
+        expect(
+          request.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer $_token',
+        );
+        return _json(request, {..._runtime, 'version': 'instance-$generation'});
+      });
+      final first = await serveRuntime(1);
+      final second = await serveRuntime(2);
+      int? port = first.port;
+      final api = AckwrapApi.managed(
+        readConnection: () async =>
+            port == null ? null : (port: port!, token: _token),
+      );
+      addTearDown(api.close);
+
+      expect((await api.getRuntime()).version, 'instance-1');
+      expect(api.resolvedEndpoint, first);
+      port = second.port;
+      expect((await api.getRuntime()).version, 'instance-2');
+      expect(api.resolvedEndpoint, second);
+      port = null;
+      await expectLater(
+        api.getRuntime(),
+        throwsA(isA<ManagedServiceUnavailable>()),
+      );
+      expect(api.resolvedEndpoint, isNull);
+      expect(calls, [1, 2]);
+    },
+  );
+
+  test(
     'recognizes Ackwrap runtime state without requiring a version',
     () async {
       final responses = <Object>[

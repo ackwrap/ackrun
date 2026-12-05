@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+accounts=/var/lib/ackwrap/panel-accounts
+
+valid_uid() {
+  case "$1" in ''|*[!0-9]*|0|0*) return 1;; esac
+  getent passwd "$1" >/dev/null
+}
+
+uid=${SUDO_UID:-}
+if ! valid_uid "$uid"; then
+  # A system-triggered upgrade must retain previous grants. Graphical
+  # installers can authorize a single active desktop on first configuration.
+  for account in "$accounts"/*; do
+    if [ -f "$account" ]; then exit 0; fi
+  done
+  if ! command -v loginctl >/dev/null 2>&1; then exit 0; fi
+  uid=$(
+    loginctl list-sessions --no-legend 2>/dev/null |
+      awk 'NF { print $1 }' |
+      while read -r session; do
+        loginctl show-session "$session" -p User -p Class -p Active -p Type 2>/dev/null |
+          awk -F= '
+            $1 == "User" { uid = $2 }
+            $1 == "Active" { active = $2 }
+            $1 == "Class" { class = $2 }
+            $1 == "Type" { type = $2 }
+            END { if (active == "yes" && class == "user" &&
+                      (type == "x11" || type == "wayland")) print uid }
+          '
+      done | sort -u
+  )
+  if ! valid_uid "$uid"; then exit 0; fi
+fi
+
+install -d -m 0700 /var/lib/ackwrap "$accounts"
+install -m 0600 /dev/null "$accounts/$uid"

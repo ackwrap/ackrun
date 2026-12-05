@@ -1,55 +1,72 @@
-# Getting Started
+<p align="center">
+  <strong>English</strong> &middot; <a href="./GettingStarted.zh-CN.md">简体中文</a>
+</p>
 
-## Prerequisites
+# 1. Installation, First Access & Initial Setup
 
-- A supported platform: OpenWrt, Windows, Linux, or macOS.
-- Access to the Ackwrap console for your platform.
-- Access to GitHub Releases (or a local build), your subscription URLs, or node definitions ready to import.
-- The privileges required by your platform for the service, TUN, and firewall changes.
+> **Embedded Core**: Every platform package bundles the Go service, management UI, and embedded `sing-box` core (plus statically linked Cronet for NaiveProxy on OpenWrt). No separate `sing-box` binary installation is required.
 
-The recommended minimum is one CPU core, 512 MB of RAM, and about 100 MB of free storage. Allow additional space for rule caches and Geo databases.
+---
 
-Platform-specific requirements (nftables, TUN kernel modules, Wintun, launchd, and packaging tools) are in the [installation guides](../install/README.md).
+## Platform Ports, Services & Data Directories
 
-## Install Ackwrap
+| Platform | Package | Service Manager | Default Management URL | Service Data Directory | Install Guide |
+| --- | --- | --- | --- | --- | --- |
+| **OpenWrt** | `ackwrap_<ver>-1_<arch>.ipk` | `procd` (`/etc/init.d/ackwrap`) | `http://<router-ip>:8080/` (UCI-configurable) | `/etc/ackwrap` | [Install on OpenWrt](../install/openwrt.md) |
+| **Windows** | `ackwrap_<ver>_windows_amd64.exe` | Windows service `Ackwrap` | System-assigned loopback port; the panel finds it automatically | `%SystemRoot%\System32\config\systemprofile\Ackwrap` | [Install on Windows](../install/windows.md) |
+| **Linux** | `ackwrap_<ver>_linux_amd64.deb` / `.rpm` | `systemd` (`ackwrap.service`) | `http://127.0.0.1:18080/` (loopback-only) | `/var/lib/ackwrap` | [Install on Linux](../install/linux.md) |
+| **macOS** | `ackwrap_<ver>_macos_<arch>.pkg` | `launchd` (`com.ackwrap.service`) | `http://127.0.0.1:18080/` (loopback-only) | `/Library/Application Support/Ackwrap` | [Install on macOS](../install/macos.md) |
 
-Choose the guide for your platform:
+> OpenWrt architecture selection: use `x86_64` for amd64 devices and `aarch64_generic` for arm64 devices. Package details, logs, and removal steps are documented in [Platform Overview](../install/README.md).
 
-- [OpenWrt](../install/openwrt.md) — install the IPK and open the console from LuCI.
-- [Windows](../install/windows.md) — run the installer and connect the desktop app.
-- [Linux](../install/linux.md) — install the deb or rpm and start the systemd unit.
-- [macOS](../install/macos.md) — install the pkg and open the app.
+---
 
-Every package bundles the backend and the embedded sing-box core. You do not need a separate sing-box installation.
+## First Access by Platform
 
-### OpenWrt quick install
+### OpenWrt Router
 
-```sh
-opkg install ./ackwrap_<version>-1_<arch>.ipk
-```
+1. Install the `.ipk` package and navigate to **LuCI → Services → Ackwrap** in your router administration console.
+2. Note the distinction between LuCI actions: **Save** stages UCI edits without applying them, whereas **Save & Apply** writes the configuration and updates the running service.
+3. Click **Open Web Interface**. LuCI injects the UCI management token (`ackwrap.main.api_token`) into an authenticated browser session without exposing credentials in URL query strings.
 
-In LuCI, open **Services > Ackwrap** to enable or disable the service, set its listen port, view or regenerate the API token, configure the data directory and logging, or select **Open Web Interface**.
+### Desktop App (Windows / Linux / macOS)
 
-## First Access
+1. On initial startup, the background service generates a 64-hex-character management token in `<serviceDataDir>/management-token`.
+2. Launch the **Ackwrap** desktop application. Desktop packages set up a protected connection for the installing account; no address or token needs to be entered. For manual connections, retrieve the token with elevated privileges:
+   - **Windows (Admin PowerShell)**:
+     ```powershell
+     & "C:\Program Files\Ackwrap\ackwrap.exe" service-token
+     ```
+   - **Linux**:
+     ```sh
+     sudo /usr/bin/ackwrap service-token
+     ```
+   - **macOS**:
+     ```sh
+     sudo "/Library/Ackwrap/ackwrap" service-token
+     ```
+3. Enter the token under **Settings → Connection Settings** in the desktop client (held in session memory only).
+4. **Window Close Behavior**: Closing the desktop window minimizes to the system tray (Windows/Linux) or leaves the background service and core running. Stop the core explicitly from **Dashboard** or the tray menu when you intend to stop proxying.
 
-1. Start the Ackwrap service.
-2. Open the service address in a browser.
-3. If the browser prompts for an API token, enter the token configured on the server.
-4. Open the control panel to check the embedded core's version and status.
+### Standalone CLI Execution (Advanced)
 
-After successful authentication, the browser holds the session in an `HttpOnly` cookie. Keep the token out of script-readable storage and limit it to authorized users.
+Running the standalone `ackwrap` binary defaults to `0.0.0.0:8080`. For access control, Ackwrap **refuses to bind to any non-loopback address unless `ACKWRAP_API_TOKEN` is configured**. Set `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` for local-only operation.
 
-## Secure Remote Access
+---
 
-Binding to `127.0.0.1` restricts access to the local machine by default.
+## Initial Setup Checklist (7 Steps)
 
-To allow access from another device, use these settings.
+1. **Generate default configuration**: Open **Dashboard**. If a banner indicates that no configuration exists, click **Generate Default Config** to initialize built-in routing rules and DNS defaults.
+2. **Import nodes**: Navigate to **Subscriptions**. Click **`+`** to add a remote `https://...` URL, or click **Import Local Subscription** to paste single node URIs (`vless://`, `hy2://`, `ss://`, etc.) or Clash/sing-box snippets.
+3. **Verify sync**: Wait until the subscription status displays `Updated` with a node count greater than 0 (click the node count badge to filter directly to those nodes).
+4. **Test and group nodes**: Open **Nodes** and click **Test Nodes** (TCPing) to identify unreachable servers and disable them. Switch to **Node Groups** and click **Smart Quick Setup** to create regional groups.
+5. **Review rules and strategies**: Open **Routing rules**, verify **Final Policy** at the bottom (`proxy` or `direct`), and click **Edit Strategy** on proxied rules (such as OpenAI or YouTube) to bind your regional group.
+6. **Generate and validate**: Open **Config generation**, wait for the green **Validation passed** indicator, and click **Save the current generation** (e.g., `config.json`).
+7. **Reload and start core**: Return to **Dashboard**, click **Reload Configuration** (or **Start Core** if stopped), wait for the **Running** status, and verify **Connectivity Checks** and **IP Address** readings.
 
-- Set `ACKWRAP_LISTEN_ADDR` to the required address and port.
-- Set `ACKWRAP_API_TOKEN` to a long, randomly generated token.
-- Prefer a VPN, SSH tunnel, or HTTPS reverse proxy.
-- Keep the management, Mixed proxy, and Clash API ports off the public internet.
+---
 
-## Next Steps
-
-Open the [Control Panel](ControlPanel.md) and generate the default configuration. Every package supplies the embedded sing-box core.
+<p align="center">
+  <a href="./UsageGuide.md">&larr; Back to Index</a> &middot;
+  <a href="./ControlPanel.md">Next: 2. Control Panel (Dashboard) &rarr;</a>
+</p>

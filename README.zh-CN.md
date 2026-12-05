@@ -10,18 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=for-the-badge&label=Release&color=2563eb"></a>
-  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=for-the-badge&color=0f766e"></a>
-  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=for-the-badge&color=f59e0b">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=for-the-badge&color=10b981">
-  <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=for-the-badge">
+  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=flat-square&label=Release&color=2563eb"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=flat-square&color=0f766e"></a>
+  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=flat-square&color=f59e0b">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=flat-square&color=10b981">
+  <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=flat-square">
 </p>
 
 <p align="center">
-  <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white">
+  <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-00B5E2?style=flat-square&logo=openwrt&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=flat-square">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white">
 </p>
 
 <p align="center">
@@ -29,6 +29,7 @@
   <a href="#安装">安装</a> &middot;
   <a href="#功能">功能</a> &middot;
   <a href="#工作原理">工作原理</a> &middot;
+  <a href="./usage/UsageGuide.zh-CN.md">使用说明</a> &middot;
   <a href="#文档">文档</a> &middot;
   <a href="#开发">开发</a>
 </p>
@@ -184,16 +185,17 @@ flowchart LR
 
 ### 使用指南
 
-从 [Ackwrap 用户指南](usage/UsageGuide.md) 开始：
+从 [Ackwrap 使用指南总目录](usage/UsageGuide.zh-CN.md) 开始，按模块分篇阅读（含配套截图）：
 
-- [快速开始](usage/GettingStarted.md) — 首次访问、权限与安全远程访问
-- [控制面板](usage/ControlPanel.md) — 核心控制、模式、更新与定时重启
-- [订阅与节点](usage/SubscriptionsAndNodes.md) — 同步、导入、过滤与延迟
-- [策略组](usage/StrategyGroups.md) — 节点分组与自动选择
-- [规则与 DNS](usage/RulesAndDns.md) — 路由、规则订阅、Geo 资源与 DNS
-- [配置与监控](usage/ConfigurationAndMonitoring.md) — 生成、统计与日志
-- [设置](usage/Settings.md) — 连通性、NTP、流量排除与更新
-- [故障排查与维护](usage/TroubleshootingAndMaintenance.md) — 备份、升级与恢复
+- [1. 安装、首次访问与快速配置](usage/GettingStarted.zh-CN.md) — 四平台端口与数据目录、`service-token` 获取、7 步初始配置流程
+- [2. 控制面板详解](usage/ControlPanel.zh-CN.md) — 核心控制、定时重启、Mixed 认证、代理/入站模式与内置策略组工作台
+- [3. 订阅管理与节点列表](usage/SubscriptionsAndNodes.zh-CN.md) — 远程订阅、本地导入、15 种协议、节点过滤、测速与路由追踪/出口 IP
+- [4. 节点分组与代理策略](usage/StrategyGroups.zh-CN.md) — 全球直连、智能快速配置、手动/自动测速策略
+- [5. 规则管理与 DNS 管理](usage/RulesAndDns.zh-CN.md) — 分流规则、WebUI 专属设备规则、Geo 查询、FakeIP 与真实 IP
+- [6. 配置生成与日志监控](usage/ConfigurationAndMonitoring.zh-CN.md) — 生成参数、9 大模块预校验、保存与重载闭环、核心/应用日志
+- [7. 设置中心](usage/Settings.zh-CN.md) — 测速、NTP、OpenWrt 防火墙防泄漏、流量排除、实验性功能、更新镜像与 MCP
+- [8. 高级功能与平台差异](usage/AdvancedTools.zh-CN.md) — 节点入口、AckTier 组网、SSH 工作台与 sing-box 服务端部署、WebUI 与桌面端对比
+- [9. 常见问题与故障恢复](usage/TroubleshootingAndMaintenance.zh-CN.md) — 常见故障排查、`network-repair` 网络修复与完整备份迁移
 
 ### 集成
 
@@ -207,7 +209,7 @@ flowchart LR
 - [内嵌核心](backend/EMBEDDED-CORE.md) — 补丁栈、校验与分发说明
 - [核心补丁](core/README.md) — 针对上游 sing-box 的有序补丁
 
-> 详细安装与使用文档目前以英文维护；本页提供中文总览与入口。
+> 使用指南全部 10 篇文档均已同步提供简体中文与英文双语版本；分平台详细安装说明及 MCP / AckTier 底层专题文档目前以英文维护。
 
 ## 开发
 
@@ -237,7 +239,7 @@ npm run dev
 
 ## 安全
 
-Ackwrap 的数据库与缓存保存在本机。桌面服务安装默认监听 `127.0.0.1:18080`；OpenWrt 包监听配置端口（默认 `8080`），应保持在路由器防火墙之后。管理 API 与两个 MCP 端点属于不同信任边界：MCP 默认关闭，需要独立 Bearer Token，并且只接受本地或局域网直连。HTTP 不提供传输加密，请使用可信局域网、VPN 或 SSH 隧道。对外暴露前请阅读 [应用 MCP](usage/Mcp.md) 与 [SSH MCP](usage/SshMcp.md)。
+Ackwrap 的数据库与缓存保存在本机。桌面服务只监听回环地址：Windows 由系统分配端口，面板自动读取；Linux 和 macOS 使用 `127.0.0.1:18080`。OpenWrt 包监听配置端口（默认 `8080`），应保持在路由器防火墙之后。管理 API 与两个 MCP 端点属于不同信任边界：MCP 默认关闭，需要独立 Bearer Token，并且只接受本地或局域网直连。HTTP 不提供传输加密，请使用可信局域网、VPN 或 SSH 隧道。对外暴露前请阅读 [应用 MCP](usage/Mcp.md) 与 [SSH MCP](usage/SshMcp.md)。
 
 ## 许可证
 

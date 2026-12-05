@@ -1,72 +1,83 @@
-# Ackwrap User Guide
+<p align="center">
+  <strong>English</strong> &middot; <a href="./UsageGuide.zh-CN.md">简体中文</a>
+</p>
 
-Use this guide to install, configure, operate, and maintain Ackwrap through its web interface.
+# Ackwrap User Guide (Index & Core Concepts)
 
-## Documentation
+> **Overview**  
+> Authoring and maintaining multi-hundred-line `sing-box` JSON configurations by hand is prone to syntax mistakes and broken outbound references. **Ackwrap** provides a local-first visual control plane around `sing-box`: import subscription URLs or node URIs, configure speed tests, routing rules, and DNS settings in the console, and Ackwrap generates, pre-validates with the embedded core, and safely reloads your active configuration.  
+> Supported on **OpenWrt, Windows, Linux, and macOS**.
 
-### Install
+---
 
-- [Platform overview](../install/README.md) covers artifacts, ports, data directories, and requirements.
-- [OpenWrt](../install/openwrt.md), [Windows](../install/windows.md), [Linux](../install/linux.md), and [macOS](../install/macos.md) cover installation, first access, service management, and uninstall.
+## Modular Guide Directory (Recommended Order)
 
-### Use
+| Chapter | Summary | UI Modules |
+| --- | --- | --- |
+| **[1. Installation, First Access & Initial Setup](GettingStarted.md)** | Platform ports, data directories, `service-token` retrieval, LuCI Save vs. Save & Apply, and 7-step setup | Install & First Access |
+| **[2. Control Panel (Dashboard)](ControlPanel.md)** | Core lifecycle, Rule/Global/Direct modes, scheduled restart, Mixed authentication, live connections, and built-in policy workbench | `Dashboard` |
+| **[3. Subscriptions & Node List](SubscriptionsAndNodes.md)** | Remote sync, 4 local import formats, 15 supported protocols, Go regex filters, TCPing vs. core latency, traceroute, and exit IP diagnostics | `Subscriptions` + `Nodes` |
+| **[4. Node Groups & Proxy Strategies](StrategyGroups.md)** | Built-in `DIRECT` group, Smart Quick Setup, manual vs. dynamic regex groups, `selector` vs. `urltest`, and rule-bound strategies | `Node Groups` + Strategies |
+| **[5. Routing Rules & DNS](RulesAndDns.md)** | Geo lookups, rule precedence, 10 match types, WebUI-only Device Rules, rule subscriptions, FakeIP vs. Real IP, and 14-suffix presets | `Routing rules` + `DNS` |
+| **[6. Configuration Generation & Logs](ConfigurationAndMonitoring.md)** | Generator parameters, 9 module cards, embedded validation and rollback, Draft → Save → Reload loop, Core & App logs | `Config generation` + `Logs` |
+| **[7. Settings (All 6 Tabs)](Settings.md)** | Language, connectivity probes, GeoIP, NTP clock sync, OpenWrt `dnsmasq` takeover and anti-leak, exclusions, Clash API, updates, and MCP | `Settings` |
+| **[8. Advanced Tools & Platform Differences](AdvancedTools.md)** | Dedicated Node Inbounds, AckTier mesh, SSH workbench, 3-step 7-protocol `sing-box` server deployment, and WebUI vs. Desktop matrix | `Advanced` + Comparison |
+| **[9. Troubleshooting & Recovery](TroubleshootingAndMaintenance.md)** | 12 common issue resolutions, `network-repair` commands, daily automated backups, and migration checklist | FAQ & Maintenance |
 
-- [Getting Started](GettingStarted.md) covers first access, permissions, and secure remote access.
-- [Control Panel](ControlPanel.md) covers package updates, core controls, and operating modes.
-- [Subscriptions and Nodes](SubscriptionsAndNodes.md) covers synchronization, manual imports, node filters, and latency tests.
-- [Strategy Groups](StrategyGroups.md) covers node groups, strategy groups, and automatic selection based on latency tests.
-- [Rules and DNS](RulesAndDns.md) covers routing rules, rule subscriptions, Geo databases, and DNS.
-- [Configuration and Monitoring](ConfigurationAndMonitoring.md) covers configuration generation, runtime statistics, and logs.
-- [Settings](Settings.md) covers connectivity testing, NTP, traffic exclusions, external dashboards, and updates.
-- [Troubleshooting and Maintenance](TroubleshootingAndMaintenance.md) covers common issues, backups, upgrades, and security.
+### Reading Paths by Use Case
+- **Initial setup and standard routing**: Read `Chapters 1 → 2 → 3`, and review `Chapter 6` for the configuration activation flow.
+- **Granular traffic splitting**: Focus on `Chapters 4 & 5`.
+- **OpenWrt transparent proxy and per-device anti-leak**: Focus on `Chapter 5 (Device Rules)`, `Chapter 7 (Network & Firewall)`, and `Chapter 9 (network-repair)`.
+- **Deploying a proxy server on a blank Linux host**: See `Chapter 8 (SSH Hosts & sing-box Server Deployment)`.
 
-### Integrations
+---
 
-- [Application MCP](Mcp.md) covers the built-in application control endpoint.
-- [SSH MCP](SshMcp.md) covers remote shell and file transfer tools.
-- [AckTier mesh networking](AckTier.md) covers enrollment, center delegation, and signed policy publication.
+## End-to-End Architecture
 
-## What Ackwrap Does
+```mermaid
+flowchart LR
+    A["1. Subscriptions<br/>Remote URL / Local Import"] --> B["2. Nodes & Groups<br/>Regex Filters / Speed Tests / Regions"]
+    B --> C["3. Rules & DNS<br/>Traffic Routing / FakeIP or Real IP"]
+    C --> D["4. Config Generation<br/>Build Candidate JSON"]
+    D --> E{"Embedded Core Validation"}
+    E -- "Pass" --> F["5. Save Active Config<br/>(+ Daily Deduplicated Backup)"]
+    E -- "Fail" --> G["Rejected with Exact Error<br/>Previous Config Stays Running"]
+    F --> H["6. Dashboard → Reload Config<br/>New Config Goes Live"]
+```
 
-Ackwrap is a local management service with an embedded sing-box core. It runs on OpenWrt, Windows, Linux, and macOS and manages subscriptions, nodes, routing rules, DNS, and the running core from one interface.
+---
 
-- Install and update the web interface, backend, and embedded core together.
-- Add multiple proxy subscriptions and synchronize them manually or on a schedule.
-- View, filter, test, enable, or disable nodes.
-- Import individual nodes or a batch of node definitions.
-- Create node groups and proxy strategy groups.
-- Manage manual routing rules, rule subscriptions, and Geo databases.
-- Manage DNS servers and rules, and independently choose FakeIP or real-IP (redir-host) mode.
-- Generate, validate, back up, and apply sing-box configurations.
-- Start, stop, or restart the core and view live logs and runtime status.
+## Core Mechanism: Drafts vs. Automatic Reconciliation
 
-Bring a subscription you own or are authorized to use, or import node URIs, Clash YAML, or sing-box JSON.
+To prevent incomplete edits from interrupting active network connectivity, Ackwrap handles changes in two categories:
 
-## Recommended Workflow
+1. **Routing rules and proxy strategy edits are saved as drafts**: Adding, reordering, or editing rules under **Routing rules** does **not** alter the running core immediately. Open **[Config generation](ConfigurationAndMonitoring.md) → Save the current generation**, then click **[Control Panel](ControlPanel.md) → Reload Configuration** to activate them.
+2. **Settings, node toggles, node groups, and DNS edits trigger automatic reconciliation (~1.2s debounce)**: Ackwrap automatically updates the applied runtime snapshot using your *last published routing policy*, ensuring unpublished rule drafts are never applied prematurely.
+3. **Validation and rollback guard**: Every generated, applied, or reloaded configuration is pre-validated by the embedded `sing-box` core before replacing active files or restarting.
 
-1. Follow [Getting Started](GettingStarted.md) to install Ackwrap and open the web interface.
-2. Generate the default configuration in the [Control Panel](ControlPanel.md).
-3. Add a subscription under [Subscriptions and Nodes](SubscriptionsAndNodes.md) and wait for synchronization.
-4. Test nodes from the node list, disable unusable nodes, and mark preferred nodes as needed.
-5. Configure traffic routing using [Strategy Groups](StrategyGroups.md) and [Rules and DNS](RulesAndDns.md).
-6. Generate, validate, and save a full configuration under [Configuration and Monitoring](ConfigurationAndMonitoring.md).
-7. Select **Reload Configuration** in the control panel, start the core, and check runtime statistics.
+---
 
-Rule and strategy edits are saved as drafts. To apply them, regenerate and save a candidate configuration, then select **Reload Configuration**.
+## Glossary
 
-## Terminology
+| Term | Definition | Operational Note |
+| --- | --- | --- |
+| **Subscription** | An `https://...` URL returning a batch of proxy servers. | Supports Clash YAML, sing-box JSON, Base64, and plain URI lists. |
+| **Node** | A single proxy server endpoint (e.g., Tokyo 01). | 15 protocols supported (VLESS, Hysteria2, Trojan, Shadowsocks, TUIC, etc.). |
+| **Node group** | A dynamic or fixed collection of nodes (e.g., "Japan Nodes"). | Use **Smart Quick Setup** to generate regional groups automatically. |
+| **Strategy group** | Controls how a `proxy` rule selects an outbound node: **manual (`selector`)** or **automatic lowest latency (`urltest`)**. | Bound 1:1 to custom `proxy` routing rules. |
+| **Proxy Mode: Rule / Global / Direct** | **Rule**: bypass LAN/CN, proxy target traffic; **Global**: proxy all non-exempt traffic; **Direct**: connect directly without proxy. | Use **Rule** for standard operation; switch to **Global** temporarily when verifying whether a rule was missed. |
+| **Inbound Mode: TUN / Mixed / TUN+Mixed** | **Mixed**: HTTP+SOCKS5 port (`7890`); **TUN**: virtual NIC capturing system/LAN traffic; **TUN+Mixed**: enables both. | Default **TUN+Mixed** captures system traffic without per-application proxy settings. |
+| **FakeIP vs. Real IP (redir-host)** | **Real IP (default)**: returns actual upstream IPs; **FakeIP**: returns reserved `198.18.x.x` placeholder IPs locally to lower DNS latency and prevent DNS leaks. | Keep **Real IP** for broad LAN/Docker compatibility; add the 14-suffix exception preset when enabling **FakeIP**. |
 
-| Term | Meaning |
-| --- | --- |
-| Subscription | A URL that returns multiple nodes, usually supplied by a provider. |
-| Node | An individual proxy server. |
-| Node group | A set of nodes selected by protocol, subscription, or keywords. |
-| Strategy group | A proxy strategy for a class of traffic. It can let you select a node manually or pick a fast node automatically through testing. |
-| Routing rule | A rule that proxies, directly connects, or blocks traffic based on a domain, IP address, or rule set. |
-| DNS server | A server that resolves domain names to IP addresses. |
-| Mixed mode | Offers an HTTP and SOCKS5 proxy port. Client applications must configure the proxy address. |
-| TUN mode | Creates a virtual network interface to capture system or LAN traffic. |
-| TUN + Mixed | Enables the TUN interface and the Mixed proxy port together. |
-| Rule mode | Uses routing rules to choose an outbound for matching traffic. |
-| Global mode | Sends traffic through the proxy by default. |
-| Direct mode | Connects directly by default. |
+---
+
+## Install & Integration References
+
+- **Platform Install Guides**: [Platform Overview](../install/README.md) · [OpenWrt](../install/openwrt.md) · [Windows](../install/windows.md) · [Linux](../install/linux.md) · [macOS](../install/macos.md)
+- **Integrations & QA**: [Application MCP](Mcp.md) · [SSH MCP](SshMcp.md) · [AckTier Mesh](AckTier.md) · [FakeIP QA](qa/fakeip.md)
+
+---
+
+<p align="center">
+  <a href="./GettingStarted.md">Next: 1. Installation, First Access &amp; Initial Setup &rarr;</a>
+</p>

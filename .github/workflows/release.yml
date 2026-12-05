@@ -133,6 +133,7 @@ jobs:
         with:
           flutter-version: "3.50.1"
           channel: stable
+          cache: true
       - name: Install Linux packaging dependencies
         if: runner.os == 'Linux'
         run: |
@@ -168,27 +169,91 @@ jobs:
           set -euo pipefail
           dpkg-deb --info "dist/ackwrap_${VERSION}_linux_amd64.deb"
           rpm -qpl "dist/ackwrap_${VERSION}_linux_amd64.rpm" | grep -Fx /usr/bin/ackwrap
-          sudo apt-get install --yes "./dist/ackwrap_${VERSION}_linux_amd64.deb"
-          systemctl is-active --quiet ackwrap.service
+          account="$(id -u)"
+          sudo env "SUDO_UID=$account" apt-get install --yes "./dist/ackwrap_${VERSION}_linux_amd64.deb"
           bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
+          systemctl is-active --quiet ackwrap.service
+          connection="/run/ackwrap-panel/${account}.json"
+          test "$(stat -c '%u:%a' "$connection")" = "$account:400"
+          python -c 'import json, sys; entry = json.load(open(sys.argv[1])); assert entry["port"] == 18080 and entry["pid"] > 0 and len(entry["token"]) >= 32' "$connection"
+          sudo systemctl disable --now ackwrap.service
+          sudo env "SUDO_UID=$account" dpkg --install "./dist/ackwrap_${VERSION}_linux_amd64.deb"
+          bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
+          systemctl is-enabled --quiet ackwrap.service
+          systemctl is-active --quiet ackwrap.service
+          test "$(stat -c '%u:%a' "$connection")" = "$account:400"
       - name: Verify Windows installer and service
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exe = (Resolve-Path "dist/ackwrap_${env:VERSION}_windows_amd64.exe").Path
-          $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
-          if ((Get-Service Ackwrap).Status -ne 'Running') { throw 'Ackwrap service is not running' }
-          $token = & "$env:ProgramFiles/Ackwrap/ackwrap.exe" service-token
-          if ($LASTEXITCODE -or !$token) { throw 'Unable to read Ackwrap service token' }
-          $version = (Invoke-RestMethod -Headers @{Authorization="Bearer $token"} -Uri 'http://127.0.0.1:18080/api/v1/app/update/status').current_version
-          if ($version -ne $env:VERSION) { throw "Expected $env:VERSION, got $version" }
+          function Get-ManagedEndpointPort {
+            $service = Get-CimInstance Win32_Service -Filter "Name='Ackwrap'"
+            $record = Get-Content -Raw -LiteralPath $connectionFile | ConvertFrom-Json
+            $port = [int]$record.port
+            if ($service.State -ne 'Running' -or $record.pid -ne $service.ProcessId -or
+                $port -lt 1 -or $port -gt 65535 -or $port -eq 18080) {
+              throw 'The running Ackwrap service did not publish a valid endpoint'
+            }
+            return $port
+          }
+          $legacyPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 18080)
+          $legacyPort.ExclusiveAddressUse = $true
+          try {
+            $legacyPort.Start()
+            $exe = (Resolve-Path "dist/ackwrap_${env:VERSION}_windows_amd64.exe").Path
+            $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+            $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $connectionFile = Join-Path $env:ProgramFiles "Ackwrap/PanelConnections/$account.json"
+            $firstPort = Get-ManagedEndpointPort
+            Stop-Service Ackwrap
+            $previousPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $firstPort)
+            $previousPort.ExclusiveAddressUse = $true
+            try {
+              $previousPort.Start()
+              Start-Service Ackwrap
+              $nextPort = Get-ManagedEndpointPort
+              if ($nextPort -eq $firstPort) { throw 'The service reused an occupied port' }
+              $token = (Get-Content -Raw -LiteralPath $connectionFile | ConvertFrom-Json).token
+              if (!$token) { throw 'The installed account connection file has no token' }
+              $version = (Invoke-RestMethod -Headers @{Authorization="Bearer $token"} `
+                -Uri "http://127.0.0.1:$nextPort/api/v1/app/update/status").current_version
+              if ($version -ne $env:VERSION) { throw "Expected $env:VERSION, got $version" }
+            } finally {
+              $previousPort.Stop()
+            }
+          } finally {
+            $legacyPort.Stop()
+          }
       - name: Verify macOS installer and service
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          sudo installer -pkg "dist/ackwrap_${VERSION}_macos_${ARCH}.pkg" -target /
+          account="$(id -u)"
+          package="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
+          sudo env "SUDO_UID=$account" installer -pkg "$package" -target /
+          sudo launchctl disable system/com.ackwrap.service
+          sudo launchctl bootout system/com.ackwrap.service
+          sudo env "SUDO_UID=$account" installer -pkg "$package" -target /
+          connection="/Library/Ackwrap/PanelConnections/${account}.json"
+          test "$(stat -f '%u:%Lp' "$connection")" = "$account:400"
+          python -c 'import json, sys; entry = json.load(open(sys.argv[1])); assert entry["port"] == 18080 and entry["pid"] > 0 and len(entry["token"]) >= 32' "$connection"
           bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
+          unauthenticated="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 http://127.0.0.1:18080/api/v1/runtime)"
+          test "$unauthenticated" = 401
+          open -n -a /Applications/Ackwrap.app
+          for attempt in $(seq 1 30); do
+            panel="$(pgrep -x Ackwrap | head -n 1 || true)"
+            if [ -n "$panel" ] && lsof -nP -a -p "$panel" -iTCP:18080 -sTCP:ESTABLISHED >/dev/null; then
+              echo 'The installed panel connected without an injected token'
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo 'The installed panel did not connect through its authorized file' >&2
+              exit 1
+            fi
+            sleep 1
+          done
       - name: Upload desktop package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

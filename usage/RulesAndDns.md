@@ -1,42 +1,120 @@
-# Rules and DNS
+<p align="center">
+  <strong>English</strong> &middot; <a href="./RulesAndDns.zh-CN.md">简体中文</a>
+</p>
 
-## Routing Rules
+# 5. Routing Rules & DNS
 
-Use **Custom Rules** to match exact domains, suffixes, keywords, IP addresses or CIDRs, GeoIP or GeoSite categories, or subscribed rule sets. Choose `proxy`, `direct`, or `block`. Rules match from top to bottom. Place specific matches first. Moving a rule saves its order immediately. Built-in Ad Blocking and Global Direct have protected positions.
+This chapter covers **Routing rules** (controlling outbound selection per destination, application, or LAN device) and **DNS** (controlling domain name resolution and leak protection).
 
-Use **View** for read-only details and **Preview** to inspect the generated `route.rules` and `route.rule_set` JSON. For a proxy rule, configure the nodes or node groups in its associated strategy.
+---
 
-## Rule Subscriptions
+## Routing Rules (`Routing rules`)
 
-Supported formats include sing-box binary rule sets, sing-box source JSON, and Clash Rule Provider YAML. Add complete Clash node subscriptions under **Subscriptions**.
+![Ackwrap routing rules view](../image/web-rules.png)
 
-Enter a name, URL, unique tag such as `geosite-cn`, format, download method, and sync schedule. Choose `auto` when unsure of the format. Downloads can connect directly or through a proxy. You can also create a referencing route rule and select its outbound.
+> Light theme preview: [Light theme screenshot](../image/web-rules-light.png)
 
-Use **Manage** to edit, sync, preview, enable, disable, or delete a subscription. Check its row for sync errors, including unreachable URLs, invalid formats, and duplicate tags.
+### Geo Database & Built-in Lookups
 
-## Geo Databases
+The collapsible top panel manages `geoip.db` and `geosite.db`:
+- **Update All / Auto Update**: Configure scheduled updates and enable **Download via Proxy** when direct GitHub access is slow or restricted.
+- **Built-in Lookup Tools**: Use **GeoIP Query** (check which `geoip` and `geosite` tags match any domain or IP via a selectable DoH resolver) and **GeoSite Query** (browse matching entries inside tags such as `openai` or `cn`).
 
-Sync the GeoIP and GeoSite databases individually or select **Sync All**. Verify synchronization before using Geo rules. For download failures, check **Settings > Check for Updates**, the resource URL, and its proxy settings.
+### Priority Rules (Top-to-Bottom Evaluation)
 
-## DNS
+> **Evaluation order**: `sing-box` evaluates routing rules **from top to bottom** and stops at the first matching rule. Place specific rules above broader fallback rules.
 
-Manage global settings, DNS mode, servers, static Hosts mappings, and rules. Add a built-in server from providers such as Alibaba, Tencent, Cloudflare, Google, or Quad9, or enter one manually. Keep reachable servers enabled and select an enabled default server. Reorder servers with the up and down controls. **Detour** selects direct access, a proxy, or a specific strategy for DNS queries.
+- Drag the left handle to reorder rules.
+- Two system rules stay locked: **`Ad Blocking`** (`ad_block`) at `#1` (read-only) and **`Final Policy`** (`final`) last (editable between `direct` and `proxy`).
 
-Global settings include DNS management, the default server, IPv4 or IPv6 preference, cache size, and cache or expiration controls. Start with the defaults.
+### Match Types (10) & Actions (4)
 
-DNS rules match from top to bottom. Select a condition such as a domain suffix, enter one match value per line, and choose an enabled server. Set **Disable Cache** and **Rewrite TTL** as needed. DNS rules control resolution. Routing rules select the outbound for application traffic.
+Click **`+ Custom rules`** (or **`+ GEO Rules`**) to open the editor with a live `sing-box` JSON preview on the right:
 
-### FakeIP and Real IP
+![Ackwrap add routing rule modal with live JSON preview](../image/web-rules-add.png)
 
-DNS mode is independent of the inbound mode.
+| Match Type | Meaning | Example Value (one per line) |
+| --- | --- | --- |
+| `domain` | Exact full hostname match | `api.example.com` |
+| `domain_suffix` | Domain and all subdomains (most common) | `google.com` |
+| `domain_keyword` | Substring match anywhere in domain | `openai` |
+| `ip_cidr` | Destination IP or CIDR | `192.0.2.0/24`, `10.0.0.0/8` |
+| `geoip` | GeoIP country/organization tag (searchable chips) | `cn`, `private`, `telegram` |
+| `geosite` | GeoSite category tag (searchable chips) | `youtube`, `openai`, `category-ads-all`, `cn` |
+| `rule_set` | Tag of a Rule Subscription below | `ads`, `ai` |
+| `process_name` | Originating local application (Desktop) | `git.exe`, `curl` |
+| `mixed` | Multi-condition OR block combining types | `geosite:openai` + `domain_suffix:chatgpt.com` |
+| `source_ip_cidr` | **Device Rules (WebUI-only)** by LAN MAC or IP/CIDR | See Device Rules example below |
 
-- **FakeIP** returns virtual addresses for A and AAAA queries that miss device DNS, Hosts, and explicit DNS rules.
-- **Real IP (redir-host)** returns real addresses and enables `reverse_mapping`. Ackwrap uses reverse mappings and connection sniffing to match domain rules.
+- **Actions**: `direct`, `proxy` (opens **Edit Strategy**), `bypass` (OpenWrt TUN kernel bypass), and `block` (reject). Optional **Invert Match** matches everything *except* the listed values.
 
-Both modes preserve explicit DNS rules, fixed device outbounds, and the proxy DNS final server. Real IP can still use a proxy. Inbound changes and upgrades preserve the effective DNS mode. Save the mode, generate and validate a configuration, then apply it.
+---
 
-In redir-host mode, client-side DNS, missing mappings, shared IP addresses, or unavailable sniffing can prevent domain matches. Core bypass rules run before regular sniffing. Verify CN and GeoIP bypasses and the fallback strategy.
+### Example: Per-Device Routing on OpenWrt (WebUI-Only)
 
-Switching to redir-host stops new FakeIP allocations across all inbounds. Persisted mappings and compatible transport continue to handle cached FakeIP addresses. TUN retains address pool protection. If old mappings are missing, flush the client DNS cache. Keep the pool and existing mappings during the transition.
+> **Platform boundary**: Device rules are designed for WebUI and router administration and are intentionally excluded from the Desktop application.
 
-Set the FakeIP pool under **DNS Mode** and TUN interface addresses under **Configuration Generator**. Generate a new configuration and check validation after changing rules or DNS.
+**Goal**: Route all traffic from a specific LAN device (`192.168.1.50/32` or MAC `AA:BB:CC:DD:EE:FF`) through one fixed Singapore node while allowing domestic streaming domains to connect directly.
+
+1. Prerequisites: **Linux/OpenWrt + TUN/TUN+Mixed + Rule mode + DNS management** (maximum 128 device addresses; MAC binding requires **Persistent Device Anti-Leak** under [Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)).
+2. Click **`+ Device Rule`**, enter the MAC or IP/CIDR, optionally add up to 256 domains to the **Direct Domain Allowlist**, and bind **1 fixed manual proxy node** (device DNS automatically follows that node).
+3. Save, generate and save in [Config Generation](ConfigurationAndMonitoring.md), and click **Reload Configuration** on the Dashboard.
+
+---
+
+### Rule Subscriptions
+
+Subscribe to `auto`, `binary` (`.srs`), `source` (JSON), or `clash` (YAML) rule lists with scheduled sync, **Download via Proxy**, 1-click **Generate Reference Rule** on creation, and converted JSON preview via **Manage**.
+
+---
+
+## DNS Management (`DNS`)
+
+![Ackwrap DNS management view](../image/web-dns.png)
+
+> Light theme preview: [Light theme screenshot](../image/web-dns-light.png)
+
+### Global Settings Table
+
+| Field | Default | Purpose & Recommendation |
+| --- | --- | --- |
+| **Enable DNS Management** | Enabled | Keep enabled so the core manages domain resolution |
+| **Default Server (`final`)** | Auto / System | Fallback server for unmatched queries |
+| **Proxy DNS Final (`proxy_final`)** | `https://1.1.1.1/dns-query` | Remote DoH used through proxy for unmatched non-direct queries (prevents ISP DNS leaks) |
+| **IP Strategy** | `prefer_ipv4` | Keep `prefer_ipv4` unless native reliable IPv6 is available |
+| **Cache Capacity** | `4096` | DNS entry cache capacity |
+| `reverse_mapping` | Auto-on in `redir-host` | Maps IPs back to domains for accurate logs and domain rules |
+
+---
+
+### FakeIP vs. Real IP (redir-host)
+
+| Comparison | **Real IP (`redir-host`, Default)** | **FakeIP** |
+| --- | --- | --- |
+| **How it works** | Queries upstream DNS and returns actual IPs. | Returns reserved `198.18.0.1/16` (IPv4) / `fc00::/18` (IPv6) placeholder IPs immediately and maps domains internally. |
+| **Advantages** | Broadest compatibility with LAN devices, Docker, NAS, and Ping diagnostics. | Minimal DNS latency and strict anti-leak enforcement even if applications bypass system proxy settings. |
+| **Considerations** | Applications may briefly retain local OS DNS cache entries. | Router and LAN suffixes must be added to **Real IP Exceptions** so local management pages remain accessible. |
+
+### Example: Adding the 14-Suffix LAN Preset When Using FakeIP
+
+![Ackwrap Real IP Exception modal](../image/web-dns-exceptions.png)
+
+1. Ensure at least one non-FakeIP server (such as Ali DoH or `local`) is enabled under **DNS Servers**.
+2. Click **Real IP exception** in the **DNS Mode** card.
+3. Click **Add Common Exception Preset** to exclude 14 local suffixes (`localhost`, `lan`, `local`, `miwifi.com`, `tplogin.cn`, `router.asus.com`, etc.) in one step.
+
+---
+
+### DNS Servers, Static Hosts & DNS Rules
+
+- **DNS Servers**: Drag-and-drop priority order, 14 **Built-in Presets** (Ali, Tencent DNSPod, Cloudflare, Google, Quad9, 114, etc.), supporting `udp`, `tcp`, `https`, `tls`, `quic`, `h3`, `local`, `hosts`, `dhcp`, and `rcode` with custom `Detour`.
+- **Static Hosts**: Pin exact domains to up to 16 IPv4/IPv6 addresses (e.g., `router.example.net -> 192.0.2.1`); takes priority over DNS rules and FakeIP.
+- **DNS Rules**: Top-to-bottom matching by `domain`, `domain_suffix`, `domain_keyword`, `domain_regex`, `geosite`, `query_type`, `network`, `protocol`, `clash_mode`, or `rule_set`, with optional `Rewrite TTL` and per-rule cache disable.
+
+---
+
+<p align="center">
+  <a href="./StrategyGroups.md">&larr; Prev: 4. Node Groups &amp; Proxy Strategies</a> &middot;
+  <a href="./UsageGuide.md">Index</a> &middot;
+  <a href="./ConfigurationAndMonitoring.md">Next: 6. Configuration &amp; Logs &rarr;</a>
+</p>

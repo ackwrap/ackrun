@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -31,7 +34,7 @@ type serviceHandler struct {
 	logError func(string, ...any)
 }
 
-func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, updates chan<- svc.Status) (bool, uint32) {
+func (handler *serviceHandler) Execute(args []string, requests <-chan svc.ChangeRequest, updates chan<- svc.Status) (bool, uint32) {
 	ctx, cancel := context.WithCancel(handler.ctx)
 	defer cancel()
 	status := svc.Status{State: svc.StartPending, CheckPoint: 1, WaitHint: 10000}
@@ -40,7 +43,14 @@ func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeReq
 	ready := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- startManagedBackend(ctx, func() { close(ready) })
+		done <- startManagedBackend(ctx, "127.0.0.1:0", func(address net.Addr) error {
+			if err := publishWindowsPanelConnection(address, args); err != nil {
+				return err
+			}
+			handler.logError("published the Windows panel connection on %s", address)
+			close(ready)
+			return nil
+		})
 	}()
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
@@ -75,6 +85,9 @@ func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeReq
 		case err := <-done:
 			if err != nil {
 				handler.logError("server stopped: %v", err)
+				if errors.Is(err, windows.WSAEADDRINUSE) {
+					return true, managedAddressInUseExitCode
+				}
 				return true, 1
 			}
 			return false, 0

@@ -7,6 +7,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "managed_panel_connection.h"
 
 namespace {
 
@@ -74,6 +75,19 @@ bool FlutterWindow::OnCreate() {
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
     const HWND window = GetHandle();
+    if (method == "managedServiceConnection") {
+      const auto connection = ReadManagedPanelConnection();
+      if (!connection) {
+        result->Success();
+        return;
+      }
+      using flutter::EncodableValue;
+      result->Success(EncodableValue(flutter::EncodableMap{
+          {EncodableValue("pid"), EncodableValue(connection->pid)},
+          {EncodableValue("record"), EncodableValue(connection->record)},
+      }));
+      return;
+    }
     if (method == "openSshWorkbench" && !main_window_) {
       const auto* launch = call.arguments();
       result->Success(flutter::EncodableValue(

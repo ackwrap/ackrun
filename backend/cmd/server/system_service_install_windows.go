@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -63,7 +64,16 @@ func manageSystemService(action string) error {
 		if config.StartType == mgr.StartDisabled {
 			return nil
 		}
-		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		if err != nil {
+			return fmt.Errorf("identify the Windows installer account: %w", err)
+		}
+		var session uint32
+		if err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); err != nil {
+			return fmt.Errorf("identify the Windows installer session: %w", err)
+		}
+		if err := service.Start(user.User.Sid.String(), strconv.FormatUint(uint64(session), 10)); err != nil &&
+			!errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			return err
 		}
 		return waitServiceState(service, svc.Running)
@@ -98,6 +108,9 @@ func waitServiceState(service *mgr.Service, desired svc.State) error {
 			return nil
 		}
 		if desired == svc.Running && status.State == svc.Stopped {
+			if status.ServiceSpecificExitCode == managedAddressInUseExitCode {
+				return errManagedAddressInUse
+			}
 			return fmt.Errorf("Ackwrap service failed to start (Windows exit %d, service exit %d)", status.Win32ExitCode, status.ServiceSpecificExitCode)
 		}
 		time.Sleep(250 * time.Millisecond)

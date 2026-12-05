@@ -11,6 +11,7 @@ struct _MyApplication {
   GtkWindow* window;
   AppIndicator* indicator;
   FlMethodChannel* channel;
+  gboolean held_for_tray;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -21,25 +22,21 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 }
 
 static void show_panel(GtkMenuItem*, MyApplication* self) {
-  if (self->window) gtk_window_present(self->window);
+  if (!self->window) return;
+  gtk_window_present(self->window);
+  if (self->held_for_tray) {
+    self->held_for_tray = FALSE;
+    g_application_release(G_APPLICATION(self));
+  }
 }
 
 static gboolean close_panel(GtkWidget* window, GdkEvent*, MyApplication* self) {
-  gboolean connected = FALSE;
-  g_object_get(self->indicator, "connected", &connected, nullptr);
-  if (!connected || app_indicator_get_status(self->indicator) != APP_INDICATOR_STATUS_ACTIVE) {
-    return FALSE;
+  if (!self->held_for_tray) {
+    g_application_hold(G_APPLICATION(self));
+    self->held_for_tray = TRUE;
   }
   gtk_widget_hide(window);
   return TRUE;
-}
-
-static void tray_connection_changed(AppIndicator*, gboolean connected,
-                                   MyApplication* self) {
-  if (!connected && self->window &&
-      !gtk_widget_get_visible(GTK_WIDGET(self->window))) {
-    show_panel(nullptr, self);
-  }
 }
 
 static void stop_core(GtkMenuItem*, MyApplication* self) {
@@ -49,6 +46,10 @@ static void stop_core(GtkMenuItem*, MyApplication* self) {
 }
 
 static void quit_panel(GtkMenuItem*, MyApplication* self) {
+  if (self->held_for_tray) {
+    self->held_for_tray = FALSE;
+    g_application_release(G_APPLICATION(self));
+  }
   g_application_quit(G_APPLICATION(self));
 }
 
@@ -94,13 +95,14 @@ static void set_tray_language(FlMethodChannel*, FlMethodCall* call,
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   if (self->window) {
-    gtk_window_present(self->window);
+    show_panel(nullptr, self);
     return;
   }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   self->window = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(close_panel), self);
   g_signal_connect(window, "destroy", G_CALLBACK(gtk_widget_destroyed), &self->window);
   gtk_window_set_default_size(window, 1280, 720);
 
@@ -114,6 +116,15 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "Ackwrap");
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
+  g_autofree gchar* bundle = executable ? g_path_get_dirname(executable) : nullptr;
+  g_autofree gchar* icons = bundle ? g_build_filename(bundle, "data", nullptr) : nullptr;
+  if (icons) {
+    g_autofree gchar* icon = g_build_filename(icons, APPLICATION_ID ".png", nullptr);
+    g_autoptr(GdkPixbuf) window_icon =
+        gdk_pixbuf_new_from_file_at_scale(icon, 64, 64, TRUE, nullptr);
+    if (window_icon) gtk_window_set_icon(window, window_icon);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -135,16 +146,15 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-  self->indicator = app_indicator_new(APPLICATION_ID, APPLICATION_ID,
-                                      APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+  if (icons) {
+    self->indicator = app_indicator_new_with_path(
+        APPLICATION_ID, APPLICATION_ID, APP_INDICATOR_CATEGORY_APPLICATION_STATUS, icons);
+  } else {
+    self->indicator = app_indicator_new(APPLICATION_ID, APPLICATION_ID,
+                                         APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+  }
   app_indicator_set_title(self->indicator, "Ackwrap");
-  const char* icon = gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), APPLICATION_ID)
-                         ? APPLICATION_ID
-                         : "network-transmit-receive";
-  app_indicator_set_icon_full(self->indicator, icon, "Ackwrap");
-  g_signal_connect(window, "delete-event", G_CALLBACK(close_panel), self);
-  g_signal_connect(self->indicator, "connection-changed",
-                   G_CALLBACK(tray_connection_changed), self);
+  app_indicator_set_icon_full(self->indicator, APPLICATION_ID, "Ackwrap");
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), "ackwrap/window",
