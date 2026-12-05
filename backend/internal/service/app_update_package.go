@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// The release label is checked before downloading. Check the package itself
-// after the digest, so an old IPK accidentally labeled as embedded stays blocked.
+// Check the embedded runtime marker in the package after verifying its digest.
+// Release asset labels are display text and do not establish compatibility.
 const embeddedUpdateProfile = "ackwrap-embedded-v1"
 
 const maxUpdateControlArchive = 128 << 10

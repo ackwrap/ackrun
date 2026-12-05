@@ -29,18 +29,19 @@ func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
 
 	for _, test := range []struct {
 		name, label, marker, goarch, assetArch, packageArch string
-		downloads, accepted                                 bool
+		accepted                                            bool
 	}{
-		{"legacy amd64", "", "", "amd64", "x86_64", "x86_64", false, false},
-		{"legacy arm64", "", "", "arm64", "aarch64_generic", "aarch64_generic", false, false},
-		{"mislabeled legacy", embeddedUpdateProfile, "", "amd64", "x86_64", "x86_64", true, false},
-		{"unknown profile", embeddedUpdateProfile, "ackwrap-embedded-v2", "arm64", "aarch64_generic", "aarch64_generic", true, false},
-		{"wrong arch", embeddedUpdateProfile, embeddedUpdateProfile, "amd64", "x86_64", "aarch64_generic", true, false},
-		{"embedded amd64", embeddedUpdateProfile, embeddedUpdateProfile, "amd64", "x86_64", "x86_64", true, true},
-		{"embedded arm64", embeddedUpdateProfile, embeddedUpdateProfile, "arm64", "aarch64_generic", "aarch64_generic", true, true},
+		{"legacy amd64", "", "", "amd64", "x86_64", "x86_64", false},
+		{"legacy arm64", "", "", "arm64", "aarch64_generic", "aarch64_generic", false},
+		{"mislabeled legacy", embeddedUpdateProfile, "", "amd64", "x86_64", "x86_64", false},
+		{"unknown profile", "", "ackwrap-embedded-v2", "arm64", "aarch64_generic", "aarch64_generic", false},
+		{"wrong arch", "", embeddedUpdateProfile, "amd64", "x86_64", "aarch64_generic", false},
+		{"embedded amd64", "", embeddedUpdateProfile, "amd64", "x86_64", "x86_64", true},
+		{"embedded arm64", "", embeddedUpdateProfile, "arm64", "aarch64_generic", "aarch64_generic", true},
+		{"previous release with label", embeddedUpdateProfile, embeddedUpdateProfile, "amd64", "x86_64", "x86_64", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			const version = "1.0.10"
+			const version = "1.5.1"
 			control := fmt.Sprintf("Package: ackwrap\nVersion: %s-1\nArchitecture: %s\n", version, test.packageArch)
 			if test.marker != "" {
 				control += "X-Ackwrap-Runtime: " + test.marker + "\n"
@@ -82,9 +83,12 @@ func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"tag_name": "v" + version,
-					"assets": []appReleaseAsset{{
-						Name: "ackwrap_" + version + "-1_" + test.assetArch + ".ipk", Label: test.label,
-						Digest: digest, Size: int64(len(payload)), DownloadURL: "http://" + r.Host + "/asset.ipk",
+					"assets": []map[string]any{{
+						"name":                 "ackwrap_" + version + "-1_" + test.assetArch + ".ipk",
+						"label":                test.label,
+						"digest":               digest,
+						"size":                 len(payload),
+						"browser_download_url": "http://" + r.Host + "/asset.ipk",
 					}},
 				})
 			}))
@@ -133,7 +137,7 @@ func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
 			} else if !errors.Is(err, ErrAppUpdateUnsupported) {
 				t.Fatalf("unsafe update did not return unsupported: %v", err)
 			}
-			if (downloaded.Load() > 0) != test.downloads || launched != test.accepted || protected != test.accepted || nohupInstalled != test.accepted {
+			if downloaded.Load() != 1 || launched != test.accepted || protected != test.accepted || nohupInstalled != test.accepted {
 				t.Fatalf("unexpected side effects: downloads=%d dependency=%t protection=%t installer=%t", downloaded.Load(), nohupInstalled, protected, launched)
 			}
 		})

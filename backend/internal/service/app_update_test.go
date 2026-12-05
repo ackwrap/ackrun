@@ -69,7 +69,7 @@ func TestFetchLatestAppRelease(t *testing.T) {
 			t.Errorf("accept = %q", request.Header.Get("Accept"))
 		}
 		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","label":%q,"digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`, embeddedUpdateProfile)
+		fmt.Fprint(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`)
 	}))
 	defer server.Close()
 
@@ -78,12 +78,12 @@ func TestFetchLatestAppRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if release.Version != "1.2.3" || release.PublishedAt == "" || len(release.Assets) != 1 ||
-		release.Assets[0].Label != embeddedUpdateProfile {
+		release.Assets[0].Name != "ackwrap_1.2.3-1_x86_64.ipk" {
 		t.Fatalf("release = %+v", release)
 	}
 }
 
-func TestAppUpdateStatusRequiresCompatiblePackage(t *testing.T) {
+func TestAppUpdateStatusUsesOpenWrtFilenameAndDigest(t *testing.T) {
 	originalVersion := buildinfo.Version
 	buildinfo.Version = "1.0.0"
 	t.Cleanup(func() { buildinfo.Version = originalVersion })
@@ -104,15 +104,14 @@ func TestAppUpdateStatusRequiresCompatiblePackage(t *testing.T) {
 		service.goarch = goarch
 		name := "ackwrap_1.1.0-1_" + pkgarch + ".ipk"
 		for _, test := range []struct {
-			label, digest, message string
-			canInstall             bool
+			digest, message string
+			canInstall      bool
 		}{
-			{"", strings.Repeat("a", 64), "embedded-core package marker", false},
-			{embeddedUpdateProfile, strings.Repeat("x", 64), "valid SHA-256", false},
-			{embeddedUpdateProfile, strings.Repeat("a", 64), "available for automatic installation", true},
+			{strings.Repeat("x", 64), "valid SHA-256", false},
+			{strings.Repeat("a", 64), "available for automatic installation", true},
 		} {
 			release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{
-				Name: name, Label: test.label, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
+				Name: name, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
 			}}}
 			status := service.statusForRelease(release)
 			if !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {

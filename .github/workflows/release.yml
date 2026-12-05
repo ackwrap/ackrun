@@ -241,10 +241,13 @@ jobs:
           bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
           unauthenticated="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 http://127.0.0.1:18080/api/v1/runtime)"
           test "$unauthenticated" = 401
+          access_log="$RUNNER_TEMP/ackwrap-panel-access.log"
+          sudo launchctl debug system/com.ackwrap.service --stdout "$access_log"
+          sudo launchctl kickstart -k system/com.ackwrap.service
+          bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
           open -n -a /Applications/Ackwrap.app
           for attempt in $(seq 1 30); do
-            panel="$(pgrep -x Ackwrap | head -n 1 || true)"
-            if [ -n "$panel" ] && lsof -nP -a -p "$panel" -iTCP:18080 -sTCP:ESTABLISHED >/dev/null; then
+            if sudo grep -Eq '\[GIN\].*\|[[:space:]]+200[[:space:]]+\|.*GET[[:space:]]+"/api/v1/runtime"' "$access_log"; then
               echo 'The installed panel connected without an injected token'
               break
             fi
@@ -296,9 +299,9 @@ jobs:
           fi
           assets=(
             "dist/ackwrap-openwrt-amd64"
-            "dist/ackwrap_${VERSION}-1_x86_64.ipk#ackwrap-embedded-v1"
+            "dist/ackwrap_${VERSION}-1_x86_64.ipk"
             "dist/ackwrap-openwrt-arm64"
-            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk#ackwrap-embedded-v1"
+            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk"
             "dist/ackwrap_${VERSION}_windows_amd64.exe"
             "dist/ackwrap_${VERSION}_linux_amd64.deb"
             "dist/ackwrap_${VERSION}_linux_amd64.rpm"
@@ -306,7 +309,7 @@ jobs:
             "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
           for asset in "${assets[@]}"; do
-            [[ -s "${asset%%#*}" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
+            [[ -s "$asset" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
           release_flags=()
           if [[ "$VERSION" == *-* ]]; then
