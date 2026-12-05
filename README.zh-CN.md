@@ -34,7 +34,11 @@
 </p>
 
 <p align="center">
-  <img src="./image/desktop.zh-CN.png" width="100%" alt="Ackwrap 桌面端">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./image/desktop.zh-CN.png">
+    <source media="(prefers-color-scheme: light)" srcset="./image/desktop-light.zh-CN.png">
+    <img src="./image/desktop.zh-CN.png" width="100%" alt="Ackwrap 桌面端">
+  </picture>
 </p>
 
 Ackwrap 把远程订阅与本地导入转换成经过校验的 sing-box 运行时。Go 服务负责解析、过滤、持久化、配置生成、校验与核心控制；Vue 控制台保持轻量。桌面端在同一服务之上提供原生 Flutter 窗口与平台服务集成；OpenWrt 安装包将服务、LuCI 入口与 procd 集成打包进单个 IPK。
@@ -78,17 +82,25 @@ OpenWrt 安装包随 [GitHub Releases](https://github.com/ackwrap/ackrun/release
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./image/web-subscriptions.zh-CN.png"><img src="./image/web-subscriptions.zh-CN.png" width="100%" alt="Ackwrap Web 控制台订阅管理"></a><br>
+      <a href="./image/web-subscriptions.zh-CN.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-subscriptions.zh-CN.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-subscriptions-light.zh-CN.png">
+        <img src="./image/web-subscriptions.zh-CN.png" width="100%" alt="Ackwrap Web 控制台订阅管理">
+      </picture></a><br>
       <sub><strong>Web 控制台</strong> · 流量额度、到期时间、定时同步与本地导入</sub>
     </td>
     <td width="50%" align="center">
-      <a href="./image/web-rules.zh-CN.png"><img src="./image/web-rules.zh-CN.png" width="100%" alt="Ackwrap Web 控制台规则管理"></a><br>
+      <a href="./image/web-rules.zh-CN.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-rules.zh-CN.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-rules-light.zh-CN.png">
+        <img src="./image/web-rules.zh-CN.png" width="100%" alt="Ackwrap Web 控制台规则管理">
+      </picture></a><br>
       <sub><strong>Web 控制台</strong> · 路由规则、Geo 数据库与规则订阅</sub>
     </td>
   </tr>
 </table>
 
-<p align="center"><sub>桌面端：Windows、Linux、macOS；Web 控制台：OpenWrt 及任意浏览器。截图使用合成数据，不包含真实节点、订阅或地址。</sub></p>
+<p align="center"><sub>桌面端：Windows、Linux、macOS；Web 控制台：OpenWrt 及任意浏览器。亮色/暗色截图跟随系统主题自动切换。截图使用合成数据，不包含真实节点、订阅或地址。</sub></p>
 
 ## 功能
 

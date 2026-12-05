@@ -34,7 +34,11 @@
 </p>
 
 <p align="center">
-  <img src="./image/desktop.png" width="100%" alt="Ackwrap desktop app">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./image/desktop.png">
+    <source media="(prefers-color-scheme: light)" srcset="./image/desktop-light.png">
+    <img src="./image/desktop.png" width="100%" alt="Ackwrap desktop app">
+  </picture>
 </p>
 
 Ackwrap turns remote subscriptions and local imports into a validated sing-box runtime. The Go service owns parsing, filtering, persistence, configuration generation, validation, and core control; the Vue console stays thin. Desktop builds pair the same service with a native Flutter window and platform service integration. The OpenWrt package bundles the service, LuCI entry, and procd integration in a single IPK.
@@ -78,17 +82,25 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./image/web-subscriptions.png"><img src="./image/web-subscriptions.png" width="100%" alt="Ackwrap web console subscriptions"></a><br>
+      <a href="./image/web-subscriptions.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-subscriptions.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-subscriptions-light.png">
+        <img src="./image/web-subscriptions.png" width="100%" alt="Ackwrap web console subscriptions">
+      </picture></a><br>
       <sub><strong>Web console</strong> · quotas, expiry, scheduled sync, and subscription imports</sub>
     </td>
     <td width="50%" align="center">
-      <a href="./image/web-rules.png"><img src="./image/web-rules.png" width="100%" alt="Ackwrap web console routing rules"></a><br>
+      <a href="./image/web-rules.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-rules.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-rules-light.png">
+        <img src="./image/web-rules.png" width="100%" alt="Ackwrap web console routing rules">
+      </picture></a><br>
       <sub><strong>Web console</strong> · routing rules, Geo databases, and rule subscriptions</sub>
     </td>
   </tr>
 </table>
 
-<p align="center"><sub>Desktop app: Windows, Linux, and macOS. Web console: OpenWrt and any browser. Screenshots use synthetic data; no real nodes, subscriptions, or addresses are shown.</sub></p>
+<p align="center"><sub>Desktop app: Windows, Linux, and macOS. Web console: OpenWrt and any browser. Light and dark screenshots follow your system theme. Synthetic data only; no real nodes, subscriptions, or addresses are shown.</sub></p>
 
 ## Features
 
