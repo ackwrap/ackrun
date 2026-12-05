@@ -12,7 +12,7 @@ import (
 
 func RegisterAckTierTrustedNodeRoutes(r *gin.Engine, node *service.AckTierTrustedNodeService) {
 	h := handler.NewAckTierTrustedNodeHandler(node)
-	group := r.Group("/api/v1/acktier/trusted-node", requireAckTierSignerAccess)
+	group := r.Group("/api/v1/acktier/trusted-node", requireAckTierSignerAccess(node != nil))
 	group.GET("", h.Status)
 	if node == nil {
 		return
@@ -27,14 +27,17 @@ func RegisterAckTierTrustedNodeRoutes(r *gin.Engine, node *service.AckTierTruste
 	group.POST("/keys/revoke", h.RevokeKey)
 }
 
-func requireAckTierSignerAccess(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	c.Header("Cross-Origin-Resource-Policy", "same-origin")
-	if c.GetBool(apiTokenVerified) ||
-		isLoopbackHost(c.Request.Host) && isLoopbackHost(c.Request.RemoteAddr) {
-		return
+func requireAckTierSignerAccess(supported bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Header("Cross-Origin-Resource-Policy", "same-origin")
+		if c.GetBool(apiTokenVerified) ||
+			isLoopbackHost(c.Request.Host) && isLoopbackHost(c.Request.RemoteAddr) {
+			return
+		}
+		apiresponse.AbortJSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
+			Code: "ACKTIER_TRUSTED_NODE_FORBIDDEN", Message: "Trusted node management requires an authenticated management session or local access",
+			Details: gin.H{"supported": supported},
+		}})
 	}
-	apiresponse.AbortJSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
-		Code: "ACKTIER_TRUSTED_NODE_FORBIDDEN", Message: "Trusted node management requires an authenticated management session or local access",
-	}})
 }

@@ -19,7 +19,7 @@ export function getAckTierTrustedNodeStatus() {
 
 export function ackTierTrustedNodeBridge(
   locale: Locale,
-  onPaired: () => void,
+  onPaired: (serverUrl: string) => Promise<string>,
 ): Pick<
   AckTierBridge,
   | "trustedStatus"
@@ -55,8 +55,8 @@ export function ackTierTrustedNodeBridge(
     trustedStatus: getAckTierTrustedNodeStatus,
     trustedPair: async (code, serverUrl) => {
       const result = await action("/pair", "POST", { code, serverUrl });
-      if (result.ok) onPaired();
-      return result;
+      if (!result.ok) return result;
+      return { ...result, message: await onPaired(serverUrl) };
     },
     trustedApply: (policyJson, validFor, _serverUrl, expectedVersion) =>
       action("/policy", "PUT", {
