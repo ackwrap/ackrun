@@ -24,7 +24,7 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 	svc.mu.Lock()
 	run := svc.readyEmbeddedRunLocked()
 	svc.mu.Unlock()
-	if run == nil || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) {
+	if run == nil || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
 		return false, nil
 	}
 	unchanged := false

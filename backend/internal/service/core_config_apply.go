@@ -10,8 +10,9 @@ import (
 )
 
 type coreLaunchConfig struct {
-	snapshot *coreConfigSnapshot
-	network  activeTUNState
+	snapshot    *coreConfigSnapshot
+	runtimeData []byte
+	network     activeTUNState
 	// A verified transition guard must remain installed while a wider
 	// persistent policy is in use. Only an explicit publication (or its
 	// rollback) can authorize narrowing it after readiness.
@@ -75,6 +76,14 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	if snapshot.Manifest != nil {
 		snapshot.Manifest.Digest = coreConfigDigest(data)
 	}
+	data, err = svc.configureOpenWrtIPv6TUNRoutes(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	return svc.validateCoreLaunch(snapshot, data)
+}
+
+func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data []byte) (*coreLaunchConfig, error) {
 	if err := checkEmbeddedConfig(svc.embeddedCore, data); err != nil {
 		return nil, err
 	}
@@ -95,7 +104,7 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	if snapshot.Manifest != nil {
 		state.DeviceSources = snapshot.Manifest.Sources
 	}
-	plan := &coreLaunchConfig{snapshot: snapshot, network: state, switchProtection: snapshot.NarrowAfterStart}
+	plan := &coreLaunchConfig{snapshot: snapshot, runtimeData: data, network: state, switchProtection: snapshot.NarrowAfterStart}
 	if _, err := svc.validateDeviceConfig(plan); err != nil {
 		return nil, err
 	}

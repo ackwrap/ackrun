@@ -187,7 +187,7 @@ func (svc *SingboxService) syncStartedCore(started *coreStartResult, plan *coreL
 		}
 	}
 	if err := svc.withNetworkLifecycleLock(func() error {
-		return svc.maintainLocalTrafficProtection(plan.snapshot.Data, true)
+		return svc.maintainLocalTrafficProtection(plan.runtimeData, true)
 	}); err != nil {
 		return svc.failStartup(err, "local traffic protection failed")
 	}
@@ -401,7 +401,7 @@ func (svc *SingboxService) start(plan *coreLaunchConfig) (*coreStartResult, erro
 	if err := svc.verifyCoreProtection(plan); err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(fmt.Errorf("Device protection startup verification failed: %w", err))
 	}
-	if err := svc.maintainLocalTrafficProtection(plan.snapshot.Data, false); err != nil {
+	if err := svc.maintainLocalTrafficProtection(plan.runtimeData, false); err != nil {
 		return nil, svc.reportEmbeddedFailureLocked(err)
 	}
 	started, err := svc.startEmbeddedLocked(plan, releaseEmbeddedLease)
@@ -659,7 +659,7 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 		if err := svc.verifyCoreProtection(plan); err != nil {
 			return err
 		}
-		if err := svc.maintainLocalTrafficProtection(plan.snapshot.Data, false); err != nil {
+		if err := svc.maintainLocalTrafficProtection(plan.runtimeData, false); err != nil {
 			return err
 		}
 		return svc.protectCoreTransition(plan.network)
@@ -668,8 +668,10 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 	}
 	svc.mu.Lock()
 	var previous *coreConfigSnapshot
+	var previousData []byte
 	if svc.embeddedRun != nil {
 		previous = svc.embeddedRun.snapshot
+		previousData = svc.embeddedRun.config
 	}
 	svc.mu.Unlock()
 	if plan.retainDNSMasq {
@@ -696,7 +698,7 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 		// an unrelated interrupted transition.
 		rollback.NarrowAfterStart = true
 	}
-	return svc.restoreEmbeddedConfig(&rollback, err)
+	return svc.restoreEmbeddedConfig(&rollback, previousData, err)
 }
 
 func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
@@ -704,7 +706,7 @@ func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return plan.snapshot.Data, nil
+	return plan.runtimeData, nil
 }
 
 func (svc *SingboxService) checkConfig(path string) error {

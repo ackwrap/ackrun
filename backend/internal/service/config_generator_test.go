@@ -1855,6 +1855,7 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 		{Type: "process_name", Value: "mesh-agent"},
 		{Type: "interface", Value: "mesh-tun"},
 		{Type: "ip_cidr", Value: "10.20.0.0/16"},
+		{Type: "ip_cidr", Value: "fd42:1234:5678:9::/64"},
 		{Type: "source_ip_cidr", Value: "192.168.50.0/24"},
 		{Type: "domain_suffix", Value: "mesh.example"},
 	}}); err != nil {
@@ -1873,7 +1874,8 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 			break
 		}
 	}
-	if tun == nil || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") {
+	if tun == nil || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") ||
+		!stringListContains(tun["route_exclude_address"], "fd42:1234:5678:9::/64") {
 		t.Fatalf("TUN bypass settings missing: %+v", tun)
 	}
 	if hasInterface := stringListContains(tun["exclude_interface"], "mesh-tun"); hasInterface != (runtime.GOOS == "linux") {

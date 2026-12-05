@@ -141,7 +141,7 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 		return nil, err
 	}
 	retainedDNSMasq := plan.retainDNSMasq && dnsmasqTakeover
-	run, err := newEmbeddedRun(svc.embeddedCore, plan.snapshot.Data, func(level, line string) {
+	run, err := newEmbeddedRun(svc.embeddedCore, plan.runtimeData, func(level, line string) {
 		entry := svc.coreLogs.Append(level, time.Now().UnixMilli(), line)
 		svc.realtime.Broadcast("core.log", entry)
 	})
@@ -316,8 +316,8 @@ func (svc *SingboxService) cleanupStoppedCore(lockErr error, options stoppedStat
 	return svc.recoverStoppedState(options)
 }
 
-func (svc *SingboxService) restoreEmbeddedConfig(previous *coreConfigSnapshot, reloadErr error) (*model.ActionResponse, error) {
-	plan, restoreErr := svc.checkCoreLaunch(previous)
+func (svc *SingboxService) restoreEmbeddedConfig(previous *coreConfigSnapshot, previousData []byte, reloadErr error) (*model.ActionResponse, error) {
+	plan, restoreErr := svc.validateCoreLaunch(previous, previousData)
 	if restoreErr == nil {
 		_, restoreErr = svc.startAndSync(plan)
 	}
