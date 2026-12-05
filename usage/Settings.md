@@ -1,69 +1,75 @@
-# Settings
+<p align="center">
+  <strong>English</strong> &middot; <a href="./Settings.zh-CN.md">简体中文</a>
+</p>
 
-The Settings page includes General, Traffic Exclusions, Experimental Features, and Check for Updates.
+# 7. Settings (All 6 Tabs Explained)
 
-## General
+---
 
-General settings cover connectivity test URLs, the URLTest interval for node and strategy groups, the GeoIP provider, and NTP synchronization.
+## 1. General (`#general`)
 
-### Connectivity Tests
+![Ackwrap general settings view](../image/web-settings.png)
 
-Add, edit, or disable HTTP and HTTPS test URLs and set the global interval. These settings apply to automatic URLTest, background health checks, and strategy group tests on the control panel. Keep at least one stable, reachable HTTP or HTTPS URL.
+> Light theme preview: [Light theme screenshot](../image/web-settings-light.png)
 
-### GeoIP Provider
+| Section | Defaults | Purpose & Recommendation |
+| --- | --- | --- |
+| **Language** | `Simplified Chinese` / `English` | Saved on backend (WebUI) or locally + tray labels (Desktop) |
+| **Connectivity Test** | `http://www.gstatic.com/generate_204`, `300s` (`60`–`3600`s) | Shared by Node Groups, Strategy URLTest, and background checks; add/toggle custom HTTPS URLs |
+| **GeoIP Providers** | 6 built-in (`ipapi.is`, `IP.SB`, `IPInfo`, etc.) | Used by Node **Exit IP** and **Traceroute**; custom HTTPS endpoints queried directly by backend |
+| **NTP Time Sync** | Enabled: `time.apple.com:123`, `30m`, `direct` | **Keep enabled!** VLESS REALITY & TLS fail immediately if system clock drifts |
+| **Core & Geo Settings** | Auto-start Core on; Geo source `SagerNet` | Auto-launch on boot; choose `SagerNet` or `Loyalsoldier` (auto-falls back when categories lack) |
 
-The GeoIP provider supplies location information for exit IP lookups and route traces. Ackwrap includes a default provider.
+---
 
-To configure a custom provider, enter an HTTPS URL and map its JSON fields. The backend connects directly to the provider. Use a trusted endpoint and keep any credentials embedded in its URL private.
+## 2. Network & Firewall (`#network`, OpenWrt Transparent Proxy)
 
-### NTP Synchronization
+![Ackwrap OpenWrt network and firewall settings view](../image/web-settings-network.png)
 
-NTP keeps the internal sing-box clock accurate. Enable it for Reality, VLESS-XTLS, and TLS certificate validation.
+Designed for **OpenWrt / Linux routers** (read-only status reference on Windows/macOS):
+- **TUN & dnsmasq Local Verification**: Live check for `tun0` and `dnsmasq` DNS hijacking.
+- **Take over dnsmasq** (enabled by default in TUN / TUN+Mixed; stop core to toggle): Ensures LAN clients and Docker containers route DNS through `sing-box`; restores `dnsmasq` automatically on stop.
+- **Real IP Ping Direct** (off by default; stop core to toggle): Lets real IPv4/IPv6 ICMP ping bypass TUN (device rules still take precedence; FakeIP excluded).
+- **Persistent Device Anti-Leak (`fw4`)**: Writes persistent firewall rules (`/etc/ackwrap-protection/guard.nft`) blocking WAN leaks from protected devices even when the core or service stops. Required for MAC device rules; requires Rule mode, TUN/TUN+Mixed, and disabling software/hardware flow offloading. Includes **Re-apply Protection** and **Clear Residual Protection**.
 
-Changes take effect the next time you generate a configuration. Common settings include the NTP server, port, synchronization interval, and outbound strategy.
+---
 
-## Traffic Exclusions
+## 3. Traffic Exclusions (`#bypass`)
 
-Use traffic exclusions to connect directly for selected processes, network interfaces, source or destination addresses, and domain suffixes.
+![Ackwrap traffic exclusions settings view](../image/web-settings-bypass.png)
 
-- Process name.
-- Network interface.
-- Destination IP address or CIDR.
-- Source IP address or CIDR.
-- Domain suffix.
+Bypass transparent proxy across **5 types**: `process_name`, `interface`, `ip_cidr`, `source_ip_cidr`, and `domain_suffix`.
+- **Built-in Anti-Loop Protection**: Automatically excludes `ackwrap` itself, enabled node server IPs/domains, and `AckTier` mesh interfaces.
+- **Default Pre-populated Rules**: `easytier-core`, `easytier-tun`, and private CIDRs `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`.
+- *Note: Stop core before editing `interface` exclusions; MAC device rules cannot coexist with interface or source IP exclusions.*
 
-Common uses include excluding local subnets, a virtual interface, or a networking tool such as EasyTier. Select **Save Traffic Exclusions** to update the configuration.
+---
 
-Keep exclusions as narrow as possible. A broad subnet can bypass proxying or DNS rules for unintended traffic.
+## 4. Experimental (`#experimental`)
 
-## Experimental Features
+![Ackwrap experimental settings view](../image/web-settings-experimental.png)
 
-Experimental features include the Clash API, external dashboards, and cache files.
+- **Clash API**: Strictly bound to **`127.0.0.1`** (default port `9090`, optional 32-char secret; **never use reserved port `9097`**).
+- **Cache File (`cache_file`)**: Persist FakeIP mappings (`store_fakeip`) and full DNS cache (`store_dns`) to `cache.db` across restarts (both enabled by default).
 
-### Clash API and External Dashboards
+---
 
-To use a dashboard such as MetaCubeXD, Yacd-meta, or Zashboard:
+## 5. Check for Updates (`#update`)
 
-1. Select the dashboard from the dropdown.
-2. If needed, select **Install Dashboard**.
-3. Set the Clash API port and secret. Use **Generate Random Secret** to create a secret.
-4. Save the settings and wait for the configuration to apply.
-5. Select **Open Dashboard**.
+Checks GitHub releases and performs in-place OpenWrt IPK upgrades (updating WebUI, Go backend, and embedded `sing-box` together). Choose direct downloads or acceleration mirrors (`gh-proxy.com`, `ghproxy.vip`, `ghfast.top`, or custom URL).
 
-Treat the dashboard URL as a credential because it can include connection settings and the API secret. Keep it out of public chats, screenshots, and support tickets.
+---
 
-### Cache Files
+## 6. MCP (`#mcp` — Application MCP)
 
-Cache files preserve FakeIP mappings and the complete DNS cache across restarts. The default setting keeps caching enabled.
+![Ackwrap Application MCP settings view](../image/web-settings-mcp.png)
 
-## Check for Updates
+Disabled by default; generates a one-time Bearer token for direct local/LAN AI clients at `/mcp` (Streamable HTTP). Strictly rejects reverse-proxy headers, non-LAN peers, management tokens, and browser cookies. See [Application MCP](Mcp.md).
 
-Check the Ackwrap package version, configure download acceleration, and install updates. The web interface, backend, and embedded sing-box are updated together.
+---
 
-Before updating:
-
-- Back up the Ackwrap data directory, including the database, configurations, and applied configuration snapshot.
-- Wait for important synchronization tasks to finish.
-- Note the current operating mode. The management service restarts briefly and attempts to restore a previously running core.
-
-Download options include direct access, GitHub acceleration, and a custom mirror. Use a trusted, reachable mirror if you configure one.
+<p align="center">
+  <a href="./ConfigurationAndMonitoring.md">&larr; Prev: 6. Configuration &amp; Logs</a> &middot;
+  <a href="./UsageGuide.md">Index</a> &middot;
+  <a href="./AdvancedTools.md">Next: 8. Advanced Tools &amp; Platform Differences &rarr;</a>
+</p>

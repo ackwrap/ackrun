@@ -1,35 +1,99 @@
-# Subscriptions and Nodes
+<p align="center">
+  <strong>English</strong> &middot; <a href="./SubscriptionsAndNodes.zh-CN.md">简体中文</a>
+</p>
 
-## Subscriptions
+# 3. Subscriptions & Node List
 
-Select **+** and enter a name, subscription URL, User-Agent, sync schedule, sync time, and timeout. Use the provider's recommended User-Agent or start with the default. Scheduling supports Off, Daily, Weekly, and Monthly.
+Learn how to add remote subscriptions, paste local URIs/configs, check supported protocols, filter out spam notices with regex, test latency, and diagnose exit IPs.
 
-Ackwrap accepts sing-box JSON, Clash YAML, Base64 URI lists, and plain URI lists. Saving normally triggers an initial sync. Refresh a subscription from its row or select **Sync All Subscriptions**. Select the node count to open its node list.
+---
 
-Sync status and errors appear in the subscription row. Ackwrap replaces a subscription's nodes only after parsing succeeds and at least one node remains after filtering.
+## Subscriptions (`Subscriptions`)
 
-### Manual Import
+![Ackwrap subscriptions view](../image/web-subscriptions.png)
 
-Under **Local Subscription Import**, paste a URI list, Base64 URI list, Clash YAML, or sing-box JSON. Select **Preview Nodes**, inspect names, counts, and JSON or YAML details, then select **Import Nodes**. Ackwrap adds or updates nodes in the local source by stable UID. Keep node URIs and their credentials private.
+> Light theme preview: [Light theme screenshot](../image/web-subscriptions-light.png)
 
-### Node Filters
+### Adding & Syncing Remote Subscriptions
 
-Backend filters apply during synchronization and manual imports. Match all fields, node name, protocol, server address, raw content, or parsed JSON. An enabled regular expression excludes matching nodes. For example, use `expired` in the node name field to exclude names containing that word. To include a region, use a node list filter or a group with an inclusion keyword. Test new patterns on one subscription. If all nodes are excluded, the sync fails and preserves the previous nodes.
+Click **`+`** and fill in:
 
-## Nodes
+| Field | Purpose | Recommendation |
+| --- | --- | --- |
+| **Name** | Display label for this source | e.g. `Aurora Relay` |
+| **URL** | Remote subscription `https://...` link | Paste cleanly with no trailing spaces |
+| **User-Agent** | Sent while fetching the subscription | Keep `clash-meta/2.4.0` unless your provider requires another preset or custom UA |
+| **Sync Schedule** | `Off`, `Daily`, `Weekly`, or `Monthly` + time | Pick `Daily` at an off-peak hour |
+| **Timeout (sec)** | Request timeout (`5`–`300`s) | Default `60`s (increase to `120`s for huge lists) |
 
-Filter by protocol, subscription, status, enabled state, or preference. Search by name, address, or UID. Counts come from backend statistics, and changing filters reloads the list.
+- Click any row's **Node Count** badge to jump straight to that subscription's nodes.
+- **Zero-loss error safety**: If a sync fails or returns zero nodes, Ackwrap shows the error message and **preserves your existing nodes**.
 
-Enabled nodes participate in configuration generation. Disabled nodes stay in the database. Preferred status is a management and filtering label. Prefer disabling nodes you plan to exclude across syncs. Sync can reintroduce a deleted node, while disabled status follows the stable UID.
+---
 
-### Latency Tests
+### Local / Manual Import
 
-Select a node's latency or select multiple nodes and use **Test Nodes**. TCP tests measure connection time. UDP and QUIC protocols such as Hysteria, Hysteria2, TUIC, and WireGuard use loaded sing-box outbounds. If an outbound is missing, generate and apply a configuration, start the core, and try again. Latency measures reachability and provides limited evidence about authentication, TLS, Reality, or download throughput.
+When you only have individual share URIs or config snippets, click **Import Local Subscription**:
 
-### Batch Actions
+![Ackwrap local import modal with live preview](../image/web-subscriptions-import.png)
 
-Add flags inferred from node names, rename nodes using prefixes, suffixes, replacements, or one name per line, change preferred status, enable or disable nodes, or delete selected nodes. Confirm that deleted nodes are no longer needed. Custom names and flags survive subscription sync.
+1. Paste into the left box — Ackwrap auto-detects **4 formats**: **sing-box JSON** (`outbounds`/`endpoints` incl. `detour`), **Clash YAML** (`proxies`/`proxy-groups` incl. `dialer-proxy`), **Base64 URI lists**, and **Plain text URI lists** (one URI per line, `#` comments ignored).
+2. The right panel parses up to 50 nodes live with inferred flags; click any item's eye icon to inspect **JSON / YAML**.
+3. Click **Import** — manual nodes live under **`Local Node Source`** (`manual://local`) and update cleanly by stable UID on re-import.
 
-### Route Trace and Exit IP
+---
 
-**Route Trace** shows the network hops from the Ackwrap host to the node server. **Exit IP** contacts a probe service through the selected node and shows the node address and observed exit address. The backend can probe a disabled node with the main core stopped by opening and closing a temporary outbound. NAT, relays, and anycast can cause the two addresses to differ.
+### Supported Protocols (15) & Unsupported Types
+
+| Protocol | URI Scheme | Notes |
+| --- | --- | --- |
+| `vless` | `vless://` | `none` / `tls` / `reality`, `flow`, and Ackwrap VLESS `encryption` |
+| `vmess` | `vmess://` | TCP/WS/gRPC transports & TLS |
+| `trojan` | `trojan://` | TLS & transports |
+| `shadowsocks` | `ss://` | `udp_over_tcp` & SIP003 plugins |
+| `hysteria` / `hysteria2` | `hysteria://`, `hy2://`, `hysteria2://` | Supports port hopping (`server_ports`) |
+| `tuic` | `tuic://` | TUIC v5 & congestion control |
+| `anytls` | `anytls://` | Modern multiplexed TLS proxy |
+| `naive` | `naive://`, `naive+https://`, `naive+http://` | Cronet statically linked on OpenWrt |
+| `snell` | `snell://` | Standard Snell support |
+| `ssr` | `ssr://` | Embedded core supports UDP domain |
+| `wireguard` | `wireguard://`, `wg://` | Also supports sing-box JSON `endpoints` |
+| `ssh` | `ssh://` | Defaults port to `22` when omitted |
+| `socks` | `socks://`, `socks5://`, `socks4://`, `socks4a://` | Standard SOCKS |
+| `http` | `http://`, `https://` | HTTP proxy |
+
+> **Unsupported as remote subscription nodes**: `mieru` (not bundled), `shadowtls` (transport tunnel), `tor`, `openconnect`, `openvpn`, `tailscale`, and internal outbounds (`direct`, `block`, `selector`, etc.).
+
+---
+
+### Recipe: Auto-Strip Info/Spam Rows with Node Filters
+
+In the bottom **Node Filter Rules** section on **Subscriptions**, click **`+ Add Rule`** using Go regex:
+- **Target field**: `name` (or `all`, `type`, `server`, `raw`, `raw_json`).
+- **Example regex**: `Traffic|Expire|Website|Remaining|Notice|Portal`.
+- Enable and sync once — matching notice rows are stripped automatically on every future sync and import.
+
+---
+
+## Node List (`Nodes #nodes`)
+
+![Ackwrap node list view](../image/web-nodes.png)
+
+> Light theme preview: [Light theme screenshot](../image/web-nodes-light.png)
+
+- **Facet Chips & Filters**: Click protocol or subscription chips (totals come from the entire pool, independent of pagination) or filter by keyword, status, enabled, and preferred.
+- **TCPing vs. Core Latency**: **Test Nodes** runs fast **TCPing** handshakes to catch unreachable hosts; use [Control Panel → Policy Groups Workbench](ControlPanel.md#connections-table--built-in-policy-groups-workbench) for true HTTP proxy latency.
+- **Enabled & Preferred**: Custom node names, `Enabled`, and `Preferred` stars persist across subscription resyncs.
+- **Batch Actions**: **Batch Share** (batches of 5 with secret warning), **Add Emoji**, **Batch Rename** (prefix, suffix, find & replace, or line-by-line), **Manage Preferred**, **Enable/Disable**, and **Delete**.
+- **Per-Node Diagnostics**:
+  - **Exit IP**: Embedded core dials Cloudflare Trace through that single node (without touching active groups) and compares **Entry IP vs. Actual Exit IP** (`Consistent` / `Different`) to spot relay/transit nodes, with stage diagnostics & optional GeoIP details.
+  - **Traceroute**: Live WebSocket ICMP traceroute (3 probes/hop; Geo API defaults to **Off** for privacy; Windows requires Admin privileges for raw ICMP).
+  - **Details**: Inspect formatted `raw_json` and copy the single-node share URI.
+
+---
+
+<p align="center">
+  <a href="./ControlPanel.md">&larr; Prev: 2. Control Panel</a> &middot;
+  <a href="./UsageGuide.md">Index</a> &middot;
+  <a href="./StrategyGroups.md">Next: 4. Node Groups &amp; Proxy Strategies &rarr;</a>
+</p>

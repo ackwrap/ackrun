@@ -1,73 +1,72 @@
-# Troubleshooting and Maintenance
+<p align="center">
+  <strong>English</strong> &middot; <a href="./TroubleshootingAndMaintenance.zh-CN.md">简体中文</a>
+</p>
 
-## Common Problems
+# 9. Troubleshooting & Recovery
 
-### The updater still offers to install sing-box
+---
 
-Embedded builds update the whole Ackwrap package. Check the installed Ackwrap version and reload the web interface to confirm that you are using the embedded build.
+## 12 Common Issues (Symptom → Cause → Fix)
 
-### No Configuration
+| Symptom | Cause | Quick Fix |
+| --- | --- | --- |
+| **1. Rule or strategy edit didn't change traffic** | Rule/strategy edits are saved as drafts | Open **[Config generation](ConfigurationAndMonitoring.md) → Save**, then **[Control Panel](ControlPanel.md) → Reload Configuration** |
+| **2. Mode switches are locked (padlock icon)** | Core is currently running | Click `... → Stop Core`, change mode, then click **Start Core** |
+| **3. Chrome fails to load sites in TUN mode** | Local Network Access flag blocks TUN/FakeIP | Open `chrome://flags/#local-network-access-check`, set to **Disabled**, restart Chrome ([FakeIP QA](qa/fakeip.md)) |
+| **4. OpenWrt Docker containers cannot use proxy** | `dnsmasq` takeover disabled | Enable **Take over dnsmasq** in **[Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)** |
+| **5. Closing Desktop window didn't stop proxy** | Window hides to tray; background service keeps core running | Click **Stop Core** in Dashboard or system tray menu |
+| **6. Router admin page / NAS unreachable with FakeIP** | Missing Real IP Exceptions | Open **DNS → Real IP exception → Add Common Exception Preset** (14 LAN suffixes), save & reload |
+| **7. VLESS REALITY / TLS nodes time out** | System clock drift | Verify **NTP Time Sync** is enabled under **[Settings → General](Settings.md#1-general-general)** |
+| **8. Port conflict (`address already in use`)** | Port `8080`/`18080`, `7890`, or `9090` occupied | Change port in UCI / Config generation / Experimental (**never use `9097`**) |
+| **9. Subscription sync failed—did I lose my nodes?** | Provider URL unreachable or invalid | **No**—existing nodes stay preserved while the error is reported |
+| **10. Persistent Anti-Leak locked out a LAN device** | Core stopped, flow offloading on, or bound node down | Disable router Flow Offloading; use `network-repair --force-reset` below if emergency access is needed |
+| **11. Desktop app cannot connect / asks for token** | Missing management token in Desktop settings | Run `ackwrap service-token` as Admin/root and paste into **Settings → Connection Settings** |
+| **12. Config validation says `invalid public_key` or unsupported protocol** | Broken imported node or excluded protocol (`mieru`, etc.) | Disable that node in **Nodes**, regenerate, and save |
 
-Generate the default configuration in the control panel or generate and apply a full configuration in **Configuration Generator**.
+---
 
-### Subscription sync fails
+## Emergency Network Repair (`network-repair`)
 
-Check whether the subscription URL is reachable, the User-Agent matches provider requirements, the timeout is adequate, the response contains nodes, at least one node passes filtering, and HTTPS works. Failed syncs preserve existing nodes. Correct the settings and retry.
+All repair commands **preserve your subscriptions, nodes, rules, and database**:
 
-### All nodes are unavailable
+- **OpenWrt**:
+  - Open **LuCI → Services → Ackwrap → Network Repair** (`Force Repair` clears residual sing-box nftables, fw4 includes, policy rules, and table 2022 while preserving persistent device anti-leak).
+  - If Persistent Device Anti-Leak locked out a device, use **Force Reset** (`/etc/init.d/ackwrap network_repair --force-reset`), which also removes `/etc/ackwrap-protection/guard.nft`.
+- **Linux**:
+  ```sh
+  sudo systemctl stop ackwrap
+  sudo /usr/bin/ackwrap network-repair --force
+  ```
+- **macOS**:
+  ```sh
+  sudo launchctl bootout system/com.ackwrap.service
+  sudo "/Library/Ackwrap/ackwrap" network-repair --force
+  ```
+  *(Replace `--force` with `--force-reset` to also clear saved device anti-leak rules.)*
 
-Check whether nodes are enabled, whether protocol authentication succeeds beyond TCP reachability, and whether UDP or QUIC nodes are in the applied configuration. Check core status, proxy mode, and configuration validation.
+---
 
-### Configuration validation fails
+## Backups & Cold Migration
 
-Read the validation error and **Logs > Ackwrap Application Logs**. Check recently added nodes, rules, DNS servers, or strategy groups. Temporarily disable recent additions and regenerate. If needed, select a previously validated configuration in the control panel and reload it. Validation runs on a temporary file and preserves the previous configuration on failure.
+### Daily Automatic Backups
+Before applying or restoring configs, Ackwrap saves a deduplicated daily backup under `<dataDir>/config/backup/<name>.YYYYMMDD.bak.json` (`0600`). Desktop users can restore directly from the Configuration page's **Backup / Restore** dialog.
 
-### TUN fails to start
+### Files to Back Up Before Migrating
+Stop the service and core first, then copy from `<dataDir>` ([Chapter 1: Data Directories](GettingStarted.md#platform-ports-services--data-directories)):
 
-Check root privileges or network capabilities, TUN support, routing and nftables permissions, and kernel-matched NFQUEUE modules on OpenWrt. Check for overlapping LAN, Docker, or VPN subnets and conflicting routes or firewall rules. Review capture and protection status under **Settings > Network and Firewall**. For browser-only testing, try Mixed mode with an HTTP or SOCKS5 proxy.
+| Path | Contents | Required? |
+| --- | --- | --- |
+| **`ackwrap.db`** | Subscriptions, nodes, groups, rules, DNS, settings, SSH hosts | **Yes** |
+| **`config/`** | Active configs, `.active-config`, and `config/backup/` | **Yes** |
+| **`.applied-core-config`** | Active runtime snapshot & policy manifest | **Yes** |
+| **`.ssh-secrets-key`** | **Master key decrypting saved SSH passwords & keys** | **Yes if using SSH** |
+| `/etc/ackwrap-protection/guard.nft` | OpenWrt persistent anti-leak firewall guard | OpenWrt anti-leak only |
 
-### The browser cannot connect in Mixed mode
+> `cache.db`, `rules/`, `geo/`, and `downloads/` regenerate automatically and do not need manual backup.
 
-Use the Ackwrap host address, usually `127.0.0.1` for a local connection, and the Mixed port shown in runtime statistics. Try SOCKS5 if HTTP fails. Generate and apply a configuration after changing the address or port.
+---
 
-### Runtime statistics are empty
-
-Check the embedded core status and logs. For an external Clash dashboard, check its Clash API listener and secret.
-
-### The page stays on Connecting
-
-Reload the page and check WebSocket Upgrade support in the reverse proxy, API token authentication, and client network restrictions. After refresh, check the REST-backed status to see whether the operation completed. Some pages poll when WebSocket is unavailable.
-
-### Chrome has connectivity problems with TUN
-
-If Chrome fails to load pages or images while other browsers work, see the [FakeIP FAQ](qa/fakeip.md).
-
-## Backup
-
-Back up the data directory, especially `ackwrap.db`, `config/`, and the `.applied-core-config` snapshot. The `rules/` and `geo/` caches can be recreated by synchronization. On OpenWrt, the default data directory is `/etc/ackwrap`.
-
-## Restore
-
-Stop Ackwrap and its embedded core before restoring files to avoid concurrent writes. Start Ackwrap and validate the current configuration afterward.
-
-## Upgrade
-
-1. Back up the data directory.
-2. Record the Ackwrap and core versions, inbound mode, and proxy mode.
-3. Update the whole package from the control panel, LuCI, or `opkg`.
-4. Check the management service and core status and review application logs for migration errors.
-
-## Browser-Only Setup
-
-1. Install Ackwrap and generate the default configuration.
-2. Add and synchronize a subscription.
-3. Test nodes and keep working nodes enabled.
-4. Generate and save a configuration, then select **Reload Configuration**.
-5. Select **Mixed** and **Rule** modes, then start the core.
-6. Enter the Mixed address and port in the browser.
-
-Verify Mixed mode before moving to TUN or TUN + Mixed. This helps isolate subscription, configuration, core, and system routing issues.
-
-## Security
-
-Keep subscription links, node connection details, API tokens, Clash secrets, and external dashboard URLs private. Restrict management and proxy ports to trusted networks. Prefer a VPN, SSH tunnel, or HTTPS for remote access. Back up configurations before changes and review prompts and logs before repeating a risky operation.
+<p align="center">
+  <a href="./AdvancedTools.md">&larr; Prev: 8. Advanced Tools</a> &middot;
+  <a href="./UsageGuide.md">Index</a>
+</p>

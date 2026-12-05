@@ -1,79 +1,58 @@
-# Configuration and Monitoring
+<p align="center">
+  <strong>English</strong> &middot; <a href="./ConfigurationAndMonitoring.zh-CN.md">简体中文</a>
+</p>
 
-## Configuration Generation
+# 6. Configuration Generation & Logs
 
-The configuration generator assembles a complete sing-box configuration from the following settings and records.
+Turn your subscriptions, rules, and DNS settings into a validated `sing-box` config here, and inspect live Core & App logs when troubleshooting.
 
-- Operating mode and proxy mode.
-- Subscriptions and enabled nodes.
-- Node groups and strategy groups.
-- Routing rules and rule subscriptions.
-- DNS and Geo configuration.
-- NTP and experimental settings.
+---
 
-### Generate a Configuration
+## Configuration Generation (`Config generation`)
 
-1. Open **Configuration Generator**.
-2. Review **Generation Parameters**. For a typical setup, verify the Mixed port and the addresses used by the operating mode.
-3. Select **Generate Full Configuration**.
-4. Wait for **Validation Passed**.
-5. Expand the **Inbounds**, **Outbounds and Strategy Groups**, **Routing Rules**, and **DNS** sections to check their counts and contents.
+![Ackwrap config generation view](../image/web-config.png)
 
-The generator writes a temporary configuration for the embedded sing-box to validate. A validation failure preserves the existing configuration.
+> Light theme preview: [Light theme screenshot](../image/web-config-light.png)
 
-### Common Generation Parameters
+### Generation Parameters Table
 
-- **Default Outbound** usually uses `proxy` for the configured strategy. Select `direct` temporarily when troubleshooting.
-- **Log Level** can stay at `info` for normal use.
-- **Mixed Listen Address** uses `127.0.0.1` for local use. Bind to a LAN address only when another device needs access, and secure access with API authentication and the firewall.
-- **Mixed Listen Port** must be free on the host.
-- **TUN IPv4/IPv6 Addresses** use CIDR notation. Choose ranges that do not overlap with the LAN, Docker, or other VPNs.
+| Parameter | Default | Purpose & Recommendation |
+| --- | --- | --- |
+| **Default Outbound** | `direct` / `proxy` | Matches your fallback routing policy |
+| **Log Level** | `info` | Keep `info` daily; switch to `debug` or `trace` briefly while debugging |
+| **Mixed Listening Address** | `0.0.0.0` | Allows LAN devices to use your Mixed port. *Security tip: change to `127.0.0.1` or enable Mixed Auth on untrusted networks!* |
+| **Mixed Listening Port** | `7890` | Local HTTP/SOCKS5 port; change if occupied |
+| **TUN IPv4 / IPv6 Address** | `172.31.255.1/30`, `fdfe:dcba:9875::1/126` | Virtual interface CIDRs (avoid LAN/Docker/VPN conflicts) |
 
-### Apply a Configuration
+### Validation, Module Previews & Activation Loop
 
-1. Confirm that the generated result shows **Validation Passed**.
-2. Select **Save Generated Configuration**.
-3. Enter a filename such as `home.json`.
-4. Select **Save**, then open the control panel and select **Reload Configuration**.
+1. Opening this page writes a candidate to `config.tmp.json` and validates it directly with the embedded `sing-box` core.
+2. Saving unlocks only when **Validation passed** turns green; if **Validation failed** appears, the exact error is shown **without touching your running configuration**.
+3. Expand any of the **9 module cards** (`Logs`, `Inbound`, `Outbounds / Proxy Groups`, `Endpoints`, `Routes`, `Rule Sets`, `DNS`, `NTP`, `Experimental Functions`) or click **Preview Final Profile** to inspect/copy full JSON.
+4. Click **Save the current generation** (e.g. `config.json`) — Ackwrap automatically keeps a daily backup under `config/backup/` — then go to **[Control Panel](ControlPanel.md) → Reload Configuration** to activate.
 
-Ackwrap appends `.json` when needed. Saving selects the candidate configuration. Reloading applies it. If the core is stopped, the applied configuration takes effect on its next start.
+> **Desktop Extras**: Desktop's Configuration page also embeds a **Config File Switcher** and **Backup / Restore** dialog directly on the page.
 
-The page shows each file's validation status, whether it is in use, its size, its last update, and its backup retention in days.
+---
 
-## Runtime Statistics
+## Logs (`Logs`)
 
-While the embedded core is running, the control panel displays:
+![Ackwrap logs view](../image/web-logs.png)
 
-- Live upload and download rates.
-- Total traffic.
-- Active connections and memory used by the Ackwrap Go process.
-- The currently selected node and latency for each strategy group.
-- Source, destination, rule, and proxy chain for each active connection.
+> Light theme preview: [Light theme screenshot](../image/web-logs-light.png)
 
-Test latency for a node or its entire strategy group. The tests use the URLs under **Settings > General > Connectivity Tests**.
+| Tab | What It Shows | When to Check |
+| --- | --- | --- |
+| **Core Logs (`#core`)** | Live `sing-box` connections, rule hits, DNS lookups, and TLS/handshake errors (`All / trace / debug / info / warn / error / fatal / panic`) | A site won't load, a node fails TLS/REALITY, or a rule didn't match |
+| **App Logs (`#tool`)** | Ackwrap backend subscription syncs, scheduled jobs, validation runs, and core lifecycle (`All / info / error`) | Sync errors, config validation failures, or background reconciles |
 
-Built-in statistics come from the current core instance. For a connection issue with an external Clash dashboard, check the Clash API port and secret under **Settings > Experimental Features**.
+- Streams via WebSocket (retains **1,000 lines** per tab); **Following** auto-scrolls and pauses automatically when you scroll up or select text.
+- **Quick error clues**: `invalid public_key` → disable/fix that node; `address already in use` → port conflict (`7890` / `9090`); TLS timeout → check NTP clock sync in [Settings → General](Settings.md#1-general-general).
 
-## Logs
+---
 
-The Logs page has two tabs.
-
-- **sing-box Core Logs** covers inbounds, outbounds, routing, and DNS from the embedded core. Filter by severity, with separate `warn` and `error` levels.
-- **Ackwrap Application Logs** covers configuration, subscription synchronization, scheduled tasks, and core start and stop operations. Filter by `info` or `error`.
-
-View or refresh each log independently. The page follows new entries by default. Scroll up or use the follow control to pause automatic scrolling.
-
-Each tab keeps up to the latest 1,000 lines. Clearing a tab only removes its displayed log entries.
-
-1. Read the error shown in the interface.
-2. Check application logs for management failures and core logs for connection, routing, or DNS problems.
-3. Share only relevant, redacted lines when reporting an issue. Keep complete logs and configurations private.
-
-## Verify the Configuration
-
-1. Confirm that generation reports **Validation Passed**.
-2. Check that there is at least one outbound and that the expected nodes or strategy groups are present.
-3. Confirm that the routing rule and DNS counts match your settings.
-4. After applying the configuration, confirm that the control panel shows it as loaded or configured.
-5. Start the core and check the logs for recurring errors.
-6. Verify that the control panel shows connections and runtime statistics.
+<p align="center">
+  <a href="./RulesAndDns.md">&larr; Prev: 5. Routing Rules &amp; DNS</a> &middot;
+  <a href="./UsageGuide.md">Index</a> &middot;
+  <a href="./Settings.md">Next: 7. Settings &rarr;</a>
+</p>

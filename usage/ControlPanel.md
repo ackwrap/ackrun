@@ -1,66 +1,89 @@
-# Control Panel
+<p align="center">
+  <strong>English</strong> &middot; <a href="./ControlPanel.zh-CN.md">简体中文</a>
+</p>
 
-The control panel is the Ackwrap home page. It shows core status, runtime statistics, and connection details.
+# 2. Control Panel (Dashboard)
 
-## Runtime Status
+Think of the Dashboard as your car's instrument cluster: start/stop the core, switch modes, check real latency, inspect live connections, and switch active nodes from the built-in Policy Groups Workbench.
 
-| Status | Meaning |
+![Ackwrap desktop app live preview](../image/demo.gif)
+
+![Ackwrap dashboard dark theme screenshot](../image/desktop.png)
+
+> Light theme preview: [Light theme screenshot](../image/desktop-light.png)
+
+---
+
+## Top Status Bar
+
+| Item | Purpose |
 | --- | --- |
-| No Configuration | Generate a default configuration to get started. |
-| Stopped | The embedded core is stopped. The Ackwrap management service remains available. |
-| Running | The embedded sing-box instance is running. |
-| Error | A core operation failed. Check the error message and logs. |
+| **Service uptime** | How long the Ackwrap backend service has been running. |
+| **Core uptime** | How long the embedded `sing-box` core has been running (`Stopped` when off). |
+| **Day / Night toggle** | Switches between warm obsidian dark mode and warm cream light mode. |
+| **Status pill (`Connected` / `Connecting`)** | Real-time WebSocket stream health; surfaces background `config.reconcile` failures immediately. |
 
-## Check for Ackwrap Updates
+---
 
-Select **Check for Ackwrap Updates** to check for a new package. The same OpenWrt IPK updates the web interface, backend, and embedded sing-box. The version next to runtime status identifies the embedded sing-box core. The updater displays the Ackwrap package version separately.
+## Core Status & Control Card
 
-An update briefly restarts the management service and attempts to restore a previously running core. See [Check for Updates](Settings.md#check-for-updates) for download acceleration and backup guidance.
+1. **Status & Version**: Shows `Running`, `Starting`, `Stopping`, `Stopped`, `Error`, or `No Config` plus the embedded `sing-box` version.
+2. **Scheduled Restart (defaults to Daily at `04:00`)**: Click **Scheduled restart** to choose `Off`, `Daily`, or `Weekly`. *Safety rule: if the core is stopped at the scheduled time, Ackwrap skips the restart and leaves it stopped.*
+3. **Primary Commands**:
+   - **Start Core / Restart Core**: Starts or restarts `sing-box`.
+   - **Reload Configuration**: Validates your newly saved configuration before stopping the running core, rolling back automatically on launch errors.
+4. **More Actions (`...` menu)**:
+   - **Stop Core**
+   - **Check for Updates**: One-click package updater on supported platforms (e.g. OpenWrt).
+   - **Mixed Authentication**: Set username & password for the Mixed HTTP/SOCKS5 port (`7890`), or click **Generate Random**. When saved in `Mixed` or `TUN + Mixed` mode, copies a ready-to-use `http://user:pass@host:port` URL. Leave both fields blank to disable auth.
 
-When testing an unreleased embedded build, verify that an update also embeds sing-box before installing it. An older package with an external core can still appear as a newer release.
+---
 
-## Core Controls
+## Quota Summary, Proxy Mode & Inbound Mode
 
-- **Start Core** starts sing-box with the applied configuration.
-- **Stop Core** stops sing-box.
-- **Restart Core** stops and starts sing-box.
-- **Reload Configuration** applies the selected configuration and rebuilds the in-process core while keeping Ackwrap running. When the core is stopped, the configuration takes effect on the next start.
+### Traffic Used This Month & Expiring Subscription
+Tracks local upload + download usage against subscription-reported quotas and highlights subscriptions expiring within 7 days.
 
-Ackwrap validates the configuration before starting the core. Invalid configurations are rejected and the previous valid configuration is preserved.
+### Proxy Mode
 
-Select a configuration file in the core controls, then use **Reload Configuration** to apply it. Starting, stopping, and scheduled restarts use the applied configuration. Rule drafts require generation and explicit reload.
+| Mode | Behavior | When to Use |
+| --- | --- | --- |
+| **Rule (Recommended)** | Routes traffic via [Routing Rules](RulesAndDns.md) (LAN/CN direct, targets proxied) | Daily default—fast domestic access, proxied targets. |
+| **Global** | Proxies nearly all traffic through the final outbound | Quick check to see if a broken site is caused by a missing rule. |
+| **Direct** | Sends traffic directly without proxy nodes | Temporarily bypass proxying while keeping core DNS active. |
 
-## Operating Modes
+### Inbound Mode
 
-- **TUN** captures traffic through a virtual interface for transparent proxying.
-- **Mixed** exposes a local Mixed proxy port. Configure the browser or application to use it.
-- **TUN + Mixed** enables both methods.
+| Mode | Behavior | When to Use |
+| --- | --- | --- |
+| **TUN + Mixed (Default)** | Runs virtual TUN NIC + Mixed port (`7890`) together | Best all-around default for Desktop and OpenWrt. |
+| **TUN** | Virtual interface only | Router transparent proxy or avoiding local proxy ports. |
+| **Mixed** | HTTP + SOCKS5 port (`7890`) only | Environments without TUN privileges or browser-only proxy (`127.0.0.1:7890`). |
 
-Stop the core before changing the operating mode. On OpenWrt, TUN attempts to capture traffic from the router and LAN clients. Mixed applies to applications configured to use its proxy port.
+> **Why is there a padlock icon on mode buttons?**  
+> Mode changes require stopping the core first (`... → Stop Core`), switching modes, and starting again.
 
-## Proxy Modes
+---
 
-- **Rule** uses routing rules to choose proxy, direct, or block. Use it as the default for everyday operation.
-- **Global** sends traffic to the proxy strategy by default.
-- **Direct** connects directly by default. Use it for troubleshooting or a temporary proxy bypass.
+## IP Address, Connectivity Checks & Runtime Statistics
 
-Stop the core before changing the proxy mode. Ackwrap generates and applies the configuration after a successful change.
+- **IP Address Card**: Browser probes every 60s across `IPIFY`, `IP.SB`, `IDENT.ME`, and `IPv6` with GeoIP summary and click-to-copy chips.
+- **Connectivity Checks Card**: Probes **Baidu Search, ChatGPT, GitHub, and YouTube** (`<100ms` green, `<=300ms` amber, `>300ms` red). *Tip: Baidu green + YouTube red isolates the issue to your proxy node/rules rather than local internet.*
+- **Runtime Statistics Card**: Live upload/download sparklines (hover for totals), active connections count, core memory usage, policy group count, and Mixed proxy port.
 
-## Troubleshooting
+---
 
-If startup or forwarding fails, check the [logs](ConfigurationAndMonitoring.md#logs). On OpenWrt, view capture and protection status under **Settings > Network and Firewall**. See [Network and Service Management](../openwrt/README.md#network-and-service-management) for network repair.
+## Connections Table & Built-in Policy Groups Workbench
 
-## Scheduled Core Restarts
+- **Connections Table**: Switch between **Live connections** and **Recent connections** (last 200) and filter by process, domain, IP, rule, or outbound.
+- **Policy Groups Workbench**:
+  > **Important Change**: External Clash dashboards (MetaCubeXD, Yacd, Zashboard) have been **removed**. All group switching and speed tests live natively inside Ackwrap!
+  - Click the expand icon on **Proxy Groups** (modal in WebUI, full-screen page in Desktop) to filter `All` / `Policy` / `Node Group`, search nodes, **sort by latency**, run **Test All** (real core HTTP delay checks, `5000ms` timeout), or click any node in a `Selector` group to switch immediately.
 
-In the core controls, choose Off, Daily, or Weekly. Scheduled restarts apply to a running core.
+---
 
-If subscription synchronization overlaps with a scheduled restart, Ackwrap coordinates the tasks so configuration generation uses the latest node state.
-
-## Recommended Sequence
-
-1. Install the Ackwrap IPK.
-2. Generate the default configuration.
-3. Add and synchronize subscriptions.
-4. Generate and save the complete configuration, then select **Reload Configuration**.
-5. Select operating and proxy modes.
-6. Start the core.
+<p align="center">
+  <a href="./GettingStarted.md">&larr; Prev: 1. Getting Started</a> &middot;
+  <a href="./UsageGuide.md">Index</a> &middot;
+  <a href="./SubscriptionsAndNodes.md">Next: 3. Subscriptions &amp; Node List &rarr;</a>
+</p>
