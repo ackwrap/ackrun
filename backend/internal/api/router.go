@@ -27,6 +27,7 @@ func RegisterRoutes(
 	coreRestartSvc *service.CoreRestartScheduler,
 	appUpdateSvc *service.AppUpdateService,
 	sshHostSvc *service.SSHHostService,
+	ackTierTrustedNode *service.AckTierTrustedNodeService,
 ) {
 	runtimeH := handler.NewRuntimeHandler(runtimeSvc)
 	installerH := &handler.InstallerHandler{}
@@ -88,7 +89,7 @@ func RegisterRoutes(
 		v1.GET("/acktier/preferences", coreH.AckTierPreferences)
 		v1.PUT("/acktier/preferences", coreH.SaveAckTierPreferences)
 		v1.PUT("/acktier/transport-listeners", coreH.SaveAckTierTransportListeners)
-		v1.DELETE("/acktier/enrollment", coreH.DeleteAckTierEnrollment)
+		registerAckTierEnrollmentDelete(v1, singboxSvc, ackTierTrustedNode)
 		v1.POST("/acktier/restart", coreH.RestartAckTier)
 		v1.PUT("/acktier/peer-transport", coreH.SetAckTierPeerTransport)
 		v1.PUT("/acktier/trust", coreH.SaveAckTierOwnerTrust)

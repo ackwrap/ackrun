@@ -42,7 +42,7 @@ export const getAckTierPreferences = () =>
   request<AckTierPreferences>("/acktier/preferences");
 
 export const deleteAckTierEnrollment = () =>
-  request<{ ok: true }>("/acktier/enrollment", {
+  request<{ ok: true; trustedNodeReset?: boolean }>("/acktier/enrollment", {
     method: "DELETE",
     body: JSON.stringify({ confirm: true }),
   });

@@ -160,6 +160,10 @@ func (svc *SingboxService) SetAckTierPeerTransport(peer string, proto types.Tran
 }
 
 func (svc *SingboxService) DeleteAckTierEnrollment() error {
+	return svc.deleteAckTierEnrollment(nil)
+}
+
+func (svc *SingboxService) deleteAckTierEnrollment(resetSigner func(string) error) error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	if svc.AckTierStatus().Status == "unsupported" {
@@ -178,7 +182,16 @@ func (svc *SingboxService) DeleteAckTierEnrollment() error {
 	if err := svc.stopAckTier(); err != nil {
 		return err
 	}
-	if preferences.ServerURL != "" || preferences.Hostname != "" {
+	changed := preferences.ServerURL != "" || preferences.Hostname != ""
+	if resetSigner != nil {
+		if err := resetSigner(preferences.TLSCAFile); err != nil {
+			return err
+		}
+		changed = changed || preferences.TLSCAFile != "" || preferences.AllowInsecureHTTP
+		preferences.TLSCAFile = ""
+		preferences.AllowInsecureHTTP = false
+	}
+	if changed {
 		preferences.ServerURL = ""
 		preferences.Hostname = ""
 		if err := svc.writeAckTierPreferences(preferences); err != nil {

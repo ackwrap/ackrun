@@ -178,13 +178,13 @@ func New(options Options) (*Application, error) {
 	)
 	router.Use(apiresponse.UseLanguage(settingsSvc.GetLanguage), api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
-	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc)
+	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
+	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc, ackTierTrustedNode)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
 	if centerErr != nil {
 		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)
 	}
 	api.RegisterAckTierCenterRoutes(router, ackTierCenter, centerErr, options.APIToken == "")
-	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
 	api.RegisterAckTierTrustedNodeRoutes(router, ackTierTrustedNode)
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
 	if err := registerWebUI(router); err != nil {

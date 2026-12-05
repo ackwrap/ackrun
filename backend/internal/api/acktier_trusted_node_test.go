@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/service"
@@ -67,6 +68,34 @@ func TestAckTierTrustedNodeReportsPairingAvailabilityWithoutGrantingAccess(t *te
 			if response.Error.Code != "ACKTIER_TRUSTED_NODE_FORBIDDEN" ||
 				len(response.Error.Details) != 1 || !response.Error.Details["supported"] {
 				t.Fatalf("unexpected pairing availability response: %+v", response)
+			}
+		})
+	}
+}
+
+func TestOpenWrtEnrollmentResetRequiresManagementAccessAndConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, token, body string
+		want                    int
+	}{
+		{"remote", "192.0.2.1:12345", "", `{"confirm":true}`, http.StatusForbidden},
+		{"local without confirmation", "127.0.0.1:12345", "", `{"confirm":false}`, http.StatusBadRequest},
+		{"authenticated without confirmation", "192.0.2.1:12345", "test-token", `{}`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(SecurityMiddleware(tc.token))
+			registerAckTierEnrollmentDelete(router.Group("/api/v1"), nil, &service.AckTierTrustedNodeService{})
+			req := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1/api/v1/acktier/enrollment", strings.NewReader(tc.body))
+			req.RemoteAddr = tc.from
+			req.Header.Set("Content-Type", "application/json")
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", res.Code, tc.want, res.Body.String())
 			}
 		})
 	}

@@ -25,15 +25,16 @@ var (
 	errAckTierTrustedLocalJoin = errors.New("Could not enroll this router with the paired AckTier center. Check the center connection and active signed policy, then retry")
 )
 
-// AckTierTrustedNodeService owns the policy signer independently of the local
-// mesh session. Clearing or stopping that session must not affect this signer.
+// AckTierTrustedNodeService owns the policy signer independently of the mesh
+// session. Only an explicit OpenWrt enrollment reset removes it from use.
 type AckTierTrustedNodeService struct {
-	dir    string
-	mesh   *SingboxService
-	ctx    context.Context
-	cancel context.CancelFunc
-	mu     sync.Mutex
-	done   chan struct{}
+	dir         string
+	mesh        *SingboxService
+	ctx         context.Context
+	cancel      context.CancelFunc
+	mu          sync.RWMutex
+	stopRenewal context.CancelFunc
+	renewalDone chan struct{}
 }
 
 func NewAckTierTrustedNodeService(mesh *SingboxService) *AckTierTrustedNodeService {
@@ -49,6 +50,12 @@ func NewAckTierTrustedNodeService(mesh *SingboxService) *AckTierTrustedNodeServi
 }
 
 func (svc *AckTierTrustedNodeService) Status() (trustednode.Status, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
+	return svc.status()
+}
+
+func (svc *AckTierTrustedNodeService) status() (trustednode.Status, error) {
 	status, err := trustednode.Inspect(svc.dir)
 	status.Paired = status.Paired && status.CenterURL != ""
 	return status, err
@@ -81,7 +88,10 @@ func (svc *SingboxService) enrollLocalTrustedAckTier(ctx context.Context, cfg ac
 func (svc *AckTierTrustedNodeService) Start() {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
-	status, err := svc.Status()
+	if err := os.RemoveAll(svc.detachedSignerDir()); err != nil {
+		logging.Error("acktier.trusted_node", "Could not finish removing the former local signer state")
+	}
+	status, err := svc.status()
 	if err != nil {
 		logging.Error("acktier.trusted_node", "Could not read the local signer state")
 		return
@@ -97,24 +107,79 @@ func (svc *AckTierTrustedNodeService) Start() {
 }
 
 func (svc *AckTierTrustedNodeService) startRenewal(tlsCA string) {
-	if svc.done != nil || svc.ctx.Err() != nil {
+	if svc.renewalDone != nil || svc.ctx.Err() != nil {
 		return
 	}
+	ctx, cancel := context.WithCancel(svc.ctx)
 	done := make(chan struct{})
-	svc.done = done
+	svc.stopRenewal = cancel
+	svc.renewalDone = done
 	go func() {
 		defer close(done)
-		trustednode.WatchRenewal(svc.ctx, svc.dir, "", tlsCA)
+		trustednode.WatchRenewal(ctx, svc.dir, "", tlsCA)
 	}()
+}
+
+func (svc *AckTierTrustedNodeService) stopSignerRenewal() {
+	if svc.renewalDone == nil {
+		return
+	}
+	svc.stopRenewal()
+	<-svc.renewalDone
+	svc.stopRenewal = nil
+	svc.renewalDone = nil
 }
 
 func (svc *AckTierTrustedNodeService) Close() {
 	svc.cancel()
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
-	if svc.done != nil {
-		<-svc.done
+	svc.stopSignerRenewal()
+}
+
+func (svc *AckTierTrustedNodeService) ResetLocalEnrollment() error {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if svc.ctx.Err() != nil {
+		return ErrAckTierShuttingDown
 	}
+	return svc.mesh.deleteAckTierEnrollment(svc.removeSigner)
+}
+
+func (svc *AckTierTrustedNodeService) detachedSignerDir() string {
+	return svc.dir + ".deleting"
+}
+
+func (svc *AckTierTrustedNodeService) removeSigner(tlsCA string) error {
+	detached := svc.detachedSignerDir()
+	if err := os.RemoveAll(detached); err != nil {
+		return err
+	}
+	info, err := os.Lstat(svc.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		svc.stopSignerRenewal()
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("trusted signer path is not a directory")
+	}
+	wasRenewing := svc.renewalDone != nil
+	svc.stopSignerRenewal()
+	// Detach first so an interrupted cleanup cannot reactivate the old signer.
+	if err := os.Rename(svc.dir, detached); err != nil {
+		if wasRenewing {
+			svc.startRenewal(tlsCA)
+		}
+		return err
+	}
+	if err := os.RemoveAll(detached); err != nil {
+		return err
+	}
+	logging.Info("acktier.trusted_node", "Removed the local trusted signer and stopped policy renewal")
+	return nil
 }
 
 func (svc *AckTierTrustedNodeService) Pair(ctx context.Context, server, code string) error {
@@ -134,7 +199,7 @@ func (svc *AckTierTrustedNodeService) Pair(ctx context.Context, server, code str
 	if err := svc.ctx.Err(); err != nil {
 		return err
 	}
-	status, err := svc.Status()
+	status, err := svc.status()
 	if err != nil {
 		return err
 	}
@@ -160,7 +225,7 @@ func (svc *AckTierTrustedNodeService) controller() (*client.ControllerClient, er
 	if err := svc.ctx.Err(); err != nil {
 		return nil, err
 	}
-	status, err := svc.Status()
+	status, err := svc.status()
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +240,8 @@ func (svc *AckTierTrustedNodeService) controller() (*client.ControllerClient, er
 }
 
 func (svc *AckTierTrustedNodeService) Publish(ctx context.Context, policy []byte, ttl time.Duration, version uint64) error {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return err
@@ -187,6 +254,8 @@ func (svc *AckTierTrustedNodeService) Publish(ctx context.Context, policy []byte
 }
 
 func (svc *AckTierTrustedNodeService) PrepareMember(ctx context.Context, nodeKey, name string, policy []byte) (trustednode.Member, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return trustednode.Member{}, err
@@ -195,6 +264,8 @@ func (svc *AckTierTrustedNodeService) PrepareMember(ctx context.Context, nodeKey
 }
 
 func (svc *AckTierTrustedNodeService) Renew(ctx context.Context, ttl time.Duration) error {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return err
@@ -207,6 +278,8 @@ func (svc *AckTierTrustedNodeService) Renew(ctx context.Context, ttl time.Durati
 }
 
 func (svc *AckTierTrustedNodeService) Requests(ctx context.Context) ([]types.OwnerJoinRequest, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return nil, err
@@ -219,6 +292,8 @@ func (svc *AckTierTrustedNodeService) Requests(ctx context.Context) ([]types.Own
 }
 
 func (svc *AckTierTrustedNodeService) Keys(ctx context.Context) ([]types.PreAuthKey, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return nil, err
@@ -231,6 +306,8 @@ func (svc *AckTierTrustedNodeService) Keys(ctx context.Context) ([]types.PreAuth
 }
 
 func (svc *AckTierTrustedNodeService) CreateKey(ctx context.Context, label string, reusable bool, ttlHours int) (types.PreAuthKey, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return types.PreAuthKey{}, err
@@ -243,6 +320,8 @@ func (svc *AckTierTrustedNodeService) CreateKey(ctx context.Context, label strin
 }
 
 func (svc *AckTierTrustedNodeService) RevokeKey(ctx context.Context, id string) error {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
 	cc, err := svc.controller()
 	if err != nil {
 		return err

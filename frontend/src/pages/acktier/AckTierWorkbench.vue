@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId, watch, type ComponentPublicInstance } from "vue";
-import { AckTierClient } from "@acktier-openwrt/client.js";
+import { AckTierClient, messages } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage, translate } from "@/services/i18n";
 import { advancedApi } from "@/services/advancedApi";
@@ -9,7 +9,10 @@ import {
   ackTierCenterApi,
   type AckTierCenterNode,
 } from "@/services/acktierCenterApi";
-import { ackTierWorkbenchBridge } from "@/services/acktierWorkbench";
+import {
+  ackTierWorkbenchBridge,
+  type deleteAckTierEnrollment,
+} from "@/services/acktierWorkbench";
 import {
   ackTierTrustedNodeBridge,
   getAckTierTrustedNodeStatus,
@@ -17,8 +20,17 @@ import {
 import { errorMessage } from "../advanced/advancedUi";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
+Object.assign(messages.zh, {
+  deleteEnrollmentDescription:
+    "断开组网并清除本机的中心地址、入网身份、凭据和信任配置。OpenWrt 还会删除本机的可信配对、签名密钥和策略。这台设备将无法继续为原中心签发策略。传输设置和中心端记录保留。",
+});
+Object.assign(messages.en, {
+  deleteEnrollmentDescription:
+    "Disconnect and clear this device's saved center, enrollment identity, credentials, and trust settings. On OpenWrt, this also deletes the local trusted pairing, signing key, and policy. This device can no longer sign policy for the former center. Listener settings and center records are kept.",
+});
+
 const props = defineProps<{
-  deleteEnrollment?: AckTierBridge["deleteEnrollment"];
+  deleteEnrollment?: typeof deleteAckTierEnrollment;
   restartEnrollment?: AckTierBridge["restart"];
   onStatusChange?: () => void | Promise<void>;
 }>();
@@ -31,6 +43,7 @@ const configActionsEl = ref<HTMLElement | null>(null);
 const pairingHelpId = useId();
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
+let enrollmentResetCount = 0;
 
 function bindClientRef(instance: Element | ComponentPublicInstance | null) {
   const root =
@@ -88,7 +101,16 @@ const capabilities = {
 const bridge = Object.assign(
   ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
     get deleteEnrollment() {
-      return props.deleteEnrollment;
+      const remove = props.deleteEnrollment;
+      if (!remove) return undefined;
+      return async () => {
+        const result = await remove();
+        if (result.trustedNodeReset) {
+          enrollmentResetCount++;
+          trustedRole.value = "unpaired";
+        }
+        return result;
+      };
     },
     get restart() {
       return props.restartEnrollment;
@@ -122,8 +144,11 @@ async function startPairedMesh(serverUrl: string): Promise<string> {
 }
 
 async function refreshTrustedNode() {
+  const resetCount = enrollmentResetCount;
   try {
     const status = await getAckTierTrustedNodeStatus();
+    if (resetCount !== enrollmentResetCount)
+      return { supported: true, paired: false };
     trustedRole.value = !status.supported
       ? "unsupported"
       : status.paired
@@ -131,6 +156,8 @@ async function refreshTrustedNode() {
         : "unpaired";
     return status;
   } catch (cause) {
+    if (resetCount !== enrollmentResetCount)
+      return { supported: true, paired: false };
     if (
       cause instanceof ApiRequestError &&
       cause.code === "ACKTIER_TRUSTED_NODE_FORBIDDEN" &&

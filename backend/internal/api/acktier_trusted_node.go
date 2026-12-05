@@ -27,6 +27,14 @@ func RegisterAckTierTrustedNodeRoutes(r *gin.Engine, node *service.AckTierTruste
 	group.POST("/keys/revoke", h.RevokeKey)
 }
 
+func registerAckTierEnrollmentDelete(v1 *gin.RouterGroup, mesh *service.SingboxService, node *service.AckTierTrustedNodeService) {
+	if node != nil {
+		v1.DELETE("/acktier/enrollment", requireAckTierSignerAccess(true), handler.DeleteAckTierEnrollment(node.ResetLocalEnrollment, true))
+		return
+	}
+	v1.DELETE("/acktier/enrollment", handler.DeleteAckTierEnrollment(mesh.DeleteAckTierEnrollment, false))
+}
+
 func requireAckTierSignerAccess(supported bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
