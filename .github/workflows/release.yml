@@ -72,6 +72,41 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
+          geometry="$RUNNER_TEMP/check-ackwrap-window"
+          cat > "$geometry.swift" <<'SWIFT'
+          import Cocoa
+          import CoreGraphics
+
+          guard let target = ProcessInfo.processInfo.environment["ACKWRAP_WINDOW_PID"],
+            let pid = Int(target) else {
+            print("No running Ackwrap panel process to measure")
+            exit(1)
+          }
+          let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+          let rows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+          ) as? [[String: Any]] ?? []
+          let visibleScreens = NSScreen.screens
+          print("Visible screens: \(visibleScreens.map { $0.visibleFrame.size })")
+          for row in rows {
+            guard row[kCGWindowOwnerPID as String] as? Int == pid,
+              row[kCGWindowLayer as String] as? Int == 0,
+              let bounds = row[kCGWindowBounds as String] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              frame.width > 300, frame.height > 200
+            else { continue }
+            let content = NSWindow.contentRect(forFrameRect: frame, styleMask: style)
+            print("Ackwrap frame: \(Int(frame.width))x\(Int(frame.height)); content: \(Int(content.width))x\(Int(content.height))")
+            if visibleScreens.contains(where: { screen in
+              let visibleContent = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: style)
+              return abs(content.width - min(1458, visibleContent.width)) <= 1 &&
+                abs(content.height - min(760, visibleContent.height)) <= 1
+            }) { exit(0) }
+          }
+          print("No visible Ackwrap window matched the expected screen-adjusted initial size")
+          exit(1)
+          SWIFT
+          /usr/bin/swiftc "$geometry.swift" -o "$geometry"
           account="$(id -u)"
           package="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
           sudo env "SUDO_UID=$account" installer -pkg "$package" -target /
@@ -97,34 +132,4 @@ jobs:
             fi
             sleep 1
           done
-          export ACKWRAP_WINDOW_PID="$panel"
-          /usr/bin/swift - <<'SWIFT'
-          import Cocoa
-          import CoreGraphics
-
-          guard let target = ProcessInfo.processInfo.environment["ACKWRAP_WINDOW_PID"],
-            let pid = Int(target) else {
-            print("No running Ackwrap panel process to measure")
-            exit(1)
-          }
-          let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-          let rows = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
-          ) as? [[String: Any]] ?? []
-          for row in rows {
-            guard row[kCGWindowOwnerPID as String] as? Int == pid,
-              row[kCGWindowLayer as String] as? Int == 0,
-              let bounds = row[kCGWindowBounds as String] as? [String: Any],
-              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-              frame.width > 300, frame.height > 200
-            else { continue }
-            let content = NSWindow.contentRect(forFrameRect: frame, styleMask: style)
-            print("Ackwrap frame: \(Int(frame.width))x\(Int(frame.height)); content: \(Int(content.width))x\(Int(content.height))")
-            if NSScreen.screens.contains(where: { screen in
-              let visibleContent = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: style)
-              return abs(content.width - min(1458, visibleContent.width)) <= 1 &&
-                abs(content.height - min(760, visibleContent.height)) <= 1
-            }) { exit(0) }
-          }
-          fatalError("No visible Ackwrap window matched the expected screen-adjusted initial size")
-          SWIFT
+          ACKWRAP_WINDOW_PID="$panel" "$geometry"
