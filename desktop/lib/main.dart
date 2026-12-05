@@ -20,14 +20,18 @@ Future<void> main(List<String> arguments) async {
     preferred: language.preferred,
   );
   final endpoint = Platform.environment['ACKWRAP_DESKTOP_URL']?.trim();
-  final managed = Platform.isWindows && arguments.contains('--managed-service');
+  final managed =
+      (Platform.isWindows || Platform.isLinux) &&
+      arguments.contains('--managed-service');
   final automatic = managed && (endpoint == null || endpoint.isEmpty);
   runApp(
     AckwrapDesktopApp(
       initialEndpoint: endpoint == null || endpoint.isEmpty
           ? 'http://127.0.0.1:18080'
           : endpoint,
-      initialToken: automatic ? null : Platform.environment['ACKWRAP_API_TOKEN'],
+      initialToken: automatic
+          ? null
+          : Platform.environment['ACKWRAP_API_TOKEN'],
       readManagedConnection: managed ? _readManagedConnection : null,
       discoverManagedService: automatic,
       requestCustomCaption: Platform.isWindows,
@@ -39,6 +43,7 @@ Future<void> main(List<String> arguments) async {
 }
 
 Future<ManagedServiceDetails?> _readManagedConnection() async {
+  if (Platform.isLinux) return _readLinuxManagedConnection();
   final service = await ackwrapWindowChannel.invokeMapMethod<String, Object?>(
     'managedServiceConnection',
   );
@@ -51,6 +56,34 @@ Future<ManagedServiceDetails?> _readManagedConnection() async {
       'port': final int port,
       'token': final String token,
     } when runningPID > 0 && runningPID == writerPID) {
+      return (port: port, token: token);
+    }
+  }
+  return null;
+}
+
+final _linuxEffectiveUID = _readLinuxEffectiveUID();
+
+Future<String?> _readLinuxEffectiveUID() async {
+  final status = await File('/proc/self/status').readAsString();
+  return RegExp(
+    r'^Uid:\s+\d+\s+(\d+)',
+    multiLine: true,
+  ).firstMatch(status)?.group(1);
+}
+
+Future<ManagedServiceDetails?> _readLinuxManagedConnection() async {
+  final uid = await _linuxEffectiveUID;
+  if (uid == null || uid == '0') return null;
+  final record = await File('/run/ackwrap-panel/$uid.json').readAsString();
+  if (jsonDecode(record) case {
+    'pid': final int pid,
+    'port': final int port,
+    'token': final String token,
+  } when pid > 0) {
+    final status = await File('/proc/$pid/status').readAsString();
+    if (RegExp(r'^Uid:\s+0\s+0\s', multiLine: true).hasMatch(status) &&
+        RegExp(r'^Name:\s*ackwrap\s*$', multiLine: true).hasMatch(status)) {
       return (port: port, token: token);
     }
   }

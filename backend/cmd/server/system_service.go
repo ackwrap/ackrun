@@ -17,6 +17,12 @@ import (
 
 const managedListenAddr = "127.0.0.1:18080"
 
+type panelConnection struct {
+	PID   int    `json:"pid"`
+	Port  int    `json:"port"`
+	Token string `json:"token"`
+}
+
 // This exit code is also consumed by the Windows installer.
 const managedAddressInUseExitCode = 2
 

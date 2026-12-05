@@ -168,8 +168,12 @@ jobs:
           set -euo pipefail
           dpkg-deb --info "dist/ackwrap_${VERSION}_linux_amd64.deb"
           rpm -qpl "dist/ackwrap_${VERSION}_linux_amd64.rpm" | grep -Fx /usr/bin/ackwrap
-          sudo apt-get install --yes "./dist/ackwrap_${VERSION}_linux_amd64.deb"
+          account="$(id -u)"
+          sudo env "SUDO_UID=$account" apt-get install --yes "./dist/ackwrap_${VERSION}_linux_amd64.deb"
           systemctl is-active --quiet ackwrap.service
+          connection="/run/ackwrap-panel/${account}.json"
+          test "$(stat -c '%u:%a' "$connection")" = "$account:400"
+          python -c 'import json, sys; entry = json.load(open(sys.argv[1])); assert entry["port"] == 18080 and entry["pid"] > 0 and len(entry["token"]) >= 32' "$connection"
           bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
       - name: Verify Windows installer and service
         if: runner.os == 'Windows'

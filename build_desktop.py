@@ -104,10 +104,10 @@ def package_linux(backend: Path, client: Path, work: Path, output: Path, version
     install_file(backend, payload / "usr/bin/ackwrap", executable=True)
     shutil.copytree(client, payload / "usr/lib/ackwrap/panel", symlinks=True)
     install_file(source / "ackwrap.service", payload / "usr/lib/systemd/system/ackwrap.service")
+    install_file(source / "setup-panel-access", payload / "usr/lib/ackwrap/setup-panel-access", executable=True)
     install_file(ROOT / "LICENSE", payload / "usr/share/doc/ackwrap/copyright")
     app_id = "com.ackwrap.ackwrap_desktop"
     install_file(source / f"{app_id}.desktop", payload / f"usr/share/applications/{app_id}.desktop")
-    install_file(DESKTOP / "assets/ackwrap.png", payload / f"usr/share/pixmaps/{app_id}.png")
     marker = payload / "usr/lib/ackwrap/package-format"
     package_version = version.replace("-", "~", 1)
     marker.write_text("rpm\n", encoding="ascii")

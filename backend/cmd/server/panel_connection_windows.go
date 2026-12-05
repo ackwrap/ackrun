@@ -17,12 +17,6 @@ import (
 
 const windowsPanelDirectory = "PanelConnections"
 
-type windowsPanelConnection struct {
-	PID   int    `json:"pid"`
-	Port  int    `json:"port"`
-	Token string `json:"token"`
-}
-
 func publishWindowsPanelConnection(address net.Addr, args []string) error {
 	tcp, ok := address.(*net.TCPAddr)
 	if !ok || !tcp.IP.IsLoopback() || tcp.Port <= 0 || tcp.Port > 65535 {
@@ -78,7 +72,7 @@ func publishWindowsPanelConnection(address net.Addr, args []string) error {
 	if err != nil {
 		return fmt.Errorf("read the Windows panel management credential: %w", err)
 	}
-	value, err := json.Marshal(windowsPanelConnection{PID: os.Getpid(), Port: tcp.Port, Token: token})
+	value, err := json.Marshal(panelConnection{PID: os.Getpid(), Port: tcp.Port, Token: token})
 	if err != nil {
 		return err
 	}

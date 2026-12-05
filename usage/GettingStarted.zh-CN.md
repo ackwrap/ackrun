@@ -35,7 +35,7 @@
 ### 2. Windows / Linux / macOS 桌面端
 
 1. 后台系统服务首次启动时，会自动生成 64 位十六进制随机管理 Token，并原子写入服务数据目录下的 `management-token` 文件。
-2. 启动 **Ackwrap** 桌面客户端。Windows 安装版使用为当前帐号建立的连接，无需填写端口或 Token；Linux 和 macOS 默认连接 `http://127.0.0.1:18080`。
+2. 启动 **Ackwrap** 桌面客户端。Windows 和 Linux 安装包会为安装帐号建立连接，无需填写地址或 Token；macOS 默认连接 `http://127.0.0.1:18080`。
 3. 手动设置连接时，可用管理员或 `root` 权限执行以下命令获取 Token：
    - **Windows（以管理员身份运行 PowerShell）**：
      ```powershell

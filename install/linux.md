@@ -49,15 +49,15 @@ The post-install script enables `ackwrap.service` and starts it.
 
 ## First access
 
-Open **Ackwrap** from the application menu. The panel connects to `http://127.0.0.1:18080` and asks for the management token.
+Open **Ackwrap** from the application menu. The panel reads the address and management token from a protected connection file for the installing user. If a graphical installer does not supply an account, the first installation can authorize the only active graphical session.
 
-Read the token as root:
+For a manual connection, read the token as root:
 
 ```sh
 sudo /usr/bin/ackwrap service-token
 ```
 
-Paste it under **Settings > Connection Settings**. The token stays in memory for the panel session.
+Turn off **Use the installed service** under **Settings > Connection Settings** to enter the address and token manually.
 
 ## Installed paths
 
@@ -68,6 +68,7 @@ Paste it under **Settings > Connection Settings**. The token stays in memory for
 | systemd unit | `/usr/lib/systemd/system/ackwrap.service` |
 | Desktop entry | `/usr/share/applications/com.ackwrap.ackwrap_desktop.desktop` |
 | Service data | `/var/lib/ackwrap` |
+| Protected panel connection | `/run/ackwrap-panel/<uid>.json` |
 | Management token | `/var/lib/ackwrap/management-token` |
 
 ## Service management
@@ -79,6 +80,8 @@ journalctl -u ackwrap -e
 ```
 
 The unit restarts on failure after 3 seconds and allows up to 45 seconds for shutdown.
+
+Closing the panel hides the window and keeps the tray icon active. Use the tray menu or the application launcher to reopen it. **Quit panel** closes only the desktop panel.
 
 ## TUN and networking
 
@@ -120,5 +123,5 @@ The package scripts stop and disable the unit. Data under `/var/lib/ackwrap` is 
 ## Troubleshooting
 
 - Service status and startup errors: `journalctl -u ackwrap -e`.
-- Panel cannot connect: confirm the service is running and `http://127.0.0.1:18080` is reachable on the same machine.
+- Panel cannot connect: check that the service is running and open the panel with the account that installed it.
 - Tray icon missing: install an AppIndicator-compatible host for your desktop environment.

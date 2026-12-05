@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 if [ "$1" = configure ]; then
+  /usr/lib/ackwrap/setup-panel-access
   if [ -z "${2:-}" ]; then
     deb-systemd-helper enable ackwrap.service
   fi

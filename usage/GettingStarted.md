@@ -32,7 +32,7 @@
 ### Desktop App (Windows / Linux / macOS)
 
 1. On initial startup, the background service generates a 64-hex-character management token in `<serviceDataDir>/management-token`.
-2. Launch the **Ackwrap** desktop application. The installed Windows panel uses the connection set up for your Windows account, without prompting for an address or token. Linux and macOS connect to `http://127.0.0.1:18080` and may prompt for a token. For manual connections, retrieve the token with elevated privileges:
+2. Launch the **Ackwrap** desktop application. Windows and Linux packages set up a connection for the installing account; no address or token needs to be entered. The macOS panel uses `http://127.0.0.1:18080`. For manual connections, retrieve the token with elevated privileges:
    - **Windows (Admin PowerShell)**:
      ```powershell
      & "C:\Program Files\Ackwrap\ackwrap.exe" service-token

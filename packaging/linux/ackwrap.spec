@@ -17,6 +17,7 @@ mkdir -p "%{buildroot}"
 cp -a "%{ackwrap_payload}/." "%{buildroot}/"
 
 %post
+/usr/lib/ackwrap/setup-panel-access || exit $?
 if [ "$1" -eq 1 ]; then
   systemctl enable ackwrap.service || exit $?
   if [ -d /run/systemd/system ]; then
@@ -46,4 +47,3 @@ fi
 /usr/lib/systemd/system/ackwrap.service
 /usr/share/applications/com.ackwrap.ackwrap_desktop.desktop
 /usr/share/doc/ackwrap/
-/usr/share/pixmaps/com.ackwrap.ackwrap_desktop.png
