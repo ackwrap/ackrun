@@ -1,4 +1,8 @@
 {
+  "trayStopUnavailable": "请先连接后台服务，并确认核心正在运行。",
+  "updateRequiresManagedService": "自动更新需要通过安装包安装 Ackwrap 系统服务。",
+  "updateInvalidPackage": "无法验证发布包信息。",
+  "updateMissingInstaller": "系统安装器不可用。",
   "acceptsOnlyHomeServerOrLan": "仅接受本机或局域网 IP 直连。独立 Token 可管理上述功能，更换后旧值立即失效。",
   "accessDeniedCheckTotokenInConnection": "访问被拒绝，请检查连接设置中的 Token。",
   "accessDeniedCheckTotokenOrPermissions": "访问被拒绝，请检查连接设置中的 Token 或权限。",

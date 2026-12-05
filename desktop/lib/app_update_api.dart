@@ -183,7 +183,17 @@ String? _releaseMessage(Object? message) => switch (message) {
   '最新发布未标记为内嵌核心整包，禁止在线安装' => strings.latestReleaseNotMarkedAsEmbedded,
   '最新整包缺少有效的 SHA-256，禁止在线安装' => strings.latestPackageLacksValidSha256,
   '最新整包的大小或下载地址无效，禁止在线安装' => strings.sizeOrDownloadAddressOfLatest,
-  '发现新版本，可以自动更新' => strings.newVersionFoundCanBeAutomatically,
+  '发现新版本，可以自动更新' ||
+  'A new version is available for automatic installation' =>
+    strings.newVersionFoundCanBeAutomatically,
+  '自动更新需要通过安装包安装 Ackwrap 系统服务' ||
+  'Automatic updates require a package-managed Ackwrap system service' =>
+    strings.updateRequiresManagedService,
+  '无法验证发布包信息' ||
+  'The release package metadata could not be verified' =>
+    strings.updateInvalidPackage,
+  '系统安装器不可用' || 'The system package installer is unavailable' =>
+    strings.updateMissingInstaller,
   _ => null,
 };
 

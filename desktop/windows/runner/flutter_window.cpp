@@ -95,6 +95,7 @@ bool FlutterWindow::OnCreate() {
         return;
       }
       tray_.SetLabels(Utf16Label(StringArgument(*labels, "open")),
+                      Utf16Label(StringArgument(*labels, "stop")),
                       Utf16Label(StringArgument(*labels, "quit")));
       const auto locale = StringArgument(*labels, "locale");
       if (!locale.empty()) {
@@ -230,6 +231,11 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == DesktopTray::kStopCoreMessage && !main_window_ &&
+      window_channel_ && !closing_) {
+    window_channel_->InvokeMethod("stopCore", nullptr);
+    return 0;
+  }
   if (auto result = tray_.HandleMessage(message, lparam)) {
     return *result;
   }

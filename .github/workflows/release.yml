@@ -1,0 +1,272 @@
+name: Build Ackwrap packages
+
+run-name: Build Ackwrap v${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without the v prefix (for example, 0.1.0)"
+        required: true
+        type: string
+      publish:
+        description: "Publish all packages to GitHub Releases (main only)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version and release authorization
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Invalid release version: $VERSION" >&2
+            exit 1
+          fi
+          git check-ref-format "refs/tags/v${VERSION}"
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Publish from main"; exit 1; }
+            grep -q '[^[:space:]]' ".github/release-notes/${VERSION}.md" || {
+              echo "English release notes are required" >&2
+              exit 1
+            }
+          fi
+
+  openwrt:
+    name: Build OpenWrt ${{ matrix.package_arch }}
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            package_arch: x86_64
+            check_args: --checks
+          - goarch: arm64
+            package_arch: aarch64_generic
+            check_args: --skip-checks
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+
+      - name: Install Clang and LLD
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang-20 lld-20
+
+      - name: Build OpenWrt ${{ matrix.goarch }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python build.py --target openwrt --arch "${{ matrix.goarch }}" --version "$VERSION" ${{ matrix.check_args }}
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-openwrt-${{ matrix.goarch }}
+          path: |
+            dist/ackwrap-openwrt-${{ matrix.goarch }}
+            dist/ackwrap_${{ inputs.version }}-1_${{ matrix.package_arch }}.ipk
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: Build ${{ matrix.target }} ${{ matrix.arch }}
+    needs: validate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows, arch: amd64, runner: windows-2025 }
+          - { target: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { target: macos, arch: arm64, runner: macos-15 }
+          - { target: macos, arch: amd64, runner: macos-15-intel }
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev rpm
+      - name: Install Windows packaging compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'ackwrap-inno'
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.1.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe' -OutFile $download
+          if ((Get-FileHash $download -Algorithm SHA256).Hash -ne '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0') {
+            throw 'Inno Setup download failed checksum verification'
+          }
+          $setup = Start-Process $download -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$tool`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup installer exited with $($setup.ExitCode)" }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $tool
+      - name: Test desktop controls
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: flutter test
+      - name: Build installer
+        shell: bash
+        run: python build_desktop.py --target "$TARGET" --arch "$ARCH" --version "$VERSION"
+      - name: Verify Linux packages and service
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          dpkg-deb --info "dist/ackwrap_${VERSION}_linux_amd64.deb"
+          rpm -qpl "dist/ackwrap_${VERSION}_linux_amd64.rpm" | grep -Fx /usr/bin/ackwrap
+          sudo apt-get install --yes "./dist/ackwrap_${VERSION}_linux_amd64.deb"
+          systemctl is-active --quiet ackwrap.service
+          bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
+      - name: Verify Windows installer and service
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist/ackwrap_${env:VERSION}_windows_amd64.exe").Path
+          $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          if ((Get-Service Ackwrap).Status -ne 'Running') { throw 'Ackwrap service is not running' }
+          $token = & "$env:ProgramFiles/Ackwrap/ackwrap.exe" service-token
+          if ($LASTEXITCODE -or !$token) { throw 'Unable to read Ackwrap service token' }
+          $version = (Invoke-RestMethod -Headers @{Authorization="Bearer $token"} -Uri 'http://127.0.0.1:18080/api/v1/app/update/status').current_version
+          if ($version -ne $env:VERSION) { throw "Expected $env:VERSION, got $version" }
+      - name: Verify macOS installer and service
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          sudo installer -pkg "dist/ackwrap_${VERSION}_macos_${ARCH}.pkg" -target /
+          bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
+      - name: Upload desktop package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: [openwrt, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: ackwrap-${{ inputs.version }}-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          notes=".github/release-notes/${VERSION}.md"
+          if [[ ! -s "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
+            echo "English release notes are required: $notes" >&2
+            exit 1
+          fi
+          assets=(
+            "dist/ackwrap-openwrt-amd64"
+            "dist/ackwrap_${VERSION}-1_x86_64.ipk#ackwrap-embedded-v1"
+            "dist/ackwrap-openwrt-arm64"
+            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk#ackwrap-embedded-v1"
+            "dist/ackwrap_${VERSION}_windows_amd64.exe"
+            "dist/ackwrap_${VERSION}_linux_amd64.deb"
+            "dist/ackwrap_${VERSION}_linux_amd64.rpm"
+            "dist/ackwrap_${VERSION}_macos_amd64.pkg"
+            "dist/ackwrap_${VERSION}_macos_arm64.pkg"
+          )
+          for asset in "${assets[@]}"; do
+            [[ -s "${asset%%#*}" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
+          done
+          release_flags=()
+          if [[ "$VERSION" == *-* ]]; then
+            release_flags+=(--prerelease)
+          fi
+          resolve_remote_commit() {
+            local commit
+            commit="$(git ls-remote --tags origin "refs/tags/${tag}^{}" | cut -f1)"
+            if [[ -z "$commit" ]]; then
+              commit="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+            fi
+            printf '%s' "$commit"
+          }
+          remote_commit="$(resolve_remote_commit)"
+          if [[ -n "$remote_commit" && "$remote_commit" != "$GITHUB_SHA" ]]; then
+            echo "Tag $tag already points to another commit" >&2
+            exit 1
+          fi
+          if [[ -z "$remote_commit" ]]; then
+            git tag "$tag" "$GITHUB_SHA"
+            if ! git push origin "refs/tags/$tag"; then
+              remote_commit="$(resolve_remote_commit)"
+              if [[ "$remote_commit" != "$GITHUB_SHA" ]]; then
+                echo "Failed to publish tag $tag at $GITHUB_SHA" >&2
+                exit 1
+              fi
+            fi
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; assets were not overwritten"
+            exit 0
+          fi
+          if ! gh release create "$tag" "${assets[@]}" \
+            "${release_flags[@]}" \
+            --verify-tag \
+            --title "$tag" \
+            --notes-file "$notes"; then
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag was published concurrently; assets were not overwritten"
+              exit 0
+            fi
+            exit 1
+          fi

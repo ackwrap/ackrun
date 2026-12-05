@@ -24,6 +24,7 @@ Future<void> main() async {
           : endpoint,
       initialToken: Platform.environment['ACKWRAP_API_TOKEN'],
       requestCustomCaption: Platform.isWindows,
+      useNativeTray: Platform.isWindows || Platform.isLinux || Platform.isMacOS,
       languagePreference: language,
       motionPreference: motion,
     ),

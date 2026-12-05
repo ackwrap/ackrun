@@ -11,6 +11,7 @@ constexpr UINT kTrayCallback = WM_APP + 1;
 constexpr UINT kIconId = 1;
 constexpr UINT kShowPanel = 1;
 constexpr UINT kQuitClient = 2;
+constexpr UINT kStopCore = 3;
 
 NOTIFYICONDATAW IconData(HWND window) {
   NOTIFYICONDATAW data{};
@@ -52,8 +53,10 @@ void DesktopTray::Stop() noexcept {
   window_ = nullptr;
 }
 
-void DesktopTray::SetLabels(std::wstring open, std::wstring quit) noexcept {
+void DesktopTray::SetLabels(std::wstring open, std::wstring stop,
+                            std::wstring quit) noexcept {
   open_label_ = std::move(open);
+  stop_label_ = std::move(stop);
   quit_label_ = std::move(quit);
 }
 
@@ -116,6 +119,9 @@ void DesktopTray::ShowMenu() noexcept {
     return;
   }
   AppendMenuW(menu, MF_STRING, kShowPanel, open_label_.c_str());
+  if (!stop_label_.empty()) {
+    AppendMenuW(menu, MF_STRING, kStopCore, stop_label_.c_str());
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kQuitClient, quit_label_.c_str());
   SetForegroundWindow(window);
@@ -126,6 +132,9 @@ void DesktopTray::ShowMenu() noexcept {
   PostMessageW(window, WM_NULL, 0, 0);
   if (command == kShowPanel && window_) {
     ShowWindowFromTray();
+  } else if (command == kStopCore && window_) {
+    ShowWindowFromTray();
+    PostMessageW(window, kStopCoreMessage, 0, 0);
   } else if (command == kQuitClient && window_) {
     quitting_ = true;
     PostMessageW(window, WM_CLOSE, 0, 0);

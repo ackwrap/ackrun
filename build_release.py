@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trigger the Ackwrap OpenWrt release workflow."""
+"""Build and publish Ackwrap installation packages for a release."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 REPOSITORY = "ackwrap/ackrun"
-WORKFLOW = "build-openwrt.yml"
+WORKFLOW = "release.yml"
 RELEASE_REF = "main"
 VERSION_PATTERN = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
@@ -52,6 +52,8 @@ def main() -> int:
         RELEASE_REF,
         "--raw-field",
         f"version={version}",
+        "--raw-field",
+        "publish=true",
     ]
     print(f"> {subprocess.list2cmdline(command)}", flush=True)
     subprocess.run(command, cwd=PROJECT_ROOT, check=True)

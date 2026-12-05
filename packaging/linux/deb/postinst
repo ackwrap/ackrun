@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+  if [ -z "${2:-}" ]; then
+    deb-systemd-helper enable ackwrap.service
+  fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ -n "${2:-}" ]; then
+      deb-systemd-invoke try-restart ackwrap.service
+    else
+      deb-systemd-invoke start ackwrap.service
+    fi
+  fi
+fi

@@ -79,19 +79,31 @@ func main() {
 		fmt.Println(message)
 		return
 	}
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "service-token":
+		err = printServiceToken()
+	case len(os.Args) == 2 && os.Args[1] == "--system-service":
+		err = runSystemService(ctx)
+	case len(os.Args) == 2 && (os.Args[1] == "service-install" ||
+		os.Args[1] == "service-stop" || os.Args[1] == "service-remove"):
+		err = manageSystemService(os.Args[1])
+	default:
+		var config serverConfig
+		config, err = loadServerConfig()
+		if err == nil {
+			err = run(ctx, config, paths.Default(), nil)
+		}
+	}
+	if err != nil {
 		log.Printf("server stopped: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	serverCfg, err := loadServerConfig()
-	if err != nil {
-		return fmt.Errorf("server config: %w", err)
-	}
-
-	p := paths.Default()
+func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func()) error {
 	app, err := application.New(application.Options{Paths: p, APIToken: serverCfg.APIToken})
 	if err != nil {
 		return fmt.Errorf("start application: %w", err)
@@ -118,18 +130,18 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen server: %w", err)
 	}
+	if ready != nil {
+		ready()
+	}
 
-	shutdownSignals := make(chan os.Signal, 1)
-	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(shutdownSignals)
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("server error: %w", err)
 		}
 		return nil
-	case shutdownSignal := <-shutdownSignals:
-		logging.Info("main", "shutdown signal received: %s", shutdownSignal)
+	case <-ctx.Done():
+		logging.Info("main", "shutdown requested")
 	}
 	app.PrepareShutdown()
 
