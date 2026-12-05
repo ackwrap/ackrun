@@ -64,7 +64,7 @@ func TestEmbeddedRuntimeOperationsUseCurrentInstanceWithoutClashHTTP(t *testing.
 	}))
 	defer probe.Close()
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: probe.Certificate().Raw})
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "synthetic traffic through the selected outbound")
 	}))
 	defer origin.Close()
@@ -124,7 +124,14 @@ func TestEmbeddedRuntimeOperationsUseCurrentInstanceWithoutClashHTTP(t *testing.
 
 	app.runtime.SampleTraffic()
 	proxy, _ := url.Parse("http://" + mixedAddr)
-	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true}, Timeout: 3 * time.Second}
+	// Send the TLS handshake and request through the CONNECT tunnel so the
+	// tracker sees upload traffic even when the HTTP request has no body.
+	client := origin.Client()
+	transport := client.Transport.(*http.Transport).Clone()
+	transport.Proxy = http.ProxyURL(proxy)
+	transport.DisableKeepAlives = true
+	client.Transport = transport
+	client.Timeout = 3 * time.Second
 	response, err := client.Get(origin.URL)
 	if err != nil {
 		t.Fatal(err)
