@@ -40,7 +40,7 @@ def build_client(target: str, arch: str, version: str) -> Path:
     if target == "macos":
         app = DESKTOP / "build/macos/Build/Products/Release/Ackwrap.app"
         cpu = "arm64" if arch == "arm64" else "x86_64"
-        run(["lipo", "-verify_arch", cpu, str(app / "Contents/MacOS/Ackwrap")], DESKTOP)
+        run(["lipo", str(app / "Contents/MacOS/Ackwrap"), "-verify_arch", cpu], DESKTOP)
         return app
     if target == "windows":
         return DESKTOP / "build/windows/x64/runner/Release"
