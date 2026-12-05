@@ -26,7 +26,7 @@ const defaultUDPListen = "0.0.0.0:0"
 const maxOwnerTrustBytes = 64 * 1024
 
 func ValidPeerTransport(peer string, proto types.TransportProto) bool {
-	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto.Valid())
+	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto == "direct" || proto.Valid())
 }
 
 var ErrInvalidPeerRelay = errors.New("Invalid peer or first-hop relay")

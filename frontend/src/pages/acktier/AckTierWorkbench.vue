@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId, watch, type ComponentPublicInstance } from "vue";
+import { ref, useId, watch } from "vue";
 import { AckTierClient, messages } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage, translate } from "@/services/i18n";
@@ -45,9 +45,12 @@ const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
 let enrollmentResetCount = 0;
 
-function bindClientRef(instance: Element | ComponentPublicInstance | null) {
+function bindClientRef(instance: unknown) {
   const root =
-    instance && "$el" in instance && instance.$el instanceof HTMLElement
+    typeof instance === "object" &&
+    instance !== null &&
+    "$el" in instance &&
+    instance.$el instanceof HTMLElement
       ? instance.$el
       : null;
   clientRoot.value = root;
