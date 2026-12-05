@@ -110,10 +110,16 @@ func run() error {
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	startupCtx, cancelStartup := context.WithCancel(context.Background())
+	defer cancelStartup()
 	serverErrors, err := startHTTPServerAndCore(
 		server,
 		app.RestoreCoreAfterUpdate,
-		app.StartCoreIfConfigured,
+		func() error {
+			err := app.StartCoreIfConfigured()
+			go app.ResumeAckTier(startupCtx)
+			return err
+		},
 	)
 	if err != nil {
 		return fmt.Errorf("listen server: %w", err)
@@ -131,6 +137,7 @@ func run() error {
 	case shutdownSignal := <-shutdownSignals:
 		logging.Info("main", "shutdown signal received: %s", shutdownSignal)
 	}
+	cancelStartup()
 	app.PrepareShutdown()
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)

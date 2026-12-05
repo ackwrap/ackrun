@@ -49,6 +49,11 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 		return svc.AckTierStatus(), err
 	}
 	status, err := svc.startAckTierSession(ctx, cfg, enrollLocal)
+	if err == nil {
+		if saveErr := svc.saveAckTierResume(); saveErr != nil {
+			return status, saveErr
+		}
+	}
 	if preferences.ServerURL == "" {
 		switch {
 		case err == nil:
@@ -94,7 +99,11 @@ func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, 
 	if err := svc.stopAckTier(); err != nil {
 		return svc.AckTierStatus(), err
 	}
-	return svc.startAckTierSession(ctx, cfg, enrollLocal)
+	status, err := svc.startAckTierSession(ctx, cfg, enrollLocal)
+	if err == nil {
+		err = svc.saveAckTierResume()
+	}
+	return status, err
 }
 
 func (svc *SingboxService) startAckTierSession(ctx context.Context, cfg acktier.Config, enrollLocal bool) (acktier.Status, error) {
@@ -155,6 +164,9 @@ func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences
 func (svc *SingboxService) StopAckTier() error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if err := svc.clearAckTierResume(); err != nil {
+		return err
+	}
 	return svc.stopAckTier()
 }
 

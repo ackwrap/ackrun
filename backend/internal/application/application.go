@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -264,6 +265,10 @@ func (app *Application) StartCoreIfConfigured() error {
 		return fmt.Errorf("load general settings: %w", err)
 	}
 	return app.singbox.StartIfConfigured(settings.AutoStartCore)
+}
+
+func (app *Application) ResumeAckTier(ctx context.Context) {
+	app.singbox.ResumeAckTier(ctx)
 }
 
 // ConnectVPN starts the configured core after the OS has authorized the host.

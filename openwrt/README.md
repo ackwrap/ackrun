@@ -38,8 +38,9 @@ Settings, and Logs. In a trusted-node network, the paired router can review
 requests under **Policy & ACL > Members**. Delegated center management is also
 available when configured. Settings do not store enrollment codes.
 Ackwrap runs its own node and keeps its identity under the data directory;
-you do not need to install `luci-app-acktier` or `acktierd`. Open the page
-and start the mesh again after restarting the Ackwrap service.
+you do not need to install `luci-app-acktier` or `acktierd`. Mesh networking
+resumes when Ackwrap restarts if it was running. **Stop networking** keeps
+it stopped across restarts.
 
 The router keeps its own proxy routing under Ackwrap and cannot select an
 AckTier exit node for itself. Other members can use the router as an exit node

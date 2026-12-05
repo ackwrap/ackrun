@@ -172,6 +172,9 @@ func (svc *SingboxService) DeleteAckTierEnrollment() error {
 	if err != nil {
 		return err
 	}
+	if err := svc.clearAckTierResume(); err != nil {
+		return err
+	}
 	if err := svc.stopAckTier(); err != nil {
 		return err
 	}
