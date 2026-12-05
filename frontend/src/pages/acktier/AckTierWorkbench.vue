@@ -533,9 +533,10 @@ onMounted(() => {
 
 /* Native <dialog> centering, scroll containment, and Ackwrap modal interior */
 .acktier-workbench .cockpit-root .cockpit-dialog {
+  --dialog-gutter: 20px;
   margin: auto;
   inset: 0;
-  width: min(460px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
   border-radius: var(--radius-lg);
@@ -563,31 +564,50 @@ onMounted(() => {
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-inner {
-  padding: 0;
-  gap: 0;
+  padding: 0 var(--dialog-gutter);
+  gap: 12px;
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-title {
   margin: 0;
-  padding: 16px 20px 12px;
   font-size: 0.95rem;
   font-weight: 650;
   color: var(--text-primary);
-  border-bottom: 1px solid var(--border-divider);
 }
 
 .acktier-workbench
   .cockpit-root
   .cockpit-dialog
   .dialog-inner
-  > :not(.dialog-title):not(.dialog-footer) {
-  margin-inline: 20px;
-  margin-top: 12px;
-  margin-bottom: 0;
+  > :is(.dialog-title, .mod-head, .dialog-footer) {
+  margin-inline: calc(-1 * var(--dialog-gutter));
+}
+
+.acktier-workbench
+  .cockpit-root
+  .cockpit-dialog
+  .dialog-inner
+  > :is(.dialog-title, .mod-head) {
+  padding: 16px var(--dialog-gutter) 12px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.acktier-workbench .cockpit-root .cockpit-dialog .mod-head {
+  flex-wrap: wrap;
+}
+
+.acktier-workbench .cockpit-root .matrix-dlg .sim-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 520px) {
+  .acktier-workbench .cockpit-root .matrix-dlg .sim-grid > :nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-inner > .sec-desc {
-  margin-top: 14px;
+  margin: 0;
   font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--text-secondary);
@@ -598,19 +618,22 @@ onMounted(() => {
   .cockpit-dialog
   .dialog-inner
   > .field-textarea {
-  width: calc(100% - 40px);
+  width: 100%;
   resize: vertical;
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
-  padding: 12px 20px 16px;
+  margin-top: 4px;
+  padding: 12px var(--dialog-gutter) 16px;
   border-top: 1px solid var(--border-divider);
-  background: color-mix(in srgb, var(--bg-subtle) 42%, transparent);
+  background: var(--bg-elevated);
 }
 
 .acktier-workbench .cockpit-root .cockpit-dialog .dialog-footer .btn-link {
