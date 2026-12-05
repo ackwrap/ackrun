@@ -1224,6 +1224,7 @@ class AckwrapApi
     Object? body,
   ) => switch ((method, path)) {
     ('GET', ['app', 'update']) => _appReleaseCheckTimeout,
+    ('POST', ['app', 'update']) => const Duration(minutes: 15),
     // Content GET may prepare the cache; Geo lookups may resolve DNS.
     ('GET', ['rules', 'subscriptions', _, 'content']) ||
     ('GET', ['rules', 'geo', 'rule-sets', _, 'content']) ||

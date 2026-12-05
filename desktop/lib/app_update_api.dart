@@ -84,8 +84,7 @@ extension AppUpdateApi on DesktopSettingsApi {
   Future<AppInstallObservation> getAppInstallObservation() async =>
       _parseInstall(await _request('GET', _status));
 
-  /// Explicit release-metadata check through the local backend. This desktop
-  /// API deliberately has no artifact download or install operation.
+  /// Explicit release-metadata check through the connected backend.
   Future<AppReleaseCheck> checkAppRelease() async {
     final data = await _request('GET', _check);
     if (data case {
@@ -109,6 +108,16 @@ extension AppUpdateApi on DesktopSettingsApi {
         releaseNotes: _officialReleaseNotes(data['release_url']),
         message: _releaseMessage(data['message']),
       );
+    }
+    throw DesktopSettingsApi._invalid;
+  }
+
+  Future<String> installAppUpdate() async {
+    if (await _request('POST', _check) case {
+      'success': true,
+      'version': final String version,
+    } when _isReleaseVersion(version)) {
+      return version.replaceFirst(RegExp(r'^v'), '');
     }
     throw DesktopSettingsApi._invalid;
   }

@@ -8,6 +8,7 @@ enum _UpdatePhase {
   available,
   unsupported,
   installing,
+  installed,
   installError;
 
   const _UpdatePhase();
@@ -20,14 +21,22 @@ enum _UpdatePhase {
     available => strings.newVersionFound,
     unsupported => strings.notAvailableOnline,
     installing => strings.installing,
+    installed => strings.updated2,
     installError => strings.installationFailed,
   };
 }
 
 class _UpdateStatusCard extends StatefulWidget {
-  const _UpdateStatusCard({super.key, required this.api});
+  const _UpdateStatusCard({
+    super.key,
+    required this.api,
+    this.checkOnOpen = false,
+    this.onInstalling,
+  });
 
   final DesktopSettingsApi? api;
+  final bool checkOnOpen;
+  final ValueChanged<bool>? onInstalling;
 
   @override
   State<_UpdateStatusCard> createState() => _UpdateStatusCardState();
@@ -35,24 +44,37 @@ class _UpdateStatusCard extends StatefulWidget {
 
 class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   final _logScroll = ScrollController(keepScrollOffset: false);
+  final _dialogs = SourceDialogScope();
   AppInstallObservation? _observed;
   AppReleaseCheck? _release;
   Timer? _statusTimer;
+  Timer? _verificationTimer;
+  String? _targetVersion;
+  String? _installNotice;
+  bool _submitting = false;
+  bool _installed = false;
   var _reading = false;
   var _checking = false;
   var _checked = false;
   var _checkFailed = false;
   var _statusUnavailable = false;
 
-  bool get _installing => _observed?.updating == true;
+  bool get _installing =>
+      _submitting || _targetVersion != null || _observed?.updating == true;
   bool get _canCheck =>
       widget.api != null && !_reading && !_checking && !_installing;
+  bool get _canInstall =>
+      _canCheck &&
+      !_checkFailed &&
+      _release?.available == true &&
+      _release?.canInstall == true;
 
   _UpdatePhase get _phase {
     if (_checking) return _UpdatePhase.checking;
     if (_checkFailed) return _UpdatePhase.checkError;
     if (_installing) return _UpdatePhase.installing;
     if (_observed?.failed == true) return _UpdatePhase.installError;
+    if (_installed) return _UpdatePhase.installed;
     final release = _release;
     if (release == null) return _UpdatePhase.idle;
     if (!release.available) return _UpdatePhase.current;
@@ -64,18 +86,21 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   @override
   void initState() {
     super.initState();
-    unawaited(_readStatus());
+    unawaited(widget.checkOnOpen ? _check() : _readStatus());
   }
 
   @override
   void dispose() {
     _statusTimer?.cancel();
+    _verificationTimer?.cancel();
+    _dialogs.dispose();
     _logScroll.dispose();
     super.dispose();
   }
 
   void _scheduleStatusRead() {
     _statusTimer?.cancel();
+    widget.onInstalling?.call(_installing);
     if (mounted && _installing) {
       _statusTimer = Timer(const Duration(seconds: 3), _readStatus);
     }
@@ -100,6 +125,14 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         }
         _observed = value;
         _statusUnavailable = false;
+        final target = _targetVersion;
+        if (!_submitting && target != null && !value.updating) {
+          if (value.version == target && !value.failed) {
+            _finishInstall(installed: true, notice: strings.appUpdateVerified);
+          } else if (value.failed) {
+            _finishInstall();
+          }
+        }
       });
     } catch (_) {
       if (mounted) setState(() => _statusUnavailable = true);
@@ -117,6 +150,8 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     setState(() {
       _checking = true;
       _checkFailed = false;
+      _installed = false;
+      _installNotice = null;
     });
     try {
       final value = await api.checkAppRelease();
@@ -135,6 +170,74 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
           _checked = true;
         });
         _scheduleStatusRead();
+      }
+    }
+  }
+
+  void _finishInstall({bool installed = false, String? notice}) {
+    _verificationTimer?.cancel();
+    _targetVersion = null;
+    _installed = installed;
+    _installNotice = notice;
+    _release = null;
+    _checked = false;
+  }
+
+  Future<void> _confirmInstall() async {
+    final api = widget.api;
+    final release = _release;
+    if (!_canInstall || api == null || release == null) return;
+    final confirmed = await _dialogs.show<bool>(
+      context,
+      (context) => AckwrapDialog(
+        title: Text(strings.appUpdateConfirmTitle),
+        content: Text(strings.appUpdateConfirmBody),
+        size: AckwrapDialogSize.small,
+        focusClose: true,
+        actions: [
+          AckwrapActionButton(
+            label: strings.cancel,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AckwrapActionButton(
+            key: const ValueKey('update-confirm-install'),
+            label: strings.updateToV(release.latest),
+            variant: AckwrapButtonVariant.primary,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      ),
+      dismissible: true,
+    );
+    if (!mounted ||
+        confirmed != true ||
+        !_canInstall ||
+        !identical(api, widget.api) ||
+        release != _release) {
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _targetVersion = release.latest;
+      _installNotice = null;
+    });
+    _scheduleStatusRead();
+    try {
+      final target = await api.installAppUpdate();
+      if (mounted) setState(() => _targetVersion = target);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _installNotice = strings.couldNotConfirmThatUpdateHas);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+        _verificationTimer = Timer(const Duration(seconds: 90), () {
+          if (!mounted) return;
+          setState(() => _finishInstall(notice: strings.appUpdateUnconfirmed));
+          _scheduleStatusRead();
+        });
+        await _readStatus();
       }
     }
   }
@@ -171,9 +274,10 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         _installing
             ? strings.itNotPossibleToReadInstallation
             : strings.readBackendUpdateStatusFailed,
-      _UpdatePhase.installing => strings.updateBeingInstalledWait,
+      _UpdatePhase.installing =>
+        _installNotice ?? strings.updateBeingInstalledWait,
       _ when widget.api == null => strings.youCanCheckUpdateWhenYou,
-      _ => release?.message,
+      _ => _installNotice ?? release?.message,
     };
     return _SettingsCard(
       key: const ValueKey('update-version-card'),
@@ -267,16 +371,13 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
                   onPressed: _reading || _checking ? null : _readStatus,
                 ),
               if (!_checkFailed && !_installing && release?.available == true)
-                Tooltip(
-                  message: strings.desktopOnlyChecksVersionDownloadsAnd,
-                  child: AckwrapActionButton(
-                    key: const ValueKey('update-install-read-only'),
-                    label: strings.updateToV((release!.latest).toString()),
-                    icon: Icons.file_download_outlined,
-                    variant: AckwrapButtonVariant.primary,
-                    size: AckwrapButtonSize.regular,
-                    onPressed: null,
-                  ),
+                AckwrapActionButton(
+                  key: const ValueKey('update-install'),
+                  label: strings.updateToV(release!.latest),
+                  icon: Icons.file_download_outlined,
+                  variant: AckwrapButtonVariant.primary,
+                  size: AckwrapButtonSize.regular,
+                  onPressed: _canInstall ? _confirmInstall : null,
                 ),
               if (release?.releaseNotes case final notes?)
                 AckwrapActionButton(

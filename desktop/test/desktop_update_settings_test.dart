@@ -106,7 +106,7 @@ void main() {
       );
       expect(find.text('v1.2.4'), findsOneWidget);
       expect(find.text('linux / arm64'), findsOneWidget);
-      expect(_enabled(tester, _key('update-install-read-only')), isFalse);
+      expect(_enabled(tester, _key('update-install')), isTrue);
       expect(fixture.writes, isEmpty);
     },
   );
@@ -121,14 +121,14 @@ void main() {
     await _tap(tester, _check);
     expect(_state(tester), '不可在线安装');
     expect(find.text('自动安装目前仅支持 OpenWrt'), findsOneWidget);
-    expect(_enabled(tester, _key('update-install-read-only')), isFalse);
+    expect(_enabled(tester, _key('update-install')), isFalse);
     fixture.onCheck = () async =>
         throw const ApiException('private fixture detail');
     await _tap(tester, _check);
     expect(_state(tester), '检查失败');
     expect(find.text('无法检查更新，请重试。'), findsOneWidget);
     expect(find.textContaining('private fixture detail'), findsNothing);
-    expect(_key('update-install-read-only'), findsNothing);
+    expect(_key('update-install'), findsNothing);
     fixture.onCheck = null;
     fixture.release
       ..['latest_version'] = '1.2.3'
@@ -137,8 +137,58 @@ void main() {
     await _tap(tester, _check);
     expect(_state(tester), '检查完成');
     expect(find.text('当前已是最新版本'), findsOneWidget);
-    expect(_key('update-install-read-only'), findsNothing);
+    expect(_key('update-install'), findsNothing);
     expect(fixture.writes, isEmpty);
+  });
+
+  testWidgets('confirmed update waits for the restarted backend version', (
+    tester,
+  ) async {
+    final request = Completer<void>();
+    final fixture = _Fixture()..onInstall = () => request.future;
+    await _open(tester, fixture, const Size(480, 850));
+    await _tap(tester, _check);
+    await _tap(tester, _key('update-install'));
+    expect(find.text(strings.appUpdateConfirmBody), findsOneWidget);
+    await _tap(
+      tester,
+      find.widgetWithText(AckwrapActionButton, strings.cancel),
+    );
+    expect(fixture.updateCalls, isNot(contains('POST app/update')));
+
+    await _tap(tester, _key('update-install'));
+    await _tap(tester, _key('update-confirm-install'));
+    expect(_state(tester), strings.installing);
+    expect(_enabled(tester, _check), isFalse);
+    expect(_key('update-install'), findsNothing);
+    expect(
+      fixture.updateCalls.where((call) => call == 'POST app/update'),
+      hasLength(1),
+    );
+
+    fixture.status['updating'] = true;
+    request.complete();
+    await tester.pumpAndSettle();
+    fixture.onStatus = () async => throw const ApiException('synthetic outage');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(_state(tester), strings.installing);
+    expect(find.text(strings.itNotPossibleToReadInstallation), findsOneWidget);
+
+    fixture.onStatus = null;
+    fixture.status
+      ..['updating'] = false
+      ..['current_version'] = '1.2.4';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(_state(tester), strings.updated2);
+    expect(find.text(strings.appUpdateVerified), findsOneWidget);
+    expect(find.text('v1.2.4'), findsOneWidget);
+    expect(_enabled(tester, _check), isTrue);
+    expect(
+      fixture.updateCalls.where((call) => call == 'POST app/update'),
+      hasLength(1),
+    );
   });
 
   testWidgets('English updates translate status and preserve safe log lines', (
@@ -338,7 +388,7 @@ void main() {
       blocked.complete();
       await tester.pumpAndSettle();
       expect(_state(tester), '尚未检查');
-      expect(_key('update-install-read-only'), findsNothing);
+      expect(_key('update-install'), findsNothing);
       expect(find.text('无加速（直连）'), findsOneWidget);
       expect(fixture.writes, isEmpty);
       expect(replacement.writes, isEmpty);
@@ -427,7 +477,7 @@ class _Fixture {
   };
   final updateCalls = <String>[];
   final writes = <Map<String, Object?>>[];
-  Future<void> Function()? onCheck, onStatus, onPreferencesRead;
+  Future<void> Function()? onCheck, onStatus, onInstall, onPreferencesRead;
 
   late final api = DesktopSettingsApi((method, path, {query, body}) async {
     final route = path.join('/');
@@ -447,6 +497,9 @@ class _Fixture {
       case 'GET app/update':
         await onCheck?.call();
         return {...release};
+      case 'POST app/update':
+        await onInstall?.call();
+        return {'success': true, 'version': release['latest_version']};
       case 'GET settings/update':
         await onPreferencesRead?.call();
         return {...preferences};
