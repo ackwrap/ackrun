@@ -286,7 +286,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--arch", choices=tuple(toolchain.TARGETS), default="amd64")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
-    parser.add_argument("--version", default="1.0.10")
+    parser.add_argument("--version", default="1.5.0")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--checks", action="store_true", help="run backend build, test, and vet before packaging")
     checks.add_argument("--skip-checks", dest="checks", action="store_false", help="skip backend checks")

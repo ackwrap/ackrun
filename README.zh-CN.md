@@ -135,9 +135,9 @@ ssh root@192.168.1.1 'opkg install /tmp/ackwrap.ipk'
 在目标系统上构建安装包：
 
 ```sh
-python build_desktop.py --target windows --arch amd64 --version 1.0.10
-python build_desktop.py --target linux   --arch amd64 --version 1.0.10
-python build_desktop.py --target macos   --arch arm64 --version 1.0.10
+python build_desktop.py --target windows --arch amd64 --version 1.5.0
+python build_desktop.py --target linux   --arch amd64 --version 1.5.0
+python build_desktop.py --target macos   --arch arm64 --version 1.5.0
 ```
 
 命令会依次构建前端、Go 服务与 Flutter 桌面端，并打包为对应平台的服务安装包。首次访问、Token 获取与卸载步骤见：

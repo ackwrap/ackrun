@@ -135,9 +135,9 @@ Then open **LuCI > Services > Ackwrap** and use the launch button to establish a
 Build the installer on the target OS:
 
 ```sh
-python build_desktop.py --target windows --arch amd64 --version 1.0.10
-python build_desktop.py --target linux   --arch amd64 --version 1.0.10
-python build_desktop.py --target macos   --arch arm64 --version 1.0.10
+python build_desktop.py --target windows --arch amd64 --version 1.5.0
+python build_desktop.py --target linux   --arch amd64 --version 1.5.0
+python build_desktop.py --target macos   --arch arm64 --version 1.5.0
 ```
 
 Each command builds the frontend, the Go service, and the Flutter desktop app, then packages them with the platform service definition. See the per-platform guides for prerequisites, first access, token retrieval, and uninstall steps:
