@@ -54,6 +54,8 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ACKWRAP_OPENWRT_TOOLCHAIN_CACHE: ~/.cache/ackwrap-openwrt-toolchains
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +74,16 @@ jobs:
           submodules: true
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+
+      - name: Cache verified OpenWrt toolchains
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.ACKWRAP_OPENWRT_TOOLCHAIN_CACHE }}
+          key: ackwrap-openwrt-toolchain-${{ matrix.goarch }}-${{ hashFiles('openwrt/toolchain.py') }}
+
+      - name: Test toolchain download fallback
+        if: matrix.goarch == 'amd64'
+        run: python -m unittest openwrt.test_toolchain
 
       - name: Install Clang and LLD
         run: |

@@ -5,6 +5,7 @@ import platform
 import shlex
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -13,6 +14,11 @@ from typing import NamedTuple
 VERSION = "23.05.5"
 GCC_VERSION = "12.3.0"
 LLVM_VERSION = "20"
+DOWNLOAD_ROOTS = (
+    "https://downloads.openwrt.org",
+    "https://archive.openwrt.org",
+    "https://mirror-03.infra.openwrt.org",
+)
 
 
 class Target(NamedTuple):
@@ -34,6 +40,48 @@ TARGETS = {
 }
 
 
+def _matches_checksum(archive: Path, checksum: str) -> bool:
+    result = subprocess.run(
+        ["sha256sum", "--check", "--strict", "--status"],
+        cwd=archive.parent, input=f"{checksum}  {archive.name}\n", text=True,
+    )
+    return result.returncode == 0
+
+
+def _toolchain_archive(work: Path, target: Target, filename: str) -> Path:
+    cache = os.environ.get("ACKWRAP_OPENWRT_TOOLCHAIN_CACHE")
+    directory = Path(cache).expanduser().resolve() if cache else work.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    archive = directory / filename
+    if archive.is_file():
+        if _matches_checksum(archive, target.sha256):
+            print(f"Using verified OpenWrt musl toolchain for {target.package_arch} from cache", flush=True)
+            return archive
+        print(f"Ignoring cached {filename}: SHA-256 mismatch", flush=True)
+
+    suffix = f"/releases/{VERSION}/targets/{target.path}/{filename}"
+    with tempfile.TemporaryDirectory(prefix=".toolchain-", dir=directory) as temporary:
+        candidate = Path(temporary) / filename
+        for root in DOWNLOAD_ROOTS:
+            candidate.unlink(missing_ok=True)
+            print(f"Fetching OpenWrt {VERSION} musl toolchain for {target.package_arch} from {root}", flush=True)
+            downloaded = subprocess.run([
+                "curl", "--fail", "--silent", "--show-error", "--location",
+                "--proto", "=https", "--proto-redir", "=https",
+                "--connect-timeout", "15", "--max-time", "150",
+                "--output", str(candidate), root + suffix,
+            ])
+            if downloaded.returncode:
+                continue
+            if not _matches_checksum(candidate, target.sha256):
+                print(f"Ignoring archive from {root}: SHA-256 mismatch", flush=True)
+                continue
+            candidate.replace(archive)
+            print(f"Verified SHA-256 for {filename}", flush=True)
+            return archive
+    raise RuntimeError(f"No OpenWrt source provided a verified toolchain for {target.package_arch}")
+
+
 def go_environment(work: Path, arch: str) -> dict[str, str]:
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("OpenWrt packaging requires an x86_64 Linux build host (WSL is OK)")
@@ -44,20 +92,8 @@ def go_environment(work: Path, arch: str) -> dict[str, str]:
 
     target = TARGETS[arch]
     toolchain = f"openwrt-toolchain-{VERSION}-{target.path.replace('/', '-')}_gcc-{GCC_VERSION}_musl.Linux-x86_64"
-    archive = f"{toolchain}.tar.xz"
-    url = f"https://downloads.openwrt.org/releases/{VERSION}/targets/{target.path}/{archive}"
-    print(f"Fetching OpenWrt {VERSION} musl toolchain for {target.package_arch}", flush=True)
-    subprocess.run(
-        ["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-         "--retry", "2", "--retry-max-time", "300", "--max-time", "150", "--output", archive, url],
-        cwd=work,
-        check=True,
-    )
-    subprocess.run(
-        ["sha256sum", "--check", "--strict"], cwd=work, input=f"{target.sha256}  {archive}\n",
-        text=True, check=True,
-    )
-    subprocess.run(["tar", "--no-same-owner", "-xf", archive], cwd=work, check=True)
+    archive = _toolchain_archive(work, target, f"{toolchain}.tar.xz")
+    subprocess.run(["tar", "--no-same-owner", "-xf", str(archive)], cwd=work, check=True)
     sysroot = work / toolchain / f"toolchain-{target.package_arch}_gcc-{GCC_VERSION}_musl"
     # Select LLD explicitly. LLD 18 can silently omit Cronet's compact ELF
     # relocations (CREL) and emit a static binary that fails at runtime.
