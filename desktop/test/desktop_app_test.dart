@@ -1221,7 +1221,7 @@ void main() {
     );
   });
 
-  testWidgets('same-tier probe latencies stop proportionally closer to finish', (
+  testWidgets('access races resize without losing latency order', (
     tester,
   ) async {
     tester.view
@@ -1289,6 +1289,30 @@ void main() {
       dx(DashboardProbeTarget.github),
       greaterThan(dx(DashboardProbeTarget.youtube)),
     );
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    final track = lane(DashboardProbeTarget.github);
+    final sprite = racer(DashboardProbeTarget.github);
+    final badge = find.text('286 ms');
+    final wideTrackHeight = tester.getSize(track).height;
+    final wideSpriteHeight = tester.getSize(sprite).height;
+    final badgeHeight = tester.getSize(badge).height;
+    for (final width in [1055.0, 480.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(track).height, lessThan(wideTrackHeight));
+      expect(tester.getSize(sprite).height, lessThan(wideSpriteHeight));
+      expect(tester.getSize(badge).height, badgeHeight);
+      expect(tester.getRect(track).right, lessThan(tester.getRect(badge).left));
+      expect(find.text('53 ms'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(track).height, wideTrackHeight);
+    expect(tester.getSize(sprite).height, wideSpriteHeight);
   });
 
   testWidgets('usage squirrel follows the exact quota and hops once on hover', (

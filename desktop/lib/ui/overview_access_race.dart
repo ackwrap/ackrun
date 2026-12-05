@@ -38,11 +38,13 @@ class _AccessRaceTrack extends StatelessWidget {
     required this.tone,
     this.latencyMs,
     required this.round,
+    required this.scale,
   });
 
   final _AccessRaceTone? tone;
   final int? latencyMs;
   final int? round;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
@@ -73,12 +75,12 @@ class _AccessRaceTrack extends StatelessWidget {
 
     return IgnorePointer(
       child: SizedBox(
-        height: 38,
+        height: 38 * scale,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = math.min(
               constraints.maxWidth,
-              _AccessRaceSprite.width,
+              _AccessRaceSprite.width * scale,
             );
             final travel =
                 (constraints.maxWidth - width) * distance * (rtl ? -1 : 1);
@@ -90,19 +92,20 @@ class _AccessRaceTrack extends StatelessWidget {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: _AccessRoadBelt.roadHeight,
+                    height: _AccessRoadBelt.roadHeight * scale,
                     child: _AccessRoadBelt(
                       tone: result,
                       roadMs: roadMs,
                       rtl: rtl,
+                      scale: scale,
                     ),
                   ),
                 PositionedDirectional(
                   key: const ValueKey('access-race-runner'),
                   start: 0,
-                  bottom: 4,
+                  bottom: 4 * scale,
                   width: width,
-                  height: _AccessRaceSprite.height,
+                  height: _AccessRaceSprite.height * scale,
                   child: DesktopMotionCue(
                     trigger: racing ? round : null,
                     duration: Duration(milliseconds: travelMs),
@@ -117,9 +120,9 @@ class _AccessRaceTrack extends StatelessWidget {
                                 child: Container(
                                   width: math.max(
                                     0,
-                                    width * _accessArtScale - 14,
+                                    width * _accessArtScale - 14 * scale,
                                   ),
-                                  height: 4,
+                                  height: 4 * scale,
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(999),
                                     gradient: RadialGradient(
@@ -167,6 +170,7 @@ class _AccessRoadBelt extends StatelessWidget {
     required this.tone,
     required this.roadMs,
     required this.rtl,
+    required this.scale,
   });
 
   static const roadPeriod = 94.0;
@@ -175,15 +179,17 @@ class _AccessRoadBelt extends StatelessWidget {
   final _AccessRaceTone tone;
   final int roadMs;
   final bool rtl;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
     final active = roadMs > 0;
+    final period = roadPeriod * scale;
     final t = AckwrapTokens.of(context);
     final roadImage = Image.asset(
       'assets/dashboard/access-race-road.webp',
       package: 'ackwrap_ui',
-      height: roadHeight,
+      height: roadHeight * scale,
       repeat: ImageRepeat.repeatX,
       alignment: rtl ? Alignment.bottomRight : Alignment.bottomLeft,
       filterQuality: FilterQuality.medium,
@@ -235,13 +241,13 @@ class _AccessRoadBelt extends StatelessWidget {
           duration: Duration(milliseconds: active ? roadMs : 1250),
           child: tintedRoad,
           builder: (_, phase, child) {
-            final shift = (rtl ? 1 : -1) * (active ? phase : 0.0) * roadPeriod;
+            final shift = (rtl ? 1 : -1) * (active ? phase : 0.0) * period;
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
                 Positioned(
-                  left: rtl ? -roadPeriod + shift : shift,
-                  right: rtl ? -shift : -roadPeriod - shift,
+                  left: rtl ? -period + shift : shift,
+                  right: rtl ? -shift : -period - shift,
                   top: 0,
                   bottom: 0,
                   child: child!,

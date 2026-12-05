@@ -146,20 +146,40 @@ class _ProbeCardState extends State<_ProbeCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.addresses) return _buildCard(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = math
+            .min(
+              constraints.maxWidth / 360,
+              MediaQuery.sizeOf(context).width / 720,
+            )
+            .clamp(.72, 1.0);
+        return _buildCard(context, scale: scale);
+      },
+    );
+  }
+
+  Widget _buildCard(BuildContext context, {double scale = 1}) {
     final addresses = widget.addresses;
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: _dashboardPanelMinHeight),
+        constraints: BoxConstraints(
+          minHeight: _dashboardPanelMinHeight * scale,
+        ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: 16 * scale,
+            vertical: 12 * scale,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisAlignment: addresses
                 ? MainAxisAlignment.spaceBetween
                 : MainAxisAlignment.start,
-            spacing: 7,
+            spacing: 7 * scale,
             children: [
               LayoutBuilder(
                 builder: (context, size) => Row(
@@ -192,8 +212,8 @@ class _ProbeCardState extends State<_ProbeCard> {
                                 child: Image.asset(
                                   'assets/dashboard/access-race-jerry.webp',
                                   package: 'ackwrap_ui',
-                                  width: 34,
-                                  height: 34,
+                                  width: 34 * scale,
+                                  height: 34 * scale,
                                   fit: BoxFit.contain,
                                   filterQuality: FilterQuality.medium,
                                   excludeFromSemantics: true,
@@ -217,7 +237,8 @@ class _ProbeCardState extends State<_ProbeCard> {
               else
                 Column(
                   children: [
-                    for (final target in _targets) _accessRow(context, target),
+                    for (final target in _targets)
+                      _accessRow(context, target, scale),
                   ],
                 ),
             ],
@@ -472,7 +493,11 @@ class _ProbeCardState extends State<_ProbeCard> {
     return _resultBadge(target, index, chip);
   }
 
-  Widget _accessRow(BuildContext context, DashboardProbeTarget target) {
+  Widget _accessRow(
+    BuildContext context,
+    DashboardProbeTarget target,
+    double scale,
+  ) {
     final t = AckwrapTokens.of(context);
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
@@ -508,7 +533,7 @@ class _ProbeCardState extends State<_ProbeCard> {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 2),
               child: reading,
             ),
           );
@@ -519,12 +544,12 @@ class _ProbeCardState extends State<_ProbeCard> {
       style: small?.copyWith(color: t.secondary),
     );
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 36),
+      constraints: BoxConstraints(minHeight: 36 * scale),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
         child: LayoutBuilder(
           builder: (_, size) => Row(
-            spacing: 8,
+            spacing: 8 * scale,
             children: [
               if (target.asset case final asset?)
                 DecoratedBox(
@@ -533,11 +558,11 @@ class _ProbeCardState extends State<_ProbeCard> {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(2),
+                    padding: EdgeInsets.all(2 * scale),
                     child: Image.asset(
                       'assets/access/$asset.png',
-                      width: 14,
-                      height: 14,
+                      width: 14 * scale,
+                      height: 14 * scale,
                       excludeFromSemantics: true,
                     ),
                   ),
@@ -555,6 +580,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                   tone: tone,
                   latencyMs: result?.milliseconds,
                   round: _resultRounds[target],
+                  scale: scale,
                 ),
               ),
               ConstrainedBox(
