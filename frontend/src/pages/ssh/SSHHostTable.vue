@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed } from "vue";
 import {
   Info,
@@ -66,23 +67,24 @@ function toggleHost(host: SSHHost) {
 }
 
 function hostStatus(host: SSHHost) {
-  if (!host.enabled) return { status: "offline" as const, label: "已停用" };
+  if (!host.enabled)
+    return { status: "offline" as const, label: translate("已停用") };
   if (host.last_status === "available") {
     return { status: "online" as const, label: `${host.last_latency_ms} ms` };
   }
   if (host.last_status === "host_key_pending") {
-    return { status: "pending" as const, label: "待信任" };
+    return { status: "pending" as const, label: translate("待信任") };
   }
   if (host.last_status === "unavailable") {
-    return { status: "error" as const, label: "不可用" };
+    return { status: "error" as const, label: translate("不可用") };
   }
-  return { status: "offline" as const, label: "未测试" };
+  return { status: "offline" as const, label: translate("未测试") };
 }
 
 function connectionLabel(host: SSHHost) {
   return host.connection_mode === "direct"
-    ? "直连"
-    : host.node_exposure_name || "节点入口不可用";
+    ? translate("直连")
+    : host.node_exposure_name || translate("节点入口不可用");
 }
 </script>
 
@@ -92,7 +94,7 @@ function connectionLabel(host: SSHHost) {
       v-if="loading"
       class="p-10 text-center text-sm text-[var(--text-secondary)]"
     >
-      加载中...
+      {{ translate("加载中...") }}
     </div>
     <div
       v-else-if="!hosts.length"
@@ -102,7 +104,7 @@ function connectionLabel(host: SSHHost) {
         :size="34"
         class="mx-auto mb-3 text-[var(--text-tertiary)]"
       />
-      暂无 SSH 主机。新增主机时可直接创建并选择登录凭据。
+      {{ translate("暂无 SSH 主机。新增主机时可直接创建并选择登录凭据。") }}
     </div>
     <div
       v-else
@@ -114,7 +116,7 @@ function connectionLabel(host: SSHHost) {
           :checked="allSelected"
           :indeterminate="partiallySelected"
           @change="toggleAll"
-        />选择全部主机
+        />{{ translate("选择全部主机") }}
       </label>
       <table class="aw-data-table aw-mobile-table min-w-[1280px]">
         <thead>
@@ -125,16 +127,16 @@ function connectionLabel(host: SSHHost) {
                 class="h-3.5 w-3.5 accent-[var(--color-primary)]"
                 :checked="allSelected"
                 :indeterminate="partiallySelected"
-                aria-label="选择全部 SSH 主机"
+                :aria-label="translate('选择全部 SSH 主机')"
                 @change="toggleAll"
               />
             </th>
-            <th>主机</th>
-            <th>连接路径</th>
-            <th>凭据 / Host Key</th>
-            <th>状态</th>
-            <th>最近检查</th>
-            <th class="text-right">操作</th>
+            <th>{{ translate("主机") }}</th>
+            <th>{{ translate("连接路径") }}</th>
+            <th>{{ translate("凭据 / Host Key") }}</th>
+            <th>{{ translate("状态") }}</th>
+            <th>{{ translate("最近检查") }}</th>
+            <th class="text-right">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -148,7 +150,7 @@ function connectionLabel(host: SSHHost) {
                 type="checkbox"
                 class="h-3.5 w-3.5 accent-[var(--color-primary)]"
                 :checked="selected.has(host.id)"
-                :aria-label="`选择 ${host.name}`"
+                :aria-label="translate('选择 {0}', host.name)"
                 @change="toggleHost(host)"
               />
             </td>
@@ -166,26 +168,26 @@ function connectionLabel(host: SSHHost) {
                 >
               </div>
             </td>
-            <td data-label="连接路径">
+            <td :data-label="translate('连接路径')">
               <div class="flex items-center gap-2 text-sm">
                 <Route :size="14" class="text-[var(--text-tertiary)]" />
                 {{ connectionLabel(host) }}
               </div>
             </td>
-            <td data-label="凭据 / Host Key">
+            <td :data-label="translate('凭据 / Host Key')">
               <p class="text-sm">{{ host.credential_name }}</p>
               <button
                 v-if="host.host_key_status === 'trusted'"
                 class="mt-1 text-xs text-[var(--color-success)] hover:underline"
                 @click="$emit('showHostKey', host)"
               >
-                Host Key 已信任
+                {{ translate("Host Key 已信任") }}
               </button>
               <p v-else class="mt-1 text-xs text-[var(--color-warning)]">
-                Host Key 待确认
+                {{ translate("Host Key 待确认") }}
               </p>
             </td>
-            <td data-label="状态">
+            <td :data-label="translate('状态')">
               <StatusBadge
                 :status="hostStatus(host).status"
                 :label="hostStatus(host).label"
@@ -200,7 +202,7 @@ function connectionLabel(host: SSHHost) {
               </p>
             </td>
             <td
-              data-label="最近检查"
+              :data-label="translate('最近检查')"
               class="text-xs text-[var(--text-secondary)]"
             >
               {{ formatTime(host.last_checked_at) }}
@@ -218,10 +220,11 @@ function connectionLabel(host: SSHHost) {
                     loadingDetailsId > 0 ||
                     openingShellId > 0
                   "
-                  title="查看设备详情"
+                  :title="translate('查看设备详情')"
                   @click="$emit('details', host)"
                 >
-                  <template #icon><Info :size="13" /></template>详情
+                  <template #icon><Info :size="13" /></template
+                  >{{ translate("详情") }}
                 </Button>
                 <Button
                   size="sm"
@@ -234,7 +237,7 @@ function connectionLabel(host: SSHHost) {
                     loadingDetailsId > 0 ||
                     openingShellId > 0
                   "
-                  title="打开 sing-box 服务端部署"
+                  :title="translate('打开 sing-box 服务端部署')"
                   @click="$emit('deploySingbox', host)"
                 >
                   <template #icon><ServerCog :size="13" /></template>sing-box
@@ -245,10 +248,11 @@ function connectionLabel(host: SSHHost) {
                   :disabled="
                     !host.enabled || openingShellId > 0 || loadingDetailsId > 0
                   "
-                  title="测试连接"
+                  :title="translate('测试连接')"
                   @click="$emit('test', host)"
                 >
-                  <template #icon><Play :size="13" /></template>测试
+                  <template #icon><Play :size="13" /></template
+                  >{{ translate("测试") }}
                 </Button>
                 <Button
                   size="sm"
@@ -261,7 +265,7 @@ function connectionLabel(host: SSHHost) {
                     shellOpen
                   "
                   :loading="openingShellId === host.id"
-                  title="在当前页面打开临时 Shell"
+                  :title="translate('在当前页面打开临时 Shell')"
                   @click="$emit('shell', host)"
                 >
                   <template #icon><SquareTerminal :size="13" /></template>Shell
@@ -274,10 +278,11 @@ function connectionLabel(host: SSHHost) {
                     openingShellId > 0 ||
                     loadingDetailsId > 0
                   "
-                  title="在新标签页打开 SSH 与 SFTP 工作台"
+                  :title="translate('在新标签页打开 SSH 与 SFTP 工作台')"
                   @click="$emit('terminal', host)"
                 >
-                  <template #icon><SquareTerminal :size="13" /></template>工作台
+                  <template #icon><SquareTerminal :size="13" /></template
+                  >{{ translate("工作台") }}
                 </Button>
                 <Button size="sm" variant="ghost" @click="$emit('edit', host)">
                   <template #icon><Pencil :size="13" /></template>
@@ -285,7 +290,7 @@ function connectionLabel(host: SSHHost) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  title="加密分享主机"
+                  :title="translate('加密分享主机')"
                   @click="$emit('share', host)"
                 >
                   <template #icon><Share2 :size="13" /></template>

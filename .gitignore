@@ -20,6 +20,7 @@ frontend/.vite/
 img
 zashboard-main
 sing-box
+!/sing-box/
 zashboard-*
 # Go
 *.exe

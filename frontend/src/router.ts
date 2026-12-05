@@ -1,19 +1,24 @@
 import { createRouter, createWebHistory } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
 
+const control = () => import("@/pages/ControlPage.vue");
 const pages = {
-  "/": () => import("@/pages/ControlPage.vue"),
-  "/control": () => import("@/pages/ControlPage.vue"),
-  "/subscriptions": () => import("@/pages/SubscriptionsPage.vue"),
-  "/nodes": () => import("@/pages/NodesPage.vue"),
-  "/rules": () => import("@/pages/RulesPage.vue"),
-  "/dns": () => import("@/pages/DNSPage.vue"),
-  "/config": () => import("@/pages/ConfigPage.vue"),
-  "/logs": () => import("@/pages/LogsPage.vue"),
-  "/settings": () => import("@/pages/SettingsPage.vue"),
-  "/advanced/routing": () => import("@/pages/MixedBindingsPage.vue"),
-  "/advanced/ssh": () => import("@/pages/SSHHostsPage.vue"),
-};
+  "/": ["控制面板", control],
+  "/control": ["控制面板", control],
+  "/subscriptions": ["订阅管理", () => import("@/pages/SubscriptionsPage.vue")],
+  "/nodes": ["节点管理", () => import("@/pages/NodesPage.vue")],
+  "/rules": ["规则管理", () => import("@/pages/RulesPage.vue")],
+  "/dns": ["DNS 管理", () => import("@/pages/DNSPage.vue")],
+  "/config": ["配置生成", () => import("@/pages/ConfigPage.vue")],
+  "/logs": ["日志", () => import("@/pages/LogsPage.vue")],
+  "/settings": ["设置", () => import("@/pages/SettingsPage.vue")],
+  "/advanced/routing": [
+    "节点入口",
+    () => import("@/pages/MixedBindingsPage.vue"),
+  ],
+  "/advanced/ssh": ["SSH 主机", () => import("@/pages/SSHHostsPage.vue")],
+  "/advanced/acktier": ["异地组网", () => import("@/pages/AckTierPage.vue")],
+} as const;
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -22,9 +27,10 @@ export const router = createRouter({
       path: "/",
       component: AppLayout,
       children: [
-        ...Object.entries(pages).map(([path, component]) => ({
+        ...Object.entries(pages).map(([path, [title, component]]) => ({
           path: path === "/" ? "" : path.slice(1),
           component,
+          meta: { title },
         })),
         { path: "advanced/node-exposures", redirect: "/advanced/routing" },
         {

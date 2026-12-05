@@ -1,227 +1,244 @@
 <p align="center">
-  <img src="./frontend/public/favicon.png" width="112" alt="Ackwrap 图标">
+  <a href="./README.md">English</a> &middot; <strong>简体中文</strong>
 </p>
 
 <h1 align="center">Ackwrap</h1>
 
 <p align="center">
-  <strong>本地优先的 sing-box 控制平面。</strong><br>
-  把订阅、节点、策略、DNS 和路由，变成经过校验的运行配置。
+  <strong>面向 sing-box 的本地优先控制台。</strong><br>
+  在 OpenWrt、Windows、Linux、macOS 上统一管理订阅、节点、策略、DNS、路由与运行中的核心。
 </p>
 
 <p align="center">
-  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=for-the-badge&label=Release&color=2563eb"></a>
-  <a href="./LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/github/license/ackwrap/ackrun?style=for-the-badge&color=0f766e"></a>
-  <img alt="OpenWrt x86_64" src="https://img.shields.io/badge/OpenWrt-x86__64-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
-  <img alt="Go 和 Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=for-the-badge">
+  <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=for-the-badge&label=Release&color=2563eb"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=for-the-badge&color=0f766e"></a>
+  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=for-the-badge&color=f59e0b">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=for-the-badge&color=10b981">
+  <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=for-the-badge">
 </p>
 
 <p align="center">
-  <a href="#下载">下载</a> &middot;
+  <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="#实时预览">实时预览</a> &middot;
+  <a href="#安装">安装</a> &middot;
   <a href="#功能">功能</a> &middot;
-  <a href="#工作流程">工作流程</a> &middot;
-  <a href="#开发">开发</a> &middot;
-  <a href="./README.md">English</a>
+  <a href="#工作原理">工作原理</a> &middot;
+  <a href="#文档">文档</a> &middot;
+  <a href="#开发">开发</a>
 </p>
 
 <p align="center">
-  <a href="./image/preview.png"><img src="./image/preview.png" width="100%" alt="Ackwrap 控制面板预览"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./image/desktop.zh-CN.png">
+    <source media="(prefers-color-scheme: light)" srcset="./image/desktop-light.zh-CN.png">
+    <img src="./image/desktop.zh-CN.png" width="100%" alt="Ackwrap 桌面端">
+  </picture>
 </p>
 
-<p align="center"><sub>在一张面板中完成核心控制、模式切换、访问检查、流量观察和高级维护。</sub></p>
+Ackwrap 把远程订阅与本地导入转换成经过校验的 sing-box 运行时。Go 服务负责解析、过滤、持久化、配置生成、校验与核心控制；Vue 控制台保持轻量。桌面端在同一服务之上提供原生 Flutter 窗口与平台服务集成；OpenWrt 安装包将服务、LuCI 入口与 procd 集成打包进单个 IPK。
 
-## 为什么选择 Ackwrap
+## 亮点
 
-sing-box 很强大，但大型 JSON 配置并不适合长期手工维护。Ackwrap 用一个专注的 Web 控制台管理完整配置生命周期：
+<table>
+  <tr>
+    <td width="33%" valign="top"><strong>🧩 统一节点流水线</strong><br><sub>解析远程订阅与本地导入，应用过滤，并保持节点身份稳定。</sub></td>
+    <td width="33%" valign="top"><strong>🛡️ 变更先校验</strong><br><sub>生成候选配置，用内嵌核心校验后再重载运行时，失败时保留旧配置。</sub></td>
+    <td width="33%" valign="top"><strong>📊 运行时可见</strong><br><sub>核心状态、日志、连接、流量、同步进度与失败原因集中展示。</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><strong>🌐 路由与 DNS</strong><br><sub>Geo 资源、规则订阅、策略组、FakeIP、TUN 与流量泄漏保护。</sub></td>
+    <td width="33%" valign="top"><strong>🖥️ 四平台支持</strong><br><sub>OpenWrt、Windows、Linux、macOS 原生打包与服务集成。</sub></td>
+    <td width="33%" valign="top"><strong>🧠 内嵌核心</strong><br><sub>固定上游 sing-box 版本，叠加有序补丁与 VLESS 加密支持。</sub></td>
+  </tr>
+</table>
 
-| | |
-|---|---|
-| **统一节点流水线** | 解析远程订阅与本地导入，应用过滤规则，保持节点身份稳定，并集中管理节点可用性。 |
-| **不用手搓 JSON 的策略管理** | 从动态节点组和路由规则构建 selector、URLTest、fallback 策略。 |
-| **更安全的配置变更** | 先生成临时文件并执行 `sing-box check`，通过后才替换活动配置。 |
-| **可见的运行状态** | 在浏览器中查看核心状态、日志、连接、流量、同步进度和失败原因。 |
-| **OpenWrt 原生打包** | 单个 IPK 集成服务、procd、LuCI 入口和 iStoreOS 元数据。 |
-| **数据留在本机** | SQLite 数据库和缓存都保存在设备上，无需云端账号或外部数据库。 |
+## 实时预览
 
-## 功能
+<p align="center">
+  <img src="./image/demo.zh-CN.gif" width="100%" alt="Ackwrap 桌面端实时预览">
+</p>
 
-- **订阅管理**：远程订阅、本地/手动导入、定时同步、自定义 User-Agent 和同步失败提示。
-- **节点管理**：Clash YAML、sing-box JSON、base64 URI、纯 URI、过滤规则、稳定 UID、地区标识、延迟测试、批量重命名和启用/优选控制。
-- **节点组与策略组**：动态订阅/协议过滤、手工成员、selector、URLTest、fallback 和策略健康检查。
-- **路由管理**：手动规则、规则订阅、GeoIP/GeoSite、Clash rule-provider 转换、优先级排序和生成预览。
-- **DNS 与 TUN**：DNS Server、真实 IP 规则、FakeIP、防泄漏、入站模式和流量排除规则。
-- **配置管理**：模块预览、完整 JSON 预览、校验、备份、恢复、应用、重载和进程/节点防回环。
-- **运行维护**：核心生命周期、WebSocket 事件、日志、连接、流量、诊断和更新检查。
-- **定制核心**：集成 [ackwrap/sing-box-wrap](https://github.com/ackwrap/sing-box-wrap)，支持 Ackwrap 特定改动，例如 VLESS encryption。
+<p align="center"><sub>真实桌面端与合成数据：连接竞速动画、实时流量与运行统计。<a href="./image/desktop.zh-CN.png">查看全尺寸截图</a></sub></p>
 
-## MCP 接入
+## 平台
 
-在 **设置 > MCP** 中启用服务并生成独立 Token，通过同一后端端口的 `/mcp` 地址连接，传输方式选择 **Streamable HTTP**，无需额外运行进程。
+| 平台 | 安装包 | 服务模式 | 指南 |
+|---|---|---|---|
+| **OpenWrt** | `ackwrap_<version>-1_<arch>.ipk` | procd + LuCI + UCI | [OpenWrt 安装](install/openwrt.md) |
+| **Windows** | `ackwrap_<version>_windows_amd64.exe` | Windows 服务 + 托盘 | [Windows 安装](install/windows.md) |
+| **Linux** | `ackwrap_<version>_linux_amd64.deb` / `.rpm` | systemd | [Linux 安装](install/linux.md) |
+| **macOS** | `ackwrap_<version>_macos_<arch>.pkg` | launchd | [macOS 安装](install/macos.md) |
 
-```json
-{
-  "mcpServers": {
-    "ackrun": {
-      "url": "http://127.0.0.1:8080/mcp",
-      "headers": { "Authorization": "Bearer <MCP_TOKEN>" }
-    }
-  }
-}
-```
+OpenWrt 安装包随 [GitHub Releases](https://github.com/ackwrap/ackrun/releases/latest) 发布。桌面安装包在目标系统上使用 [`build_desktop.py`](build_desktop.py) 构建；各安装指南包含完整命令与依赖说明。
 
-端口按实际监听配置填写，本地测试后端使用 8081；其他设备使用服务器的局域网 IP。设置页可复制当前地址与客户端配置。新 Token 仅显示一次，数据库只保存哈希；它允许查询和修改管理功能，包括核心控制和更新。MCP 默认关闭，每次请求均需独立 Bearer Token，仅接受本机或局域网 IP 直连，拒绝公网/域名 Host、跨站及转发请求。请使用本地连接或可信局域网；该接口不额外提供传输加密。后台 API Token、浏览器 Cookie 和 SSH MCP Token 均不能代替它。
-
-`ackrun_` 工具覆盖运行状态、核心启停、订阅、节点导入与管理、地域分组、节点入口、规则及其策略、规则订阅和 Geo、DNS、配置生成/应用/备份、日志和设置。业务校验与运行效果复用现有接口；规则和策略保存仍是数据库草稿，显式生成后才进入配置。新增代理规则需在同次调用中提供策略。订阅同步和软件安装为异步操作，启动后需查询状态确认完成。普通响应隐藏节点原始数据与凭据字段，显式分享工具返回包含凭据的完整链接。关闭服务或更换 Token 后，后续请求立即失效，已执行中的操作可能继续完成。
-
-SSH 命令和文件传输仍使用 **SSH 主机 > MCP 配置** 中独立配置的 `/mcp/ssh` 服务。
-
-## 工作流程
-
-```mermaid
-flowchart LR
-    A[远程订阅<br/>本地导入] --> B[解析器与过滤器]
-    B --> C[(SQLite 节点池)]
-    C --> D[节点组]
-    D --> E[策略组]
-    E --> F[路由、DNS 与 TUN]
-    F --> G[配置生成器]
-    G --> H{sing-box check}
-    H -->|通过| I[活动配置]
-    H -->|失败| J[保留原配置]
-    I --> K[定制 sing-box 核心]
-```
-
-Ackwrap 保持前端轻量、后端权威。解析、过滤、同步、持久化、配置生成、校验和核心控制全部在 Go 服务中完成；REST API 触发动作，WebSocket 返回过程与最终状态。
-
-## 下载
-
-请从 [GitHub Releases](https://github.com/ackwrap/ackrun/releases/latest) 下载最新构建。
-
-| 产物 | 目标平台 | 文件名 |
-|---|---|---|
-| 整合 IPK | OpenWrt x86_64 | `ackwrap_VERSION-1_x86_64.ipk` |
-| 独立二进制 | OpenWrt amd64 | `ackwrap-openwrt-amd64` |
-| 整合 IPK | OpenWrt ARM64 | `ackwrap_VERSION-1_aarch64_generic.ipk` |
-| 独立二进制 | OpenWrt arm64 | `ackwrap-openwrt-arm64` |
-
-### OpenWrt 快速安装
-
-```bash
-scp ackwrap_VERSION-1_x86_64.ipk root@ROUTER_IP:/tmp/ackwrap.ipk
-ssh root@ROUTER_IP 'opkg install /tmp/ackwrap.ipk'
-```
-
-安装完成后，打开 **LuCI > 服务 > Ackwrap**，通过启动按钮进入已认证的 Ackwrap 会话。
-
-amd64 路由器使用 `x86_64` IPK，arm64 路由器使用 `aarch64_generic` IPK。
-
-## 架构
-
-```text
-浏览器
-  Vue 3 + TypeScript + Vite
-              |
-       REST + WebSocket
-              |
-Go 服务（Gin）
-  handler -> service -> store -> SQLite
-                  |
-             配置生成器
-                  |
-           sing-box check
-                  |
-          定制 sing-box 核心
-```
-
-| 层级 | 技术 |
-|---|---|
-| 后端 | Go、Gin、modernc SQLite、Gorilla WebSocket、robfig/cron |
-| 前端 | Vue 3、TypeScript、Vite、Vue Router、Tailwind CSS 4、DaisyUI |
-| 运行核心 | sing-box 兼容 JSON 配置与 Ackwrap 维护的定制核心 |
-| 存储 | 本地 SQLite 数据库和文件缓存 |
-| OpenWrt | procd、UCI、LuCI 和 iStoreOS app-meta |
-
-## 开发
-
-### 验证
-
-```bash
-cd backend
-go build ./...
-go test ./...
-go vet ./...
-
-cd ../frontend
-npm run build
-```
-
-### 本地运行
-
-```bash
-# 终端 1
-cd backend
-ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 go run ./cmd/server
-
-# 终端 2
-cd frontend
-npm run dev
-```
-
-前端开发服务器运行在 `http://127.0.0.1:5173`，API 请求自动代理到后端 `8080` 端口。
-
-### 构建发布产物
-
-```bash
-# Windows、Linux 和 OpenWrt amd64
-python build.py
-
-# OpenWrt arm64 二进制和整合 IPK
-python build.py --target openwrt --arch arm64
-```
-
-前端构建结果会嵌入 Go 二进制。OpenWrt 源模板位于 `openwrt/`，生成的发布产物位于 `dist/`。
-
-## 目录结构
-
-```text
-backend/          Go API、业务服务、持久化、解析器和嵌入式前端
-frontend/         Vue Web 控制台
-openwrt/          UCI、procd、LuCI、iStoreOS 和软件包控制文件
-sing-box-wrap/    Ackwrap 维护的 sing-box 子模块
-```
-
-<details>
-<summary><strong>上游项目与参考来源</strong></summary>
-
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box) - 运行核心与配置模型
-- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) - 协议行为与 Clash 兼容参考
-- [MetaCubeX/metacubexd](https://github.com/MetaCubeX/metacubexd) - 控制台交互参考
-- [SagerNet/sing-geoip](https://github.com/SagerNet/sing-geoip) 与 [sing-geosite](https://github.com/SagerNet/sing-geosite) - Geo 数据库
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) - VLESS 与 Reality 生态参考
-
-</details>
-
-## 界面预览
+## 截图
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./image/ip.png"><img src="./image/ip.png" width="100%" alt="IP 信息与连通性检查"></a><br>
-      <sub>IP 信息与连通性检查</sub>
+      <a href="./image/web-subscriptions.zh-CN.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-subscriptions.zh-CN.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-subscriptions-light.zh-CN.png">
+        <img src="./image/web-subscriptions.zh-CN.png" width="100%" alt="Ackwrap Web 控制台订阅管理">
+      </picture></a><br>
+      <sub><strong>Web 控制台</strong> · 流量额度、到期时间、定时同步与本地导入</sub>
     </td>
     <td width="50%" align="center">
-      <a href="./image/rules.png"><img src="./image/rules.png" width="100%" alt="路由规则与规则订阅"></a><br>
-      <sub>路由规则与规则订阅</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <a href="./image/traceroute.png"><img src="./image/traceroute.png" width="100%" alt="可视化路由追踪"></a><br>
-      <sub>可视化路由追踪</sub>
+      <a href="./image/web-rules.zh-CN.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./image/web-rules.zh-CN.png">
+        <source media="(prefers-color-scheme: light)" srcset="./image/web-rules-light.zh-CN.png">
+        <img src="./image/web-rules.zh-CN.png" width="100%" alt="Ackwrap Web 控制台规则管理">
+      </picture></a><br>
+      <sub><strong>Web 控制台</strong> · 路由规则、Geo 数据库与规则订阅</sub>
     </td>
   </tr>
 </table>
 
+<p align="center"><sub>桌面端：Windows、Linux、macOS；Web 控制台：OpenWrt 及任意浏览器。亮色/暗色截图跟随系统主题自动切换。截图使用合成数据，不包含真实节点、订阅或地址。</sub></p>
+
+## 功能
+
+| 模块 | 能力 |
+|---|---|
+| **订阅** | 远程订阅、本地/手动导入、定时同步、自定义 User-Agent 与同步失败报告。 |
+| **节点** | Clash YAML、sing-box JSON、Base64 URI 列表、纯 URI 列表、过滤器、稳定 UID、国旗、延迟测试、批量改名与启用/优选控制。 |
+| **分组与策略** | 按订阅/协议动态分组、手动成员、selector、URLTest、fallback 与策略健康检查。 |
+| **路由** | 手动规则、规则订阅、GeoIP/GeoSite 资源、Clash rule-provider 转换、优先级排序与生成预览。 |
+| **DNS 与 TUN** | DNS 服务器、真实 IP 规则、FakeIP、泄漏保护、入站模式与流量绕过规则。 |
+| **配置** | 模块化预览、完整 JSON 预览、校验、备份、恢复、应用、重载与进程/直连环路保护。 |
+| **运维** | 核心生命周期控制、WebSocket 事件、日志、连接、流量、诊断与更新检查。 |
+| **远程访问** | 内置应用 MCP 与 SSH MCP 端点，使用独立 Token，默认关闭。 |
+| **组网** | 可选 AckTier 节点、入网申请、ACL 策略审阅与签名发布。 |
+| **内嵌运行时** | [固定上游 sing-box 与 Ackwrap 补丁](core/README.md)，包含 VLESS 加密支持。 |
+
+## 安装
+
+### OpenWrt
+
+下载对应架构的 IPK，复制到路由器并安装：
+
+```sh
+scp ackwrap_<version>-1_x86_64.ipk root@192.168.1.1:/tmp/ackwrap.ipk
+ssh root@192.168.1.1 'opkg install /tmp/ackwrap.ipk'
+```
+
+然后打开 **LuCI > 服务 > Ackwrap**，用启动按钮建立已认证会话。amd64 路由器使用 `x86_64`，arm64 路由器使用 `aarch64_generic`。依赖、TUN、升级与恢复见 [OpenWrt 安装](install/openwrt.md)。
+
+### Windows、Linux 与 macOS
+
+在目标系统上构建安装包：
+
+```sh
+python build_desktop.py --target windows --arch amd64 --version 1.5.0
+python build_desktop.py --target linux   --arch amd64 --version 1.5.0
+python build_desktop.py --target macos   --arch arm64 --version 1.5.0
+```
+
+命令会依次构建前端、Go 服务与 Flutter 桌面端，并打包为对应平台的服务安装包。首次访问、Token 获取与卸载步骤见：
+
+- [Windows](install/windows.md) — 安装器、服务、托盘、Wintun
+- [Linux](install/linux.md) — deb/rpm、systemd、GTK 面板
+- [macOS](install/macos.md) — pkg、launchd、Gatekeeper 说明
+
+## 工作原理
+
+```mermaid
+flowchart LR
+    A[远程订阅<br/>本地导入] --> B[解析与过滤]
+    B --> C[(SQLite 节点池)]
+    C --> D[节点分组]
+    D --> E[策略组]
+    E --> F[路由、DNS 与 TUN]
+    F --> G[配置生成器]
+    G --> H{内嵌核心校验}
+    H -->|通过| I[生效配置]
+    H -->|失败| J[保留旧配置]
+    I --> K[定制 sing-box 运行时]
+```
+
+解析、过滤、同步、持久化、配置生成、校验与运行时控制都在 Go 服务内完成。REST 触发操作，WebSocket 上报进度与最终状态。规则和策略修改先保存为数据库草稿，只有重新生成、保存并重载配置后才会生效。
+
+### 技术栈
+
+| 层次 | 技术 |
+|---|---|
+| 控制台 | Vue 3、TypeScript、Vite、Tailwind CSS 4、DaisyUI |
+| 桌面端 | Flutter 与 Dart，原生 Windows、Linux、macOS runner |
+| 服务 | Go、Gin、modernc SQLite、Gorilla WebSocket、robfig/cron |
+| 运行时 | sing-box，叠加 Ackwrap 有序补丁与内嵌库 |
+| 存储 | 本地 SQLite 与文件系统缓存 |
+| OpenWrt | procd、UCI、LuCI 与 iStoreOS 元数据 |
+
+## 文档
+
+### 安装
+
+- [OpenWrt](install/openwrt.md) · [Windows](install/windows.md) · [Linux](install/linux.md) · [macOS](install/macos.md)
+- [平台总览](install/README.md) — 安装包、端口、数据目录与依赖
+
+### 使用指南
+
+从 [Ackwrap 用户指南](usage/UsageGuide.md) 开始：
+
+- [快速开始](usage/GettingStarted.md) — 首次访问、权限与安全远程访问
+- [控制面板](usage/ControlPanel.md) — 核心控制、模式、更新与定时重启
+- [订阅与节点](usage/SubscriptionsAndNodes.md) — 同步、导入、过滤与延迟
+- [策略组](usage/StrategyGroups.md) — 节点分组与自动选择
+- [规则与 DNS](usage/RulesAndDns.md) — 路由、规则订阅、Geo 资源与 DNS
+- [配置与监控](usage/ConfigurationAndMonitoring.md) — 生成、统计与日志
+- [设置](usage/Settings.md) — 连通性、NTP、流量排除与更新
+- [故障排查与维护](usage/TroubleshootingAndMaintenance.md) — 备份、升级与恢复
+
+### 集成
+
+- [应用 MCP](usage/Mcp.md) — 从 MCP 客户端控制 Ackwrap
+- [SSH MCP](usage/SshMcp.md) — 远程 Shell 与文件传输工具
+- [AckTier 组网](usage/AckTier.md) — 入网、策略与签名发布
+
+### 构建与内部实现
+
+- [开发](DEVELOPMENT.md) — 依赖、本地运行、打包与发布
+- [内嵌核心](backend/EMBEDDED-CORE.md) — 补丁栈、校验与分发说明
+- [核心补丁](core/README.md) — 针对上游 sing-box 的有序补丁
+
+> 详细安装与使用文档目前以英文维护；本页提供中文总览与入口。
+
+## 开发
+
+```sh
+git submodule update --init -- sing-box acktier
+
+cd backend
+python scripts/embedded-core.py build ./...
+python scripts/embedded-core.py test ./...
+python scripts/embedded-core.py vet ./...
+
+npm --prefix ../frontend ci
+npm --prefix ../frontend run build
+```
+
+分别启动后端与前端：
+
+```sh
+# backend/
+ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 python scripts/embedded-core.py run ./cmd/server
+
+# frontend/
+npm run dev
+```
+
+前端开发服务器监听 `http://127.0.0.1:5173`，并将 API 请求代理到 `8080`。桌面端开发与打包命令见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+## 安全
+
+Ackwrap 的数据库与缓存保存在本机。桌面服务安装默认监听 `127.0.0.1:18080`；OpenWrt 包监听配置端口（默认 `8080`），应保持在路由器防火墙之后。管理 API 与两个 MCP 端点属于不同信任边界：MCP 默认关闭，需要独立 Bearer Token，并且只接受本地或局域网直连。HTTP 不提供传输加密，请使用可信局域网、VPN 或 SSH 隧道。对外暴露前请阅读 [应用 MCP](usage/Mcp.md) 与 [SSH MCP](usage/SshMcp.md)。
+
 ## 许可证
 
-Ackwrap 使用 [MIT License](./LICENSE) 发布。第三方代码与资源仍遵循其原始许可证。
+Ackwrap 自有代码采用 [MIT License](./LICENSE)。第三方代码与素材保留各自许可证。链接 sing-box 的构建产物需遵守其 GPLv3 分发要求；分发前请阅读[内嵌核心说明](backend/EMBEDDED-CORE.md)。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 export interface SyncScheduleValue {
   sync_mode: "off" | "daily" | "weekly" | "monthly";
   sync_time: string;
@@ -15,21 +16,22 @@ const p = withDefaults(
     showProxy?: boolean;
     saveText?: string;
   }>(),
-  { saveText: "保存" },
+  { saveText: translate("保存") },
 );
 const emit = defineEmits<{ change: [Partial<SyncScheduleValue>]; save: [] }>();
 const days = () =>
   p.value.sync_mode === "monthly"
     ? Array.from({ length: 31 }, (_, i) => ({
         value: i + 1,
-        label: `${i + 1} 号`,
+        label: translate("{0} 号", i + 1),
       }))
     : p.weekdayOptions || p.weekdays.map((label, value) => ({ label, value }));
 </script>
 <template>
   <div class="grid gap-3 sm:grid-cols-3">
     <label
-      >周期<select
+      >{{ translate("周期")
+      }}<select
         :value="value.sync_mode"
         :disabled="disabled"
         @change="
@@ -44,7 +46,8 @@ const days = () =>
         </option>
       </select></label
     ><label
-      >时间<input
+      >{{ translate("时间")
+      }}<input
         type="time"
         step="1"
         :value="value.sync_time || '03:30:00'"
@@ -55,7 +58,7 @@ const days = () =>
           })
         " /></label
     ><label
-      >{{ value.sync_mode === "monthly" ? "每月" : "每周"
+      >{{ value.sync_mode === "monthly" ? translate("每月") : translate("每周")
       }}<select
         :value="value.sync_weekday"
         :disabled="disabled || !['weekly', 'monthly'].includes(value.sync_mode)"
@@ -80,7 +83,7 @@ const days = () =>
               use_proxy: ($event.target as HTMLInputElement).checked,
             })
           "
-        />代理</label
+        />{{ translate("代理") }}</label
       ><button v-if="$attrs.onSave" @click="emit('save')">
         {{ saveText }}
       </button>

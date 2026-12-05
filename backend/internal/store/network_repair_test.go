@@ -9,7 +9,7 @@ import (
 
 func TestDisableDeviceProtectionForRepairPreservesOtherData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "minimal.db")
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open(sqliteDriver, path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,67 +1,55 @@
-# 开始使用
+# Getting Started
 
-## 使用前准备
+## Prerequisites
 
-需要准备：
+- A supported platform: OpenWrt, Windows, Linux, or macOS.
+- Access to the Ackwrap console for your platform.
+- Access to GitHub Releases (or a local build), your subscription URLs, or node definitions ready to import.
+- The privileges required by your platform for the service, TUN, and firewall changes.
 
-- 一台使用 fw4/nftables、支持 TUN 的 OpenWrt 设备。
-- 可以访问 Ackwrap Web 页面。
-- 可以访问 GitHub Release 和自己的订阅地址，或者准备本地节点内容。
-- 如果使用 TUN 模式，需要允许程序创建 TUN 网卡，并准备管理员或 root 权限。
-- 如果使用 OpenWrt 透明代理，OpenWrt 应作为局域网客户端的默认网关和 DNS。
+The recommended minimum is one CPU core, 512 MB of RAM, and about 100 MB of free storage. Allow additional space for rule caches and Geo databases.
 
-硬件最低建议为 1 个 CPU 核心、512 MB 内存和约 100 MB 可用空间。实际空间还要加上 sing-box、规则缓存和 Geo 数据库的大小。
+Platform-specific requirements (nftables, TUN kernel modules, Wintun, launchd, and packaging tools) are in the [installation guides](../install/README.md).
 
-## 安装 Ackwrap
+## Install Ackwrap
 
-### OpenWrt
+Choose the guide for your platform:
 
-使用项目提供的 Ackwrap IPK 安装包。可以在 LuCI 上传 IPK，也可以通过 SSH 执行：
+- [OpenWrt](../install/openwrt.md) — install the IPK and open the console from LuCI.
+- [Windows](../install/windows.md) — run the installer and connect the desktop app.
+- [Linux](../install/linux.md) — install the deb or rpm and start the systemd unit.
+- [macOS](../install/macos.md) — install the pkg and open the app.
+
+Every package bundles the backend and the embedded sing-box core. You do not need a separate sing-box installation.
+
+### OpenWrt quick install
 
 ```sh
 opkg install ./ackwrap_<version>-1_<arch>.ipk
 ```
 
-安装后可以在 LuCI 的“服务 → Ackwrap”中：
+In LuCI, open **Services > Ackwrap** to enable or disable the service, set its listen port, view or regenerate the API token, configure the data directory and logging, or select **Open Web Interface**.
 
-- 启用或停用 Ackwrap 服务。
-- 设置监听端口。
-- 查看或重新生成 API Token。
-- 设置数据目录和日志选项。
-- 点击“打开 Web 界面”。
+## First Access
 
-默认数据目录为 `/etc/ackwrap`，其中的 `ackwrap.db`、`config`、`rules` 和 `geo` 目录不要随意删除。
+1. Start the Ackwrap service.
+2. Open the service address in a browser.
+3. If the browser prompts for an API token, enter the token configured on the server.
+4. Open the control panel to check the embedded core's version and status.
 
-首次安装会自动生成 API Token。通过 LuCI 打开 Web 界面时，系统会自动完成同主机认证，不需要把 Token 手动写进 URL。
+After successful authentication, the browser holds the session in an `HttpOnly` cookie. Keep the token out of script-readable storage and limit it to authorized users.
 
-OpenWrt 使用 TUN 透明代理前，还需要确认：
+## Secure Remote Access
 
-- 系统存在 `/dev/net/tun`。
-- 系统使用 fw4/nftables。
-- 安装了与当前内核匹配的 `kmod-nfnetlink-queue` 和 `kmod-nft-queue`。
-- 已开启 IPv4 转发；需要代理 IPv6 时也开启 IPv6 转发。
-- Ackwrap 的管理端口和代理端口不要暴露到 WAN 区域。
+Binding to `127.0.0.1` restricts access to the local machine by default.
 
-## 第一次访问
+To allow access from another device, use these settings.
 
-1. 启动 Ackwrap 服务。
-2. 打开浏览器访问服务地址。
-3. 如果浏览器出现 API Token 输入框，输入服务端配置的 Token。
-4. 进入控制面板，等待运行状态和安装状态加载完成。
+- Set `ACKWRAP_LISTEN_ADDR` to the required address and port.
+- Set `ACKWRAP_API_TOKEN` to a long, randomly generated token.
+- Prefer a VPN, SSH tunnel, or HTTPS reverse proxy.
+- Keep the management, Mixed proxy, and Clash API ports off the public internet.
 
-浏览器第一次验证成功后，前端使用 HttpOnly Cookie 保存登录状态。不要把 Token 保存到浏览器脚本可读的存储中，也不要分享给其他人。
+## Next Steps
 
-## 远程访问安全
-
-如果 Ackwrap 只监听 `127.0.0.1`，一般只允许本机访问，风险较低。
-
-如果要让局域网或其他设备访问：
-
-- 设置 `ACKWRAP_LISTEN_ADDR` 为需要监听的地址和端口。
-- 同时设置足够长、随机的 `ACKWRAP_API_TOKEN`。
-- 优先通过 VPN、SSH 隧道或 HTTPS 反向代理访问。
-- 不要把管理端口、Mixed 代理端口或 Clash API 端口直接暴露到公网。
-
-## 下一步
-
-安装完成后，打开[控制面板](ControlPanel.md)安装 sing-box 核心并生成默认配置。
+Open the [Control Panel](ControlPanel.md) and generate the default configuration. Every package supplies the embedded sing-box core.

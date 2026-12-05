@@ -1,157 +1,213 @@
 package handler
 
 import (
-	"io"
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/httpclient"
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	defaultProxyDelayTimeout = 5 * time.Second
+	defaultGroupDelayTimeout = 6 * time.Second
+	maxDelayProbeTimeout     = 30 * time.Second
+)
+
 type ClashProxyHandler struct {
-	settingsSvc *service.SettingsService
+	core            clashRuntime
+	defaultProbeURL func() string
 }
 
-func NewClashProxyHandler(settingsSvc *service.SettingsService) *ClashProxyHandler {
-	return &ClashProxyHandler{
-		settingsSvc: settingsSvc,
+type clashRuntime interface {
+	SelectProxy(group, member string) error
+	ProbeProxyDelay(ctx context.Context, tag, testURL string, timeout time.Duration) (int, error)
+	ProbeGroupDelay(ctx context.Context, groupTag, testURL string, timeout time.Duration) (map[string]int, error)
+	ClashReadHandler() (http.Handler, error)
+}
+
+func NewClashProxyHandler(core clashRuntime) *ClashProxyHandler {
+	return &ClashProxyHandler{core: core}
+}
+
+func (h *ClashProxyHandler) SetDefaultProbeURL(fn func() string) {
+	h.defaultProbeURL = fn
+}
+
+func parseClashSingleSegment(escapedPath, prefix string) (string, int) {
+	escapedName := strings.TrimPrefix(escapedPath, prefix)
+	escapedName = strings.TrimSuffix(escapedName, "/")
+	if escapedName == "" || strings.Contains(escapedName, "/") {
+		return "", http.StatusNotFound
 	}
+	name, err := url.PathUnescape(escapedName)
+	if err != nil || name == "" || name == "." || name == ".." {
+		return "", http.StatusBadRequest
+	}
+	return name, 0
 }
 
-func (h *ClashProxyHandler) targetBase() (string, string) {
-	port := "9090"
-	secret := ""
-	if h.settingsSvc != nil {
-		if settings, err := h.settingsSvc.GetExperimentalSettings(); err == nil && settings != nil {
-			if portNumber, parseErr := strconv.Atoi(settings.ClashAPIPort); parseErr == nil && portNumber > 0 && portNumber <= 65535 {
-				port = settings.ClashAPIPort
-			}
-			secret = settings.ClashAPISecret
+func parseClashDelaySubroute(escapedPath, prefix string) (string, int) {
+	if !strings.HasPrefix(escapedPath, prefix) || !strings.HasSuffix(escapedPath, "/delay") {
+		return "", http.StatusNotFound
+	}
+	escapedName := strings.TrimSuffix(strings.TrimPrefix(escapedPath, prefix), "/delay")
+	if escapedName == "" || strings.Contains(escapedName, "/") {
+		return "", http.StatusNotFound
+	}
+	name, err := url.PathUnescape(escapedName)
+	if err != nil || name == "" || name == "." || name == ".." {
+		return "", http.StatusBadRequest
+	}
+	return name, 0
+}
+
+func parseClashDelayQuery(c *gin.Context, fallbackTimeout time.Duration, defaultURLFn func() string) (string, time.Duration, bool) {
+	testURL := strings.TrimSpace(c.Query("url"))
+	if testURL == "" && defaultURLFn != nil {
+		testURL = strings.TrimSpace(defaultURLFn())
+	}
+	timeout := fallbackTimeout
+	if raw := strings.TrimSpace(c.Query("timeout")); raw != "" {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms <= 0 || time.Duration(ms)*time.Millisecond > maxDelayProbeTimeout {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid timeout"})
+			return "", 0, false
 		}
+		timeout = time.Duration(ms) * time.Millisecond
 	}
-	return "http://127.0.0.1:" + port, secret
+	return testURL, timeout, true
 }
 
-// Proxy 代理已注册的 Clash API 请求。
-func (h *ClashProxyHandler) Proxy(c *gin.Context) {
-	if strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
-		h.ProxyWebSocket(c)
+func (h *ClashProxyHandler) respondDelayError(c *gin.Context, tag string, err error) {
+	logging.Error(tag, "Core delay probe failed: %s", err)
+	switch {
+	case errors.Is(err, service.ErrCoreOutboundNotFound), errors.Is(err, service.ErrCoreOutboundNotGroup):
+		c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
+	case errors.Is(err, service.ErrCoreNotReady):
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
+			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
+		})
+	default:
+		c.JSON(http.StatusGatewayTimeout, gin.H{"message": err.Error()})
+	}
+}
+
+func (h *ClashProxyHandler) ProxySubroute(c *gin.Context) {
+	name, errStatus := parseClashDelaySubroute(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid proxy name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
 		return
 	}
-
-	// 构建目标 URL
-	targetPath := strings.TrimPrefix(c.Request.URL.Path, "/api/v1/clash")
-	if targetPath == "" {
-		targetPath = "/"
+	testURL, timeout, ok := parseClashDelayQuery(c, defaultProxyDelayTimeout, h.defaultProbeURL)
+	if !ok {
+		return
 	}
-
-	clashURL, secret := h.targetBase()
-	targetURL, err := url.Parse(clashURL)
+	delay, err := h.core.ProbeProxyDelay(c.Request.Context(), name, testURL, timeout)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
-			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: "Invalid Clash API URL"},
+		h.respondDelayError(c, "core.proxy_delay", err)
+		return
+	}
+	logging.Info("core.proxy_delay", "Core proxy delay probe succeeded")
+	c.JSON(http.StatusOK, gin.H{"delay": delay})
+}
+
+func (h *ClashProxyHandler) GroupSubroute(c *gin.Context) {
+	groupName, errStatus := parseClashDelaySubroute(c.Request.URL.EscapedPath(), "/api/v1/clash/group/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid group name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
+		return
+	}
+	testURL, timeout, ok := parseClashDelayQuery(c, defaultGroupDelayTimeout, h.defaultProbeURL)
+	if !ok {
+		return
+	}
+	delays, err := h.core.ProbeGroupDelay(c.Request.Context(), groupName, testURL, timeout)
+	if err != nil {
+		h.respondDelayError(c, "core.group_delay", err)
+		return
+	}
+	logging.Info("core.group_delay", "Core policy group delay probe completed: reachable=%d", len(delays))
+	c.JSON(http.StatusOK, delays)
+}
+
+func (h *ClashProxyHandler) SelectProxy(c *gin.Context) {
+	// Use the original encoded path so a slash inside a group name is not
+	// confused with a separator. The Clash route matches a single segment.
+	group, errStatus := parseClashSingleSegment(c.Request.URL.EscapedPath(), "/api/v1/clash/proxies/")
+	if errStatus != 0 {
+		msg := "Resource not found"
+		if errStatus == http.StatusBadRequest {
+			msg = "Invalid proxy name"
+		}
+		c.JSON(errStatus, gin.H{"message": msg})
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)).Decode(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "Body invalid"})
+		return
+	}
+	if err := h.core.SelectProxy(group, req.Name); err != nil {
+		logging.Error("core.proxy_selection", "Policy group switch failed: %s", err)
+		switch {
+		case errors.Is(err, service.ErrCoreOutboundNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"message": "Resource not found"})
+		case errors.Is(err, service.ErrCoreOutboundNotSelector), errors.Is(err, service.ErrCoreSelectorMember):
+			c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		default:
+			apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
+				Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
+			})
+		}
+		return
+	}
+	logging.Info("core.proxy_selection", "Core Policy Group Node Switched")
+	c.Status(http.StatusNoContent)
+}
+
+// Read dispatches the authenticated Ackwrap request to the embedded read
+// routes. The separate Clash listener never participates in this request.
+func (h *ClashProxyHandler) Read(c *gin.Context) {
+	read, err := h.core.ClashReadHandler()
+	if err != nil {
+		logging.Error("core.clash_read", "%v", err)
+		apiresponse.JSON(c, http.StatusBadGateway, model.ErrorResponse{
+			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: err.Error()},
 		})
 		return
 	}
-	// Preserve encoded group names, including spaces, slashes, '?' and '#'.
-	targetURL.Path = targetPath
-	targetURL.RawPath = strings.TrimPrefix(c.Request.URL.EscapedPath(), "/api/v1/clash")
-
-	// 复制查询参数
-	targetURL.RawQuery = c.Request.URL.RawQuery
-
-	// 创建代理请求
-	proxyReq, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, targetURL.String(), c.Request.Body)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
-			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: "Failed to create proxy request"},
-		})
-		return
-	}
-
-	// 复制请求头
-	for key, values := range c.Request.Header {
-		for _, value := range values {
-			proxyReq.Header.Add(key, value)
+	request := c.Request
+	if !strings.EqualFold(request.Header.Get("Upgrade"), "websocket") {
+		// Keep the former HTTP timeout for the streaming GET /traffic as
+		// well as the finite snapshots, without buffering either response.
+		ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+		defer cancel()
+		request = request.WithContext(ctx)
+		deadline, _ := ctx.Deadline()
+		controller := http.NewResponseController(c.Writer)
+		if controller.SetWriteDeadline(deadline) == nil {
+			defer controller.SetWriteDeadline(time.Time{})
 		}
 	}
-	httpclient.SetBrowserUserAgent(proxyReq)
-
-	// 添加 Clash API 认证
-	if secret != "" {
-		proxyReq.Header.Set("Authorization", "Bearer "+secret)
-	}
-
-	// 设置超时
-	client := &http.Client{
-		Timeout: 30 * time.Second,
-	}
-
-	// 发送请求
-	resp, err := client.Do(proxyReq)
-	if err != nil {
-		if c.Request.Method == http.MethodPut {
-			logging.Error("core.proxy_selection", "策略组切换失败：无法连接核心")
-		}
-		c.JSON(http.StatusBadGateway, model.ErrorResponse{
-			Error: model.APIError{Code: "CLASH_PROXY_ERROR", Message: "Failed to connect to Clash API (" + clashURL + "): " + err.Error()},
-		})
-		return
-	}
-	defer resp.Body.Close()
-	if c.Request.Method == http.MethodPut {
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			logging.Info("core.proxy_selection", "核心策略组节点已切换")
-		} else {
-			logging.Error("core.proxy_selection", "策略组切换失败：核心返回 HTTP %d", resp.StatusCode)
-		}
-	}
-
-	// 复制响应头
-	for key, values := range resp.Header {
-		for _, value := range values {
-			c.Writer.Header().Add(key, value)
-		}
-	}
-
-	// 设置状态码
-	c.Status(resp.StatusCode)
-
-	// 复制响应体
-	io.Copy(c.Writer, resp.Body)
-}
-
-// ProxyWebSocket 代理 WebSocket 连接
-func (h *ClashProxyHandler) ProxyWebSocket(c *gin.Context) {
-	// WebSocket 代理使用反向代理
-	clashURL, secret := h.targetBase()
-	targetURL, _ := url.Parse(clashURL)
-
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.ModifyResponse = func(resp *http.Response) error {
-		return nil
-	}
-
-	// 重写请求路径
-	originalPath := c.Request.URL.Path
-	c.Request.URL.Path = strings.TrimPrefix(originalPath, "/api/v1/clash")
-	if c.Request.URL.Path == "" {
-		c.Request.URL.Path = "/"
-	}
-
-	// 添加认证
-	if secret != "" {
-		c.Request.Header.Set("Authorization", "Bearer "+secret)
-	}
-	httpclient.SetBrowserUserAgent(c.Request)
-
-	proxy.ServeHTTP(c.Writer, c.Request)
+	http.StripPrefix("/api/v1/clash", read).ServeHTTP(c.Writer, request)
 }

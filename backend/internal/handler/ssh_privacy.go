@@ -21,7 +21,7 @@ func (h *SSHHostHandler) GetPrivacySettings(c *gin.Context) {
 func (h *SSHHostHandler) UpdatePrivacySettings(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	if !mcpOriginAllowed(c.Request) {
-		writeMCPError(c, http.StatusForbidden, "SSH_PRIVACY_ORIGIN_DENIED", "不允许跨站修改 SSH 地址隐藏设置")
+		writeMCPError(c, http.StatusForbidden, "SSH_PRIVACY_ORIGIN_DENIED", "Unable to change SSH address hide settings across stations")
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
@@ -29,7 +29,7 @@ func (h *SSHHostHandler) UpdatePrivacySettings(c *gin.Context) {
 		HideHostAddress *bool `json:"hide_host_address"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil || request.HideHostAddress == nil {
-		writeMCPError(c, http.StatusBadRequest, "SSH_PRIVACY_INVALID", "请指定是否隐藏 SSH 主机地址")
+		writeMCPError(c, http.StatusBadRequest, "SSH_PRIVACY_INVALID", "Please specify whether to hide SSH host address")
 		return
 	}
 	settings, err := h.service.UpdatePrivacySettings(model.SSHPrivacySettings{HideHostAddress: *request.HideHostAddress})

@@ -23,12 +23,12 @@ import (
 var syncTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$`)
 
 var subscriptionUserAgentOptions = []model.UserAgentOption{
-	{Label: "Clash Meta", Value: "clash-meta/2.4.0", Description: "通用 Clash/Mihomo 订阅，兼容性最好"},
-	{Label: "Mihomo", Value: "mihomo/1.18.0", Description: "部分机场会按 Mihomo 返回 Clash 格式"},
-	{Label: "Clash Verge", Value: "clash-verge/1.7.7", Description: "模拟 Clash Verge 客户端"},
-	{Label: "v2rayN", Value: "v2rayN/6.0", Description: "部分机场会按 v2rayN 返回 URI/base64 列表"},
-	{Label: "sing-box", Value: "sing-box/1.10.0", Description: "部分订阅服务会返回 sing-box JSON"},
-	{Label: "Shadowrocket", Value: "Shadowrocket/1995", Description: "部分移动端订阅兼容格式"},
+	{Label: "Clash Meta", Value: "clash-meta/2.4.0", Description: "General Clash/Mihomo subscriptions, best compatible"},
+	{Label: "Mihomo", Value: "mihomo/1.18.0", Description: "Some subscription providers return Clash format for Mihomo"},
+	{Label: "Clash Verge", Value: "clash-verge/1.7.7", Description: "Simulate Clash Verge client"},
+	{Label: "v2rayN", Value: "v2rayN/6.0", Description: "Some subscription providers return a URI or Base64 list for v2rayN"},
+	{Label: "sing-box", Value: "sing-box/1.10.0", Description: "Partial subscription service returns sing-box JSON"},
+	{Label: "Shadowrocket", Value: "Shadowrocket/1995", Description: "Partially moved-end subscription compatible format"},
 }
 
 type subscriptionSyncResult struct {
@@ -286,7 +286,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 		if setErr := svc.store.SetSubscriptionSyncState(id, "failed", 0); setErr != nil {
 			logging.Error("subscription.sync", "set failed state failed: %v", setErr)
 		}
-		svc.broadcastSync(id, "failed", 0, "读取同步前节点快照失败: "+err.Error())
+		svc.broadcastSync(id, "failed", 0, "Could not read the pre-sync node snapshot: "+err.Error())
 		return
 	}
 
@@ -315,7 +315,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 			totalUnsupported += count
 			parts = append(parts, fmt.Sprintf("%s: %d", typ, count))
 		}
-		warningMsg = fmt.Sprintf("已忽略 %d 个不支持的节点 (%s)", totalUnsupported, strings.Join(parts, ", "))
+		warningMsg = fmt.Sprintf("Skipped %d unsupported nodes (%s)", totalUnsupported, strings.Join(parts, ", "))
 	}
 
 	filterErr := svc.applyNodeFilters(result)
@@ -352,7 +352,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 	hasChanges := true
 	if snapshotErr != nil {
 		logging.Error("subscription.sync", "get new UIDs for subscription %d failed: %v", id, snapshotErr)
-		warningMsg = appendSubscriptionWarning(warningMsg, "读取同步后节点快照失败，已跳过策略组联动: "+snapshotErr.Error())
+		warningMsg = appendSubscriptionWarning(warningMsg, "Failed to read synchronous node snapshots, skipping the strategy group contact:"+snapshotErr.Error())
 	} else {
 		// 3. 对比变化
 		added, removed = diffUIDs(oldUIDs, newUIDs)
@@ -361,7 +361,7 @@ func (svc *SubscriptionService) runSync(id int64) {
 
 	if hasChanges {
 		if snapshotErr == nil {
-			logging.Info("subscription.sync", "订阅 %d 节点变化：新增 %d，删除 %d", id, len(added), len(removed))
+			logging.Info("subscription.sync", "Subscriptions %d Node change: add %d, delete %d", id, len(added), len(removed))
 		}
 
 		// 4. 清理策略组中失效的节点引用
@@ -369,13 +369,13 @@ func (svc *SubscriptionService) runSync(id int64) {
 			cleanup, err := svc.store.CleanInvalidNodeUIDs(removed)
 			if err != nil {
 				logging.Error("subscription.sync", "clean invalid node UIDs failed: %v", err)
-				warningMsg = appendSubscriptionWarning(warningMsg, "策略组联动清理失败: "+err.Error())
+				warningMsg = appendSubscriptionWarning(warningMsg, "Strategy group contact cleanup failed:"+err.Error())
 			} else {
 				if cleanup.UpdatedCollections > 0 {
-					logging.Info("subscription.sync", "已清理 %d 个业务策略组的失效节点引用", cleanup.UpdatedCollections)
+					logging.Info("subscription.sync", "Cleared %d Node references for business strategy groups", cleanup.UpdatedCollections)
 				}
 				if cleanup.DeletedNodeGroups > 0 {
-					logging.Info("subscription.sync", "已删除 %d 个零节点节点组，并同步解绑业务策略组引用", cleanup.DeletedNodeGroups)
+					logging.Info("subscription.sync", "Deleted %d empty node groups and removed their references from policy groups", cleanup.DeletedNodeGroups)
 				}
 			}
 		}
@@ -385,18 +385,18 @@ func (svc *SubscriptionService) runSync(id int64) {
 			addedCount, err := svc.store.AutoAddNewNodes(id, added)
 			if err != nil {
 				logging.Error("subscription.sync", "auto add new nodes failed: %v", err)
-				warningMsg = appendSubscriptionWarning(warningMsg, "新增节点自动加入策略组失败: "+err.Error())
+				warningMsg = appendSubscriptionWarning(warningMsg, "Could not automatically add new nodes to the policy group: "+err.Error())
 			} else if addedCount > 0 {
-				logging.Info("subscription.sync", "已自动将新增节点加入 %d 个策略组", addedCount)
+				logging.Info("subscription.sync", "Add new node automatically %d  Policy Group", addedCount)
 			}
 		}
 	} else {
-		logging.Info("subscription.sync", "订阅 %d 节点无变化，跳过配置更新", id)
+		logging.Info("subscription.sync", "Subscriptions %d Node unchanged, skip configuration update", id)
 	}
 	createdGroups, groupErr := NewNodeGroupService(svc.store).AutoGroup()
 	if groupErr != nil {
-		logging.Error("node_group.auto_group", "订阅 %d 更新后自动地域分组失败: %v", id, groupErr)
-		warningMsg = appendSubscriptionWarning(warningMsg, "自动地域分组失败: "+groupErr.Error())
+		logging.Error("node_group.auto_group", "Subscriptions %d  Updated auto-geographic grouping failed: %v", id, groupErr)
+		warningMsg = appendSubscriptionWarning(warningMsg, "Auto-geographic grouping failed:"+groupErr.Error())
 	}
 	if createdGroups > 0 {
 		hasChanges = true
@@ -480,7 +480,7 @@ func (svc *SubscriptionService) applyNodeFilters(result *subscriptionSyncResult)
 			result.ExcludedNodes = append(result.ExcludedNodes, excludedSubscriptionNode{
 				Name:   node.Name,
 				Type:   node.Type,
-				Reason: fmt.Sprintf("命中节点过滤规则 %q (target=%s)", matched.Name, matched.Target),
+				Reason: fmt.Sprintf("Matched node filter %q (target=%s)", matched.Name, matched.Target),
 			})
 			continue
 		}
@@ -520,7 +520,7 @@ func (svc *SubscriptionService) logExcludedNodes(subscription *model.Subscriptio
 	for _, node := range nodes {
 		logging.Info(
 			"subscription.sync",
-			"排除节点 subscription_id=%d subscription=%q node=%q type=%q reason=%q",
+			"Exclude Node Subscription_id=%d subscription=%q node=%q type=%q reason=%q",
 			subscription.ID,
 			subscription.Name,
 			node.Name,
@@ -645,7 +645,7 @@ func (svc *SubscriptionService) fetchAndParse(rawURL string, userAgent string, t
 			unsupportedCount[node.Type]++
 			reason := node.UnsupportedReason
 			if reason == "" {
-				reason = "当前核心不支持该协议"
+				reason = "The current core does not support the agreement"
 			}
 			result.ExcludedNodes = append(result.ExcludedNodes, excludedSubscriptionNode{Name: node.Name, Type: node.Type, Reason: reason})
 		} else {

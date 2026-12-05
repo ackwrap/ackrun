@@ -3,11 +3,10 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +27,7 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 
 	var config map[string]interface{}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Parsing configuration failed: %w", err)
 	}
 	migrated := migrateInlineACME(config)
 	if migrated == 0 {
@@ -37,7 +36,7 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 
 	result, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
-		return nil, 0, fmt.Errorf("序列化迁移配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Sequenced migration configuration failed: %w", err)
 	}
 	return result, migrated, nil
 }
@@ -45,10 +44,10 @@ func migrateInlineACMEConfig(data []byte, version string) ([]byte, int, error) {
 func migrateManagedConfigData(data []byte) ([]byte, int, error) {
 	var config map[string]interface{}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Parsing configuration failed: %w", err)
 	}
 	if config == nil {
-		return nil, 0, fmt.Errorf("活动配置必须是 JSON 对象，不能为 null")
+		return nil, 0, fmt.Errorf("The active configuration must be a JSON object, not a nuld")
 	}
 	migrated, err := migrateManagedConfig(config)
 	if err != nil {
@@ -59,83 +58,9 @@ func migrateManagedConfigData(data []byte) ([]byte, int, error) {
 	}
 	result, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
-		return nil, 0, fmt.Errorf("序列化 Ackwrap 配置迁移失败: %w", err)
+		return nil, 0, fmt.Errorf("Sequencing Ackwrap configuration migration failed: %w", err)
 	}
 	return result, migrated, nil
-}
-
-func migrateInternalRuleSetAccessTokenData(data []byte, baseURL, token string) ([]byte, int, error) {
-	var config map[string]interface{}
-	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
-	}
-	route, ok := config["route"].(map[string]interface{})
-	if !ok {
-		return data, 0, nil
-	}
-	ruleSets, ok := route["rule_set"].([]interface{})
-	if !ok {
-		return data, 0, nil
-	}
-	base, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, 0, fmt.Errorf("解析 Ackwrap API 地址失败: %w", err)
-	}
-	token = strings.TrimSpace(token)
-	migrated := 0
-	for _, rawRuleSet := range ruleSets {
-		ruleSet, ok := rawRuleSet.(map[string]interface{})
-		if !ok || ruleSet["type"] != "remote" {
-			continue
-		}
-		rawURL, ok := ruleSet["url"].(string)
-		if !ok {
-			continue
-		}
-		parsed, err := url.Parse(rawURL)
-		if err != nil || !isInternalRuleSetContentPath(parsed.Path) {
-			continue
-		}
-		host := net.ParseIP(parsed.Hostname())
-		if host == nil || !host.IsLoopback() {
-			continue
-		}
-		parsed.Scheme = base.Scheme
-		parsed.Host = base.Host
-		query := parsed.Query()
-		if token == "" {
-			query.Del("access_token")
-		} else {
-			query.Set("access_token", token)
-		}
-		parsed.RawQuery = query.Encode()
-		if nextURL := parsed.String(); nextURL != rawURL {
-			ruleSet["url"] = nextURL
-			migrated++
-		}
-	}
-	if migrated == 0 {
-		return data, 0, nil
-	}
-	result, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return nil, 0, fmt.Errorf("序列化规则集认证迁移配置失败: %w", err)
-	}
-	return result, migrated, nil
-}
-
-func isInternalRuleSetContentPath(path string) bool {
-	for _, prefix := range []string{
-		"/api/v1/rules/subscriptions/",
-		"/api/v1/rules/geo/rule-sets/",
-	} {
-		if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, "/content") {
-			continue
-		}
-		value := strings.TrimSuffix(strings.TrimPrefix(path, prefix), "/content")
-		return value != "" && !strings.Contains(value, "/")
-	}
-	return false
 }
 
 func migrateManagedConfig(config map[string]interface{}) (int, error) {
@@ -145,7 +70,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		inbounds, ok = rawInbounds.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 inbounds 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Activity configuration is invalid inbounds format, cannot execute Ackwrap configuration migration")
 		}
 	}
 	var outbounds []interface{}
@@ -153,7 +78,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		outbounds, ok = rawOutbounds.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 outbounds 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Active configuration outbounds format invalid, unable to execute Ackwrap configuration migration")
 		}
 	}
 	if !hasTaggedConfigItem(outbounds, "direct") {
@@ -169,7 +94,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		members, exists := proxyOutbound["outbounds"]
 		memberCount, valid := configStringListLength(members)
 		if exists && !valid {
-			return 0, fmt.Errorf("活动配置 proxy outbound 成员格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("The active configuration program outbound member format is invalid and cannot execute the Ackwrap configuration migration")
 		}
 		if !exists || memberCount == 0 {
 			outbounds = replaceTaggedConfigItem(outbounds, "proxy", map[string]interface{}{
@@ -185,7 +110,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		route, ok = rawRoute.(map[string]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 route 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("Active configuration route format is invalid, cannot execute the Ackwrap configuration migration")
 		}
 	} else {
 		route = make(map[string]interface{})
@@ -198,7 +123,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 			route["auto_detect_interface"] = true
 			migrated++
 		}
-		migrated += migrateAckwrapTUNInbounds(inbounds, runtime.GOOS == "linux")
+		migrated += migrateAckwrapTUNInbounds(inbounds, runtime.GOOS)
 	}
 
 	filteredInbounds := make([]interface{}, 0, len(inbounds))
@@ -221,7 +146,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 		var ok bool
 		rules, ok = rawRules.([]interface{})
 		if !ok {
-			return 0, fmt.Errorf("活动配置 route.rules 格式无效，无法执行 Ackwrap 配置迁移")
+			return 0, fmt.Errorf("The active configuration route.rules format is not valid and the Ackwrap configuration migration cannot be executed")
 		}
 	}
 	filteredRules := make([]interface{}, 0, len(rules))
@@ -241,7 +166,7 @@ func migrateManagedConfig(config map[string]interface{}) (int, error) {
 	processRulesChanged := false
 	for _, rawRule := range rules {
 		rule, ok := rawRule.(map[string]interface{})
-		if !ok || rule["outbound"] != "direct" || rule["inbound"] != nil {
+		if !ok || !isPlainProcessBypass(rule) || rule["outbound"] != "direct" || rule["inbound"] != nil {
 			scopedRules = append(scopedRules, rawRule)
 			continue
 		}
@@ -365,48 +290,74 @@ func migrateFakeIPICMPResolveRule(rules []interface{}) ([]interface{}, int) {
 }
 
 func migrateAckwrapProcessBypassRules(rules []interface{}) ([]interface{}, int) {
-	dnsHijackRules := make([]interface{}, 0, 1)
-	bypassRules := make([]interface{}, 0, 1)
-	remainingRules := make([]interface{}, 0, len(rules))
+	var lateDNS, lateBypass []interface{}
+	ordered := make([]interface{}, 0, len(rules))
+	firstSniff, firstInterception := -1, -1
 	migrated := 0
-	lastCategory := 0
-	needsReorder := false
 	for _, rawRule := range rules {
-		rule, ok := rawRule.(map[string]interface{})
-		managedDNSHijack := ok && rule["action"] == "hijack-dns" && (rule["inbound"] == dnsInboundTag || stringListContains(rule["inbound"], dnsInboundTag) || configNumber(rule["port"]) == 53)
-		if managedDNSHijack {
-			if lastCategory > 0 {
-				needsReorder = true
-			}
-			dnsHijackRules = append(dnsHijackRules, rawRule)
+		rule, _ := rawRule.(map[string]interface{})
+		isGlobalDNS := len(rule) == 2 && rule["action"] == "hijack-dns" &&
+			(configNumber(rule["port"]) == 53 || rule["inbound"] == dnsInboundTag || stringListEquals(rule["inbound"], dnsInboundTag))
+		if isGlobalDNS && firstInterception >= 0 {
+			lateDNS = append(lateDNS, rawRule)
 			continue
+		}
+		if rule["action"] == "sniff" && firstSniff < 0 {
+			firstSniff = len(ordered)
+			if firstInterception < 0 {
+				firstInterception = firstSniff
+			}
 		}
 		ackwrapNames, _ := splitAckwrapProcessNames(rule["process_name"])
-		kernelBypass := rule["action"] == "bypass" && (rule["outbound"] == nil || rule["outbound"] == "")
-		managedBypass := ok && (rule["outbound"] == "direct" || kernelBypass) && stringListContains(rule["inbound"], "tun-in") && len(ackwrapNames) > 0
-		if !managedBypass {
-			lastCategory = 2
-			remainingRules = append(remainingRules, rawRule)
-			continue
+		if len(ackwrapNames) > 0 && isPlainProcessBypass(rule) && stringListEquals(rule["inbound"], "tun-in") {
+			if rule["action"] != "bypass" {
+				rule["action"] = "bypass"
+				migrated++
+			}
+			if firstInterception < 0 {
+				firstInterception = len(ordered)
+			}
+			if firstSniff >= 0 {
+				lateBypass = append(lateBypass, rawRule)
+				continue
+			}
 		}
-		if rule["action"] != "bypass" {
-			rule["action"] = "bypass"
-			migrated++
-		}
-		if lastCategory > 1 {
-			needsReorder = true
-		}
-		if lastCategory < 1 {
-			lastCategory = 1
-		}
-		bypassRules = append(bypassRules, rawRule)
+		ordered = append(ordered, rawRule)
 	}
-	if !needsReorder {
+	if len(lateDNS) == 0 && len(lateBypass) == 0 {
 		return rules, migrated
 	}
-	orderedRules := append(dnsHijackRules, bypassRules...)
-	orderedRules = append(orderedRules, remainingRules...)
-	return orderedRules, migrated + 1
+	// Correct legacy bypasses after sniff, not the relative order of valid
+	// rules before it (in particular device routing and device DNS).
+	if len(lateBypass) > 0 {
+		ordered = slices.Insert(ordered, firstSniff, lateBypass...)
+	}
+	if len(lateDNS) > 0 {
+		ordered = slices.Insert(ordered, firstInterception, lateDNS...)
+	}
+	return ordered, migrated + 1
+}
+
+func isPlainProcessBypass(rule map[string]interface{}) bool {
+	if rule["process_name"] == nil {
+		return false
+	}
+	for key := range rule {
+		switch key {
+		case "process_name", "action", "inbound", "outbound":
+		default:
+			return false
+		}
+	}
+	action, outbound := rule["action"], rule["outbound"]
+	switch action {
+	case nil, "", "route":
+		return outbound == "direct"
+	case "bypass":
+		return outbound == nil || outbound == "" || outbound == "direct"
+	default:
+		return false
+	}
 }
 
 func hasTUNInbound(inbounds []interface{}) bool {
@@ -434,7 +385,7 @@ func isAckwrapManagedConfig(config map[string]interface{}, inbounds []interface{
 	return false
 }
 
-func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
+func migrateAckwrapTUNInbounds(inbounds []interface{}, platform string) int {
 	migrated := 0
 	for _, rawInbound := range inbounds {
 		inbound, ok := rawInbound.(map[string]interface{})
@@ -445,7 +396,20 @@ func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
 			inbound["auto_route"] = true
 			migrated++
 		}
-		if _, exists := inbound["strict_route"]; !exists {
+		if inbound["interface_name"] == "tun0" {
+			if (platform == "darwin" || platform == "windows") && inbound["stack"] == "system" && inbound["auto_route"] == true {
+				if _, exists := inbound["exclude_interface"]; exists {
+					delete(inbound, "exclude_interface")
+					migrated++
+				}
+			}
+			if platform == "darwin" {
+				delete(inbound, "interface_name")
+				delete(inbound, "strict_route") // Old generated macOS configs carried an ineffective default.
+				migrated++
+			}
+		}
+		if _, exists := inbound["strict_route"]; !exists && (platform == "linux" || platform == "windows") {
 			inbound["strict_route"] = true
 			migrated++
 		}
@@ -469,7 +433,7 @@ func migrateAckwrapTUNInbounds(inbounds []interface{}, linux bool) int {
 				}
 			}
 		}
-		if linux {
+		if platform == "linux" {
 			if inbound["auto_route"] == true {
 				if _, exists := inbound["auto_redirect"]; !exists {
 					inbound["auto_redirect"] = true
@@ -607,7 +571,7 @@ func splitAckwrapProcessNames(value interface{}) ([]interface{}, []interface{}) 
 	otherNames := make([]interface{}, 0, len(values))
 	for _, value := range values {
 		name, ok := value.(string)
-		if ok && (strings.EqualFold(name, "ackwrap") || strings.EqualFold(name, "ackwrap.exe") || strings.EqualFold(name, "sing-box") || strings.EqualFold(name, "sing-box.exe")) {
+		if ok && (strings.EqualFold(name, "ackwrap") || strings.EqualFold(name, "ackwrap.exe")) {
 			ackwrapNames = append(ackwrapNames, value)
 			continue
 		}
@@ -775,34 +739,34 @@ func hasACMEDomain(value interface{}) bool {
 	return false
 }
 
-// MigrateCompatibility upgrades deprecated fields supported by the installed core.
+// MigrateCompatibility upgrades deprecated fields for the linked core.
 func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
 
 	if version == "" {
-		version = readSingboxVersion(svc.paths.BinaryPath)
+		version = linkedCoreVersion()
 	}
 	configPath, exists, err := svc.paths.ActiveConfigPath()
 	if err != nil {
-		return false, fmt.Errorf("获取活动配置失败: %w", err)
+		return false, fmt.Errorf("Could not access the active configuration: %w", err)
 	}
 	if !exists {
 		return false, nil
 	}
 	permissionsUpdated := false
 	if info, err := os.Stat(configPath); err != nil {
-		return false, fmt.Errorf("检查活动配置权限失败: %w", err)
+		return false, fmt.Errorf("Could not check permissions on the active configuration: %w", err)
 	} else if info.Mode().Perm() != 0600 {
 		if err := os.Chmod(configPath, 0600); err != nil {
-			return false, fmt.Errorf("保护活动配置失败: %w", err)
+			return false, fmt.Errorf("Protection activity configuration failed: %w", err)
 		}
 		permissionsUpdated = true
 	}
 
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return false, fmt.Errorf("读取活动配置失败: %w", err)
+		return false, fmt.Errorf("Reading activity configuration failed: %w", err)
 	}
 	migratedData, migrated, err := migrateCoreCompatibilityData(data, version)
 	if err != nil {
@@ -814,32 +778,28 @@ func (svc *ConfigService) MigrateCompatibility(version string) (bool, error) {
 
 	stagedFile, err := os.CreateTemp(filepath.Dir(configPath), ".ackwrap-config-migration-*.tmp")
 	if err != nil {
-		return false, fmt.Errorf("创建配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Could not create a temporary configuration migration file: %w", err)
 	}
 	stagedPath := stagedFile.Name()
 	defer os.Remove(stagedPath)
 	if _, err := stagedFile.Write(migratedData); err != nil {
 		stagedFile.Close()
-		return false, fmt.Errorf("写入配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Failed to write to configuration migration suspense file: %w", err)
 	}
 	if err := stagedFile.Close(); err != nil {
-		return false, fmt.Errorf("关闭配置迁移暂存文件失败: %w", err)
+		return false, fmt.Errorf("Could not close the configuration migration file: %w", err)
 	}
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(stagedPath); err != nil {
-		return false, fmt.Errorf("迁移配置校验失败: %w", err)
+	if err := svc.validateFile(stagedPath); err != nil {
+		return false, fmt.Errorf("Organisation %w", err)
 	}
 
 	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, configPath, time.Now()); err != nil {
-		return false, fmt.Errorf("备份迁移前配置失败: %w", err)
+		return false, fmt.Errorf("Could not back up the configuration before migration: %w", err)
 	}
 	if err := atomicReplaceFile(stagedPath, configPath); err != nil {
-		return false, fmt.Errorf("应用配置迁移失败，旧配置保持不变: %w", err)
+		return false, fmt.Errorf("Application of configuration migration failed and the old configuration remained unchanged: %w", err)
 	}
 
-	logging.Info("config.migrate", "已完成 %d 项活动配置兼容迁移，核心版本: %s", migrated, version)
+	logging.Info("config.migrate", "Completed %d  Activity configuration compatible migration, core version: %s", migrated, version)
 	return true, nil
 }

@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -49,9 +48,9 @@ const SystemRuleGlobalDirectKey = "global_direct"
 
 // ErrSystemRouteRuleProtected 表示系统默认规则拒绝当前修改。
 var (
-	ErrSystemRouteRuleProtected = errors.New("系统默认规则受保护")
-	ErrRouteRuleNotFound        = errors.New("路由规则不存在")
-	ErrRouteRuleNameConflict    = errors.New("路由规则名称冲突")
+	ErrSystemRouteRuleProtected = errors.New("System default rules are protected")
+	ErrRouteRuleNotFound        = errors.New("Route rule not found")
+	ErrRouteRuleNameConflict    = errors.New("A conflict of route rules.")
 )
 
 // IsSystemRouteRuleKey 判断规则是否为系统默认规则。
@@ -75,20 +74,19 @@ func IsSystemRouteRuleName(name string) bool {
 }
 
 type RouteRuleService struct {
-	store                *store.Store
-	paths                *paths.Paths
-	realtime             *RealtimeService
-	cron                 *cron.Cron
-	ruleEntries          map[int64]cron.EntryID
-	geoEntries           map[int64]cron.EntryID
-	mu                   sync.Mutex
-	cacheMu              sync.Mutex
-	cacheLocks           map[string]*sync.RWMutex
-	geoValidations       geoRuleSetValidationCache
-	ruleSetValidator     func(context.Context, string) error
-	ruleSetCompiler      func(context.Context, []byte, string) error
-	deviceProtectionCore *SingboxService
-	proxyCollectionSvc   *ProxyCollectionService
+	store              *store.Store
+	paths              *paths.Paths
+	realtime           *RealtimeService
+	cron               *cron.Cron
+	ruleEntries        map[int64]cron.EntryID
+	geoEntries         map[int64]cron.EntryID
+	mu                 sync.Mutex
+	cacheMu            sync.Mutex
+	cacheLocks         map[string]*sync.RWMutex
+	geoValidations     geoRuleSetValidationCache
+	ruleSetValidator   func(context.Context, string) error
+	ruleSetCompiler    func(context.Context, []byte, string) error
+	proxyCollectionSvc *ProxyCollectionService
 }
 
 func NewRouteRuleService(s *store.Store, p *paths.Paths, rt *RealtimeService) *RouteRuleService {
@@ -314,6 +312,7 @@ func (svc *RouteRuleService) Strategies() ([]model.RouteStrategyItem, error) {
 }
 
 func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRule, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if IsSystemRouteRuleName(req.Name) {
 		return nil, ErrSystemRouteRuleProtected
 	}
@@ -328,23 +327,19 @@ func (svc *RouteRuleService) Create(req *model.RouteRuleRequest) (*model.RouteRu
 		return nil, err
 	}
 	logging.Info("route_rule.create", "creating route rule: %s", req.Name)
-	var item *model.RouteRule
-	err = svc.mutateProtectedDevice(nil, req, func() error {
-		var err error
-		item, err = svc.store.CreateRouteRuleWithCollection(req, collection)
-		return err
-	})
+	item, err := svc.store.CreateRouteRuleWithCollection(req, collection)
 	if err != nil {
 		return nil, normalizeRouteRuleNameConflict(err)
 	}
 	if collection != nil {
 		svc.proxyCollectionSvc.refreshHealthCheckJob(collection.ID)
-		logging.Info("route_rule.strategy.create", "规则 %d 与代理策略 %d 已一并保存", item.ID, collection.ID)
+		logging.Info("route_rule.strategy.create", "Rules %d  With proxy policy %d  Saved together", item.ID, collection.ID)
 	}
 	return item, nil
 }
 
 func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*model.RouteRule, error) {
+	defer svc.store.HoldConfigUpdate()()
 	existing, err := svc.store.GetRouteRule(id)
 	if err != nil {
 		return nil, err
@@ -355,7 +350,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 	if existing.SystemKey == SystemRuleGlobalDirectKey {
 		outbound := strings.TrimSpace(req.Outbound)
 		if outbound != "direct" && outbound != "proxy" {
-			return nil, fmt.Errorf("最终策略只支持直连 direct 或策略 proxy")
+			return nil, fmt.Errorf("Final strategy supports direct or policy only")
 		}
 		logging.Info("route_rule.update", "updating final strategy outbound: %s", outbound)
 		item, err := svc.store.UpdateFinalStrategy(id, outbound)
@@ -381,12 +376,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 		return nil, err
 	}
 	logging.Info("route_rule.update", "updating route rule: %d", id)
-	var item *model.RouteRule
-	err = svc.mutateProtectedDevice(existing, req, func() error {
-		var err error
-		item, err = svc.store.UpdateRouteRule(id, req)
-		return err
-	})
+	item, err := svc.store.UpdateRouteRule(id, req)
 	if err != nil {
 		return nil, normalizeRouteRuleNameConflict(err)
 	}
@@ -397,6 +387,7 @@ func (svc *RouteRuleService) Update(id int64, req *model.RouteRuleRequest) (*mod
 }
 
 func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	logging.Info("route_rule.delete", "deleting route rule: %d", id)
 	existing, err := svc.store.GetRouteRule(id)
 	if err != nil {
@@ -408,7 +399,7 @@ func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
 	if existing == nil {
 		return nil, ErrRouteRuleNotFound
 	}
-	if err := svc.mutateProtectedDevice(existing, nil, func() error { return svc.store.DeleteRouteRule(id) }); err != nil {
+	if err := svc.store.DeleteRouteRule(id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRouteRuleNotFound
 		}
@@ -419,6 +410,7 @@ func (svc *RouteRuleService) Delete(id int64) (*model.ActionResponse, error) {
 }
 
 func (svc *RouteRuleService) Reorder(req *model.RouteRuleReorderRequest) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if len(req.IDs) == 0 {
 		return nil, fmt.Errorf("rule ids are required")
 	}
@@ -532,7 +524,7 @@ func (svc *RouteRuleService) routeRuleOutboundOverrides(rules []model.RouteRule)
 	overrides := make(map[int64]string)
 	collections, err := svc.store.ListProxyCollectionsWithNodes()
 	if err != nil {
-		return nil, fmt.Errorf("读取策略组规则绑定失败: %w", err)
+		return nil, fmt.Errorf("Reading the policy group rule binding failed: %w", err)
 	}
 	collections, err = effectiveRouteStrategyCollections(collections, rules, false)
 	if err != nil {
@@ -552,6 +544,7 @@ func (svc *RouteRuleService) ListSubscriptions() ([]model.RouteRuleSubscription,
 }
 
 func (svc *RouteRuleService) CreateSubscription(req *model.RouteRuleSubscriptionRequest) (*model.RouteRuleSubscription, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if err := validateRouteRuleSubscription(req); err != nil {
 		return nil, err
 	}
@@ -569,6 +562,7 @@ func (svc *RouteRuleService) CreateSubscription(req *model.RouteRuleSubscription
 }
 
 func (svc *RouteRuleService) UpdateSubscription(id int64, req *model.RouteRuleSubscriptionRequest) (*model.RouteRuleSubscription, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if err := validateRouteRuleSubscription(req); err != nil {
 		return nil, err
 	}
@@ -589,6 +583,7 @@ func (svc *RouteRuleService) UpdateSubscription(id int64, req *model.RouteRuleSu
 }
 
 func (svc *RouteRuleService) DeleteSubscription(id int64) (*model.ActionResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	logging.Info("route_rule_subscription.delete", "deleting route rule subscription: %d", id)
 	svc.removeRuleSubscriptionJob(id)
 	if err := svc.store.DeleteRouteRuleSubscription(id); err != nil {
@@ -720,7 +715,7 @@ func (svc *RouteRuleService) GeoLookup(target string, dnsServer string) (*model.
 	target = normalizeGeoLookupTarget(target)
 	dnsServer = strings.TrimSpace(dnsServer)
 	if target == "" {
-		return nil, fmt.Errorf("查询目标不能为空")
+		return nil, fmt.Errorf("Query destination cannot be empty")
 	}
 
 	resp := &model.GeoLookupResponse{
@@ -772,7 +767,7 @@ func (svc *RouteRuleService) GeoLookup(target string, dnsServer string) (*model.
 		if geositePath != "" && isQualifiedDomain(host) {
 			matches, err := lookupGeositeCodes(geositePath, host)
 			if err != nil {
-				resp.Message = appendLookupMessage(resp.Message, "geosite 查询失败: "+err.Error())
+				resp.Message = appendLookupMessage(resp.Message, "Geosite lookup failed: "+err.Error())
 			} else {
 				resp.GeositeMatches = matches
 			}
@@ -782,7 +777,7 @@ func (svc *RouteRuleService) GeoLookup(target string, dnsServer string) (*model.
 	if geoipPath != "" && len(resp.ResolvedIPs) > 0 {
 		reader, err := geoquery.OpenGeoIP(geoipPath)
 		if err != nil {
-			resp.Message = appendLookupMessage(resp.Message, "geoip 查询失败: "+err.Error())
+			resp.Message = appendLookupMessage(resp.Message, "GeoIP lookup failed: "+err.Error())
 		} else {
 			defer reader.Close()
 			seen := make(map[string]bool)
@@ -807,7 +802,7 @@ func (svc *RouteRuleService) GeoLookup(target string, dnsServer string) (*model.
 
 	svc.appendFallbackGeoLookup(resp, assets)
 	if resp.Message == "" {
-		resp.Message = "查询完成"
+		resp.Message = "Query complete"
 	}
 	return resp, nil
 }
@@ -871,7 +866,7 @@ func (svc *RouteRuleService) GeoTags(assetType string, query string, limit int) 
 	}
 	resp := &model.GeoTagsResponse{Type: assetType, Tags: []string{}, Ready: ready}
 	if !ready {
-		resp.Message = assetType + " 数据库未就绪"
+		resp.Message = assetType + "Database not ready"
 		return resp, nil
 	}
 	resp.Total = len(tags)
@@ -884,13 +879,13 @@ func (svc *RouteRuleService) GeoTags(assetType string, query string, limit int) 
 			break
 		}
 	}
-	resp.Message = "查询完成"
+	resp.Message = "Query complete"
 	if err != nil {
-		resp.Message = "Loyalsoldier 分类已加载；SagerNet 回退分类暂不可用: " + err.Error()
+		resp.Message = "Loyalsoldier categories are loaded. SagerNet fallback categories are temporarily unavailable: " + err.Error()
 		return resp, nil
 	}
 	if asset, err := svc.selectedGeoAsset(assetType); err == nil && asset.Source == model.GeoSourceLoyalsoldier {
-		resp.Message = "Loyalsoldier 优先；列表包含缺失分类的 SagerNet 回退项"
+		resp.Message = "Loyalsoldier categories take priority. SagerNet supplies missing categories"
 	}
 	return resp, nil
 }
@@ -898,7 +893,7 @@ func (svc *RouteRuleService) GeoTags(assetType string, query string, limit int) 
 func (svc *RouteRuleService) GeoDomains(tag string, limit int, offset int) (*model.GeoDomainsResponse, error) {
 	tag = strings.ToLower(strings.TrimSpace(tag))
 	if tag == "" {
-		return nil, fmt.Errorf("geosite tag 不能为空")
+		return nil, fmt.Errorf("Gesellschaft cannot be empty.")
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -913,7 +908,7 @@ func (svc *RouteRuleService) GeoDomains(tag string, limit int, offset int) (*mod
 	}
 	resp := &model.GeoDomainsResponse{Tag: tag, Items: []model.GeoDomainItem{}, Suggestions: []string{}, Limit: limit, Offset: offset, Ready: ready}
 	if !ready {
-		resp.Message = "geosite 数据库未就绪"
+		resp.Message = "The geosite database is not ready"
 		return resp, nil
 	}
 	fallback := false
@@ -950,14 +945,14 @@ func (svc *RouteRuleService) GeoDomains(tag string, limit int, offset int) (*mod
 	}
 	if !codeExists {
 		sort.Strings(resp.Suggestions)
-		resp.Message = "未找到精确 geosite tag"
+		resp.Message = "No exact geosite tag was found"
 		return resp, nil
 	}
 	resp.Suggestions = []string{}
 
 	items, err := cachedGeositeItems(geositePath, tag)
 	if err != nil {
-		resp.Message = "未找到精确 geosite tag"
+		resp.Message = "No exact geosite tag was found"
 		return resp, nil
 	}
 	resp.Total = len(items)
@@ -972,9 +967,9 @@ func (svc *RouteRuleService) GeoDomains(tag string, limit int, offset int) (*mod
 	for _, item := range items[offset:end] {
 		resp.Items = append(resp.Items, model.GeoDomainItem{Type: geositeItemTypeLabel(item.Type), Value: item.Value})
 	}
-	resp.Message = "查询完成"
+	resp.Message = "Query complete"
 	if fallback {
-		resp.Message = "Loyalsoldier 缺少该分类，已回退到 SagerNet 同名分类"
+		resp.Message = "This category is missing from Loyalsoldier, so the matching SagerNet category is used"
 	}
 	return resp, nil
 }
@@ -1230,7 +1225,7 @@ func (svc *RouteRuleService) runGeoAssetSync(id int64) {
 		svc.broadcastGeoSync(id, "failed", 0, err.Error())
 		return
 	} else if !applied {
-		logging.Info("geo.sync", "Geo 来源或下载设置已变更，忽略旧下载结果: %d", id)
+		logging.Info("geo.sync", "Geo source or download settings changed to ignore old download results: %d", id)
 		return
 	}
 	svc.broadcastGeoSync(id, "updated", 100, "")
@@ -1254,7 +1249,7 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 	}
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
-		return "", fmt.Errorf("读取下载加速设置失败: %w", err)
+		return "", fmt.Errorf("Reading download acceleration settings failed: %w", err)
 	}
 	if !isGitHubFileURL(item.URL) {
 		settings = nil
@@ -1316,7 +1311,10 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 	return localPath, nil
 }
 
-func (svc *RouteRuleService) SubscriptionContent(id int64) ([]byte, string, error) {
+func (svc *RouteRuleService) SubscriptionContent(ctx context.Context, id int64) ([]byte, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	item, err := svc.store.GetRouteRuleSubscription(id)
 	if err != nil {
 		return nil, "", err
@@ -1331,8 +1329,12 @@ func (svc *RouteRuleService) SubscriptionContent(id int64) ([]byte, string, erro
 	}
 
 	logging.Info("route_rule_subscription.convert", "loading route rule subscription content: %d", id)
-	data, contentType, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(item)
+	data, contentType, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(ctx, item)
 	if err != nil {
+		return nil, "", err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = os.Remove(cachedPath)
 		return nil, "", err
 	}
 	updated, applied, err := svc.store.UpdateRouteRuleSubscriptionSyncResultIfCurrent(id, item.UpdatedAt, cachedPath)
@@ -1380,7 +1382,7 @@ func (svc *RouteRuleService) prepareRuleSubscriptionSync(id int64) (*model.Route
 
 func (svc *RouteRuleService) executeRuleSubscriptionSync(item *model.RouteRuleSubscription) {
 	id := item.ID
-	_, _, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(item)
+	_, _, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(context.Background(), item)
 	if err != nil {
 		logging.Error("route_rule_subscription.sync", "sync rule subscription %d failed: %v", id, err)
 		applied, stateErr := svc.store.SetRouteRuleSubscriptionSyncStateIfCurrent(id, item.UpdatedAt, "failed", 0, err.Error())
@@ -1420,11 +1422,11 @@ func (svc *RouteRuleService) broadcastRuleSubscriptionSync(id int64, status stri
 	})
 }
 
-func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(item *model.RouteRuleSubscription) ([]byte, string, string, error) {
-	if svc.paths == nil {
+func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(ctx context.Context, item *model.RouteRuleSubscription) ([]byte, string, string, error) {
+	if svc.paths == nil || svc.paths.RulesDir == "" {
 		return nil, "", "", fmt.Errorf("rules directory is not configured")
 	}
-	body, err := fetchRouteRuleSubscriptionContent(item.URL, item.UseProxy)
+	body, err := fetchRouteRuleSubscriptionContent(ctx, item.URL, item.UseProxy)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -1443,32 +1445,37 @@ func (svc *RouteRuleService) fetchAndCacheRouteRuleSubscription(item *model.Rout
 			return nil, "", "", fmt.Errorf("marshal converted rule set: %w", err)
 		}
 	}
-	cachedPath := svc.routeRuleSubscriptionCachePath(item)
-	if item.UpdatedAt > 0 {
-		ext := filepath.Ext(cachedPath)
-		cachedPath = strings.TrimSuffix(cachedPath, ext) + fmt.Sprintf("-%d%s", item.UpdatedAt, ext)
+	if err := ctx.Err(); err != nil {
+		return nil, "", "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(cachedPath), 0755); err != nil {
+	cacheDir := svc.paths.RulesDir
+	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		return nil, "", "", fmt.Errorf("create rules cache dir: %w", err)
 	}
-	if err := os.WriteFile(cachedPath, data, 0644); err != nil {
+	// Content reads and a sync can fetch the same revision concurrently.
+	// Only the winner publishes its file; canceling a read must not delete it.
+	file, err := os.CreateTemp(cacheDir, ruleSubscriptionCachePattern(item))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("create rule subscription cache: %w", err)
+	}
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
 		return nil, "", "", fmt.Errorf("write rule subscription cache: %w", err)
 	}
-	return data, routeRuleSubscriptionContentType(item.Format), cachedPath, nil
+	return data, routeRuleSubscriptionContentType(item.Format), file.Name(), nil
 }
 
-func (svc *RouteRuleService) routeRuleSubscriptionCachePath(item *model.RouteRuleSubscription) string {
+func ruleSubscriptionCachePattern(item *model.RouteRuleSubscription) string {
 	ext := ".srs"
-	if item.Format == "source" {
-		ext = ".json"
-	} else if item.Format == "clash" {
+	if item.Format == "source" || item.Format == "clash" {
 		ext = ".json"
 	}
 	name := slugRouteRuleSubscriptionTag(item.Tag)
 	if name == "" {
 		name = fmt.Sprintf("rule-%d", item.ID)
 	}
-	return filepath.Join(svc.paths.RulesDir, fmt.Sprintf("%d-%s%s", item.ID, name, ext))
+	return fmt.Sprintf("%d-%s-*%s", item.ID, name, ext)
 }
 
 func (svc *RouteRuleService) GeneratedGeoRuleSetContent(tag string) ([]byte, string, error) {
@@ -1512,12 +1519,12 @@ func (svc *RouteRuleService) cachedGeneratedGeoRuleSetContentContext(ctx context
 	if hasValidCache {
 		if err := svc.validateCachedGeoRuleSet(ctx, cachedData, cachePath); err != nil {
 			hasValidCache = false
-			logging.Error("route_rule_geo.cache", "忽略无效的 Geo 规则集缓存 %s: %v", tag, err)
+			logging.Error("route_rule_geo.cache", "Ignore invalid GeoCache %s: %v", tag, err)
 		}
 	}
 	useCachedOnRefreshError := func(action string, refreshErr error) ([]byte, string, error) {
 		if hasValidCache {
-			logging.Error("route_rule_geo.cache", "%s，继续使用旧缓存 %s: %v", action, tag, refreshErr)
+			logging.Error("route_rule_geo.cache", "%s Continue with old caches %s: %v", action, tag, refreshErr)
 			return cachedData, "application/octet-stream", nil
 		}
 		return nil, "", fmt.Errorf("%s: %w", action, refreshErr)
@@ -1528,67 +1535,46 @@ func (svc *RouteRuleService) cachedGeneratedGeoRuleSetContentContext(ctx context
 			return nil, "", fmt.Errorf("stat generated geo rule set cache: %w", err)
 		}
 		if time.Since(info.ModTime()) < generatedGeoRuleSetUpdateInterval {
-			logging.Info("route_rule_geo.cache", "使用 Geo 规则集缓存: %s", tag)
+			logging.Info("route_rule_geo.cache", "Use the Geo rule to collect caches: %s", tag)
 			return cachedData, "application/octet-stream", nil
 		}
-		logging.Info("route_rule_geo.cache", "Geo 规则集缓存已过期，准备刷新: %s", tag)
+		logging.Info("route_rule_geo.cache", "Geo Cache has expired and is about to be refreshed: %s", tag)
 	}
 
 	data, err := svc.fetchGeneratedGeoRuleSetContent(ctx, upstreamURL)
 	if err != nil {
-		return useCachedOnRefreshError("下载 Geo 规则集失败 "+tag, err)
+		return useCachedOnRefreshError("Failed to download Geo ruleset"+tag, err)
 	}
 	if len(data) == 0 {
-		return useCachedOnRefreshError("下载的 Geo 规则集为空 "+tag, fmt.Errorf("empty response"))
+		return useCachedOnRefreshError("Downloaded Geo ruleset is empty"+tag, fmt.Errorf("empty response"))
 	}
 	if err := validateGeneratedGeoRuleSet(data); err != nil {
-		return useCachedOnRefreshError("Geo 规则集校验失败 "+tag, err)
+		return useCachedOnRefreshError("Geo ruleset verification failed"+tag, err)
 	}
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
-		return useCachedOnRefreshError("创建 Geo 规则集缓存目录失败", err)
+		return useCachedOnRefreshError("Failed to create the Geo rule cache directory", err)
 	}
 	tmpFile, err := os.CreateTemp(cacheDir, "."+tag+"-*.tmp")
 	if err != nil {
-		return useCachedOnRefreshError("创建 Geo 规则集临时文件失败", err)
+		return useCachedOnRefreshError("Could not create a temporary Geo rule set file", err)
 	}
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
 	if _, err := tmpFile.Write(data); err != nil {
 		_ = tmpFile.Close()
-		return useCachedOnRefreshError("写入 Geo 规则集缓存失败", err)
+		return useCachedOnRefreshError("Writing to the Geo ruleset cache failed", err)
 	}
 	if err := tmpFile.Close(); err != nil {
-		return useCachedOnRefreshError("关闭 Geo 规则集缓存失败", err)
+		return useCachedOnRefreshError("Close GeoCache failed", err)
 	}
 	if err := svc.validateCachedGeoRuleSet(ctx, data, tmpPath); err != nil {
-		return useCachedOnRefreshError("sing-box 无法解析 Geo 规则集 "+tag, err)
+		return useCachedOnRefreshError("sing-box could not parse Geo ruleset"+tag, err)
 	}
 	if err := atomicReplaceFile(tmpPath, cachePath); err != nil {
-		return useCachedOnRefreshError("替换 Geo 规则集缓存失败", err)
+		return useCachedOnRefreshError("Failed to replace the Geo rule cache", err)
 	}
-	logging.Info("route_rule_geo.cache", "Geo 规则集已缓存: %s", tag)
+	logging.Info("route_rule_geo.cache", "Geo ruleset Cache: %s", tag)
 	return data, "application/octet-stream", nil
-}
-
-func (svc *RouteRuleService) validateGeneratedGeoRuleSetFile(ctx context.Context, filePath string) error {
-	if svc.ruleSetValidator != nil {
-		return svc.ruleSetValidator(ctx, filePath)
-	}
-	if svc.paths == nil || strings.TrimSpace(svc.paths.BinaryPath) == "" {
-		return fmt.Errorf("sing-box 未安装，无法验证规则集")
-	}
-	validationCtx, cancel := context.WithTimeout(ctx, generatedGeoRuleSetValidationTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(validationCtx, svc.paths.BinaryPath, "rule-set", "match", filePath, "ackwrap.invalid", "--format", "binary")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return fmt.Errorf("sing-box rule-set validation failed: %s", message)
-	}
-	return nil
 }
 
 func (svc *RouteRuleService) lockGeneratedGeoRuleSet(tag string) func() {
@@ -1659,7 +1645,7 @@ func (svc *RouteRuleService) validateRouteRuleOutboundName(req *model.RouteRuleR
 	name := strings.TrimSpace(req.Name)
 	switch strings.ToLower(name) {
 	case "direct", "proxy", "block", "reject", "bypass":
-		return fmt.Errorf("路由规则名称 %q 占用保留 outbound tag", name)
+		return fmt.Errorf("Route rule name %q uses a reserved outbound tag", name)
 	}
 
 	rules, err := svc.store.ListRouteRules()
@@ -1668,7 +1654,7 @@ func (svc *RouteRuleService) validateRouteRuleOutboundName(req *model.RouteRuleR
 	}
 	for _, rule := range rules {
 		if rule.ID != currentRuleID && strings.TrimSpace(rule.Name) == name {
-			return fmt.Errorf("%w: 路由规则名称 %q 已存在", ErrRouteRuleNameConflict, name)
+			return fmt.Errorf("%w: Route rule name %q already exists", ErrRouteRuleNameConflict, name)
 		}
 	}
 	if req.Outbound != "direct" && req.Outbound != "proxy" {
@@ -1681,7 +1667,7 @@ func (svc *RouteRuleService) validateRouteRuleOutboundName(req *model.RouteRuleR
 	}
 	for _, group := range groups {
 		if group.Enabled && strings.TrimSpace(group.Name) == name {
-			return fmt.Errorf("%w: 路由规则名称 %q 与已启用节点组的 outbound tag 冲突", ErrRouteRuleNameConflict, name)
+			return fmt.Errorf("%w: Route rule name %q conflicts with an active node group outbound tag", ErrRouteRuleNameConflict, name)
 		}
 	}
 	collections, err := svc.store.ListProxyCollections()
@@ -1693,7 +1679,7 @@ func (svc *RouteRuleService) validateRouteRuleOutboundName(req *model.RouteRuleR
 			continue
 		}
 		if strings.TrimSpace(collection.Name) == name {
-			return fmt.Errorf("%w: 路由规则名称 %q 与已启用策略组的 outbound tag 冲突", ErrRouteRuleNameConflict, name)
+			return fmt.Errorf("%w: Route rule name %q conflicts with an active policy group outbound tag", ErrRouteRuleNameConflict, name)
 		}
 	}
 	return nil
@@ -1702,7 +1688,7 @@ func (svc *RouteRuleService) validateRouteRuleOutboundName(req *model.RouteRuleR
 func normalizeRouteRuleNameConflict(err error) error {
 	message := strings.ToLower(err.Error())
 	if strings.Contains(message, "unique constraint") && strings.Contains(message, "route_rules.name") {
-		return fmt.Errorf("%w: 路由规则名称已存在", ErrRouteRuleNameConflict)
+		return fmt.Errorf("%w: The router name already exists", ErrRouteRuleNameConflict)
 	}
 	return err
 }
@@ -1725,7 +1711,7 @@ func validateRouteRule(req *model.RouteRuleRequest) error {
 		return normalizeDeviceRule(req)
 	}
 	if len(req.DirectDomains) > 0 {
-		return fmt.Errorf("直连域名白名单仅支持设备规则")
+		return fmt.Errorf("The direct domain white list only supports the equipment rules")
 	}
 	switch req.Outbound {
 	case "proxy", "direct", "block", "bypass":
@@ -1792,7 +1778,7 @@ func (svc *RouteRuleService) validateGeoSiteRuleValues(ruleType string, values [
 			continue
 		}
 		if !codeSet[trimmed] {
-			return fmt.Errorf("geosite tag 不存在: %s", value)
+			return fmt.Errorf("Geosite tag does not exist: %s", value)
 		}
 	}
 	return nil
@@ -1897,17 +1883,17 @@ func validateGeoAssetRequest(req *model.GeoAssetRequest) error {
 	return nil
 }
 
-func fetchRouteRuleSubscriptionContent(rawURL string, useProxy bool) ([]byte, error) {
+func fetchRouteRuleSubscriptionContent(ctx context.Context, rawURL string, useProxy bool) ([]byte, error) {
 	transport := directHTTPTransport()
 	if useProxy {
 		transport.Proxy = http.ProxyFromEnvironment
 	}
 	client := &http.Client{Timeout: 60 * time.Second, Transport: transport}
-	return fetchRouteRuleSubscriptionContentWithClient(client, rawURL)
+	defer client.CloseIdleConnections()
+	return fetchRouteRuleSubscriptionContentWithClient(ctx, client, rawURL)
 }
 
-func fetchRouteRuleSubscriptionContentWithClient(client *http.Client, rawURL string) ([]byte, error) {
-	ctx := context.Background()
+func fetchRouteRuleSubscriptionContentWithClient(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= routeRuleSubscriptionFetchAttempts; attempt++ {
 		data, retry, err := fetchRouteRuleSubscriptionContentOnce(ctx, client, rawURL, nil)
@@ -2005,36 +1991,9 @@ func detectRouteRuleSubscriptionFormat(rawURL string) string {
 	}
 }
 
-func routeRuleSubscriptionContentURL(baseURL string, id int64, accessToken ...string) string {
-	path := fmt.Sprintf("/api/v1/rules/subscriptions/%d/content", id)
-	rawURL := path
-	if strings.TrimSpace(baseURL) == "" {
-		return appendAccessToken(rawURL, accessToken)
-	}
-	rawURL = strings.TrimRight(baseURL, "/") + path
-	return appendAccessToken(rawURL, accessToken)
-}
-
-func appendAccessToken(rawURL string, accessToken []string) string {
-	if len(accessToken) == 0 || strings.TrimSpace(accessToken[0]) == "" {
-		return rawURL
-	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return rawURL
-	}
-	query := parsed.Query()
-	query.Set("access_token", strings.TrimSpace(accessToken[0]))
-	parsed.RawQuery = query.Encode()
-	return parsed.String()
-}
-
-func internalAPIBaseURL() string {
-	port := "8080"
-	if _, configuredPort, err := net.SplitHostPort(strings.TrimSpace(os.Getenv("ACKWRAP_LISTEN_ADDR"))); err == nil && configuredPort != "" {
-		port = configuredPort
-	}
-	return "http://" + net.JoinHostPort("127.0.0.1", port)
+func routeRuleSubscriptionContentURL(baseURL string, id int64) string {
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/") +
+		fmt.Sprintf("%s%d%s", subscriptionContentPath, id, ruleSetContentSuffix)
 }
 
 func (svc *RouteRuleService) ensureRouteRuleSubscriptionTagUnique(id int64, tag string) error {

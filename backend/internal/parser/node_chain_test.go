@@ -164,7 +164,7 @@ func TestSubscriptionChainsRejectInvalidDependencies(t *testing.T) {
 func TestEncodeProxyURIRejectsChainedNode(t *testing.T) {
 	node := parseChainTestNodes(t, nestedChainSubscription)[0]
 	_, err := EncodeProxyURI(model.Node{Type: node.Type, RawJSON: node.RawJSON, Raw: "http://test:password@exit.example.com:8080"})
-	if err == nil || !strings.Contains(err.Error(), "前置代理") {
+	if err == nil || !strings.Contains(err.Error(), "upstream proxy") {
 		t.Fatalf("expected a standalone sharing URI to be rejected, got %v", err)
 	}
 }

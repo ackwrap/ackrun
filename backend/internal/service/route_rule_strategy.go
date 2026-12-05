@@ -15,7 +15,7 @@ func (svc *RouteRuleService) prepareNewRuleStrategy(req *model.RouteRuleRequest)
 		return nil, nil
 	}
 	if svc.proxyCollectionSvc == nil {
-		return nil, fmt.Errorf("代理策略服务不可用")
+		return nil, fmt.Errorf("Agent policy service not available")
 	}
 	payload := *req.Strategy
 	rule := &model.RouteRule{Name: req.Name, RuleType: req.RuleType, Outbound: req.Outbound}

@@ -13,6 +13,51 @@ const maskedAutoRedirectRules = `9000: from all fwmark 0x2024/0x2027 goto 9002
 32768: not from all fwmark 0x2024/0x2027 lookup 2022
 `
 
+const outputMaskedAutoRedirectRules = `9000: from all fwmark 0x2024/0x2025 goto 9002
+9001: from all fwmark 0x2023 lookup 2022
+9002: from all nop
+32768: not from all fwmark 0x2024/0x2025 lookup 2022
+`
+
+func TestOutputMaskedAutoRedirectOwnership(t *testing.T) {
+	pending, err := pendingSingboxRouteTableState(platformNetworkBaseline{
+		Required: true, ExpectIPv4: true, ExpectIPv6: true, NFTTableAbsent: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := parseIPRuleSnapshot("1: from all lookup 300\n" + outputMaskedAutoRedirectRules)
+	ready, complete, err := derivePendingSingboxOwnership(pending, snapshot, snapshot, "42", true)
+	if err != nil || !complete || !snapshot.hasSingboxAutoRedirectSignature() {
+		t.Fatalf("output-masked ownership did not become ready: complete=%t, err=%v", complete, err)
+	}
+	path := filepath.Join(t.TempDir(), "ownership.json")
+	if err := writeSingboxRouteTableState(path, ready); err != nil {
+		t.Fatal(err)
+	}
+	recorded, present, err := readSingboxRouteTableState(path)
+	if err != nil || !present {
+		t.Fatalf("could not restore output-masked ownership: present=%t, err=%v", present, err)
+	}
+	want := []string{"fallback_output_mask", "input_mark", "output_mark_output_mask", "redirect_nop"}
+	for _, rules := range [][]string{recorded.IPv4Rules, recorded.IPv6Rules} {
+		if !reflect.DeepEqual(rules, want) {
+			t.Fatalf("recorded output-masked rules = %v, want %v", rules, want)
+		}
+		if err := validateManagedIPRuleDeletions(snapshot, rules); err != nil {
+			t.Fatalf("could not clean output-masked rules: %v", err)
+		}
+	}
+	for _, mixed := range []string{
+		strings.Replace(outputMaskedAutoRedirectRules, "0x2023 lookup", "0x2023/0x2027 lookup", 1),
+		strings.Replace(outputMaskedAutoRedirectRules, "/0x2025 lookup", "/0x2027 lookup", 1),
+	} {
+		if parseIPRuleSnapshot(mixed).hasSingboxAutoRedirectSignature() {
+			t.Fatal("mixed output-masked rule format was accepted")
+		}
+	}
+}
+
 func TestMaskedAutoRedirectOwnershipRoundTrip(t *testing.T) {
 	for _, family := range []struct {
 		name string
@@ -133,6 +178,8 @@ func TestMaskedRuleCleanupRejectsFormatReplacement(t *testing.T) {
 		{"output_mark_masked", "9000: from all fwmark 0x2024 goto 9002"},
 		{"input_mark_masked", "9001: from all fwmark 0x2023/0xffff lookup 2022"},
 		{"fallback_masked", "32768: from all fwmark 0x2024/0x2027 lookup 2022"},
+		{"output_mark_output_mask", "9000: from all fwmark 0x2024/0x2027 goto 9002"},
+		{"fallback_output_mask", "32768: not from all fwmark 0x2024 lookup 2022"},
 	} {
 		t.Run(test.id, func(t *testing.T) {
 			if err := validateManagedIPRuleDeletions(parseIPRuleSnapshot(test.line), []string{test.id}); err == nil {

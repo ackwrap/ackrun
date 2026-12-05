@@ -1,0 +1,430 @@
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('select stays below the field with a scrollable list', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(420, 360);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final field = find.byType(InputDecorator);
+    final form = GlobalKey<FormState>();
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                const SizedBox(height: 305),
+                Form(
+                  key: form,
+                  child: AckwrapSelect<int>(
+                    value: 6,
+                    helperText: 'Help text',
+                    onChanged: (value) => selected = value,
+                    items: [
+                      for (var i = 0; i < 18; i++)
+                        DropdownMenuItem(value: i, child: Text('Option $i')),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 260),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final before = tester.getRect(field);
+    await tester.tapAt(before.topLeft + const Offset(15, 15));
+    await tester.pumpAndSettle();
+    final options = find.byType(MenuItemButton);
+    expect(options, findsNWidgets(18));
+    final scroll = find
+        .ancestor(of: options.first, matching: find.byType(Scrollable))
+        .first;
+    final menu = tester.getRect(scroll);
+    final moved = tester.getRect(field);
+    expect(moved.top, lessThan(before.top));
+    expect(menu.top, greaterThan(moved.top + 34));
+    expect(menu.top, lessThan(moved.bottom + 4));
+    expect(menu.left, closeTo(moved.left, 1));
+    expect(menu.width, closeTo(moved.width, 1));
+    expect(menu.bottom, lessThanOrEqualTo(360));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(selected, 5);
+    expect(options, findsNothing);
+
+    form.currentState!.reset();
+    await tester.pumpAndSettle();
+    expect(selected, 6);
+    expect(find.text('Option 6'), findsOneWidget);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      '$brightness controls match measured WebUI geometry and states',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(brightness),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const TextField(key: ValueKey('text')),
+                    AckwrapSelect<String>(
+                      fieldKey: const ValueKey('select'),
+                      value: 'value',
+                      items: const [
+                        DropdownMenuItem(value: 'value', child: Text('值')),
+                      ],
+                      onChanged: (_) {},
+                    ),
+                    FilledButton(onPressed: () {}, child: const Text('主按钮')),
+                    OutlinedButton(onPressed: () {}, child: const Text('次按钮')),
+                    OutlinedButton(
+                      style: ackwrapButtonStyle(
+                        context,
+                        size: AckwrapButtonSize.row,
+                      ),
+                      onPressed: null,
+                      child: const Text('表格操作'),
+                    ),
+                    AckwrapChoice(
+                      label: '已选',
+                      selected: true,
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final field in ['text', 'select']) {
+          final frame = find.descendant(
+            of: find.byKey(ValueKey(field)),
+            matching: find.byType(InputDecorator),
+          );
+          expect(tester.getSize(frame).height, closeTo(34, .5));
+        }
+        expect(
+          tester.getSize(find.widgetWithText(FilledButton, '主按钮')).height,
+          32,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(OutlinedButton, '次按钮')).height,
+          32,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(OutlinedButton, '表格操作')).height,
+          28,
+        );
+        expect(
+          tester.getSize(find.widgetWithText(TextButton, '已选')).height,
+          28,
+        );
+
+        final theme = Theme.of(tester.element(find.byType(TextField)));
+        final primary = theme.filledButtonTheme.style!;
+        expect(
+          primary.backgroundColor?.resolve({}),
+          brightness == Brightness.dark
+              ? const Color(0xffff913f)
+              : const Color(0xffe9a46d),
+        );
+        expect(
+          primary.backgroundColor?.resolve({WidgetState.hovered}),
+          isNot(primary.backgroundColor?.resolve({})),
+        );
+        expect(
+          primary.backgroundColor?.resolve({WidgetState.disabled}),
+          isNot(primary.backgroundColor?.resolve({})),
+        );
+        expect(
+          primary.side?.resolve({WidgetState.focused})?.color,
+          theme.colorScheme.primary,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('the same controls use touch targets on a phone-size viewport', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var selected = 'a';
+    var checked = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(
+          Brightness.light,
+          density: AckwrapDensity.touch,
+          platform: TargetPlatform.android,
+        ),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const TextField(key: ValueKey('touch-input')),
+              AckwrapSelect<String>(
+                fieldKey: const ValueKey('touch-select'),
+                value: selected,
+                items: const [
+                  DropdownMenuItem(value: 'a', child: Text('第一项')),
+                  DropdownMenuItem(value: 'b', child: Text('第二项')),
+                ],
+                onChanged: (value) => selected = value!,
+              ),
+              AckwrapChoice(label: '筛选', selected: true, onPressed: () {}),
+              AckwrapIconAction(
+                label: '刷新',
+                icon: Icons.refresh,
+                onPressed: () {},
+              ),
+              AckwrapActionButton(
+                label: '查看',
+                icon: Icons.visibility_outlined,
+                size: AckwrapButtonSize.row,
+                onPressed: () {},
+              ),
+              AckwrapActionButton(
+                label: '跟随',
+                size: AckwrapButtonSize.toolbar,
+                onPressed: () {},
+              ),
+              AckwrapCheckbox(
+                label: '启用规则',
+                inline: true,
+                value: false,
+                onChanged: (value) => checked = value,
+              ),
+              AckwrapNavigationItem(
+                key: const ValueKey('touch-navigation'),
+                label: '节点管理',
+                icon: Icons.hub_outlined,
+                selected: true,
+                onPressed: () {},
+              ),
+              FilledButton(onPressed: () {}, child: const Text('保存')),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final target in [
+      find.byKey(const ValueKey('touch-input')),
+      find.byKey(const ValueKey('touch-select')),
+      find.widgetWithText(TextButton, '筛选'),
+      find.byTooltip('刷新'),
+      find.widgetWithText(OutlinedButton, '查看'),
+      find.widgetWithText(OutlinedButton, '跟随'),
+      find.byType(Checkbox),
+      find.byKey(const ValueKey('touch-navigation')),
+      find.widgetWithText(FilledButton, '保存'),
+    ]) {
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+    }
+    expect(
+      tester.getSize(find.byType(Checkbox)).width,
+      greaterThanOrEqualTo(48),
+    );
+    await tester.tap(find.byType(Checkbox));
+    expect(checked, isTrue);
+    await tester.tap(find.byKey(const ValueKey('touch-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('第二项').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(selected, 'b');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'dialog Escape returns focus and long content does not move its footer',
+    (tester) async {
+      final opener = FocusNode();
+      addTearDown(opener.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(380, 435);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => OutlinedButton(
+                focusNode: opener,
+                autofocus: true,
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AckwrapDialog(
+                    title: const Text('编辑'),
+                    content: Column(
+                      children: [for (var i = 0; i < 48; i++) Text('示例字段 $i')],
+                    ),
+                    actions: [
+                      OutlinedButton(onPressed: () {}, child: const Text('保存')),
+                    ],
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opener.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(OutlinedButton, '保存');
+      final position = tester.getTopLeft(save);
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -340),
+      );
+      await tester.pumpAndSettle();
+      expect(save.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(save), position);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapDialog), findsNothing);
+      expect(opener.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'table keeps its 36px sticky heading and stacks on a narrow window',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(800, 580);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark),
+          home: Scaffold(
+            body: AckwrapTable(
+              columns: const [('名称', 3), ('状态', 2)],
+              rowCount: 40,
+              cells: (_, i) => [AckwrapTableText('节点 $i'), const Text('启用')],
+              compactRow: (_, i) => Text('节点 $i · 启用'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final heading = find
+          .ancestor(of: find.text('名称'), matching: find.byType(Row))
+          .first;
+      final headingPosition = tester.getTopLeft(heading);
+      expect(tester.getSize(heading).height + 8, 36);
+      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading), headingPosition);
+      tester.view.physicalSize = const Size(420, 550);
+      await tester.pumpAndSettle();
+      expect(find.text('名称'), findsNothing);
+      expect(find.textContaining('· 启用'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Tab reveals a cell covered by the pinned action column', (
+    tester,
+  ) async {
+    final start = FocusNode();
+    final hidden = FocusNode();
+    final action = FocusNode();
+    for (final node in [start, hidden, action]) {
+      addTearDown(node.dispose);
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.dark),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 500,
+              child: AckwrapTable(
+                columns: const [('名称', 260), ('状态', 260), ('操作', 180)],
+                rowCount: 1,
+                minimumWidth: 700,
+                cardViewportWidth: 640,
+                cellInset: 12,
+                pinLastColumn: true,
+                shrinkWrap: true,
+                cells: (_, _) => [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      focusNode: start,
+                      autofocus: true,
+                      onPressed: () {},
+                      child: const Text('名称按钮'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      focusNode: hidden,
+                      onPressed: () {},
+                      child: const Text('状态按钮'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      focusNode: action,
+                      onPressed: () {},
+                      child: const Text('固定按钮'),
+                    ),
+                  ),
+                ],
+                compactRow: (_, _) => const Text('卡片'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final hiddenButton = find.widgetWithText(OutlinedButton, '状态按钮');
+    final pinnedButton = find.widgetWithText(OutlinedButton, '固定按钮');
+    final saved = tester.getTopLeft(pinnedButton);
+    expect(start.hasFocus, isTrue);
+    expect(hiddenButton.hitTestable(), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(hidden.hasFocus, isTrue);
+    expect(hiddenButton.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(pinnedButton), saved);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(action.hasFocus, isTrue);
+    expect(pinnedButton.hitTestable(), findsOneWidget);
+  });
+}

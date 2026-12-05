@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,9 +58,41 @@ func TestDNSMasqReadinessDoesNotSwallowFailures(t *testing.T) {
 	}
 }
 
+func TestDNSMasqReadinessAcceptsSlowLocalReply(t *testing.T) {
+	resolver, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resolver.Close()
+	replied := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 512)
+		n, addr, err := resolver.ReadFrom(buf)
+		if err == nil {
+			// Keep the client's transaction ID and question in the NOERROR reply.
+			time.Sleep(750 * time.Millisecond)
+			buf[2] |= 0x80
+			_, err = resolver.WriteTo(buf[:n], addr)
+		}
+		replied <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stub := &readinessDNSMasqStub{}
+	err = activateDNSMasqAfterReady(ctx, stub.Activate, func(ctx context.Context) error {
+		return probeLocalDNS(ctx, resolver.LocalAddr().String())
+	})
+	if err != nil || stub.activations != 1 {
+		t.Fatalf("error = %v, activations = %d; want successful takeover", err, stub.activations)
+	}
+	if err := <-replied; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDNSMasqReadinessRejectsMissingLifecycle(t *testing.T) {
-	err := (&SingboxService{}).activateDNSMasq(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "生命周期服务不可用") {
+	err := (&SingboxService{}).syncDNSMasq(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "life cycle service not available") {
 		t.Fatalf("error = %v, want unavailable lifecycle", err)
 	}
 }
@@ -76,7 +109,7 @@ func TestDNSMasqActivationHoldsNetworkLifecycleLock(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		result <- svc.activateDNSMasq(context.Background())
+		result <- svc.syncDNSMasq(context.Background(), false)
 	}()
 	defer func() {
 		close(release)
@@ -102,7 +135,7 @@ func TestDNSMasqActivationChecksCancellationAfterNetworkLock(t *testing.T) {
 	defer cancel()
 	svc.networkLifecycleMu.Lock()
 	result := make(chan error, 1)
-	go func() { result <- svc.activateDNSMasq(ctx) }()
+	go func() { result <- svc.syncDNSMasq(ctx, false) }()
 	cancel()
 	svc.networkLifecycleMu.Unlock()
 	select {
@@ -134,7 +167,7 @@ func TestParseDNSMasqSnapshotPreservesManagedOptions(t *testing.T) {
 
 func TestParseDNSMasqSnapshotRejectsMultipleEnabledInstances(t *testing.T) {
 	_, err := parseDNSMasqSnapshot("dhcp.first=dnsmasq\ndhcp.second=dnsmasq\n")
-	if err == nil || !strings.Contains(err.Error(), "2 个") {
+	if err == nil || !strings.Contains(err.Error(), "2 enabled dnsmasq instances") {
 		t.Fatalf("error = %v", err)
 	}
 }

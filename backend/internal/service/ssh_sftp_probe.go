@@ -53,7 +53,7 @@ func (svc *SSHHostService) scheduleSFTPProbe(hostID int64, previous string) {
 		}
 	}
 	if err != nil {
-		logging.Error("ssh_sftp.probe", "无法记录 SFTP 探测任务: host_id=%d", hostID)
+		logging.Error("ssh_sftp.probe", "Unable to record SFTP detection mission: host_id=%d", hostID)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sshSFTPProbeTimeout)
@@ -73,7 +73,7 @@ func (svc *SSHHostService) scheduleSFTPProbe(hostID int64, previous string) {
 			}
 			svc.sessionMu.Unlock()
 		}()
-		logging.Info("ssh_sftp.probe", "开始 SFTP 分片探测: host_id=%d start_packet_bytes=%d", hostID, sshSFTPMaxPacket)
+		logging.Info("ssh_sftp.probe", "Start SFTP sub-detection: host_id=%d start_packet_bytes=%d", hostID, sshSFTPMaxPacket)
 		size, probeErr := svc.probeSFTPPacket(ctx, hostID)
 		status := "ready"
 		if probeErr != nil {
@@ -85,13 +85,13 @@ func (svc *SSHHostService) scheduleSFTPProbe(hostID int64, previous string) {
 			return
 		}
 		if err := svc.store.FinishSSHSFTPProbe(hostID, generation, size, status); err != nil {
-			logging.Error("ssh_sftp.probe", "SFTP 探测结果保存失败: host_id=%d", hostID)
+			logging.Error("ssh_sftp.probe", "SFTP detection failure: host_id=%d", hostID)
 			return
 		}
 		if probeErr != nil {
-			logging.Error("ssh_sftp.probe", "SFTP 探测失败，使用兼容分片: host_id=%d packet_bytes=%d", hostID, size)
+			logging.Error("ssh_sftp.probe", "SFTP detection failed, using compatible fraction: host_id=%d packet_bytes=%d", hostID, size)
 		} else {
-			logging.Info("ssh_sftp.probe", "SFTP 探测完成: host_id=%d packet_bytes=%d concurrency=%d", hostID, size, sshSFTPUploadConcurrency(size))
+			logging.Info("ssh_sftp.probe", "SFTP detection complete: host_id=%d packet_bytes=%d concurrency=%d", hostID, size, sshSFTPUploadConcurrency(size))
 		}
 	}()
 }
@@ -138,7 +138,7 @@ func (svc *SSHHostService) withSFTPProbeHost(ctx context.Context, hostID int64, 
 		}
 		err := svc.withMCPHost(ctx, hostID, 10*time.Second, "sftp_probe", func(ctx context.Context, client *ssh.Client) error {
 			if err := run(ctx, client); err != nil {
-				return sshError("SSH_SFTP_PROBE_FAILED", "SFTP 分片探测请求失败", err)
+				return sshError("SSH_SFTP_PROBE_FAILED", "SFTP Spectrodetection Request Failed", err)
 			}
 			return nil
 		})
@@ -189,7 +189,7 @@ func (svc *SSHHostService) probeSFTPPacket(ctx context.Context, hostID int64) (i
 			return nil
 		})
 		if err != nil {
-			logging.Error("ssh_sftp.probe_cleanup", "SFTP 探测文件清理失败: host_id=%d", hostID)
+			logging.Error("ssh_sftp.probe_cleanup", "SFTP detection file cleanup failed: host_id=%d", hostID)
 		}
 	}()
 	try := func(size int) error {

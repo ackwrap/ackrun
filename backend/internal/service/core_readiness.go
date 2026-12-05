@@ -11,7 +11,7 @@ const (
 	coreReadinessProbeInterval  = 100 * time.Millisecond
 )
 
-var errCoreExitedDuringStartup = errors.New("sing-box 在启动就绪前退出")
+var errCoreExitedDuringStartup = errors.New("sing-box exit before start-up readiness")
 
 func coreStartupContext(processExited <-chan struct{}) (context.Context, context.CancelFunc) {
 	deadlineContext, cancelDeadline := context.WithTimeout(context.Background(), coreStartupReadinessTimeout)
@@ -29,8 +29,8 @@ func coreStartupContext(processExited <-chan struct{}) (context.Context, context
 	}
 }
 
-// The runtime API and DNS share one startup deadline. A failed probe must not
-// restart the budget, and process exit cancels in-flight network requests.
+// A failed network probe must not restart the startup budget, and instance
+// exit cancels in-flight network requests.
 func waitForCoreReadiness(ctx context.Context, probe func(context.Context) error) error {
 	var lastErr error
 	for {

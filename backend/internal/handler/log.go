@@ -6,7 +6,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
 
@@ -25,7 +27,7 @@ func (h *LogHandler) ListCore(c *gin.Context) {
 
 func (h *LogHandler) ClearCore(c *gin.Context) {
 	h.coreLogs.Clear()
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "core logs cleared"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "core logs cleared"})
 }
 
 func (h *LogHandler) ListTool(c *gin.Context) {
@@ -35,5 +37,5 @@ func (h *LogHandler) ListTool(c *gin.Context) {
 
 func (h *LogHandler) ClearTool(c *gin.Context) {
 	logging.ClearToolLogs()
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "tool logs cleared"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "tool logs cleared"})
 }

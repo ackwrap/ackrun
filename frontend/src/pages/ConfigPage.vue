@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import {
   CheckCircle2,
@@ -33,54 +34,54 @@ const moduleItems = computed(() => {
   return [
     {
       key: "log",
-      name: "日志",
+      name: translate("日志"),
       count: c?.log ? 1 : 0,
-      detail: c?.log?.level ? `level=${c.log.level}` : "未生成",
+      detail: c?.log?.level ? `level=${c.log.level}` : translate("未生成"),
       data: c?.log,
       accent: "border-blue-400/50 bg-blue-500/5",
       badge: "bg-blue-500/10 text-blue-300",
     },
     {
       key: "inbounds",
-      name: "入站",
+      name: translate("入站"),
       count: c?.inbounds?.length || 0,
-      detail: "来自运行模式与本地监听设置",
+      detail: translate("来自运行模式与本地监听设置"),
       data: c?.inbounds,
       accent: "border-cyan-400/50 bg-cyan-500/5",
       badge: "bg-cyan-500/10 text-cyan-300",
     },
     {
       key: "outbounds",
-      name: "出站/策略组",
+      name: translate("出站/策略组"),
       count: c?.outbounds?.length || 0,
-      detail: "来自节点、节点组、策略组",
+      detail: translate("来自节点、节点组、策略组"),
       data: c?.outbounds,
       accent: "border-emerald-400/50 bg-emerald-500/5",
       badge: "bg-emerald-500/10 text-emerald-300",
     },
     {
       key: "endpoints",
-      name: "端点",
+      name: translate("端点"),
       count: c?.endpoints?.length || 0,
-      detail: "WireGuard 等 endpoint 类型节点",
+      detail: translate("WireGuard 等 endpoint 类型节点"),
       data: c?.endpoints,
       accent: "border-teal-400/50 bg-teal-500/5",
       badge: "bg-teal-500/10 text-teal-300",
     },
     {
       key: "route.rules",
-      name: "路由规则",
+      name: translate("路由规则"),
       count: r.rules?.length || 0,
-      detail: "来自规则管理和策略组绑定",
+      detail: translate("来自规则管理和策略组绑定"),
       data: r.rules,
       accent: "border-amber-400/50 bg-amber-500/5",
       badge: "bg-amber-500/10 text-amber-300",
     },
     {
       key: "route.rule_set",
-      name: "规则集",
+      name: translate("规则集"),
       count: r.rule_set?.length || 0,
-      detail: "来自 Geo/规则订阅自动生成",
+      detail: translate("来自 Geo/规则订阅自动生成"),
       data: r.rule_set,
       accent: "border-orange-400/50 bg-orange-500/5",
       badge: "bg-orange-500/10 text-orange-300",
@@ -89,7 +90,9 @@ const moduleItems = computed(() => {
       key: "dns",
       name: "DNS",
       count: c?.dns?.servers?.length || 0,
-      detail: c?.dns ? `${c.dns.rules?.length || 0} 条 DNS 规则` : "未启用",
+      detail: c?.dns
+        ? translate("{0} 条 DNS 规则", c.dns.rules?.length || 0)
+        : translate("未启用"),
       data: c?.dns,
       accent: "border-violet-400/50 bg-violet-500/5",
       badge: "bg-violet-500/10 text-violet-300",
@@ -98,14 +101,14 @@ const moduleItems = computed(() => {
       key: "ntp",
       name: "NTP",
       count: c?.ntp ? 1 : 0,
-      detail: c?.ntp?.server || "未启用",
+      detail: c?.ntp?.server || translate("未启用"),
       data: c?.ntp,
       accent: "border-pink-400/50 bg-pink-500/5",
       badge: "bg-pink-500/10 text-pink-300",
     },
     {
       key: "experimental",
-      name: "实验功能",
+      name: translate("实验功能"),
       count: c?.experimental ? Object.keys(c.experimental).length : 0,
       detail: "Clash API / Cache File",
       data: c?.experimental,
@@ -123,25 +126,25 @@ async function loadActiveConfigName() {
     const status = await api.getConfigStatus(false);
     activeConfigName.value = status.file_name || "";
   } catch (e: any) {
-    showMessage(`读取当前配置文件名失败: ${e.message}`);
+    showMessage(translate("读取当前配置文件名失败: {0}", e.message));
   }
 }
 
 async function generate() {
   const currentRequest = request.value;
-  if (!currentRequest) return showMessage("配置生成参数尚未加载");
+  if (!currentRequest) return showMessage(translate("配置生成参数尚未加载"));
   try {
     generating.value = true;
     const result = await api.generateConfig(currentRequest);
     generated.value = result;
     showMessage(
       result.valid
-        ? "完整配置已生成并校验通过"
-        : `配置校验失败: ${result.error}`,
+        ? translate("完整配置已生成并校验通过")
+        : translate("配置校验失败: {0}", result.error),
       result.valid ? "success" : "error",
     );
   } catch (e: any) {
-    showMessage(`生成失败: ${e.message}`);
+    showMessage(translate("生成失败: {0}", e.message));
   } finally {
     generating.value = false;
   }
@@ -152,8 +155,10 @@ function openApplyDialog() {
 }
 async function apply() {
   if (applying.value) return;
-  if (!generated.value?.valid) return showMessage("请先生成并校验通过配置");
-  if (!applyFileName.value.trim()) return showMessage("请输入配置文件名");
+  if (!generated.value?.valid)
+    return showMessage(translate("请先生成并校验通过配置"));
+  if (!applyFileName.value.trim())
+    return showMessage(translate("请输入配置文件名"));
   try {
     applying.value = true;
     await api.applyConfig({
@@ -161,9 +166,12 @@ async function apply() {
     });
     applyDialog.value = false;
     await loadActiveConfigName();
-    showMessage("配置已应用", "success");
+    showMessage(
+      translate("配置已保存，请到控制面板点击「重载配置」应用"),
+      "success",
+    );
   } catch (e: any) {
-    showMessage(`应用失败: ${e.message}`);
+    showMessage(translate("保存失败: {0}", e.message));
   } finally {
     applying.value = false;
   }
@@ -179,9 +187,9 @@ function toggleRow(index: number) {
 async function copy(value: any, label: string) {
   try {
     await writeClipboardText(JSON.stringify(value, null, 2));
-    showMessage(`${label} 已复制`, "success");
+    showMessage(translate("{0} 已复制", label), "success");
   } catch (e: any) {
-    showMessage(`复制失败: ${e.message || "浏览器不支持剪贴板"}`);
+    showMessage(translate("复制失败: {0}", e.message || "浏览器不支持剪贴板"));
   }
 }
 onMounted(async () => {
@@ -191,7 +199,10 @@ onMounted(async () => {
   ]);
   if (requestResult.status === "rejected") {
     showMessage(
-      `加载配置生成参数失败: ${requestResult.reason?.message || "请求失败"}`,
+      translate(
+        "加载配置生成参数失败: {0}",
+        requestResult.reason?.message || "请求失败",
+      ),
     );
     return;
   }
@@ -201,12 +212,8 @@ onMounted(async () => {
 </script>
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <PageHeader
-        title="配置生成"
-        description="从当前订阅、节点、策略组、路由规则、DNS、Geo 和运行设置生成完整 sing-box 配置"
-      />
-      <div class="flex gap-2">
+    <PageHeader :title="translate('配置生成')">
+      <template #actions>
         <Button
           variant="primary"
           size="lg"
@@ -214,7 +221,7 @@ onMounted(async () => {
           :disabled="!request"
           @click="generate"
         >
-          <Play :size="15" />生成完整配置
+          <Play :size="15" />{{ translate("生成完整配置") }}
         </Button>
         <Button
           variant="primary"
@@ -222,30 +229,30 @@ onMounted(async () => {
           :disabled="!generated?.valid || applying"
           @click="openApplyDialog"
         >
-          <Save :size="15" />应用当前生成结果
+          <Save :size="15" />{{ translate("保存当前生成结果") }}
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
     >
-      <h3 class="text-sm font-semibold">生成参数</h3>
+      <h3 class="text-sm font-semibold">{{ translate("生成参数") }}</h3>
       <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-        生成结果先写入临时文件并通过 sing-box check，应用时再命名保存。
+        {{ translate("生成时由内嵌核心校验候选配置，不会修改活动配置。") }}
       </p>
       <div v-if="request" class="mt-4 grid gap-3 sm:grid-cols-2">
         <label
-          ><span class="text-xs">默认出站</span
+          ><span class="text-xs">{{ translate("默认出站") }}</span
           ><select
             v-model="request.default_outbound"
             class="aw-input mt-1 w-full"
           >
-            <option value="proxy">proxy（策略）</option>
-            <option value="direct">direct（直连）</option>
+            <option value="proxy">{{ translate("proxy（策略）") }}</option>
+            <option value="direct">{{ translate("direct（直连）") }}</option>
           </select></label
         ><label
-          ><span class="text-xs">日志级别</span
+          ><span class="text-xs">{{ translate("日志级别") }}</span
           ><select v-model="request.log_level" class="aw-input mt-1 w-full">
             <option
               v-for="l in [
@@ -263,38 +270,38 @@ onMounted(async () => {
             </option>
           </select></label
         ><label
-          ><span class="text-xs">Mixed 监听地址</span
+          ><span class="text-xs">{{ translate("Mixed 监听地址") }}</span
           ><input
             v-model="request.inbound_listen"
             class="aw-input mt-1 w-full" /></label
         ><label
-          ><span class="text-xs">Mixed 监听端口</span
+          ><span class="text-xs">{{ translate("Mixed 监听端口") }}</span
           ><input
             v-model.number="request.inbound_port"
             type="number"
             class="aw-input mt-1 w-full" /></label
         ><label
-          ><span class="text-xs">TUN IPv4 地址</span
+          ><span class="text-xs">{{ translate("TUN IPv4 地址") }}</span
           ><input
             v-model="request.tun_ipv4_address"
             class="aw-input mt-1 w-full"
             placeholder="172.31.255.1/30"
-          /><small class="mt-1 block text-[var(--text-tertiary)]"
-            >使用 CIDR，需避开 LAN、Docker 和 VPN 已占用网段。</small
-          ></label
+          /><small class="mt-1 block text-[var(--text-tertiary)]">{{
+            translate("使用 CIDR，需避开 LAN、Docker 和 VPN 已占用网段。")
+          }}</small></label
         ><label
-          ><span class="text-xs">TUN IPv6 地址</span
+          ><span class="text-xs">{{ translate("TUN IPv6 地址") }}</span
           ><input
             v-model="request.tun_ipv6_address"
             class="aw-input mt-1 w-full"
             placeholder="fdfe:dcba:9875::1/126"
-          /><small class="mt-1 block text-[var(--text-tertiary)]"
-            >使用 IPv6 CIDR；修改后需重新生成并应用配置。</small
-          ></label
+          /><small class="mt-1 block text-[var(--text-tertiary)]">{{
+            translate("使用 IPv6 CIDR；修改后需重新生成、保存并重载配置。")
+          }}</small></label
         >
       </div>
       <p v-else class="mt-4 text-xs text-[var(--text-tertiary)]">
-        正在从后端加载配置生成参数...
+        {{ translate("正在从后端加载配置生成参数...") }}
       </p>
     </section>
     <section
@@ -302,10 +309,15 @@ onMounted(async () => {
     >
       <div class="flex items-center justify-between border-b px-5 py-4">
         <div>
-          <h3 class="text-sm font-semibold">模块化配置预览</h3>
+          <h3 class="text-sm font-semibold">
+            {{ translate("模块化配置预览") }}
+          </h3>
           <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-            每块对应最终 sing-box JSON
-            的一个顶层字段；生成结果仍会先写入临时文件并执行 sing-box check。
+            {{
+              translate(
+                "每块对应最终 sing-box JSON 的一个顶层字段；生成结果会写入临时文件，由内嵌核心校验。",
+              )
+            }}
           </p>
         </div>
         <div v-if="generated" class="flex gap-2">
@@ -315,14 +327,14 @@ onMounted(async () => {
           >
             <CheckCircle2 v-if="generated.valid" :size="14" />
             <XCircle v-else :size="14" />{{
-              generated.valid ? "校验通过" : "校验失败"
+              generated.valid ? translate("校验通过") : translate("校验失败")
             }} </span
           ><button
             v-if="generated.valid"
             class="rounded border px-3 text-xs"
             @click="showFullPreview = true"
           >
-            预览最终配置文件
+            {{ translate("预览最终配置文件") }}
           </button>
         </div>
       </div>
@@ -356,7 +368,7 @@ onMounted(async () => {
                     copy({ [item.key]: item.data ?? null }, item.key)
                   "
                 >
-                  复制</button
+                  {{ translate("复制") }}</button
                 ><span
                   class="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs leading-none tabular-nums"
                   :class="item.badge"
@@ -377,37 +389,42 @@ onMounted(async () => {
           </div>
         </div>
         <div v-else class="flex h-64 items-center justify-center">
-          {{ generating ? "生成中..." : "暂无配置预览" }}
+          {{ generating ? translate("生成中...") : translate("暂无配置预览") }}
         </div>
       </div>
     </section>
     <Modal
       :open="applyDialog"
-      title="保存并应用配置"
+      :title="translate('保存为活动配置')"
       size="sm"
       :closable="!applying"
       @close="applyDialog = false"
     >
       <label class="text-sm">
-        配置文件名
+        {{ translate("配置文件名") }}
         <input
           v-model.trim="applyFileName"
           class="aw-input mt-1 w-full"
           maxlength="128"
-          placeholder="例如：home.json"
+          :placeholder="translate('例如：home.json')"
           autofocus
           @keyup.enter="apply"
         />
       </label>
       <p class="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
-        未填写扩展名时自动补充
-        .json。文件将保存到本地配置目录并设为当前使用配置，然后重载核心。
+        {{
+          translate(
+            "未填写扩展名时自动补充 .json。保存不会更改已应用的配置。请在控制面板点击「重载配置」；若核心已停止，配置将在下次启动时生效。",
+          )
+        }}
       </p>
       <template #footer>
-        <Button :disabled="applying" @click="applyDialog = false">取消</Button>
-        <Button variant="primary" :loading="applying" @click="apply"
-          >保存并应用</Button
-        >
+        <Button :disabled="applying" @click="applyDialog = false">{{
+          translate("取消")
+        }}</Button>
+        <Button variant="primary" :loading="applying" @click="apply">{{
+          translate("保存")
+        }}</Button>
       </template>
     </Modal>
     <div
@@ -418,11 +435,14 @@ onMounted(async () => {
       <div class="aw-modal-panel max-h-[90vh] w-full max-w-6xl p-5" @click.stop>
         <div class="mb-4 flex justify-between">
           <div>
-            <h3>最终配置文件</h3>
-            <p class="text-xs">这是将写入 sing-box 的完整 JSON 配置。</p>
+            <h3>{{ translate("最终配置文件") }}</h3>
+            <p class="text-xs">
+              {{ translate("这是将写入 sing-box 的完整 JSON 配置。") }}
+            </p>
           </div>
           <div>
-            <button class="mr-2" @click="copy(config, '完整配置')">复制</button
+            <button class="mr-2" @click="copy(config, translate('完整配置'))">
+              {{ translate("复制") }}</button
             ><button class="aw-modal-close" @click="showFullPreview = false">
               ✕
             </button>

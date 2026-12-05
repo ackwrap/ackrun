@@ -12,14 +12,14 @@ import (
 // Recovery must not initialize a missing database or run unrelated migrations.
 func DisableDeviceProtectionForRepair(dbPath string) error {
 	if strings.TrimSpace(dbPath) == "" {
-		return errors.New("防泄漏设置数据库路径为空")
+		return errors.New("The leak-proof settings database path is empty")
 	}
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open(sqliteDriver, sqliteDataSource(dbPath, sqliteRepairOptions))
 	if err != nil {
 		return err
 	}

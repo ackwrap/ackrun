@@ -98,7 +98,7 @@ func (svc *SSHHostService) CreateSession(ctx context.Context, hostID int64, requ
 		return nil, normalizeSSHStoreError(err)
 	}
 	if !host.Enabled {
-		return nil, sshError("SSH_HOST_DISABLED", "SSH 主机已停用", nil)
+		return nil, sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
 	request.Columns, request.Rows = normalizeSSHWindow(request.Columns, request.Rows)
 	if err := svc.reserveSessionSlot(hostID); err != nil {
@@ -120,17 +120,17 @@ func (svc *SSHHostService) CreateSession(ctx context.Context, hostID int64, requ
 	id, err := randomHex(24)
 	if err != nil {
 		client.Close()
-		return nil, sshError("SSH_SESSION_CREATE_FAILED", "无法创建 SSH 会话标识", err)
+		return nil, sshError("SSH_SESSION_CREATE_FAILED", "Could not create SSH session identification", err)
 	}
 	token, err := randomHex(32)
 	if err != nil {
 		client.Close()
-		return nil, sshError("SSH_SESSION_CREATE_FAILED", "无法创建 SSH 会话授权", err)
+		return nil, sshError("SSH_SESSION_CREATE_FAILED", "Could not create SSH session authorization", err)
 	}
 	sftpToken, err := randomHex(32)
 	if err != nil {
 		client.Close()
-		return nil, sshError("SSH_SESSION_CREATE_FAILED", "无法创建 SFTP 会话授权", err)
+		return nil, sshError("SSH_SESSION_CREATE_FAILED", "Unable to create SFTP session authorization", err)
 	}
 	now := svc.now()
 	managed := &managedSSHSession{
@@ -147,21 +147,21 @@ func (svc *SSHHostService) CreateSession(ctx context.Context, hostID int64, requ
 		svc.sessionMu.Unlock()
 		client.Close()
 		reserved = false
-		return nil, sshError("SSH_SESSION_CLOSED", "SSH 会话服务已停止", nil)
+		return nil, sshError("SSH_SESSION_CLOSED", "SSH Session Service stopped", nil)
 	}
 	if _, exists := svc.sessions[id]; exists {
 		svc.releaseSessionSlotLocked(hostID)
 		svc.sessionMu.Unlock()
 		client.Close()
 		reserved = false
-		return nil, sshError("SSH_SESSION_CREATE_FAILED", "SSH 会话标识冲突，请重试", nil)
+		return nil, sshError("SSH_SESSION_CREATE_FAILED", "SSH session identification conflict, please try again", nil)
 	}
 	svc.sessions[id] = managed
 	svc.releaseSessionSlotLocked(hostID)
 	svc.sessionMu.Unlock()
 	reserved = false
 	go svc.expireUnattachedSession(managed)
-	logging.Info("ssh_session.create", "创建 SSH 会话: host_id=%d", hostID)
+	logging.Info("ssh_session.create", "Create SSH session: host_id=%d", hostID)
 	return &model.SSHSessionCreateResponse{
 		SessionID: id, AttachToken: token, SFTPToken: sftpToken, ExpiresAt: managed.expiresAt.UnixMilli(),
 	}, nil
@@ -169,7 +169,7 @@ func (svc *SSHHostService) CreateSession(ctx context.Context, hostID int64, requ
 
 func (svc *SSHHostService) CloseSession(sessionID string) error {
 	if !svc.closeSession(sessionID, "cancelled", "") {
-		return sshError("SSH_SESSION_NOT_FOUND", "SSH 会话不存在", nil)
+		return sshError("SSH_SESSION_NOT_FOUND", "SSH session does not exist", nil)
 	}
 	return nil
 }
@@ -179,21 +179,21 @@ func (svc *SSHHostService) HandleRealtimeCommand(conn *websocket.Conn, command m
 	case "ssh.session.attach":
 		var payload sshSessionAttachCommand
 		if json.Unmarshal(command.Data, &payload) != nil {
-			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "SSH 会话命令无效")
+			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "The SSH session command is invalid")
 			return
 		}
 		svc.attachSession(conn, payload)
 	case "ssh.session.input":
 		var payload sshSessionInputCommand
 		if json.Unmarshal(command.Data, &payload) != nil {
-			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "SSH 会话输入无效")
+			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "SSH session invalid input")
 			return
 		}
 		svc.writeSessionInput(conn, payload)
 	case "ssh.session.resize":
 		var payload sshSessionResizeCommand
 		if json.Unmarshal(command.Data, &payload) != nil {
-			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "SSH 终端尺寸无效")
+			svc.sendSessionError(conn, "", "SSH_SESSION_COMMAND_INVALID", "The SSH terminal size is invalid")
 			return
 		}
 		svc.resizeSession(conn, payload)
@@ -259,13 +259,13 @@ func (svc *SSHHostService) attachSession(conn *websocket.Conn, payload sshSessio
 	managed := svc.sessions[payload.SessionID]
 	svc.sessionMu.Unlock()
 	if managed == nil {
-		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_NOT_FOUND", "SSH 会话不存在")
+		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_NOT_FOUND", "SSH session does not exist")
 		return
 	}
 	managed.mu.Lock()
 	if managed.terminated || managed.owner != nil || svc.now().After(managed.expiresAt) || subtle.ConstantTimeCompare([]byte(managed.attachToken), []byte(payload.AttachToken)) != 1 {
 		managed.mu.Unlock()
-		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_ATTACH_EXPIRED", "SSH 会话授权无效或已过期")
+		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_ATTACH_EXPIRED", "SSH session invalid or expired")
 		return
 	}
 	managed.owner = conn
@@ -287,9 +287,9 @@ func (svc *SSHHostService) attachSession(conn *websocket.Conn, payload sshSessio
 
 	session, err := managed.client.NewSession()
 	if err != nil {
-		code, message := "SSH_SESSION_OPEN_FAILED", "无法创建 SSH 终端会话"
+		code, message := "SSH_SESSION_OPEN_FAILED", "Could not create SSH terminal session"
 		if attachTimedOut.Load() {
-			code, message = "SSH_SESSION_ATTACH_TIMEOUT", "创建 SSH 终端会话超时"
+			code, message = "SSH_SESSION_ATTACH_TIMEOUT", "Create SSH terminal session timed out"
 		}
 		svc.failSessionStart(conn, managed, code, message)
 		return
@@ -297,30 +297,30 @@ func (svc *SSHHostService) attachSession(conn *websocket.Conn, payload sshSessio
 	stdin, err := session.StdinPipe()
 	if err != nil {
 		session.Close()
-		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "无法创建 SSH 终端输入")
+		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "Could not create SSH terminal input")
 		return
 	}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		session.Close()
-		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "无法创建 SSH 终端输出")
+		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "Could not create SSH terminal output")
 		return
 	}
 	stderr, err := session.StderrPipe()
 	if err != nil {
 		session.Close()
-		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "无法创建 SSH 终端错误输出")
+		svc.failSessionStart(conn, managed, "SSH_SESSION_OPEN_FAILED", "Could not create SSH terminal error output")
 		return
 	}
 	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
 	if err := session.RequestPty(managed.host.TerminalType, managed.rows, managed.columns, modes); err != nil {
 		session.Close()
-		svc.failSessionStart(conn, managed, "SSH_PTY_FAILED", "远端拒绝创建 PTY")
+		svc.failSessionStart(conn, managed, "SSH_PTY_FAILED", "Remotely refuse to create PTY")
 		return
 	}
 	if err := session.Shell(); err != nil {
 		session.Close()
-		svc.failSessionStart(conn, managed, "SSH_SHELL_FAILED", "远端拒绝启动 shell")
+		svc.failSessionStart(conn, managed, "SSH_SHELL_FAILED", "Remotely refused to start shell")
 		return
 	}
 	if !managed.commitAttach(session, stdin) {
@@ -348,7 +348,7 @@ func (svc *SSHHostService) attachSession(conn *websocket.Conn, payload sshSessio
 	}()
 	svc.sendTo(conn, "ssh.session.status", map[string]any{"session_id": managed.id, "status": "attached"})
 	svc.audit(managed.host, "session_started", "success", "", svc.now().Sub(managed.createdAt), sessionIDHash(managed.id))
-	logging.Info("ssh_session.attach", "SSH 会话已连接: host_id=%d", managed.host.ID)
+	logging.Info("ssh_session.attach", "SSH session connected: host_id=%d", managed.host.ID)
 }
 
 func (managed *managedSSHSession) commitAttach(session *ssh.Session, stdin io.WriteCloser) bool {
@@ -364,12 +364,12 @@ func (managed *managedSSHSession) commitAttach(session *ssh.Session, stdin io.Wr
 func (svc *SSHHostService) writeSessionInput(conn *websocket.Conn, payload sshSessionInputCommand) {
 	managed := svc.ownedSession(conn, payload.SessionID)
 	if managed == nil {
-		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_NOT_FOUND", "SSH 会话不存在或不属于当前连接")
+		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_NOT_FOUND", "SSH Session does not exist or is not currently connected")
 		return
 	}
 	content, err := base64.StdEncoding.DecodeString(payload.Content)
 	if err != nil || len(content) > sshMaximumInputSize {
-		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_INPUT_INVALID", "SSH 会话输入无效或过大")
+		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_INPUT_INVALID", "SSH session invalid or too big")
 		return
 	}
 	managed.lastActive.Store(svc.now().UnixMilli())
@@ -378,7 +378,7 @@ func (svc *SSHHostService) writeSessionInput(conn *websocket.Conn, payload sshSe
 		return
 	case managed.input <- content:
 	default:
-		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_BACKPRESSURE", "SSH 会话输入积压，连接已关闭")
+		svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_BACKPRESSURE", "SSH session input backlog, connection closed")
 		svc.closeSession(payload.SessionID, "error", "SSH_SESSION_BACKPRESSURE")
 	}
 }
@@ -395,7 +395,7 @@ func (svc *SSHHostService) resizeSession(conn *websocket.Conn, payload sshSessio
 	managed.mu.Unlock()
 	if session != nil {
 		if err := session.WindowChange(rows, columns); err != nil {
-			svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_RESIZE_FAILED", "调整 SSH 终端尺寸失败")
+			svc.sendSessionError(conn, payload.SessionID, "SSH_SESSION_RESIZE_FAILED", "Failed to resize SSH terminal")
 		}
 	}
 }
@@ -522,7 +522,7 @@ func (svc *SSHHostService) closeSession(sessionID, result, errorCode string) boo
 		select {
 		case <-sftpDone:
 		case <-time.After(sshSFTPCloseGrace):
-			logging.Error("ssh_sftp.close", "等待 SFTP 操作结束超时: host_id=%d", managed.host.ID)
+			logging.Error("ssh_sftp.close", "Waiting for SFTP operation timeout: host_id=%d", managed.host.ID)
 		}
 		if sftpClient != nil {
 			_ = sftpClient.Close()
@@ -536,7 +536,7 @@ func (svc *SSHHostService) closeSession(sessionID, result, errorCode string) boo
 			})
 		}
 		svc.audit(managed.host, "session_closed", result, errorCode, svc.now().Sub(managed.createdAt), sessionIDHash(sessionID))
-		logging.Info("ssh_session.close", "关闭 SSH 会话: host_id=%d result=%s code=%s", managed.host.ID, result, errorCode)
+		logging.Info("ssh_session.close", "Close SSH session: host_id=%d result=%s code=%s", managed.host.ID, result, errorCode)
 	})
 	return true
 }
@@ -575,10 +575,10 @@ func (svc *SSHHostService) reserveSessionSlot(hostID int64) error {
 
 func (svc *SSHHostService) checkSessionLimitLocked(hostID int64) error {
 	if svc.closed {
-		return sshError("SSH_SESSION_CLOSED", "SSH 会话服务已停止", nil)
+		return sshError("SSH_SESSION_CLOSED", "SSH Session Service stopped", nil)
 	}
 	if len(svc.sessions)+svc.pendingSessions >= sshMaximumSessions {
-		return sshError("SSH_SESSION_LIMIT", "SSH 会话已达到全局并发上限", nil)
+		return sshError("SSH_SESSION_LIMIT", "SSH Session has reached the global alltime limit", nil)
 	}
 	hostCount := 0
 	for _, managed := range svc.sessions {
@@ -587,7 +587,7 @@ func (svc *SSHHostService) checkSessionLimitLocked(hostID int64) error {
 		}
 	}
 	if hostCount+svc.pendingByHost[hostID] >= sshMaximumHostSessions {
-		return sshError("SSH_SESSION_LIMIT", "该主机的 SSH 会话已达到并发上限", nil)
+		return sshError("SSH_SESSION_LIMIT", "The host's SSH session has reached the condensed limit", nil)
 	}
 	return nil
 }

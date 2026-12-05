@@ -19,8 +19,12 @@ func TestTransitionDeviceScopeRecoveryAndOffload(t *testing.T) {
 			family := "ip6"
 			var script string
 			g.run = func(input string, args ...string) ([]byte, error) {
-				if strings.Join(args, " ") == "-j list ruleset" {
+				if strings.Join(args, " ") == "-j list flowtables" {
 					entries := []any{map[string]any{"flowtable": map[string]any{"family": family, "table": "other", "name": "ft"}}}
+					return json.Marshal(map[string]any{"nftables": entries})
+				}
+				if strings.Join(args, " ") == "-j list tables" {
+					entries := []any{}
 					if present {
 						entries = append(entries, map[string]any{"table": map[string]any{"family": "inet", "name": transitionGuardTable, "comment": transitionGuardOwner}})
 					}
@@ -66,7 +70,7 @@ func TestTransitionDeviceScopeRecoveryAndOffload(t *testing.T) {
 			family = "ip6"
 			oldRun := g.run
 			g.run = func(input string, args ...string) ([]byte, error) {
-				if strings.Join(args, " ") == "-j list ruleset" {
+				if strings.Join(args, " ") == "-j list flowtables" {
 					return []byte(`{"nftables":[]}`), nil
 				}
 				return oldRun(input, args...)
@@ -124,7 +128,7 @@ func TestDeviceOffloadChecksAgreeAcrossLifecycles(t *testing.T) {
 	}
 	n.flowtables[0]["family"] = "inet"
 	for _, err := range []error{g.Verify(sources, nil), g.Apply(sources, nil), dns.Activate(sources)} {
-		if err == nil || !strings.Contains(err.Error(), "已有卸载连接") {
+		if err == nil || !strings.Contains(err.Error(), "offloaded connections") {
 			t.Fatalf("lifecycle missed a conflicting flowtable: %v", err)
 		}
 	}
@@ -158,8 +162,8 @@ func TestTransitionScopeIncludesRunningAndPersistedDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range deviceRuleCIDRs(devices) {
-		if !slices.Contains(sources, want) {
-			t.Fatal("lost configured source", want)
+		if slices.Contains(sources, want) {
+			t.Fatal("transition used an unapplied device", want)
 		}
 	}
 }

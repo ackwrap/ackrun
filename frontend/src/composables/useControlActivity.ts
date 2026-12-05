@@ -1,29 +1,39 @@
+import { translate } from "@/services/i18n";
 import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import {
   getClashClient,
   type ConnectionsSnapshot,
   type ProxyMap,
 } from "@/services/clash";
+import { computeProxyChainRates } from "@/utils/controlActivity";
 
 export function useControlActivity(isRunning: Ref<boolean>) {
   const connections = ref<ConnectionsSnapshot | null>(null);
   const proxies = ref<ProxyMap | null>(null);
+  const proxyRates = ref<Record<string, number>>({});
   const connectionError = ref("");
   const proxyError = ref("");
   const client = getClashClient();
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined;
+  let pendingImmediate = false;
+  let lastSnapshotAt = 0;
 
   function stop() {
     generation++;
     clearTimeout(timer);
+    pendingImmediate = false;
     controller?.abort();
     controller = undefined;
   }
 
   async function refresh() {
-    if (!isRunning.value || controller) return;
+    if (!isRunning.value) return;
+    if (controller) {
+      pendingImmediate = true;
+      return;
+    }
     clearTimeout(timer);
     const run = generation;
     const request = new AbortController();
@@ -34,18 +44,34 @@ export function useControlActivity(isRunning: Ref<boolean>) {
     ]);
     if (run !== generation) return;
     controller = undefined;
-    connections.value =
-      connectionResult.status === "fulfilled" ? connectionResult.value : null;
-    connectionError.value =
-      connectionResult.status === "rejected"
-        ? connectionResult.reason?.message || "连接读取失败"
-        : "";
+    const now = Date.now();
+    if (connectionResult.status === "fulfilled") {
+      const next = connectionResult.value;
+      proxyRates.value =
+        lastSnapshotAt > 0
+          ? computeProxyChainRates(connections.value, next, now - lastSnapshotAt)
+          : {};
+      lastSnapshotAt = now;
+      connections.value = next;
+      connectionError.value = "";
+    } else {
+      connections.value = null;
+      proxyRates.value = {};
+      lastSnapshotAt = 0;
+      connectionError.value =
+        connectionResult.reason?.message || translate("连接读取失败");
+    }
     proxies.value =
       proxyResult.status === "fulfilled" ? proxyResult.value.proxies : null;
     proxyError.value =
       proxyResult.status === "rejected"
-        ? proxyResult.reason?.message || "策略组读取失败"
+        ? proxyResult.reason?.message || translate("策略组读取失败")
         : "";
+    if (pendingImmediate) {
+      pendingImmediate = false;
+      void refresh();
+      return;
+    }
     timer = setTimeout(refresh, 2500);
   }
 
@@ -55,6 +81,8 @@ export function useControlActivity(isRunning: Ref<boolean>) {
       stop();
       connections.value = null;
       proxies.value = null;
+      proxyRates.value = {};
+      lastSnapshotAt = 0;
       connectionError.value = "";
       proxyError.value = "";
       void refresh();
@@ -63,5 +91,12 @@ export function useControlActivity(isRunning: Ref<boolean>) {
   );
   onBeforeUnmount(stop);
 
-  return { connections, proxies, connectionError, proxyError, refresh };
+  return {
+    connections,
+    proxies,
+    proxyRates,
+    connectionError,
+    proxyError,
+    refresh,
+  };
 }

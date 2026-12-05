@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -23,21 +23,20 @@ type ConfigService struct {
 	store           *store.Store
 	realtime        *RealtimeService
 	configValidator func(string) error
+	vpnDefault      bool
 	validationMu    sync.Mutex
 	validationCache map[string]configValidationCacheEntry
 }
 
 type configValidationCacheEntry struct {
-	modTimeNS       int64
-	size            int64
-	binaryModTimeNS int64
-	binarySize      int64
-	err             error
+	modTimeNS int64
+	size      int64
+	err       error
 }
 
 var (
-	ErrConfigFileNotFound = errors.New("配置文件不存在")
-	ErrConfigFileInvalid  = errors.New("配置文件校验失败")
+	ErrConfigFileNotFound = errors.New("Configuration file not found")
+	ErrConfigFileInvalid  = errors.New("Profile verification failed")
 )
 
 var configFileMu sync.Mutex
@@ -45,6 +44,8 @@ var configFileMu sync.Mutex
 func NewConfigService(p *paths.Paths, s *store.Store, rt *RealtimeService) *ConfigService {
 	return &ConfigService{paths: p, store: s, realtime: rt}
 }
+
+func (svc *ConfigService) UseVPNDefaultConfig() { svc.vpnDefault = true }
 
 type MinimalConfig struct {
 	Log       MinimalLog        `json:"log"`
@@ -194,20 +195,16 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 		return nil, fmt.Errorf("%w: %s", ErrConfigFileNotFound, requestedName)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取配置文件失败: %w", err)
+		return nil, fmt.Errorf("Failed to read profile: %w", err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s", ErrConfigFileNotFound, requestedName)
 	}
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(targetPath); err != nil {
+	if err := svc.validateFile(targetPath); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrConfigFileInvalid, err)
 	}
 	if err := writeActiveConfigMarker(svc.paths, targetPath); err != nil {
-		return nil, fmt.Errorf("设置当前配置失败: %w", err)
+		return nil, fmt.Errorf("Setting the current configuration failed: %w", err)
 	}
 	status := &model.ConfigStatusResponse{
 		HasConfig: true,
@@ -216,7 +213,7 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 		FileName:  requestedName,
 		UpdatedAt: info.ModTime().UnixMilli(),
 	}
-	logging.Info("config.active", "当前配置已切换: %s", requestedName)
+	logging.Info("config.active", "Current configuration has been changed: %s", requestedName)
 	if svc.realtime != nil {
 		svc.realtime.Broadcast("config.status", status)
 	}
@@ -226,6 +223,11 @@ func (svc *ConfigService) SetActiveConfig(fileName string) (*model.ConfigStatusR
 func (svc *ConfigService) GenerateDefault() error {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
+	if svc.vpnDefault {
+		if _, found, err := svc.paths.ActiveConfigPath(); found || err != nil {
+			return err
+		}
+	}
 
 	logging.Info("config.generate", "generating minimal config")
 	if err := os.MkdirAll(svc.paths.ConfigDir, 0755); err != nil {
@@ -238,7 +240,7 @@ func (svc *ConfigService) GenerateDefault() error {
 			{
 				Type:       "mixed",
 				Tag:        "mixed-in",
-				Listen:     "0.0.0.0",
+				Listen:     defaultMixedListenAddress(),
 				ListenPort: model.DefaultMixedInboundPort,
 			},
 		},
@@ -249,7 +251,11 @@ func (svc *ConfigService) GenerateDefault() error {
 		Route: MinimalRoute{Rules: []map[string]interface{}{}},
 	}
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	var profile any = cfg
+	if svc.vpnDefault {
+		profile = initialVPNConfig(cfg)
+	}
+	data, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
@@ -260,11 +266,7 @@ func (svc *ConfigService) GenerateDefault() error {
 	}
 	defer os.Remove(tmpPath)
 
-	validator := svc.validateFile
-	if svc.configValidator != nil {
-		validator = svc.configValidator
-	}
-	if err := validator(tmpPath); err != nil {
+	if err := svc.validateFile(tmpPath); err != nil {
 		return fmt.Errorf("config validation failed: %w", err)
 	}
 	if _, err := os.Stat(svc.paths.ConfigPath); err == nil {
@@ -291,13 +293,39 @@ func (svc *ConfigService) GenerateDefault() error {
 		FileName:  filepath.Base(svc.paths.ConfigPath),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
-	version := ""
-	if st, err := svc.store.GetInstallState(); err == nil {
-		version = st.Version
-	}
-	svc.realtime.Broadcast("runtime.status", model.RuntimeResponse{Status: model.RuntimeStopped, Version: version})
-
+	svc.realtime.Broadcast("runtime.status", model.RuntimeResponse{
+		Status: model.RuntimeStopped, Version: linkedCoreVersion(), CoreMode: "embedded",
+	})
 	return nil
+}
+
+func initialVPNConfig(base MinimalConfig) map[string]any {
+	return map[string]any{
+		"log": base.Log,
+		"inbounds": []map[string]any{
+			generatedTUNInbound(runtime.GOOS, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil),
+		},
+		"outbounds": base.Outbounds,
+		"dns": map[string]any{
+			"servers": []map[string]any{{"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"}},
+			"final":   "bootstrap",
+		},
+		"route": map[string]any{
+			"auto_detect_interface":   true,
+			"default_domain_resolver": "bootstrap",
+			"rules": []map[string]any{
+				{"port": 53, "action": "hijack-dns"},
+			},
+			"final": "proxy",
+		},
+	}
+}
+
+func defaultMixedListenAddress() string {
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		return "127.0.0.1"
+	}
+	return "0.0.0.0"
 }
 
 func (svc *ConfigService) UpdateRules() (*model.ActionResponse, error) {
@@ -361,13 +389,13 @@ func (svc *ConfigService) RestoreLatestBackup() (*model.ActionResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read backup: %w", err)
 	}
-	version := readSingboxVersion(svc.paths.BinaryPath)
+	version := linkedCoreVersion()
 	data, migrated, err := migrateInlineACMEConfig(data, version)
 	if err != nil {
 		return nil, fmt.Errorf("migrate backup config: %w", err)
 	}
 	if migrated > 0 {
-		logging.Info("config.migrate", "恢复备份时已迁移 %d 个 inline ACME 配置，核心版本: %s", migrated, version)
+		logging.Info("config.migrate", "Moved when Backup Restored %d Inline ACME configuration, core version: %s", migrated, version)
 	}
 	if err := os.MkdirAll(svc.paths.ConfigDir, 0755); err != nil {
 		return nil, fmt.Errorf("create config dir: %w", err)
@@ -413,29 +441,12 @@ func (svc *ConfigService) RestoreLatestBackup() (*model.ActionResponse, error) {
 }
 
 func (svc *ConfigService) validateFile(path string) error {
-	if svc.configValidator != nil {
-		if err := svc.configValidator(path); err != nil {
-			return err
-		}
-		logging.Info("config.validate", "config validated: %s", path)
-		return nil
+	validate := svc.configValidator
+	if validate == nil {
+		validate = checkLinkedCoreFile
 	}
-	binPath := svc.paths.BinaryPath
-	if _, err := os.Stat(binPath); os.IsNotExist(err) {
-		return fmt.Errorf("sing-box binary not found")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err := validate(path); err != nil {
 		return err
-	}
-	if _, _, err := migrateDevelopmentConfigData(data, readSingboxVersion(binPath)); err != nil {
-		return err
-	}
-
-	cmd := exec.Command(binPath, "check", "-c", path)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("sing-box check failed: %s: %w", strings.TrimSpace(cleanLogLine(string(output))), err)
 	}
 
 	logging.Info("config.validate", "config validated: %s", path)
@@ -447,19 +458,9 @@ func (svc *ConfigService) validateFileCached(path string, info os.FileInfo) erro
 	defer svc.validationMu.Unlock()
 
 	key := filepath.Clean(path)
-	binaryInfo, _ := os.Stat(svc.paths.BinaryPath)
-	var binaryModTimeNS, binarySize int64
-	if binaryInfo != nil {
-		binaryModTimeNS, binarySize = binaryInfo.ModTime().UnixNano(), binaryInfo.Size()
-	}
-	if cached, ok := svc.validationCache[key]; ok && cached.modTimeNS == info.ModTime().UnixNano() && cached.size == info.Size() && cached.binaryModTimeNS == binaryModTimeNS && cached.binarySize == binarySize {
+	if cached, ok := svc.validationCache[key]; ok && cached.modTimeNS == info.ModTime().UnixNano() && cached.size == info.Size() {
 		return cached.err
 	}
-	return svc.validateFileAndCacheLocked(key, path, info)
-}
-
-func (svc *ConfigService) validateFileAndCacheLocked(key, path string, info os.FileInfo) error {
-	binaryBefore, _ := os.Stat(svc.paths.BinaryPath)
 	err := svc.validateFile(path)
 	if svc.validationCache == nil {
 		svc.validationCache = make(map[string]configValidationCacheEntry)
@@ -468,16 +469,6 @@ func (svc *ConfigService) validateFileAndCacheLocked(key, path string, info os.F
 		modTimeNS: info.ModTime().UnixNano(),
 		size:      info.Size(),
 		err:       err,
-	}
-	binaryAfter, _ := os.Stat(svc.paths.BinaryPath)
-	if (binaryBefore == nil) != (binaryAfter == nil) || binaryBefore != nil && (binaryBefore.ModTime() != binaryAfter.ModTime() || binaryBefore.Size() != binaryAfter.Size()) {
-		// A concurrent update must not cache the old core's result under the new
-		// core's fingerprint.
-		delete(svc.validationCache, key)
-	} else if binaryAfter != nil {
-		entry := svc.validationCache[key]
-		entry.binaryModTimeNS, entry.binarySize = binaryAfter.ModTime().UnixNano(), binaryAfter.Size()
-		svc.validationCache[key] = entry
 	}
 	return err
 }

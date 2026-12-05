@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Activity, Gauge } from "lucide-vue-next";
 import {
@@ -11,6 +12,7 @@ import AnimatedMetric from "@/components/ui/AnimatedMetric.vue";
 import MetricSparkline from "@/components/ui/MetricSparkline.vue";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { appendTrafficSample } from "@/utils/metricMotion";
 
 const props = defineProps<{
@@ -35,54 +37,47 @@ const uploadTrend = ref<number[]>([]);
 const downloadTrend = ref<number[]>([]);
 const client = getClashClient();
 let generation = 0;
-const speed = (value: number) => formatSpeed(Math.round(value));
+const speed = (value: number) => {
+  if (!trafficReady.value || !Number.isFinite(value)) return ["--"];
+  return formatSpeed(Math.round(Math.max(0, value))).split(" ");
+};
+const rates = computed(() => [
+  {
+    label: translate("上传"),
+    speed: speed(upload.value),
+    trend: uploadTrend.value,
+    total: totals.value?.uploadTotal,
+  },
+  {
+    label: translate("下载"),
+    speed: speed(download.value),
+    trend: downloadTrend.value,
+    total: totals.value?.downloadTotal,
+  },
+]);
 const items = computed(() => [
   {
-    label: "上传",
-    value: trafficReady.value ? upload.value : null,
-    format: speed,
-    animate: true,
-    trend: uploadTrend.value,
-  },
-  {
-    label: "下载",
-    value: trafficReady.value ? download.value : null,
-    format: speed,
-    animate: true,
-    trend: downloadTrend.value,
-  },
-  {
-    label: "上传总量",
-    value: totals.value?.uploadTotal ?? null,
-    format: formatBytes,
-  },
-  {
-    label: "下载总量",
-    value: totals.value?.downloadTotal ?? null,
-    format: formatBytes,
-  },
-  {
-    label: "活动连接",
+    label: translate("活动连接"),
     value: totals.value?.connections.length ?? null,
     feedback: true,
   },
   {
-    label: "内存占用",
+    label: translate("内存占用"),
     value: totals.value?.memory ?? null,
     format: formatBytes,
   },
-  { label: "策略组", value: proxyGroups.value },
-  { label: "代理端口", value: props.proxyPort || null },
+  { label: translate("策略组"), value: proxyGroups.value },
+  { label: translate("代理端口"), value: props.proxyPort || null },
 ]);
 const status = computed(() =>
   !props.isRunning
-    ? "核心未运行"
+    ? translate("核心未运行")
     : trafficError.value ||
       (props.error
-        ? "统计不可用"
+        ? translate("统计不可用")
         : !trafficReady.value || !totals.value
-          ? "正在连接"
-          : "实时更新"),
+          ? translate("正在连接")
+          : translate("实时更新")),
 );
 
 function stop() {
@@ -115,7 +110,7 @@ function start() {
     () => {
       if (run !== generation) return;
       trafficReady.value = false;
-      trafficError.value = "实时流量断开";
+      trafficError.value = translate("实时流量断开");
       uploadTrend.value = [];
       downloadTrend.value = [];
     },
@@ -126,49 +121,98 @@ onBeforeUnmount(stop);
 </script>
 
 <template>
-  <section
+  <article
     v-spotlight
-    class="aw-textured min-w-0 rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
+    class="runtime-card aw-card aw-cream-card aw-textured flex min-w-0 flex-col rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]"
   >
     <CardTexture variant="dots" />
-    <div class="mb-3 flex items-center justify-between gap-2">
+    <header
+      class="aw-cream-card-heading aw-stats-heading mb-3 flex flex-wrap items-center justify-between gap-2"
+    >
       <h2 class="flex items-center gap-2 text-sm font-semibold">
-        <Gauge :size="15" />运行统计
+        <Gauge :size="15" />{{ translate("运行统计") }}
       </h2>
       <span
         role="status"
-        class="flex items-center gap-1 text-xs"
+        class="text-xs"
         :title="error || trafficError"
         :class="
-          error || trafficError || !isRunning
-            ? 'text-[var(--color-warning)]'
-            : 'text-[var(--color-success)]'
+          status === translate('实时更新')
+            ? 'sr-only'
+            : 'flex items-center gap-1 text-[var(--color-warning)]'
         "
       >
         <Activity :size="12" />{{ status }}
       </span>
-    </div>
-    <dl class="grid grid-cols-4 gap-2">
+      <CreamSticker kind="waving-cat" class="aw-stats-cat" />
+    </header>
+    <dl class="grid flex-1 grid-cols-2 gap-2">
+      <div
+        v-for="(item, index) in rates"
+        :key="item.label"
+        class="rate-tile relative flex min-h-[6.5rem] min-w-0 flex-col items-start overflow-hidden rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-3 pt-2.5 pb-9"
+        :class="{ 'rate-upload': index === 0 }"
+        :title="
+          item.total == null
+            ? undefined
+            : translate('{0}总量：{1}', item.label, formatBytes(item.total))
+        "
+      >
+        <dt class="text-xs text-[var(--text-tertiary)]">{{ item.label }}</dt>
+        <dd
+          class="aw-rate-value z-10 max-w-full text-lg leading-tight font-bold tabular-nums"
+        >
+          {{ item.speed[0]
+          }}<span
+            v-if="item.speed[1]"
+            class="aw-rate-unit text-sm font-semibold text-[var(--text-secondary)]"
+            >&#32;{{ item.speed[1] }}</span
+          >
+        </dd>
+        <MetricSparkline :samples="item.trend" />
+      </div>
+    </dl>
+    <dl class="runtime-counts mt-2 grid grid-cols-2 gap-2">
       <div
         v-for="item in items"
         :key="item.label"
-        class="aw-stat-tile relative flex min-h-[76px] min-w-0 flex-col items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--bg-base)] p-2 text-center"
+        class="aw-runtime-counter flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-1 py-2 text-center"
       >
-        <dt class="text-[11px] text-[var(--text-secondary)]">
+        <CreamSticker kind="cat-badge" class="aw-counter-outline" />
+        <dt class="text-[11px] text-[var(--text-tertiary)]">
           {{ item.label }}
         </dt>
         <dd
-          class="aw-stat-value mt-2 max-w-full break-words text-xs font-semibold text-[var(--color-success)]"
+          class="max-w-full wrap-break-word text-sm leading-tight font-bold tabular-nums"
         >
           <AnimatedMetric
             :value="item.value"
             :format="item.format"
-            :animate="!!item.animate"
+            :animate="false"
             :feedback="!!item.feedback"
           />
         </dd>
-        <MetricSparkline v-if="item.trend" :samples="item.trend" />
       </div>
     </dl>
-  </section>
+  </article>
 </template>
+
+<style scoped>
+.runtime-card {
+  container-type: inline-size;
+}
+
+.rate-tile {
+  --rate-color: light-dark(#1b6bb8, #55adff);
+}
+
+.rate-upload {
+  --rate-color: light-dark(#b65c1a, #ff9c52);
+}
+
+@container (min-width: 13.25rem) {
+  .runtime-counts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+</style>

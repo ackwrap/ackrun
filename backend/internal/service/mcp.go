@@ -40,31 +40,31 @@ func (svc *MCPService) UpdateSettings(request model.MCPSettingsRequest) (*model.
 		return nil, err
 	}
 	if request.GenerateToken && request.Token != "" {
-		return nil, errors.New("自动生成和自定义 Token 不能同时选择")
+		return nil, errors.New("Automatically Generate and Customise Token")
 	}
 	token := request.Token
 	if request.GenerateToken {
 		var random [32]byte
 		if _, err := rand.Read(random[:]); err != nil {
-			return nil, errors.New("生成 MCP Token 失败")
+			return nil, errors.New("Failed to generate MCP Token")
 		}
 		token = base64.RawURLEncoding.EncodeToString(random[:])
 	}
 	if token != "" {
 		if len(token) < 32 || len(token) > 256 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-			return nil, errors.New("Token 必须为 32 到 256 位非空白 ASCII 字符")
+			return nil, errors.New("Token must be 32 to 256 bits of ASCII characters")
 		}
 		hash := sha256.Sum256([]byte(token))
 		cfg.TokenHash = hex.EncodeToString(hash[:])
 	}
 	if request.Enabled && cfg.TokenHash == "" {
-		return nil, errors.New("启用 MCP 前请生成或设置 Token")
+		return nil, errors.New("Please generate or set up Token before enabling MCP")
 	}
 	cfg.Enabled = request.Enabled
 	if err := svc.store.SetMCPConfig(cfg); err != nil {
 		return nil, err
 	}
-	logging.Info("mcp.settings", "更新 Ackrun MCP 配置: enabled=%t token_changed=%t", cfg.Enabled, token != "")
+	logging.Info("mcp.settings", "Update Ackrun MCP Configuration: availabled=%t token_changed=%t", cfg.Enabled, token != "")
 	return &model.MCPSettings{Enabled: cfg.Enabled, TokenConfigured: cfg.TokenHash != "", EndpointPath: MCPEndpoint, Token: token}, nil
 }
 

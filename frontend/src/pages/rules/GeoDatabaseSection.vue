@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import {
   ChevronDown,
@@ -60,13 +61,13 @@ watch(
 const asset = computed(() => p.geoAssets.find((x) => x.id === editing.value));
 const tagResultTitle = computed(() =>
   tags.value
-    ? `${tags.value.tag} · 共 ${tags.value.total} 条`
-    : "GeoSite 反查结果",
+    ? translate("{0} · 共 {1} 条", tags.value.tag, tags.value.total)
+    : translate("GeoSite 反查结果"),
 );
 const geoLookupResultTitle = computed(() =>
   result.value?.target
-    ? `Geo 查询结果 · ${result.value.target}`
-    : "GeoIP 查询结果",
+    ? translate("Geo 查询结果 · {0}", result.value.target)
+    : translate("GeoIP 查询结果"),
 );
 function assetFormat(item: GeoAsset) {
   const path = item.local_path || item.url.split(/[?#]/)[0];
@@ -74,9 +75,11 @@ function assetFormat(item: GeoAsset) {
   return extension ? `${item.type}.${extension.toLowerCase()}` : item.type;
 }
 function formatUpdatedAt(value: number) {
-  if (!value) return "尚未更新";
+  if (!value) return translate("尚未更新");
   const timestamp = value < 1_000_000_000_000 ? value * 1000 : value;
-  return new Date(timestamp).toLocaleString(undefined, { hourCycle: "h23" });
+  return new Date(timestamp).toLocaleString(displayLocale.value, {
+    hourCycle: "h23",
+  });
 }
 async function lookup() {
   if (lookingUp.value) return;
@@ -85,7 +88,7 @@ async function lookup() {
   try {
     error.value = "";
     if (!p.geoAssets.some((x) => x.type === "geoip" && x.available)) {
-      error.value = "GeoIP 数据库文件不存在，请先更新 GeoIP 数据库";
+      error.value = translate("GeoIP 数据库文件不存在，请先更新 GeoIP 数据库");
       return;
     }
     result.value = await api.lookupGeo(target.value.trim(), dns.value);
@@ -101,7 +104,9 @@ async function lookupTag(offset = 0) {
   try {
     tagError.value = "";
     if (!p.geoAssets.some((x) => x.type === "geosite" && x.available)) {
-      tagError.value = "GeoSite 数据库文件不存在，请先更新 GeoSite 数据库";
+      tagError.value = translate(
+        "GeoSite 数据库文件不存在，请先更新 GeoSite 数据库",
+      );
       return;
     }
     tags.value = await api.lookupGeositeDomains(tag.value.trim(), 100, offset);
@@ -122,7 +127,7 @@ async function lookupTag(offset = 0) {
         class="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden"
       >
         <h3 class="flex items-center gap-2 font-semibold">
-          <Database :size="17" />Geo 数据库
+          <Database :size="17" />{{ translate("Geo 数据库") }}
         </h3>
         <span
           class="flex items-center gap-2 text-xs"
@@ -134,21 +139,27 @@ async function lookupTag(offset = 0) {
         >
           {{
             syncing
-              ? `更新中 ${activeSyncProgress}%`
+              ? translate("更新中 {0}%", activeSyncProgress)
               : failedAssetCount
-                ? `${failedAssetCount} 项更新失败`
-                : `${geoAssets.filter((x) => x.available).length} / ${geoAssets.length} 可用`
+                ? translate("{0} 项更新失败", failedAssetCount)
+                : translate(
+                    "{0} / {1} 可用",
+                    geoAssets.filter((x) => x.available).length,
+                    geoAssets.length,
+                  )
           }}
           <ChevronDown :size="16" class="disclosure-arrow shrink-0" />
         </span>
       </summary>
       <AdaptiveActionBar
         id="geo-database-actions"
-        label="数据库操作"
+        :label="translate('数据库操作')"
         class="mb-4 mt-4"
       >
         <template #title>
-          <h4 class="text-sm text-[var(--text-secondary)]">更新与查询</h4>
+          <h4 class="text-sm text-[var(--text-secondary)]">
+            {{ translate("更新与查询") }}
+          </h4>
         </template>
         <button
           class="aw-action-button aw-action-neutral"
@@ -156,7 +167,9 @@ async function lookupTag(offset = 0) {
           @click="$emit('syncAll')"
         >
           <RefreshCw :size="13" :class="syncing ? 'animate-spin' : ''" />{{
-            syncing ? `更新中 ${activeSyncProgress}%` : "更新全部"
+            syncing
+              ? translate("更新中 {0}%", activeSyncProgress)
+              : translate("更新全部")
           }}
         </button>
       </AdaptiveActionBar>
@@ -168,7 +181,7 @@ async function lookupTag(offset = 0) {
         >
           <AdaptiveActionBar
             :id="`geo-asset-actions-${x.id}`"
-            :label="`${x.name}操作`"
+            :label="translate('{0}操作', x.name)"
           >
             <template #title>
               <div class="min-w-0">
@@ -196,7 +209,10 @@ async function lookupTag(offset = 0) {
                   >
                     {{
                       x.sync_status === "syncing"
-                        ? `更新中 ${Math.round(x.sync_progress || 0)}%`
+                        ? translate(
+                            "更新中 {0}%",
+                            Math.round(x.sync_progress || 0),
+                          )
                         : x.sync_status
                     }}
                   </span>
@@ -215,23 +231,29 @@ async function lookupTag(offset = 0) {
               {{
                 x.sync_status === "syncing"
                   ? `${Math.round(x.sync_progress || 0)}%`
-                  : "更新"
+                  : translate("更新")
               }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
               @click="editing = x.id"
             >
-              <Clock3 :size="13" />自动更新
+              <Clock3 :size="13" />{{ translate("自动更新") }}
             </button>
           </AdaptiveActionBar>
           <details class="mt-3 text-xs text-[var(--text-tertiary)]">
-            <summary class="w-fit cursor-pointer">数据说明</summary>
+            <summary class="w-fit cursor-pointer">
+              {{ translate("数据说明") }}
+            </summary>
             <p class="mt-2 leading-5">
               {{
                 x.source === "loyalsoldier" && x.type === "geosite"
-                  ? "GeoSite 分类由 DAT 数据库转换为 SRS，用于核心分流。"
-                  : "分类分流使用上游提供的 SRS；查询数据库用于分类选择与内容查询。"
+                  ? translate(
+                      "GeoSite 分类由 DAT 数据库转换为 SRS，用于核心分流。",
+                    )
+                  : translate(
+                      "分类分流使用上游提供的 SRS；查询数据库用于分类选择与内容查询。",
+                    )
               }}
             </p>
           </details>
@@ -251,13 +273,13 @@ async function lookupTag(offset = 0) {
             v-if="x.type === 'geoip'"
             class="mt-4 border-t border-[var(--border-light)] pt-4"
           >
-            <h4 class="text-sm font-medium">GeoIP 查询</h4>
+            <h4 class="text-sm font-medium">{{ translate("GeoIP 查询") }}</h4>
             <div
               class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto]"
             >
               <input
                 v-model="target"
-                placeholder="域名或 IP"
+                :placeholder="translate('域名或 IP')"
                 @keydown.enter="lookup"
               />
               <select v-model="dns">
@@ -278,18 +300,22 @@ async function lookupTag(offset = 0) {
                 class="aw-action-button aw-action-neutral"
                 :disabled="!x.available || lookingUp"
                 :title="
-                  x.available ? '查询 GeoIP' : '数据库文件不存在，请先更新'
+                  x.available
+                    ? translate('查询 GeoIP')
+                    : translate('数据库文件不存在，请先更新')
                 "
                 @click="lookup"
               >
-                <Search :size="13" />{{ lookingUp ? "查询中…" : "查询" }}
+                <Search :size="13" />{{
+                  lookingUp ? translate("查询中…") : translate("查询")
+                }}
               </button>
             </div>
             <p
               v-if="!x.available"
               class="mt-2 text-xs text-[var(--text-tertiary)]"
             >
-              数据库文件不存在，请先点击“更新”后查询。
+              {{ translate("数据库文件不存在，请先点击“更新”后查询。") }}
             </p>
             <p
               v-if="error"
@@ -303,11 +329,11 @@ async function lookupTag(offset = 0) {
             v-else-if="x.type === 'geosite'"
             class="mt-4 border-t border-[var(--border-light)] pt-4"
           >
-            <h4 class="text-sm font-medium">GeoSite 查询</h4>
+            <h4 class="text-sm font-medium">{{ translate("GeoSite 查询") }}</h4>
             <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <input
                 v-model="tag"
-                placeholder="输入 GeoSite tag"
+                :placeholder="translate('输入 GeoSite tag')"
                 @keydown.enter="lookupTag()"
               />
               <button
@@ -315,19 +341,21 @@ async function lookupTag(offset = 0) {
                 :disabled="!x.available || lookingUpTag"
                 :title="
                   x.available
-                    ? '反查 GeoSite 条目'
-                    : '数据库文件不存在，请先更新'
+                    ? translate('反查 GeoSite 条目')
+                    : translate('数据库文件不存在，请先更新')
                 "
                 @click="lookupTag()"
               >
-                <Search :size="13" />{{ lookingUpTag ? "查询中…" : "查询" }}
+                <Search :size="13" />{{
+                  lookingUpTag ? translate("查询中…") : translate("查询")
+                }}
               </button>
             </div>
             <p
               v-if="!x.available"
               class="mt-2 text-xs text-[var(--text-tertiary)]"
             >
-              数据库文件不存在，请先点击“更新”后反查。
+              {{ translate("数据库文件不存在，请先点击“更新”后反查。") }}
             </p>
             <p
               v-if="tagError"
@@ -351,7 +379,9 @@ async function lookupTag(offset = 0) {
           <div
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
           >
-            <small class="text-[var(--text-tertiary)]">查询目标</small>
+            <small class="text-[var(--text-tertiary)]">{{
+              translate("查询目标")
+            }}</small>
             <strong class="mt-1 block break-all text-sm">{{
               result.target
             }}</strong>
@@ -359,25 +389,35 @@ async function lookupTag(offset = 0) {
           <div
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
           >
-            <small class="text-[var(--text-tertiary)]">目标类型</small>
+            <small class="text-[var(--text-tertiary)]">{{
+              translate("目标类型")
+            }}</small>
             <strong class="mt-1 block text-sm">
-              {{ result.target_type === "ip" ? "IP 地址" : "域名" }}
+              {{
+                result.target_type === "ip"
+                  ? translate("IP 地址")
+                  : translate("域名")
+              }}
             </strong>
           </div>
           <div
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
           >
-            <small class="text-[var(--text-tertiary)]">DNS 解析</small>
+            <small class="text-[var(--text-tertiary)]">{{
+              translate("DNS 解析")
+            }}</small>
             <strong class="mt-1 block truncate text-sm">
               {{
-                result.target_type === "domain" ? result.dns_server : "无需解析"
+                result.target_type === "domain"
+                  ? result.dns_server
+                  : translate("无需解析")
               }}
             </strong>
           </div>
         </div>
 
         <section v-if="result.target_type === 'domain'">
-          <h4 class="mb-2 font-medium">解析地址</h4>
+          <h4 class="mb-2 font-medium">{{ translate("解析地址") }}</h4>
           <div v-if="result.resolved_ips.length" class="flex flex-wrap gap-2">
             <span
               v-for="ip in result.resolved_ips"
@@ -388,7 +428,7 @@ async function lookupTag(offset = 0) {
             </span>
           </div>
           <p v-else class="text-xs text-[var(--text-tertiary)]">
-            未解析到 IP 地址
+            {{ translate("未解析到 IP 地址") }}
           </p>
         </section>
 
@@ -400,9 +440,9 @@ async function lookupTag(offset = 0) {
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-4"
           >
             <div class="mb-3 flex items-center justify-between gap-3">
-              <h4 class="font-medium">GeoIP 命中</h4>
+              <h4 class="font-medium">{{ translate("GeoIP 命中") }}</h4>
               <span class="text-xs text-[var(--text-tertiary)]">
-                {{ result.geoip_matches.length }} 条
+                {{ result.geoip_matches.length }} {{ translate("条") }}
               </span>
             </div>
             <div v-if="result.geoip_matches.length" class="space-y-2">
@@ -415,7 +455,7 @@ async function lookupTag(offset = 0) {
               </div>
             </div>
             <p v-else class="text-xs text-[var(--text-tertiary)]">
-              暂无匹配结果
+              {{ translate("暂无匹配结果") }}
             </p>
           </section>
 
@@ -424,9 +464,9 @@ async function lookupTag(offset = 0) {
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] p-4"
           >
             <div class="mb-3 flex items-center justify-between gap-3">
-              <h4 class="font-medium">GeoSite 命中</h4>
+              <h4 class="font-medium">{{ translate("GeoSite 命中") }}</h4>
               <span class="text-xs text-[var(--text-tertiary)]">
-                {{ result.geosite_matches.length }} 条
+                {{ result.geosite_matches.length }} {{ translate("条") }}
               </span>
             </div>
             <div
@@ -442,13 +482,13 @@ async function lookupTag(offset = 0) {
               </span>
             </div>
             <p v-else class="text-xs text-[var(--text-tertiary)]">
-              暂无匹配结果
+              {{ translate("暂无匹配结果") }}
             </p>
           </section>
         </div>
 
         <section>
-          <h4 class="mb-2 font-medium">数据库状态</h4>
+          <h4 class="mb-2 font-medium">{{ translate("数据库状态") }}</h4>
           <div class="grid gap-2 sm:grid-cols-2">
             <div
               v-for="item in result.geo_assets"
@@ -475,14 +515,17 @@ async function lookupTag(offset = 0) {
                     : 'bg-[var(--color-error-bg)] text-[var(--color-error)]'
                 "
               >
-                {{ item.ready ? "可用" : "未就绪" }}
+                {{ item.ready ? translate("可用") : translate("未就绪") }}
               </span>
             </div>
           </div>
         </section>
 
         <p
-          v-if="result.message && result.message !== '查询完成'"
+          v-if="
+            result.message &&
+            !['查询完成', 'Query complete'].includes(result.message)
+          "
           class="rounded-[var(--radius-lg)] border border-[var(--color-warning)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]"
         >
           {{ result.message }}
@@ -497,7 +540,10 @@ async function lookupTag(offset = 0) {
     >
       <template v-if="tags">
         <p
-          v-if="tags.message && tags.message !== '查询完成'"
+          v-if="
+            tags.message &&
+            !['查询完成', 'Query complete'].includes(tags.message)
+          "
           role="status"
           class="mb-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2 text-xs text-[var(--text-secondary)]"
         >
@@ -536,7 +582,7 @@ async function lookupTag(offset = 0) {
           :disabled="lookingUpTag || !tags?.offset"
           @click="lookupTag(Math.max(0, tags!.offset - tags!.limit))"
         >
-          上一页
+          {{ translate("上一页") }}
         </button>
         <button
           class="aw-action-button aw-action-neutral"
@@ -545,16 +591,18 @@ async function lookupTag(offset = 0) {
           "
           @click="lookupTag(tags!.offset + tags!.limit)"
         >
-          下一页
+          {{ translate("下一页") }}
         </button>
       </template>
     </Modal>
     <div v-if="asset" class="aw-modal-backdrop">
       <div class="aw-modal-panel w-full max-w-xl p-5">
-        <h3 class="mb-4 font-semibold">{{ asset.name }} 自动更新</h3>
+        <h3 class="mb-4 font-semibold">
+          {{ asset.name }} {{ translate("自动更新") }}
+        </h3>
         <div class="grid gap-3 sm:grid-cols-3">
           <label class="text-xs"
-            >周期
+            >{{ translate("周期") }}
             <select v-model="drafts[asset.id].sync_mode">
               <option
                 v-for="x in ['off', 'daily', 'weekly', 'monthly']"
@@ -565,11 +613,11 @@ async function lookupTag(offset = 0) {
             </select>
           </label>
           <label class="text-xs"
-            >时间
+            >{{ translate("时间") }}
             <input v-model="drafts[asset.id].sync_time" type="time" step="1" />
           </label>
           <label class="text-xs"
-            >星期/日期
+            >{{ translate("星期/日期") }}
             <input
               v-model.number="drafts[asset.id].sync_weekday"
               type="number"
@@ -577,17 +625,16 @@ async function lookupTag(offset = 0) {
           </label>
         </div>
         <label class="mt-4 flex items-center gap-2 text-xs">
-          <input
-            v-model="drafts[asset.id].use_proxy"
-            type="checkbox"
-          />下载走代理
+          <input v-model="drafts[asset.id].use_proxy" type="checkbox" />{{
+            translate("下载走代理")
+          }}
         </label>
         <div class="mt-5 flex justify-end gap-2">
           <button
             class="aw-action-button aw-action-neutral"
             @click="editing = null"
           >
-            取消
+            {{ translate("取消") }}
           </button>
           <button
             class="aw-action-button aw-action-success"
@@ -598,7 +645,7 @@ async function lookupTag(offset = 0) {
               editing = null;
             "
           >
-            保存
+            {{ translate("保存") }}
           </button>
         </div>
       </div>

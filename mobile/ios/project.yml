@@ -1,0 +1,45 @@
+name: Ackwrap
+options:
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    ACKWRAP_BUNDLE_ID: org.ackwrap.mobile
+    ACKWRAP_APP_GROUP: group.$(ACKWRAP_BUNDLE_ID)
+    SWIFT_VERSION: "5.0"
+    SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Artifacts/ios-arm64/libackwrap.h
+    OTHER_LDFLAGS: '$(inherited) "$(SRCROOT)/Artifacts/ios-arm64/libackwrap.a" -lresolv'
+    SUPPORTED_PLATFORMS: iphoneos
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Ackwrap:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Info.plist]
+      - path: Shared
+        excludes: [Ackwrap.entitlements]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
+    dependencies:
+      - target: AckwrapTunnel
+        embed: true
+  AckwrapTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Tunnel
+        excludes: [Info.plist]
+      - path: Shared
+        excludes: [Ackwrap.entitlements]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ACKWRAP_BUNDLE_ID).tunnel
+        INFOPLIST_FILE: Tunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Shared/Ackwrap.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES

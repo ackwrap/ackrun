@@ -22,7 +22,7 @@ func normalizeDeviceFakeIPCIDRs(values ...string) ([]string, error) {
 		}
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil || prefix.Addr().Is4In6() {
-			return nil, fmt.Errorf("FakeIP 地址池必须是有效的 IPv4/IPv6 CIDR")
+			return nil, fmt.Errorf("FakeIP Address Pool must be valid IPv4/IPv6 CIDR")
 		}
 		result = appendUniqueStrings(result, prefix.Masked().String())
 	}
@@ -45,7 +45,7 @@ func configDeviceFakeIPCIDRs(data []byte) ([]string, error) {
 		} `json:"dns"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("读取配置中的 FakeIP 地址池失败: %w", err)
+		return nil, fmt.Errorf("Failed to read FakeIP address pool in configuration: %w", err)
 	}
 	values := []string{config.DNS.FakeIP.IPv4, config.DNS.FakeIP.IPv6}
 	for _, server := range config.DNS.Servers {
@@ -103,14 +103,31 @@ func (s *ConfigGeneratorService) deviceFakeIPCIDRs() ([]string, error) {
 }
 
 func (svc *SingboxService) deviceFakeIPCIDRs() ([]string, error) {
-	values, err := protectedFakeIPCIDRs(svc.store, svc.paths, svc.deviceProtection)
+	applied, err := readAppliedCoreConfig(svc.paths)
+	if err != nil {
+		return nil, err
+	}
+	if applied == nil {
+		// First generation on older data still reserves pools from its
+		// selected file. Runtime recovery never reads a pending file.
+		return svc.deviceFakeIPCIDRsFrom(svc.paths, nil)
+	}
+	pools, err := configDeviceFakeIPCIDRs(applied.Data)
+	if err != nil {
+		return nil, err
+	}
+	return svc.deviceFakeIPCIDRsFrom(nil, pools)
+}
+
+func (svc *SingboxService) deviceFakeIPCIDRsFrom(p *paths.Paths, extra []string) ([]string, error) {
+	values, err := protectedFakeIPCIDRs(svc.store, p, svc.deviceProtection)
 	if err != nil {
 		return nil, err
 	}
 	if running := svc.runningFakeIPCIDRs.Load(); running != nil {
 		values = append(values, (*running)...)
 	}
-	return normalizeDeviceFakeIPCIDRs(values...)
+	return normalizeDeviceFakeIPCIDRs(append(values, extra...)...)
 }
 
 // Subtract complete prefixes, rather than testing only a network's first IP.
@@ -120,14 +137,14 @@ func excludeDeviceFakeIPCIDRs(cidrs, fakeIPs []string) ([]string, error) {
 	for _, value := range cidrs {
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil || prefix.Addr().Is4In6() {
-			return nil, fmt.Errorf("本地网络排除包含无效 CIDR")
+			return nil, fmt.Errorf("Local network exclusion contains invalid CIDR")
 		}
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	for _, value := range fakeIPs {
 		remove, err := netip.ParsePrefix(value)
 		if err != nil {
-			return nil, fmt.Errorf("FakeIP 地址池包含无效 CIDR")
+			return nil, fmt.Errorf("FakeIP Address Pool contains invalid CIDR")
 		}
 		var keep []netip.Prefix
 		var subtract func(netip.Prefix)

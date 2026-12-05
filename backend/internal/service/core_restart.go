@@ -13,7 +13,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-var ErrInvalidCoreRestartSettings = errors.New("定时重启设置无效")
+var ErrInvalidCoreRestartSettings = errors.New("Reset settings on time are invalid")
 
 type scheduledCore interface {
 	IsRunning() bool
@@ -64,7 +64,7 @@ func (svc *CoreRestartScheduler) StartScheduler() error {
 	}
 	svc.cron.Start()
 	svc.started = true
-	logging.Info("core.restart_scheduler", "定时重启调度器已启动: mode=%s time=%s weekday=%d", settings.Mode, settings.Time, settings.Weekday)
+	logging.Info("core.restart_scheduler", "Timed to restart scheduler started: Mode=%s time=%s weekday=%d", settings.Mode, settings.Time, settings.Weekday)
 	return nil
 }
 
@@ -80,9 +80,9 @@ func (svc *CoreRestartScheduler) StopScheduler() {
 	select {
 	case <-ctx.Done():
 	case <-time.After(15 * time.Second):
-		logging.Error("core.restart_scheduler", "等待定时重启任务停止超时")
+		logging.Error("core.restart_scheduler", "Waiting for the scheduled restart to stop timeout")
 	}
-	logging.Info("core.restart_scheduler", "定时重启调度器已停止")
+	logging.Info("core.restart_scheduler", "Timed to restart scheduler stopped")
 }
 
 func (svc *CoreRestartScheduler) GetSettings() (*model.CoreRestartSettings, error) {
@@ -104,7 +104,7 @@ func (svc *CoreRestartScheduler) UpdateSettings(settings *model.CoreRestartSetti
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("core.restart_scheduler", "定时重启设置已更新: mode=%s time=%s weekday=%d", settings.Mode, settings.Time, settings.Weekday)
+	logging.Info("core.restart_scheduler", "Timed to restart settings updated: Mode=%s time=%s weekday=%d", settings.Mode, settings.Time, settings.Weekday)
 	return settings, nil
 }
 
@@ -122,27 +122,27 @@ func (svc *CoreRestartScheduler) scheduleLocked(settings *model.CoreRestartSetti
 		return err
 	}
 	svc.entryID = entryID
-	logging.Info("core.restart_scheduler", "已安排核心定时重启: cron=%s", spec)
+	logging.Info("core.restart_scheduler", "Scheduled to restart at core time: cron=%s", spec)
 	return nil
 }
 
 func (svc *CoreRestartScheduler) runScheduledRestart() {
 	if svc.core == nil || !svc.core.IsRunning() {
-		logging.Info("core.restart_scheduler", "核心未运行，跳过本次定时重启")
+		logging.Info("core.restart_scheduler", "Core not running, skip this time restart")
 		svc.broadcast("skipped", "")
 		return
 	}
-	logging.Info("core.restart_scheduler", "开始执行核心定时重启")
+	logging.Info("core.restart_scheduler", "Start core time restart")
 	svc.broadcast("started", "")
 	observedRestartGeneration := svc.config.CoreRestartGeneration()
 	result, err := svc.config.ReconcileCurrentForScheduledRestart(observedRestartGeneration)
 	if err != nil {
-		logging.Error("core.restart_scheduler", "核心定时重启失败: %v", err)
+		logging.Error("core.restart_scheduler", "Re-launching at the core has failed: %v", err)
 		svc.broadcast("failed", err.Error())
 		return
 	}
 	if result == nil || !result.Valid {
-		errorMessage := "定时重启前配置校验失败"
+		errorMessage := "Failed to configure verification before restarting time"
 		if result != nil && result.Error != "" {
 			errorMessage += ": " + result.Error
 		}
@@ -150,7 +150,7 @@ func (svc *CoreRestartScheduler) runScheduledRestart() {
 		svc.broadcast("failed", errorMessage)
 		return
 	}
-	logging.Info("core.restart_scheduler", "核心定时重启完成")
+	logging.Info("core.restart_scheduler", "Core time resume complete.")
 	svc.broadcast("succeeded", "")
 }
 
@@ -167,16 +167,16 @@ func (svc *CoreRestartScheduler) broadcast(status, errorMessage string) {
 
 func validateCoreRestartSettings(settings *model.CoreRestartSettings) error {
 	if settings == nil {
-		return fmt.Errorf("%w: 设置不能为空", ErrInvalidCoreRestartSettings)
+		return fmt.Errorf("%w: Settings cannot be empty", ErrInvalidCoreRestartSettings)
 	}
 	if settings.Mode != "off" && settings.Mode != "daily" && settings.Mode != "weekly" {
-		return fmt.Errorf("%w: mode 仅支持 off/daily/weekly", ErrInvalidCoreRestartSettings)
+		return fmt.Errorf("%w: Mode only supports off/ Daily/weekly", ErrInvalidCoreRestartSettings)
 	}
 	if _, _, ok := parseSyncTime(settings.Time); !ok {
-		return fmt.Errorf("%w: time 必须是有效的 HH:mm 时间", ErrInvalidCoreRestartSettings)
+		return fmt.Errorf("%w: time must be valid HH:mm time", ErrInvalidCoreRestartSettings)
 	}
 	if settings.Weekday < 0 || settings.Weekday > 6 {
-		return fmt.Errorf("%w: weekday 必须在 0-6 之间", ErrInvalidCoreRestartSettings)
+		return fmt.Errorf("%w: weekday must be between 0-6", ErrInvalidCoreRestartSettings)
 	}
 	return nil
 }

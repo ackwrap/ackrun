@@ -17,12 +17,12 @@ func (lifecycle *recordingDNSMasqLifecycle) Restore() (bool, error) {
 	return true, nil
 }
 
-func TestCleanupAfterProcessExitSkipsCleanupWithoutLock(t *testing.T) {
+func TestClosedCoreSkipsNetworkCleanupWithoutLock(t *testing.T) {
 	dnsmasq := &recordingDNSMasqLifecycle{}
 	svc := &SingboxService{dnsmasq: dnsmasq}
-	err := svc.cleanupAfterProcessExit(errors.New("lock failed"))
+	err := svc.cleanupStoppedCore(errors.New("lock failed"), stoppedStateRecoveryOptions{flushDNS: true})
 	if err == nil || !strings.Contains(err.Error(), "network lifecycle lock") {
-		t.Fatalf("cleanupAfterProcessExit() error = %v", err)
+		t.Fatalf("cleanupStoppedCore() error = %v", err)
 	}
 	if dnsmasq.restoreCalls != 0 {
 		t.Fatalf("dnsmasq restore calls = %d", dnsmasq.restoreCalls)
@@ -38,14 +38,14 @@ func TestNetworkRepairResultRejectsRunningCore(t *testing.T) {
 
 func TestNetworkRepairResultReportsCleanup(t *testing.T) {
 	message, err := networkRepairResult(stoppedStateRecovery{DNSMasqRestored: true}, nil)
-	if err != nil || !strings.Contains(message, "网络修复完成") {
+	if err != nil || !strings.Contains(message, "Network repair completed") {
 		t.Fatalf("networkRepairResult() = %q, %v", message, err)
 	}
 }
 
 func TestNetworkRepairResultReportsHealthyState(t *testing.T) {
 	message, err := networkRepairResult(stoppedStateRecovery{}, nil)
-	if err != nil || !strings.Contains(message, "网络状态正常") {
+	if err != nil || !strings.Contains(message, "Network state is healthy") {
 		t.Fatalf("networkRepairResult() = %q, %v", message, err)
 	}
 }

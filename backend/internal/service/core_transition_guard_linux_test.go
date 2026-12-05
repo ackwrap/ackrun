@@ -25,16 +25,19 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 			g.run = func(input string, args ...string) ([]byte, error) {
 				call := strings.Join(args, " ")
 				calls = append(calls, call)
-				if call == "-j list ruleset" {
+				if call == "-j list flowtables" {
+					if scenario == "offload" {
+						return []byte(`{"nftables":[{"flowtable":{"family":"inet","table":"fw4","name":"ft"}}]}`), nil
+					}
+					return []byte(`{"nftables":[]}`), nil
+				}
+				if call == "-j list tables" {
 					owner := transitionGuardOwner
 					if scenario == "foreign" {
 						owner = "someone else"
 					}
 					if present {
 						return []byte(`{"nftables":[{"table":{"family":"inet","name":"ackwrap_transition","comment":"` + owner + `"}}]}`), nil
-					}
-					if scenario == "offload" {
-						return []byte(`{"nftables":[{"flowtable":{"family":"inet","table":"fw4","name":"ft"}}]}`), nil
 					}
 					return []byte(`{"nftables":[]}`), nil
 				}
@@ -62,7 +65,7 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 				t.Fatalf("Enable error=%v", err)
 			}
 			if scenario == "foreign" || scenario == "offload" {
-				if len(calls) != 1 {
+				if strings.Contains(strings.Join(calls, " "), "-f") {
 					t.Fatal("modified foreign/offloaded firewall")
 				}
 				return
@@ -83,7 +86,11 @@ func TestNFTTransitionGuardOwnershipOffloadAndAtomicRules(t *testing.T) {
 			}
 			// Simulate a fresh backend: protection must be removable after readiness.
 			restarted := &nftTransitionGuard{run: g.run, statePath: g.statePath}
+			releaseStart := len(calls)
 			err = restarted.Disable()
+			if len(calls) <= releaseStart || calls[releaseStart] != "-j list tables" {
+				t.Fatalf("release did not use the table inventory: %v", calls[releaseStart:])
+			}
 			if scenario == "remove-failure" {
 				if err == nil || !present {
 					t.Fatal("removal failure did not retain guard")

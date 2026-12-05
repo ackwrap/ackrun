@@ -10,6 +10,6 @@ type deviceDNSLifecycle interface {
 type unsupportedDeviceDNS struct{}
 
 func (unsupportedDeviceDNS) Activate([]string, ...string) error {
-	return fmt.Errorf("设备 DNS 接管仅支持 Linux/OpenWrt")
+	return fmt.Errorf("Device DNS takeover support only Linux/OpenWrt")
 }
 func (unsupportedDeviceDNS) Restore() error { return nil }

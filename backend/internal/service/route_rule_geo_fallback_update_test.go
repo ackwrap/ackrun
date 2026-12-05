@@ -59,7 +59,7 @@ func TestGeoFallbackSyncPreservesWorkingDataWhenCategoryDisappears(t *testing.T)
 					t.Fatalf("updated category did not use fallback: %+v %v", result, err)
 				}
 			} else {
-				if after.SyncStatus != "failed" || after.LocalPath != before.LocalPath || !strings.Contains(after.SyncError, "geosite-google") || !strings.Contains(after.SyncError, "均不存在") {
+				if after.SyncStatus != "failed" || after.LocalPath != before.LocalPath || !strings.Contains(after.SyncError, "geosite-google") || !strings.Contains(after.SyncError, "missing from both") {
 					t.Fatalf("invalid update replaced usable data or lost its error: %+v", after)
 				}
 			}

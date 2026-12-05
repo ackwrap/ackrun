@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -94,7 +96,7 @@ func (h *SSHHostHandler) DeleteHost(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SSH host deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SSH host deleted"})
 }
 
 func (h *SSHHostHandler) ShareHost(c *gin.Context) {
@@ -183,14 +185,14 @@ func (h *SSHHostHandler) CreateSession(c *gin.Context) {
 func (h *SSHHostHandler) DeleteSession(c *gin.Context) {
 	sessionID := c.Param("sessionID")
 	if sessionID == "" {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "SSH_SESSION_INVALID", Message: "SSH 会话 ID 无效"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "SSH_SESSION_INVALID", Message: "Invalid SSH session ID"}})
 		return
 	}
 	if err := h.service.CloseSession(sessionID); err != nil {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SSH session closed"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SSH session closed"})
 }
 
 func (h *SSHHostHandler) GetHostKey(c *gin.Context) {
@@ -204,7 +206,7 @@ func (h *SSHHostHandler) GetHostKey(c *gin.Context) {
 		return
 	}
 	if item == nil {
-		c.JSON(http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "SSH_HOST_KEY_NOT_TRUSTED", Message: "主机尚未信任 Host Key"}})
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{Code: "SSH_HOST_KEY_NOT_TRUSTED", Message: "The SSH host key is not trusted yet"}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -245,7 +247,7 @@ func (h *SSHHostHandler) DeleteHostKey(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SSH host key trust deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SSH host key trust deleted"})
 }
 
 func (h *SSHHostHandler) ListCredentials(c *gin.Context) {
@@ -255,6 +257,28 @@ func (h *SSHHostHandler) ListCredentials(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, items)
+}
+
+func (h *SSHHostHandler) RevealCredentialPassword(c *gin.Context) {
+	site := c.GetHeader("Sec-Fetch-Site")
+	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	if (site != "" && site != "same-origin") || !sameOriginAllowed(c.Request, secure) {
+		apiresponse.JSON(c, http.StatusForbidden, model.ErrorResponse{Error: model.APIError{
+			Code:    "SSH_CREDENTIAL_REVEAL_FORBIDDEN",
+			Message: "Viewing saved SSH passwords requires a same-origin request",
+		}})
+		return
+	}
+	id, ok := parseSSHID(c)
+	if !ok {
+		return
+	}
+	password, err := h.service.RevealCredentialPassword(id)
+	if err != nil {
+		writeSSHError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"password": password})
 }
 
 func (h *SSHHostHandler) CreateCredential(c *gin.Context) {
@@ -300,13 +324,13 @@ func (h *SSHHostHandler) DeleteCredential(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SSH credential deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SSH credential deleted"})
 }
 
 func parseSSHID(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "无效的 SSH 资源 ID"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_ID", Message: "Invalid SSH resource ID"}})
 		return 0, false
 	}
 	return id, true
@@ -315,18 +339,18 @@ func parseSSHID(c *gin.Context) (int64, bool) {
 func writeSSHInvalidRequest(c *gin.Context, err error) {
 	var maxBytesError *http.MaxBytesError
 	if errors.As(err, &maxBytesError) {
-		c.JSON(http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "SSH_REQUEST_TOO_LARGE", Message: "SSH 请求体过大"}})
+		apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "SSH_REQUEST_TOO_LARGE", Message: "The SSH request is too large"}})
 		return
 	}
-	c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
+	apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
 }
 
 func writeSSHError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
-	apiError := model.APIError{Code: "SSH_INTERNAL_ERROR", Message: "SSH 操作失败"}
+	apiError := model.APIError{Code: "SSH_INTERNAL_ERROR", Message: "The SSH operation failed"}
 	var serviceError *service.SSHServiceError
 	if !errors.As(err, &serviceError) {
-		c.JSON(status, model.ErrorResponse{Error: apiError})
+		apiresponse.JSON(c, status, model.ErrorResponse{Error: apiError})
 		return
 	}
 	apiError.Code, apiError.Message, apiError.Details = serviceError.Code, serviceError.Message, serviceError.Details
@@ -377,5 +401,5 @@ func writeSSHError(c *gin.Context, err error) {
 	case "SSH_SINGBOX_INSTALL_TIMEOUT", "SSH_SINGBOX_DEPLOY_TIMEOUT", "SSH_MCP_CANCELLED":
 		status = http.StatusGatewayTimeout
 	}
-	c.JSON(status, model.ErrorResponse{Error: apiError})
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: apiError})
 }

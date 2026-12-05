@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 import { ApiRequestError } from "@/services/api";
 import { sshApi } from "@/services/sshApi";
@@ -60,7 +61,7 @@ export function useSSHHostDetails(options: SSHHostDetailsOptions) {
               cause.code !== "SSH_SESSION_NOT_FOUND")
           ) {
             options.notifyError(
-              `设备详情临时会话回收失败：${errorMessage(cause)}`,
+              translate("设备详情临时会话回收失败：{0}", errorMessage(cause)),
             );
           }
         }
@@ -93,9 +94,9 @@ export function useSSHHostDetails(options: SSHHostDetailsOptions) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
       if (options.applyHostKeyError(item, cause)) {
         retryAfterTrust = item.id;
-        error.value = "请先核对并确认远端 Host Key，确认后将自动重新读取。";
+        error.value = translate("请先核对并确认远端 Host Key，确认后将自动重新读取。");
       } else {
-        error.value = `读取设备详情失败：${errorMessage(cause)}`;
+        error.value = translate("读取设备详情失败：{0}", errorMessage(cause));
       }
     } finally {
       if (requestController === controller) requestController = null;

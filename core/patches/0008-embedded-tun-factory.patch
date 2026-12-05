@@ -1,0 +1,23 @@
+diff --git a/protocol/tun/inbound.go b/protocol/tun/inbound.go
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -32,6 +32,10 @@
+ func RegisterInbound(registry *inbound.Registry) {
+ 	inbound.Register[option.TunInboundOptions](registry, C.TypeTun, NewInbound)
+ }
++
++// DeviceFactory opens the TUN device for an embedded core. The inbound still
++// owns the device and starts and closes it through the normal lifecycle.
++type DeviceFactory func(tun.Options) (tun.Tun, error)
+ 
+ type Inbound struct {
+ 	tag                    string
+@@ -441,6 +445,8 @@
+ 		monitor.Start("open interface")
+ 		if t.usePlatformInterface {
+ 			tunInterface, err = t.platformInterface.OpenInterface(&tunOptions, t.platformOptions)
++		} else if factory := service.FromContext[DeviceFactory](t.ctx); factory != nil {
++			tunInterface, err = factory(tunOptions)
+ 		} else {
+ 			tunInterface, err = tun.New(tunOptions)
+ 		}

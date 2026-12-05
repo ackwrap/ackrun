@@ -5,7 +5,6 @@ package service
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,21 +48,21 @@ func TestDeviceInterfaceExclusionsPersistAndSynchronize(t *testing.T) {
 		t.Fatalf("TUN exclusions: %v", got)
 	}
 	// The same requested settings repair a prior kernel apply failure.
-	nft.count--
+	nft.objects = nft.objects[:len(nft.objects)-1]
 	if err := svc.SetTrafficBypassSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	if err := guard.Verify(sources, []string{"easytier-tun", "wg0"}); err != nil {
 		t.Fatal(err)
 	}
-	core.pid, core.cmd = 123, &exec.Cmd{Process: &os.Process{Pid: 123}}
+	core.embeddedRun = &embeddedRun{}
 	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{}); !errors.Is(err, ErrTrafficBypassSettingsInvalid) {
 		t.Fatalf("running interface mutation: %v", err)
 	}
 	if got, _ := deviceExcludedInterfaces(db); len(got) != 2 {
 		t.Fatal("rejected update changed settings")
 	}
-	core.pid, core.cmd = 0, nil
+	core.embeddedRun = nil
 	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +114,7 @@ func TestDeviceInterfaceExclusionsValidateNamesAndOldPolicies(t *testing.T) {
 	if err := os.WriteFile(guard.path, []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
-	nft.owner, nft.count = owner, 8
+	nft.owner = owner
 	if err := guard.Apply(sources, []string{"easytier-tun"}); err != nil {
 		t.Fatal(err)
 	}

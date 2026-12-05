@@ -15,10 +15,10 @@ func (svc *SSHHostService) PrivacySettings() (*model.SSHPrivacySettings, error) 
 
 func (svc *SSHHostService) UpdatePrivacySettings(settings model.SSHPrivacySettings) (*model.SSHPrivacySettings, error) {
 	if err := svc.store.SetSSHPrivacySettings(settings); err != nil {
-		logging.Error("ssh_host.privacy", "更新 SSH 地址隐藏设置失败")
+		logging.Error("ssh_host.privacy", "Failed to update SSH address hide settings")
 		return nil, err
 	}
-	logging.Info("ssh_host.privacy", "更新 SSH 地址隐藏设置: hide_host_address=%t", settings.HideHostAddress)
+	logging.Info("ssh_host.privacy", "Updated SSH address visibility settings: hide_host_address=%t", settings.HideHostAddress)
 	return &settings, nil
 }
 
@@ -66,7 +66,7 @@ func (svc *SSHHostService) presentHost(item *model.SSHHost) (*model.SSHHost, err
 func (svc *SSHHostService) restoreHiddenHostFields(request *model.SSHHostRequest, existing *model.SSHHost) error {
 	if request.KeepHostAddress {
 		if strings.TrimSpace(request.Host) != "" {
-			return sshError("SSH_HOST_INVALID", "保留原地址时请勿同时填写新地址", nil)
+			return sshError("SSH_HOST_INVALID", "Do not fill in new addresses at the same time while retaining the original address", nil)
 		}
 		request.Host = existing.Host
 	}

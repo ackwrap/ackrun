@@ -21,16 +21,15 @@ func IsConfigFileName(name string) bool {
 }
 
 type Paths struct {
-	DataDir       string
-	BinaryDir     string
-	BinaryPath    string
-	ConfigDir     string
-	ConfigPath    string
-	RulesDir      string
-	GeoDir        string
-	DownloadsDir  string
-	DashboardsDir string
-	DBPath        string
+	DataDir      string
+	BinaryDir    string // legacy standalone-core path, not used by the embedded runtime
+	BinaryPath   string
+	ConfigDir    string
+	ConfigPath   string
+	RulesDir     string
+	GeoDir       string
+	DownloadsDir string
+	DBPath       string
 }
 
 func Default() *Paths {
@@ -52,10 +51,20 @@ func Default() *Paths {
 	var binaryDir string
 	if env := os.Getenv("ACKWRAP_BINARY_DIR"); env != "" {
 		binaryDir = env
-	} else {
+	}
+	return newPaths(dataDir, binaryDir)
+}
+
+// ForDataDir constructs paths for an explicitly hosted backend without reading
+// process-wide environment overrides.
+func ForDataDir(dataDir string) *Paths {
+	return newPaths(dataDir, "")
+}
+
+func newPaths(dataDir, binaryDir string) *Paths {
+	if binaryDir == "" {
 		binaryDir = filepath.Join(dataDir, "bin")
 	}
-
 	binaryName := "sing-box"
 	if runtime.GOOS == "windows" {
 		binaryName = "sing-box.exe"
@@ -65,27 +74,22 @@ func Default() *Paths {
 	rulesDir := filepath.Join(dataDir, "rules")
 	geoDir := filepath.Join(dataDir, "geo")
 	downloadsDir := filepath.Join(dataDir, "downloads")
-	dashboardsDir := filepath.Join(dataDir, "dash")
 
 	return &Paths{
-		DataDir:       dataDir,
-		BinaryDir:     binaryDir,
-		BinaryPath:    filepath.Join(binaryDir, binaryName),
-		ConfigDir:     configDir,
-		ConfigPath:    filepath.Join(configDir, "config.json"),
-		RulesDir:      rulesDir,
-		GeoDir:        geoDir,
-		DownloadsDir:  downloadsDir,
-		DashboardsDir: dashboardsDir,
-		DBPath:        filepath.Join(dataDir, "ackwrap.db"),
+		DataDir:      dataDir,
+		BinaryDir:    binaryDir,
+		BinaryPath:   filepath.Join(binaryDir, binaryName),
+		ConfigDir:    configDir,
+		ConfigPath:   filepath.Join(configDir, "config.json"),
+		RulesDir:     rulesDir,
+		GeoDir:       geoDir,
+		DownloadsDir: downloadsDir,
+		DBPath:       filepath.Join(dataDir, "ackwrap.db"),
 	}
 }
 
 func (p *Paths) EnsureDirs() error {
-	if p.DashboardsDir == "" {
-		p.DashboardsDir = filepath.Join(p.DataDir, "dash")
-	}
-	dirs := []string{p.DataDir, p.BinaryDir, p.ConfigDir, p.RulesDir, p.GeoDir, p.DownloadsDir, p.DashboardsDir}
+	dirs := []string{p.DataDir, p.ConfigDir, p.RulesDir, p.GeoDir, p.DownloadsDir}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			return err
@@ -155,6 +159,14 @@ func (p *Paths) ActiveConfigMarkerPath() string {
 	return filepath.Join(p.ConfigDir, activeConfigMarkerName)
 }
 
+func (p *Paths) AppliedCoreConfigPath() string {
+	return filepath.Join(p.DataDir, ".applied-core-config")
+}
+
+func (p *Paths) CoreRecoveryIntentPath() string {
+	return filepath.Join(p.DataDir, ".core-recovery-intent")
+}
+
 func (p *Paths) AppUpdateRestoreMarkerPath() string {
 	return filepath.Join(p.DataDir, ".restore-core-after-update")
 }
@@ -193,8 +205,16 @@ func (p *Paths) NetworkLifecycleLockPath() string {
 	return filepath.Join(p.DataDir, ".network-lifecycle.lock")
 }
 
+func (p *Paths) EmbeddedCoreLockPath() string {
+	return filepath.Join(p.DataDir, ".embedded-core.lock")
+}
+
 func (p *Paths) CoreTransitionGuardPath() string {
 	return filepath.Join(p.DataDir, ".core-transition-guard")
+}
+
+func (p *Paths) LocalTrafficProtectionPath() string {
+	return filepath.Join(p.DataDir, ".local-traffic-protection")
 }
 
 func (p *Paths) CoreTransitionOffloadPath() string {
@@ -203,6 +223,14 @@ func (p *Paths) CoreTransitionOffloadPath() string {
 
 func (p *Paths) CoreAPITokenPath() string {
 	return filepath.Join(p.ConfigDir, "core-api-token")
+}
+
+func (p *Paths) AckTierStatePath() string {
+	return filepath.Join(p.DataDir, ".acktier-state.json")
+}
+
+func (p *Paths) AckTierPreferencesPath() string {
+	return filepath.Join(p.DataDir, ".acktier-preferences.json")
 }
 
 func (p *Paths) SSHSecretKeyPath() string {

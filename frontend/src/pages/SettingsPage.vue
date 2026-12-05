@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { translate } from "@/services/i18n";
+import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import { api } from "@/services/api";
 import Button from "@/components/ui/Button.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
-import { useHashTab } from "@/composables/useHashTab";
+import LanguageSettingsPanel from "./settings/LanguageSettingsPanel.vue";
 import ConnectivityResourcesPanel from "./settings/ConnectivityResourcesPanel.vue";
 import GeoIPProvidersPanel from "./settings/GeoIPProvidersPanel.vue";
-import OtherSettingsPanel from "./settings/OtherSettingsPanel.vue";
+import CoreAndGeoSettingsPanel from "./settings/CoreAndGeoSettingsPanel.vue";
+import OpenWrtNetworkPanel from "./settings/OpenWrtNetworkPanel.vue";
 import TrafficBypassPanel from "./settings/TrafficBypassPanel.vue";
 import AppUpdatePanel from "./settings/AppUpdatePanel.vue";
 import ExperimentalSettingsPanel from "./settings/ExperimentalSettingsPanel.vue";
@@ -18,19 +21,24 @@ import {
   Plug,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShieldOff,
 } from "lucide-vue-next";
-type SettingsTab = "general" | "bypass" | "experimental" | "update" | "mcp";
-const settingsTabs = [
-  "general",
-  "bypass",
-  "experimental",
-  "update",
-  "mcp",
-] as const satisfies readonly SettingsTab[];
+const settingsLinks = [
+  { id: "general", label: translate("常规设置"), icon: Settings },
+  { id: "network", label: translate("网络与防火墙"), icon: ShieldCheck },
+  { id: "bypass", label: translate("流量排除"), icon: ShieldOff },
+  { id: "experimental", label: translate("实验性功能"), icon: FlaskConical },
+  { id: "update", label: translate("检查更新"), icon: RefreshCw },
+  { id: "mcp", label: "MCP", icon: Plug },
+] as const;
 const message = ref(""),
   messageType = ref<"success" | "error" | "info">("success");
-const { activeTab, selectTab } = useHashTab(settingsTabs, "general");
+const route = useRoute();
+const activeTab = computed(
+  () =>
+    settingsLinks.find(({ id }) => route.hash === `#${id}`)?.id ?? "general",
+);
 const ntpEnabled = ref(true),
   ntpServer = ref("time.apple.com"),
   ntpServerPort = ref(123),
@@ -61,9 +69,9 @@ async function saveNTP() {
       interval: ntpInterval.value,
       detour: ntpDetour.value,
     });
-    notify("NTP 设置已保存（下次生成配置时生效）");
+    notify(translate("NTP 设置已保存（下次生成配置时生效）"));
   } catch (e: any) {
-    notify(`保存失败: ${e.message}`, "error");
+    notify(translate("保存失败: {0}", e.message), "error");
   }
 }
 const input =
@@ -74,84 +82,36 @@ const input =
 <template>
   <Toast :message="message" :type="messageType" @dismiss="message = ''" />
   <div class="space-y-4">
-    <PageHeader title="设置" />
-    <div
-      class="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border-default)] [&>button]:shrink-0"
-      role="tablist"
-      aria-label="设置分类"
+    <PageHeader :title="translate('设置')" />
+    <nav
+      class="flex flex-wrap gap-1.5 pb-2"
+      :aria-label="translate('设置分类')"
     >
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'general'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'general'"
-        @click="selectTab('general')"
+      <RouterLink
+        v-for="link in settingsLinks"
+        :key="link.id"
+        :to="`/settings#${link.id}`"
+        custom
+        v-slot="{ href, navigate }"
       >
-        <Settings :size="16" />常规设置
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'bypass'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'bypass'"
-        @click="selectTab('bypass')"
-      >
-        <ShieldOff :size="16" />流量排除
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'experimental'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'experimental'"
-        @click="selectTab('experimental')"
-      >
-        <FlaskConical :size="16" />实验性功能
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'update'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'update'"
-        @click="selectTab('update')"
-      >
-        <RefreshCw :size="16" />检查更新
-      </button>
-      <button
-        class="relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium outline-none"
-        :class="
-          activeTab === 'mcp'
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]'
-        "
-        role="tab"
-        :aria-selected="activeTab === 'mcp'"
-        @click="selectTab('mcp')"
-      >
-        <Plug :size="16" />MCP
-      </button>
-    </div>
+        <a
+          :href="href"
+          :aria-current="activeTab === link.id ? 'location' : undefined"
+          class="aw-settings-link focus-ring flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-transparent px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]"
+          @click="navigate"
+        >
+          <component :is="link.icon" :size="16" aria-hidden="true" />
+          {{ link.label }}
+        </a>
+      </RouterLink>
+    </nav>
 
     <div
       v-if="activeTab === 'general'"
       class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2"
-      role="tabpanel"
     >
+      <LanguageSettingsPanel class="lg:col-span-2" />
+
       <ConnectivityResourcesPanel @notify="notify" />
 
       <GeoIPProvidersPanel @notify="notify" />
@@ -161,34 +121,41 @@ const input =
           <div class="flex items-center gap-2">
             <Clock3 :size="18" class="text-[var(--color-primary)]" />
             <h2 class="font-semibold">
-              NTP 时间同步
+              {{ translate("NTP 时间同步") }}
               <span class="text-xs text-[var(--color-primary)]">sing-box</span>
             </h2>
           </div>
           <label class="flex shrink-0 items-center gap-2 text-xs">
-            启用
+            {{ translate("启用") }}
             <input v-model="ntpEnabled" type="checkbox" />
           </label>
         </div>
         <div class="flex flex-1 flex-col gap-4">
           <p class="text-xs text-[var(--text-secondary)]">
-            保持 sing-box 内部时间准确，Reality、VLESS-XTLS 和 TLS
-            校验场景建议开启。
+            {{
+              translate(
+                "保持 sing-box 内部时间准确，Reality、VLESS-XTLS 和 TLS 校验场景建议开启。",
+              )
+            }}
           </p>
           <div v-if="ntpEnabled" class="grid gap-3 sm:grid-cols-2">
             <label class="text-xs"
-              >NTP 服务器<input v-model="ntpServer" :class="input" /></label
+              >{{ translate("NTP 服务器")
+              }}<input v-model="ntpServer" :class="input" /></label
             ><label class="text-xs"
-              >端口<input
+              >{{ translate("端口")
+              }}<input
                 v-model.number="ntpServerPort"
                 type="number"
                 :class="input" /></label
             ><label class="text-xs"
-              >同步间隔<input v-model="ntpInterval" :class="input" /></label
+              >{{ translate("同步间隔")
+              }}<input v-model="ntpInterval" :class="input" /></label
             ><label class="text-xs"
-              >出站策略<select v-model="ntpDetour" :class="input">
-                <option value="direct">direct - 直连</option>
-                <option value="proxy">proxy - 代理</option>
+              >{{ translate("出站策略")
+              }}<select v-model="ntpDetour" :class="input">
+                <option value="direct">{{ translate("direct - 直连") }}</option>
+                <option value="proxy">{{ translate("proxy - 代理") }}</option>
               </select></label
             >
           </div>
@@ -196,16 +163,18 @@ const input =
             v-if="ntpEnabled"
             class="rounded-[var(--radius-md)] bg-[var(--color-primary-bg)] p-2 text-xs text-[var(--color-primary)]"
           >
-            默认每 30 分钟同步一次；支持 30m、1h。
+            {{ translate("默认每 30 分钟同步一次；支持 30m、1h。") }}
           </div>
-          <Button class="mt-auto self-start" size="sm" @click="saveNTP"
-            >保存 NTP 设置</Button
-          >
+          <Button class="mt-auto self-start" size="sm" @click="saveNTP">{{
+            translate("保存 NTP 设置")
+          }}</Button>
         </div>
       </section>
 
-      <OtherSettingsPanel @notify="notify" />
+      <CoreAndGeoSettingsPanel @notify="notify" />
     </div>
+
+    <OpenWrtNetworkPanel v-else-if="activeTab === 'network'" @notify="notify" />
 
     <TrafficBypassPanel v-else-if="activeTab === 'bypass'" @notify="notify" />
 

@@ -199,10 +199,10 @@ func (s *Store) ReorderRouteRules(ids []int64) error {
 		return err
 	}
 	if ids[0] != adBlockID {
-		return fmt.Errorf("广告拦截必须保持在规则第一位")
+		return fmt.Errorf("Advertisement interception must remain at the top of the rules.")
 	}
 	if ids[len(ids)-1] != globalDirectID {
-		return fmt.Errorf("全球直连必须保持在规则最后一位")
+		return fmt.Errorf("The global company must remain at the last of the rules.")
 	}
 	now := time.Now().UnixMilli()
 	for i, id := range ids {

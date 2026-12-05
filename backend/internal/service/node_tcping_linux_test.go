@@ -20,7 +20,7 @@ func TestResolveTCPingServerRejectsLoopbackOnlyDNS(t *testing.T) {
 	t.Cleanup(func() { controlPlaneResolverFiles = originalFiles })
 
 	_, err := resolveTCPingServer(context.Background(), "example.com")
-	if err == nil || !strings.Contains(err.Error(), "非回环系统 DNS") {
+	if err == nil || !strings.Contains(err.Error(), "non-loopback system DNS") {
 		t.Fatalf("resolve error = %v", err)
 	}
 }

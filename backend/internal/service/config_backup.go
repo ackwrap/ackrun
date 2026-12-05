@@ -25,7 +25,7 @@ type configBackupCandidate struct {
 func syncConfigBackups(p *paths.Paths, db *store.Store) ([]model.ConfigBackup, error) {
 	backupDir := filepath.Join(p.ConfigDir, "backup")
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
-		return nil, fmt.Errorf("创建配置备份目录失败: %w", err)
+		return nil, fmt.Errorf("Could not create the configuration backup directory: %w", err)
 	}
 	candidates, err := discoverConfigBackups(p.ConfigDir, backupDir)
 	if err != nil {
@@ -51,7 +51,7 @@ func syncConfigBackups(p *paths.Paths, db *store.Store) ([]model.ConfigBackup, e
 		keeper := group[0]
 		for _, duplicate := range group[1:] {
 			if err := os.Remove(duplicate.path); err != nil && !os.IsNotExist(err) {
-				return nil, fmt.Errorf("删除同日重复备份失败: %w", err)
+				return nil, fmt.Errorf("Could not remove the duplicate backup for this date: %w", err)
 			}
 			removed++
 		}
@@ -60,18 +60,18 @@ func syncConfigBackups(p *paths.Paths, db *store.Store) ([]model.ConfigBackup, e
 		canonicalPath := filepath.Join(backupDir, fmt.Sprintf("%s.%s.bak.json", keeper.configName, strings.ReplaceAll(date, "-", "")))
 		if filepath.Clean(keeper.path) != filepath.Clean(canonicalPath) {
 			if _, err := os.Stat(canonicalPath); err == nil {
-				return nil, fmt.Errorf("迁移备份失败，目标文件已存在: %s", filepath.Base(canonicalPath))
+				return nil, fmt.Errorf("Migration backup failed, target file already exists: %s", filepath.Base(canonicalPath))
 			} else if !os.IsNotExist(err) {
 				return nil, err
 			}
 			if err := os.Rename(keeper.path, canonicalPath); err != nil {
-				return nil, fmt.Errorf("迁移备份到独立目录失败: %w", err)
+				return nil, fmt.Errorf("Could not move the backup to a separate directory: %w", err)
 			}
 			keeper.path = canonicalPath
 			moved++
 		}
 		if err := os.Chmod(keeper.path, 0600); err != nil {
-			return nil, fmt.Errorf("保护配置备份失败: %w", err)
+			return nil, fmt.Errorf("Protecting configuration backup failed: %w", err)
 		}
 		info, err := os.Stat(keeper.path)
 		if err != nil {
@@ -97,16 +97,16 @@ func syncConfigBackups(p *paths.Paths, db *store.Store) ([]model.ConfigBackup, e
 	})
 	if db != nil {
 		if err := db.ReplaceConfigBackups(backups); err != nil {
-			return nil, fmt.Errorf("同步配置备份索引失败: %w", err)
+			return nil, fmt.Errorf("Synchronising to configure backup index failed: %w", err)
 		}
 		indexed, err := db.ListConfigBackups()
 		if err != nil {
-			return nil, fmt.Errorf("读取配置备份索引失败: %w", err)
+			return nil, fmt.Errorf("Could not read the configuration backup index: %w", err)
 		}
 		backups = indexed
 	}
 	if removed > 0 || moved > 0 {
-		logging.Info("config.backup", "备份整理完成: 迁移 %d 份，删除同日重复 %d 份", moved, removed)
+		logging.Info("config.backup", "Backup cleanup complete: Move %d  Copy, delete the same day. %d  Grandpa.", moved, removed)
 	}
 	return backups, nil
 }
@@ -221,5 +221,5 @@ func ensureDailyConfigBackup(p *paths.Paths, db *store.Store, configPath string,
 			return backup, true, nil
 		}
 	}
-	return model.ConfigBackup{}, false, fmt.Errorf("配置备份创建后未找到索引记录")
+	return model.ConfigBackup{}, false, fmt.Errorf("No index log found after configuration of backup created")
 }

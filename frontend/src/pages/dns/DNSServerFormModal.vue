@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import Modal from "@/components/ui/Modal.vue";
 
 interface ServerForm {
@@ -26,47 +27,57 @@ defineEmits<{ close: []; save: [] }>();
 <template>
   <Modal
     :open="true"
-    :title="form.id ? '编辑 DNS 服务器' : '新增 DNS 服务器'"
+    :title="
+      form.id ? translate('编辑 DNS 服务器') : translate('新增 DNS 服务器')
+    "
     size="lg"
     @close="$emit('close')"
   >
     <div class="grid gap-3 md:grid-cols-3">
       <label>Tag<input v-model="form.tag" /></label>
       <label
-        >类型<select v-model="form.server_type">
+        >{{ translate("类型")
+        }}<select v-model="form.server_type">
           <option v-for="item in types" :key="item">{{ item }}</option>
         </select></label
       >
-      <label>地址<input v-model="form.address" /></label>
+      <label>{{ translate("地址") }}<input v-model="form.address" /></label>
       <label>Address Resolver<input v-model="form.address_resolver" /></label>
       <label
         >Address Strategy<select v-model="form.address_strategy">
-          <option value="">留空</option>
+          <option value="">{{ translate("留空") }}</option>
           <option v-for="item in strategies" :key="item">{{ item }}</option>
         </select></label
       >
       <label
         >Strategy<select v-model="form.strategy">
-          <option value="">留空</option>
+          <option value="">{{ translate("留空") }}</option>
           <option v-for="item in strategies" :key="item">{{ item }}</option>
         </select></label
       >
       <label
         >Detour<select v-model="form.detour">
           <option v-for="item in detours" :key="item" :value="item">
-            {{ item || "默认出站" }}
+            {{ item || translate("默认出站") }}
           </option>
         </select></label
       >
       <label>Client Subnet<input v-model="form.client_subnet" /></label>
-      <label><input v-model="form.enabled" type="checkbox" />启用</label>
+      <label
+        ><input v-model="form.enabled" type="checkbox" />{{
+          translate("启用")
+        }}</label
+      >
     </div>
     <template #footer>
-      <button class="aw-action-button aw-action-neutral" @click="$emit('close')">
-        取消
+      <button
+        class="aw-action-button aw-action-neutral"
+        @click="$emit('close')"
+      >
+        {{ translate("取消") }}
       </button>
       <button class="aw-action-button aw-action-success" @click="$emit('save')">
-        保存
+        {{ translate("保存") }}
       </button>
     </template>
   </Modal>

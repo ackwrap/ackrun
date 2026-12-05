@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 // Clash API Client for sing-box
 import { authenticatedFetch } from "./apiAuth";
 
@@ -141,13 +142,13 @@ class ClashAPIClient {
 
     socket.onerror = (error) => {
       console.error("Traffic WebSocket error:", error);
-      this.trafficErrorCallback?.("实时流量连接失败");
+      this.trafficErrorCallback?.(translate("实时流量连接失败"));
     };
 
     socket.onclose = () => {
       if (this.trafficWS === socket) this.trafficWS = null;
       if (!this.trafficCallback) return;
-      this.trafficErrorCallback?.("实时流量已断开，正在重连");
+      this.trafficErrorCallback?.(translate("实时流量已断开，正在重连"));
       this.trafficReconnectTimer = window.setTimeout(() => {
         this.trafficReconnectTimer = null;
         if (this.trafficCallback) this.openTrafficSocket();
@@ -180,6 +181,34 @@ class ClashAPIClient {
       method: "PUT",
       body: JSON.stringify({ name }),
     });
+  }
+
+  async testProxyDelay(
+    name: string,
+    options?: { url?: string; timeout?: number; signal?: AbortSignal },
+  ): Promise<{ delay: number }> {
+    const params = new URLSearchParams();
+    if (options?.url) params.set("url", options.url);
+    if (options?.timeout) params.set("timeout", String(options.timeout));
+    const query = params.toString();
+    return this.request(
+      `/proxies/${encodeURIComponent(name)}/delay${query ? `?${query}` : ""}`,
+      { signal: options?.signal },
+    );
+  }
+
+  async testGroupDelay(
+    group: string,
+    options?: { url?: string; timeout?: number; signal?: AbortSignal },
+  ): Promise<Record<string, number>> {
+    const params = new URLSearchParams();
+    if (options?.url) params.set("url", options.url);
+    if (options?.timeout) params.set("timeout", String(options.timeout));
+    const query = params.toString();
+    return this.request(
+      `/group/${encodeURIComponent(group)}/delay${query ? `?${query}` : ""}`,
+      { signal: options?.signal },
+    );
   }
 
   // 获取连接列表

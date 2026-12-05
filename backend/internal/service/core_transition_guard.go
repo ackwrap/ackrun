@@ -7,7 +7,7 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
-var errTransitionProtectionUnsupported = errors.New("当前环境不支持自动重启防泄漏保护")
+var errTransitionProtectionUnsupported = errors.New("The current environment does not support automatic re-launching of leak protection")
 
 // The independent firewall table must outlive sing-box's own route/fw4 cleanup.
 // Callers hold lifecycleMu. Without a ready recovered core, it remains in place.
@@ -24,35 +24,25 @@ func (svc *SingboxService) ProtectForAppUpdate() error {
 	if !svc.IsRunning() {
 		return nil
 	}
-	return svc.protectCoreTransition()
+	return svc.protectCoreTransition(activeTUNState{})
 }
 
-func (svc *SingboxService) protectCoreTransition() error {
+func (svc *SingboxService) protectCoreTransition(candidate activeTUNState) error {
 	if svc.transitionGuard == nil {
 		return nil
 	}
-	protected := svc.runningTUN
-	sources := append([]string(nil), svc.runningDeviceIPs...)
-	configPath, exists, err := svc.paths.ActiveConfigPath()
-	if err != nil {
-		return err
-	}
-	if exists {
-		state, err := readActiveTUNState(configPath)
-		if err != nil {
-			return err
-		}
-		protected = protected || state.ManagesRoutes
-		sources = appendUniqueStrings(sources, state.DeviceDNSCIDRs...)
-	}
-	if !protected {
+	if !svc.runningTUN && !candidate.ManagesRoutes {
 		return nil
 	}
-	sources, err = svc.transitionDeviceSources(sources)
+	sources := appendUniqueStrings(append([]string(nil), svc.runningDeviceIPs...), candidate.DeviceDNSCIDRs...)
+	sources = appendUniqueStrings(sources, candidate.DeviceSources...)
+	sources, err := svc.transitionDeviceSources(sources)
 	if err != nil {
 		return err
 	}
-	fakeIPs, err := svc.deviceFakeIPCIDRs()
+	// Use loaded and preflighted ranges, not the active file which could have
+	// changed since preflight (or become invalid before daemon shutdown).
+	fakeIPs, err := svc.deviceFakeIPCIDRsFrom(nil, candidate.FakeIPCIDRs)
 	if err != nil {
 		return err
 	}
@@ -67,12 +57,12 @@ func (svc *SingboxService) protectCoreTransition() error {
 				return checkErr
 			}
 			if !required {
-				logging.Info("core.network_guard.skip", "跳过当前环境不支持的临时防泄漏保护，继续核心操作（不保证切换期间阻断）: %v", err)
+				logging.Info("core.network_guard.skip", "Skip interim leak protection not supported by the current environment and continue core operations (no guaranteed cut-off during switching): %v", err)
 				return nil
 			}
 		}
-		logging.Error("core.network_guard", "无法启用防泄漏保护，取消停止核心: %v", err)
-		return fmt.Errorf("启用重启防泄漏保护失败，核心未停止: %w", err)
+		logging.Error("core.network_guard", "Unable to activate leak protection and cancel core: %v", err)
+		return fmt.Errorf("Enabled to restart leak protection failed, core not stopped: %w", err)
 	}
 	return nil
 }
@@ -95,13 +85,6 @@ func (svc *SingboxService) requiresDeviceProtection() (bool, error) {
 }
 
 func (svc *SingboxService) transitionDeviceSources(sources []string) ([]string, error) {
-	if svc.store != nil {
-		rules, err := enabledDeviceRules(svc.store)
-		if err != nil {
-			return nil, err
-		}
-		sources = appendUniqueStrings(sources, deviceRuleCIDRs(rules)...)
-	}
 	if svc.deviceProtection != nil {
 		previous, err := svc.deviceProtection.Sources()
 		if err != nil {
@@ -120,8 +103,8 @@ func (svc *SingboxService) releaseCoreTransition() error {
 		return nil
 	}
 	if err := svc.transitionGuard.Disable(); err != nil {
-		logging.Error("core.network_guard", "核心已就绪，但解除防泄漏保护失败: %v", err)
-		return fmt.Errorf("解除重启防泄漏保护失败: %w", err)
+		logging.Error("core.network_guard", "The core is ready, but the leak protection has failed: %v", err)
+		return fmt.Errorf("Unable to restart leak protection: %w", err)
 	}
 	return nil
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   CheckCircle2,
@@ -45,25 +46,29 @@ const statusTone = computed(() => {
   if (checkError.value || status.value?.update_error) return "error";
   if (!status.value) return "neutral";
   if (installing.value || status.value.updating) return "warning";
-  if (!checked.value) return "neutral";
-  return status.value.update_available ? "warning" : "success";
+  return checked.value && status.value.update_available ? "warning" : "neutral";
 });
 
 const statusLabel = computed(() => {
-  if (checking.value) return "正在检查";
-  if (checkError.value) return "检查失败";
-  if (status.value?.update_error) return "安装失败";
-  if (!status.value) return "尚未检查";
-  if (installing.value || status.value.updating) return "正在安装";
-  if (!checked.value) return "尚未检查";
-  return status.value.update_available ? "发现新版本" : "已是最新版本";
+  if (checking.value) return translate("正在检查");
+  if (checkError.value) return translate("检查失败");
+  if (status.value?.update_error) return translate("安装失败");
+  if (!status.value) return translate("尚未检查");
+  if (installing.value || status.value.updating) return translate("正在安装");
+  if (!checked.value) return translate("尚未检查");
+  if (!status.value.update_available) return translate("检查完成");
+  return status.value.can_install
+    ? translate("发现新版本")
+    : translate("不可在线安装");
 });
 const busy = computed(() => installing.value || !!status.value?.updating);
 watch(busy, (value) => emit("busy", value), { immediate: true });
 
 function formatPublishedAt(value?: string) {
   if (!value) return "--";
-  return new Date(value).toLocaleString(undefined, { hourCycle: "h23" });
+  return new Date(value).toLocaleString(displayLocale.value, {
+    hourCycle: "h23",
+  });
 }
 
 async function loadSettings() {
@@ -72,7 +77,7 @@ async function loadSettings() {
     acceleration.value = settings.acceleration || "";
     customMirror.value = settings.custom_mirror_url || "";
   } catch (cause: any) {
-    emit("notify", `加载更新设置失败: ${cause.message}`, "error");
+    emit("notify", translate("加载更新设置失败: {0}", cause.message), "error");
   }
 }
 
@@ -82,9 +87,9 @@ async function saveSettings() {
       acceleration: acceleration.value,
       custom_mirror_url: customMirror.value,
     });
-    emit("notify", "更新代理设置已保存", "success");
+    emit("notify", translate("更新代理设置已保存"), "success");
   } catch (cause: any) {
-    emit("notify", `保存失败: ${cause.message}`, "error");
+    emit("notify", translate("保存失败: {0}", cause.message), "error");
   }
 }
 
@@ -102,7 +107,7 @@ async function checkUpdate() {
     if (disposed) return;
     checked.value = true;
     checkError.value = cause.message;
-    emit("notify", `检查更新失败: ${cause.message}`, "error");
+    emit("notify", translate("检查更新失败: {0}", cause.message), "error");
   } finally {
     checking.value = false;
   }
@@ -112,6 +117,7 @@ async function installUpdate() {
   if (
     busy.value ||
     props.disabled ||
+    checkError.value ||
     !status.value?.update_available ||
     !status.value.can_install
   )
@@ -122,7 +128,7 @@ async function installUpdate() {
   if (status.value) {
     status.value = {
       ...status.value,
-      message: "正在准备更新",
+      message: translate("正在准备更新"),
       update_error: undefined,
       install_log: undefined,
     };
@@ -133,7 +139,7 @@ async function installUpdate() {
     const result = await api.installAppUpdate();
     if (generation !== installPollGeneration) return;
     stopInstallPolling();
-    emit("notify", result.message, "success");
+    emit("notify", result.message, "info");
     await waitForInstalledVersion(result.version, generation);
   } catch (cause: any) {
     if (generation !== installPollGeneration) return;
@@ -145,8 +151,16 @@ async function installUpdate() {
     } catch {
       // Keep the original install error when the API is unavailable.
     }
-    emit("notify", `安装更新失败: ${cause.message}`, "error");
     installing.value = false;
+    if (status.value?.updating) {
+      startInstallPolling(generation);
+      emit("notify", translate("后端仍在安装更新，请等待结果"), "info");
+    } else {
+      const detail = status.value?.update_error || cause.message;
+      if (status.value)
+        status.value = { ...status.value, update_error: detail };
+      emit("notify", translate("安装更新失败: {0}", detail), "error");
+    }
   }
 }
 
@@ -208,10 +222,14 @@ async function waitForInstalledVersion(version: string, generation: number) {
       applyInstallStatus(current);
       if (current.update_error) {
         installing.value = false;
-        emit("notify", `安装更新失败: ${current.update_error}`, "error");
+        emit(
+          "notify",
+          translate("安装更新失败: {0}", current.update_error),
+          "error",
+        );
         return;
       }
-      if (current.current_version === version) {
+      if (!current.updating && current.current_version === version) {
         window.location.reload();
         return;
       }
@@ -220,7 +238,12 @@ async function waitForInstalledVersion(version: string, generation: number) {
     }
   }
   installing.value = false;
-  emit("notify", "更新安装仍在进行，请稍后手动刷新页面查看版本", "info");
+  if (status.value?.updating) startInstallPolling(generation);
+  emit(
+    "notify",
+    translate("尚未确认新版本已启动，请稍后手动刷新页面查看版本"),
+    "info",
+  );
 }
 
 onMounted(async () => {
@@ -263,18 +286,21 @@ onUnmounted(() => {
             </div>
             <div>
               <h2 class="text-base font-semibold">
-                {{ compact ? "Ackrun" : "Ackwrap WebUI 更新" }}
+                {{ translate("Ackwrap 更新") }}
               </h2>
               <p class="mt-1 text-xs text-[var(--text-secondary)]">
-                WebUI 与后端打包为同一个 OpenWrt IPK，更新后自动重启管理服务。
+                {{
+                  translate(
+                    "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。",
+                  )
+                }}
               </p>
             </div>
           </div>
           <span
+            role="status"
             class="rounded-full px-3 py-1 text-xs font-medium"
             :class="{
-              'bg-[var(--color-success-bg)] text-[var(--color-success)]':
-                statusTone === 'success',
               'bg-[var(--color-warning-bg)] text-[var(--color-warning)]':
                 statusTone === 'warning',
               'bg-[var(--color-error-bg)] text-[var(--color-error)]':
@@ -291,7 +317,9 @@ onUnmounted(() => {
           <div
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-page)] p-4"
           >
-            <p class="text-xs text-[var(--text-tertiary)]">当前版本</p>
+            <p class="text-xs text-[var(--text-tertiary)]">
+              {{ translate("当前版本") }}
+            </p>
             <p class="mt-2 font-mono text-xl font-semibold">
               v{{ status?.current_version || "--" }}
             </p>
@@ -299,14 +327,16 @@ onUnmounted(() => {
               {{
                 status
                   ? `${status.platform} / ${status.architecture}`
-                  : "等待检查"
+                  : translate("等待检查")
               }}
             </p>
           </div>
           <div
             class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-page)] p-4"
           >
-            <p class="text-xs text-[var(--text-tertiary)]">最新版本</p>
+            <p class="text-xs text-[var(--text-tertiary)]">
+              {{ translate("最新版本") }}
+            </p>
             <p
               class="mt-2 font-mono text-xl font-semibold text-[var(--color-primary)]"
             >
@@ -318,16 +348,6 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <p
-          v-if="compact && checked && !checking && !checkError && !busy"
-          class="mt-4 text-sm text-[var(--text-secondary)]"
-        >
-          {{
-            status?.update_available
-              ? "发现 Ackrun 新版本，是否安装更新？"
-              : "Ackrun 已是最新版本。"
-          }}
-        </p>
         <div
           v-if="checkError || status?.update_error || status?.message"
           class="mt-4 rounded-[var(--radius-md)] p-3 text-xs"
@@ -347,7 +367,7 @@ onUnmounted(() => {
           <div
             class="border-b border-[var(--border-default)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)]"
           >
-            安装日志
+            {{ translate("安装日志") }}
           </div>
           <pre
             class="max-h-52 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs leading-5 text-[var(--text-secondary)]"
@@ -361,17 +381,17 @@ onUnmounted(() => {
             @click="checkUpdate"
           >
             <template #icon><RefreshCw :size="14" /></template>
-            {{ checked ? "重新检查" : "检查更新" }}
+            {{ checked ? translate("重新检查") : translate("检查更新") }}
           </Button>
           <Button
-            v-if="status?.update_available && !status?.updating"
+            v-if="!checkError && status?.update_available && !status?.updating"
             variant="primary"
             :disabled="disabled || checking || busy || !status.can_install"
             :loading="installing"
             @click="confirmOpen = true"
           >
             <template #icon><Download :size="14" /></template>
-            更新到 v{{ status.latest_version }}
+            {{ translate("更新到 v") }}{{ status.latest_version }}
           </Button>
           <a
             v-if="status?.release_url"
@@ -380,7 +400,7 @@ onUnmounted(() => {
             rel="noreferrer"
             class="focus-ring inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-lg)] px-3 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-sidebar-hover)]"
           >
-            <ExternalLink :size="14" />查看发布说明
+            <ExternalLink :size="14" />{{ translate("查看发布说明") }}
           </a>
         </div>
       </div>
@@ -389,21 +409,21 @@ onUnmounted(() => {
     <section v-if="!compact" :class="panel" class="flex flex-col">
       <div class="mb-4 flex items-center gap-2">
         <Download :size="18" class="text-[var(--color-primary)]" />
-        <h2 class="font-semibold">更新设置</h2>
+        <h2 class="font-semibold">{{ translate("更新设置") }}</h2>
       </div>
       <div class="flex flex-1 flex-col gap-4">
         <label class="block text-sm">
-          下载加速
+          {{ translate("下载加速") }}
           <select v-model="acceleration" :class="input">
-            <option value="">无加速（直连）</option>
+            <option value="">{{ translate("无加速（直连）") }}</option>
             <option value="ghproxy">https://gh-proxy.com/</option>
             <option value="ghproxy_vip">https://ghproxy.vip/</option>
             <option value="ghfast">https://ghfast.top/</option>
-            <option value="custom">自定义镜像</option>
+            <option value="custom">{{ translate("自定义镜像") }}</option>
           </select>
         </label>
         <label v-if="acceleration === 'custom'" class="block text-sm">
-          自定义镜像 URL
+          {{ translate("自定义镜像 URL") }}
           <input v-model="customMirror" :class="input" />
         </label>
         <div
@@ -412,13 +432,16 @@ onUnmounted(() => {
           <div class="flex gap-2">
             <CheckCircle2 :size="15" class="mt-0.5 shrink-0" />
             <span>
-              版本检查直接访问 GitHub API；下载 IPK
-              使用这里配置的代理。启用代理后不会回退直连。
+              {{
+                translate(
+                  "版本检查直接访问 GitHub API；下载 IPK 使用这里配置的代理。启用代理后不会回退直连。",
+                )
+              }}
             </span>
           </div>
         </div>
         <Button class="mt-auto self-start" size="sm" @click="saveSettings">
-          保存更新设置
+          {{ translate("保存更新设置") }}
         </Button>
       </div>
     </section>
@@ -426,9 +449,14 @@ onUnmounted(() => {
 
   <ConfirmDialog
     :open="confirmOpen"
-    :title="compact ? '安装 Ackrun 更新' : '安装 Ackwrap 更新'"
-    :message="`将下载并安装 v${status?.latest_version || ''}。管理服务会短暂重启；如果核心当前正在运行，更新后会自动恢复。`"
-    confirm-text="开始更新"
+    :title="translate('安装 Ackwrap 更新')"
+    :message="
+      translate(
+        '将下载并安装 Ackwrap v{0}。管理服务会短暂重启；如果核心当前正在运行，更新后会尝试恢复。',
+        status?.latest_version || '',
+      )
+    "
+    :confirm-text="translate('开始更新')"
     :above-modal="compact"
     @confirm="installUpdate"
     @cancel="confirmOpen = false"

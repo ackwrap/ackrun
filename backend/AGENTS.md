@@ -68,14 +68,15 @@ are defined by the source. Read only the implementation relevant to the task.
   cache first and fetches upstream when absent; upstream requests honor `use_proxy`.
   Infer auto format from URL suffix and convert Clash YAML `payload`/`rules`,
   classical lines, plain domains and CIDRs through the existing converter.
-- Generated remote rule sets use the local cache/conversion endpoint. Keep its
-  direct HTTP client routing and version-specific schema handling; consult current
-  code before adding removed fields such as `download_detour`.
+- Generated subscription and remote Geo rule sets read the same content service
+  as the authenticated download endpoints, without HTTP inside Ackwrap. Preserve
+  caching, refresh and legacy managed config support; third-party remote rule sets
+  keep their own HTTP client and version-specific schema.
 - Rule subscription creation and URL/format/proxy changes trigger async sync.
   Maintain manual and daily/weekly sync for rule subscriptions and Geo assets,
   including observable failures. Geo assets use `Paths.GeoDir`.
-- Write generated configs to a temporary file, run the selected core's
-  `sing-box check -c <temporary-config>` and replace the active file only on
+- Write generated configs to a temporary file and validate them with the linked
+  sing-box library without starting listeners. Replace the active file only on
   success. A failure must preserve the working config and reach the caller/UI.
 - Preserve process and enabled-node direct bypass rules ahead of user rules,
   with process lookup enabled, to prevent TUN/global proxy loops. Match node
@@ -84,7 +85,7 @@ are defined by the source. Read only the implementation relevant to the task.
   DNS and ICMP. While device policies are active, do not add node IPs to global
   TUN destination exclusions; ordinary sources use the pre-match bypass instead.
 - Diagnose `unknown outbound type` against the actual binary version/build tags,
-  wrapper patch stack, upstream `constant/`, `option/`, `include/` registration
+  [linked patch stack](../core/patches/series), upstream `constant/`, `option/`, `include/` registration
   and Ackwrap's generator/tests. Core support and standalone node support differ.
   Do not invent an unsupported-protocol list or silently skip a protocol merely
   because it is called third-party; use version-matched official documentation
@@ -96,3 +97,5 @@ Follow the [root verification matrix](../AGENTS.md#validation). Choose focused t
 for changed contracts, especially sync failure preserving nodes, UID inheritance,
 migrations preserving data, and invalid configuration preserving the active file.
 Exercise only the cases affected by the task; this is not an additional full-suite gate.
+Use `python scripts/embedded-core.py <build|test|vet> ./...` in `backend/` to run
+Go against the pinned patch stack; see [embedded core](EMBEDDED-CORE.md).

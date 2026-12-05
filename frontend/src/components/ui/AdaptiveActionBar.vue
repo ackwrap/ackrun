@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 import { ChevronDown, MoreHorizontal } from "lucide-vue-next";
 import { useAdaptiveActions } from "@/composables/useAdaptiveActions";
@@ -30,8 +31,8 @@ const { actionsCollapsed, actionsOpen, chooseAction } = useAdaptiveActions(
       class="aw-action-button w-8 !px-0"
       :aria-expanded="actionsOpen"
       :aria-controls="id"
-      :aria-label="`${actionsOpen ? '收起' : '展开'}${label}`"
-      :title="`${actionsOpen ? '收起' : '展开'}${label}`"
+      :aria-label="`${actionsOpen ? translate('收起') : translate('展开')}${label}`"
+      :title="`${actionsOpen ? translate('收起') : translate('展开')}${label}`"
       @click="actionsOpen = !actionsOpen"
     >
       <ChevronDown v-if="actionsOpen" :size="16" />

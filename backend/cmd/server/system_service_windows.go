@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/windows/svc"
+)
+
+const windowsServiceName = "Ackwrap"
+
+func runSystemService(ctx context.Context) error {
+	// Keep service startup and shutdown errors available outside the console.
+	if err := os.MkdirAll(serviceDataDir(), 0700); err != nil {
+		return err
+	}
+	output, err := os.OpenFile(filepath.Join(serviceDataDir(), "service.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	defer output.Close()
+	logger := log.New(output, "", log.LstdFlags)
+	return svc.Run(windowsServiceName, &serviceHandler{ctx: ctx, logError: logger.Printf})
+}
+
+type serviceHandler struct {
+	ctx      context.Context
+	logError func(string, ...any)
+}
+
+func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, updates chan<- svc.Status) (bool, uint32) {
+	ctx, cancel := context.WithCancel(handler.ctx)
+	defer cancel()
+	status := svc.Status{State: svc.StartPending, CheckPoint: 1, WaitHint: 10000}
+	updates <- status
+
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- startManagedBackend(ctx, func() { close(ready) })
+	}()
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-ready:
+			ready = nil
+			if status.State != svc.StopPending {
+				status = svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+				updates <- status
+			}
+		case request, ok := <-requests:
+			if !ok {
+				requests = nil
+				cancel()
+				continue
+			}
+			switch request.Cmd {
+			case svc.Interrogate:
+				updates <- status
+			case svc.Stop, svc.Shutdown:
+				status = svc.Status{State: svc.StopPending, CheckPoint: 1, WaitHint: 10000}
+				updates <- status
+				cancel()
+			}
+		case <-tick.C:
+			if status.State != svc.Running {
+				status.CheckPoint++
+				updates <- status
+			}
+		case err := <-done:
+			if err != nil {
+				handler.logError("server stopped: %v", err)
+				return true, 1
+			}
+			return false, 0
+		}
+	}
+}

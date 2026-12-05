@@ -94,7 +94,7 @@ func (s *Store) ClaimRouteRuleSubscriptionSync(id int64, progress float64) (*mod
 
 // ResetInterruptedRouteRuleSubscriptionSyncs clears jobs that could not survive a process restart.
 func (s *Store) ResetInterruptedRouteRuleSubscriptionSyncs() error {
-	_, err := s.db.Exec(`UPDATE route_rule_subscriptions SET sync_status = 'failed', sync_progress = 0, sync_error = '同步被服务重启中断' WHERE sync_status = 'syncing'`)
+	_, err := s.db.Exec(`UPDATE route_rule_subscriptions SET sync_status = 'failed', sync_progress = 0, sync_error = 'Sync interrupted by a service restart' WHERE sync_status = 'syncing'`)
 	return err
 }
 

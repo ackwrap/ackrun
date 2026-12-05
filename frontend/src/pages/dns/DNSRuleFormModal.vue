@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed } from "vue";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -45,26 +46,34 @@ const valuePlaceholder = computed(() => {
 
 const valueHelp = computed(() => {
   if (props.form.condition_type === "geosite")
-    return "每行一个 GeoSite 分类名；保存后生成配置时自动转换为 geosite-* rule_set。";
+    return translate(
+      "每行一个 GeoSite 分类名；保存后生成配置时自动转换为 geosite-* rule_set。",
+    );
   if (props.form.condition_type === "rule_set")
-    return "每行一个 rule_set tag，例如 geosite-cn；该规则集必须已配置。";
-  return "每行一个值。";
+    return translate(
+      "每行一个 rule_set tag，例如 geosite-cn；该规则集必须已配置。",
+    );
+  return translate("每行一个值。");
 });
 </script>
 
 <template>
   <Modal
     :open="true"
-    :title="form.id ? '编辑 DNS 规则' : '新增 DNS 规则'"
+    :title="form.id ? translate('编辑 DNS 规则') : translate('新增 DNS 规则')"
     size="lg"
     :closable="!saving"
     @close="$emit('close')"
   >
     <div class="grid gap-4 md:grid-cols-2">
       <label class="text-sm text-[var(--text-secondary)]">
-        匹配条件
+        {{ translate("匹配条件") }}
         <select v-model="form.condition_type" class="aw-input mt-1 w-full">
-          <option v-for="condition in conditions" :key="condition" :value="condition">
+          <option
+            v-for="condition in conditions"
+            :key="condition"
+            :value="condition"
+          >
             {{ condition }}
           </option>
         </select>
@@ -72,14 +81,18 @@ const valueHelp = computed(() => {
       <label class="text-sm text-[var(--text-secondary)]">
         DNS Server
         <select v-model="form.server" class="aw-input mt-1 w-full">
-          <option value="">请选择 Server</option>
-          <option v-for="server in servers" :key="server.tag" :value="server.tag">
+          <option value="">{{ translate("请选择 Server") }}</option>
+          <option
+            v-for="server in servers"
+            :key="server.tag"
+            :value="server.tag"
+          >
             {{ server.tag }}
           </option>
         </select>
       </label>
       <label class="text-sm text-[var(--text-secondary)] md:col-span-2">
-        匹配值
+        {{ translate("匹配值") }}
         <textarea
           v-model="form.values"
           rows="6"
@@ -97,7 +110,7 @@ const valueHelp = computed(() => {
           type="number"
           min="0"
           class="aw-input mt-1 w-full"
-          placeholder="0 表示不改写"
+          :placeholder="translate('0 表示不改写')"
         />
       </label>
       <label class="text-sm text-[var(--text-secondary)]">
@@ -105,7 +118,7 @@ const valueHelp = computed(() => {
         <input
           v-model="form.client_subnet"
           class="aw-input mt-1 w-full"
-          placeholder="例如 203.0.113.0/24，可留空"
+          :placeholder="translate('例如 203.0.113.0/24，可留空')"
         />
       </label>
     </div>
@@ -114,16 +127,20 @@ const valueHelp = computed(() => {
     >
       <label class="inline-flex items-center gap-2 text-sm">
         <input v-model="form.enabled" type="checkbox" />
-        启用规则
+        {{ translate("启用规则") }}
       </label>
       <label class="inline-flex items-center gap-2 text-sm">
         <input v-model="form.disable_cache" type="checkbox" />
-        禁用此规则的 DNS 缓存
+        {{ translate("禁用此规则的 DNS 缓存") }}
       </label>
     </div>
     <template #footer>
-      <Button :disabled="saving" @click="$emit('close')">取消</Button>
-      <Button variant="primary" :loading="saving" @click="$emit('save')">保存</Button>
+      <Button :disabled="saving" @click="$emit('close')">{{
+        translate("取消")
+      }}</Button>
+      <Button variant="primary" :loading="saving" @click="$emit('save')">{{
+        translate("保存")
+      }}</Button>
     </template>
   </Modal>
 </template>

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
@@ -23,13 +24,13 @@ func NewConfigGeneratorHandler(service *service.ConfigGeneratorService) *ConfigG
 func (h *ConfigGeneratorHandler) Generate(c *gin.Context) {
 	var req model.ConfigGenerateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
 		return
 	}
 
 	result, err := h.service.Generate(&req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GENERATE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GENERATE_FAILED", Message: err.Error()}})
 		return
 	}
 
@@ -39,7 +40,7 @@ func (h *ConfigGeneratorHandler) Generate(c *gin.Context) {
 func (h *ConfigGeneratorHandler) GetGenerateRequest(c *gin.Context) {
 	request, err := h.service.GetGenerateRequest()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CONFIG_GENERATE_SETTINGS_ERROR", Message: err.Error()},
 		})
 		return
@@ -53,7 +54,7 @@ func (h *ConfigGeneratorHandler) Preview(c *gin.Context) {
 
 	config, err := h.service.Preview(defaultOutbound)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "PREVIEW_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "PREVIEW_FAILED", Message: err.Error()}})
 		return
 	}
 
@@ -64,18 +65,18 @@ func (h *ConfigGeneratorHandler) Preview(c *gin.Context) {
 func (h *ConfigGeneratorHandler) Apply(c *gin.Context) {
 	var req model.ConfigApplyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_REQUEST", Message: err.Error()}})
 		return
 	}
 
 	if err := h.service.Apply(req.FileName); err != nil {
 		if errors.Is(err, service.ErrInvalidConfigFileName) {
-			c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_CONFIG_FILE_NAME", Message: err.Error()}})
+			apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "INVALID_CONFIG_FILE_NAME", Message: err.Error()}})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "APPLY_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "APPLY_FAILED", Message: err.Error()}})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "配置已应用"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "Candidate configuration saved. Reload to replace the applied configuration"})
 }

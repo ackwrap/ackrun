@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -112,12 +111,17 @@ func TestMigrateManagedConfigRemovesLegacyUpdateProxy(t *testing.T) {
 		t.Fatalf("custom mixed port changed to %d", port)
 	}
 	rules := config["route"].(map[string]interface{})["rules"].([]interface{})
-	if len(rules) != 1 {
+	if len(rules) != 2 {
 		t.Fatalf("legacy update proxy route remains: %+v", rules)
 	}
 	processRule := rules[0].(map[string]interface{})
-	if !stringListContains(processRule["inbound"], "tun-in") {
+	if !stringListContains(processRule["inbound"], "tun-in") ||
+		stringListContains(processRule["process_name"], "sing-box") {
 		t.Fatalf("process bypass rule is not limited to tun-in: %+v", processRule)
+	}
+	other := rules[1].(map[string]interface{})
+	if !stringListContains(other["process_name"], "sing-box") || other["inbound"] != nil {
+		t.Fatalf("standalone process was reclassified as Ackwrap: %+v", other)
 	}
 
 	secondResult, secondMigrated, err := migrateManagedConfigData(result)
@@ -524,13 +528,43 @@ func TestMigrateAckwrapProcessBypassPreservesKernelBypassPriority(t *testing.T) 
 	}
 }
 
+func TestMigrateAckwrapProcessBypassKeepsDevicePolicyFirst(t *testing.T) {
+	deviceDNS := map[string]interface{}{
+		"inbound": deviceDNSInboundTag, "source_ip_cidr": []interface{}{"192.0.2.20/32"}, "action": "hijack-dns",
+	}
+	deviceRoute := map[string]interface{}{
+		"source_ip_cidr": []interface{}{"192.0.2.20/32"}, "action": "route", "outbound": "device-policy",
+	}
+	bypass := map[string]interface{}{
+		"process_name": []interface{}{"ackwrap"}, "inbound": []interface{}{"tun-in"}, "action": "bypass",
+	}
+	dns := map[string]interface{}{"port": float64(53), "action": "hijack-dns"}
+	sniff := map[string]interface{}{"action": "sniff"}
+	custom := map[string]interface{}{
+		"process_name": []interface{}{"sing-box"}, "inbound": []interface{}{"tun-in"}, "action": "route", "outbound": "direct",
+	}
+	conditional := map[string]interface{}{
+		"process_name": []interface{}{"ackwrap"}, "inbound": []interface{}{"tun-in"},
+		"source_ip_cidr": []interface{}{"192.0.2.30/32"}, "action": "route", "outbound": "direct",
+	}
+	want := []interface{}{deviceDNS, deviceRoute, dns, bypass, sniff, custom, conditional}
+	got, migrated := migrateAckwrapProcessBypassRules([]interface{}{deviceDNS, deviceRoute, sniff, dns, bypass, custom, conditional})
+	if migrated != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrated=%d; protected or custom process rules moved: %+v", migrated, got)
+	}
+	got, migrated = migrateAckwrapProcessBypassRules(got)
+	if migrated != 0 || !reflect.DeepEqual(got, want) {
+		t.Fatal("compatibility check modified rules already in a safe order")
+	}
+}
+
 func TestMigrateAckwrapTUNInboundsAddsMissingDefaultsAndPreservesExplicitSettings(t *testing.T) {
 	inbounds := []interface{}{
 		map[string]interface{}{"type": "tun", "tag": "tun-in", "interface_name": "tun0", "address": []string{defaultTUNIPv4Address}},
 		map[string]interface{}{"type": "tun", "tag": "tun-in", "address": []string{"10.0.0.1/30"}, "auto_route": false, "strict_route": false, "auto_redirect": false},
 		map[string]interface{}{"type": "mixed"},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, true); migrated != 7 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "linux"); migrated != 7 {
 		t.Fatalf("migrated = %d, want 7", migrated)
 	}
 	first := inbounds[0].(map[string]interface{})
@@ -559,7 +593,7 @@ func TestMigrateAckwrapTUNInboundsAddsOutputMarkForExplicitAutoRedirect(t *testi
 			"auto_redirect": true,
 		},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, true); migrated != 1 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "linux"); migrated != 1 {
 		t.Fatalf("migrated = %d, want output mark only", migrated)
 	}
 	inbound := inbounds[0].(map[string]interface{})
@@ -582,7 +616,7 @@ func TestMigrateAckwrapTUNInboundsRecognizesLegacyDefaultAddress(t *testing.T) {
 	if !isAckwrapManagedConfig(map[string]interface{}{}, inbounds, map[string]interface{}{}) {
 		t.Fatal("legacy default TUN address was not recognized as Ackwrap-managed")
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 3 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 3 {
 		t.Fatalf("legacy TUN migrated fields = %d, want IPv6 address and link-local exclusions", migrated)
 	}
 	if !stringListContains(inbounds[0].(map[string]interface{})["address"], defaultTUNIPv6Address) {
@@ -607,7 +641,7 @@ func TestMigrateAckwrapTUNInboundsReplacesPreviousDefaults(t *testing.T) {
 	if !isAckwrapManagedConfig(map[string]interface{}{}, inbounds, map[string]interface{}{}) {
 		t.Fatal("previous default TUN address was not recognized as Ackwrap-managed")
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 3 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 3 {
 		t.Fatalf("previous TUN migrated fields = %d, want address replacement and link-local exclusions", migrated)
 	}
 	addresses := inbounds[0].(map[string]interface{})["address"]
@@ -632,7 +666,7 @@ func TestMigrateAckwrapTUNInboundsPreservesCustomAddresses(t *testing.T) {
 			"strict_route":   true,
 		},
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 2 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 2 {
 		t.Fatalf("custom TUN migrated fields = %d, want link-local exclusions only", migrated)
 	}
 	addresses := inbounds[0].(map[string]interface{})["address"]
@@ -655,7 +689,7 @@ func TestMigrateAckwrapTUNInboundsDeduplicatesRouteExclusions(t *testing.T) {
 		"route_exclude_address": []interface{}{"10.0.0.0/8", "10.0.0.0/8", defaultTUNIPv6LinkLocal, defaultTUNIPv6LinkLocal},
 	}
 	inbounds := []interface{}{inbound}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 2 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 2 {
 		t.Fatalf("migrated = %d, want deduplication and missing IPv4 link-local exclusion", migrated)
 	}
 	for _, address := range []string{"10.0.0.0/8", defaultTUNIPv4LinkLocal, defaultTUNIPv6LinkLocal} {
@@ -663,7 +697,7 @@ func TestMigrateAckwrapTUNInboundsDeduplicatesRouteExclusions(t *testing.T) {
 			t.Fatalf("route exclusion %s was not normalized: %+v", address, inbound["route_exclude_address"])
 		}
 	}
-	if migrated := migrateAckwrapTUNInbounds(inbounds, false); migrated != 0 {
+	if migrated := migrateAckwrapTUNInbounds(inbounds, "windows"); migrated != 0 {
 		t.Fatalf("second migration changed normalized exclusions: %d", migrated)
 	}
 }
@@ -785,25 +819,6 @@ func TestMigrateCompatibilityProtectsUnchangedConfig(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0600 {
 		t.Fatalf("config mode = %o, want 600", mode)
-	}
-}
-
-func TestMigrateInternalRuleSetAccessTokenData(t *testing.T) {
-	data := []byte(`{"route":{"rule_set":[
-		{"type":"remote","url":"http://127.0.0.1:8080/api/v1/rules/subscriptions/1/content"},
-		{"type":"remote","url":"http://127.0.0.1:8080/api/v1/rules/geo/rule-sets/geosite-google/content?access_token=old"},
-		{"type":"remote","url":"https://example.com/rules.srs"}
-	]}}`)
-	migrated, count, err := migrateInternalRuleSetAccessTokenData(data, "http://127.0.0.1:9090", "new token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("migrated count = %d, want 2", count)
-	}
-	text := string(migrated)
-	if strings.Count(text, "access_token=new+token") != 2 || !strings.Contains(text, "127.0.0.1:9090") || !strings.Contains(text, "https://example.com/rules.srs") {
-		t.Fatalf("unexpected migrated config: %s", text)
 	}
 }
 

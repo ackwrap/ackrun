@@ -19,10 +19,10 @@ func migrateDevelopmentConfigData(data []byte, version string) ([]byte, int, err
 	}
 	var config map[string]interface{}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, 0, fmt.Errorf("解析配置失败: %w", err)
+		return nil, 0, fmt.Errorf("Parsing configuration failed: %w", err)
 	}
 	if config == nil {
-		return nil, 0, fmt.Errorf("活动配置必须是 JSON 对象，不能为 null")
+		return nil, 0, fmt.Errorf("The active configuration must be a JSON object, not a nuld")
 	}
 	migrated := 0
 	inbounds, _ := config["inbounds"].([]interface{})
@@ -96,7 +96,7 @@ func removeInactiveCoreOption(options map[string]interface{}, field, location, v
 
 func unsupportedCoreOption(location, version string) error {
 	// Report the field path, never the tag or connection value.
-	return fmt.Errorf("核心 %s 不支持 %s（1.15 开发版选项），请明确调整该设置后重试；不会自动改变其行为", version, location)
+	return fmt.Errorf("Core %s Unsupported %s (1.15 developer option), retry after explicitly adjusting this setting; it does not automatically change its behaviour", version, location)
 }
 
 func migrateCoreCompatibilityData(data []byte, version string) ([]byte, int, error) {

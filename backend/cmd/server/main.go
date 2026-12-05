@@ -37,17 +37,17 @@ func loadServerConfig() (serverConfig, error) {
 
 	host, port, err := net.SplitHostPort(config.ListenAddr)
 	if err != nil || port == "" {
-		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR 必须是 host:port 格式: %q", config.ListenAddr)
+		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR must use the host:port format: %q", config.ListenAddr)
 	}
 	if host == "localhost" {
 		return config, nil
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return serverConfig{}, fmt.Errorf("ACKWRAP_LISTEN_ADDR 主机必须是 IP 地址或 localhost: %q", host)
+		return serverConfig{}, fmt.Errorf("The host in ACKWRAP_LISTEN_ADDR must be an IP address or localhost: %q", host)
 	}
 	if !ip.IsLoopback() && config.APIToken == "" {
-		return serverConfig{}, errors.New("非回环地址监听必须设置 ACKWRAP_API_TOKEN")
+		return serverConfig{}, errors.New("Set ACKWRAP_API_TOKEN to listen on a non-loopback address")
 	}
 	return config, nil
 }
@@ -57,20 +57,20 @@ func main() {
 		force := len(os.Args) == 3 && (os.Args[2] == "--force" || os.Args[2] == "--force-reset")
 		reset := len(os.Args) == 3 && os.Args[2] == "--force-reset"
 		if len(os.Args) != 2 && !force {
-			fmt.Fprintln(os.Stderr, "用法：ackwrap network-repair [--force | --force-reset]")
+			fmt.Fprintln(os.Stderr, "Usage: ackwrap network-repair [--force | --force-reset]")
 			os.Exit(1)
 		}
 		var message string
 		var err error
-		action := "网络修复"
+		action := "Network repair"
 		if reset {
-			action = "强制重置"
+			action = "Forced reset"
 			message, err = service.ResetNetwork(paths.Default())
 		} else {
 			message, err = service.RepairNetwork(paths.Default(), force)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s失败：%s\n", action, strings.Join(strings.Fields(err.Error()), " "))
+			fmt.Fprintf(os.Stderr, "%s Failed:%s", action, strings.Join(strings.Fields(err.Error()), " "))
 			if errors.Is(err, service.ErrNetworkRepairCoreRunning) {
 				os.Exit(2)
 			}
@@ -79,19 +79,31 @@ func main() {
 		fmt.Println(message)
 		return
 	}
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "service-token":
+		err = printServiceToken()
+	case len(os.Args) == 2 && os.Args[1] == "--system-service":
+		err = runSystemService(ctx)
+	case len(os.Args) == 2 && (os.Args[1] == "service-install" ||
+		os.Args[1] == "service-stop" || os.Args[1] == "service-remove"):
+		err = manageSystemService(os.Args[1])
+	default:
+		var config serverConfig
+		config, err = loadServerConfig()
+		if err == nil {
+			err = run(ctx, config, paths.Default(), nil)
+		}
+	}
+	if err != nil {
 		log.Printf("server stopped: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	serverCfg, err := loadServerConfig()
-	if err != nil {
-		return fmt.Errorf("server config: %w", err)
-	}
-
-	p := paths.Default()
+func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func()) error {
 	app, err := application.New(application.Options{Paths: p, APIToken: serverCfg.APIToken})
 	if err != nil {
 		return fmt.Errorf("start application: %w", err)
@@ -110,27 +122,34 @@ func run() error {
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	startupCtx, cancelStartup := context.WithCancel(ctx)
+	defer cancelStartup()
 	serverErrors, err := startHTTPServerAndCore(
 		server,
 		app.RestoreCoreAfterUpdate,
-		app.StartCoreIfConfigured,
+		func() error {
+			err := app.StartCoreIfConfigured()
+			go app.ResumeAckTier(startupCtx)
+			return err
+		},
 	)
 	if err != nil {
 		return fmt.Errorf("listen server: %w", err)
 	}
+	if ready != nil {
+		ready()
+	}
 
-	shutdownSignals := make(chan os.Signal, 1)
-	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(shutdownSignals)
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("server error: %w", err)
 		}
 		return nil
-	case shutdownSignal := <-shutdownSignals:
-		logging.Info("main", "shutdown signal received: %s", shutdownSignal)
+	case <-ctx.Done():
+		logging.Info("main", "shutdown requested")
 	}
+	cancelStartup()
 	app.PrepareShutdown()
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)

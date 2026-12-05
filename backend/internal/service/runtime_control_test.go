@@ -3,68 +3,32 @@ package service
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
-func TestReadMixedInboundPort(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
+func TestMixedInboundPort(t *testing.T) {
 	data := []byte(`{"inbounds":[{"type":"tun"},{"type":"mixed","listen_port":8888}]}`)
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := readMixedInboundPort(path); got != 8888 {
-		t.Fatalf("readMixedInboundPort() = %d, want 8888", got)
+	if got := mixedInboundPort(data); got != 8888 {
+		t.Fatalf("mixedInboundPort() = %d, want 8888", got)
 	}
 }
 
-func TestRuntimeVersionRefreshesAfterInstallStateUpdate(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	cachedVersion = ""
-	t.Cleanup(func() { cachedVersion = "" })
-
-	state := &model.InstallStateResponse{Status: model.InstallDone, Version: "1.14.0-alpha.46"}
-	if err := db.SetInstallState(state); err != nil {
-		t.Fatal(err)
-	}
-	svc := &RuntimeService{store: db}
-	if got := svc.getVersion(); got != state.Version {
-		t.Fatalf("getVersion() = %q, want %q", got, state.Version)
-	}
-
-	state.Version = "1.14.0-alpha.47"
-	if err := db.SetInstallState(state); err != nil {
-		t.Fatal(err)
-	}
-	if got := svc.getVersion(); got != state.Version {
-		t.Fatalf("getVersion() after install = %q, want %q", got, state.Version)
-	}
-}
-
-func TestSingboxProcessStateIncludesUptime(t *testing.T) {
+func TestEmbeddedRuntimeStateIncludesUptime(t *testing.T) {
 	svc := &SingboxService{
-		pid:           42,
-		cmd:           &exec.Cmd{Process: &os.Process{Pid: 42}},
+		embeddedRun:   &embeddedRun{},
 		coreStartedAt: time.Now().Add(-3 * time.Second),
 	}
 
-	pid, uptimeSeconds := svc.GetProcessState()
-	if pid != 42 {
-		t.Fatalf("GetProcessState() pid = %d, want 42", pid)
+	status, uptimeSeconds, _ := svc.embeddedRuntimeStatus()
+	if status != model.RuntimeRunning {
+		t.Fatalf("embedded runtime status = %s, want running", status)
 	}
 	if uptimeSeconds < 2 || uptimeSeconds > 5 {
-		t.Fatalf("GetProcessState() uptime = %d, want about 3 seconds", uptimeSeconds)
+		t.Fatalf("embedded runtime uptime = %d, want about 3 seconds", uptimeSeconds)
 	}
 }
 

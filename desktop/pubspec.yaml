@@ -1,0 +1,34 @@
+name: ackwrap_desktop
+description: "Native Flutter desktop client for Ackwrap."
+publish_to: 'none'
+version: 0.6.15+23
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  ackwrap_ui:
+    path: ../packages/ackwrap_ui
+  file_picker: 13.4.1
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
+  xterm: 4.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  generate: true
+  uses-material-design: true
+  assets:
+    - assets/ackwrap.png
+    - assets/access/
+    - assets/dashboard/running-puppy.webp
+    - assets/dashboard/fluttering-butterfly.webp
+    - assets/dashboard/resting-puppy.webp
+    - assets/dashboard/awake-cat.webp

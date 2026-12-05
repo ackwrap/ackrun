@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import { FilePenLine, RefreshCw } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -67,14 +68,16 @@ function discardAndReload() {
 <template>
   <Modal
     :open="!!file"
-    :title="file ? `编辑文本 · ${file.name}` : '编辑文本'"
+    :title="
+      file ? translate('编辑文本 · {0}', file.name) : translate('编辑文本')
+    "
     size="xl"
     :closable="!saving"
     @close="requestClose"
   >
     <template #actions>
       <span class="text-xs text-[var(--text-tertiary)]">
-        {{ dirty ? "有未保存修改" : "已保存" }}
+        {{ dirty ? translate("有未保存修改") : translate("已保存") }}
       </span>
     </template>
     <div
@@ -86,7 +89,9 @@ function discardAndReload() {
           file?.path
         }}</span>
       </div>
-      <span class="shrink-0">{{ content.length.toLocaleString() }} 字符</span>
+      <span class="shrink-0"
+        >{{ content.length.toLocaleString() }} {{ translate("字符") }}</span
+      >
     </div>
     <div
       v-if="error"
@@ -97,7 +102,7 @@ function discardAndReload() {
         class="inline-flex shrink-0 items-center gap-1 font-medium"
         @click="requestReload"
       >
-        <RefreshCw :size="13" />重新加载
+        <RefreshCw :size="13" />{{ translate("重新加载") }}
       </button>
     </div>
     <textarea
@@ -105,26 +110,28 @@ function discardAndReload() {
       class="aw-input h-[min(68vh,720px)] min-h-[360px] w-full resize-none whitespace-pre p-3 font-mono text-[13px] leading-5"
       spellcheck="false"
       :disabled="saving"
-      aria-label="远端文本文件内容"
+      :aria-label="translate('远端文本文件内容')"
       @keydown="keydown"
     />
     <template #footer>
-      <Button :disabled="saving" @click="requestClose">关闭</Button>
+      <Button :disabled="saving" @click="requestClose">{{
+        translate("关闭")
+      }}</Button>
       <Button
         variant="primary"
         :loading="saving"
         :disabled="!dirty"
         @click="$emit('save', content)"
       >
-        保存 Ctrl+S
+        {{ translate("保存 Ctrl+S") }}
       </Button>
     </template>
   </Modal>
   <ConfirmDialog
     :open="confirmClose"
-    title="放弃未保存修改"
-    message="当前文本尚未保存，确认关闭编辑器？"
-    confirm-text="放弃修改"
+    :title="translate('放弃未保存修改')"
+    :message="translate('当前文本尚未保存，确认关闭编辑器？')"
+    :confirm-text="translate('放弃修改')"
     danger
     above-modal
     @confirm="discardChanges"
@@ -132,9 +139,9 @@ function discardAndReload() {
   />
   <ConfirmDialog
     :open="confirmReload"
-    title="重新加载远端文件"
-    message="重新加载会放弃当前未保存修改，确认继续？"
-    confirm-text="放弃修改并重新加载"
+    :title="translate('重新加载远端文件')"
+    :message="translate('重新加载会放弃当前未保存修改，确认继续？')"
+    :confirm-text="translate('放弃修改并重新加载')"
     danger
     above-modal
     @confirm="discardAndReload"

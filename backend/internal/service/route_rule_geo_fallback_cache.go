@@ -19,7 +19,7 @@ var geoFallbackCacheLocks sync.Map
 
 func (svc *RouteRuleService) sagerNetFallbackDatabase(kind string, useProxy bool) (string, error) {
 	if svc.paths == nil || svc.paths.GeoDir == "" {
-		return "", fmt.Errorf("Geo 数据目录未配置")
+		return "", fmt.Errorf("Geo Data Catalog Unconfigured")
 	}
 	current := filepath.Join(svc.paths.GeoDir, model.GeoSourceSagerNet, "fallback", kind+".db")
 	key, err := filepath.Abs(current)
@@ -59,11 +59,11 @@ func (svc *RouteRuleService) sagerNetFallbackDatabase(kind string, useProxy bool
 		err = publishGeoFallbackDatabase(path, current)
 	}
 	if err == nil {
-		logging.Info("geo.fallback", "已更新 SagerNet %s 回退数据", kind)
+		logging.Info("geo.fallback", "Updated SageNet %s  Return Data", kind)
 		return current, nil
 	}
 	if cacheErr == nil {
-		logging.Error("geo.fallback", "SagerNet %s 更新失败，保留有效回退缓存: %v", kind, err)
+		logging.Error("geo.fallback", "SagerNet %s  Update failed, valid retreat cache maintained: %v", kind, err)
 		return current, nil
 	}
 	return "", err
@@ -128,7 +128,7 @@ func (svc *RouteRuleService) validateGeoFallbackRefresh(kind, previous, next str
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
-		return fmt.Errorf("SagerNet 更新缺少正在使用的回退分类: %s", strings.Join(missing, ", "))
+		return fmt.Errorf("SageNet update lacks the retreat classification in use: %s", strings.Join(missing, ", "))
 	}
 	return nil
 }

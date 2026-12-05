@@ -40,7 +40,7 @@ func buildUpdateRequestAttempts(settings *model.UpdateSettingsResponse, rawURL s
 	case "custom":
 		mirror := strings.TrimRight(strings.TrimSpace(settings.CustomMirrorURL), "/")
 		if mirror == "" {
-			return nil, fmt.Errorf("自定义镜像 URL 为空，请到设置页面检查")
+			return nil, fmt.Errorf("Custom Mirror URL is empty, please go to settings page check")
 		}
 		return []updateRequestAttempt{
 			{name: "custom_mirror", url: mirror + "/" + rawURL, client: direct},
@@ -108,20 +108,4 @@ func directHTTPTransport() *http.Transport {
 	dialer := controlPlaneDialer(30 * time.Second)
 	transport.DialContext = dialer.DialContext
 	return transport
-}
-
-func fetchLatestSingboxReleaseWithSettings(settings *model.UpdateSettingsResponse, apiURL string) (*singboxRelease, error) {
-	attempts, err := buildUpdateRequestAttempts(settings, apiURL)
-	if err != nil {
-		return nil, err
-	}
-	var lastErr error
-	for _, attempt := range attempts {
-		release, err := fetchLatestSingboxRelease(attempt.client, attempt.url)
-		if err == nil {
-			return release, nil
-		}
-		lastErr = err
-	}
-	return nil, lastErr
 }

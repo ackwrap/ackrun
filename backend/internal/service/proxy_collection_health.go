@@ -1,16 +1,12 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/robfig/cron/v3"
@@ -22,7 +18,7 @@ func (s *ProxyCollectionService) StartScheduler() {
 
 	collections, err := s.store.ListProxyCollections()
 	if err != nil {
-		logging.Error("proxy_collection.scheduler", "加载策略组失败: %v", err)
+		logging.Error("proxy_collection.scheduler", "Loading strategy group failed: %v", err)
 		return
 	}
 	for _, collection := range collections {
@@ -32,7 +28,7 @@ func (s *ProxyCollectionService) StartScheduler() {
 	s.mu.Lock()
 	taskCount := len(s.entries)
 	s.mu.Unlock()
-	logging.Info("proxy_collection.scheduler", "健康检查调度器已启动，任务数: %d", taskCount)
+	logging.Info("proxy_collection.scheduler", "Health check scheduler started with %d tasks", taskCount)
 }
 
 func (s *ProxyCollectionService) StopScheduler() {
@@ -41,7 +37,7 @@ func (s *ProxyCollectionService) StopScheduler() {
 
 	ctx := s.cron.Stop()
 	<-ctx.Done()
-	logging.Info("proxy_collection.scheduler", "健康检查调度器已停止")
+	logging.Info("proxy_collection.scheduler", "Health check scheduler stopped.")
 }
 
 func (s *ProxyCollectionService) scheduleHealthCheckJobLocked(collection *model.ProxyCollection) {
@@ -50,19 +46,19 @@ func (s *ProxyCollectionService) scheduleHealthCheckJobLocked(collection *model.
 	}
 	settings, err := s.store.GetConnectivitySettings()
 	if err != nil {
-		logging.Error("proxy_collection.scheduler", "读取连通性测速设置失败 collection=%d: %v", collection.ID, err)
+		logging.Error("proxy_collection.scheduler", "Reading connectivity speedset failed %d: %v", collection.ID, err)
 		return
 	}
 	entryID, err := s.cron.AddFunc(fmt.Sprintf("@every %ds", settings.IntervalSeconds), func() {
 		if _, err := s.Test(collection.ID); err != nil {
-			logging.Error("proxy_collection.test", "定时健康检查失败 collection=%d: %v", collection.ID, err)
+			logging.Error("proxy_collection.test", "Time health check failed %d: %v", collection.ID, err)
 			if s.realtime != nil {
 				s.realtime.Broadcast("collection.test", &model.CollectionTestResponse{CollectionID: collection.ID, Error: err.Error(), Results: []model.CollectionTestNodeResult{}})
 			}
 		}
 	})
 	if err != nil {
-		logging.Error("proxy_collection.scheduler", "添加健康检查任务失败 collection=%d: %v", collection.ID, err)
+		logging.Error("proxy_collection.scheduler", "Add health check job failed %d: %v", collection.ID, err)
 		return
 	}
 	s.mu.Lock()
@@ -87,7 +83,7 @@ func (s *ProxyCollectionService) RefreshHealthCheckJobs() {
 
 	collections, err := s.store.ListProxyCollections()
 	if err != nil {
-		logging.Error("proxy_collection.scheduler", "刷新健康检查任务失败: %v", err)
+		logging.Error("proxy_collection.scheduler", "This post is part of our special coverage Syria Protests 2011. %v", err)
 		return
 	}
 	for _, collection := range collections {
@@ -96,7 +92,7 @@ func (s *ProxyCollectionService) RefreshHealthCheckJobs() {
 	s.mu.Lock()
 	taskCount := len(s.entries)
 	s.mu.Unlock()
-	logging.Info("proxy_collection.scheduler", "健康检查任务已刷新，任务数: %d", taskCount)
+	logging.Info("proxy_collection.scheduler", "Health check-ups have been updated. Number of tasks: %d", taskCount)
 }
 
 func (s *ProxyCollectionService) removeHealthCheckJob(id int) {
@@ -132,7 +128,7 @@ func (s *ProxyCollectionService) Test(id int) (*model.CollectionTestResponse, er
 	s.mu.Lock()
 	if s.runningTests[id] {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("该策略组正在测速")
+		return nil, fmt.Errorf("The strategy team is measuring speed.")
 	}
 	s.runningTests[id] = true
 	s.mu.Unlock()
@@ -151,14 +147,14 @@ func (s *ProxyCollectionService) Test(id int) (*model.CollectionTestResponse, er
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, fmt.Errorf("策略组没有可测速的已启用节点")
+		return nil, fmt.Errorf("Policy group has no active nodes to measure speed")
 	}
 	settings, err := s.store.GetConnectivitySettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取连通性测速设置失败: %w", err)
+		return nil, fmt.Errorf("Failed to read connectivity speedset: %w", err)
 	}
 
-	logging.Info("proxy_collection.test", "开始策略组健康检查 collection=%d nodes=%d", id, len(nodes))
+	logging.Info("proxy_collection.test", "Commencing strategic group health checkup =%d nodes=%d", id, len(nodes))
 	results := make([]model.CollectionTestNodeResult, 0, len(nodes))
 	testedAt := time.Now().UnixMilli()
 	nodeTags := buildNodeOutboundTags(nodes)
@@ -186,7 +182,7 @@ func (s *ProxyCollectionService) Test(id int) (*model.CollectionTestResponse, er
 	for result := range resultCh {
 		results = append(results, result)
 		if err := s.store.UpdateNodeHealthCheck(result.UID, result.LatencyMS, result.Success, testedAt); err != nil {
-			logging.Error("proxy_collection.test", "保存健康检查结果失败 uid=%s: %v", result.UID, err)
+			logging.Error("proxy_collection.test", "Failed to save health checkup uid =%s: %v", result.UID, err)
 		}
 	}
 
@@ -214,7 +210,7 @@ func (s *ProxyCollectionService) Test(id int) (*model.CollectionTestResponse, er
 	if s.realtime != nil {
 		s.realtime.Broadcast("collection.test", response)
 	}
-	logging.Info("proxy_collection.test", "策略组健康检查完成 collection=%d tested=%d available=%d", id, response.Tested, response.Available)
+	logging.Info("proxy_collection.test", "Strategy group health check complete.%d tested=%d available=%d", id, response.Tested, response.Available)
 	return response, nil
 }
 
@@ -254,52 +250,9 @@ func (s *ProxyCollectionService) collectionNodes(collection *model.ProxyCollecti
 }
 
 func (s *ProxyCollectionService) testNode(uid, outboundTag, testURL string) model.CollectionTestNodeResult {
-	baseURL, secret, err := s.clashAPI()
+	delay, err := s.probeDelay.test(outboundTag, testURL)
 	if err != nil {
 		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}
 	}
-	endpoint := fmt.Sprintf("%s/proxies/%s/delay?timeout=10000&url=%s", baseURL, url.PathEscape(outboundTag), url.QueryEscape(testURL))
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
-	if err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}
-	}
-	httpclient.SetBrowserUserAgent(req)
-	if secret != "" {
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: "无法连接 sing-box: " + err.Error()}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusNotFound {
-			return model.CollectionTestNodeResult{UID: uid, Error: "节点尚未载入当前运行配置，请等待配置自动应用完成后重试"}
-		}
-		return model.CollectionTestNodeResult{UID: uid, Error: fmt.Sprintf("Clash API 返回 HTTP %d", resp.StatusCode)}
-	}
-	var payload struct {
-		Delay int `json:"delay"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: "无法解析测速响应: " + err.Error()}
-	}
-	if payload.Delay <= 0 {
-		return model.CollectionTestNodeResult{UID: uid, Error: "测速未返回有效延迟"}
-	}
-	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: payload.Delay}
-}
-
-func (s *ProxyCollectionService) clashAPI() (string, string, error) {
-	if s.clashBaseURL != "" {
-		return strings.TrimRight(s.clashBaseURL, "/"), "", nil
-	}
-	settings, err := s.store.GetExperimentalSettings()
-	if err != nil {
-		return "", "", err
-	}
-	if settings == nil || settings.ClashAPIPort == "" {
-		return "", "", fmt.Errorf("Clash API 未配置")
-	}
-	return "http://127.0.0.1:" + settings.ClashAPIPort, settings.ClashAPISecret, nil
+	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: delay}
 }

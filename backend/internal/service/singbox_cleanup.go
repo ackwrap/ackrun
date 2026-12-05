@@ -85,12 +85,16 @@ var managedIPRuleSpecs = []managedIPRuleSpec{
 	{id: "output_mark_masked", priority: 9000, line: "from all fwmark 0x2024/0x2027 goto 9002", delete: []string{"rule", "del", "priority", "9000", "from", "all", "fwmark", "0x2024/0x2027", "goto", "9002"}},
 	{id: "input_mark_masked", priority: 9001, line: "from all fwmark 0x2023/0x2027 lookup 2022", delete: []string{"rule", "del", "priority", "9001", "from", "all", "fwmark", "0x2023/0x2027", "lookup", singboxRouteTable}},
 	{id: "fallback_masked", priority: 32768, line: "not from all fwmark 0x2024/0x2027 lookup 2022", delete: []string{"rule", "del", "priority", "32768", "not", "from", "all", "fwmark", "0x2024/0x2027", "lookup", singboxRouteTable}},
+	// sing-box 1.14.7 masks the output mark separately and keeps the input mark exact.
+	{id: "output_mark_output_mask", priority: 9000, line: "from all fwmark 0x2024/0x2025 goto 9002", delete: []string{"rule", "del", "priority", "9000", "from", "all", "fwmark", "0x2024/0x2025", "goto", "9002"}},
+	{id: "fallback_output_mask", priority: 32768, line: "not from all fwmark 0x2024/0x2025 lookup 2022", delete: []string{"rule", "del", "priority", "32768", "not", "from", "all", "fwmark", "0x2024/0x2025", "lookup", singboxRouteTable}},
 }
 
 var managedIPRuleProfiles = [][]string{
 	{"output_mark", "input_mark", "redirect_nop", "fallback"},
 	{"output_mark", "input_mark", "redirect_nop", "fallback_inverted"},
 	{"output_mark_masked", "input_mark_masked", "redirect_nop", "fallback_masked"},
+	{"output_mark_output_mask", "input_mark", "redirect_nop", "fallback_output_mask"},
 }
 
 type ipRuleSnapshot struct {

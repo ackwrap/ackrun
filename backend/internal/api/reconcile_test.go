@@ -27,6 +27,7 @@ func TestShouldReconcileRequest(t *testing.T) {
 		{http.MethodPost, "/api/v1/settings/node-filters", false},
 		{http.MethodDelete, "/api/v1/settings/node-filters/1", false},
 		{http.MethodPut, "/api/v1/settings/core-restart", false},
+		{http.MethodPut, "/api/v1/settings/language", false},
 		{http.MethodPost, "/api/v1/nodes/import", true},
 		{http.MethodPost, "/api/v1/nodes/import/preview", false},
 		{http.MethodPost, "/api/v1/nodes/flag", false},

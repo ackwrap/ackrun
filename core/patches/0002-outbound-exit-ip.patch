@@ -1,0 +1,311 @@
+diff --git a/change/outbound-exit-ip-api.md b/change/outbound-exit-ip-api.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bc53ebea7f7eafb17a077e7bf9fea03891a2086
+--- /dev/null
++++ b/change/outbound-exit-ip-api.md
+@@ -0,0 +1,3 @@
++#### 1.14.0
++
++* Add a loopback-only Clash API endpoint at `GET /proxies/{name}/exit-ip?ip_version=4|6` for Ackwrap. The endpoint reuses configured Clash API authentication, requests a fixed Cloudflare Trace address directly through the named outbound, and does not change selector state.
+diff --git a/experimental/clashapi/exitip.go b/experimental/clashapi/exitip.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6a54aa284166d3775c0138a82ff0ccfcf0e7d67f
+--- /dev/null
++++ b/experimental/clashapi/exitip.go
+@@ -0,0 +1,284 @@
++package clashapi
++
++import (
++	"context"
++	"crypto/tls"
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"strings"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/sing/common/ntp"
++
++	"github.com/go-chi/render"
++)
++
++const (
++	outboundExitIPv4URL     = "https://1.1.1.1/cdn-cgi/trace"
++	outboundExitIPv6URL     = "https://[2606:4700:4700::1111]/cdn-cgi/trace"
++	outboundExitIPTimeout   = 12 * time.Second
++	outboundExitIPBodyLimit = 64 << 10
++)
++
++func getProxyExitIP(server *Server) func(http.ResponseWriter, *http.Request) {
++	return func(writer http.ResponseWriter, request *http.Request) {
++		if !isLoopbackExitIPRequest(request.RemoteAddr) {
++			render.Status(request, http.StatusForbidden)
++			render.JSON(writer, request, newError("Exit IP API is only available from loopback"))
++			return
++		}
++		query := request.URL.Query()
++		if len(query) != 1 || len(query["ip_version"]) != 1 {
++			render.Status(request, http.StatusBadRequest)
++			render.JSON(writer, request, newError("only ip_version is supported"))
++			return
++		}
++		var ipv6 bool
++		switch query.Get("ip_version") {
++		case "4":
++		case "6":
++			ipv6 = true
++		default:
++			render.Status(request, http.StatusBadRequest)
++			render.JSON(writer, request, newError("ip_version must be 4 or 6"))
++			return
++		}
++
++		proxy := request.Context().Value(CtxKeyProxy).(adapter.Outbound)
++		server.logger.Info("outbound exit IP check started: ", proxy.Tag())
++		ip, failure := ProbeOutboundExitIP(request.Context(), proxy, ipv6)
++		if failure != nil {
++			server.logger.Warn("outbound exit IP check failed stage=", failure.Stage, " reason=", failure.Reason, ": ", proxy.Tag())
++			payload := render.M{
++				"stage":  failure.Stage,
++				"reason": failure.Reason,
++			}
++			if failure.UpstreamStatus > 0 {
++				payload["upstream_status"] = failure.UpstreamStatus
++			}
++			render.Status(request, failure.Status)
++			render.JSON(writer, request, payload)
++			return
++		}
++		server.logger.Info("outbound exit IP check completed: ", proxy.Tag())
++		render.JSON(writer, request, render.M{
++			"ip":         ip.String(),
++			"ip_version": map[bool]int{false: 4, true: 6}[ipv6],
++		})
++	}
++}
++
++type outboundExitIPStageError struct {
++	stage          string
++	upstreamStatus int
++	err            error
++}
++
++func (e *outboundExitIPStageError) Error() string {
++	return e.err.Error()
++}
++
++func (e *outboundExitIPStageError) Unwrap() error {
++	return e.err
++}
++
++func wrapOutboundExitIPError(stage string, err error) error {
++	return &outboundExitIPStageError{stage: stage, err: err}
++}
++
++// OutboundExitIPFailure describes a probe failure without leaking raw
++// transport errors or outbound credentials.
++type OutboundExitIPFailure struct {
++	Stage          string
++	Reason         string
++	Status         int // status used by the Clash HTTP API
++	UpstreamStatus int
++}
++
++// ProbeOutboundExitIP sends the fixed probe through this outbound only.
++// It never changes a selector or falls back to a direct connection.
++func ProbeOutboundExitIP(ctx context.Context, outbound adapter.Outbound, ipv6 bool) (net.IP, *OutboundExitIPFailure) {
++	ctx, cancel := context.WithTimeout(ctx, outboundExitIPTimeout)
++	defer cancel()
++	ip, err := lookupOutboundExitIP(ctx, outbound, ipv6)
++	if err != nil {
++		failure := describeOutboundExitIPError(ctx, err)
++		return nil, &failure
++	}
++	return ip, nil
++}
++
++func describeOutboundExitIPError(ctx context.Context, err error) OutboundExitIPFailure {
++	if isOutboundExitIPTimeout(ctx, err) {
++		return OutboundExitIPFailure{
++			Stage: "timeout", Reason: "timeout", Status: http.StatusGatewayTimeout,
++		}
++	}
++	stage := "outbound_connect"
++	var stageError *outboundExitIPStageError
++	if errors.As(err, &stageError) {
++		stage = stageError.stage
++	}
++	switch stage {
++	case "http_status":
++		description := OutboundExitIPFailure{
++			Stage: stage, Reason: "upstream_http_status", Status: http.StatusBadGateway,
++		}
++		if stageError != nil {
++			description.UpstreamStatus = stageError.upstreamStatus
++		}
++		return description
++	case "read_response":
++		return OutboundExitIPFailure{
++			Stage: stage, Reason: "read_response", Status: http.StatusBadGateway,
++		}
++	case "response_too_large":
++		return OutboundExitIPFailure{
++			Stage: stage, Reason: "response_too_large", Status: http.StatusBadGateway,
++		}
++	case "invalid_response":
++		return OutboundExitIPFailure{
++			Stage: stage, Reason: "invalid_response", Status: http.StatusBadGateway,
++		}
++	case "address_family":
++		return OutboundExitIPFailure{
++			Stage: stage, Reason: "address_family", Status: http.StatusBadGateway,
++		}
++	default:
++		return OutboundExitIPFailure{
++			Stage: "outbound_connect", Reason: classifyOutboundConnectError(err), Status: http.StatusBadGateway,
++		}
++	}
++}
++
++func classifyOutboundConnectError(err error) string {
++	var dnsError *net.DNSError
++	if errors.As(err, &dnsError) {
++		return "dns_resolution"
++	}
++	var certificateError *tls.CertificateVerificationError
++	if errors.As(err, &certificateError) {
++		return "tls_certificate"
++	}
++	errorText := strings.ToLower(err.Error())
++	switch {
++	case strings.Contains(errorText, "no such host") || strings.Contains(errorText, "name resolution"):
++		return "dns_resolution"
++	case strings.Contains(errorText, "x509:") || strings.Contains(errorText, "certificate"):
++		return "tls_certificate"
++	case strings.Contains(errorText, "tls:") || strings.Contains(errorText, "tls handshake"):
++		return "tls_handshake"
++	case strings.Contains(errorText, "connection refused"):
++		return "connection_refused"
++	case strings.Contains(errorText, "network is unreachable") || strings.Contains(errorText, "no route to host"):
++		return "network_unreachable"
++	case strings.Contains(errorText, "connection reset"):
++		return "connection_reset"
++	case strings.Contains(errorText, "unexpected eof") || strings.Contains(errorText, "connection closed") || strings.Contains(errorText, "broken pipe"):
++		return "connection_closed"
++	case strings.Contains(errorText, "authentication failed") || strings.Contains(errorText, "unauthorized") || strings.Contains(errorText, "invalid password"):
++		return "outbound_authentication"
++	case strings.Contains(errorText, "handshake"):
++		return "protocol_handshake"
++	default:
++		return "connection_failed"
++	}
++}
++
++func isLoopbackExitIPRequest(remoteAddress string) bool {
++	host, _, err := net.SplitHostPort(remoteAddress)
++	if err != nil {
++		return false
++	}
++	ip := net.ParseIP(host)
++	return ip != nil && ip.IsLoopback()
++}
++
++func isOutboundExitIPTimeout(ctx context.Context, err error) bool {
++	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
++		return true
++	}
++	var networkError net.Error
++	return errors.As(err, &networkError) && networkError.Timeout()
++}
++
++func lookupOutboundExitIP(ctx context.Context, detour N.Dialer, ipv6 bool) (net.IP, error) {
++	link := outboundExitIPv4URL
++	if ipv6 {
++		link = outboundExitIPv6URL
++	}
++	return fetchOutboundExitIP(ctx, link, detour, ipv6)
++}
++
++func fetchOutboundExitIP(ctx context.Context, link string, detour N.Dialer, ipv6 bool) (net.IP, error) {
++	transport := &http.Transport{
++		DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
++			// net/http may keep a dial alive after the request is canceled.
++			// A dedicated probe must also cancel an in-flight proxy handshake.
++			return detour.DialContext(ctx, network, M.ParseSocksaddr(address))
++		},
++		TLSClientConfig: &tls.Config{
++			Time:    ntp.TimeFuncFromContext(ctx),
++			RootCAs: adapter.RootPoolFromContext(ctx),
++		},
++		TLSHandshakeTimeout:   5 * time.Second,
++		ResponseHeaderTimeout: 8 * time.Second,
++		DisableKeepAlives:     true,
++	}
++	defer transport.CloseIdleConnections()
++	client := &http.Client{
++		Transport: transport,
++		Timeout:   outboundExitIPTimeout,
++		CheckRedirect: func(*http.Request, []*http.Request) error {
++			return http.ErrUseLastResponse
++		},
++	}
++	request, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
++	if err != nil {
++		return nil, err
++	}
++	request.Header.Set("User-Agent", "sing-box/ackwrap")
++	response, err := client.Do(request)
++	if err != nil {
++		return nil, wrapOutboundExitIPError("outbound_connect", err)
++	}
++	defer response.Body.Close()
++	if response.StatusCode != http.StatusOK {
++		return nil, &outboundExitIPStageError{
++			stage: "http_status", upstreamStatus: response.StatusCode, err: fmt.Errorf("exit IP service returned HTTP %d", response.StatusCode),
++		}
++	}
++	body, err := io.ReadAll(io.LimitReader(response.Body, outboundExitIPBodyLimit+1))
++	if err != nil {
++		return nil, wrapOutboundExitIPError("read_response", err)
++	}
++	if len(body) > outboundExitIPBodyLimit {
++		return nil, wrapOutboundExitIPError("response_too_large", errors.New("exit IP response exceeds 64 KiB"))
++	}
++	ip, err := parseOutboundExitIP(string(body))
++	if err != nil {
++		return nil, wrapOutboundExitIPError("invalid_response", err)
++	}
++	if ipv6 == (ip.To4() != nil) {
++		return nil, wrapOutboundExitIPError("address_family", errors.New("exit IP service returned an unexpected address family"))
++	}
++	return ip, nil
++}
++
++func parseOutboundExitIP(body string) (net.IP, error) {
++	for _, line := range strings.Split(body, "\n") {
++		key, value, found := strings.Cut(strings.TrimSpace(line), "=")
++		if found && key == "ip" {
++			if ip := net.ParseIP(strings.TrimSpace(value)); ip != nil {
++				return ip, nil
++			}
++		}
++	}
++	return nil, errors.New("exit IP service returned an invalid address")
++}
+diff --git a/experimental/clashapi/proxies.go b/experimental/clashapi/proxies.go
+index ef88ff37c5590c22e25092e6abcbf98930b86f07..e148de3e90af756d0bd8c4c9fdcdfa06bb20c599 100644
+--- a/experimental/clashapi/proxies.go
++++ b/experimental/clashapi/proxies.go
+@@ -29,6 +29,7 @@ func proxyRouter(server *Server, router adapter.Router) http.Handler {
+ 		r.Use(parseProxyName, findProxyByName(server))
+ 		r.Get("/", getProxy(server))
+ 		r.Get("/delay", getProxyDelay(server))
++		r.Get("/exit-ip", getProxyExitIP(server))
+ 		r.Put("/", updateProxy)
+ 	})
+ 	return r

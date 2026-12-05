@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed } from "vue";
 const p = withDefaults(
   defineProps<{
@@ -18,8 +19,10 @@ const start = computed(() => (p.total ? (p.page - 1) * p.pageSize + 1 : 0));
     class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-default)] px-3 py-3 text-sm"
   >
     <span
-      >显示 {{ start }}-{{ Math.min(total, page * pageSize) }} / 共
-      {{ total }} 条</span
+      >{{ translate("显示") }} {{ start }}-{{
+        Math.min(total, page * pageSize)
+      }}
+      {{ translate("/ 共") }} {{ total }} {{ translate("条") }}</span
     >
     <div class="flex flex-wrap items-center gap-2">
       <select
@@ -36,13 +39,15 @@ const start = computed(() => (p.total ? (p.page - 1) * p.pageSize + 1 : 0));
           {{ n }}
         </option></select
       ><button :disabled="page <= 1" @click="emit('pageChange', page - 1)">
-        上一页</button
-      ><span>第 {{ page }} / {{ totalPages }} 页</span
+        {{ translate("上一页") }}</button
+      ><span
+        >{{ translate("第") }} {{ page }} / {{ totalPages }}
+        {{ translate("页") }}</span
       ><button
         :disabled="page >= totalPages"
         @click="emit('pageChange', page + 1)"
       >
-        下一页
+        {{ translate("下一页") }}
       </button>
     </div>
   </div>

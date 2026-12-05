@@ -39,34 +39,53 @@ func TestGeoPrivateRuleSetPrefixes(t *testing.T) {
 	}
 }
 
-func TestDecompileGeoPrivateRuleSetFailureCleansTemporaryFiles(t *testing.T) {
-	directory := t.TempDir()
-	if _, err := decompileGeoPrivateRuleSet(context.Background(), filepath.Join(directory, "missing-core"), directory, []byte("SRS")); err == nil {
-		t.Fatal("missing core was accepted")
-	}
-	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("temporary files remain: %v, %v", entries, err)
+func TestDecompileGeoPrivateRuleSetRejectsInvalidInput(t *testing.T) {
+	if _, err := decompileGeoPrivateRuleSet(t.Context(), []byte("SRS")); err == nil {
+		t.Fatal("invalid SRS was accepted")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := decompileGeoPrivateRuleSet(ctx, "unused", directory, nil); !errors.Is(err, context.Canceled) {
+	if _, err := decompileGeoPrivateRuleSet(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation was lost: %v", err)
 	}
-	if _, err := decompileGeoPrivateRuleSet(context.Background(), "unused", directory, make([]byte, geoPrivateRuleSetMaxSize+1)); err == nil {
+	if _, err := decompileGeoPrivateRuleSet(t.Context(), make([]byte, geoPrivateRuleSetMaxSize+1)); err == nil {
 		t.Fatal("oversized SRS was accepted")
+	}
+}
+
+func TestEmbeddedGeoRuleSetRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fixture.srs")
+	svc := &RouteRuleService{}
+	source := []byte(`{"version":3,"rules":[{"ip_cidr":["10.0.0.0/8","fc00::/7"]}]}`)
+	if err := svc.compileGeoRuleSet(t.Context(), source, path); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.validateCachedGeoRuleSet(t.Context(), binary, path); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decompileGeoPrivateRuleSet(t.Context(), binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefixes, err := geoPrivateRuleSetPrefixes(decoded)
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
+	if err != nil || !reflect.DeepEqual(prefixes, want) {
+		t.Fatalf("decoded prefixes = %v, %v", prefixes, err)
 	}
 }
 
 // Uses the same opt-in local fixtures as the Geo source compatibility test.
 // No network requests occur: the official private SRS is seeded into its cache.
 func TestSagerNetPrivateRuleSetRealCompatibility(t *testing.T) {
-	directory, core := os.Getenv("ACKWRAP_TEST_GEO_DIR"), os.Getenv("ACKWRAP_TEST_SING_BOX")
-	if directory == "" || core == "" {
-		t.Skip("set ACKWRAP_TEST_GEO_DIR and ACKWRAP_TEST_SING_BOX for private SRS compatibility testing")
+	directory := os.Getenv("ACKWRAP_TEST_GEO_DIR")
+	if directory == "" {
+		t.Skip("set ACKWRAP_TEST_GEO_DIR for private SRS compatibility testing")
 	}
 	svc, _ := geoSourceTestService(t)
-	svc.paths.BinaryPath = core
 	svc.ruleSetValidator = nil
 	binary, err := os.ReadFile(filepath.Join(directory, "upstream-geoip-private.srs"))
 	if err != nil {

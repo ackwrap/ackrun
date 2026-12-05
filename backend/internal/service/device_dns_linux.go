@@ -34,20 +34,20 @@ func newDeviceDNSLifecycle(p *paths.Paths) deviceDNSLifecycle {
 }
 
 func (d *nftDeviceDNS) inspect(activating bool, sources ...string) (bool, error) {
-	output, err := d.run("", "-j", "list", "ruleset")
+	output, err := d.run("", "-j", "list", "tables")
 	if err != nil {
-		return false, fmt.Errorf("读取设备 DNS 接管状态失败，请确认 nftables 可用: %w", err)
+		return false, fmt.Errorf("Failed to read DNS take-over, please confirm that nftables are available: %w", err)
 	}
 	var state struct {
 		NFTables []struct {
 			Table *struct{ Family, Name, Comment string } `json:"table"`
 		} `json:"nftables"`
 	}
-	if err := json.Unmarshal(output, &state); err != nil {
-		return false, fmt.Errorf("解析设备 DNS 接管状态失败")
+	if err := json.Unmarshal(output, &state); err != nil || state.NFTables == nil {
+		return false, fmt.Errorf("Parsing device DNS take-over failed")
 	}
 	if activating {
-		if err := checkNFTFlowtables(output, sources); err != nil {
+		if err := verifyNFTFlowtables(d.run, sources); err != nil {
 			return false, err
 		}
 	}
@@ -55,7 +55,7 @@ func (d *nftDeviceDNS) inspect(activating bool, sources ...string) (bool, error)
 	for _, entry := range state.NFTables {
 		if table := entry.Table; table != nil && table.Family == "inet" && table.Name == deviceDNSTable {
 			if table.Comment != deviceDNSOwner {
-				return false, fmt.Errorf("设备 DNS 接管表被其他程序占用，拒绝覆盖")
+				return false, fmt.Errorf("Device DNS take-over table occupied by other programs, denied overlay")
 			}
 			present = true
 		}
@@ -114,9 +114,9 @@ func (d *nftDeviceDNS) Activate(cidrs []string, excluded ...string) error {
 		return err
 	}
 	if _, err := d.run(rules, "-f", "-"); err != nil {
-		return fmt.Errorf("安装设备 DNS 接管规则失败: %w", err)
+		return fmt.Errorf("Installation of device DNS take-over rule failed: %w", err)
 	}
-	logging.Info("device_dns.activate", "已为 %d 个设备地址范围接管 TCP/UDP DNS，排除 %d 个接口", len(cidrs), len(excluded))
+	logging.Info("device_dns.activate", "Already %d TCP/UDP DNS, exclusion %d  Interface", len(cidrs), len(excluded))
 	return nil
 }
 
@@ -138,12 +138,12 @@ func (d *nftDeviceDNS) restore(force bool) error {
 	}
 	if present {
 		if _, err := d.run("", "delete", "table", "inet", deviceDNSTable); err != nil {
-			return fmt.Errorf("清理设备 DNS 接管规则失败: %w", err)
+			return fmt.Errorf("Cleanup device DNS takeover rule failed: %w", err)
 		}
 	}
 	if err := os.Remove(d.statePath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	logging.Info("device_dns.restore", "设备 DNS 接管规则已清理")
+	logging.Info("device_dns.restore", "Device DNS take-over rules cleared")
 	return nil
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Copy, Eye, EyeOff, KeyRound, RefreshCw, Save } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
@@ -63,9 +64,13 @@ function generateCredentials() {
     username.value = `u${randomToken(6)}`;
     password.value = randomToken(10);
     showPassword.value = true;
-    emit("message", "已生成简短随机账户和密码，请保存后使用", "info");
+    emit(
+      "message",
+      translate("已生成简短随机账户和密码，请保存后使用"),
+      "info",
+    );
   } catch {
-    emit("message", "当前浏览器无法安全生成随机账户", "error");
+    emit("message", translate("当前浏览器无法安全生成随机账户"), "error");
   }
 }
 
@@ -83,7 +88,8 @@ async function load() {
     savedPassword.value = password.value;
     loaded.value = true;
   } catch (cause: any) {
-    if (!disposed) loadError.value = `Mixed 代理认证加载失败: ${cause.message}`;
+    if (!disposed)
+      loadError.value = translate("Mixed 代理认证加载失败: {0}", cause.message);
   } finally {
     loading.value = false;
   }
@@ -120,13 +126,17 @@ async function save() {
       "message",
       authConfigured.value
         ? mixedEnabled.value
-          ? "Mixed 代理认证已保存并应用"
-          : "Mixed 代理认证已保存，切换到 Mixed 模式后生效"
-        : "Mixed 代理认证已关闭",
+          ? translate("Mixed 代理认证已保存并应用")
+          : translate("Mixed 代理认证已保存，切换到 Mixed 模式后生效")
+        : translate("Mixed 代理认证已关闭"),
       authConfigured.value && !mixedEnabled.value ? "info" : "success",
     );
   } catch (cause: any) {
-    emit("message", `Mixed 代理认证保存失败: ${cause.message}`, "error");
+    emit(
+      "message",
+      translate("Mixed 代理认证保存失败: {0}", cause.message),
+      "error",
+    );
   } finally {
     saving.value = false;
   }
@@ -143,9 +153,9 @@ async function copyURL() {
     return;
   try {
     await writeClipboardText(proxyURL.value);
-    emit("message", "完整 Mixed HTTP 代理地址已复制", "success");
+    emit("message", translate("完整 Mixed HTTP 代理地址已复制"), "success");
   } catch (cause: any) {
-    emit("message", `代理地址复制失败: ${cause.message}`, "error");
+    emit("message", translate("代理地址复制失败: {0}", cause.message), "error");
   }
 }
 
@@ -158,19 +168,19 @@ onBeforeUnmount(() => {
 
 <template>
   <Button :disabled="disabled || saving" @click="show">
-    <KeyRound :size="14" />Mixed 认证
+    <KeyRound :size="14" />{{ translate("Mixed 认证") }}
   </Button>
   <Modal
     :open="open"
-    title="Mixed 代理认证"
+    :title="translate('Mixed 代理认证')"
     size="md"
     :closable="!saving"
     @close="open = false"
   >
     <div class="mb-3 flex items-center justify-between gap-3">
-      <span class="text-sm text-[var(--text-secondary)]"
-        >HTTP / SOCKS 代理认证</span
-      >
+      <span class="text-sm text-[var(--text-secondary)]">{{
+        translate("HTTP / SOCKS 代理认证")
+      }}</span>
       <span
         class="text-xs"
         :class="
@@ -180,38 +190,38 @@ onBeforeUnmount(() => {
         "
         >{{
           loading
-            ? "读取中…"
+            ? translate("读取中…")
             : !loaded
-              ? "状态未知"
+              ? translate("状态未知")
               : !mixedEnabled
                 ? authConfigured
-                  ? "已保存 · 当前未生效"
-                  : "Mixed 未启用"
+                  ? translate("已保存 · 当前未生效")
+                  : translate("Mixed 未启用")
                 : authEnabled
-                  ? "已启用"
-                  : "未启用"
+                  ? translate("已启用")
+                  : translate("未启用")
         }}</span
       >
     </div>
     <div v-if="loadError" role="alert" class="mb-4 space-y-2">
       <p class="text-sm text-[var(--color-error)]">{{ loadError }}</p>
-      <Button size="sm" @click="load">重新加载</Button>
+      <Button size="sm" @click="load">{{ translate("重新加载") }}</Button>
     </div>
 
     <div class="grid gap-2 sm:grid-cols-2">
       <label class="text-xs text-[var(--text-secondary)]">
-        用户名
+        {{ translate("用户名") }}
         <input
           v-model="username"
           class="aw-input mt-1 w-full"
           maxlength="64"
           autocomplete="username"
           :disabled="loading || saving || !loaded"
-          placeholder="同时留空可关闭认证"
+          :placeholder="translate('同时留空可关闭认证')"
         />
       </label>
       <label class="text-xs text-[var(--text-secondary)]">
-        密码
+        {{ translate("密码") }}
         <span class="relative mt-1 block">
           <input
             v-model="password"
@@ -220,12 +230,14 @@ onBeforeUnmount(() => {
             maxlength="128"
             autocomplete="new-password"
             :disabled="loading || saving || !loaded"
-            placeholder="请输入代理密码"
+            :placeholder="translate('请输入代理密码')"
           />
           <button
             type="button"
             class="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-[var(--text-secondary)]"
-            :title="showPassword ? '隐藏密码' : '显示密码'"
+            :title="
+              showPassword ? translate('隐藏密码') : translate('显示密码')
+            "
             :disabled="loading || saving || !loaded"
             @click="showPassword = !showPassword"
           >
@@ -243,7 +255,7 @@ onBeforeUnmount(() => {
         :disabled="loading || saving || !loaded"
         @click="generateCredentials"
       >
-        <RefreshCw :size="14" />随机生成
+        <RefreshCw :size="14" />{{ translate("随机生成") }}
       </Button>
     </div>
 
@@ -254,35 +266,37 @@ onBeforeUnmount(() => {
       >
         {{
           loading
-            ? "正在读取认证设置…"
+            ? translate("正在读取认证设置…")
             : !loaded
-              ? "认证设置未加载"
+              ? translate("认证设置未加载")
               : !mixedEnabled
-                ? "纯 TUN 模式未启用 Mixed 代理"
+                ? translate("纯 TUN 模式未启用 Mixed 代理")
                 : dirty
-                  ? "请先保存修改后再复制地址"
-                  : displayedURL || "设置账户密码后可复制完整地址"
+                  ? translate("请先保存修改后再复制地址")
+                  : displayedURL || translate("设置账户密码后可复制完整地址")
         }}
       </div>
       <Button
         size="sm"
         variant="ghost"
-        title="复制完整 HTTP 代理地址"
+        :title="translate('复制完整 HTTP 代理地址')"
         :disabled="loading || saving || !loaded || !proxyURL || dirty"
         @click="copyURL"
       >
-        <Copy :size="14" />复制
+        <Copy :size="14" />{{ translate("复制") }}
       </Button>
     </div>
     <template #footer>
-      <Button :disabled="saving" @click="open = false">关闭</Button>
+      <Button :disabled="saving" @click="open = false">{{
+        translate("关闭")
+      }}</Button>
       <Button
         variant="primary"
         :loading="saving"
         :disabled="loading || saving || !loaded || !dirty || disabled"
         @click="save"
       >
-        <Save :size="14" />保存并应用
+        <Save :size="14" />{{ translate("保存并应用") }}
       </Button>
     </template>
   </Modal>

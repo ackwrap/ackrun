@@ -69,6 +69,11 @@ type SSHMCPUploadRequest struct {
 	Content   *string `json:"content,omitempty" jsonschema:"Legacy inline base64 for small files only; use source_url or the returned HTTP endpoint for deployment packages"`
 }
 
+type SSHMCPDesktopUploadRequest struct {
+	SSHMCPTransferRequest
+	SourcePath string `json:"source_path" jsonschema:"Absolute path to a regular file on a local drive of the Windows machine running Ackwrap. Available only to direct loopback clients with local access enabled. For files on another device use upload_file and PUT the file from that device"`
+}
+
 type SSHMCPDownloadRequest struct {
 	HostID int64  `json:"host_id"`
 	Path   string `json:"path"`

@@ -17,7 +17,7 @@ func normalizeExcludedInterfaces(values []string) ([]string, error) {
 	var result []string
 	for _, value := range values {
 		if len(value) == 0 || len(value) > 15 || !bypassInterfaceName.MatchString(value) {
-			return nil, fmt.Errorf("网络接口名称必须是 1 到 15 字节的有效接口名")
+			return nil, fmt.Errorf("Network interface name must be a valid interface name of 1 to 15 bytes")
 		}
 		result = appendUniqueStrings(result, value)
 	}
@@ -52,7 +52,7 @@ func (svc *SettingsService) saveTrafficBypassSettings(settings *model.TrafficByp
 		if unchanged {
 			return svc.store.SetTrafficBypassSettings(settings)
 		}
-		return fmt.Errorf("%w: 请先停止核心，再修改网络接口排除", ErrTrafficBypassSettingsInvalid)
+		return fmt.Errorf("%w: Please stop the core and then modify the network interface to exclude", ErrTrafficBypassSettingsInvalid)
 	}
 	release, err := acquireNetworkLifecycleFileLock(core.paths.NetworkLifecycleLockPath())
 	if err != nil {
@@ -74,10 +74,10 @@ func (svc *SettingsService) saveTrafficBypassSettings(settings *model.TrafficByp
 		return err
 	}
 	if err := core.syncExcludedInterfaceProtection(next); err != nil {
-		logging.Error("device_protection.interfaces", "接口排除已保存，但防护规则同步失败: %v", err)
-		return fmt.Errorf("接口排除已保存，但防护规则同步失败，请重试保存或启动核心: %w", err)
+		logging.Error("device_protection.interfaces", "The interface excludes the saved, but the protection rules fail to synchronize: %v", err)
+		return fmt.Errorf("The interface excludes the saved, but the protection rules have failed to synchronize. Please try to save or activate the core: %w", err)
 	}
-	logging.Info("device_protection.interfaces", "已同步 %d 个明确排除接口", len(next))
+	logging.Info("device_protection.interfaces", "Synchronized %d  Clear exclusion interface", len(next))
 	return nil
 }
 

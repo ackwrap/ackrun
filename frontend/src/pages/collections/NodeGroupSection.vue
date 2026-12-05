@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { Edit, Eye, Globe, Plus, Trash2, Zap } from "lucide-vue-next";
 import Pagination from "@/components/ui/Pagination.vue";
 import { defaultFlag, getFlagImageURL } from "@/utils/nodeFlags";
@@ -61,7 +62,11 @@ function togglePage() {
   <section class="space-y-4">
     <div class="flex flex-wrap justify-between gap-2">
       <p class="text-sm text-[var(--text-secondary)]">
-        默认按地域自动分组，新增节点、导入和订阅更新后自动归组；支持自定义节点组
+        {{
+          translate(
+            "默认按地域自动分组，新增节点、导入和订阅更新后自动归组；支持自定义节点组",
+          )
+        }}
       </p>
       <div class="flex flex-wrap gap-2">
         <button
@@ -69,13 +74,13 @@ function togglePage() {
           class="aw-action-button"
           @click="emit('batchDelete')"
         >
-          <Trash2 :size="14" />批量删除
+          <Trash2 :size="14" />{{ translate("批量删除") }}
         </button>
         <button class="aw-action-button" @click="emit('quick')">
-          <Zap :size="14" />智能快速配置
+          <Zap :size="14" />{{ translate("智能快速配置") }}
         </button>
         <button class="aw-action-button" @click="emit('create')">
-          <Plus :size="14" />新增节点组
+          <Plus :size="14" />{{ translate("新增节点组") }}
         </button>
       </div>
     </div>
@@ -87,7 +92,7 @@ function togglePage() {
           pagedGroups.every((group) => selected.includes(group.id))
         "
         @change="togglePage"
-      />选择当前页
+      />{{ translate("选择当前页") }}
     </label>
     <div
       class="aw-mobile-table-wrap overflow-x-auto border border-[var(--border-default)]"
@@ -107,15 +112,15 @@ function togglePage() {
             </th>
             <th
               v-for="column in [
-                '名称',
-                '类型',
-                '协议限制',
-                '订阅限制',
-                '包含关键词',
-                '排除关键词',
-                '匹配节点',
-                '状态',
-                '操作',
+                translate('名称'),
+                translate('类型'),
+                translate('协议限制'),
+                translate('订阅限制'),
+                translate('包含关键词'),
+                translate('排除关键词'),
+                translate('匹配节点'),
+                translate('状态'),
+                translate('操作'),
               ]"
               :key="column"
             >
@@ -129,25 +134,31 @@ function togglePage() {
               <input
                 type="checkbox"
                 disabled
-                aria-label="全球直连为固定内置组，不能批量删除"
+                :aria-label="translate('全球直连为固定内置组，不能批量删除')"
               />
             </td>
             <td class="aw-mobile-title">
               <Globe :size="16" class="mr-2 inline" />{{ directNodeGroup.name }}
-              <small class="ml-2 text-[var(--text-tertiary)]">内置</small>
+              <small class="ml-2 text-[var(--text-tertiary)]">{{
+                translate("内置")
+              }}</small>
             </td>
-            <td data-label="类型">直连</td>
+            <td :data-label="translate('类型')">{{ translate("直连") }}</td>
             <td
-              data-label="节点筛选"
+              :data-label="translate('节点筛选')"
               colspan="4"
               class="text-[var(--text-secondary)]"
             >
-              固定 DIRECT 出站，不经过代理，不参与节点筛选或自动测速
+              {{
+                translate(
+                  "固定 DIRECT 出站，不经过代理，不参与节点筛选或自动测速",
+                )
+              }}
             </td>
-            <td data-label="匹配节点">—</td>
-            <td data-label="状态">始终启用</td>
+            <td :data-label="translate('匹配节点')">—</td>
+            <td :data-label="translate('状态')">{{ translate("始终启用") }}</td>
             <td class="aw-mobile-actions text-[var(--text-tertiary)]">
-              固定内置组
+              {{ translate("固定内置组") }}
             </td>
           </tr>
           <tr
@@ -159,7 +170,7 @@ function togglePage() {
               <input
                 type="checkbox"
                 :checked="selected.includes(group.id)"
-                :aria-label="`选择 ${group.name}`"
+                :aria-label="translate('选择 {0}', group.name)"
                 @change="toggleSelected(group.id)"
               />
             </td>
@@ -169,13 +180,15 @@ function togglePage() {
                 class="mr-2 inline h-4 w-4"
               />{{ group.name }}
             </td>
-            <td data-label="类型">
-              {{ group.type === "urltest" ? "自动" : "手动" }}
+            <td :data-label="translate('类型')">
+              {{
+                group.type === "urltest" ? translate("自动") : translate("手动")
+              }}
             </td>
-            <td data-label="协议限制">
-              {{ group.filter_protocols || "全部" }}
+            <td :data-label="translate('协议限制')">
+              {{ group.filter_protocols || translate("全部") }}
             </td>
-            <td data-label="订阅限制">
+            <td :data-label="translate('订阅限制')">
               {{
                 subscriptionFilterLabel(
                   group.filter_subscriptions,
@@ -183,22 +196,28 @@ function togglePage() {
                 )
               }}
             </td>
-            <td data-label="包含关键词">{{ group.filter_include || "-" }}</td>
-            <td data-label="排除关键词">{{ group.filter_exclude || "-" }}</td>
-            <td data-label="匹配节点">
-              {{ group.matched_node_count || 0 }} 个
+            <td :data-label="translate('包含关键词')">
+              {{ group.filter_include || "-" }}
             </td>
-            <td data-label="状态">{{ group.enabled ? "启用" : "停用" }}</td>
+            <td :data-label="translate('排除关键词')">
+              {{ group.filter_exclude || "-" }}
+            </td>
+            <td :data-label="translate('匹配节点')">
+              {{ group.matched_node_count || 0 }} {{ translate("个") }}
+            </td>
+            <td :data-label="translate('状态')">
+              {{ group.enabled ? translate("启用") : translate("停用") }}
+            </td>
             <td class="aw-mobile-actions">
               <div class="flex flex-wrap gap-2">
                 <button @click="emit('detail', group)">
-                  <Eye :size="12" class="inline" />详情
+                  <Eye :size="12" class="inline" />{{ translate("详情") }}
                 </button>
                 <button @click="emit('edit', group)">
-                  <Edit :size="12" class="inline" />编辑
+                  <Edit :size="12" class="inline" />{{ translate("编辑") }}
                 </button>
                 <button @click="emit('remove', group)">
-                  <Trash2 :size="12" class="inline" />删除
+                  <Trash2 :size="12" class="inline" />{{ translate("删除") }}
                 </button>
               </div>
             </td>

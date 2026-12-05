@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { Search, X } from "lucide-vue-next";
 import type {
@@ -19,6 +21,7 @@ const props = defineProps<{
   isRunning: boolean;
   snapshot: ConnectionsSnapshot | null;
   proxies: ProxyMap | null;
+  proxyRates: Record<string, number>;
   connectionError: string;
   proxyError: string;
 }>();
@@ -63,31 +66,31 @@ const filteredConnections = computed(() => {
 const tabs = computed(() => [
   {
     id: "connections" as const,
-    label: "实时连接",
+    label: translate("实时连接"),
     count: props.snapshot?.connections.length ?? "—",
-    title: "当前活动连接",
+    title: translate("当前活动连接"),
   },
   {
     id: "requests" as const,
-    label: "最近请求",
+    label: translate("最近请求"),
     count: history.value.length,
-    title: "本页最近观测到的连接，保留 200 条",
+    title: translate("本页最近观测到的连接，保留 200 条"),
   },
 ]);
 const emptyMessage = computed(() =>
   !props.isRunning
-    ? "核心未运行"
+    ? translate("核心未运行")
     : connections.value.length
-      ? "没有匹配的连接"
+      ? translate("没有匹配的连接")
       : activeTab.value === "requests"
-        ? "等待新的连接记录"
-        : "暂无活动连接",
+        ? translate("等待新的连接记录")
+        : translate("暂无活动连接"),
 );
 const timeLabel = (value: string | number) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleTimeString("zh-CN", { hour12: false });
+    : date.toLocaleTimeString(displayLocale.value, { hour12: false });
 };
 
 function closeSearch() {
@@ -137,37 +140,36 @@ watch(
 </script>
 
 <template>
-  <div class="grid items-stretch gap-4 md:grid-cols-2">
+  <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
     <section
       class="aw-card flex h-[320px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
-      aria-label="连接记录"
+      :aria-label="translate('连接记录')"
     >
       <div class="flex h-8 shrink-0 items-center gap-2">
-        <div
-          class="flex min-w-0 flex-1 gap-1 overflow-x-auto"
-          role="tablist"
-          aria-label="连接记录"
-        >
-          <button
-            v-for="tab in tabs"
-            :id="`control-tab-${tab.id}`"
-            :key="tab.id"
-            role="tab"
-            :aria-selected="activeTab === tab.id"
-            :aria-controls="`control-activity-${tab.id}`"
-            :tabindex="activeTab === tab.id ? 0 : -1"
-            :title="tab.title"
-            class="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-inset)] px-3 text-xs font-semibold text-[var(--text-secondary)]"
-            :class="
-              activeTab === tab.id &&
-              '!bg-[var(--button-primary-bg)] !text-[var(--button-primary-text)]'
-            "
-            @click="activeTab = tab.id"
-            @keydown="navigateTabs($event, tab.id)"
+        <div class="min-w-0 flex-1 overflow-x-auto">
+          <div
+            class="aw-activity-tabs aw-segmented flex gap-1"
+            role="tablist"
+            :aria-label="translate('连接记录')"
           >
-            <span class="tabular-nums">{{ tab.count }}</span
-            >{{ tab.label }}
-          </button>
+            <button
+              v-for="tab in tabs"
+              :id="`control-tab-${tab.id}`"
+              :key="tab.id"
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === tab.id"
+              :aria-controls="`control-activity-${tab.id}`"
+              :tabindex="activeTab === tab.id ? 0 : -1"
+              :title="tab.title"
+              class="focus-ring flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-inset)] px-3 text-xs font-semibold text-[var(--text-secondary)]"
+              @click="activeTab = tab.id"
+              @keydown="navigateTabs($event, tab.id)"
+            >
+              <span class="aw-activity-count tabular-nums">{{ tab.count }}</span
+              >{{ tab.label }}
+            </button>
+          </div>
         </div>
         <input
           v-if="searchOpen"
@@ -176,16 +178,20 @@ watch(
           v-model="search"
           type="search"
           class="h-8 w-2/5 min-w-0 max-w-48 shrink-0"
-          placeholder="搜索连接"
-          aria-label="筛选连接记录"
+          :placeholder="translate('搜索连接')"
+          :aria-label="translate('筛选连接记录')"
           @keydown.esc.stop="closeSearch"
         />
         <button
           ref="searchToggle"
           type="button"
           class="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)]"
-          :aria-label="searchOpen ? '收起连接搜索' : '搜索连接'"
-          :title="searchOpen ? '收起连接搜索' : '搜索连接'"
+          :aria-label="
+            searchOpen ? translate('收起连接搜索') : translate('搜索连接')
+          "
+          :title="
+            searchOpen ? translate('收起连接搜索') : translate('搜索连接')
+          "
           :aria-expanded="searchOpen"
           aria-controls="control-connection-search"
           @click="toggleSearch"
@@ -198,7 +204,8 @@ watch(
         :id="`control-activity-${activeTab}`"
         :aria-labelledby="`control-tab-${activeTab}`"
         role="tabpanel"
-        class="min-h-0 flex-1 overflow-auto"
+        tabindex="0"
+        class="aw-activity-scroll min-h-0 flex-1 overflow-auto"
       >
         <div
           v-if="connectionError"
@@ -207,7 +214,7 @@ watch(
         >
           <span>{{ connectionError }}</span
           ><button class="shrink-0 underline" @click="emit('refresh')">
-            重试
+            {{ translate("重试") }}
           </button>
         </div>
         <table
@@ -215,11 +222,15 @@ watch(
         >
           <thead>
             <tr>
-              <th class="w-[23%]">来源</th>
-              <th class="w-[32%]">目标</th>
-              <th class="w-[19%]">出口</th>
-              <th class="w-[13%] text-right">下载</th>
-              <th class="w-[13%] text-right">上传</th>
+              <th scope="col" class="w-[23%]">{{ translate("来源") }}</th>
+              <th scope="col" class="w-[32%]">{{ translate("目标") }}</th>
+              <th scope="col" class="w-[19%]">{{ translate("出口") }}</th>
+              <th scope="col" class="w-[13%] text-right">
+                {{ translate("下载") }}
+              </th>
+              <th scope="col" class="w-[13%] text-right">
+                {{ translate("上传") }}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -233,6 +244,7 @@ watch(
               "
             >
               <td
+                class="tabular-nums"
                 :title="
                   [
                     connection.metadata.processPath,
@@ -245,11 +257,12 @@ watch(
               >
                 <div class="flex min-w-0 items-center gap-2">
                   <span
-                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--button-secondary-bg)] text-[10px] font-bold"
+                    class="aw-activity-source-icon flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--button-secondary-bg)] text-[10px] font-bold"
                     >{{ activityInitial(connectionSource(connection)) }}</span
-                  ><span class="truncate">{{
-                    connectionSource(connection)
-                  }}</span>
+                  ><CreamSticker kind="fish" class="aw-activity-fish" /><span
+                    class="truncate"
+                    >{{ connectionSource(connection) }}</span
+                  >
                 </div>
               </td>
               <td :title="connectionTarget(connection)">
@@ -261,7 +274,15 @@ watch(
                   connection.rule
                 "
               >
-                <div class="truncate">{{ connection.chains?.[0] || "—" }}</div>
+                <div
+                  class="aw-activity-outbound truncate"
+                  :data-present="!!connection.chains?.[0]"
+                  :data-direct="
+                    connection.chains?.[0]?.toLowerCase() === 'direct'
+                  "
+                >
+                  {{ connection.chains?.[0] || "—" }}
+                </div>
               </td>
               <td class="text-right tabular-nums">
                 {{ formatBytes(connection.download || 0) }}
@@ -275,7 +296,10 @@ watch(
                 colspan="5"
                 class="h-44 text-center text-[var(--text-tertiary)]"
               >
-                {{ connectionError ? "连接记录暂不可用" : emptyMessage }}
+                <CreamSticker kind="fish" class="aw-empty-fish" />
+                {{
+                  connectionError ? translate("连接记录暂不可用") : emptyMessage
+                }}
               </td>
             </tr>
           </tbody>
@@ -285,6 +309,7 @@ watch(
     <ControlProxyGroups
       :is-running="isRunning"
       :proxies="proxies"
+      :proxy-rates="proxyRates"
       :error="proxyError"
       @refresh="emit('refresh')"
       @notify="(message, type) => emit('notify', message, type)"

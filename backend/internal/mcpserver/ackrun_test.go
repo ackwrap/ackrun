@@ -58,6 +58,22 @@ func TestAckrunToolMappingAndErrorResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyDescription := ""
+	for _, tool := range tools.Tools {
+		switch tool.Name {
+		case "ackrun_install_core":
+			t.Fatal("obsolete standalone-core install is still advertised")
+		case "ackrun_apply_config":
+			applyDescription = tool.Description
+		}
+	}
+	if !strings.Contains(applyDescription, "does not reload the core") || !strings.Contains(applyDescription, "reload_core_config") {
+		t.Fatal("save tool does not explain explicit reload")
+	}
 	for _, tc := range []struct {
 		name      string
 		args      map[string]any

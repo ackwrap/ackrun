@@ -2,8 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   activityInitial,
+  classifyProxyGroup,
+  computeProxyChainRates,
   connectionSource,
   connectionTarget,
+  groupHealthSummary,
+  latencyTier,
+  latestProxyDelay,
+  proxyProtocolLabel,
   rememberConnections,
   resolveProxyName,
 } from "../src/utils/controlActivity.ts";
@@ -74,4 +80,89 @@ test("nested proxy selection resolves to the node and detects cycles", () => {
     }),
     "Proxy",
   );
+});
+
+test("proxy group classification, latency helpers and protocol labels", () => {
+  const proxies = {
+    GLOBAL: {
+      name: "GLOBAL",
+      type: "Fallback",
+      all: ["HK", "n1"],
+      now: "HK",
+      history: [],
+    },
+    HK: {
+      name: "HK",
+      type: "Selector",
+      all: ["n1", "n2", "n3"],
+      now: "n1",
+      history: [],
+    },
+    Proxy: {
+      name: "Proxy",
+      type: "Selector",
+      all: ["HK", "direct"],
+      now: "HK",
+      history: [],
+    },
+    n1: {
+      name: "n1",
+      type: "VLESS",
+      udp: true,
+      history: [{ time: "2026-12-04T00:00:00Z", delay: 108 }],
+    },
+    n2: {
+      name: "n2",
+      type: "Hysteria2",
+      udp: true,
+      history: [{ time: "2026-12-04T00:00:00Z", delay: 380 }],
+    },
+    n3: {
+      name: "n3",
+      type: "Trojan",
+      udp: false,
+      history: [],
+    },
+  };
+
+  assert.equal(classifyProxyGroup(proxies.GLOBAL, proxies), "policy");
+  assert.equal(classifyProxyGroup(proxies.Proxy, proxies), "policy");
+  assert.equal(classifyProxyGroup(proxies.HK, proxies), "node_group");
+
+  assert.equal(latestProxyDelay("Proxy", proxies), 108);
+  assert.equal(latestProxyDelay("n3", proxies), null);
+  assert.equal(latencyTier(108), "good");
+  assert.equal(latencyTier(380), "mid");
+  assert.equal(latencyTier(720), "bad");
+  assert.equal(latencyTier(null), "none");
+
+  const summary = groupHealthSummary(proxies.HK, proxies);
+  assert.equal(summary.available, 2);
+  assert.equal(summary.total, 3);
+  assert.deepEqual(summary.counts, { good: 1, mid: 1, bad: 0, none: 1 });
+  assert.equal(summary.dots[0].selected, true);
+
+  assert.equal(proxyProtocolLabel(proxies.n1), "vless / udp");
+  assert.equal(proxyProtocolLabel(proxies.n2), "hy2 / udp");
+  assert.equal(proxyProtocolLabel(proxies.n3), "trojan");
+  assert.equal(proxyProtocolLabel(undefined, "direct"), "direct");
+});
+
+test("computeProxyChainRates aggregates delta bytes across chains", () => {
+  const prev = {
+    connections: [
+      { id: "c1", chains: ["n1", "HK", "Proxy"], download: 1000, upload: 200 },
+    ],
+  };
+  const next = {
+    connections: [
+      { id: "c1", chains: ["n1", "HK", "Proxy"], download: 3000, upload: 700 },
+      { id: "c2", chains: ["n2", "HK"], download: 500, upload: 0 },
+    ],
+  };
+  const rates = computeProxyChainRates(prev, next, 2000);
+  assert.equal(rates.n1, 1250);
+  assert.equal(rates.HK, 1250);
+  assert.equal(rates.Proxy, 1250);
+  assert.equal(rates.n2, undefined);
 });

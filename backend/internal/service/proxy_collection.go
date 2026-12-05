@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
@@ -26,16 +24,15 @@ type ProxyCollectionService struct {
 	healthJobsMu sync.Mutex
 	mu           sync.Mutex
 	runningTests map[int]bool
-	httpClient   *http.Client
-	clashBaseURL string
+	probeDelay   coreDelayProbe
 }
 
 var (
-	ErrSystemProxyCollectionProtected     = errors.New("系统默认策略组不可编辑")
-	ErrProxyCollectionRuleBindingInvalid  = errors.New("代理规则绑定无效")
-	ErrProxyCollectionRuleNotFound        = errors.New("绑定的路由规则不存在")
-	ErrProxyCollectionRuleBindingConflict = errors.New("代理规则绑定冲突")
-	ErrProxyCollectionNotFound            = errors.New("代理策略配置不存在")
+	ErrSystemProxyCollectionProtected     = errors.New("System Default Policy Group is not editable")
+	ErrProxyCollectionRuleBindingInvalid  = errors.New("Agent rule is invalid.")
+	ErrProxyCollectionRuleNotFound        = errors.New("There are no rules for bound paths.")
+	ErrProxyCollectionRuleBindingConflict = errors.New("Conflict of agency rules")
+	ErrProxyCollectionNotFound            = errors.New("Proxy Policy Configuration does not exist")
 )
 
 const (
@@ -52,16 +49,20 @@ func NewProxyCollectionService(store *store.Store, realtime *RealtimeService) *P
 		cron:         newSchedulerCron(),
 		entries:      make(map[int]cron.EntryID),
 		runningTests: make(map[int]bool),
-		httpClient:   &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+func (s *ProxyCollectionService) SetCoreDelayProbe(probe func(string, string) (int, error)) {
+	s.probeDelay = probe
 }
 
 // Create 创建代理集合
 func (s *ProxyCollectionService) Create(req model.ProxyCollectionRequest) (*model.ProxyCollectionWithNodes, error) {
+	defer s.store.HoldConfigUpdate()()
 	if err := s.bindCollectionRequestToProxyRule(&req, 0); err != nil {
 		return nil, err
 	}
-	logging.Info("proxy_collection.create", "创建代理集合: %s", req.Name)
+	logging.Info("proxy_collection.create", "Create proxy collection: %s", req.Name)
 	pc, err := prepareProxyCollection(&req)
 	if err != nil {
 		return nil, err
@@ -80,7 +81,7 @@ func prepareProxyCollection(req *model.ProxyCollectionRequest) (*model.ProxyColl
 
 	// 验证类型
 	if !isSupportedGroupType(req.Type) {
-		return nil, fmt.Errorf("无效的集合类型: %s", req.Type)
+		return nil, fmt.Errorf("Invalid pool type: %s", req.Type)
 	}
 	if err := normalizeCollectionHealthSettings(req); err != nil {
 		return nil, err
@@ -128,23 +129,25 @@ func (s *ProxyCollectionService) List() ([]*model.ProxyCollectionWithNodes, erro
 }
 
 func (s *ProxyCollectionService) Reorder(ids []int) error {
+	defer s.store.HoldConfigUpdate()()
 	if len(ids) == 0 {
-		return fmt.Errorf("策略组 ID 不能为空")
+		return fmt.Errorf("Policy group ID cannot be empty")
 	}
 	seen := make(map[int]bool, len(ids))
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
-			return fmt.Errorf("策略组 ID 无效或重复")
+			return fmt.Errorf("Policy group ID is invalid or duplicated")
 		}
 		seen[id] = true
 	}
-	logging.Info("proxy_collection.reorder", "调整 %d 个策略组的顺序", len(ids))
+	logging.Info("proxy_collection.reorder", "Adjustments %d  Order of a Policy Group", len(ids))
 	return s.store.ReorderProxyCollections(ids)
 }
 
 // Update 更新代理集合
 func (s *ProxyCollectionService) Update(id int, req model.ProxyCollectionRequest) error {
-	logging.Info("proxy_collection.update", "更新代理集合: %d", id)
+	defer s.store.HoldConfigUpdate()()
+	logging.Info("proxy_collection.update", "Update proxy collection: %d", id)
 	existing, err := s.store.GetProxyCollection(id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -164,7 +167,7 @@ func (s *ProxyCollectionService) Update(id int, req model.ProxyCollectionRequest
 
 	// 验证类型
 	if !isSupportedGroupType(req.Type) {
-		return fmt.Errorf("无效的集合类型: %s", req.Type)
+		return fmt.Errorf("Invalid pool type: %s", req.Type)
 	}
 	if err := normalizeCollectionHealthSettings(&req); err != nil {
 		return err
@@ -211,7 +214,7 @@ func (s *ProxyCollectionService) Update(id int, req model.ProxyCollectionRequest
 func (s *ProxyCollectionService) bindCollectionRequestToProxyRule(req *model.ProxyCollectionRequest, collectionID int) error {
 	routeRuleID := req.RouteRuleID
 	if routeRuleID <= 0 {
-		return fmt.Errorf("%w: 代理集合必须绑定且只能绑定一条代理规则", ErrProxyCollectionRuleBindingInvalid)
+		return fmt.Errorf("%w: The collection of agents must be bound and only one rule of agency must be bound", ErrProxyCollectionRuleBindingInvalid)
 	}
 	rule, err := s.store.GetRouteRule(routeRuleID)
 	if err != nil {
@@ -225,14 +228,14 @@ func (s *ProxyCollectionService) bindCollectionRequestToProxyRule(req *model.Pro
 		return err
 	}
 	if bound != nil && bound.ID != collectionID {
-		return fmt.Errorf("%w: 代理规则已绑定到其他集合", ErrProxyCollectionRuleBindingConflict)
+		return fmt.Errorf("%w: Proxy rules bound to other collections", ErrProxyCollectionRuleBindingConflict)
 	}
 	return s.prepareCollectionRuleBinding(req, rule, collectionID)
 }
 
 func (s *ProxyCollectionService) prepareCollectionRuleBinding(req *model.ProxyCollectionRequest, rule *model.RouteRule, collectionID int) error {
 	if rule.IsSystem || rule.Outbound != "proxy" {
-		return fmt.Errorf("%w: 代理集合只能绑定非系统代理规则", ErrProxyCollectionRuleBindingInvalid)
+		return fmt.Errorf("%w: Agent pool can only bind non-systemic proxy rules", ErrProxyCollectionRuleBindingInvalid)
 	}
 	if rule.RuleType == "source_ip_cidr" {
 		if err := validateDeviceCollection(req); err != nil {
@@ -250,7 +253,7 @@ func (s *ProxyCollectionService) prepareCollectionRuleBinding(req *model.ProxyCo
 			}
 		}
 		if !found {
-			return fmt.Errorf("设备策略选择的节点不存在或未启用")
+			return fmt.Errorf("Node selected for the device policy does not exist or is not enabled")
 		}
 	}
 	req.RouteRuleID = rule.ID
@@ -269,7 +272,7 @@ func (s *ProxyCollectionService) validateBoundCollectionOutboundName(name string
 	}
 	for _, group := range groups {
 		if group.Enabled && strings.TrimSpace(group.Name) == strings.TrimSpace(name) {
-			return fmt.Errorf("%w: 策略组名称 %q 与已启用节点组的 outbound tag 冲突", ErrProxyCollectionRuleBindingConflict, name)
+			return fmt.Errorf("%w: Name of the policy group %q  Conflict with active node group outbound tag", ErrProxyCollectionRuleBindingConflict, name)
 		}
 	}
 	collections, err := s.store.ListProxyCollections()
@@ -278,7 +281,7 @@ func (s *ProxyCollectionService) validateBoundCollectionOutboundName(name string
 	}
 	for _, collection := range collections {
 		if collection.ID != collectionID && collection.Enabled && strings.TrimSpace(collection.Name) == strings.TrimSpace(name) {
-			return fmt.Errorf("%w: 策略组名称 %q 与已启用策略组的 outbound tag 冲突", ErrProxyCollectionRuleBindingConflict, name)
+			return fmt.Errorf("%w: Name of the policy group %q  Conflict with active policy group outbound tag", ErrProxyCollectionRuleBindingConflict, name)
 		}
 	}
 	return nil
@@ -287,7 +290,7 @@ func (s *ProxyCollectionService) validateBoundCollectionOutboundName(name string
 func normalizeProxyCollectionRuleBindingError(err error) error {
 	message := strings.ToLower(err.Error())
 	if strings.Contains(message, "unique constraint") && strings.Contains(message, "proxy_collections.route_rule_id") {
-		return fmt.Errorf("%w: 代理规则已绑定到其他集合", ErrProxyCollectionRuleBindingConflict)
+		return fmt.Errorf("%w: Proxy rules bound to other collections", ErrProxyCollectionRuleBindingConflict)
 	}
 	return err
 }
@@ -305,7 +308,7 @@ func normalizeCollectionSourceType(sourceType string) (string, error) {
 	case proxyCollectionSourceManual, proxyCollectionSourceNodeGroups, proxyCollectionSourceNodeGroupsAndNodes:
 		return sourceType, nil
 	default:
-		return "", fmt.Errorf("无效的节点来源: %s", sourceType)
+		return "", fmt.Errorf("Invalid node source: %s", sourceType)
 	}
 }
 
@@ -316,20 +319,21 @@ func isCollectionGroupSource(sourceType string) bool {
 func validateCollectionMembers(req *model.ProxyCollectionRequest, sourceType string) error {
 	hasDirect := len(builtinOutboundTags(req.NodeUIDs)) > 0
 	if req.Type == "urltest" && hasDirect {
-		return fmt.Errorf("全球直连仅支持手动切换，不能参与自动测速")
+		return fmt.Errorf("Global Direct supports manual selection only and cannot be used for automatic latency testing")
 	}
 	if sourceType == proxyCollectionSourceManual && len(req.NodeUIDs) == 0 {
-		return fmt.Errorf("至少需要选择一个节点或全球直连")
+		return fmt.Errorf("You need to choose at least one node or global straight-on.")
 	}
 	if isCollectionGroupSource(sourceType) && len(req.ReferencedGroupIDs) == 0 && !hasDirect {
-		return fmt.Errorf("至少需要引用一个节点组或全球直连")
+		return fmt.Errorf("At least one node group or global direct connection should be cited")
 	}
 	return nil
 }
 
 // Delete 删除代理集合
 func (s *ProxyCollectionService) Delete(id int) error {
-	logging.Info("proxy_collection.delete", "删除代理集合: %d", id)
+	defer s.store.HoldConfigUpdate()()
+	logging.Info("proxy_collection.delete", "Delete proxy collection: %d", id)
 	existing, err := s.store.GetProxyCollection(id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -352,6 +356,7 @@ func (s *ProxyCollectionService) Delete(id int) error {
 
 // ToggleEnabled 切换启用状态
 func (s *ProxyCollectionService) ToggleEnabled(id int) error {
+	defer s.store.HoldConfigUpdate()()
 	pc, err := s.store.GetProxyCollection(id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -380,17 +385,17 @@ func normalizeCollectionHealthSettings(req *model.ProxyCollectionRequest) error 
 	}
 	parsed, err := url.ParseRequestURI(strings.TrimSpace(req.TestURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return fmt.Errorf("测速 URL 必须是有效的 http/https URL")
+		return fmt.Errorf("Speed URL must be valid http/https URL")
 	}
 	req.TestURL = parsed.String()
 	if req.TestInterval == 0 {
 		req.TestInterval = 300
 	}
 	if req.TestInterval < 60 || req.TestInterval > 3600 {
-		return fmt.Errorf("测速间隔必须在 60 到 3600 秒之间")
+		return fmt.Errorf("The speed interval must be between 60 and 3600 seconds.")
 	}
 	if req.Tolerance < 0 || req.Tolerance > 1000 {
-		return fmt.Errorf("测速容差必须在 0 到 1000 毫秒之间")
+		return fmt.Errorf("The speed tolerance difference must be between 0 and 1000 ms.")
 	}
 	return nil
 }

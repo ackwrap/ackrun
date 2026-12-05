@@ -69,7 +69,7 @@ func TestFetchLatestAppRelease(t *testing.T) {
 			t.Errorf("accept = %q", request.Header.Get("Accept"))
 		}
 		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`)
+		fmt.Fprintf(writer, `{"tag_name":"v1.2.3","html_url":"https://example.com/release","published_at":"2026-07-21T00:00:00Z","assets":[{"name":"ackwrap_1.2.3-1_x86_64.ipk","label":%q,"digest":"sha256:abc","size":10,"browser_download_url":"https://example.com/file"}]}`, embeddedUpdateProfile)
 	}))
 	defer server.Close()
 
@@ -77,12 +77,13 @@ func TestFetchLatestAppRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release.Version != "1.2.3" || release.PublishedAt == "" || len(release.Assets) != 1 {
+	if release.Version != "1.2.3" || release.PublishedAt == "" || len(release.Assets) != 1 ||
+		release.Assets[0].Label != embeddedUpdateProfile {
 		t.Fatalf("release = %+v", release)
 	}
 }
 
-func TestAppUpdateStatusSupportsOpenWrtAMD64(t *testing.T) {
+func TestAppUpdateStatusRequiresCompatiblePackage(t *testing.T) {
 	originalVersion := buildinfo.Version
 	buildinfo.Version = "1.0.0"
 	t.Cleanup(func() { buildinfo.Version = originalVersion })
@@ -99,10 +100,25 @@ func TestAppUpdateStatusSupportsOpenWrtAMD64(t *testing.T) {
 			return "/bin/" + name, nil
 		},
 	}
-	release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{Name: "ackwrap_1.1.0-1_x86_64.ipk"}}}
-	status := service.statusForRelease(release)
-	if !status.UpdateAvailable || !status.CanInstall || status.AssetName != "ackwrap_1.1.0-1_x86_64.ipk" {
-		t.Fatalf("status = %+v", status)
+	for goarch, pkgarch := range map[string]string{"amd64": "x86_64", "arm64": "aarch64_generic"} {
+		service.goarch = goarch
+		name := "ackwrap_1.1.0-1_" + pkgarch + ".ipk"
+		for _, test := range []struct {
+			label, digest, message string
+			canInstall             bool
+		}{
+			{"", strings.Repeat("a", 64), "embedded-core package marker", false},
+			{embeddedUpdateProfile, strings.Repeat("x", 64), "valid SHA-256", false},
+			{embeddedUpdateProfile, strings.Repeat("a", 64), "available for automatic installation", true},
+		} {
+			release := &appRelease{Version: "1.1.0", Assets: []appReleaseAsset{{
+				Name: name, Label: test.label, Digest: test.digest, Size: 10, DownloadURL: "https://example.com/fixture.ipk",
+			}}}
+			status := service.statusForRelease(release)
+			if !status.UpdateAvailable || status.CanInstall != test.canInstall || status.AssetName != name || !strings.Contains(status.Message, test.message) {
+				t.Fatalf("%s status = %+v", pkgarch, status)
+			}
+		}
 	}
 }
 
@@ -129,12 +145,8 @@ func TestDownloadAppUpdateAssetVerifiesDigest(t *testing.T) {
 }
 
 type appUpdateCoreStub struct {
-	running    bool
-	startCalls int
-	protect    func() error
+	protect func() error
 }
-
-func (core *appUpdateCoreStub) IsRunning() bool { return core.running }
 
 func (core *appUpdateCoreStub) ProtectForAppUpdate() error {
 	if core.protect != nil {
@@ -170,24 +182,14 @@ func TestAppUpdateProtectsNetworkBeforeDetachedInstaller(t *testing.T) {
 	}
 }
 
-func (core *appUpdateCoreStub) Start() (*model.ActionResponse, error) {
-	core.running = true
-	core.startCalls++
-	return &model.ActionResponse{Success: true}, nil
-}
-
-func TestRestoreCoreAfterUpdateConsumesMarker(t *testing.T) {
+func TestDiscardLegacyCoreRestoreMarker(t *testing.T) {
 	dataDir := t.TempDir()
 	p := &paths.Paths{DataDir: dataDir}
 	if err := os.WriteFile(p.AppUpdateRestoreMarkerPath(), []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	core := &appUpdateCoreStub{}
-	service := &AppUpdateService{paths: p, core: core}
-	service.RestoreCoreAfterUpdate()
-	if core.startCalls != 1 || !core.running {
-		t.Fatalf("core = %+v", core)
-	}
+	service := &AppUpdateService{paths: p}
+	service.DiscardLegacyCoreRestoreMarker()
 	if _, err := os.Stat(p.AppUpdateRestoreMarkerPath()); !os.IsNotExist(err) {
 		t.Fatalf("restore marker still exists: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestAppUpdateStatusReportsInstallerFailure(t *testing.T) {
 	status := &model.AppUpdateStatus{CanInstall: true}
 	service := &AppUpdateService{paths: p}
 	service.applyInstallState(status)
-	if status.UpdateError == "" || status.Message != "上次更新安装失败" || !strings.Contains(status.InstallLog, "install failed") {
+	if status.UpdateError == "" || status.Message != "The previous update failed to install" || !strings.Contains(status.InstallLog, "install failed") {
 		t.Fatalf("status = %+v", status)
 	}
 }
@@ -277,7 +279,7 @@ func TestEnsureNohupInstallsMissingDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(logContent), "coreutils-nohup 安装完成") {
+	if !strings.Contains(string(logContent), "coreutils-nohup installed") {
 		t.Fatalf("install log = %q", logContent)
 	}
 }
@@ -321,7 +323,7 @@ func TestEnsureNohupStopsWhenPackageIndexRefreshFails(t *testing.T) {
 		},
 	}
 	err := service.ensureNohup(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "刷新 OpenWrt 软件索引失败") {
+	if err == nil || !strings.Contains(err.Error(), "Could not refresh the OpenWrt package index") {
 		t.Fatalf("ensureNohup error = %v", err)
 	}
 	if installCalled {
@@ -336,7 +338,7 @@ func TestReadInstallLogReturnsBoundedTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	logContent := (&AppUpdateService{paths: p}).readInstallLog()
-	if !strings.HasPrefix(logContent, "[较早日志已截断]\n") || !strings.Contains(logContent, "latest entry") {
+	if !strings.HasPrefix(logContent, "[Earlier logs truncated]\n") || !strings.Contains(logContent, "latest entry") {
 		t.Fatalf("bounded install log = %q", logContent)
 	}
 }
@@ -368,8 +370,8 @@ func TestOpenWrtInstallerScriptRecordsLifecycleAndCleansLock(t *testing.T) {
 		p.AppUpdateLockPath(),
 		"trap finish 0",
 		"date '+%Y-%m-%dT%H:%M:%S%z'",
-		"开始执行 opkg install",
-		"安装完成",
+		"Running opkg install",
+		"Installation complete",
 		`opkg_pid=""`,
 		`opkg_pid=$!`,
 		`kill "$opkg_pid"`,

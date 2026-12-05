@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -21,7 +22,7 @@ const emit = defineEmits<{
 
 const container = ref<HTMLElement | null>(null);
 const status = ref<"connecting" | "online" | "offline" | "error">("connecting");
-const statusMessage = ref("正在连接实时通道...");
+const statusMessage = ref(translate("正在连接实时通道..."));
 let terminal: Terminal | null = null;
 let fitAddon: FitAddon | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -92,14 +93,15 @@ function scheduleFit() {
 
 function attach() {
   if (!connected.value || !terminal || attached || closing) return;
-  setStatus("connecting", "正在创建远端 PTY...");
+  setStatus("connecting", translate("正在创建远端 PTY..."));
   const sent = sendRealtime("ssh.session.attach", {
     session_id: props.session.session_id,
     attach_token: props.session.attach_token,
     columns: terminal.cols,
     rows: terminal.rows,
   });
-  if (!sent) setStatus("connecting", "实时通道尚未就绪，正在重试...");
+  if (!sent)
+    setStatus("connecting", translate("实时通道尚未就绪，正在重试..."));
 }
 
 function handleEvent(event: WSEvent) {
@@ -107,7 +109,7 @@ function handleEvent(event: WSEvent) {
   if (!data || data.session_id !== props.session.session_id) return;
   if (event.type === "ssh.session.status" && data.status === "attached") {
     attached = true;
-    setStatus("online", "终端已连接");
+    setStatus("online", translate("终端已连接"));
     terminal?.focus();
     return;
   }
@@ -117,7 +119,9 @@ function handleEvent(event: WSEvent) {
   }
   if (event.type === "ssh.session.error") {
     const message =
-      typeof data.message === "string" ? data.message : "SSH 终端发生错误";
+      typeof data.message === "string"
+        ? data.message
+        : translate("SSH 终端发生错误");
     setStatus("error", message);
     terminal?.writeln(`\r\n[${message}]`);
     return;
@@ -126,8 +130,8 @@ function handleEvent(event: WSEvent) {
     attached = false;
     const message =
       typeof data.error_code === "string" && data.error_code
-        ? `会话已关闭：${data.error_code}`
-        : "会话已关闭";
+        ? translate("会话已关闭：{0}", data.error_code)
+        : translate("会话已关闭");
     setStatus(data.result === "success" ? "offline" : "error", message);
     terminal?.writeln(`\r\n[${message}]`);
     emit("closed");
@@ -138,7 +142,7 @@ watch(connected, (value) => {
   if (value) attach();
   else if (!closing) {
     attached = false;
-    setStatus("connecting", "实时通道已断开");
+    setStatus("connecting", translate("实时通道已断开"));
   }
 });
 
@@ -209,7 +213,7 @@ onBeforeUnmount(() => {
     <div
       ref="container"
       class="min-h-0 min-w-0 flex-1 overflow-hidden"
-      aria-label="SSH 交互终端"
+      :aria-label="translate('SSH 交互终端')"
     />
     <div
       v-if="status !== 'online'"

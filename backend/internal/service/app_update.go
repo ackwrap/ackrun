@@ -32,19 +32,18 @@ const (
 )
 
 var (
-	ErrAppUpdateUnavailable = errors.New("没有可安装的 Ackwrap 更新")
-	ErrAppUpdateUnsupported = errors.New("当前平台不支持自动更新")
-	ErrAppUpdateInProgress  = errors.New("Ackwrap 更新正在进行")
+	ErrAppUpdateUnavailable = errors.New("No Ackwrap update to install")
+	ErrAppUpdateUnsupported = errors.New("The current platform does not support automatic updates")
+	ErrAppUpdateInProgress  = errors.New("Ackwrap update is in progress")
 )
 
 type appUpdateCore interface {
-	IsRunning() bool
-	Start() (*model.ActionResponse, error)
 	ProtectForAppUpdate() error
 }
 
 type appReleaseAsset struct {
 	Name        string `json:"name"`
+	Label       string `json:"label"`
 	Digest      string `json:"digest"`
 	Size        int64  `json:"size"`
 	DownloadURL string `json:"browser_download_url"`
@@ -69,6 +68,7 @@ type AppUpdateService struct {
 	releaseAPIURL      string
 	goos               string
 	goarch             string
+	managedService     bool
 	openWrtReleasePath string
 	lookPath           func(string) (string, error)
 	runCommand         func(context.Context, string, ...string) error
@@ -84,6 +84,7 @@ func NewAppUpdateService(db *store.Store, p *paths.Paths, core appUpdateCore, re
 		releaseAPIURL:      ackwrapLatestReleaseURL,
 		goos:               runtime.GOOS,
 		goarch:             runtime.GOARCH,
+		managedService:     os.Getenv("ACKWRAP_MANAGED_SERVICE") == "1",
 		openWrtReleasePath: "/etc/openwrt_release",
 		lookPath:           exec.LookPath,
 	}
@@ -111,37 +112,37 @@ func (svc *AppUpdateService) InstallStatus() *model.AppUpdateInstallStatus {
 	}
 	if svc.installInProgress() {
 		status.Updating = true
-		status.Message = "更新正在安装，请稍候"
+		status.Message = "An update is being installed. Please wait"
 		return status
 	}
 	result, err := os.ReadFile(svc.paths.AppUpdateResultPath())
 	if err == nil && strings.TrimSpace(string(result)) != "" {
 		status.UpdateError = strings.TrimSpace(string(result))
-		status.Message = "上次更新安装失败"
+		status.Message = "The previous update failed to install"
 	}
 	return status
 }
 
 func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUpdateInstallResponse, returnErr error) {
+	openWrt := svc.isOpenWrt()
+	if !openWrt && !svc.managedService {
+		return nil, ErrAppUpdateUnsupported
+	}
 	if err := svc.beginUpdate(); err != nil {
 		return nil, err
 	}
-	svc.appendInstallLog("开始检查更新版本")
+	svc.appendInstallLog("Start checking for updates")
 	launched := false
 	defer func() {
+		if returnErr != nil && !launched {
+			svc.recordUpdateFailure(returnErr)
+		}
 		svc.mu.Lock()
-		svc.updating = false
-		svc.mu.Unlock()
 		if !launched {
 			os.Remove(svc.paths.AppUpdateLockPath())
 		}
-		if returnErr != nil && !launched {
-			svc.appendInstallLog("更新准备失败: " + returnErr.Error())
-			if err := os.WriteFile(svc.paths.AppUpdateResultPath(), []byte(returnErr.Error()+"\n"), 0600); err != nil {
-				logging.Error("app_update.install", "write update failure result failed: %v", err)
-			}
-			svc.broadcast("failed", 0, returnErr.Error())
-		}
+		svc.updating = false
+		svc.mu.Unlock()
 	}()
 
 	status, release, err := svc.check(ctx)
@@ -158,27 +159,35 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if asset == nil {
 		return nil, fmt.Errorf("%w: release asset %s not found", ErrAppUpdateUnsupported, status.AssetName)
 	}
-	svc.appendInstallLog(fmt.Sprintf("准备更新到 v%s", release.Version))
-	if err := svc.ensureNohup(ctx); err != nil {
-		return nil, err
-	}
+	svc.appendInstallLog(fmt.Sprintf("Ready to update to v %s", release.Version))
 
 	settings, err := svc.store.GetUpdateSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取更新代理设置失败: %w", err)
+		return nil, fmt.Errorf("Could not read the update proxy settings: %w", err)
 	}
 	attempts, err := buildAppUpdateDownloadAttempts(settings, asset.DownloadURL)
 	if err != nil {
 		return nil, err
 	}
+	if !openWrt {
+		launched = true
+		// The download routinely outlives the HTTP request. The worker
+		// inherits ownership of both the update lock and the staged files.
+		go svc.prepareDesktopUpdate(attempts, *asset, release.Version)
+		return &model.AppUpdateInstallResponse{
+			Success: true,
+			Message: "The system update is being prepared",
+			Version: release.Version,
+		}, nil
+	}
 	staged, err := os.CreateTemp("", "ackwrap-update-*.ipk")
 	if err != nil {
-		return nil, fmt.Errorf("创建更新临时文件失败: %w", err)
+		return nil, fmt.Errorf("Could not create a temporary update file: %w", err)
 	}
 	stagedPath := staged.Name()
 	if err := staged.Close(); err != nil {
 		os.Remove(stagedPath)
-		return nil, fmt.Errorf("关闭更新临时文件失败: %w", err)
+		return nil, fmt.Errorf("Could not close the temporary update file: %w", err)
 	}
 	defer func() {
 		if !launched {
@@ -187,41 +196,44 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	}()
 
 	svc.broadcast("downloading", 0, "")
-	svc.appendInstallLog("开始下载 " + asset.Name)
+	svc.appendInstallLog("Start Downloading" + asset.Name)
 	logging.Info("app_update.download", "downloading %s through configured update proxy", asset.Name)
 	if err := downloadAppUpdateAsset(ctx, attempts, stagedPath, *asset); err != nil {
 		return nil, err
 	}
-	svc.appendInstallLog("更新包下载完成，大小与 SHA-256 校验通过")
-
-	restoreMarker := svc.paths.AppUpdateRestoreMarkerPath()
-	if svc.core != nil && svc.core.IsRunning() {
-		if err := os.WriteFile(restoreMarker, []byte("1\n"), 0600); err != nil {
-			return nil, fmt.Errorf("记录更新后核心恢复状态失败: %w", err)
-		}
-	} else if err := os.Remove(restoreMarker); err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("清理更新恢复状态失败: %w", err)
+	if err := verifyEmbeddedUpdatePackage(stagedPath, release.Version, appUpdateArchitecture(svc.goos, svc.goarch)); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAppUpdateUnsupported, err)
 	}
-
+	svc.appendInstallLog("Update package download complete, size, SHA-256 and embedded core package tag check")
+	if err := svc.ensureNohup(ctx); err != nil {
+		return nil, err
+	}
 	scriptPath, err := svc.writeOpenWrtInstallerScript(stagedPath)
 	if err != nil {
-		os.Remove(restoreMarker)
 		return nil, err
 	}
 	if err := svc.launchProtectedInstaller(scriptPath); err != nil {
 		os.Remove(scriptPath)
-		os.Remove(restoreMarker)
-		return nil, fmt.Errorf("启动 OpenWrt 更新安装失败: %w", err)
+		return nil, fmt.Errorf("Starting OpenWrt update installation failed: %w", err)
 	}
 	launched = true
-	svc.appendInstallLog("后台安装进程已启动")
+	svc.appendInstallLog("Backstage installation process initiated")
 	svc.broadcast("installing", 100, "")
-	logging.Info("app_update.install", "OpenWrt update scheduled: version=%s", release.Version)
+	logging.Info("app_update.install", "update scheduled: platform=%s version=%s", svc.goos, release.Version)
 	return &model.AppUpdateInstallResponse{
 		Success: true,
-		Message: "更新包已校验，正在安装；Ackwrap 将自动重启",
+		Message: "The update package has been verified. Ackwrap will restart after installation",
 		Version: release.Version,
 	}, nil
+}
+
+func (svc *AppUpdateService) recordUpdateFailure(err error) {
+	svc.appendInstallLog("Could not prepare the update: " + err.Error())
+	if writeErr := os.WriteFile(svc.paths.AppUpdateResultPath(), []byte(err.Error()+"\n"), 0600); writeErr != nil {
+		logging.Error("app_update.install", "write update failure result failed: %v", writeErr)
+	}
+	logging.Error("app_update.install", "update preparation failed: %v", err)
+	svc.broadcast("failed", 0, err.Error())
 }
 
 func (svc *AppUpdateService) launchProtectedInstaller(scriptPath string) error {
@@ -244,16 +256,16 @@ func (svc *AppUpdateService) beginUpdate() error {
 		return ErrAppUpdateInProgress
 	}
 	if err != nil {
-		return fmt.Errorf("创建更新锁失败: %w", err)
+		return fmt.Errorf("Could not create the update lock: %w", err)
 	}
 	if _, err := fmt.Fprintf(lock, "%d\n", time.Now().Unix()); err != nil {
 		lock.Close()
 		os.Remove(svc.paths.AppUpdateLockPath())
-		return fmt.Errorf("写入更新锁失败: %w", err)
+		return fmt.Errorf("Writing to update lock failed: %w", err)
 	}
 	if err := lock.Close(); err != nil {
 		os.Remove(svc.paths.AppUpdateLockPath())
-		return fmt.Errorf("关闭更新锁失败: %w", err)
+		return fmt.Errorf("Could not close the update lock: %w", err)
 	}
 	os.Remove(svc.paths.AppUpdateResultPath())
 	os.Remove(svc.paths.AppUpdateLogPath())
@@ -283,33 +295,20 @@ func (svc *AppUpdateService) applyInstallState(status *model.AppUpdateStatus) {
 		status.Message = installStatus.Message
 		return
 	}
-	if installStatus.UpdateError != "" {
+	if installStatus.UpdateError != "" && status.CanInstall {
 		status.Message = installStatus.Message
 	}
 }
 
-func (svc *AppUpdateService) RestoreCoreAfterUpdate() {
-	markerPath := svc.paths.AppUpdateRestoreMarkerPath()
-	if _, err := os.Stat(markerPath); err != nil {
-		if !os.IsNotExist(err) {
-			logging.Error("app_update.restore", "read core restore marker failed: %v", err)
-		}
-		return
-	}
-	if svc.core == nil {
-		return
-	}
-	if !svc.core.IsRunning() {
-		if _, err := svc.core.Start(); err != nil {
-			logging.Error("app_update.restore", "restore core after update failed: %v", err)
-			return
-		}
-	}
-	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
+func (svc *AppUpdateService) DiscardLegacyCoreRestoreMarker() {
+	// The old marker has no boot ID. It cannot override a manual stop or
+	// turn on a core at cold boot. Daemon startup uses the durable intent.
+	err := os.Remove(svc.paths.AppUpdateRestoreMarkerPath())
+	if err != nil && !os.IsNotExist(err) {
 		logging.Error("app_update.restore", "remove core restore marker failed: %v", err)
-		return
+	} else if err == nil {
+		logging.Info("app_update.restore", "The old version of the update recovery mark was cleared and the core recovery intent and startup settings were activated")
 	}
-	logging.Info("app_update.restore", "core state restored after Ackwrap update")
 }
 
 func (svc *AppUpdateService) check(ctx context.Context) (*model.AppUpdateStatus, *appRelease, error) {
@@ -340,51 +339,71 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 		PublishedAt:    release.PublishedAt,
 	}
 	if !isSingboxVersion(current) {
-		status.Message = "当前是开发构建，无法自动判断版本新旧"
+		status.Message = "Version comparison is unavailable for development builds"
 		return status
 	}
 	status.UpdateAvailable = compareSingboxVersions(current, release.Version) < 0
 	if !status.UpdateAvailable {
-		status.Message = "当前已是最新版本"
+		status.Message = "You are running the latest version"
 		return status
 	}
-	assetName, supported := appUpdateAssetName(release.Version, svc.goos, svc.goarch)
+	if !svc.isOpenWrt() {
+		svc.addDesktopPackage(status, release)
+		return status
+	}
+	arch := appUpdateArchitecture(svc.goos, svc.goarch)
+	if arch == "" {
+		status.Message = "No update package is available for this platform or architecture"
+		return status
+	}
+	assetName := fmt.Sprintf("ackwrap_%s-1_%s.ipk", release.Version, arch)
 	status.AssetName = assetName
-	if !supported {
-		status.Message = "当前系统或架构暂无自动更新包"
-		return status
-	}
-	if _, err := os.Stat(svc.openWrtReleasePath); err != nil {
-		status.Message = "自动安装目前仅支持 OpenWrt"
-		return status
-	}
 	if _, err := svc.lookPath("opkg"); err != nil {
-		status.Message = "未找到 opkg，无法自动安装"
+		status.Message = "Automatic installation requires opkg"
 		return status
 	}
-	if findAppUpdateAsset(release, assetName) == nil {
-		status.Message = "最新版本缺少当前架构的 OpenWrt IPK"
+	asset := findAppUpdateAsset(release, assetName)
+	if asset == nil {
+		status.Message = "The latest release has no OpenWrt IPK for this architecture"
+		return status
+	}
+	if asset.Label != embeddedUpdateProfile {
+		status.Message = "The release is missing the embedded-core package marker required for online installation"
+		return status
+	}
+	if _, err := appUpdateSHA256(asset.Digest); err != nil {
+		status.Message = "The update requires a valid SHA-256 checksum"
+		return status
+	}
+	if asset.Size <= 0 || asset.Size > appUpdateMaxSize || asset.DownloadURL == "" {
+		status.Message = "The update package has an invalid size or download URL"
 		return status
 	}
 	status.CanInstall = true
-	status.Message = "发现新版本，可以自动更新"
+	status.Message = "A new version is available for automatic installation"
 	return status
 }
 
-func appUpdateAssetName(version, goos, goarch string) (string, bool) {
-	if goos != "linux" {
-		return "", false
+func (svc *AppUpdateService) isOpenWrt() bool {
+	if svc.goos != "linux" {
+		return false
 	}
-	arch := ""
+	_, err := os.Stat(svc.openWrtReleasePath)
+	return err == nil
+}
+
+func appUpdateArchitecture(goos, goarch string) string {
+	if goos != "linux" {
+		return ""
+	}
 	switch goarch {
 	case "amd64":
-		arch = "x86_64"
+		return "x86_64"
 	case "arm64":
-		arch = "aarch64_generic"
+		return "aarch64_generic"
 	default:
-		return "", false
+		return ""
 	}
-	return fmt.Sprintf("ackwrap_%s-1_%s.ipk", version, arch), true
 }
 
 func findAppUpdateAsset(release *appRelease, name string) *appReleaseAsset {
@@ -401,7 +420,7 @@ func buildAppUpdateRequestAttempts(settings *model.UpdateSettingsResponse, rawUR
 		return []updateRequestAttempt{{name: "direct", url: rawURL, client: &http.Client{Timeout: 60 * time.Second, Transport: directHTTPTransport()}}}, nil
 	}
 	if settings.Acceleration == "custom" && strings.TrimSpace(settings.CustomMirrorURL) == "" {
-		return nil, fmt.Errorf("自定义更新代理 URL 为空，请先保存有效设置")
+		return nil, fmt.Errorf("Custom update proxy URL is empty, save valid settings first")
 	}
 	attempts := buildGitHubDownloadAttempts(settings, rawURL)
 	proxied := make([]updateRequestAttempt, 0, len(attempts))
@@ -415,7 +434,7 @@ func buildAppUpdateRequestAttempts(settings *model.UpdateSettingsResponse, rawUR
 		proxied = append(proxied, attempt)
 	}
 	if len(proxied) == 0 {
-		return nil, fmt.Errorf("当前更新代理不支持该 GitHub 地址")
+		return nil, fmt.Errorf("The GitHub address is not supported by the current update agent")
 	}
 	return proxied, nil
 }
@@ -444,7 +463,7 @@ func fetchLatestAppRelease(ctx context.Context, attempts []updateRequestAttempt)
 		logging.Info("app_update.check", "release request attempt failed: %s: %v", attempt.name, err)
 	}
 	if lastErr == nil {
-		lastErr = errors.New("没有可用的更新代理请求")
+		lastErr = errors.New("No update proxy request available")
 	}
 	return nil, lastErr
 }
@@ -452,18 +471,18 @@ func fetchLatestAppRelease(ctx context.Context, attempts []updateRequestAttempt)
 func fetchAppRelease(ctx context.Context, client *http.Client, rawURL string) (*appRelease, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("创建版本检查请求失败: %w", err)
+		return nil, fmt.Errorf("Could not create the version check request: %w", err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	httpclient.SetBrowserUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求 Ackwrap Release 失败: %w", err)
+		return nil, fmt.Errorf("Could not fetch the Ackwrap release: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Ackwrap Release API 返回 HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("Ackwrap Releaase API returns HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		TagName     string            `json:"tag_name"`
@@ -472,19 +491,27 @@ func fetchAppRelease(ctx context.Context, client *http.Client, rawURL string) (*
 		Assets      []appReleaseAsset `json:"assets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("解析 Ackwrap Release 失败: %w", err)
+		return nil, fmt.Errorf("Could not parse the Ackwrap release: %w", err)
 	}
 	version := strings.TrimPrefix(strings.TrimSpace(payload.TagName), "v")
 	if !isSingboxVersion(version) {
-		return nil, fmt.Errorf("Ackwrap Release 返回了无效版本 %q", payload.TagName)
+		return nil, fmt.Errorf("Ackwrap Release returned invalid version %q", payload.TagName)
 	}
 	return &appRelease{Version: version, ReleaseURL: payload.HTMLURL, PublishedAt: payload.PublishedAt, Assets: payload.Assets}, nil
 }
 
+func appUpdateSHA256(value string) (string, error) {
+	digest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "sha256:")
+	if raw, err := hex.DecodeString(digest); err != nil || len(raw) != sha256.Size {
+		return "", errors.New("Release Lack of Effective SHA-256 Summary")
+	}
+	return digest, nil
+}
+
 func downloadAppUpdateAsset(ctx context.Context, attempts []updateRequestAttempt, destination string, asset appReleaseAsset) error {
-	expectedDigest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(asset.Digest)), "sha256:")
-	if len(expectedDigest) != sha256.Size*2 {
-		return fmt.Errorf("Release 资产缺少有效 SHA-256 摘要")
+	expectedDigest, err := appUpdateSHA256(asset.Digest)
+	if err != nil {
+		return err
 	}
 	var lastErr error
 	for _, attempt := range attempts {
@@ -506,11 +533,11 @@ func downloadAppUpdateAssetOnce(ctx context.Context, client *http.Client, rawURL
 	httpclient.SetBrowserUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("下载更新包失败: %w", err)
+		return fmt.Errorf("Download update package failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("下载更新包返回 HTTP %d", resp.StatusCode)
+		return fmt.Errorf("Download Update Return HTTP %d", resp.StatusCode)
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
@@ -520,51 +547,51 @@ func downloadAppUpdateAssetOnce(ctx context.Context, client *http.Client, rawURL
 	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(resp.Body, appUpdateMaxSize+1))
 	closeErr := file.Close()
 	if copyErr != nil {
-		return fmt.Errorf("保存更新包失败: %w", copyErr)
+		return fmt.Errorf("Could not save the update package: %w", copyErr)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("关闭更新包失败: %w", closeErr)
+		return fmt.Errorf("Could not close the update package: %w", closeErr)
 	}
 	if written > appUpdateMaxSize {
-		return fmt.Errorf("更新包超过 %d 字节限制", appUpdateMaxSize)
+		return fmt.Errorf("Update Package More than %d  Byte Limit", appUpdateMaxSize)
 	}
 	if expectedSize > 0 && written != expectedSize {
-		return fmt.Errorf("更新包大小不匹配: got %d want %d", written, expectedSize)
+		return fmt.Errorf("Update package size mismatch: got %d want %d", written, expectedSize)
 	}
 	if actual := hex.EncodeToString(hash.Sum(nil)); actual != expectedDigest {
-		return fmt.Errorf("更新包 SHA-256 校验失败")
+		return fmt.Errorf("The update package failed SHA-256 verification")
 	}
 	return nil
 }
 
 func (svc *AppUpdateService) ensureNohup(ctx context.Context) error {
 	if svc.lookPath == nil {
-		return fmt.Errorf("无法检查 nohup")
+		return fmt.Errorf("Unable to check nohup")
 	}
 	if _, err := svc.lookPath("nohup"); err == nil {
-		svc.appendInstallLog("已检测到 nohup")
+		svc.appendInstallLog("Nohup detected")
 		return nil
 	}
 	opkgPath, err := svc.lookPath("opkg")
 	if err != nil {
-		return fmt.Errorf("未检测到 nohup，且无法找到 opkg: %w", err)
+		return fmt.Errorf("Nohup was detected and could not be found opkg: %w", err)
 	}
 	runner := svc.runCommand
 	if runner == nil {
 		runner = svc.runLoggedCommand
 	}
-	svc.appendInstallLog("未检测到 nohup，开始执行 opkg update")
+	svc.appendInstallLog("Nohup detected, start opkg update")
 	if err := runner(ctx, opkgPath, "update"); err != nil {
-		return fmt.Errorf("刷新 OpenWrt 软件索引失败: %w", err)
+		return fmt.Errorf("Could not refresh the OpenWrt package index: %w", err)
 	}
-	svc.appendInstallLog("软件索引刷新完成，开始安装 coreutils-nohup")
+	svc.appendInstallLog("Software indexing finished and installation of coreutils-nohup started")
 	if err := runner(ctx, opkgPath, "install", "coreutils-nohup"); err != nil {
-		return fmt.Errorf("安装 coreutils-nohup 失败: %w", err)
+		return fmt.Errorf("Could not install coreutils-nohup: %w", err)
 	}
 	if _, err := svc.lookPath("nohup"); err != nil {
-		return fmt.Errorf("coreutils-nohup 安装完成后仍未找到 nohup: %w", err)
+		return fmt.Errorf("Nohup: %w", err)
 	}
-	svc.appendInstallLog("coreutils-nohup 安装完成")
+	svc.appendInstallLog("coreutils-nohup installed")
 	return nil
 }
 
@@ -616,7 +643,7 @@ func (svc *AppUpdateService) readInstallLog() string {
 	}
 	text := strings.TrimSpace(strings.ToValidUTF8(string(content), ""))
 	if offset > 0 && text != "" {
-		return "[较早日志已截断]\n" + text
+		return "[Earlier logs truncated]\n" + text
 	}
 	return text
 }
@@ -624,11 +651,11 @@ func (svc *AppUpdateService) readInstallLog() string {
 func (svc *AppUpdateService) writeOpenWrtInstallerScript(stagedPath string) (string, error) {
 	opkgPath, err := svc.lookPath("opkg")
 	if err != nil {
-		return "", fmt.Errorf("查找 opkg 失败: %w", err)
+		return "", fmt.Errorf("Could not locate opkg: %w", err)
 	}
 	script, err := os.CreateTemp("", "ackwrap-install-*.sh")
 	if err != nil {
-		return "", fmt.Errorf("创建更新安装脚本失败: %w", err)
+		return "", fmt.Errorf("Could not create the update installation script: %w", err)
 	}
 	scriptPath := script.Name()
 	content := fmt.Sprintf(`#!/bin/sh
@@ -650,10 +677,10 @@ finish() {
     wait "$opkg_pid" 2>/dev/null
   fi
   if [ "$status" -eq 0 ]; then
-    log_line "安装完成"
+    log_line "Installation complete"
     rm -f "$result"
   else
-    log_line "安装失败，退出码: $status"
+    log_line "Installation failed with exit code: $status"
     printf 'update install failed (exit %%s)\n' "$status" > "$result"
   fi
   rm -f "$package" "$lock" "$0"
@@ -666,9 +693,9 @@ trap 'exit 130' 2
 trap 'exit 143' 15
 exec >>"$log" 2>&1
 rm -f "$result"
-log_line "安装脚本已启动"
+log_line "Installation script started"
 sleep 1
-log_line "开始执行 opkg install"
+log_line "Running opkg install"
 %s install --force-reinstall "$package" >/dev/null 2>&1 &
 opkg_pid=$!
 while kill -0 "$opkg_pid" 2>/dev/null; do
@@ -683,15 +710,15 @@ exit "$opkg_status"
 	if _, err := script.WriteString(content); err != nil {
 		script.Close()
 		os.Remove(scriptPath)
-		return "", fmt.Errorf("写入更新安装脚本失败: %w", err)
+		return "", fmt.Errorf("Could not write the update installation script: %w", err)
 	}
 	if err := script.Close(); err != nil {
 		os.Remove(scriptPath)
-		return "", fmt.Errorf("关闭更新安装脚本失败: %w", err)
+		return "", fmt.Errorf("Could not close the update installation script: %w", err)
 	}
 	if err := os.Chmod(scriptPath, 0700); err != nil {
 		os.Remove(scriptPath)
-		return "", fmt.Errorf("设置更新安装脚本权限失败: %w", err)
+		return "", fmt.Errorf("Failed to set up new installation script permissions: %w", err)
 	}
 	return scriptPath, nil
 }

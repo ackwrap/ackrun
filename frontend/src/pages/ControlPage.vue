@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
-  ChevronDown,
+  LockKeyhole,
   MoreHorizontal,
   Play,
   Power,
@@ -11,16 +13,20 @@ import {
 } from "lucide-vue-next";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
-import type { ConfigStatus, RuntimeResponse, WSEvent } from "@/services/types";
+import type {
+  ConfigStatus,
+  RuntimeResponse,
+  RuntimeStatus,
+  WSEvent,
+} from "@/services/types";
 import Button from "@/components/ui/Button.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import Toast from "@/components/ui/Toast.vue";
+import ControlCorePuppy from "./control/ControlCorePuppy.vue";
 import ControlRuntimeStats from "./control/ControlRuntimeStats.vue";
 import ControlUpdateDialog from "./control/ControlUpdateDialog.vue";
 import ControlNetworkProbes from "./control/ControlNetworkProbes.vue";
 import ControlRestartSchedule from "./ControlRestartSchedule.vue";
 import ControlMixedProxyDialog from "./control/ControlMixedProxyDialog.vue";
-import ControlNodePanelDialog from "./control/ControlNodePanelDialog.vue";
 import { useAdaptiveActions } from "@/composables/useAdaptiveActions";
 import { useControlActivity } from "@/composables/useControlActivity";
 import ControlActivityCards from "./control/ControlActivityCards.vue";
@@ -34,36 +40,42 @@ const inboundMode = ref("");
 const proxyMode = ref("");
 const loading = ref(false);
 const loadError = ref("");
-const runtimeAction = ref("");
+type CoreAction = "start" | "stop" | "restart" | "reload" | "generate";
+const runtimeAction = ref<{ key: CoreAction; label: string } | null>(null);
 const modeChanging = ref(false);
-const installing = ref(false);
+const appUpdating = ref(false);
 const mixedSaving = ref(false);
-const panelSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
 const statusGroup = ref<HTMLElement | null>(null);
 const actionsRow = ref<HTMLElement | null>(null);
-const { actionsCollapsed, actionsOpen, chooseAction } = useAdaptiveActions(
+const { actionsOpen, chooseAction } = useAdaptiveActions(
   headerRow,
   statusGroup,
   actionsRow,
   "control-actions",
+  true,
 );
 const message = ref("");
 const messageType = ref<"success" | "error" | "info">("success");
 let cancelled = false;
 
-const labels: Record<string, string> = {
-  running: "运行中",
-  starting: "启动中",
-  stopping: "停止中",
-  stopped: "已停止",
-  error: "异常",
-  not_installed: "未安装",
-  no_config: "无配置",
+const labels: Record<RuntimeStatus, string> = {
+  running: translate("运行中"),
+  starting: translate("启动中"),
+  stopping: translate("停止中"),
+  stopped: translate("已停止"),
+  error: translate("异常"),
+  no_config: translate("无配置"),
 };
 const isRunning = computed(() => runtime.value?.status === "running");
+const chaseProgressLabel = computed(() => {
+  const pending = runtimeAction.value;
+  if (pending && pending.key !== "stop" && pending.key !== "generate")
+    return pending.label;
+  if (runtime.value?.status === "starting") return labels.starting;
+  return loading.value && !runtime.value ? translate("读取中") : "";
+});
 const activity = useControlActivity(isRunning);
-const notInstalled = computed(() => runtime.value?.status === "not_installed");
 const noConfig = computed(
   () =>
     runtime.value?.status === "no_config" ||
@@ -74,30 +86,60 @@ const busy = computed(
     loading.value ||
     !!runtimeAction.value ||
     modeChanging.value ||
-    installing.value ||
+    appUpdating.value ||
     mixedSaving.value ||
-    panelSaving.value ||
     ["starting", "stopping"].includes(runtime.value?.status || ""),
 );
 const configReady = computed(
+  () => !!runtime.value && configStatus.value?.has_config === true,
+);
+const coreCommands = computed(
   () =>
-    !!runtime.value &&
-    !notInstalled.value &&
-    configStatus.value?.has_config === true,
+    [
+      isRunning.value
+        ? {
+            key: "stop" as const,
+            label: translate("停止核心"),
+            icon: Square,
+            run: api.stopCore,
+            disabled: busy.value,
+          }
+        : {
+            key: "start" as const,
+            label: translate("启动核心"),
+            icon: Play,
+            run: api.startCore,
+            disabled: busy.value || !configReady.value,
+          },
+      {
+        key: "restart",
+        label: translate("重启核心"),
+        icon: RotateCcw,
+        run: api.restartCore,
+        disabled: busy.value || !isRunning.value,
+      },
+      {
+        key: "reload",
+        label: translate("重载配置"),
+        icon: RefreshCw,
+        run: api.reloadConfig,
+        disabled: busy.value || !configReady.value,
+      },
+    ] as const,
 );
 const modeGroups = [
   {
     key: "proxy",
-    label: "代理模式",
+    label: translate("代理模式"),
     options: [
-      ["rule", "规则"],
-      ["global", "全局"],
-      ["direct", "直连"],
+      ["rule", translate("规则")],
+      ["global", translate("全局")],
+      ["direct", translate("直连")],
     ],
   },
   {
     key: "inbound",
-    label: "运行模式",
+    label: translate("入站模式"),
     options: [
       ["tun_mixed", "TUN + Mixed"],
       ["tun", "TUN"],
@@ -119,7 +161,6 @@ async function refresh() {
     const status = await api.getRuntime();
     if (cancelled) return;
     runtime.value = status;
-    if (status.status === "not_installed") return;
     const results = await Promise.allSettled([
       api.getConfigStatus(false).then((value) => {
         if (!cancelled) configStatus.value = value;
@@ -132,48 +173,72 @@ async function refresh() {
       }),
     ]);
     if (cancelled) return;
-    const names = ["配置状态", "运行模式", "代理模式"];
+    const names = [
+      translate("配置状态"),
+      translate("入站模式"),
+      translate("代理模式"),
+    ];
     loadError.value = results
       .map((result, index) =>
         result.status === "rejected"
-          ? `${names[index]}: ${result.reason?.message || "请求失败"}`
+          ? `${names[index]}: ${result.reason?.message || translate("请求失败")}`
           : "",
       )
       .filter(Boolean)
       .join("；");
   } catch (error: any) {
-    if (!cancelled) loadError.value = `运行状态加载失败: ${error.message}`;
+    if (!cancelled)
+      loadError.value = translate("运行状态加载失败: {0}", error.message);
   } finally {
     loading.value = false;
   }
 }
-async function action(fn: () => Promise<unknown>, label: string) {
+async function action(
+  key: CoreAction,
+  fn: () => Promise<unknown>,
+  label: string,
+) {
   if (busy.value) return;
-  runtimeAction.value = label;
+  runtimeAction.value = { key, label };
   try {
     await fn();
-    notify(`${label}成功`);
+    notify(translate("{0}成功", label));
   } catch (error: any) {
-    notify(`${label}失败: ${error.message}`, "error");
+    notify(translate("{0}失败: {1}", label, error.message), "error");
   } finally {
     await refresh();
-    runtimeAction.value = "";
+    runtimeAction.value = null;
   }
 }
-async function changeMode(kind: "inbound" | "proxy", mode: string) {
+async function changeMode(
+  kind: "inbound" | "proxy",
+  mode: string,
+  event: Event,
+) {
+  const currentMode = kind === "inbound" ? inboundMode : proxyMode;
+  const fieldset = (event.currentTarget as HTMLInputElement).closest(
+    "fieldset",
+  );
+  // The native radio group changes before the request. Keep it on the last
+  // confirmed choice until the server accepts the new mode.
+  fieldset
+    ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+    .forEach((input) => {
+      input.checked = input.value === currentMode.value;
+    });
   if (isRunning.value || busy.value || !configReady.value) return;
   modeChanging.value = true;
   try {
     if (kind === "inbound") {
       await api.setInboundMode(mode);
-      inboundMode.value = mode;
     } else {
       await api.setProxyMode(mode);
-      proxyMode.value = mode;
     }
-    notify("模式已切换，配置已自动生成并应用");
+    currentMode.value = mode;
+    notify(translate("模式已保存，下次启动核心时使用"));
   } catch (error: any) {
-    notify(`切换模式失败: ${error.message}`, "error");
+    notify(translate("切换模式失败: {0}", error.message), "error");
+    await refresh();
   } finally {
     modeChanging.value = false;
   }
@@ -183,13 +248,16 @@ useRealtimeSocket((event: WSEvent) => {
   if (event.type === "runtime.status" || event.type === "core.status") {
     runtime.value = { ...runtime.value, ...data } as RuntimeResponse;
     if (data.status === "error" && data.error)
-      notify(`核心异常: ${data.error}`, "error");
+      notify(translate("核心异常: {0}", data.error), "error");
   } else if (event.type === "config.status") {
     configStatus.value = data;
   } else if (event.type === "core.restart_schedule") {
-    if (data.status === "succeeded") notify("核心定时重启完成");
+    if (data.status === "succeeded") notify(translate("核心定时重启完成"));
     else if (data.status === "failed")
-      notify(`核心定时重启失败: ${data.error || "未知错误"}`, "error");
+      notify(
+        translate("核心定时重启失败: {0}", data.error || "未知错误"),
+        "error",
+      );
   }
 });
 onMounted(refresh);
@@ -199,15 +267,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="aw-dashboard space-y-4">
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-    <PageHeader title="控制面板">
-      <template #actions
-        ><Button :disabled="busy" :loading="loading" @click="refresh"
-          ><RefreshCw :size="14" />刷新</Button
-        ></template
-      >
-    </PageHeader>
+    <h1 class="sr-only">{{ translate("控制面板") }}</h1>
+    <Teleport to="#control-header-actions">
+      <Button
+        class="aw-dashboard-refresh w-8 !px-0"
+        :disabled="busy"
+        :loading="loading"
+        :aria-label="translate('刷新控制面板')"
+        :title="translate('刷新控制面板')"
+        @click="refresh"
+        ><RefreshCw :size="14" aria-hidden="true"
+      /></Button>
+    </Teleport>
     <div
       v-if="loadError"
       role="alert"
@@ -218,20 +291,22 @@ onBeforeUnmount(() => {
 
     <section
       v-spotlight
-      class="aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+      class="aw-core-card aw-textured rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+      :data-actions-open="actionsOpen"
     >
       <div
         ref="headerRow"
-        class="aw-core-header relative flex flex-wrap items-center justify-between gap-2 sm:gap-4"
+        class="aw-core-header relative grid items-center gap-2 sm:gap-4"
       >
         <div
           ref="statusGroup"
           class="aw-core-status flex min-w-0 flex-wrap items-center gap-2 sm:gap-3"
         >
-          <Power :size="20" class="text-[var(--color-primary)]" />
+          <Power :size="20" class="aw-core-power text-[var(--color-primary)]" />
           <h2 class="font-semibold">sing-box</h2>
           <span
             role="status"
+            :data-running="isRunning"
             class="text-sm"
             :class="
               isRunning
@@ -242,8 +317,8 @@ onBeforeUnmount(() => {
               runtime
                 ? labels[runtime.status] || runtime.status
                 : loading
-                  ? "读取中"
-                  : "状态未知"
+                  ? translate("读取中")
+                  : translate("状态未知")
             }}</span
           >
           <span
@@ -253,111 +328,103 @@ onBeforeUnmount(() => {
           >
           <ControlRestartSchedule @notify="notify" />
         </div>
-        <Button
-          v-if="actionsCollapsed"
-          class="w-8 shrink-0 !px-0"
-          :aria-expanded="actionsOpen"
-          aria-controls="control-actions"
-          :aria-label="actionsOpen ? '收起操作' : '展开操作'"
-          :title="actionsOpen ? '收起操作' : '展开操作'"
-          @click="actionsOpen = !actionsOpen"
-        >
-          <ChevronDown v-if="actionsOpen" :size="16" />
-          <MoreHorizontal v-else :size="16" />
-        </Button>
         <div
-          ref="actionsRow"
-          id="control-actions"
-          class="gap-2 [&>button]:shrink-0"
-          :class="
-            actionsCollapsed
-              ? actionsOpen
-                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
-                : 'invisible pointer-events-none absolute inset-x-0 top-0 flex h-0 w-full flex-wrap overflow-hidden'
-              : 'flex flex-nowrap'
-          "
-          :inert="actionsCollapsed && !actionsOpen"
-          :aria-hidden="actionsCollapsed && !actionsOpen ? true : undefined"
-          role="group"
-          aria-label="核心操作"
-          @click="chooseAction"
+          class="aw-core-action-cluster flex flex-wrap items-center justify-end gap-2"
         >
           <Button
-            v-if="!isRunning"
-            variant="primary"
-            :disabled="busy || !configReady"
-            :loading="runtimeAction === '启动核心'"
-            @click="action(api.startCore, '启动核心')"
-            ><Play :size="14" />启动核心</Button
+            v-for="command in coreCommands.filter(
+              (item) => item.key !== 'stop',
+            )"
+            :key="command.key"
+            class="aw-core-command"
+            :variant="command.key === 'start' ? 'primary' : 'secondary'"
+            :disabled="command.disabled"
+            :loading="runtimeAction?.key === command.key"
+            @click="action(command.key, command.run, command.label)"
+            ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+              command.label
+            }}</Button
           >
           <Button
-            v-else
-            :disabled="busy"
-            :loading="runtimeAction === '停止核心'"
-            @click="action(api.stopCore, '停止核心')"
-            ><Square :size="14" />停止核心</Button
+            class="aw-core-command w-8 shrink-0 !px-0"
+            :aria-expanded="actionsOpen"
+            aria-controls="control-actions"
+            :aria-label="translate('更多核心操作')"
+            :title="translate('更多核心操作')"
+            @click="actionsOpen = !actionsOpen"
           >
-          <Button
-            :disabled="busy || !isRunning"
-            :loading="runtimeAction === '重启核心'"
-            @click="action(api.restartCore, '重启核心')"
-            ><RotateCcw :size="14" />重启核心</Button
-          >
-          <Button
-            :disabled="busy || !configReady"
-            :loading="runtimeAction === '重载配置'"
-            @click="action(api.reloadConfig, '重载配置')"
-            ><RefreshCw :size="14" />重载配置</Button
-          >
-          <ControlUpdateDialog
-            :current-version="runtime?.version"
-            :is-running="isRunning"
-            :disabled="busy && !installing"
-            @notify="notify"
-            @busy="installing = $event"
-            @installed="refresh"
-          />
-          <ControlMixedProxyDialog
-            :proxy-port="runtime?.proxy_port || 0"
-            :inbound-mode="inboundMode"
-            :disabled="
-              (busy && !mixedSaving) || !runtime || notInstalled || !inboundMode
+            <MoreHorizontal :size="16" aria-hidden="true" />
+          </Button>
+          <div
+            ref="actionsRow"
+            id="control-actions"
+            class="aw-core-overflow gap-2 [&>button]:shrink-0"
+            :class="
+              actionsOpen
+                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
+                : 'hidden'
             "
-            @message="notify"
-            @busy="mixedSaving = $event"
-          />
-          <ControlNodePanelDialog
-            :is-running="isRunning"
-            :disabled="busy && !panelSaving"
-            @notify="notify"
-            @busy="panelSaving = $event"
-          />
+            :inert="!actionsOpen"
+            role="group"
+            :aria-label="translate('核心操作')"
+            @click="chooseAction"
+          >
+            <Button
+              v-for="command in coreCommands.filter(
+                (item) => item.key === 'stop',
+              )"
+              :key="command.key"
+              data-stop="true"
+              variant="secondary"
+              :disabled="command.disabled"
+              :loading="runtimeAction?.key === command.key"
+              @click="action(command.key, command.run, command.label)"
+              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+                command.label
+              }}</Button
+            >
+            <ControlUpdateDialog
+              :disabled="busy && !appUpdating"
+              @notify="notify"
+              @busy="appUpdating = $event"
+            />
+            <ControlMixedProxyDialog
+              :proxy-port="runtime?.proxy_port || 0"
+              :inbound-mode="inboundMode"
+              :disabled="(busy && !mixedSaving) || !runtime || !inboundMode"
+              @message="notify"
+              @busy="mixedSaving = $event"
+            />
+          </div>
         </div>
+        <ControlCorePuppy :progress-label="chaseProgressLabel" />
       </div>
       <div
-        v-if="notInstalled || noConfig"
+        v-if="noConfig"
         class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning)]"
       >
-        <span>{{
-          notInstalled
-            ? "sing-box 未安装，请点击检查更新安装核心。"
-            : "当前没有配置文件，请生成配置后启动。"
-        }}</span>
+        <span>{{ translate("当前没有配置文件，请生成配置后启动。") }}</span>
         <Button
-          v-if="!notInstalled"
           :disabled="busy"
-          @click="action(api.generateDefaultConfig, '生成默认配置')"
-          >生成默认配置</Button
+          @click="
+            action(
+              'generate',
+              api.generateDefaultConfig,
+              translate('生成默认配置'),
+            )
+          "
+          >{{ translate("生成默认配置") }}</Button
         >
       </div>
       <div
-        class="mt-5 grid gap-4 border-t border-[var(--border-light)] pt-4 lg:grid-cols-3"
+        class="aw-core-controls mt-5 grid gap-4 border-t border-[var(--border-light)] pt-4 lg:grid-cols-3"
       >
         <ControlUsageSummary ref="usageSummary" />
         <fieldset
           v-for="group in modeGroups"
           :key="group.key"
-          class="min-w-0"
+          class="aw-mode-field relative min-w-0"
+          :data-mode="group.key"
           :disabled="
             busy ||
             isRunning ||
@@ -368,8 +435,24 @@ onBeforeUnmount(() => {
           <legend class="h-4 text-xs leading-4 text-[var(--text-secondary)]">
             {{ group.label }}
           </legend>
+          <CreamSticker
+            :key="group.key === 'proxy' ? proxyMode : inboundMode"
+            :kind="group.key === 'proxy' ? 'waving-cat' : 'puppy'"
+            :data-mode-ready="
+              !!(group.key === 'proxy' ? proxyMode : inboundMode)
+            "
+            class="aw-mode-sticker"
+          />
+          <span
+            v-if="isRunning"
+            class="absolute end-0 -top-4 text-[var(--text-tertiary)]"
+            :title="translate('停止核心后可修改模式')"
+          >
+            <LockKeyhole :size="12" aria-hidden="true" />
+            <span class="sr-only">{{ translate("停止核心后可修改模式") }}</span>
+          </span>
           <div
-            class="aw-control-modes mt-2 grid h-11 grid-cols-3 gap-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-1"
+            class="aw-control-modes aw-segmented mt-2 grid h-11 grid-cols-3 gap-1 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-1"
           >
             <label
               v-for="[value, label] in group.options"
@@ -384,26 +467,20 @@ onBeforeUnmount(() => {
               <input
                 type="radio"
                 :name="group.key"
+                :value="value"
                 class="sr-only"
                 :checked="
                   (group.key === 'proxy' ? proxyMode : inboundMode) === value
                 "
-                @change="changeMode(group.key, value)"
+                @change="changeMode(group.key, value, $event)"
               />{{ label }}
             </label>
           </div>
         </fieldset>
       </div>
-      <p class="mt-3 text-xs text-[var(--text-tertiary)]">
-        {{
-          isRunning
-            ? "停止核心后可修改模式。"
-            : "TUN 接管系统流量；Mixed 供客户端设置 HTTP / SOCKS 代理。"
-        }}
-      </p>
     </section>
 
-    <div class="grid items-stretch gap-4 lg:grid-cols-3">
+    <div class="aw-dashboard-panels grid items-stretch gap-4 lg:grid-cols-3">
       <ControlNetworkProbes @message="notify" />
       <ControlRuntimeStats
         :is-running="isRunning"
@@ -421,6 +498,7 @@ onBeforeUnmount(() => {
       :is-running="isRunning"
       :snapshot="activity.connections.value"
       :proxies="activity.proxies.value"
+      :proxy-rates="activity.proxyRates.value"
       :connection-error="activity.connectionError.value"
       :proxy-error="activity.proxyError.value"
       @refresh="activity.refresh"

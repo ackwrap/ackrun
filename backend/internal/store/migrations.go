@@ -273,7 +273,7 @@ func (s *Store) migrate() error {
 			('IP.SB', 'ip.sb', 'builtin', 1, 0, 1, unixepoch(), unixepoch()),
 			('IPInfo', 'ipinfo', 'builtin', 1, 0, 1, unixepoch(), unixepoch()),
 			('IP-API.com', 'ip-api.com', 'builtin', 1, 0, 1, unixepoch(), unixepoch()),
-			('百度 IP', 'baidu', 'builtin', 1, 0, 1, unixepoch(), unixepoch())`,
+			('Baidu IP', 'baidu', 'builtin', 1, 0, 1, unixepoch(), unixepoch())`,
 		`UPDATE geoip_providers SET is_default = 0, updated_at = unixepoch() WHERE provider_key = 'songzixian' AND builtin = 1 AND is_default = 1`,
 		`DELETE FROM geoip_providers WHERE provider_key = 'songzixian' AND builtin = 1`,
 		`UPDATE geoip_providers SET is_default = 1, enabled = 1, updated_at = unixepoch()
@@ -295,7 +295,7 @@ func (s *Store) migrate() error {
 			('Google HTTPS', 'https://www.gstatic.com/generate_204', 1, 1, unixepoch(), unixepoch()),
 			('Cloudflare HTTPS', 'https://cp.cloudflare.com/generate_204', 1, 1, unixepoch(), unixepoch())`,
 		`INSERT OR IGNORE INTO connectivity_targets (name, url, enabled, builtin, created_at, updated_at)
-			SELECT '现有连通性地址', value, 1, 0, unixepoch(), unixepoch()
+			SELECT 'Existing connectivity address', value, 1, 0, unixepoch(), unixepoch()
 			FROM app_settings WHERE key = 'connectivity.test_url' AND value <> ''`,
 		`CREATE TABLE IF NOT EXISTS config_backups (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -472,7 +472,7 @@ func (s *Store) migrateDNSMode() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	logging.Info("dns.mode.migrate", "已保留升级前的 DNS 模式: FakeIP=%t，后续不再跟随 TUN 切换", fakeIP)
+	logging.Info("dns.mode.migrate", "Pre-upgrade DNS mode: FakeIP=%t No subsequent TUN switching", fakeIP)
 	return nil
 }
 

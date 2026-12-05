@@ -3,25 +3,26 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/sagernet/sing-box/option"
 )
 
 var protectedConfigKeys = []string{"route", "dns", "outbounds", "endpoints"}
 
-// Use the same desired sections for startup reconciliation and the final
-// protection check. These sections are managed by the database while protection
-// is enabled; runtime API, logging and listener options remain independent.
-func (g *ConfigGeneratorService) protectedConfigSections() (map[string]interface{}, error) {
+// Used only to prove that a legacy file already contains the managed policy.
+// A mismatch is never repaired from the mutable rule editor at startup.
+func (g *ConfigGeneratorService) protectedConfigSections(defaultOutbound string) (map[string]interface{}, error) {
 	if err := g.validateDevicePolicies(); err != nil {
 		return nil, err
 	}
-	route, err := g.generateRoute("direct")
+	route, err := g.generateRoute(defaultOutbound)
 	if err != nil {
 		return nil, err
 	}
@@ -54,11 +55,8 @@ func (g *ConfigGeneratorService) protectedConfigSections() (map[string]interface
 	return normalized, nil
 }
 
-// Caller holds configFileMu, including restart preflight and the already-locked
-// core-update path. Do not acquire lifecycle/snapshot locks or call ReconcileCurrent
-// here: those callers may already own them.
-func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr error) {
-	if svc.store == nil || svc.deviceProtection == nil {
+func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapshot) error {
+	if snapshot.Manifest != nil || svc.store == nil || svc.deviceProtection == nil {
 		return nil
 	}
 	settings, err := svc.store.GetGeneralSettings()
@@ -68,94 +66,159 @@ func (svc *SingboxService) reconcileProtectedConfig(path string) (resultErr erro
 	if !settings.DeviceProtectionEnabled {
 		return nil
 	}
-	defer func() {
-		if resultErr != nil {
-			logging.Error("device_protection.reconcile", "启动前同步受管配置失败，保留原配置: %v", resultErr)
+	release := svc.store.HoldConfigSnapshot()
+	defer release()
+	policy, err := captureCoreRoutingPolicy(svc.store)
+	if err != nil {
+		return err
+	}
+	g := NewConfigGeneratorService(svc.store, svc.paths, svc).withRoutingPolicy(policy)
+	request, err := g.currentGenerateRequest()
+	if err != nil {
+		return err
+	}
+	expected, err := g.protectedConfigSections(request.DefaultOutbound)
+	if err != nil {
+		return fmt.Errorf("The old configuration cannot verify the device policy. Please recreate and reload: %w", err)
+	}
+	var actual map[string]interface{}
+	if err := json.Unmarshal(snapshot.Data, &actual); err != nil {
+		return err
+	}
+	for _, key := range protectedConfigKeys {
+		if reflect.DeepEqual(actual[key], expected[key]) {
+			continue
 		}
-	}()
-	g := NewConfigGeneratorService(svc.store, svc.paths)
-	expected, err := g.protectedConfigSections()
+		if key == "route" {
+			match, err := g.matchesLegacyProtectedRoute(actual[key], expected[key])
+			if err != nil {
+				return err
+			}
+			if match {
+				continue
+			}
+		}
+		return fmt.Errorf("The existing configuration's %s differs from the managed policy. The original configuration and protection were retained. Regenerate and reload the configuration", key)
+	}
+	devices, err := g.deviceRules()
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
+	sources, err := protectedDeviceSources(devices)
 	if err != nil {
 		return err
 	}
-	updated, changed, err := reconcileProtectedConfigData(data, expected)
-	if err != nil || len(changed) == 0 {
+	persisted, err := svc.deviceProtection.Sources()
+	if err != nil {
 		return err
 	}
-	logging.Info("device_protection.reconcile", "检测到受管配置差异，正在同步: %s", strings.Join(changed, ", "))
-	staged, err := os.CreateTemp(filepath.Dir(path), ".ackwrap-protection-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建受管配置暂存文件失败: %w", err)
+	if !reflect.DeepEqual(persisted, sources) {
+		return fmt.Errorf("The old configuration is not consistent with the persistent leak range, please recreate and reload")
 	}
-	stagedPath := staged.Name()
-	defer os.Remove(stagedPath)
-	if _, err := staged.Write(updated); err != nil {
-		staged.Close()
-		return fmt.Errorf("写入受管配置暂存文件失败: %w", err)
+	if _, macs := splitDeviceSources(sources); len(macs) > 0 {
+		inbounds, err := g.generateInbounds(request.InboundListen, request.InboundPort, request.TUNIPv4Address, request.TUNIPv6Address)
+		if err != nil {
+			return err
+		}
+		want, _ := json.Marshal(inbounds)
+		got, _ := json.Marshal(actual["inbounds"])
+		var expected, actual interface{}
+		if json.Unmarshal(want, &expected) != nil || json.Unmarshal(got, &actual) != nil || !reflect.DeepEqual(actual, expected) {
+			return fmt.Errorf("The access to the old MAC device configuration cannot be verified, please recreate and reload")
+		}
 	}
-	if err := staged.Close(); err != nil {
-		return fmt.Errorf("关闭受管配置暂存文件失败: %w", err)
+	snapshot.Manifest = &coreConfigManifest{
+		Digest: coreConfigDigest(snapshot.Data), Policy: policy, Request: *request, Sources: sources,
+		Legacy: true,
 	}
-	if valid, message := g.validateConfig(stagedPath); !valid {
-		message = redactCoreCheckValues(message, expected)
-		message = redactConfigFileValuesFromMessage(message, stagedPath)
-		return fmt.Errorf("同步受管配置校验失败: %s", redactAccessToken(g.redactConfigSecrets(message)))
-	}
-	// A syntactically valid config can still violate the installed firewall or
-	// device listener contract. Reject it before touching the active file, and
-	// before restart stops the running core. Startup verifies protection again.
-	if err := svc.validateProtectedConfig(stagedPath); err != nil {
-		return fmt.Errorf("同步受管配置保护校验失败: %w", err)
-	}
-	if _, _, err := ensureDailyConfigBackup(svc.paths, svc.store, path, time.Now()); err != nil {
-		return fmt.Errorf("备份同步前配置失败: %w", err)
-	}
-	if err := atomicReplaceFile(stagedPath, path); err != nil {
-		return fmt.Errorf("应用受管配置失败: %w", err)
-	}
-	logging.Info("device_protection.reconcile", "启动前已同步受管配置: %s", strings.Join(changed, ", "))
+	logging.Info("device_protection.config", "Checked for old configurations to contain existing %d  Scope of controlled equipment", len(sources))
 	return nil
 }
 
-func reconcileProtectedConfigData(data []byte, expected map[string]interface{}) ([]byte, []string, error) {
-	// Keep unrelated values as raw JSON, including large integers and custom
-	// runtime/API options that must not be rewritten through float64.
-	var actual map[string]json.RawMessage
-	if err := json.Unmarshal(data, &actual); err != nil {
-		return nil, nil, err
+// Compare against the former generator without rewriting the file or the
+// snapshot. Only the default process names and equivalent managed URLs can
+// differ; rule order, device/DNS actions, custom rules and outbounds still
+// need to match exactly. Never infer a policy from a different draft.
+func (g *ConfigGeneratorService) matchesLegacyProtectedRoute(actual, expected any) (bool, error) {
+	old, ok := actual.(map[string]any)
+	want, wantOK := expected.(map[string]any)
+	if !ok || !wantOK || old["default_http_client"] != defaultRuleSetHTTPClientTag {
+		return false, nil
 	}
-	if actual == nil {
-		return nil, nil, fmt.Errorf("活动配置必须是 JSON 对象")
+	settings, err := g.store.GetTrafficBypassSettings()
+	if err != nil {
+		return false, fmt.Errorf("Read the flow exclusion settings of the old configuration: %w", err)
 	}
-	var changed []string
-	for _, key := range protectedConfigKeys {
-		var current interface{}
-		if raw := actual[key]; len(raw) > 0 {
-			if err := json.Unmarshal(raw, &current); err != nil {
-				return nil, nil, err
-			}
+	custom, _, _, _, _ := trafficBypassValues(settings)
+	executable, _ := os.Executable()
+	defaults := defaultBypassProcessNames(executable)
+	currentNames := appendUniqueStrings(slices.Clone(defaults), custom...)
+	oldNames := slices.Clone(defaults)
+	if binary := strings.TrimSpace(g.paths.BinaryPath); binary != "" {
+		oldNames = appendUniqueStrings(oldNames, filepath.Base(binary))
+	}
+	oldNames = appendUniqueStrings(oldNames, custom...)
+
+	normalized := maps.Clone(old)
+	normalized["rules"] = normalizeLegacyManagedRules(old["rules"], want["rules"], oldNames, currentNames)
+	normalized["rule_set"] = normalizeLegacyManagedRuleSets(old["rule_set"], want["rule_set"])
+	return reflect.DeepEqual(normalized, want), nil
+}
+
+func normalizeLegacyManagedRules(actual, expected any, oldNames, currentNames []string) any {
+	old, ok := actual.([]any)
+	want, wantOK := expected.([]any)
+	if !ok || !wantOK || len(old) != len(want) {
+		return actual
+	}
+	matchesNames := func(value any, names []string) bool {
+		list, ok := value.([]any)
+		return ok && slices.EqualFunc(list, names, func(a any, b string) bool { return a == b })
+	}
+	normalized := slices.Clone(old)
+	for i, raw := range want {
+		rule, _ := raw.(map[string]any)
+		if rule["action"] == "sniff" {
+			break // Only the generator's pre-sniff self-bypass pair.
 		}
-		if reflect.DeepEqual(current, expected[key]) {
+		if rule["action"] != "bypass" || !isPlainProcessBypass(rule) || !stringListEquals(rule["inbound"], "tun-in") ||
+			!matchesNames(rule["process_name"], currentNames) {
 			continue
 		}
-		changed = append(changed, key)
-		if value, exists := expected[key]; exists {
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				return nil, nil, err
-			}
-			actual[key] = encoded
-		} else {
-			delete(actual, key)
+		if observed, ok := old[i].(map[string]any); ok && matchesNames(observed["process_name"], oldNames) {
+			withNames := maps.Clone(observed)
+			withNames["process_name"] = rule["process_name"]
+			normalized[i] = withNames
 		}
 	}
-	if len(changed) == 0 {
-		return data, nil, nil
+	return normalized
+}
+
+func normalizeLegacyManagedRuleSets(actual, expected any) any {
+	old, ok := actual.([]any)
+	want, wantOK := expected.([]any)
+	if !ok || !wantOK || len(old) != len(want) {
+		return actual
 	}
-	updated, err := json.MarshalIndent(actual, "", "  ")
-	return updated, changed, err
+	normalized := slices.Clone(old)
+	for i, raw := range want {
+		next, _ := raw.(map[string]any)
+		prev, _ := old[i].(map[string]any)
+		tag, _ := next["tag"].(string)
+		newURL, newOK := next["url"].(string)
+		oldURL, oldOK := prev["url"].(string)
+		if !oldOK || !newOK || oldURL == newURL || next["type"] != "remote" {
+			continue
+		}
+		newRef, newManaged, newErr := parseEmbeddedRuleSetRef(tag, newURL, option.RemoteRuleSet{}, false)
+		oldRef, oldManaged, oldErr := parseEmbeddedRuleSetRef(tag, oldURL, option.RemoteRuleSet{}, true)
+		if newErr == nil && oldErr == nil && newManaged && oldManaged && oldRef == newRef {
+			// All non-URL fields (including any detour/client options) still
+			// have to match. Keep the original URL for the core's cache key.
+			withURL := maps.Clone(prev)
+			withURL["url"] = newURL
+			normalized[i] = withURL
+		}
+	}
+	return normalized
 }

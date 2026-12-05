@@ -1,9 +1,9 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -145,7 +145,7 @@ func TestGenerateProxyDNSFinalUsesOneStableServer(t *testing.T) {
 	if err != nil || generated != nil || final != "dns_proxy" {
 		t.Fatalf("existing proxy DNS final generated=%+v final=%q err=%v", generated, final, err)
 	}
-	if _, _, err := generateProxyDNSFinal("missing", servers, map[string]bool{"dns_direct": true, "dns_proxy": true}); err == nil || !strings.Contains(err.Error(), "不存在") {
+	if _, _, err := generateProxyDNSFinal("missing", servers, map[string]bool{"dns_direct": true, "dns_proxy": true}); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing selected proxy DNS final error = %v", err)
 	}
 }
@@ -351,22 +351,10 @@ func TestRouteRuleBypassUsesBypassAction(t *testing.T) {
 	}
 }
 
-func TestDefaultBypassProcessNamesIncludesAckwrapAndCore(t *testing.T) {
-	names := defaultBypassProcessNames(
-		filepath.Join("custom", "ackwrap-windows-amd64.exe"),
-		filepath.Join("bin", "sing-box.exe"),
-	)
-	for _, expected := range []string{"ackwrap", "ackwrap.exe", "ackwrap-windows-amd64.exe", "sing-box.exe"} {
-		found := false
-		for _, name := range names {
-			if name == expected {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("process whitelist %v does not contain %q", names, expected)
-		}
+func TestDefaultBypassProcessNamesForEmbeddedCore(t *testing.T) {
+	names := defaultBypassProcessNames(filepath.Join("custom", "ackwrap-windows-amd64.exe"))
+	if want := []string{"ackwrap", "ackwrap.exe", "ackwrap-windows-amd64.exe"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("process whitelist = %v, want %v", names, want)
 	}
 }
 
@@ -406,7 +394,7 @@ func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := NewConfigGeneratorService(db, nil)
+	service := NewConfigGeneratorService(db, &paths.Paths{BinaryPath: filepath.Join("bin", "sing-box")})
 	route, err := service.generateRoute("")
 	if err != nil {
 		t.Fatal(err)
@@ -454,6 +442,10 @@ func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 			firstBypassIndex = index
 		}
 		if rule["process_name"] != nil {
+			if !stringListContains(rule["process_name"], "ackwrap") ||
+				stringListContains(rule["process_name"], "sing-box") || stringListContains(rule["process_name"], "sing-box.exe") {
+				t.Fatalf("generated self-bypass still includes the standalone core: %+v", rule)
+			}
 			if _, exists := rule["outbound"]; !exists {
 				if processRule {
 					t.Fatalf("kernel process bypass must precede the direct fallback: %+v", rules)
@@ -535,7 +527,7 @@ func TestGenerateRoutePlacesUserBypassBeforeSniff(t *testing.T) {
 }
 
 func TestGeneratedTUNInboundUsesAutoRedirectOnLinux(t *testing.T) {
-	inbound := generatedTUNInbound(true, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
+	inbound := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
 	if inbound["auto_route"] != true || inbound["strict_route"] != true || inbound["auto_redirect"] != true {
 		t.Fatalf("OpenWrt TUN inbound = %+v", inbound)
 	}
@@ -551,24 +543,34 @@ func TestGeneratedTUNInboundUsesAutoRedirectOnLinux(t *testing.T) {
 	if !stringListContains(inbound["route_exclude_address"], defaultTUNIPv4LinkLocal) || !stringListContains(inbound["route_exclude_address"], defaultTUNIPv6LinkLocal) {
 		t.Fatalf("OpenWrt TUN inbound does not exclude link-local routes: %+v", inbound)
 	}
-	customExclusions := generatedTUNInbound(true, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, []string{defaultTUNIPv6LinkLocal, "10.0.0.0/8"})["route_exclude_address"].([]string)
+	customExclusions := generatedTUNInbound("linux", defaultTUNIPv4Address, defaultTUNIPv6Address, nil, []string{defaultTUNIPv6LinkLocal, "10.0.0.0/8"})["route_exclude_address"].([]string)
 	if len(customExclusions) != 3 || !stringListContains(customExclusions, "10.0.0.0/8") {
 		t.Fatalf("OpenWrt TUN custom exclusions were not preserved or deduplicated: %v", customExclusions)
 	}
-	withoutRedirect := generatedTUNInbound(false, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil)
-	if _, exists := withoutRedirect["auto_redirect"]; exists {
-		t.Fatalf("non-Linux TUN inbound contains auto_redirect: %+v", withoutRedirect)
-	}
-	if _, exists := withoutRedirect["auto_redirect_output_mark"]; exists {
-		t.Fatalf("non-Linux TUN inbound contains auto_redirect output mark: %+v", withoutRedirect)
-	}
-	for _, field := range []string{"iproute2_table_index", "iproute2_rule_index", "auto_redirect_iproute2_fallback_rule_index"} {
-		if _, exists := withoutRedirect[field]; exists {
-			t.Fatalf("non-auto-redirect TUN inbound contains %s: %+v", field, withoutRedirect)
-		}
-	}
 }
 
+func TestGeneratedTUNInboundUsesNativeDesktopDefaults(t *testing.T) {
+	for _, platform := range []string{"windows", "darwin"} {
+		t.Run(platform, func(t *testing.T) {
+			inbound := generatedTUNInbound(platform, defaultTUNIPv4Address, defaultTUNIPv6Address, []string{"easytier-tun"}, []string{"10.0.0.0/8"})
+			if inbound["auto_route"] != true || !stringListContains(inbound["route_exclude_address"], "10.0.0.0/8") {
+				t.Fatalf("desktop TUN lost auto routing or destination exclusions: %+v", inbound)
+			}
+			for _, field := range []string{"exclude_interface", "auto_redirect", "auto_redirect_output_mark", "iproute2_table_index", "iproute2_rule_index", "auto_redirect_iproute2_fallback_rule_index"} {
+				if _, exists := inbound[field]; exists {
+					t.Errorf("desktop TUN includes Linux-only %s: %+v", field, inbound)
+				}
+			}
+			if platform == "windows" {
+				if inbound["interface_name"] != "tun0" || inbound["strict_route"] != true {
+					t.Errorf("Windows TUN must keep its name and WFP strict routing: %+v", inbound)
+				}
+			} else if inbound["interface_name"] != nil || inbound["strict_route"] != nil {
+				t.Errorf("macOS TUN must use automatic utun naming: %+v", inbound)
+			}
+		})
+	}
+}
 func TestNormalizeTUNAddresses(t *testing.T) {
 	ipv4, ipv6, err := normalizeTUNAddresses("10.254.0.1/30", "fd12:3456:789a::1/126")
 	if err != nil {
@@ -976,7 +978,7 @@ func TestGenerateNodeOutboundRejectsLossyShadowsocksPluginMigration(t *testing.T
 		Type:    "shadowsocks",
 		RawJSON: `{"type":"shadowsocks","server":"example.com","server_port":8388,"method":"aes-128-gcm","password":"redacted","network":"ws","ws-opts":{"headers":{"Host":"ws.example.com"}},"tls":{"enabled":true,"server_name":"tls.example.com"}}`,
 	}, "conflicting-ss", nil)
-	if err == nil || !strings.Contains(err.Error(), "无法同时映射") {
+	if err == nil || !strings.Contains(err.Error(), "cannot both map") {
 		t.Fatalf("expected lossless migration error, got %v", err)
 	}
 }
@@ -1151,36 +1153,7 @@ func TestGenerateOutboundsRejectsInvalidWireGuardEndpoint(t *testing.T) {
 	}
 }
 
-func TestGeneratedWireGuardEndpointPassesAvailableSingBoxCheck(t *testing.T) {
-	binaryPath := strings.TrimSpace(os.Getenv("ACKWRAP_SINGBOX_114_BIN"))
-	explicitBinary := binaryPath != ""
-	if !explicitBinary {
-		if runtime.GOOS != "windows" {
-			t.Skip("set ACKWRAP_SINGBOX_114_BIN to run the sing-box 1.14 integration check")
-		}
-		homeDir, err := os.UserHomeDir()
-		if err != nil {
-			t.Skipf("cannot locate installed sing-box: %v", err)
-		}
-		binaryPath = filepath.Join(homeDir, "ackwrap", "bin", "sing-box.exe")
-	}
-	if _, err := os.Stat(binaryPath); err != nil {
-		if explicitBinary {
-			t.Fatalf("ACKWRAP_SINGBOX_114_BIN is unavailable: %v", err)
-		}
-		t.Skipf("installed sing-box verification binary unavailable: %v", err)
-	}
-	version, err := exec.Command(binaryPath, "version").CombinedOutput()
-	if err != nil {
-		t.Fatalf("read sing-box verification version: %v", err)
-	}
-	if !strings.Contains(string(version), "sing-box version 1.14.") {
-		t.Fatal("WireGuard integration check requires sing-box 1.14.x")
-	}
-	if !strings.Contains(string(version), "with_wireguard") {
-		t.Fatal("sing-box 1.14 verification binary does not include with_wireguard")
-	}
-
+func TestGeneratedWireGuardEndpointPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
 	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
 	if err != nil {
@@ -1206,7 +1179,7 @@ func TestGeneratedWireGuardEndpointPassesAvailableSingBoxCheck(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir, BinaryPath: binaryPath}).generateLockedTo(&model.ConfigGenerateRequest{
+	result, err := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir}).generateLockedTo(&model.ConfigGenerateRequest{
 		DefaultOutbound: "proxy", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}, filepath.Join(dataDir, "wireguard.json"))
@@ -1453,7 +1426,7 @@ func TestGenerateRejectsDirectProxyFallbackWhenDNSDependsOnProxy(t *testing.T) {
 				DefaultOutbound: testCase.defaultOutbound, InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 				TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 			}, filepath.Join(dataDir, "config.json"))
-			if err == nil || !strings.Contains(err.Error(), "需要可用 proxy 路径") {
+			if err == nil || !strings.Contains(err.Error(), "requires a proxy path") {
 				t.Fatalf("direct proxy fallback error = %v", err)
 			}
 		})
@@ -1495,7 +1468,7 @@ func TestGenerateRequiresRealProxyPathForProxyFinalWhenDNSDisabled(t *testing.T)
 		DefaultOutbound: "direct", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}
-	if _, err := generator.generateLockedTo(request, filepath.Join(dataDir, "without-proxy.json")); err == nil || !strings.Contains(err.Error(), "路由策略需要可用 proxy 路径") {
+	if _, err := generator.generateLockedTo(request, filepath.Join(dataDir, "without-proxy.json")); err == nil || !strings.Contains(err.Error(), "routing policy requires a proxy path") {
 		t.Fatalf("proxy final without a real proxy path error = %v", err)
 	}
 
@@ -1555,7 +1528,7 @@ func TestGenerateRejectsAutomaticProxyWithOnlyDirectMembersWhenDNSDependsOnProxy
 		DefaultOutbound: "proxy", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 	}, filepath.Join(dataDir, "config.json"))
-	if err == nil || !strings.Contains(err.Error(), "需要可用 proxy 路径") {
+	if err == nil || !strings.Contains(err.Error(), "requires a proxy path") {
 		t.Fatalf("automatic direct-only proxy fallback error = %v", err)
 	}
 }
@@ -1625,7 +1598,7 @@ func TestGenerateRejectsDNSDetourWithoutNonDirectPath(t *testing.T) {
 				DefaultOutbound: testCase.defaultOutbound, InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
 				TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
 			}, filepath.Join(dataDir, "config.json"))
-			if err == nil || (!strings.Contains(err.Error(), "没有可用非直连代理路径") && !strings.Contains(err.Error(), "需要可用 proxy 路径")) {
+			if err == nil || (!strings.Contains(err.Error(), "no non-direct proxy path") && !strings.Contains(err.Error(), "requires a proxy path")) {
 				t.Fatalf("direct-only DNS detour error = %v", err)
 			}
 		})
@@ -1882,6 +1855,7 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 		{Type: "process_name", Value: "mesh-agent"},
 		{Type: "interface", Value: "mesh-tun"},
 		{Type: "ip_cidr", Value: "10.20.0.0/16"},
+		{Type: "ip_cidr", Value: "fd42:1234:5678:9::/64"},
 		{Type: "source_ip_cidr", Value: "192.168.50.0/24"},
 		{Type: "domain_suffix", Value: "mesh.example"},
 	}}); err != nil {
@@ -1900,8 +1874,12 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 			break
 		}
 	}
-	if tun == nil || !stringListContains(tun["exclude_interface"], "mesh-tun") || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") {
+	if tun == nil || !stringListContains(tun["route_exclude_address"], "10.20.0.0/16") ||
+		!stringListContains(tun["route_exclude_address"], "fd42:1234:5678:9::/64") {
 		t.Fatalf("TUN bypass settings missing: %+v", tun)
+	}
+	if hasInterface := stringListContains(tun["exclude_interface"], "mesh-tun"); hasInterface != (runtime.GOOS == "linux") {
+		t.Fatalf("unexpected interface exclusion on %s: %+v", runtime.GOOS, tun)
 	}
 	for _, autoRedirect := range []bool{false, true} {
 		t.Run(fmt.Sprintf("auto_redirect=%t", autoRedirect), func(t *testing.T) {
@@ -2527,7 +2505,7 @@ func TestGenerateDNSRejectsMissingRemoteProxyFinal(t *testing.T) {
 	if err := db.SetDNSGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "没有可用远程 Server") {
+	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "requires an available remote DNS server") {
 		t.Fatalf("missing proxy DNS final error = %v", err)
 	}
 }
@@ -2541,7 +2519,7 @@ func TestGenerateDNSFailsWhenLeakProtectionRuleSourceUnavailable(t *testing.T) {
 	if _, err := db.DB().Exec(`DROP TABLE route_rules`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "DNS 防泄漏关联路由规则") {
+	if _, err := NewConfigGeneratorService(db, nil).generateDNSFromDatabase("direct"); err == nil || !strings.Contains(err.Error(), "routing rules associated with DNS leak protection") {
 		t.Fatalf("DNS leak protection source error = %v", err)
 	}
 }
@@ -2553,10 +2531,10 @@ func TestGenerateDNSRejectsUnsafePersistedServerConfiguration(t *testing.T) {
 		options map[string]interface{}
 		want    string
 	}{
-		{name: "block detour", detour: "block", want: "detour 不能是 block"},
-		{name: "reject detour", detour: "reject", want: "detour 不能是 reject"},
-		{name: "options detour", options: map[string]interface{}{"detour": "direct"}, want: "options 不能覆盖受控字段 detour"},
-		{name: "options type", options: map[string]interface{}{"type": "local"}, want: "options 不能覆盖受控字段 type"},
+		{name: "block detour", detour: "block", want: "detour cannot be block"},
+		{name: "reject detour", detour: "reject", want: "detour cannot be reject"},
+		{name: "options detour", options: map[string]interface{}{"detour": "direct"}, want: "options cannot override the managed field detour"},
+		{name: "options type", options: map[string]interface{}{"type": "local"}, want: "options cannot override the managed field type"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
@@ -2586,7 +2564,7 @@ func TestRouteBindingSourceErrorsFailConfigGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewConfigGeneratorService(db, nil)
-	if _, err := service.generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "读取策略组规则绑定失败") {
+	if _, err := service.generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "Reading the policy group rule binding failed") {
 		t.Fatalf("route strategy binding source error = %v", err)
 	}
 }
@@ -2606,7 +2584,7 @@ func TestGenerateRouteRejectsMalformedDNSRuleConditions(t *testing.T) {
 	if _, err := db.DB().Exec(`UPDATE dns_rules SET conditions_json = '{' WHERE id = ?`, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewConfigGeneratorService(db, nil).generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "conditions_json 无效") {
+	if _, err := NewConfigGeneratorService(db, nil).generateRoute("direct"); err == nil || !strings.Contains(err.Error(), "invalid conditions_json") {
 		t.Fatalf("malformed DNS route rule error = %v", err)
 	}
 }
@@ -2684,22 +2662,7 @@ func TestDNSGlobalEnablementControlsConfigAndHijackTogether(t *testing.T) {
 	assertState(generate("dns-enabled"), true)
 }
 
-func TestGeneratedDNSConfigurationPassesAvailableSingBoxCheck(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("workspace sing-box verification binary is Windows-only")
-	}
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot locate installed sing-box: %v", err)
-	}
-	binaryPath := filepath.Join(homeDir, "ackwrap", "bin", "sing-box.exe")
-	if _, err := os.Stat(binaryPath); err != nil {
-		t.Skipf("installed sing-box verification binary unavailable: %v", err)
-	}
-	version, err := exec.Command(binaryPath, "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(version), "with_clash_api") {
-		t.Skip("installed sing-box binary does not include the required Clash API build tag")
-	}
+func TestGeneratedDNSConfigurationPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
 	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
 	if err != nil {
@@ -2763,7 +2726,7 @@ func TestGeneratedDNSConfigurationPassesAvailableSingBoxCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir, BinaryPath: binaryPath})
+	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir})
 	for _, mode := range []string{"rule", "global", "direct"} {
 		t.Run(mode, func(t *testing.T) {
 			if err := db.SetProxyMode(mode); err != nil {
@@ -2967,7 +2930,8 @@ func TestPreviewRejectsUnvalidatedConfiguration(t *testing.T) {
 	}
 
 	service := NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir})
-	if _, err := service.Preview("direct"); err == nil || !strings.Contains(err.Error(), "sing-box 未安装") {
+	service.checkCoreConfig = func(string) error { return errors.New("synthetic invalid config") }
+	if _, err := service.Preview("direct"); err == nil || !strings.Contains(err.Error(), "synthetic invalid config") {
 		t.Fatalf("unvalidated preview error = %v", err)
 	}
 }
@@ -2994,7 +2958,7 @@ func TestPreviewWaitsForConfigUpdates(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	releaseConfigUpdate()
-	if err := <-done; err == nil || !strings.Contains(err.Error(), "sing-box 未安装") {
+	if err := <-done; err != nil {
 		t.Fatalf("preview error after config update = %v", err)
 	}
 }

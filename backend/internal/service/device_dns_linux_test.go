@@ -21,10 +21,12 @@ func TestDeviceDNSLifecycleOwnsOnlyItsTable(t *testing.T) {
 			d := &nftDeviceDNS{statePath: filepath.Join(t.TempDir(), "state")}
 			d.run = func(input string, args ...string) ([]byte, error) {
 				switch strings.Join(args, " ") {
-				case "-j list ruleset":
+				case "-j list flowtables":
 					if scenario == "offload" {
 						return []byte(`{"nftables":[{"flowtable":{"name":"ft"}}]}`), nil
 					}
+					return []byte(`{"nftables":[]}`), nil
+				case "-j list tables":
 					if present {
 						owner := deviceDNSOwner
 						if scenario == "foreign" {
@@ -110,7 +112,7 @@ func TestDeviceDNSForceRestoreWithoutMarkerStillChecksOwnership(t *testing.T) {
 			d := &nftDeviceDNS{statePath: filepath.Join(t.TempDir(), "missing")}
 			d.run = func(_ string, args ...string) ([]byte, error) {
 				switch strings.Join(args, " ") {
-				case "-j list ruleset":
+				case "-j list tables":
 					return []byte(`{"nftables":[{"table":{"family":"inet","name":"ackwrap_device_dns","comment":"` + owner + `"}}]}`), nil
 				case "delete table inet ackwrap_device_dns":
 					deleted = true

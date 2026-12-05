@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
@@ -68,18 +69,29 @@ const busy = computed(
 const deleteSummary = computed(() => {
   if (deleting.value.length === 1) {
     const entry = deleting.value[0];
-    return `确认永久删除${entry.is_dir ? "目录" : "文件"}「${entry.name}」？${entry.is_dir ? "目录及其全部内容都会被删除。" : "此操作无法撤销。"}`;
+    return translate(
+      "确认永久删除{0}「{1}」？{2}",
+      entry.is_dir ? "目录" : "文件",
+      entry.name,
+      entry.is_dir ? "目录及其全部内容都会被删除。" : "此操作无法撤销。",
+    );
   }
   const names = deleting.value
     .slice(0, 3)
     .map((entry) => `「${entry.name}」`)
     .join("、");
   const total = deleting.value.length;
-  const remaining = total > 3 ? `，其余 ${total - 3} 项` : "";
+  const remaining = total > 3 ? translate("，其余 {0} 项", total - 3) : "";
   const directoryWarning = deleting.value.some((entry) => entry.is_dir)
-    ? "所选目录及其全部内容都会被删除。"
+    ? translate("所选目录及其全部内容都会被删除。")
     : "";
-  return `确认永久删除 ${names}${remaining}（共 ${total} 项）？${directoryWarning}此操作无法撤销。`;
+  return translate(
+    "确认永久删除 {0}{1}（共 {2} 项）？{3}此操作无法撤销。",
+    names,
+    remaining,
+    total,
+    directoryWarning,
+  );
 });
 
 function remoteJoin(base: string, name: string) {
@@ -113,7 +125,7 @@ async function load(requestedPath = pathInput.value) {
     entries.value = result.entries;
     clearSelection();
   } catch (cause: any) {
-    error.value = cause?.message || "SFTP 目录读取失败";
+    error.value = cause?.message || translate("SFTP 目录读取失败");
   } finally {
     loading.value = false;
   }
@@ -237,7 +249,7 @@ async function saveAction() {
   if (busy.value) return;
   const name = actionName.value.trim();
   if (!validName(name)) {
-    message.value = "名称不能为空，且不能包含斜杠或换行";
+    message.value = translate("名称不能为空，且不能包含斜杠或换行");
     return;
   }
   actionSaving.value = true;
@@ -249,14 +261,14 @@ async function saveAction() {
         props.session.sftp_token,
         remoteJoin(path.value, name),
       );
-      message.value = "文件已创建";
+      message.value = translate("文件已创建");
     } else if (action.value === "mkdir") {
       await sshApi.createSFTPDirectory(
         props.session.session_id,
         props.session.sftp_token,
         remoteJoin(path.value, name),
       );
-      message.value = "目录已创建";
+      message.value = translate("目录已创建");
     } else if (action.value === "rename" && singleSelected.value) {
       await sshApi.renameSFTP(
         props.session.session_id,
@@ -264,12 +276,12 @@ async function saveAction() {
         singleSelected.value.path,
         remoteJoin(path.value, name),
       );
-      message.value = "名称已更新";
+      message.value = translate("名称已更新");
     }
     action.value = null;
     await load(path.value);
   } catch (cause: any) {
-    message.value = cause?.message || "SFTP 操作失败";
+    message.value = cause?.message || translate("SFTP 操作失败");
   } finally {
     actionSaving.value = false;
   }
@@ -293,7 +305,10 @@ async function removeEntry() {
       );
       completed++;
     } catch (cause: any) {
-      failures.push({ entry, message: cause?.message || "删除失败" });
+      failures.push({
+        entry,
+        message: cause?.message || translate("删除失败"),
+      });
     }
   }
   await load(path.value);
@@ -303,16 +318,22 @@ async function removeEntry() {
       .slice(0, 3)
       .map((failure) => failure.entry.name)
       .join("、");
-    message.value = `已删除 ${completed}/${items.length} 项；失败：${names}${failures.length > 3 ? ` 等 ${failures.length} 项` : ""}`;
+    message.value = translate(
+      "已删除 {0}/{1} 项；失败：{2}{3}",
+      completed,
+      items.length,
+      names,
+      failures.length > 3 ? ` 等 ${failures.length} 项` : "",
+    );
   } else {
-    message.value = `${completed} 项已删除`;
+    message.value = translate("{0} 项已删除", completed);
   }
   working.value = false;
 }
 
 async function downloadEntry(entry: SSHSFTPEntry) {
   if (busy.value || entry.is_dir) return;
-  message.value = `正在下载 ${entry.name}`;
+  message.value = translate("正在下载 {0}", entry.name);
   try {
     const blob = await sshApi.downloadSFTP(
       props.session.session_id,
@@ -325,9 +346,9 @@ async function downloadEntry(entry: SSHSFTPEntry) {
     link.download = entry.name;
     link.click();
     URL.revokeObjectURL(url);
-    message.value = `${entry.name} 下载已开始`;
+    message.value = translate("{0} 下载已开始", entry.name);
   } catch (cause: any) {
-    message.value = cause?.message || "下载失败";
+    message.value = cause?.message || translate("下载失败");
   }
 }
 
@@ -353,7 +374,10 @@ async function downloadSelected() {
       URL.revokeObjectURL(url);
       completed++;
     } catch (cause: any) {
-      failures.push({ entry, message: cause?.message || "下载失败" });
+      failures.push({
+        entry,
+        message: cause?.message || translate("下载失败"),
+      });
     }
   }
   if (failures.length) {
@@ -361,9 +385,15 @@ async function downloadSelected() {
       .slice(0, 3)
       .map((failure) => failure.entry.name)
       .join("、");
-    message.value = `已下载 ${completed}/${items.length} 个文件；失败：${names}${failures.length > 3 ? ` 等 ${failures.length} 个` : ""}`;
+    message.value = translate(
+      "已下载 {0}/{1} 个文件；失败：{2}{3}",
+      completed,
+      items.length,
+      names,
+      failures.length > 3 ? ` 等 ${failures.length} 个` : "",
+    );
   } else {
-    message.value = `${completed} 个文件下载已开始`;
+    message.value = translate("{0} 个文件下载已开始", completed);
   }
   working.value = false;
 }
@@ -376,7 +406,11 @@ function putSelectionOnClipboard(mode: "copy" | "move") {
     sourceDirectory: path.value,
     entries: selectedEntries.value.map((entry) => ({ ...entry })),
   };
-  message.value = `已${mode === "copy" ? "复制" : "剪切"} ${selectedEntries.value.length} 项，进入目标目录后粘贴`;
+  message.value = translate(
+    "已{0} {1} 项，进入目标目录后粘贴",
+    mode === "copy" ? "复制" : "剪切",
+    selectedEntries.value.length,
+  );
 }
 
 async function pasteClipboard() {
@@ -384,7 +418,7 @@ async function pasteClipboard() {
   const current = clipboard.value;
   if (busy.value || !current?.entries.length) return;
   if (current.sourceDirectory === path.value) {
-    message.value = "目标目录与来源目录相同";
+    message.value = translate("目标目录与来源目录相同");
     return;
   }
   working.value = true;
@@ -393,7 +427,7 @@ async function pasteClipboard() {
     for (const entry of current.entries) {
       const targetPath = remoteJoin(path.value, entry.name);
       if (entry.is_dir && path.value.startsWith(`${entry.path}/`)) {
-        throw new Error("不能粘贴到来源目录内部");
+        throw new Error(translate("不能粘贴到来源目录内部"));
       }
       if (current.mode === "copy") {
         await sshApi.copySFTP(
@@ -412,7 +446,11 @@ async function pasteClipboard() {
       }
       completed++;
     }
-    message.value = `${completed} 项已${current.mode === "copy" ? "复制" : "移动"}`;
+    message.value = translate(
+      "{0} 项已{1}",
+      completed,
+      current.mode === "copy" ? "复制" : "移动",
+    );
     if (current.mode === "move") clipboard.value = null;
   } catch (cause: any) {
     if (completed > 0 && completed < current.entries.length) {
@@ -421,7 +459,12 @@ async function pasteClipboard() {
         entries: current.entries.slice(completed),
       };
     }
-    message.value = `已完成 ${completed}/${current.entries.length} 项：${cause?.message || "粘贴失败"}`;
+    message.value = translate(
+      "已完成 {0}/{1} 项：{2}",
+      completed,
+      current.entries.length,
+      cause?.message || "粘贴失败",
+    );
   } finally {
     working.value = false;
     await load(path.value);
@@ -440,16 +483,16 @@ async function openEditor(entry = singleSelected.value) {
   if (busy.value || !entry || entry.is_dir) return;
   working.value = true;
   editorError.value = "";
-  message.value = `正在读取 ${entry.name}`;
+  message.value = translate("正在读取 {0}", entry.name);
   try {
     editorFile.value = await sshApi.readSFTPText(
       props.session.session_id,
       props.session.sftp_token,
       entry.path,
     );
-    message.value = `${entry.name} 已在编辑器中打开`;
+    message.value = translate("{0} 已在编辑器中打开", entry.name);
   } catch (cause: any) {
-    message.value = cause?.message || "文本文件读取失败";
+    message.value = cause?.message || translate("文本文件读取失败");
   } finally {
     working.value = false;
   }
@@ -467,7 +510,7 @@ async function reloadEditor() {
       current.path,
     );
   } catch (cause: any) {
-    editorError.value = cause?.message || "重新加载失败";
+    editorError.value = cause?.message || translate("重新加载失败");
   } finally {
     editorSaving.value = false;
   }
@@ -486,10 +529,10 @@ async function saveEditor(content: string) {
       content,
       current.sha256,
     );
-    message.value = `${current.name} 已保存`;
+    message.value = translate("{0} 已保存", current.name);
     await load(path.value);
   } catch (cause: any) {
-    editorError.value = cause?.message || "保存失败";
+    editorError.value = cause?.message || translate("保存失败");
   } finally {
     editorSaving.value = false;
   }
@@ -517,7 +560,7 @@ async function performUploads(files: File[], overwrite: boolean) {
   try {
     for (const file of files) {
       if (file.size > 512 * 1024 * 1024) {
-        throw new Error(`${file.name} 超过 512 MiB 上传限制`);
+        throw new Error(translate("{0} 超过 512 MiB 上传限制", file.name));
       }
       uploadName.value = file.name;
       uploadProgress.value = 0;
@@ -532,15 +575,15 @@ async function performUploads(files: File[], overwrite: boolean) {
       completed++;
     }
   } catch (cause: any) {
-    failure = cause?.message || "上传失败";
+    failure = cause?.message || translate("上传失败");
   } finally {
     uploading.value = false;
     uploadName.value = "";
     uploadProgress.value = 0;
     await load(targetPath);
     message.value = failure
-      ? `已完成 ${completed}/${files.length}：${failure}`
-      : `${files.length} 个文件上传完成`;
+      ? translate("已完成 {0}/{1}：{2}", completed, files.length, failure)
+      : translate("{0} 个文件上传完成", files.length);
   }
 }
 
@@ -598,7 +641,7 @@ onMounted(() => load("."));
       <div
         class="flex justify-between gap-3 text-[11px] text-[var(--text-secondary)]"
       >
-        <span class="truncate">上传 {{ uploadName }}</span>
+        <span class="truncate">{{ translate("上传") }} {{ uploadName }}</span>
         <span>{{ uploadProgress }}%</span>
       </div>
       <div class="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-base)]">
@@ -619,7 +662,7 @@ onMounted(() => load("."));
         :disabled="uploading"
         @click="load(pathInput)"
       >
-        重新连接 SFTP
+        {{ translate("重新连接 SFTP") }}
       </button>
     </div>
 
@@ -643,8 +686,17 @@ onMounted(() => load("."));
         {{
           message ||
           (selectedEntries.length
-            ? `已选择 ${selectedEntries.length} 项${clipboard ? ` · 剪贴板 ${clipboard.entries.length} 项待粘贴` : ""}`
-            : `${entries.length} 项 · Ctrl/Command 或 Shift 多选 · 右键查看更多操作`)
+            ? translate(
+                "已选择 {0} 项{1}",
+                selectedEntries.length,
+                clipboard
+                  ? ` · 剪贴板 ${clipboard.entries.length} 项待粘贴`
+                  : "",
+              )
+            : translate(
+                "{0} 项 · Ctrl/Command 或 Shift 多选 · 右键查看更多操作",
+                entries.length,
+              ))
         }}
       </p>
     </footer>
@@ -653,17 +705,17 @@ onMounted(() => load("."));
       :open="!!action"
       :title="
         action === 'create'
-          ? '新建远端文件'
+          ? translate('新建远端文件')
           : action === 'mkdir'
-            ? '新建远端目录'
-            : '重命名远端文件或目录'
+            ? translate('新建远端目录')
+            : translate('重命名远端文件或目录')
       "
       size="sm"
       :closable="!actionSaving"
       @close="!actionSaving && (action = null)"
     >
       <label>
-        <span class="aw-modal-label text-xs">名称</span>
+        <span class="aw-modal-label text-xs">{{ translate("名称") }}</span>
         <input
           v-model="actionName"
           class="aw-input mt-1 w-full"
@@ -674,27 +726,36 @@ onMounted(() => load("."));
         />
       </label>
       <template #footer>
-        <Button :disabled="actionSaving" @click="action = null">取消</Button>
-        <Button variant="primary" :loading="actionSaving" @click="saveAction"
-          >保存</Button
-        >
+        <Button :disabled="actionSaving" @click="action = null">{{
+          translate("取消")
+        }}</Button>
+        <Button variant="primary" :loading="actionSaving" @click="saveAction">{{
+          translate("保存")
+        }}</Button>
       </template>
     </Modal>
 
     <ConfirmDialog
       :open="deleting.length > 0"
-      title="删除远端文件或目录"
+      :title="translate('删除远端文件或目录')"
       :message="deleteSummary"
-      confirm-text="删除"
+      :confirm-text="translate('删除')"
       danger
       @confirm="removeEntry"
       @cancel="deleting = []"
     />
     <ConfirmDialog
       :open="pendingOverwrite.length > 0"
-      title="覆盖远端文件"
-      :message="`所选文件中有 ${pendingOverwrite.filter((file) => entries.some((entry) => entry.name === file.name)).length} 个名称已存在。确认覆盖？上传失败时会保留原文件。`"
-      confirm-text="确认覆盖"
+      :title="translate('覆盖远端文件')"
+      :message="
+        translate(
+          '所选文件中有 {0} 个名称已存在。确认覆盖？上传失败时会保留原文件。',
+          pendingOverwrite.filter((file) =>
+            entries.some((entry) => entry.name === file.name),
+          ).length,
+        )
+      "
+      :confirm-text="translate('确认覆盖')"
       danger
       @confirm="confirmOverwrite"
       @cancel="pendingOverwrite = []"

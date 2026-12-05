@@ -41,7 +41,7 @@ func TestCollectionDirectOnlySourcesPersistAndRejectAutomaticSelection(t *testin
 			}
 			req.NodeUIDs = []string{"direct"}
 			req.Type = "urltest"
-			if err := svc.Update(collection.ID, req); err == nil || !strings.Contains(err.Error(), "自动测速") {
+			if err := svc.Update(collection.ID, req); err == nil || !strings.Contains(err.Error(), "automatic latency testing") {
 				t.Fatalf("automatic direct update error = %v", err)
 			}
 			legacy := *collection
@@ -50,7 +50,7 @@ func TestCollectionDirectOnlySourcesPersistAndRejectAutomaticSelection(t *testin
 				t.Fatal("legacy automatic direct selection was generated")
 			}
 			req.RouteRuleID = createHealthTestProxyRule(t, db, "Automatic")
-			if _, err := svc.Create(req); err == nil || !strings.Contains(err.Error(), "自动测速") {
+			if _, err := svc.Create(req); err == nil || !strings.Contains(err.Error(), "automatic latency testing") {
 				t.Fatalf("automatic direct create error = %v", err)
 			}
 			unchanged, err := svc.Get(collection.ID)
@@ -130,7 +130,7 @@ func TestCollectionDirectChoiceDoesNotAffectProxyDNS(t *testing.T) {
 				t.Fatalf("default proxy DNS path rejected: %v", err)
 			}
 			unsafeDNS := map[string]interface{}{"servers": []map[string]interface{}{{"tag": "unsafe", "detour": "Business"}}}
-			if err := validateDNSDetourPaths(unsafeDNS, outbounds, endpoints); err == nil || !strings.Contains(err.Error(), "包含直连选项") {
+			if err := validateDNSDetourPaths(unsafeDNS, outbounds, endpoints); err == nil || !strings.Contains(err.Error(), "includes a direct option") {
 				t.Fatalf("business selector was accepted for proxy DNS: %v", err)
 			}
 		})

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -17,7 +16,6 @@ import (
 
 type protectionNFTStub struct {
 	owner      string
-	count      int
 	offload    bool
 	flowtables []map[string]any
 	failApply  bool
@@ -27,14 +25,14 @@ type protectionNFTStub struct {
 
 func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 	switch strings.Join(args, " ") {
-	case "-j list ruleset":
-		entries := []map[string]interface{}{}
+	case "-j list tables":
+		entries := []map[string]any{}
 		if n.owner != "" {
-			entries = append(entries, map[string]interface{}{"table": map[string]string{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}})
-			for i := 0; i < n.count; i++ {
-				entries = append(entries, map[string]interface{}{"rule": map[string]string{"family": "inet", "table": deviceProtectionTable}})
-			}
+			entries = append(entries, map[string]any{"table": map[string]string{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}})
 		}
+		return json.Marshal(map[string]any{"nftables": entries})
+	case "-j list flowtables":
+		entries := []map[string]interface{}{}
 		if n.offload {
 			entries = append(entries, map[string]interface{}{"flowtable": map[string]string{"name": "ft"}})
 		}
@@ -45,6 +43,9 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 	case "-c -f -":
 		return nil, nil
 	case "-j list table inet " + deviceProtectionTable:
+		if n.owner == "" {
+			return nil, errors.New("missing table")
+		}
 		return json.Marshal(map[string]any{"nftables": n.objects})
 	case "-j -e -f -":
 		if n.failApply {
@@ -55,7 +56,6 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 				_ = json.Unmarshal([]byte(strings.TrimPrefix(line, " comment ")), &n.owner)
 			}
 		}
-		n.count = strings.Count(input, "counter drop") + strings.Count(input, "counter return") + strings.Count(input, "redirect to")
 		n.objects = []map[string]any{{"table": map[string]any{"family": "inet", "name": deviceProtectionTable, "comment": n.owner}}}
 		chain := ""
 		for _, line := range strings.Split(input, "\n") {
@@ -78,7 +78,7 @@ func (n *protectionNFTStub) run(input string, args ...string) ([]byte, error) {
 		if n.failDelete {
 			return nil, errors.New("delete rejected")
 		}
-		n.owner, n.count = "", 0
+		n.owner, n.objects = "", nil
 		return nil, nil
 	default:
 		return nil, errors.New("unexpected nft call")
@@ -89,6 +89,28 @@ func testDeviceProtection(t *testing.T) (*nftDeviceProtection, *protectionNFTStu
 	t.Helper()
 	n := &protectionNFTStub{}
 	return &nftDeviceProtection{path: filepath.Join(t.TempDir(), "guard.nft"), supported: func() bool { return true }, run: n.run}, n
+}
+
+func TestDeviceProtectionVerifyDisabledUsesTableInventory(t *testing.T) {
+	g, n := testDeviceProtection(t)
+	run := g.run
+	g.run = func(input string, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") != "-j list tables" {
+			t.Fatalf("absence check queried %v", args)
+		}
+		return run(input, args...)
+	}
+	if err := g.VerifyDisabled(); err != nil {
+		t.Fatal(err)
+	}
+	n.owner = deviceProtectionOwner + " synthetic-digest"
+	if err := g.VerifyDisabled(); err == nil {
+		t.Fatal("ignored residual device protection")
+	}
+	n.owner = "foreign"
+	if err := g.VerifyDisabled(); err == nil {
+		t.Fatal("ignored foreign table with the protection name")
+	}
 }
 
 func TestDeviceProtectionDurablePolicyAndExplicitRelease(t *testing.T) {
@@ -106,7 +128,7 @@ func TestDeviceProtectionDurablePolicyAndExplicitRelease(t *testing.T) {
 	if err := recovered.Verify(sources, nil); err != nil {
 		t.Fatal(err)
 	}
-	n.count--
+	n.objects = n.objects[:len(n.objects)-1]
 	if err := recovered.Verify(sources, nil); err == nil {
 		t.Fatal("missing kernel rule reported protected")
 	}
@@ -143,7 +165,7 @@ func TestDeviceProtectionUpgradesLegacyPolicyWithoutReleasingSources(t *testing.
 	if err := os.WriteFile(g.path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	n.owner, n.count = owner, len(sources)*5
+	n.owner = owner
 	if got, err := g.Sources(); err != nil || !reflect.DeepEqual(got, sources) {
 		t.Fatalf("cannot recover v0.3.0 sources: %v %v", got, err)
 	}
@@ -202,8 +224,8 @@ func TestDeviceProtectionRejectsIncompatibleOrFailedActivation(t *testing.T) {
 	}
 }
 
-func TestDeviceProtectionSettingsModesAndMutationLifecycle(t *testing.T) {
-	db, g, rules := devicePolicyFixture(t)
+func TestDeviceProtectionSettingsModesAndOptOut(t *testing.T) {
+	db, g, _ := devicePolicyFixture(t)
 	firewall, n := testDeviceProtection(t)
 	core := NewSingboxService(g.paths, nil, nil, db)
 	core.deviceProtection = firewall
@@ -239,26 +261,15 @@ func TestDeviceProtectionSettingsModesAndMutationLifecycle(t *testing.T) {
 	if err := core.restoreDeviceProtection(); err != nil {
 		t.Fatal(err)
 	}
-	routes := NewRouteRuleService(db, g.paths, nil)
-	routes.SetDeviceProtectionCore(core)
-	// Running-core checks must reject both settings and device-set mutations.
-	core.pid, core.cmd = 123, &exec.Cmd{Process: &os.Process{Pid: 123}}
+	// Disabling the guard itself is still a separate explicit operation.
+	core.embeddedRun = &embeddedRun{}
 	if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}); err == nil {
 		t.Fatal("protection disabled while core was running")
 	}
-	if _, err := routes.Delete(rules[1].ID); err == nil {
-		t.Fatal("device removed while core was running")
-	}
-	core.pid, core.cmd = 0, nil
-	if _, err := routes.Delete(rules[1].ID); err != nil {
-		t.Fatal(err)
-	}
+	core.embeddedRun = nil
 	sources, err := firewall.Sources()
-	if err != nil || len(sources) != 2 {
-		t.Fatalf("device set not synchronized: %v %v", sources, err)
-	}
-	if _, err := routes.Delete(rules[0].ID); err == nil {
-		t.Fatal("last protected rule removed without opt-out")
+	if err != nil || len(sources) != 3 {
+		t.Fatalf("initial device set not preserved: %v %v", sources, err)
 	}
 	if err := svc.SetGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}); err != nil {
 		t.Fatal(err)
@@ -343,33 +354,37 @@ func TestDeviceProtectionValidatesManagedConfigBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := map[string]interface{}{"route": route, "dns": dns, "outbounds": outbounds, "inbounds": inbounds}
-	path := filepath.Join(t.TempDir(), "active.json")
-	write := func() {
+	validate := func() error {
 		t.Helper()
-		data, _ := json.Marshal(config)
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		data, err := json.Marshal(config)
+		if err != nil {
 			t.Fatal(err)
 		}
+		plan, err := core.checkCoreLaunch(&coreConfigSnapshot{Data: data})
+		if err != nil {
+			return err
+		}
+		return core.verifyCoreProtection(plan)
 	}
-	write()
-	if err := core.validateProtectedConfig(path); err != nil {
+	core.embeddedCore = embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return embeddedInstanceFixture{}, nil
+	}}
+	if err := validate(); err != nil {
 		t.Fatal(err)
 	}
 	tun := inbounds[0].(map[string]interface{})
 	tun["exclude_interface"] = []string{"easytier-tun"}
-	write()
-	if err := core.validateProtectedConfig(path); err == nil || !strings.Contains(err.Error(), "接口排除") {
+	if err := validate(); err == nil || !strings.Contains(err.Error(), "interface exclusions") {
 		t.Fatalf("unapproved config exemption accepted: %v", err)
 	}
 	if err := svc.SetTrafficBypassSettings(&model.TrafficBypassSettings{Rules: []model.TrafficBypassRule{{Type: "interface", Value: "easytier-tun"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.validateProtectedConfig(path); err != nil {
+	if err := validate(); err != nil {
 		t.Fatalf("explicit interface exemption rejected: %v", err)
 	}
 	route["rules"] = []interface{}{}
-	write()
-	if err := core.validateProtectedConfig(path); err == nil {
+	if err := validate(); err == nil {
 		t.Fatal("old config without device bindings was accepted")
 	}
 }

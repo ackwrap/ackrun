@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,7 @@ func (s *Store) GetTrafficBypassSettings() (*model.TrafficBypassSettings, error)
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(raw), &settings.Rules); err != nil {
-		return nil, fmt.Errorf("解析流量排除设置失败: %w", err)
+		return nil, fmt.Errorf("Could not parse traffic exclusion settings: %w", err)
 	}
 	if settings.Rules == nil {
 		settings.Rules = []model.TrafficBypassRule{}
@@ -364,10 +365,10 @@ func (s *Store) RestoreGeneralSettingsWithGeoAssets(settings *model.GeneralSetti
 
 func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings, assets []model.GeoAsset, restore bool) error {
 	if settings == nil {
-		return fmt.Errorf("通用设置不能为空")
+		return fmt.Errorf("Universal Settings cannot be empty")
 	}
 	if assets != nil && len(assets) != 2 {
-		return fmt.Errorf("切换 Geo 来源需要同时准备 GeoIP 和 GeoSite")
+		return fmt.Errorf("Toggle Geo source needs to prepare GeoIP and GeoSite simultaneously")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -391,14 +392,14 @@ func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings,
 		}
 	}
 	if source != currentSource && assets == nil {
-		return fmt.Errorf("切换 Geo 来源需要同时准备 GeoIP 和 GeoSite")
+		return fmt.Errorf("Toggle Geo source needs to prepare GeoIP and GeoSite simultaneously")
 	}
 	if assets != nil {
 		seen := make(map[string]bool, 2)
 		for _, item := range assets {
 			itemSource, err := model.NormalizeGeoSource(item.Source)
 			if err != nil || itemSource != source || (item.Type != "geoip" && item.Type != "geosite") || seen[item.Type] || strings.TrimSpace(item.URL) == "" || (!restore && strings.TrimSpace(item.LocalPath) == "") {
-				return fmt.Errorf("Geo 资源来源、类型或本地文件无效")
+				return fmt.Errorf("Geo resource source, type or local file invalid")
 			}
 			seen[item.Type] = true
 		}
@@ -421,7 +422,7 @@ func (s *Store) setGeneralSettingsWithGeoAssets(settings *model.GeneralSettings,
 				return err
 			}
 			if !changed {
-				return fmt.Errorf("Geo 资源在切换来源前已变更，请重试")
+				return fmt.Errorf("Geo Resource Changed Before Switching Source. Please try again")
 			}
 		}
 	}
@@ -652,6 +653,12 @@ func (s *Store) GetInboundMode() string {
 	var mode string
 	err := s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'inbound.mode'`).Scan(&mode)
 	if err != nil {
+		if s.vpnDefault {
+			return "tun"
+		}
+		if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+			return "mixed"
+		}
 		return "tun_mixed" // 默认 TUN + Mixed
 	}
 	return mode
@@ -721,12 +728,6 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 			r.ClashAPIPort = value
 		case "experimental.clash_api.secret":
 			r.ClashAPISecret = value
-		case "experimental.clash_api.external_ui":
-			r.ClashAPIExternalUI = value
-		case "experimental.clash_api.external_ui_download_url":
-			r.ClashAPIExternalUIDownloadURL = value
-		case "experimental.clash_api.dashboard":
-			r.ClashAPIDashboard = value
 		case "experimental.cache_file.enabled":
 			r.CacheFileEnabled = value == "true"
 		case "experimental.cache_file.store_fakeip":
@@ -753,15 +754,12 @@ func (s *Store) GetExperimentalSettings() (*model.ExperimentalSettingsResponse, 
 func (s *Store) SetExperimentalSettings(req *model.ExperimentalSettings) error {
 	now := time.Now().Unix()
 	settings := map[string]string{
-		"experimental.clash_api.enabled":                  fmt.Sprintf("%t", req.ClashAPIEnabled),
-		"experimental.clash_api.port":                     req.ClashAPIPort,
-		"experimental.clash_api.secret":                   req.ClashAPISecret,
-		"experimental.clash_api.external_ui":              req.ClashAPIExternalUI,
-		"experimental.clash_api.external_ui_download_url": req.ClashAPIExternalUIDownloadURL,
-		"experimental.clash_api.dashboard":                req.ClashAPIDashboard,
-		"experimental.cache_file.enabled":                 fmt.Sprintf("%t", req.CacheFileEnabled),
-		"experimental.cache_file.store_fakeip":            fmt.Sprintf("%t", req.CacheFileStoreFakeIP),
-		"experimental.cache_file.store_dns":               fmt.Sprintf("%t", req.CacheFileStoreDNS),
+		"experimental.clash_api.enabled":       fmt.Sprintf("%t", req.ClashAPIEnabled),
+		"experimental.clash_api.port":          req.ClashAPIPort,
+		"experimental.clash_api.secret":        req.ClashAPISecret,
+		"experimental.cache_file.enabled":      fmt.Sprintf("%t", req.CacheFileEnabled),
+		"experimental.cache_file.store_fakeip": fmt.Sprintf("%t", req.CacheFileStoreFakeIP),
+		"experimental.cache_file.store_dns":    fmt.Sprintf("%t", req.CacheFileStoreDNS),
 	}
 	for key, value := range settings {
 		if value == "" {

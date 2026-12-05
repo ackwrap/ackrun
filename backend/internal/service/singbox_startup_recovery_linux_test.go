@@ -26,14 +26,14 @@ func TestStartupRecoveryKeepsProtectionWhenCleanupFails(t *testing.T) {
 	if err := os.WriteFile(svc.routeTableStatePath(), marker, 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := svc.recoverBeforeStart(func() error {
+	err := svc.recoverBeforeStart(activeTUNState{}, false, func() error {
 		if !blocked {
 			t.Fatal("core stopped before protection")
 		}
 		stopped = true
 		return nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "清理 sing-box 网络残留失败") || !blocked || !stopped {
+	if err == nil || !strings.Contains(err.Error(), "Could not clean up sing-box network changes") || !blocked || !stopped {
 		t.Fatalf("blocked=%t stopped=%t error=%v", blocked, stopped, err)
 	}
 	if data, err := os.ReadFile(svc.routeTableStatePath()); err != nil || string(data) != string(marker) {

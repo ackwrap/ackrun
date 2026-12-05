@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -103,7 +102,7 @@ func TestGeneralSettingsGeoSourceInvalidAndPreparationFailuresPreserveState(t *t
 
 func TestGeneralSettingsGeoSourceSwitchWhileRunningAndPartialUpdates(t *testing.T) {
 	svc, db, previous, assets := geoSettingsTestService(t)
-	running := &SingboxService{pid: 1, cmd: &exec.Cmd{Process: &os.Process{}}}
+	running := &SingboxService{embeddedRun: &embeddedRun{}}
 	svc.SetModeDependencies(running, nil)
 	calls := 0
 	svc.SetGeoSourcePreparer(geoSourcePreparerFunc(func(source string) ([]model.GeoAsset, error) {

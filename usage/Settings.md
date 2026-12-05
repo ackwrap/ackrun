@@ -1,82 +1,69 @@
-# 设置
+# Settings
 
-设置页面包含常规设置、流量排除、实验性功能和检查更新四个标签。
+The Settings page includes General, Traffic Exclusions, Experimental Features, and Check for Updates.
 
-## 常规设置
+## General
 
-常规设置包含：
+General settings cover connectivity test URLs, the URLTest interval for node and strategy groups, the GeoIP provider, and NTP synchronization.
 
-- 连通性测速地址。
-- 节点组和策略组 URLTest 使用的测速间隔。
-- GeoIP Provider。
-- NTP 时间同步。
+### Connectivity Tests
 
-### 连通性测速
-
-可以添加、编辑和停用 HTTP/HTTPS 测速地址，并设置全局测速间隔。该设置同时影响：
-
-- 节点组和策略组自动 URLTest。
-- 后台健康检查。
-- 仪表盘策略组测速。
-
-建议保留至少一个稳定、可访问的地址。地址必须是 HTTP 或 HTTPS URL。
+Add, edit, or disable HTTP and HTTPS test URLs and set the global interval. These settings apply to automatic URLTest, background health checks, and strategy group tests on the control panel. Keep at least one stable, reachable HTTP or HTTPS URL.
 
 ### GeoIP Provider
 
-GeoIP Provider 用于出口 IP 和路由追踪的归属地信息。普通用户可以直接使用内置 Provider，不需要自己添加。
+The GeoIP provider supplies location information for exit IP lookups and route traces. Ackwrap includes a default provider.
 
-自定义 Provider 时需要填写 HTTPS URL 和 JSON 字段映射。自定义接口由后端直连请求，不经过当前代理节点。不要添加不信任的接口地址，也不要把带有密钥的接口 URL 分享给别人。
+To configure a custom provider, enter an HTTPS URL and map its JSON fields. The backend connects directly to the provider. Use a trusted endpoint and keep any credentials embedded in its URL private.
 
-### NTP 时间同步
+### NTP Synchronization
 
-NTP 用于保持 sing-box 内部时间准确。Reality、VLESS-XTLS 和 TLS 校验场景建议开启 NTP。
+NTP keeps the internal sing-box clock accurate. Enable it for Reality, VLESS-XTLS, and TLS certificate validation.
 
-修改 NTP 后，提示“下次生成配置时生效”是正常的。常见设置包括 NTP 服务器、端口、同步间隔和出站策略。
+Changes take effect the next time you generate a configuration. Common settings include the NTP server, port, synchronization interval, and outbound strategy.
 
-## 流量排除
+## Traffic Exclusions
 
-流量排除用于让某些进程、网络接口、IP/CIDR 或域名后缀绕过透明代理，优先直连。
+Use traffic exclusions to connect directly for selected processes, network interfaces, source or destination addresses, and domain suffixes.
 
-可选类型包括：
+- Process name.
+- Network interface.
+- Destination IP address or CIDR.
+- Source IP address or CIDR.
+- Domain suffix.
 
-- 进程名称。
-- 网络接口。
-- 目标 IP/CIDR。
-- 来源 IP/CIDR。
-- 域名后缀。
+Common uses include excluding local subnets, a virtual interface, or a networking tool such as EasyTier. Select **Save Traffic Exclusions** to update the configuration.
 
-常见用途是排除局域网网段、某个虚拟网卡或 EasyTier 等网络工具。添加后点击“保存流量排除设置”，配置会自动更新。
+Keep exclusions as narrow as possible. A broad subnet can bypass proxying or DNS rules for unintended traffic.
 
-不要随意排除大范围网段，否则可能造成流量绕过代理或 DNS 规则。
+## Experimental Features
 
-## 实验性功能
+Experimental features include the Clash API, external dashboards, and cache files.
 
-实验性功能包括 Clash API、外部控制面板和缓存文件。
+### Clash API and External Dashboards
 
-### Clash API 和外部控制面板
+To use a dashboard such as MetaCubeXD, Yacd-meta, or Zashboard:
 
-可以安装和使用 MetaCubeXD、Yacd-meta 或 Zashboard 等外部控制面板。操作顺序是：
+1. Select the dashboard from the dropdown.
+2. If needed, select **Install Dashboard**.
+3. Set the Clash API port and secret. Use **Generate Random Secret** to create a secret.
+4. Save the settings and wait for the configuration to apply.
+5. Select **Open Dashboard**.
 
-1. 在下拉框选择控制面板。
-2. 如果显示未安装，点击“安装面板”。
-3. 设置 Clash API 端口和 API 密钥，建议点击“随机生成”。
-4. 保存设置并等待配置应用。
-5. 使用“打开面板”进入外部控制面板。
+Treat the dashboard URL as a credential because it can include connection settings and the API secret. Keep it out of public chats, screenshots, and support tickets.
 
-外部面板地址可能包含连接参数和 API 密钥。它等同于凭据，不要发到公开群聊、截图或工单中。
+### Cache Files
 
-### 缓存文件
+Cache files preserve FakeIP mappings and the complete DNS cache across restarts. The default setting keeps caching enabled.
 
-缓存文件可以保存 FakeIP 映射和完整 DNS 缓存，减少重启后的重复解析。普通用户可以保持默认启用。
+## Check for Updates
 
-## 检查更新
+Check the Ackwrap package version, configure download acceleration, and install updates. The web interface, backend, and embedded sing-box are updated together.
 
-这里可以检查 Ackwrap WebUI 和后端的最新版本，设置下载加速，并在发现新版本后执行更新。
+Before updating:
 
-更新前建议：
+- Back up the Ackwrap data directory, including the database, configurations, and applied configuration snapshot.
+- Wait for important synchronization tasks to finish.
+- Note the current operating mode. The management service restarts briefly and attempts to restore a previously running core.
 
-- 先备份数据库和配置目录。
-- 确认没有正在进行的重要同步任务。
-- 运行中的核心通常会在更新后自动恢复，但仍建议提前记录当前运行模式。
-
-下载加速支持直连、GitHub 加速和自定义镜像。启用自定义镜像后，请确认镜像可信且可访问。
+Download options include direct access, GitHub acceleration, and a custom mirror. Use a trusted, reachable mirror if you configure one.

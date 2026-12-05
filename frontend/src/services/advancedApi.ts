@@ -1,8 +1,22 @@
 import { request } from "./api";
 import type { ActionResponse, NodeShareResponse } from "./types";
-import type { NodeExposure, NodeExposureRequest } from "./advancedTypes";
+import type {
+  AckTierStartRequest,
+  AckTierStatus,
+  NodeExposure,
+  NodeExposureRequest,
+} from "./advancedTypes";
 
 export const advancedApi = {
+  getAckTierStatus: () => request<AckTierStatus>("/acktier"),
+  startAckTier: (body: AckTierStartRequest) =>
+    request<AckTierStatus>("/acktier/start", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  stopAckTier: () =>
+    request<AckTierStatus>("/acktier/stop", { method: "POST" }),
+
   getNodeExposures: () => request<NodeExposure[]>("/advanced/node-exposures"),
   getNodeExposureShare: (id: number) =>
     request<NodeShareResponse>(`/advanced/node-exposures/${id}/share`),

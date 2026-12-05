@@ -24,8 +24,9 @@ func TestSystemDNSFlushCommands(t *testing.T) {
 	if len(windows) != 1 || windows[0].name != "ipconfig" || !reflect.DeepEqual(windows[0].args, []string{"/flushdns"}) {
 		t.Fatalf("Windows DNS flush commands = %+v", windows)
 	}
-	if unsupported := systemDNSFlushCommands("darwin", lookPath); len(unsupported) != 0 {
-		t.Fatalf("unsupported DNS flush commands = %+v", unsupported)
+	darwin := systemDNSFlushCommands("darwin", lookPath)
+	if len(darwin) != 1 || darwin[0].path != "/usr/bin/dscacheutil" || !reflect.DeepEqual(darwin[0].args, []string{"-flushcache"}) {
+		t.Fatalf("macOS DNS flush commands = %+v", darwin)
 	}
 	if unsupported := systemDNSFlushCommands("linux", func(string) (string, error) { return "", fmt.Errorf("not found") }); len(unsupported) != 0 {
 		t.Fatalf("Linux without ubus commands = %+v", unsupported)

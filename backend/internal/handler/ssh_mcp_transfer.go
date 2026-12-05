@@ -21,20 +21,20 @@ func (h *SSHMCPHandler) TransferFile(c *gin.Context) {
 	h.withAuthorizedRequest(c, func() {
 		hostID, err := strconv.ParseInt(c.Param("hostID"), 10, 64)
 		if err != nil || (hostID <= 0 && hostID != service.SSHMCPLocalHostID) {
-			writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "SSH 主机 ID 无效")
+			writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "SSH Host ID invalid")
 			return
 		}
 		request := model.SSHMCPTransferRequest{HostID: hostID, Path: c.GetHeader("X-SSH-Path"), SHA1: c.GetHeader("X-SSH-SHA1")}
 		controller := http.NewResponseController(c.Writer)
 		if c.Request.Method == http.MethodPut {
 			if c.GetHeader("X-SSH-SHA256") != "" {
-				writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "文件校验已改用 SHA-1，请使用 X-SSH-SHA1")
+				writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "Document verification changed to SHA-1, use X-SSH-SHA1")
 				return
 			}
 			if value := c.GetHeader("X-SSH-Overwrite"); value != "" {
 				request.Overwrite, err = strconv.ParseBool(value)
 				if err != nil {
-					writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "X-SSH-Overwrite 必须为布尔值")
+					writeMCPError(c, http.StatusBadRequest, "SSH_MCP_INVALID", "X-SSH-Overwrite must have a boolean value")
 					return
 				}
 			}
@@ -75,7 +75,7 @@ func (h *SSHMCPHandler) UploadFile(c *gin.Context) {
 	}
 	mediaType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if err != nil || mediaType != "application/octet-stream" {
-		writeMCPError(c, http.StatusUnsupportedMediaType, "SSH_MCP_INVALID", "请使用返回的 Content-Type，以原始二进制流上传文件")
+		writeMCPError(c, http.StatusUnsupportedMediaType, "SSH_MCP_INVALID", "Please upload files as original binary using returned Content-Type")
 		return
 	}
 	h.withRequestSlot(c, func() {
@@ -90,7 +90,7 @@ func (h *SSHMCPHandler) UploadFile(c *gin.Context) {
 
 func (h *SSHMCPHandler) receiveUpload(c *gin.Context, request model.SSHMCPTransferRequest) {
 	if c.GetHeader("Content-Encoding") != "" && c.GetHeader("Content-Encoding") != "identity" {
-		writeMCPError(c, http.StatusUnsupportedMediaType, "SSH_MCP_INVALID", "请发送未经压缩编码的原始文件字节")
+		writeMCPError(c, http.StatusUnsupportedMediaType, "SSH_MCP_INVALID", "Send original file bytes without compression")
 		return
 	}
 	controller := http.NewResponseController(c.Writer)

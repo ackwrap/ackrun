@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 )
@@ -49,7 +50,7 @@ func (h *SSHHostHandler) CreateSFTPDirectory(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP directory created"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP directory created"})
 }
 
 func (h *SSHHostHandler) CreateSFTPFile(c *gin.Context) {
@@ -67,7 +68,7 @@ func (h *SSHHostHandler) CreateSFTPFile(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP file created"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP file created"})
 }
 
 func (h *SSHHostHandler) RenameSFTP(c *gin.Context) {
@@ -85,7 +86,7 @@ func (h *SSHHostHandler) RenameSFTP(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry renamed"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry renamed"})
 }
 
 func (h *SSHHostHandler) CopySFTP(c *gin.Context) {
@@ -103,7 +104,7 @@ func (h *SSHHostHandler) CopySFTP(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry copied"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry copied"})
 }
 
 func (h *SSHHostHandler) ReadSFTPText(c *gin.Context) {
@@ -126,8 +127,8 @@ func (h *SSHHostHandler) WriteSFTPText(c *gin.Context) {
 		return
 	}
 	if c.Request.ContentLength > maxSSHSFTPTextBody {
-		c.JSON(http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
-			Code: "SSH_REQUEST_TOO_LARGE", Message: "SSH 文本编辑请求体过大",
+		apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
+			Code: "SSH_REQUEST_TOO_LARGE", Message: "The SSH text edit request is too large",
 		}})
 		return
 	}
@@ -161,7 +162,7 @@ func (h *SSHHostHandler) DeleteSFTP(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry deleted"})
+	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "SFTP entry deleted"})
 }
 
 func (h *SSHHostHandler) UploadSFTP(c *gin.Context) {
@@ -184,7 +185,7 @@ func (h *SSHHostHandler) UploadSFTP(c *gin.Context) {
 		writeSSHError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "SFTP file uploaded", "bytes": written})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": apiresponse.Message(c, "SFTP file uploaded"), "bytes": written})
 }
 
 func (h *SSHHostHandler) DownloadSFTP(c *gin.Context) {
@@ -209,7 +210,7 @@ func (h *SSHHostHandler) DownloadSFTP(c *gin.Context) {
 	_, copyErr := io.Copy(c.Writer, download.Reader)
 	closeErr := download.Reader.Close()
 	if copyErr != nil || closeErr != nil {
-		logging.Error("ssh_sftp.download", "SFTP 下载流中断")
+		logging.Error("ssh_sftp.download", "SFTP download stream aborted")
 	}
 }
 
@@ -217,8 +218,8 @@ func parseSSHSFTPSession(c *gin.Context) (string, string, bool) {
 	sessionID := c.Param("sessionID")
 	token := c.GetHeader(sshSFTPTokenHeader)
 	if sessionID == "" || token == "" {
-		c.JSON(http.StatusNotFound, model.ErrorResponse{Error: model.APIError{
-			Code: "SSH_SESSION_NOT_FOUND", Message: "SSH 会话不存在或授权无效",
+		apiresponse.JSON(c, http.StatusNotFound, model.ErrorResponse{Error: model.APIError{
+			Code: "SSH_SESSION_NOT_FOUND", Message: "SSH session not found or authorization is invalid",
 		}})
 		return "", "", false
 	}
@@ -226,7 +227,7 @@ func parseSSHSFTPSession(c *gin.Context) (string, string, bool) {
 }
 
 func writeSSHSFTPUploadTooLarge(c *gin.Context) {
-	c.JSON(http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
-		Code: "SSH_SFTP_UPLOAD_TOO_LARGE", Message: fmt.Sprintf("上传文件不能超过 %d MiB", maxSSHSFTPUploadBody>>20),
+	apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{
+		Code: "SSH_SFTP_UPLOAD_TOO_LARGE", Message: fmt.Sprintf("Upload file cannot exceed %d MiB", maxSSHSFTPUploadBody>>20),
 	}})
 }

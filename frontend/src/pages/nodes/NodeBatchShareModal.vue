@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import { Copy, RefreshCw } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
@@ -35,7 +36,7 @@ watch(
       const results = await Promise.allSettled(
         batch.map(async (node) => {
           const result = await api.getNodeShare(node.id, controller.signal);
-          if (!result.uri?.trim()) throw new Error("未生成分享链接");
+          if (!result.uri?.trim()) throw new Error(translate("未生成分享链接"));
           return result.uri.trim();
         }),
       );
@@ -51,7 +52,7 @@ watch(
             message:
               result.reason instanceof Error
                 ? result.reason.message
-                : "分享链接生成失败",
+                : translate("分享链接生成失败"),
           });
         }
       });
@@ -70,7 +71,9 @@ async function copyLinks() {
     await writeClipboardText(content.value);
     copied.value = true;
   } catch {
-    copyError.value = "自动复制失败，请在下方文本框中手动复制分享链接";
+    copyError.value = translate(
+      "自动复制失败，请在下方文本框中手动复制分享链接",
+    );
   } finally {
     copying.value = false;
   }
@@ -80,7 +83,7 @@ async function copyLinks() {
 <template>
   <Modal
     :open="true"
-    :title="`批量分享节点 (${nodes.length})`"
+    :title="translate('批量分享节点 ({0})', nodes.length)"
     size="lg"
     @close="emit('close')"
   >
@@ -88,14 +91,20 @@ async function copyLinks() {
       <p
         class="rounded-md bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--text-secondary)]"
       >
-        分享链接包含节点连接密码，请仅发送给可信任的人。每行一个链接，可直接用于批量导入。
+        {{
+          translate(
+            "分享链接包含节点连接密码，请仅发送给可信任的人。每行一个链接，可直接用于批量导入。",
+          )
+        }}
       </p>
       <p role="status" aria-live="polite" class="text-sm">
         <template v-if="loading">
-          正在生成分享链接：{{ completed }} / {{ nodes.length }}
+          {{ translate("正在生成分享链接：") }}{{ completed }} /
+          {{ nodes.length }}
         </template>
         <template v-else>
-          生成完成：成功 {{ links.length }}，失败 {{ failures.length }}
+          {{ translate("生成完成：成功") }} {{ links.length
+          }}{{ translate("，失败") }} {{ failures.length }}
         </template>
       </p>
       <div
@@ -103,7 +112,7 @@ async function copyLinks() {
         role="alert"
         class="rounded-md border border-[var(--border-default)] p-3 text-sm text-[var(--color-error)]"
       >
-        <p>以下节点分享失败，可重试或仅复制成功的链接：</p>
+        <p>{{ translate("以下节点分享失败，可重试或仅复制成功的链接：") }}</p>
         <ul class="mt-2 max-h-40 space-y-1 overflow-y-auto">
           <li v-for="failure in failures" :key="failure.id" class="break-words">
             {{ failure.name }}：{{ failure.message }}
@@ -112,11 +121,11 @@ async function copyLinks() {
       </div>
       <label v-if="links.length" class="block">
         <span class="aw-modal-label text-xs"
-          >分享链接（{{ links.length }}）</span
+          >{{ translate("分享链接（") }}{{ links.length }}）</span
         >
         <textarea
           :value="content"
-          aria-label="节点分享链接"
+          :aria-label="translate('节点分享链接')"
           class="aw-input mt-1 min-h-48 w-full resize-y font-mono text-xs"
           readonly
           autocomplete="off"
@@ -134,14 +143,14 @@ async function copyLinks() {
     </div>
     <template #footer>
       <button class="aw-action-button aw-action-neutral" @click="emit('close')">
-        关闭
+        {{ translate("关闭") }}
       </button>
       <button
         class="aw-action-button aw-action-neutral"
         :disabled="loading || copying"
         @click="revision++"
       >
-        <RefreshCw :size="14" />重新生成
+        <RefreshCw :size="14" />{{ translate("重新生成") }}
       </button>
       <button
         class="aw-action-button aw-action-success"
@@ -150,10 +159,10 @@ async function copyLinks() {
       >
         <Copy :size="14" />{{
           copied
-            ? "已复制"
+            ? translate("已复制")
             : failures.length
-              ? `复制成功链接 (${links.length})`
-              : "复制全部链接"
+              ? translate("复制成功链接 ({0})", links.length)
+              : translate("复制全部链接")
         }}
       </button>
     </template>

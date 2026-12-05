@@ -35,7 +35,7 @@ func TestFlowtableIsolationRequiresProof(t *testing.T) {
 				t.Fatalf("blocked=%t error=%v", test.blocked, err)
 			}
 			if err != nil && test.name != "invalid-source" {
-				for _, want := range []string{"fw4", "ft", "lan1", "eth1", "硬件", "已有卸载连接", "重载防火墙"} {
+				for _, want := range []string{"fw4", "ft", "lan1", "eth1", "hardware flow offloading", "offloaded connections", "reload the firewall"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Fatalf("missing diagnostic %q: %v", want, err)
 					}
@@ -59,7 +59,7 @@ func TestFlowtableMalformedOrMultipleTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := checkNFTFlowtables([]byte(`{"nftables":[{"flowtable":{"family":"inet","table":"fw4","name":"ft","dev":["lan1"]}}]}`), nil)
-	if err == nil || !strings.Contains(err.Error(), "软件卸载") || !strings.Contains(err.Error(), "全局 TUN") {
+	if err == nil || !strings.Contains(err.Error(), "software flow offloading") || !strings.Contains(err.Error(), "global TUN") {
 		t.Fatalf("missing global/software diagnostic: %v", err)
 	}
 }

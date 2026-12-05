@@ -1,11 +1,11 @@
 package service
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -57,7 +57,7 @@ func (stub *configGeneratorCoreStub) calls() (int, int) {
 
 func TestScheduledRestartRegeneratesAndAppliesLatestConfig(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, p, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, p := newScheduledRestartConfigGenerator(t, core)
 	beforePath, ok, err := p.ActiveConfigPath()
 	if err != nil || !ok {
 		t.Fatalf("initial active config = %q, ok=%t, err=%v", beforePath, ok, err)
@@ -96,7 +96,7 @@ func TestScheduledRestartRegeneratesAndAppliesLatestConfig(t *testing.T) {
 
 func TestScheduledRestartKeepsActiveConfigWhenGenerationIsInvalid(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, _, p, binaryPath := newScheduledRestartConfigGenerator(t, core)
+	svc, _, p := newScheduledRestartConfigGenerator(t, core)
 	beforePath, ok, err := p.ActiveConfigPath()
 	if err != nil || !ok {
 		t.Fatalf("initial active config = %q, ok=%t, err=%v", beforePath, ok, err)
@@ -105,7 +105,7 @@ func TestScheduledRestartKeepsActiveConfigWhenGenerationIsInvalid(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeConfigCheckBinary(t, binaryPath, false)
+	svc.checkCoreConfig = func(string) error { return errors.New("synthetic invalid config") }
 
 	result, err := svc.ReconcileCurrentForScheduledRestart(svc.CoreRestartGeneration())
 	if err != nil {
@@ -133,7 +133,7 @@ func TestScheduledRestartKeepsActiveConfigWhenGenerationIsInvalid(t *testing.T) 
 
 func TestConfigApplyAndReconcileDoNotReloadCore(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, _, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, _ := newScheduledRestartConfigGenerator(t, core)
 	result, err := svc.GenerateCurrent()
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestConfigApplyAndReconcileDoNotReloadCore(t *testing.T) {
 
 func TestScheduledRestartWaitsForNodeUpdateAndUsesAddedAndRemovedNodes(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, p, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, p := newScheduledRestartConfigGenerator(t, core)
 	releaseUpdate := db.HoldConfigUpdate()
 	firstDone := make(chan error, 1)
 	go func() {
@@ -231,7 +231,7 @@ func TestScheduledRestartWaitsForNodeUpdateAndUsesAddedAndRemovedNodes(t *testin
 
 func TestReconcileCurrentCallbackBlocksConfigUpdatesUntilRuntimeLoad(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, db, _, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, db, _ := newScheduledRestartConfigGenerator(t, core)
 	if err := db.SetLogSettings(&model.LogSettings{Level: "debug", Timestamp: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestReconcileCurrentCallbackBlocksConfigUpdatesUntilRuntimeLoad(t *testing.
 
 func TestReconcileCurrentCallbackRunsWhenActiveConfigIsUnchanged(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	svc, _, _, _ := newScheduledRestartConfigGenerator(t, core)
+	svc, _, _ := newScheduledRestartConfigGenerator(t, core)
 	callbackCalls := 0
 	result, err := svc.ReconcileCurrentWithCallback(func() error {
 		callbackCalls++
@@ -289,7 +289,7 @@ func TestReconcileCurrentCallbackRunsWhenActiveConfigIsUnchanged(t *testing.T) {
 
 func TestSubscriptionSyncAndScheduledRestartShareOneCoreLifecycle(t *testing.T) {
 	core := &configGeneratorCoreStub{}
-	configGenerator, db, p, _ := newScheduledRestartConfigGenerator(t, core)
+	configGenerator, db, p := newScheduledRestartConfigGenerator(t, core)
 	fetchStarted := make(chan struct{})
 	releaseFetch := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -349,13 +349,11 @@ func TestSubscriptionSyncAndScheduledRestartShareOneCoreLifecycle(t *testing.T) 
 	}
 }
 
-func newScheduledRestartConfigGenerator(t *testing.T, core configGeneratorCore) (*ConfigGeneratorService, *store.Store, *paths.Paths, string) {
+func newScheduledRestartConfigGenerator(t *testing.T, core configGeneratorCore) (*ConfigGeneratorService, *store.Store, *paths.Paths) {
 	t.Helper()
 	root := t.TempDir()
 	p := &paths.Paths{
 		DataDir:      root,
-		BinaryDir:    filepath.Join(root, "bin"),
-		BinaryPath:   filepath.Join(root, "bin", configCheckBinaryName()),
 		ConfigDir:    filepath.Join(root, "config"),
 		ConfigPath:   filepath.Join(root, "config", "config.json"),
 		RulesDir:     filepath.Join(root, "rules"),
@@ -366,7 +364,6 @@ func newScheduledRestartConfigGenerator(t *testing.T, core configGeneratorCore) 
 	if err := p.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	writeConfigCheckBinary(t, p.BinaryPath, true)
 	db, err := store.Open(p.DBPath)
 	if err != nil {
 		t.Fatal(err)
@@ -384,30 +381,7 @@ func newScheduledRestartConfigGenerator(t *testing.T, core configGeneratorCore) 
 	if err := svc.Apply("config.json"); err != nil {
 		t.Fatal(err)
 	}
-	return svc, db, p, p.BinaryPath
-}
-
-func configCheckBinaryName() string {
-	if runtime.GOOS == "windows" {
-		return "sing-box.cmd"
-	}
-	return "sing-box"
-}
-
-func writeConfigCheckBinary(t *testing.T, path string, valid bool) {
-	t.Helper()
-	exitCode := "0"
-	content := "#!/bin/sh\nexit " + exitCode + "\n"
-	if !valid {
-		exitCode = "1"
-		content = "#!/bin/sh\necho invalid config\nexit " + exitCode + "\n"
-	}
-	if runtime.GOOS == "windows" {
-		content = "@echo off\r\nexit /b " + exitCode + "\r\n"
-	}
-	if err := os.WriteFile(path, []byte(content), 0755); err != nil {
-		t.Fatal(err)
-	}
+	return svc, db, p
 }
 
 func readActiveConfigForRestartTest(t *testing.T, p *paths.Paths) string {

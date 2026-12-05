@@ -1,0 +1,28 @@
+# Embedded Core Runtime Migration
+
+The OpenWrt `embedded` migration started at Ackwrap `76c0e6b`, wrapper `e678aac7`, and sing-box `c005f353` (`v1.14.4`). The core was already in the same process. These loopback calls remained from the earlier two-process design. Public endpoints remain available.
+
+| Caller | Previous path | Embedded path |
+| --- | --- | --- |
+| [Node exposure and startup](internal/service/core_node_exposure.go) | Private `127.0.0.1:9097` health and node-exposure REST endpoints | After `Box.Start`, synchronize actual listeners through the controller from patch `0001`. Preserve HTTP authentication and routes. |
+| [Runtime routing](../core/patches/0001-runtime-routing.patch) | Runtime routing and access-events endpoints on `9097` | Preserve the existing interfaces. Rules and subscription flows have no caller to migrate. |
+| [Clash management proxy](internal/handler/clash_proxy.go) | REST selection, proxies, connections, traffic, and WebSocket streams | Use `Selector.SelectOutbound` for selection and reuse the instance's serializers and stream handlers for the three read paths. Preserve separate Ackwrap and Clash authentication. |
+| [Traffic sampling](internal/service/traffic_usage.go) | Clash `GET /connections` for aggregate counts | Sample the manager and instance ID together to avoid mixing counters across reloads. |
+| [Node latency](internal/service/node.go) and [group health](internal/service/proxy_collection_health.go) | Clash delay for loaded outbounds and a separate plain TCP probe | Call the same URLTest with timeout, history, reselection, and chained outbounds. A missing loaded outbound fails explicitly. |
+| [Exit IP](internal/service/core_exit_ip.go) | Find an outbound via Clash and probe through patch `0002` | Open a temporary dial instance for the node UID and close it after the probe. The Clash endpoint uses the live instance and shares probe logic. |
+| [Network diagnostics](internal/service/singbox.go) | Check actual Clash port and authentication with `GET /version` | Keep the real port check. |
+| [Generated rule subscriptions](internal/service/config_generator.go) | Ackwrap rule subscription content endpoint | Use the same content service in process and preserve upstream `use_proxy`, external downloads, and authentication. |
+| [Generated Geo categories](internal/service/route_rule_geo.go) | Remote Geo SRS content endpoint | Preserve the 24-hour interval, source policy, and cache fallback. Materialized and inline rules retain their existing paths. |
+
+The Clash listener is configurable and defaults to `9090`. Runtime API `9097` is separate. Ackwrap runtime, core, and realtime endpoints remain compatible. Legacy core installation endpoints return compatibility responses. Library checks, `Box.Start/Close`, and log callbacks replace subprocess checking, lifecycle, and log pipes. Configuration files still support boot, persistence, and rollback. Network ownership, DNS, firewall, LuCI repair, real listeners, SSH deployment, and authentication remain separate responsibilities.
+
+## Sequence and Results
+
+1. **Direct runtime operations.** Use ready instances for selector changes, latency tests, and traffic. [Loopback tests](internal/application/embedded_runtime_ops_test.go) verified real Mixed forwarding, outbound latency, per-instance counters, zero calls to a dummy Clash port, authentication rejection, missing targets, stopped cores, and cancellation on shutdown.
+2. **Startup handoff.** Run exposure synchronization after `Box.Start`, with cancellation and deadlines. Keep the standalone health endpoint. [Lifecycle tests](internal/application/embedded_integration_test.go) cover reads, exposure, rollback, and startup synchronization failures. Windows build, test, vet, and five targeted race runs passed.
+3. **Shared patch implementations.** Move the five verified patches from wrapper `956d2f87` into [Ackwrap](../core/README.md) and pin upstream `c005f353`. [Exposure tests](internal/application/embedded_node_exposure_test.go) verify HTTPS-only Runtime API compatibility, direct lifecycle and listener updates, conflict rollback, and snapshot-before-lifecycle lock order. [Exit IP tests](internal/application/embedded_exit_ip_test.go) cover IPv4/IPv6, disabled nodes, stopped main core, HTTP and TLS failure classification, and cleanup. WireGuard can borrow a matching live peer and releases conflicting temporary probes before core startup. The original Clash endpoint retains its authorization and trust policy.
+4. **Remaining bridges.** [Clash reads](internal/application/embedded_clash_read_test.go) work without a Clash listener and end old streams on reload or stop. [Rule set integration](internal/application/embedded_rule_set_test.go) loads subscriptions and Geo SRS without Ackwrap HTTP. Existing loopback URLs remain supported. Third-party rules retain HTTP downloads. New `ackwrap://rules/…` references carry no management token and require the embedded core. Restore pre-upgrade configurations when rolling back.
+
+[Rule refresh tests](internal/service/core_rule_set_source_test.go) cover updated caches, invalid data, restart restoration, canceled downloads, and retained Geo snapshots by source. The configuration UI separates validation, save, and explicit reload. Incremental hot replacement of ordinary nodes and group members is outside this migration.
+
+Windows backend and frontend checks passed. A synthetic proxy verified upstream `use_proxy`. Seven patches replayed cleanly and passed core builds. WSL OpenWrt x86_64 backend build, test, and vet passed, and both target static ELFs were checked. See [environment acceptance](EMBEDDED-CORE.md#environment-acceptance) for actual network validation requirements.

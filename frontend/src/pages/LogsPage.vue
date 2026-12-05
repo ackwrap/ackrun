@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayLocale, translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Button from "@/components/ui/Button.vue";
@@ -7,14 +8,37 @@ import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
 import type { CoreLogEntry, ToolLogEntry, WSEvent } from "@/services/types";
 
-type LogTab = "core" | "tool";
-type LogFilter = "all" | "stdout" | "stderr" | "info" | "error";
+const logSources = {
+  core: {
+    label: translate("核心日志"),
+    description: translate("内嵌核心的入站、出站、路由与 DNS 日志。"),
+    levels: [
+      "all",
+      "trace",
+      "debug",
+      "info",
+      "warn",
+      "error",
+      "fatal",
+      "panic",
+    ],
+  },
+  tool: {
+    label: translate("应用日志"),
+    description: translate(
+      "Ackwrap 的配置管理、订阅同步、定时任务与核心启停日志。",
+    ),
+    levels: ["all", "info", "error"],
+  },
+} as const;
+const logTabs = ["core", "tool"] as const;
+type LogTab = (typeof logTabs)[number];
+type LogFilter = (typeof logSources)[LogTab]["levels"][number];
 interface DisplayLogEntry {
   key: string;
   time: number;
-  source: string;
+  level: string;
   line: string;
-  error: boolean;
 }
 interface ClearContext<T> {
   clearedIdentities: Set<string>;
@@ -22,7 +46,8 @@ interface ClearContext<T> {
 }
 
 const retainedLogLimit = 1000;
-const { activeTab, selectTab } = useHashTab<LogTab>(["core", "tool"], "core");
+const { activeTab, selectTab } = useHashTab<LogTab>(logTabs, "core");
+const activeSource = computed(() => logSources[activeTab.value]);
 const coreLogs = ref<CoreLogEntry[]>([]);
 const toolLogs = ref<ToolLogEntry[]>([]);
 const logFilter = ref<LogFilter>("all");
@@ -43,23 +68,17 @@ const logPanel = ref<HTMLDivElement | null>(null);
 const loading = computed(() => loadingTabs[activeTab.value]);
 const error = computed(() => tabErrors[activeTab.value]);
 const clearing = computed(() => clearingTabs[activeTab.value]);
-const filters = computed<LogFilter[]>(() =>
-  activeTab.value === "core"
-    ? ["all", "stdout", "stderr"]
-    : ["all", "info", "error"],
-);
 const displayLogs = computed<DisplayLogEntry[]>(() => {
   if (activeTab.value === "core") {
     return coreLogs.value
       .filter(
-        (item) => logFilter.value === "all" || item.source === logFilter.value,
+        (item) => logFilter.value === "all" || item.level === logFilter.value,
       )
       .map((item) => ({
         key: coreLogIdentity(item),
         time: item.time,
-        source: item.source,
+        level: item.level,
         line: item.line,
-        error: item.source === "stderr",
       }));
   }
   return toolLogs.value
@@ -69,9 +88,8 @@ const displayLogs = computed<DisplayLogEntry[]>(() => {
     .map((item) => ({
       key: toolLogIdentity(item),
       time: item.time,
-      source: item.level,
+      level: item.level,
       line: `[${item.tag}] ${item.message}`,
-      error: item.level === "error",
     }));
 });
 const cachedCount = computed(() =>
@@ -79,11 +97,13 @@ const cachedCount = computed(() =>
 );
 const formatTime = (value: number) =>
   value
-    ? new Date(value).toLocaleTimeString(undefined, { hourCycle: "h23" })
+    ? new Date(value).toLocaleTimeString(displayLocale.value, {
+        hourCycle: "h23",
+      })
     : "--:--:--";
 
 function coreLogIdentity(item: CoreLogEntry) {
-  return JSON.stringify([item.id, item.time, item.source, item.line]);
+  return JSON.stringify([item.id, item.time, item.level, item.line]);
 }
 
 function toolLogIdentity(item: ToolLogEntry) {
@@ -94,6 +114,39 @@ function toolLogIdentity(item: ToolLogEntry) {
     item.tag,
     item.message,
   ]);
+}
+
+function logLevelClass(level: string) {
+  switch (level) {
+    case "warn":
+      return "text-[var(--color-warning)]";
+    case "error":
+    case "fatal":
+    case "panic":
+      return "text-[var(--color-error)]";
+    default:
+      return "text-[var(--color-primary)]";
+  }
+}
+
+function navigateTabs(event: KeyboardEvent, tab: LogTab) {
+  let next: LogTab;
+  switch (event.key) {
+    case "ArrowLeft":
+    case "ArrowRight":
+      next = tab === "core" ? "tool" : "core";
+      break;
+    case "Home":
+      next = "core";
+      break;
+    case "End":
+      next = "tool";
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  document.getElementById(`logs-tab-${next}`)?.focus();
 }
 
 function mergeLogEntries<T extends { time: number }>(
@@ -142,7 +195,7 @@ async function loadLogs(tab: LogTab = activeTab.value) {
     }
   } catch (e: any) {
     if (generation === requestGenerations[tab])
-      tabErrors[tab] = e.message || "日志加载失败";
+      tabErrors[tab] = e.message || translate("日志加载失败");
   } finally {
     if (generation === requestGenerations[tab]) loadingTabs[tab] = false;
   }
@@ -194,7 +247,7 @@ async function clearLogs() {
     }
     await loadLogs(tab);
   } catch (e: any) {
-    tabErrors[tab] = e.message || "日志清空失败";
+    tabErrors[tab] = e.message || translate("日志清空失败");
   } finally {
     if (tab === "core") coreClearContext = null;
     else toolClearContext = null;
@@ -218,9 +271,9 @@ const { connected } = useRealtimeSocket((event: WSEvent) => {
 const hasConnected = ref(connected.value);
 const reconnectingAfterDisconnect = ref(false);
 const connectionLabel = computed(() => {
-  if (connected.value) return "实时连接正常";
-  if (hasConnected.value) return "实时连接已断开，正在重连…";
-  return "正在建立实时连接…";
+  if (connected.value) return translate("实时连接正常");
+  if (hasConnected.value) return translate("实时连接已断开，正在重连…");
+  return translate("正在建立实时连接…");
 });
 
 watch(connected, (isConnected, wasConnected) => {
@@ -276,72 +329,82 @@ onMounted(() => void loadLogs());
 
 <template>
   <div class="space-y-4">
-    <PageHeader
-      title="日志"
-      description="查看 sing-box 核心输出与 Ackwrap 工具运行日志。"
-    />
+    <PageHeader :title="translate('日志')" />
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
     >
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div
-          class="flex items-center gap-2"
+          class="flex min-w-0 items-center gap-2 overflow-x-auto"
           role="tablist"
-          aria-label="日志类型"
+          :aria-label="translate('日志来源')"
         >
           <button
-            class="aw-filter-chip"
-            :class="{ active: activeTab === 'core' }"
+            v-for="tab in logTabs"
+            :id="`logs-tab-${tab}`"
+            :key="tab"
+            type="button"
+            class="aw-filter-chip focus-ring"
+            :class="{ active: activeTab === tab }"
             role="tab"
-            :aria-selected="activeTab === 'core'"
-            @click="selectTab('core')"
+            :aria-selected="activeTab === tab"
+            :tabindex="activeTab === tab ? 0 : -1"
+            @click="selectTab(tab)"
+            @keydown="navigateTabs($event, tab)"
           >
-            核心日志
-          </button>
-          <button
-            class="aw-filter-chip"
-            :class="{ active: activeTab === 'tool' }"
-            role="tab"
-            :aria-selected="activeTab === 'tool'"
-            @click="selectTab('tool')"
-          >
-            工具日志
+            {{ logSources[tab].label }}
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button
-            v-for="item in filters"
-            :key="item"
-            class="aw-filter-chip"
-            :class="{ active: logFilter === item }"
-            @click="logFilter = item"
+          <div
+            class="flex flex-wrap items-center gap-2"
+            role="group"
+            :aria-label="translate('日志级别')"
           >
-            {{ item === "all" ? "全部" : item }}
-          </button>
+            <button
+              v-for="item in activeSource.levels"
+              :key="item"
+              type="button"
+              class="aw-filter-chip focus-ring"
+              :class="{ active: logFilter === item }"
+              :aria-pressed="logFilter === item"
+              @click="logFilter = item"
+            >
+              {{ item === "all" ? translate("全部") : item }}
+            </button>
+          </div>
           <Button
             size="sm"
             :variant="autoScroll ? 'primary' : 'secondary'"
             :aria-pressed="autoScroll"
             @click="toggleAutoScroll"
           >
-            {{ autoScroll ? "跟随中" : "跟随" }}
+            {{ autoScroll ? translate("跟随中") : translate("跟随") }}
           </Button>
-          <Button size="sm" @click="loadLogs()">刷新</Button>
+          <Button size="sm" @click="loadLogs()">{{ translate("刷新") }}</Button>
           <Button
             size="sm"
             variant="danger"
+            :aria-label="translate('清空 {0}', activeSource.label)"
             :loading="clearing"
             @click="clearLogs"
           >
-            清空
+            {{ translate("清空") }}
           </Button>
         </div>
       </div>
       <div
         class="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]"
       >
-        <span>已缓存 {{ cachedCount }} 行</span>
-        <span>当前显示 {{ displayLogs.length }} 行</span>
+        <p class="w-full">{{ activeSource.description }}</p>
+        <span
+          >{{ translate("已缓存") }} {{ cachedCount }}
+          {{ translate("行") }}</span
+        >
+        <span
+          >{{ translate("当前显示") }} {{ displayLogs.length }}
+          {{ translate("行") }}</span
+        >
         <span
           :class="
             connected
@@ -359,12 +422,20 @@ onMounted(() => void loadLogs());
         ref="logPanel"
         class="max-h-[calc(100vh-260px)] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-tertiary)]"
         role="tabpanel"
+        :aria-labelledby="`logs-tab-${activeTab}`"
+        tabindex="0"
         @scroll.passive="handleLogScroll"
         @selectstart="pauseAutoScroll"
       >
-        <div v-if="loading" class="py-8 text-center">加载日志...</div>
+        <div v-if="loading" class="py-8 text-center">
+          {{ translate("加载日志...") }}
+        </div>
         <div v-else-if="!displayLogs.length" class="py-8 text-center">
-          等待日志...
+          {{
+            cachedCount
+              ? translate("没有符合当前级别的日志")
+              : translate("暂无{0}", activeSource.label)
+          }}
         </div>
         <div
           v-for="item in displayLogs"
@@ -375,14 +446,8 @@ onMounted(() => void loadLogs());
           <span class="text-[var(--text-muted)]">{{
             formatTime(item.time)
           }}</span>
-          <span
-            :class="
-              item.error
-                ? 'text-[var(--color-error)]'
-                : 'text-[var(--color-primary)]'
-            "
-          >
-            {{ item.source }}
+          <span :class="logLevelClass(item.level)">
+            {{ item.level }}
           </span>
           <span class="text-[var(--text-secondary)]">{{ item.line }}</span>
         </div>

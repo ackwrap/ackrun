@@ -362,7 +362,7 @@ func newIPAPIComProvider() geoProvider {
 func newBaiduIPProvider() geoProvider {
 	client := newGeoHTTPClient()
 	endpoint := endpointFromEnv("NEXTTRACE_BAIDU_IP_BASE", "https://opendata.baidu.com/api.php")
-	return geoProviderFunc{name: "百度 IP", lookup: func(ctx context.Context, ip string) (GeoData, error) {
+	return geoProviderFunc{name: "Baidu IP", lookup: func(ctx context.Context, ip string) (GeoData, error) {
 		rawURL, err := url.Parse(endpoint)
 		if err != nil {
 			return GeoData{}, err
@@ -382,9 +382,9 @@ func newBaiduIPProvider() geoProvider {
 			return GeoData{}, err
 		}
 		if body.Status != "0" || len(body.Data) == 0 || strings.TrimSpace(body.Data[0].Location) == "" {
-			return GeoData{}, errors.New("百度 IP 未返回归属信息")
+			return GeoData{}, errors.New("100 degrees IP does not return attribution information")
 		}
-		return GeoData{Country: body.Data[0].Location, Source: "百度 IP"}, nil
+		return GeoData{Country: body.Data[0].Location, Source: "Baidu IP"}, nil
 	}}
 }
 
@@ -415,7 +415,7 @@ func newChunzhenProvider() geoProvider {
 		city := anyString(entry["area"])
 		if containsChineseProvince(country) {
 			city = country + city
-			country = "中国"
+			country = "China"
 		}
 		return GeoData{ASN: anyString(entry["asn"]), Country: country, City: city, Source: "chunzhen"}, nil
 	}}
@@ -630,9 +630,9 @@ func anyString(value any) string {
 
 func containsChineseProvince(value string) bool {
 	for _, province := range []string{
-		"北京", "天津", "河北", "山西", "内蒙古", "辽宁", "吉林", "黑龙江", "上海", "江苏", "浙江",
-		"安徽", "福建", "江西", "山东", "河南", "湖北", "湖南", "广东", "广西", "海南", "重庆", "四川",
-		"贵州", "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆", "台湾", "香港", "澳门",
+		"Beijing", "Tianjin!", "Hebei", "Shanxi.", "Mongolia", "Liaoning.", "Jilline.", "Heilongjiang", "Shanghai", "Jiangsu.", "Zhejiang.",
+		"Anhui.", "Fujian.", "Jiangxi", "Shandong.", "Henan.", "Hubei.", "Hunan.", "Canton", "Guangxi.", "Hainan.", "Chongqing", "Sichuan!",
+		"Guizhou", "Yunnan!", "Tibet", "Shaanxi!", "Gansu!", "Qinghai", "Ningxia.", "Xinjiang", "Taiwan", "Hong Kong", "Macao",
 	} {
 		if strings.Contains(value, province) {
 			return true

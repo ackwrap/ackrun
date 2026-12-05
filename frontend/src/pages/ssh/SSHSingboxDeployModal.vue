@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 import Modal from "@/components/ui/Modal.vue";
 import type { SSHDeviceDetails, SSHHost } from "@/services/sshTypes";
@@ -17,7 +18,7 @@ const deploymentBusy = ref(false);
 <template>
   <Modal
     :open="Boolean(host)"
-    :title="`sing-box 服务端部署 · ${host?.name || ''}`"
+    :title="translate('sing-box 服务端部署 · {0}', host?.name || '')"
     :width="1480"
     :closable="!deploymentBusy"
     :close-on-backdrop="false"

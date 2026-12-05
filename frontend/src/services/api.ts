@@ -1,7 +1,9 @@
 import type {
+  DisplayLanguage,
+  LanguageSettings,
   RuntimeResponse,
+  RuntimeNetworkStatus,
   ControlSummary,
-  InstallStateResponse,
   ConfigStatus,
   ConfigFileItem,
   ConfigBackup,
@@ -29,7 +31,6 @@ import type {
   DNSSettingsResponse,
   ExperimentalSettings,
   ExperimentalSettingsResponse,
-  Dashboard,
   NodeFilter,
   NodeFilterRequest,
   Subscription,
@@ -95,6 +96,13 @@ export async function request<T>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
+  return (await requestResponse(endpoint, options)).json();
+}
+
+export async function requestResponse(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<Response> {
   const url = `${API_BASE}${endpoint}`;
   const res = await authenticatedFetch(url, {
     headers: { "Content-Type": "application/json", ...options.headers },
@@ -113,18 +121,21 @@ export async function request<T>(
       res.status,
     );
   }
-  return res.json();
+  return res;
 }
 
 export const api = {
+  getLanguageSettings: (signal?: AbortSignal) =>
+    request<LanguageSettings>("/settings/language", { signal }),
+  setLanguageSettings: (language: DisplayLanguage) =>
+    request<LanguageSettings>("/settings/language", {
+      method: "PUT",
+      body: JSON.stringify({ language }),
+    }),
   getRuntime: () => request<RuntimeResponse>("/runtime"),
+  getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
-
-  getInstallerStatus: () =>
-    request<InstallStateResponse>("/installer/sing-box"),
-  install: () =>
-    request<ActionResponse>("/installer/sing-box/install", { method: "POST" }),
 
   getConfigStatus: (validate = true) =>
     request<ConfigStatus>(`/config/status${validate ? "" : "?validate=false"}`),
@@ -273,17 +284,6 @@ export const api = {
     request<ActionResponse>("/settings/experimental", {
       method: "PUT",
       body: JSON.stringify(body),
-    }),
-  listDashboards: () => request<Dashboard[]>("/settings/dashboards"),
-  checkDashboardUpdates: () =>
-    request<Dashboard[]>("/settings/dashboards/check", { method: "POST" }),
-  installDashboard: (id: string) =>
-    request<Dashboard>(`/settings/dashboards/${encodeURIComponent(id)}/install`, {
-      method: "POST",
-    }),
-  deleteDashboard: (id: string) =>
-    request<ActionResponse>(`/settings/dashboards/${encodeURIComponent(id)}`, {
-      method: "DELETE",
     }),
   getNodeFilters: () => request<NodeFilter[]>("/settings/node-filters"),
   createNodeFilter: (body: NodeFilterRequest) =>

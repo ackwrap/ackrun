@@ -4,3 +4,5 @@
 /openwrt/luci/**/*.lua text eol=lf
 /openwrt/luci/**/*.htm text eol=lf
 /openwrt/control/*/* text eol=lf
+# Unified diffs contain context lines starting with a literal space.
+/core/patches/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

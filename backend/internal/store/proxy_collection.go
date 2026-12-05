@@ -158,7 +158,7 @@ func (s *Store) ReorderProxyCollections(ids []int) error {
 		return err
 	}
 	if err == nil && (len(ids) == 0 || ids[0] != directID) {
-		return fmt.Errorf("全球直连必须保持在策略组第一位")
+		return fmt.Errorf("The global company must remain in the top of the strategy group.")
 	}
 	now := time.Now().UnixMilli()
 	for priority, id := range ids {
@@ -191,7 +191,12 @@ func (s *Store) ListProxyCollectionsWithNodes() ([]*model.ProxyCollectionWithNod
 	if err != nil {
 		return nil, err
 	}
+	return s.ResolveProxyCollections(collections)
+}
 
+// ResolveProxyCollections resolves the node groups referenced by a set of
+// collection definitions, which may be from a previously applied config.
+func (s *Store) ResolveProxyCollections(collections []*model.ProxyCollection) ([]*model.ProxyCollectionWithNodes, error) {
 	result := []*model.ProxyCollectionWithNodes{}
 	for _, pc := range collections {
 		var nodeUIDs []string
@@ -430,16 +435,16 @@ func extractKeywords(name string) []string {
 
 	// 常见地区关键词
 	regions := []string{
-		"香港", "hk", "hong kong",
-		"台湾", "台灣", "tw", "taiwan",
-		"日本", "jp", "japan", "tokyo",
-		"新加坡", "sg", "singapore",
-		"美国", "美國", "us", "usa", "america",
-		"韩国", "韓國", "kr", "korea",
-		"英国", "英國", "uk", "britain",
-		"德国", "德國", "de", "germany",
-		"法国", "法國", "fr", "france",
-		"俄罗斯", "俄羅斯", "ru", "russia",
+		"Hong Kong", "hk", "hong kong",
+		"Taiwan", "Taiwan", "tw", "taiwan",
+		"Japan", "jp", "japan", "tokyo",
+		"Singapore", "sg", "singapore",
+		"United States", "America.", "us", "usa", "america",
+		"Korea", "Korea", "kr", "korea",
+		"United Kingdom", "United Kingdom", "uk", "britain",
+		"Germany", "Germany", "de", "germany",
+		"France", "France", "fr", "france",
+		"Russia", "Russia", "ru", "russia",
 	}
 
 	for _, region := range regions {

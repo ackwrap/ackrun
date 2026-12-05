@@ -72,6 +72,8 @@ onBeforeUnmount(() => {
 <template>
   <span ref="element" class="aw-animated-metric" :title="label"
     ><span class="sr-only">{{ label }}</span
-    ><span aria-hidden="true">{{ format(displayed) }}</span></span
+    ><span aria-hidden="true"
+      ><slot :text="format(displayed)">{{ format(displayed) }}</slot></span
+    ></span
   >
 </template>

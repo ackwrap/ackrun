@@ -2,20 +2,15 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net"
-	"net/http"
-	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/httpclient"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/parser"
@@ -36,8 +31,8 @@ type nodeTracerouteTask struct {
 
 type NodeService struct {
 	store          *store.Store
-	clashBaseURL   string
-	httpClient     *http.Client
+	probeDelay     coreDelayProbe
+	probeExitIP    nodeExitIPProbe
 	realtime       *RealtimeService
 	localGeoLookup func(net.IP) (traceroute.GeoData, error)
 	resolveTCPing  func(context.Context, string) ([]net.IP, error)
@@ -51,6 +46,10 @@ func NewNodeService(s *store.Store) *NodeService {
 
 func (svc *NodeService) SetRealtimeService(realtime *RealtimeService) {
 	svc.realtime = realtime
+}
+
+func (svc *NodeService) SetCoreDelayProbe(probe func(string, string) (int, error)) {
+	svc.probeDelay = probe
 }
 
 func (svc *NodeService) List(req model.NodeListRequest) (*model.NodeListResponse, error) {
@@ -97,7 +96,7 @@ func (svc *NodeService) Import(req model.NodeImportRequest) (*model.NodeImportRe
 	logging.Info("node.import", "imported %d nodes into manual subscription %d", len(nodes), manual.ID)
 	response := &model.NodeImportResponse{Imported: len(nodes), SubscriptionID: manual.ID}
 	if err := svc.syncRegionalGroups(); err != nil {
-		response.Warning = "节点已导入，但自动地域分组失败: " + err.Error()
+		response.Warning = "Node imported, but automatic geographical grouping failed:" + err.Error()
 	}
 	return response, nil
 }
@@ -105,7 +104,7 @@ func (svc *NodeService) Import(req model.NodeImportRequest) (*model.NodeImportRe
 func (svc *NodeService) syncRegionalGroups() error {
 	created, err := NewNodeGroupService(svc.store).AutoGroup()
 	if err != nil {
-		logging.Error("node_group.auto_group", "节点变更后自动地域分组失败: %v", err)
+		logging.Error("node_group.auto_group", "Auto-geographic grouping after node change failed: %v", err)
 		return err
 	}
 	if svc.realtime != nil {
@@ -461,69 +460,11 @@ func usesUDPTransport(nodeType string) bool {
 }
 
 func (svc *NodeService) urlTestNode(node model.Node, outboundTag string) model.NodeTCPingResult {
-	baseURL, secret, err := svc.nodeClashAPI()
+	delay, err := svc.probeDelay.test(outboundTag, coreDefaultProbeURL)
 	if err != nil {
 		return model.NodeTCPingResult{UID: node.UID, Error: err.Error()}
 	}
-	endpoint := fmt.Sprintf(
-		"%s/proxies/%s/delay?timeout=10000&url=%s",
-		baseURL,
-		url.PathEscape(outboundTag),
-		url.QueryEscape("https://www.gstatic.com/generate_204"),
-	)
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
-	if err != nil {
-		return model.NodeTCPingResult{UID: node.UID, Error: err.Error()}
-	}
-	httpclient.SetBrowserUserAgent(req)
-	if secret != "" {
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-	client := svc.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: 12 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return model.NodeTCPingResult{UID: node.UID, Error: "无法连接 sing-box: " + err.Error()}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return model.NodeTCPingResult{UID: node.UID, Error: fmt.Sprintf("sing-box 协议测速返回 HTTP %d，节点可能未载入当前配置", resp.StatusCode)}
-	}
-	var payload struct {
-		Delay int `json:"delay"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return model.NodeTCPingResult{UID: node.UID, Error: "无法解析 sing-box 协议测速响应: " + err.Error()}
-	}
-	if payload.Delay <= 0 {
-		return model.NodeTCPingResult{UID: node.UID, Error: "sing-box 协议测速未返回有效延迟"}
-	}
-	return model.NodeTCPingResult{UID: node.UID, Success: true, LatencyMS: payload.Delay}
-}
-
-func (svc *NodeService) nodeClashAPI() (string, string, error) {
-	if svc.clashBaseURL != "" {
-		return strings.TrimRight(svc.clashBaseURL, "/"), "", nil
-	}
-	settings, err := svc.store.GetExperimentalSettings()
-	if err != nil {
-		return "", "", fmt.Errorf("读取 Clash API 设置失败: %w", err)
-	}
-	port := "9090"
-	secret := ""
-	if settings != nil {
-		if settings.ClashAPIPort != "" {
-			port = settings.ClashAPIPort
-		}
-		secret = settings.ClashAPISecret
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return "", "", fmt.Errorf("Clash API 端口无效")
-	}
-	return "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber)), secret, nil
+	return model.NodeTCPingResult{UID: node.UID, Success: true, LatencyMS: delay}
 }
 
 func (svc *NodeService) tcpingNode(node model.Node) model.NodeTCPingResult {
@@ -536,7 +477,7 @@ func (svc *NodeService) tcpingNode(node model.Node) model.NodeTCPingResult {
 	cancel()
 	if err != nil || len(addresses) == 0 {
 		if err == nil {
-			err = errors.New("未解析到节点服务器地址")
+			err = errors.New("Could not resolve the node server address")
 		}
 		return model.NodeTCPingResult{UID: node.UID, Success: false, Error: err.Error()}
 	}

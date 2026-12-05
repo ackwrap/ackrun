@@ -118,19 +118,19 @@ func newFW4OffloadFixture(t *testing.T) *fw4OffloadFixture {
 
 func (f *fw4OffloadFixture) nft(input string, args ...string) ([]byte, error) {
 	switch strings.Join(args, " ") {
-	case "-j list ruleset":
+	case "-j list flowtables", "-j list tables":
 		objects := []any{}
-		if f.flow {
+		if f.flow && args[2] == "flowtables" {
 			table := "fw4"
 			if f.foreign {
 				table = "foreign"
 			}
 			objects = append(objects, map[string]any{"flowtable": map[string]any{"family": "inet", "table": table, "name": "ft", "hook": "ingress"}})
 		}
-		if f.guard {
+		if f.guard && args[2] == "tables" {
 			objects = append(objects, map[string]any{"table": map[string]any{"family": "inet", "name": transitionGuardTable, "comment": transitionGuardOwner}})
 		}
-		if f.device {
+		if f.device && args[2] == "tables" {
 			objects = append(objects, map[string]any{"table": map[string]any{"family": "inet", "name": deviceProtectionTable}})
 		}
 		return json.Marshal(map[string]any{"nftables": objects})

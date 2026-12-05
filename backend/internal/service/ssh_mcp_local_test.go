@@ -82,7 +82,7 @@ func TestSSHMCPBuiltinLocalTargetLifecycle(t *testing.T) {
 func TestSSHMCPBuiltinLocalRename(t *testing.T) {
 	svc, db := newSSHHostShareTestService(t)
 	settings := enableTestMCPLocal(t, svc)
-	if cfg, err := settings.Settings(); err != nil || cfg.LocalName != "本机" {
+	if cfg, err := settings.Settings(); err != nil || cfg.LocalName != "Local device" {
 		t.Fatalf("missing default local name: %v", err)
 	}
 	name := "  家里软路由 🏠  "
@@ -109,7 +109,7 @@ func TestSSHMCPBuiltinLocalRename(t *testing.T) {
 		}
 	}
 	name = " "
-	if cfg, err := settings.UpdateSettings(model.SSHMCPSettingsRequest{Enabled: true, LocalName: &name}); err != nil || cfg.LocalName != "本机" {
+	if cfg, err := settings.UpdateSettings(model.SSHMCPSettingsRequest{Enabled: true, LocalName: &name}); err != nil || cfg.LocalName != "Local device" {
 		t.Fatalf("empty local name did not restore default: %v", err)
 	}
 }

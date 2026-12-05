@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
+import { useRoute } from "vue-router";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
+import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
@@ -11,9 +14,13 @@ import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 type Theme = "dark" | "light";
 const collapsed = ref(false);
 const mobileOpen = ref(false);
+const navigationTrigger = ref<HTMLButtonElement | null>(null);
+const pageScroll = ref<HTMLElement | null>(null);
 const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
 );
+const route = useRoute();
+const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
 const reconcileError = ref("");
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
@@ -22,6 +29,27 @@ const coreUptimeSyncedAt = ref(0);
 const coreStatus = ref<RuntimeStatus | null>(null);
 const now = ref(performance.now());
 let clockTimer: ReturnType<typeof setInterval> | undefined;
+const wideViewport = window.matchMedia("(min-width: 1024px)");
+
+function closeNavigation() {
+  mobileOpen.value = false;
+}
+
+watch(
+  () => route.path,
+  () => {
+    closeNavigation();
+    pageScroll.value?.scrollTo(0, 0);
+  },
+);
+watch(
+  mobileOpen,
+  (open) => {
+    if (open) document.getElementById("close-workspace-navigation")?.focus();
+    else navigationTrigger.value?.focus();
+  },
+  { flush: "post" },
+);
 
 function formatDuration(baseSeconds: number | null, syncedAt: number) {
   if (baseSeconds === null) return "--:--:--";
@@ -36,7 +64,7 @@ function formatDuration(baseSeconds: number | null, syncedAt: number) {
   const clock = [hours, minutes, remainder]
     .map((value) => String(value).padStart(2, "0"))
     .join(":");
-  return days > 0 ? `${days}天 ${clock}` : clock;
+  return days > 0 ? translate("{0}天 {1}", days, clock) : clock;
 }
 
 const runtimeDuration = computed(() =>
@@ -44,7 +72,7 @@ const runtimeDuration = computed(() =>
 );
 const coreRuntimeDuration = computed(() =>
   coreStatus.value && coreStatus.value !== "running"
-    ? "未运行"
+    ? translate("未运行")
     : formatDuration(coreUptimeSeconds.value, coreUptimeSyncedAt.value),
 );
 
@@ -77,22 +105,25 @@ const { connected } = useRealtimeSocket((event) => {
   if (event.type !== "config.reconcile") return;
   const data = event.data as { status?: string; error?: string };
   if (data.status === "failed")
-    reconcileError.value = data.error || "配置自动应用失败";
+    reconcileError.value = data.error || translate("配置自动应用失败");
 });
 
 onMounted(() => {
+  wideViewport.addEventListener("change", closeNavigation);
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
 });
 
 onBeforeUnmount(() => {
+  wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
 });
 </script>
 <template>
   <div
     class="aw-app flex h-screen bg-[var(--bg-base)] text-[var(--text-primary)]"
+    @keydown.esc="closeNavigation"
   >
     <Toast
       :message="reconcileError"
@@ -102,37 +133,50 @@ onBeforeUnmount(() => {
     <div
       v-if="mobileOpen"
       class="fixed inset-0 z-40 bg-[var(--bg-overlay)] backdrop-blur-sm lg:hidden"
-      @click="mobileOpen = false"
+      aria-hidden="true"
+      @click="closeNavigation"
     />
     <Sidebar
       :collapsed="collapsed"
       :mobile-open="mobileOpen"
       @toggle="collapsed = !collapsed"
-      @close="mobileOpen = false"
+      @close="closeNavigation"
     />
     <main
       id="main-content"
       class="flex min-w-0 flex-1 flex-col overflow-hidden"
+      :inert="mobileOpen"
     >
       <header
         class="aw-topbar flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
       >
         <button
-          class="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
-          title="打开导航"
+          ref="navigationTrigger"
+          type="button"
+          class="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
+          :aria-label="translate('打开导航')"
+          aria-controls="workspace-navigation"
+          :aria-expanded="mobileOpen"
           @click="mobileOpen = true"
         >
-          <Menu :size="18" />
+          <Menu :size="18" aria-hidden="true" />
         </button>
-        <div class="hidden w-5 lg:block" />
-        <div class="ml-auto flex items-center gap-2 text-sm sm:gap-3">
+        <div class="aw-cream-heading" aria-hidden="true">{{ pageTitle }}</div>
+        <div class="aw-cream-banner" aria-hidden="true">
+          <CreamSticker kind="sky" class="aw-cream-banner-sky" />
+          <CreamSticker kind="sleeping-cat" class="aw-cream-banner-cat" />
+        </div>
+        <div
+          class="aw-header-info ml-auto flex items-center gap-2 text-sm sm:gap-3"
+        >
           <div
             class="aw-header-pill hidden h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 sm:inline-flex"
-            title="AckWrap 后端运行时间"
+            :title="translate('AckWrap 后端运行时间')"
           >
             <Clock3 :size="15" class="text-[var(--text-secondary)]" />
-            <span class="hidden text-xs text-[var(--text-secondary)] md:inline"
-              >运行时间</span
+            <span
+              class="hidden text-xs text-[var(--text-secondary)] md:inline"
+              >{{ translate("运行时间") }}</span
             >
             <span class="font-mono text-xs tabular-nums">{{
               runtimeDuration
@@ -140,26 +184,31 @@ onBeforeUnmount(() => {
           </div>
           <div
             class="aw-header-pill hidden h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 sm:inline-flex"
-            title="sing-box 核心运行时间"
+            :title="translate('sing-box 核心运行时间')"
           >
             <Cpu :size="15" class="text-[var(--text-secondary)]" />
-            <span class="hidden text-xs text-[var(--text-secondary)] lg:inline"
-              >核心运行时间</span
+            <span
+              class="hidden text-xs text-[var(--text-secondary)] lg:inline"
+              >{{ translate("核心运行时间") }}</span
             >
             <span class="font-mono text-xs tabular-nums">{{
               coreRuntimeDuration
             }}</span>
           </div>
           <button
-            class="aw-theme-toggle inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
+            type="button"
+            class="aw-theme-toggle focus-ring inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
             @click="theme = theme === 'dark' ? 'light' : 'dark'"
           >
             <Sun v-if="theme === 'dark'" :size="15" /><Moon
               v-else
               :size="15"
-            />{{ theme === "dark" ? "白天" : "夜间" }}
+            />{{ theme === "dark" ? translate("白天") : translate("夜间") }}
           </button>
-          <span class="inline-flex items-center gap-2"
+          <div id="control-header-actions" class="aw-header-actions" />
+          <span
+            class="aw-header-connection inline-flex items-center gap-2"
+            :data-connected="connected"
             ><span
               class="h-2 w-2 rounded-full"
               :class="
@@ -167,11 +216,11 @@ onBeforeUnmount(() => {
                   ? 'bg-emerald-400 animate-status-pulse'
                   : 'bg-gray-500'
               "
-            />{{ connected ? "已连接" : "连接中" }}</span
+            />{{ connected ? translate("已连接") : translate("连接中") }}</span
           >
         </div>
       </header>
-      <div class="flex-1 overflow-auto">
+      <div ref="pageScroll" class="flex-1 overflow-auto">
         <div class="aw-page-content h-full px-4 py-5 sm:px-6 lg:px-7">
           <RouterView v-slot="{ Component }"
             ><ErrorBoundary

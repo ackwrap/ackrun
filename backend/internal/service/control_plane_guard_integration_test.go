@@ -219,7 +219,7 @@ http4.serve_forever()
 	if cached, err := os.ReadFile(filepath.Join(svc.paths.RulesDir, "geo", "geosite-test.srs")); err != nil || !bytes.Equal(cached, payload) {
 		t.Fatalf("cold Geo cache not populated: %v", err)
 	}
-	if data, err := fetchRouteRuleSubscriptionContent("http://udp.ackwrap.invalid:18080/rules.srs", false); err != nil || !bytes.Equal(data, payload) {
+	if data, err := fetchRouteRuleSubscriptionContent(t.Context(), "http://udp.ackwrap.invalid:18080/rules.srs", false); err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("rule subscription could not download under protection: %v", err)
 	}
 	if _, _, err := svc.generatedGeoRuleSetContentContext(ctx, "geosite-failed", "http://udp.ackwrap.invalid:18080/failed"); err == nil {

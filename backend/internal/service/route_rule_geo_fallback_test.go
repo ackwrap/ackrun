@@ -332,7 +332,7 @@ func TestGeoFallbackTagsKeepPrimaryWhenFallbackInvalid(t *testing.T) {
 	} {
 		t.Run(test.kind, func(t *testing.T) {
 			result, err := svc.GeoTags(test.kind, test.query, 100)
-			if err != nil || !result.Ready || !reflect.DeepEqual(result.Tags, test.want) || !strings.Contains(result.Message, "SagerNet") || !strings.Contains(result.Message, "暂不可用") {
+			if err != nil || !result.Ready || !reflect.DeepEqual(result.Tags, test.want) || !strings.Contains(result.Message, "SagerNet") || !strings.Contains(result.Message, "temporarily unavailable") {
 				t.Fatalf("fallback failure hid valid primary tags or warning: %+v %v", result, err)
 			}
 			tag := test.kind + "-sager-only"

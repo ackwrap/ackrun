@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ackwrap/ackrun/internal/api"
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
@@ -19,8 +21,9 @@ import (
 var ErrClosed = errors.New("application is shutting down")
 
 type Options struct {
-	Paths    *paths.Paths
-	APIToken string
+	Paths     *paths.Paths
+	APIToken  string
+	MobileVPN service.MobileVPN
 }
 
 // Application owns the shared backend services and their lifecycle.
@@ -29,6 +32,7 @@ type Application struct {
 	store                  *store.Store
 	realtime               *service.RealtimeService
 	singbox                *service.SingboxService
+	config                 *service.ConfigService
 	runtime                *service.RuntimeService
 	appUpdate              *service.AppUpdateService
 	reconcile              *service.ConfigReconcileService
@@ -37,12 +41,15 @@ type Application struct {
 	routeRule              *service.RouteRuleService
 	proxyCollection        *service.ProxyCollectionService
 	sshHost                *service.SSHHostService
+	ackTierTrustedNode     *service.AckTierTrustedNodeService
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
+	stopProcdWatchdog      func()
 
 	lifecycleMu sync.Mutex
 	started     bool
 	closed      bool
+	shutdownErr error
 	closeOnce   sync.Once
 	closeErr    error
 }
@@ -64,6 +71,9 @@ func New(options Options) (*Application, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
+	if options.MobileVPN != nil {
+		db.UseVPNDefaultInboundMode()
+	}
 
 	realtimeSvc := service.NewRealtimeService()
 	toolLogEvents, stopToolLogEvents := logging.SubscribeToolLogs(256)
@@ -76,7 +86,10 @@ func New(options Options) (*Application, error) {
 	}()
 
 	coreLogSvc := service.NewCoreLogService()
+	routeRuleSvc := service.NewRouteRuleService(db, options.Paths, realtimeSvc)
 	singboxSvc := service.NewSingboxService(options.Paths, realtimeSvc, coreLogSvc, db)
+	singboxSvc.SetMobileVPN(options.MobileVPN)
+	singboxSvc.SetRuleSetContentService(routeRuleSvc)
 	sshHostSvc, err := service.NewSSHHostService(db, options.Paths, singboxSvc)
 	if err != nil {
 		stopToolLogEvents()
@@ -86,31 +99,39 @@ func New(options Options) (*Application, error) {
 	}
 	sshHostSvc.SetRealtimeService(realtimeSvc)
 	if err := singboxSvc.RecoverStaleState(); err != nil {
-		logging.Error("core.cleanup", "启动时清理 sing-box 网络残留失败: %v", err)
+		logging.Error("core.cleanup", "Could not clean up stale sing-box network state on startup: %v", err)
 	}
 	runtimeSvc := service.NewRuntimeService(options.Paths, db, singboxSvc)
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
-	installerSvc := service.NewInstallerService(db, options.Paths, realtimeSvc)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
+	if options.MobileVPN != nil {
+		configSvc.UseVPNDefaultConfig()
+	}
 	dnsSvc := service.NewDNSService(db, options.Paths)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
-		logging.Error("config.migrate", "启动时配置兼容迁移失败: %v", migrateErr)
+		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
 	} else if migrated {
-		logging.Info("config.migrate", "启动时配置兼容迁移完成")
+		logging.Info("config.migrate", "Configuration compatibility migration completed on startup")
 	}
 	if _, migrateErr := dnsSvc.MigrateIndependentCache(""); migrateErr != nil {
-		logging.Error("dns.global.migrate", "启动时 DNS 缓存配置迁移失败: %v", migrateErr)
+		logging.Error("dns.global.migrate", "DNS cache configuration migration failed on startup: %v", migrateErr)
+	}
+	if err := singboxSvc.PreserveSelectedCoreConfig(); err != nil {
+		logging.Error("core.config", "Could not preserve the previous configuration snapshot: %v", err)
 	}
 	if _, backupErr := configSvc.ListBackups(); backupErr != nil {
-		logging.Error("config.backup", "启动时整理配置备份失败: %v", backupErr)
+		logging.Error("config.backup", "Could not organize configuration backups on startup: %v", backupErr)
 	}
-	installerSvc.SetCoreUpdateService(singboxSvc)
+	if count, cleanupErr := options.Paths.CleanLegacyDashboardFiles(); cleanupErr != nil {
+		logging.Error("application.start", "Legacy dashboard cleanup incomplete after removing %d entries: %v", count, cleanupErr)
+	} else if count > 0 {
+		logging.Info("application.start", "Removed %d legacy dashboard entries", count)
+	}
 
 	settingsSvc := service.NewSettingsService(db)
-	settingsSvc.SetDashboardsDir(options.Paths.DashboardsDir)
 	experimentalSettings, _ := settingsSvc.GetExperimentalSettings()
 	if experimentalSettings == nil || experimentalSettings.ClashAPIPort == "" {
-		logging.Info("application.start", "初始化实验性功能默认配置")
+		logging.Info("application.start", "Initializing default experimental settings")
 		defaultSettings := &model.ExperimentalSettings{
 			ClashAPIEnabled:   true,
 			ClashAPIPort:      "9090",
@@ -118,33 +139,34 @@ func New(options Options) (*Application, error) {
 			CacheFileStoreDNS: true,
 		}
 		if settingsErr := settingsSvc.SetExperimentalSettings(defaultSettings); settingsErr != nil {
-			logging.Info("application.start", "初始化实验性功能默认配置失败: %v", settingsErr)
+			logging.Info("application.start", "Could not initialize default experimental settings: %v", settingsErr)
 		}
 	}
 
 	subscriptionSvc := service.NewSubscriptionService(db, realtimeSvc)
 	nodeSvc := service.NewNodeService(db)
 	nodeSvc.SetRealtimeService(realtimeSvc)
-	routeRuleSvc := service.NewRouteRuleService(db, options.Paths, realtimeSvc)
-	routeRuleSvc.SetDeviceProtectionCore(singboxSvc)
+	nodeSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
+	nodeSvc.SetCoreExitIPProbe(singboxSvc.ProbeNodeExitIP)
 	settingsSvc.SetGeoSourcePreparer(routeRuleSvc)
 	proxyCollectionSvc := service.NewProxyCollectionService(db, realtimeSvc)
+	proxyCollectionSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
 	routeRuleSvc.SetProxyCollectionService(proxyCollectionSvc)
 	configGenSvc := service.NewConfigGeneratorService(db, options.Paths, singboxSvc)
 	configGenSvc.SetRuntimeAPISecret(coreAPIToken)
 	nodeExposureSvc := service.NewNodeExposureService(db)
-	nodeExposureRuntime := service.NewNodeExposureRuntimeClient(coreAPIToken)
+	nodeExposureRuntime := service.NewEmbeddedNodeExposureRuntime(singboxSvc)
 	nodeExposureSvc.SetRuntimeDependencies(nodeExposureRuntime, singboxSvc)
-	singboxSvc.SetStartHooks(configGenSvc.EnsureRuntimeAPIConfig, nodeExposureRuntime.WaitReady, nodeExposureSvc.SyncRuntime)
+	singboxSvc.SetRuntimeAPISecret(coreAPIToken)
+	singboxSvc.SetStartHooks(nil, nodeExposureSvc.SyncRuntime)
 	settingsSvc.SetModeDependencies(singboxSvc, configGenSvc)
 	settingsSvc.SetConnectivitySettingsHook(proxyCollectionSvc.RefreshHealthCheckJobs)
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
 	coreRestartSvc := service.NewCoreRestartScheduler(db, singboxSvc, configGenSvc, realtimeSvc)
 	appUpdateSvc := service.NewAppUpdateService(db, options.Paths, singboxSvc, realtimeSvc)
-	dashboardSvc := service.NewDashboardService(db, options.Paths)
 	nodeGroupSvc := service.NewNodeGroupService(db)
 	if _, err := nodeGroupSvc.AutoGroup(); err != nil {
-		logging.Error("node_group.auto_group", "启动时自动地域分组失败: %v", err)
+		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
 	}
 	subscriptionSvc.SetConfigReconciler(reconcileSvc)
 
@@ -154,11 +176,21 @@ func New(options Options) (*Application, error) {
 		gin.LoggerWithWriter(accessTokenRedactingWriter{Writer: gin.DefaultWriter}),
 		gin.RecoveryWithWriter(accessTokenRedactingWriter{Writer: gin.DefaultErrorWriter}),
 	)
-	router.Use(api.SecurityMiddleware(options.APIToken))
+	router.Use(apiresponse.UseLanguage(settingsSvc.GetLanguage), api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
-	api.RegisterRoutes(router, runtimeSvc, installerSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
+	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc)
+	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
+	if centerErr != nil {
+		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)
+	}
+	api.RegisterAckTierCenterRoutes(router, ackTierCenter, centerErr, options.APIToken == "")
+	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
+	api.RegisterAckTierTrustedNodeRoutes(router, ackTierTrustedNode)
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
 	if err := registerWebUI(router); err != nil {
+		if ackTierTrustedNode != nil {
+			ackTierTrustedNode.Close()
+		}
 		reconcileSvc.Close()
 		stopToolLogEvents()
 		<-toolLogEventsCompleted
@@ -171,6 +203,7 @@ func New(options Options) (*Application, error) {
 		store:                  db,
 		realtime:               realtimeSvc,
 		singbox:                singboxSvc,
+		config:                 configSvc,
 		runtime:                runtimeSvc,
 		appUpdate:              appUpdateSvc,
 		reconcile:              reconcileSvc,
@@ -179,6 +212,7 @@ func New(options Options) (*Application, error) {
 		routeRule:              routeRuleSvc,
 		proxyCollection:        proxyCollectionSvc,
 		sshHost:                sshHostSvc,
+		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
 	}, nil
@@ -198,24 +232,29 @@ func (app *Application) Start() error {
 		return nil
 	}
 	if err := app.coreRestart.StartScheduler(); err != nil {
-		logging.Error("core.restart_scheduler", "启动核心定时重启调度器失败: %v", err)
+		logging.Error("core.restart_scheduler", "Failed to restart scheduler start core time: %v", err)
 	}
 	app.subscription.StartScheduler()
 	app.routeRule.StartScheduler()
 	app.proxyCollection.StartScheduler()
 	app.runtime.StartTrafficRecording()
+	app.stopProcdWatchdog = app.singbox.StartProcdWatchdog()
+	if app.ackTierTrustedNode != nil {
+		app.ackTierTrustedNode.Start()
+	}
 	app.started = true
 	logging.Info("application.start", "backend schedulers started")
 	return nil
 }
 
+// RestoreCoreAfterUpdate clears the obsolete update hint before normal core startup.
 func (app *Application) RestoreCoreAfterUpdate() {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
 	if app.closed {
 		return
 	}
-	app.appUpdate.RestoreCoreAfterUpdate()
+	app.appUpdate.DiscardLegacyCoreRestoreMarker()
 }
 
 func (app *Application) StartCoreIfConfigured() error {
@@ -228,11 +267,43 @@ func (app *Application) StartCoreIfConfigured() error {
 	if err != nil {
 		return fmt.Errorf("load general settings: %w", err)
 	}
-	if !settings.AutoStartCore {
-		logging.Info("core.autostart", "核心自动启动已关闭，跳过启动")
+	return app.singbox.StartIfConfigured(settings.AutoStartCore)
+}
+
+func (app *Application) ResumeAckTier(ctx context.Context) {
+	app.singbox.ResumeAckTier(ctx)
+}
+
+// ConnectVPN starts the configured core after the OS has authorized the host.
+// A fresh app has no selected configuration yet, so generate its defaults.
+func (app *Application) ConnectVPN() error {
+	app.lifecycleMu.Lock()
+	defer app.lifecycleMu.Unlock()
+	if app.closed {
+		return ErrClosed
+	}
+	if app.singbox.IsRunning() {
 		return nil
 	}
-	return app.singbox.StartIfConfigured()
+	_, err := app.singbox.Start()
+	if !errors.Is(err, service.ErrConfigFileNotFound) {
+		return err
+	}
+	if err := app.config.GenerateDefault(); err != nil {
+		return err
+	}
+	_, err = app.singbox.Start()
+	return err
+}
+
+func (app *Application) DisconnectVPN() error {
+	app.lifecycleMu.Lock()
+	defer app.lifecycleMu.Unlock()
+	if app.closed || !app.singbox.IsRunning() {
+		return nil
+	}
+	_, err := app.singbox.Stop()
+	return err
 }
 
 // PrepareShutdown stops background work and the managed core without closing the store.
@@ -244,18 +315,21 @@ func (app *Application) PrepareShutdown() {
 		return
 	}
 	app.closed = true
+	if app.ackTierTrustedNode != nil {
+		app.ackTierTrustedNode.Close()
+	}
 	app.sshHost.Close()
 	if app.started {
+		app.stopProcdWatchdog()
 		app.coreRestart.StopScheduler()
 		app.proxyCollection.StopScheduler()
 		app.routeRule.StopScheduler()
 		app.subscription.StopScheduler()
 		app.started = false
 	}
-	if app.singbox.IsRunning() {
-		if _, err := app.singbox.Shutdown(); err != nil {
-			logging.Error("application.shutdown", "stop sing-box during shutdown: %v", err)
-		}
+	if _, err := app.singbox.Shutdown(); err != nil {
+		app.shutdownErr = err
+		logging.Error("application.shutdown", "stop sing-box during shutdown: %v", err)
 	}
 	app.runtime.StopTrafficRecording()
 	logging.Info("application.shutdown", "backend background work stopped")
@@ -267,9 +341,9 @@ func (app *Application) Close() error {
 		app.reconcile.Close()
 		app.stopToolLogEvents()
 		<-app.toolLogEventsCompleted
-		app.closeErr = app.store.Close()
+		app.closeErr = errors.Join(app.shutdownErr, app.store.Close())
 		if app.closeErr != nil {
-			logging.Error("application.shutdown", "close store failed: %v", app.closeErr)
+			logging.Error("application.shutdown", "close application failed: %v", app.closeErr)
 		}
 	})
 	return app.closeErr

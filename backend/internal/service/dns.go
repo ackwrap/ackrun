@@ -23,9 +23,9 @@ type DNSService struct {
 }
 
 var (
-	ErrDNSHostNotFound       = errors.New("DNS Hosts 映射不存在")
-	ErrDNSHostDomainConflict = errors.New("DNS Hosts 域名已存在")
-	ErrDNSHostInvalid        = errors.New("DNS Hosts 配置无效")
+	ErrDNSHostNotFound       = errors.New("DNS Hosts mapping not found")
+	ErrDNSHostDomainConflict = errors.New("The domain is already mapped in DNS Hosts")
+	ErrDNSHostInvalid        = errors.New("DNS Hosts Configuration Invalid")
 )
 
 func NewDNSService(s *store.Store, p *paths.Paths) *DNSService {
@@ -34,16 +34,16 @@ func NewDNSService(s *store.Store, p *paths.Paths) *DNSService {
 
 func validateDNSServerRequest(req *model.DNSServerRequest) error {
 	if req == nil {
-		return fmt.Errorf("DNS Server 请求不能为空")
+		return fmt.Errorf("DNS Server request cannot be empty")
 	}
 	if req.ServerType == "fakeip" {
-		return fmt.Errorf("FakeIP Server 由 DNS 模式自动管理，不能手动创建或更新")
+		return fmt.Errorf("FakeIP Server is managed automatically by DNS mode and cannot be created or updated manually")
 	}
 	if !store.SupportedDNSServerType(req.ServerType) {
-		return fmt.Errorf("不支持的 DNS Server 类型: %s", req.ServerType)
+		return fmt.Errorf("Unsupported DNS Server type: %s", req.ServerType)
 	}
 	if store.RemoteDNSServerType(req.ServerType) && !store.UsableRealDNSServer(req.ServerType, req.Address) {
-		return fmt.Errorf("DNS Server %s 地址无效", req.Tag)
+		return fmt.Errorf("DNS Server %s  Address invalid", req.Tag)
 	}
 	if err := validateDNSServerDetour(req.Detour); err != nil {
 		return err
@@ -53,10 +53,10 @@ func validateDNSServerRequest(req *model.DNSServerRequest) error {
 
 func validateDNSServerDetour(detour string) error {
 	if detour != strings.TrimSpace(detour) {
-		return fmt.Errorf("DNS Server detour 包含无效空白")
+		return fmt.Errorf("DNS Server detour contains invalid spaces")
 	}
 	if detour == "block" || detour == "reject" {
-		return fmt.Errorf("DNS Server detour 不能是 %s", detour)
+		return fmt.Errorf("DNS server detour cannot be %s", detour)
 	}
 	return nil
 }
@@ -65,7 +65,7 @@ func validateDNSServerOptions(options map[string]interface{}) error {
 	for key := range options {
 		switch key {
 		case "tag", "type", "server", "server_port", "path", "detour", "domain_resolver", "domain_strategy", "strategy", "client_subnet", "address_resolver", "address_strategy":
-			return fmt.Errorf("DNS Server options 不能覆盖受控字段 %s", key)
+			return fmt.Errorf("DNS server options cannot override the managed field %s", key)
 		}
 	}
 	return nil
@@ -89,7 +89,7 @@ func (svc *DNSService) CreateDNSServer(req *model.DNSServerRequest) (*model.DNSS
 	defer releaseConfigUpdate()
 	server, err := svc.store.CreateDNSServerWithDefaultLocalRule(req)
 	if err != nil {
-		logging.Error("dns.server.create", "创建 DNS Server 或默认真实 IP 例外失败: %v", err)
+		logging.Error("dns.server.create", "Failed to create DNS Server or default real IP exception: %v", err)
 		return nil, err
 	}
 	return server, nil
@@ -97,7 +97,7 @@ func (svc *DNSService) CreateDNSServer(req *model.DNSServerRequest) (*model.DNSS
 
 func (svc *DNSService) UpdateDNSServer(id int64, req *model.DNSServerRequest) error {
 	if req == nil {
-		return fmt.Errorf("DNS Server 请求不能为空")
+		return fmt.Errorf("DNS Server request cannot be empty")
 	}
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
@@ -112,10 +112,10 @@ func (svc *DNSService) UpdateDNSServer(id int64, req *model.DNSServerRequest) er
 	}
 	settings, err := svc.store.GetDNSGlobalSettings()
 	if err != nil {
-		return fmt.Errorf("读取 DNS 全局设置失败: %w", err)
+		return fmt.Errorf("Reading DNS global settings failed: %w", err)
 	}
 	if settings.ProxyFinal == current.Tag && (req.Tag != current.Tag || !req.Enabled || !isStrategyDNSRemoteType(req.ServerType)) {
-		return fmt.Errorf("DNS Server %s 正在作为代理 DNS Final，请先更换代理 DNS Final", current.Tag)
+		return fmt.Errorf("Change the proxy DNS final server before modifying DNS server %s", current.Tag)
 	}
 	return svc.store.UpdateDNSServerWithDefaultLocalRule(id, req)
 }
@@ -131,28 +131,28 @@ func (svc *DNSService) DeleteDNSServer(id int64) error {
 	}
 	settings, err := svc.store.GetDNSGlobalSettings()
 	if err != nil {
-		return fmt.Errorf("读取 DNS 全局设置失败: %w", err)
+		return fmt.Errorf("Reading DNS global settings failed: %w", err)
 	}
 	if settings.ProxyFinal == server.Tag {
-		return fmt.Errorf("DNS Server %s 正在作为代理 DNS Final，请先更换代理 DNS Final", server.Tag)
+		return fmt.Errorf("Change the proxy DNS final server before modifying DNS server %s", server.Tag)
 	}
 	return svc.store.DeleteDNSServer(id)
 }
 
 func (svc *DNSService) ReorderDNSServers(ids []int64) error {
 	if len(ids) == 0 {
-		return fmt.Errorf("DNS Server ID 不能为空")
+		return fmt.Errorf("DNS Server ID cannot be empty")
 	}
 	seen := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
-			return fmt.Errorf("DNS Server ID 无效或重复")
+			return fmt.Errorf("DNS Server ID invalid or duplicate")
 		}
 		seen[id] = true
 	}
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
-	logging.Info("dns.server.reorder", "调整 %d 个 DNS Server 的顺序", len(ids))
+	logging.Info("dns.server.reorder", "Adjustments %d  Order of a DNS Server", len(ids))
 	return svc.store.ReorderDNSServers(ids)
 }
 
@@ -205,21 +205,21 @@ func (svc *DNSService) DeleteDNSHost(id int64) error {
 
 func normalizeDNSHostRequest(req *model.DNSHostRequest) error {
 	if req == nil {
-		return fmt.Errorf("%w: 请求不能为空", ErrDNSHostInvalid)
+		return fmt.Errorf("%w: Request cannot be empty", ErrDNSHostInvalid)
 	}
 	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.Domain)), ".")
 	if !validDNSHostDomain(domain) {
-		return fmt.Errorf("%w: 域名无效，仅支持精确域名或 punycode 域名", ErrDNSHostInvalid)
+		return fmt.Errorf("%w: Domain name invalid, only exact domain name or pennycode domain name supported", ErrDNSHostInvalid)
 	}
 	if len(req.Addresses) == 0 || len(req.Addresses) > 16 {
-		return fmt.Errorf("%w: 地址数量必须在 1 到 16 之间", ErrDNSHostInvalid)
+		return fmt.Errorf("%w: The number of addresses must be between 1 and 16", ErrDNSHostInvalid)
 	}
 	addresses := make([]string, 0, len(req.Addresses))
 	seen := make(map[netip.Addr]bool, len(req.Addresses))
 	for _, value := range req.Addresses {
 		address, err := netip.ParseAddr(strings.TrimSpace(value))
 		if err != nil || address.Zone() != "" {
-			return fmt.Errorf("%w: 地址 %q 不是有效的 IPv4 或 IPv6", ErrDNSHostInvalid, strings.TrimSpace(value))
+			return fmt.Errorf("%w Address %q Not a valid IPv4 or IPv6", ErrDNSHostInvalid, strings.TrimSpace(value))
 		}
 		address = address.Unmap()
 		if !seen[address] {
@@ -229,7 +229,7 @@ func normalizeDNSHostRequest(req *model.DNSHostRequest) error {
 	}
 	comment := strings.TrimSpace(req.Comment)
 	if utf8.RuneCountInString(comment) > 200 {
-		return fmt.Errorf("%w: 备注不能超过 200 个字符", ErrDNSHostInvalid)
+		return fmt.Errorf("%w: Remarks cannot exceed 200 characters", ErrDNSHostInvalid)
 	}
 	req.Domain = domain
 	req.Addresses = addresses
@@ -298,10 +298,10 @@ func (svc *DNSService) UpdateDNSRule(id int64, req *model.DNSRuleRequest) error 
 
 func (svc *DNSService) validateDNSRuleRequest(req *model.DNSRuleRequest) error {
 	if req == nil {
-		return fmt.Errorf("DNS 规则请求不能为空")
+		return fmt.Errorf("DNS rule request cannot be empty")
 	}
 	if dnsRuleHasOutboundCondition(req.Conditions) {
-		return fmt.Errorf("DNS 规则不再支持 outbound 条件，请通过 DNS Server detour 配置真实查询出口")
+		return fmt.Errorf("DNS rules no longer support outbound conditions, please configure the genuine query exit via DNS Server")
 	}
 	if err := svc.rejectFakeIPServerReference(req.Server); err != nil {
 		return err
@@ -318,15 +318,15 @@ func (svc *DNSService) validateDNSRuleRequest(req *model.DNSRuleRequest) error {
 
 func (svc *DNSService) rejectFakeIPServerReference(tag string) error {
 	if tag == "fakeip" {
-		return fmt.Errorf("显式 DNS 配置不能引用 FakeIP Server，请通过 DNS 模式选择是否使用 FakeIP")
+		return fmt.Errorf("Visible DNS configuration cannot refer to FakeIP Server, please choose whether to use FakeIP in DNS mode")
 	}
 	servers, err := svc.store.ListDNSServers()
 	if err != nil {
-		return fmt.Errorf("读取 DNS Server 失败: %w", err)
+		return fmt.Errorf("Reading DNS Server failed: %w", err)
 	}
 	for _, server := range servers {
 		if server.Tag == tag && server.ServerType == "fakeip" {
-			return fmt.Errorf("显式 DNS 配置不能引用 FakeIP Server，请通过 DNS 模式选择是否使用 FakeIP")
+			return fmt.Errorf("Visible DNS configuration cannot refer to FakeIP Server, please choose whether to use FakeIP in DNS mode")
 		}
 	}
 	return nil
@@ -340,18 +340,18 @@ func (svc *DNSService) DeleteDNSRule(id int64) error {
 
 func (svc *DNSService) ReorderDNSRules(ids []int64) error {
 	if len(ids) == 0 {
-		return fmt.Errorf("DNS 规则 ID 不能为空")
+		return fmt.Errorf("DNS rule ID cannot be empty")
 	}
 	seen := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
-			return fmt.Errorf("DNS 规则 ID 无效或重复")
+			return fmt.Errorf("DNS rule ID invalid or duplicated")
 		}
 		seen[id] = true
 	}
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
-	logging.Info("dns.rule.reorder", "调整 %d 条 DNS 规则的顺序", len(ids))
+	logging.Info("dns.rule.reorder", "Adjustments %d  Order of DNS rules", len(ids))
 	return svc.store.ReorderDNSRules(ids)
 }
 
@@ -372,7 +372,7 @@ func (svc *DNSService) GetDNSGlobalSettings() (*model.DNSGlobalSettings, error) 
 
 func (svc *DNSService) SetDNSGlobalSettings(req *model.DNSGlobalSettings) error {
 	if req == nil {
-		return fmt.Errorf("DNS 全局设置不能为空")
+		return fmt.Errorf("DNS global settings cannot be empty")
 	}
 	releaseConfigUpdate := svc.store.HoldConfigUpdate()
 	defer releaseConfigUpdate()
@@ -399,15 +399,15 @@ func (svc *DNSService) SetDNSGlobalSettings(req *model.DNSGlobalSettings) error 
 		}
 		prefix, err := netip.ParsePrefix(pool.value)
 		if err != nil || prefix.Addr().Is4In6() || prefix.Addr().Is4() != pool.ipv4 {
-			return fmt.Errorf("FakeIP 地址池必须是对应地址族的有效 CIDR")
+			return fmt.Errorf("FakeIP Address Pool must be valid for the address family")
 		}
 	}
 	applyDNSMode(req)
 	if err := svc.store.SetDNSGlobalSettingsForCore(req, supported); err != nil {
-		logging.Error("dns.global.update", "保存 DNS 模式失败: %v", err)
+		logging.Error("dns.global.update", "Failed to save DNS mode: %v", err)
 		return err
 	}
-	logging.Info("dns.global.update", "DNS 模式=%s, 代理 DNS Final=%s", dnsModeName(req.FakeIPEnabled), req.ProxyFinal)
+	logging.Info("dns.global.update", "DNS Mode =%s, Agent DNS Final=%s", dnsModeName(req.FakeIPEnabled), req.ProxyFinal)
 	return nil
 }
 
@@ -417,21 +417,21 @@ func (svc *DNSService) validateProxyDNSFinal(tag string) error {
 	}
 	servers, err := svc.store.ListDNSServers()
 	if err != nil {
-		return fmt.Errorf("读取 DNS Server 失败: %w", err)
+		return fmt.Errorf("Reading DNS Server failed: %w", err)
 	}
 	for _, server := range servers {
 		if server.Tag != tag {
 			continue
 		}
 		if !server.Enabled {
-			return fmt.Errorf("代理 DNS Final Server %s 未启用", tag)
+			return fmt.Errorf("Proxy DNS final server %s is disabled", tag)
 		}
 		if !isStrategyDNSRemoteType(server.ServerType) {
-			return fmt.Errorf("代理 DNS Final Server %s 类型 %s 不支持远程查询", tag, server.ServerType)
+			return fmt.Errorf("Proxy DNS final server %s uses type %s, which does not support remote queries", tag, server.ServerType)
 		}
 		return nil
 	}
-	return fmt.Errorf("代理 DNS Final Server %s 不存在", tag)
+	return fmt.Errorf("Proxy DNS final server %s does not exist", tag)
 }
 
 func (svc *DNSService) MigrateIndependentCache(version string) (bool, error) {
@@ -451,7 +451,7 @@ func (svc *DNSService) MigrateIndependentCache(version string) (bool, error) {
 		return false, err
 	}
 	if migrated {
-		logging.Info("dns.global.migrate", "DNS 缓存配置已适配当前核心")
+		logging.Info("dns.global.migrate", "DNS Cache Configuration Fits to Current Core")
 	}
 	return migrated, nil
 }
@@ -464,10 +464,7 @@ func (svc *DNSService) coreVersion() string {
 	if svc.readCoreVersion != nil {
 		return svc.readCoreVersion()
 	}
-	if svc.paths != nil {
-		return readSingboxVersion(svc.paths.BinaryPath)
-	}
-	return ""
+	return linkedCoreVersion()
 }
 
 func applyDNSMode(settings *model.DNSGlobalSettings) {

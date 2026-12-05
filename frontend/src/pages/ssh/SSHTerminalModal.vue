@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { ref } from "vue";
 import Modal from "@/components/ui/Modal.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -14,7 +15,7 @@ defineEmits<{ close: [] }>();
 
 type TerminalStatus = "connecting" | "online" | "offline" | "error";
 const status = ref<TerminalStatus>("connecting");
-const statusMessage = ref("正在建立 SSH 会话...");
+const statusMessage = ref(translate("正在建立 SSH 会话..."));
 
 function updateStatus(state: TerminalStatus, message: string) {
   status.value = state;
@@ -25,7 +26,7 @@ function updateStatus(state: TerminalStatus, message: string) {
 <template>
   <Modal
     :open="open"
-    :title="`临时 Shell · ${hostName}`"
+    :title="translate('临时 Shell · {0}', hostName)"
     size="xl"
     @close="$emit('close')"
   >

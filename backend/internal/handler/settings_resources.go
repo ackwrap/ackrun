@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/gin-gonic/gin"
@@ -63,7 +64,7 @@ func (h *SettingsHandler) DeleteGeoIPProvider(c *gin.Context) {
 		settingsResourceError(c, err, "GEOIP_PROVIDER_DELETE_FAILED")
 		return
 	}
-	c.JSON(http.StatusOK, response)
+	apiresponse.JSON(c, http.StatusOK, response)
 }
 
 func (h *SettingsHandler) ListConnectivityTargets(c *gin.Context) {
@@ -119,7 +120,7 @@ func (h *SettingsHandler) DeleteConnectivityTarget(c *gin.Context) {
 		settingsResourceError(c, err, "CONNECTIVITY_TARGET_DELETE_FAILED")
 		return
 	}
-	c.JSON(http.StatusOK, response)
+	apiresponse.JSON(c, http.StatusOK, response)
 }
 
 func settingsResourceError(c *gin.Context, err error, code string) {
@@ -131,5 +132,5 @@ func settingsResourceError(c *gin.Context, err error, code string) {
 		status = http.StatusNotFound
 		code = "SETTINGS_RESOURCE_NOT_FOUND"
 	}
-	c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed } from "vue";
 import {
   Clock3,
@@ -55,15 +56,15 @@ function formatUptime(seconds: number) {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (days) return `${days} 天 ${hours} 小时`;
-  if (hours) return `${hours} 小时 ${minutes} 分钟`;
-  return `${minutes} 分钟`;
+  if (days) return translate("{0} 天 {1} 小时", days, hours);
+  if (hours) return translate("{0} 小时 {1} 分钟", hours, minutes);
+  return translate("{0} 分钟", minutes);
 }
 
 function connectionLabel(host: SSHHost) {
   return host.connection_mode === "direct"
-    ? "直连"
-    : host.node_exposure_name || "节点入口不可用";
+    ? translate("直连")
+    : host.node_exposure_name || translate("节点入口不可用");
 }
 
 function valueOrDash(value?: string | number) {
@@ -74,7 +75,7 @@ function valueOrDash(value?: string | number) {
 <template>
   <Modal
     :open="Boolean(host)"
-    :title="`设备详情 · ${host?.name || ''}`"
+    :title="translate('设备详情 · {0}', host?.name || '')"
     size="xl"
     :close-on-backdrop="false"
     :close-on-escape="false"
@@ -85,7 +86,9 @@ function valueOrDash(value?: string | number) {
         class="grid gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <div>
-          <p class="text-xs text-[var(--text-tertiary)]">连接地址</p>
+          <p class="text-xs text-[var(--text-tertiary)]">
+            {{ translate("连接地址") }}
+          </p>
           <p
             class="mt-1 truncate font-mono text-xs"
             :title="`${host.username}@${host.host}:${host.port}`"
@@ -94,17 +97,23 @@ function valueOrDash(value?: string | number) {
           </p>
         </div>
         <div>
-          <p class="text-xs text-[var(--text-tertiary)]">连接路径</p>
+          <p class="text-xs text-[var(--text-tertiary)]">
+            {{ translate("连接路径") }}
+          </p>
           <p class="mt-1 text-sm">{{ connectionLabel(host) }}</p>
         </div>
         <div>
-          <p class="text-xs text-[var(--text-tertiary)]">凭据 / 终端</p>
+          <p class="text-xs text-[var(--text-tertiary)]">
+            {{ translate("凭据 / 终端") }}
+          </p>
           <p class="mt-1 text-sm">
             {{ host.credential_name }} · {{ host.terminal_type }}
           </p>
         </div>
         <div>
-          <p class="text-xs text-[var(--text-tertiary)]">连接状态</p>
+          <p class="text-xs text-[var(--text-tertiary)]">
+            {{ translate("连接状态") }}
+          </p>
           <div class="mt-1">
             <StatusBadge
               :status="
@@ -118,8 +127,8 @@ function valueOrDash(value?: string | number) {
                 host.last_status === 'available'
                   ? `${host.last_latency_ms} ms`
                   : host.last_status === 'unavailable'
-                    ? '不可用'
-                    : '未测试'
+                    ? translate('不可用')
+                    : translate('未测试')
               "
               size="sm"
             />
@@ -135,7 +144,7 @@ function valueOrDash(value?: string | number) {
           :size="22"
           class="mx-auto mb-3 animate-spin text-[var(--color-primary)]"
         />
-        正在通过 SSH 读取设备参数...
+        {{ translate("正在通过 SSH 读取设备参数...") }}
       </div>
 
       <div
@@ -144,7 +153,8 @@ function valueOrDash(value?: string | number) {
       >
         <p role="alert" class="text-[var(--color-error)]">{{ error }}</p>
         <Button class="mt-4" size="sm" @click="emit('retry')">
-          <template #icon><RefreshCw :size="13" /></template>重新读取
+          <template #icon><RefreshCw :size="13" /></template
+          >{{ translate("重新读取") }}
         </Button>
       </div>
 
@@ -152,33 +162,33 @@ function valueOrDash(value?: string | number) {
         <section>
           <div class="mb-3 flex items-center gap-2">
             <Server :size="17" class="text-[var(--color-primary)]" />
-            <h3 class="text-sm font-semibold">系统参数</h3>
+            <h3 class="text-sm font-semibold">{{ translate("系统参数") }}</h3>
           </div>
           <dl
             class="grid overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] sm:grid-cols-2 lg:grid-cols-3"
           >
             <div class="detail-cell">
-              <dt>主机名</dt>
+              <dt>{{ translate("主机名") }}</dt>
               <dd>{{ valueOrDash(details.hostname) }}</dd>
             </div>
             <div class="detail-cell">
-              <dt>操作系统</dt>
+              <dt>{{ translate("操作系统") }}</dt>
               <dd>{{ valueOrDash(details.os_name) }}</dd>
             </div>
             <div class="detail-cell">
-              <dt>内核版本</dt>
+              <dt>{{ translate("内核版本") }}</dt>
               <dd>{{ valueOrDash(details.kernel_version) }}</dd>
             </div>
             <div class="detail-cell">
-              <dt>系统架构</dt>
+              <dt>{{ translate("系统架构") }}</dt>
               <dd>{{ valueOrDash(details.architecture) }}</dd>
             </div>
             <div class="detail-cell">
-              <dt>虚拟化</dt>
+              <dt>{{ translate("虚拟化") }}</dt>
               <dd>{{ valueOrDash(details.virtualization) }}</dd>
             </div>
             <div class="detail-cell">
-              <dt>包管理器</dt>
+              <dt>{{ translate("包管理器") }}</dt>
               <dd>{{ valueOrDash(details.package_manager) }}</dd>
             </div>
           </dl>
@@ -188,32 +198,36 @@ function valueOrDash(value?: string | number) {
           <div class="metric-card">
             <Cpu :size="18" class="text-[var(--color-primary)]" />
             <div class="min-w-0">
-              <p>处理器</p>
+              <p>{{ translate("处理器") }}</p>
               <strong :title="details.cpu_model">{{
                 valueOrDash(details.cpu_model)
               }}</strong
-              ><small>{{ details.cpu_cores || "--" }} 核心</small>
+              ><small
+                >{{ details.cpu_cores || "--" }} {{ translate("核心") }}</small
+              >
             </div>
           </div>
           <div class="metric-card">
             <MemoryStick :size="18" class="text-[var(--color-success)]" />
             <div>
-              <p>内存</p>
+              <p>{{ translate("内存") }}</p>
               <strong
                 >{{ formatBytes(memoryUsed) }} /
                 {{ formatBytes(details.memory_total_bytes) }}</strong
               ><small
-                >可用 {{ formatBytes(details.memory_available_bytes) }}</small
+                >{{ translate("可用") }}
+                {{ formatBytes(details.memory_available_bytes) }}</small
               >
             </div>
           </div>
           <div class="metric-card">
             <Clock3 :size="18" class="text-[var(--color-info)]" />
             <div>
-              <p>运行时间</p>
+              <p>{{ translate("运行时间") }}</p>
               <strong>{{ formatUptime(details.uptime_seconds) }}</strong
               ><small
-                >负载 {{ details.load_average_1.toFixed(2) }} /
+                >{{ translate("负载") }}
+                {{ details.load_average_1.toFixed(2) }} /
                 {{ details.load_average_5.toFixed(2) }} /
                 {{ details.load_average_15.toFixed(2) }}</small
               >
@@ -222,13 +236,15 @@ function valueOrDash(value?: string | number) {
           <div class="metric-card">
             <HardDrive :size="18" class="text-[var(--color-warning)]" />
             <div>
-              <p>交换空间</p>
+              <p>{{ translate("交换空间") }}</p>
               <strong>{{
                 details.swap_total_bytes
                   ? `${formatBytes(swapUsed)} / ${formatBytes(details.swap_total_bytes)}`
-                  : "未配置"
+                  : translate("未配置")
               }}</strong
-              ><small>{{ details.disks.length }} 个文件系统</small>
+              ><small
+                >{{ details.disks.length }} {{ translate("个文件系统") }}</small
+              >
             </div>
           </div>
         </section>
@@ -236,17 +252,17 @@ function valueOrDash(value?: string | number) {
         <section>
           <div class="mb-3 flex items-center gap-2">
             <HardDrive :size="17" class="text-[var(--color-warning)]" />
-            <h3 class="text-sm font-semibold">磁盘使用</h3>
+            <h3 class="text-sm font-semibold">{{ translate("磁盘使用") }}</h3>
           </div>
           <div class="aw-data-table-wrap aw-mobile-table-wrap max-h-48">
             <table class="aw-data-table aw-mobile-table min-w-[620px]">
               <thead>
                 <tr>
-                  <th>挂载点</th>
-                  <th>已用</th>
-                  <th>可用</th>
-                  <th>总容量</th>
-                  <th>占用率</th>
+                  <th>{{ translate("挂载点") }}</th>
+                  <th>{{ translate("已用") }}</th>
+                  <th>{{ translate("可用") }}</th>
+                  <th>{{ translate("总容量") }}</th>
+                  <th>{{ translate("占用率") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -255,21 +271,25 @@ function valueOrDash(value?: string | number) {
                     colspan="5"
                     class="py-6 text-center text-[var(--text-tertiary)]"
                   >
-                    未读取到磁盘信息
+                    {{ translate("未读取到磁盘信息") }}
                   </td>
                 </tr>
                 <tr v-for="disk in details.disks" :key="disk.mount_point">
                   <td class="aw-mobile-title font-mono text-xs">
                     {{ disk.mount_point }}
                   </td>
-                  <td data-label="已用">{{ formatBytes(disk.used_bytes) }}</td>
-                  <td data-label="可用">
+                  <td :data-label="translate('已用')">
+                    {{ formatBytes(disk.used_bytes) }}
+                  </td>
+                  <td :data-label="translate('可用')">
                     {{ formatBytes(disk.available_bytes) }}
                   </td>
-                  <td data-label="总容量">
+                  <td :data-label="translate('总容量')">
                     {{ formatBytes(disk.total_bytes) }}
                   </td>
-                  <td data-label="占用率">{{ disk.usage_percent }}%</td>
+                  <td :data-label="translate('占用率')">
+                    {{ disk.usage_percent }}%
+                  </td>
                 </tr>
               </tbody>
             </table>

@@ -13,22 +13,22 @@ commit and artifact rules live in [AGENTS.md](../../../AGENTS.md).
 Read only the relevant entrypoints:
 
 - `build.py` for local build and packaging mechanics; `openwrt/` for package files.
-- `.github/workflows/build-openwrt.yml` for CI changes or release gate checks.
+- `.github/workflows/release.yml` for CI changes or release gate checks.
 - `build_release.py` and the workflow before dispatching a release.
 
 ## Local build
 
-- `python build.py` is the release entrypoint. It builds the frontend, runs
-  backend tests/vet and produces Windows, Linux and OpenWrt amd64 outputs.
-- For a selected target use, for example,
-  `python build.py --target openwrt --arch amd64 --version <version>`.
-  OpenWrt also supports `arm64`. Verify CLI choices in `build.py` before use.
+- `python build.py` builds the OpenWrt binary and IPK on an x86_64 Linux build
+  host. See [build prerequisites](../../../openwrt/README.md#build-locally).
+- Select `--arch amd64` (default) or `--arch arm64`. Local OpenWrt builds
+  compile and package without running backend checks. `--checks` runs the
+  OpenWrt-tagged backend build, tests and vet on the x86_64 build host.
+  The target binary is always checked for a static ELF.
 - The frontend uses `npm ci` if dependencies are absent and `npm run build`
   embeds fresh assets into the backend. In a reused checkout, synchronize
   dependencies when the lockfile changed; do not rely on stale `node_modules`.
-- `--skip-checks` is appropriate only when the same source's backend tests and
-  vet already passed or a required CI dependency gates publication on them.
-  Target builds and frontend typechecking/build must still succeed.
+- Before releasing, run with `--checks` unless the same source has already
+  passed the checks or a required CI job gates publication on them.
 - OpenWrt outputs one IPK combining the Ackwrap daemon, LuCI and iStoreOS app metadata.
   Verify archive members, architecture, executable modes, version and expected
   binary names when packaging changes. Do not install on a router to test an archive.
@@ -38,9 +38,9 @@ Read only the relevant entrypoints:
 - Keep manual dispatch, version validation, SHA-pinned actions, bounded job
   timeouts and read-only build permissions. Pass user inputs through environment
   variables into quoted shell arguments, not directly into executable shell text.
-- The amd64 matrix entry runs backend tests/vet; arm64 reuses that release gate
-  while cross-compiling its own artifact. Publication depends on all build entries
-  succeeding and runs only for `main`.
+- The OpenWrt amd64 entry runs backend tests/vet; arm64 reuses that release gate
+  while cross-compiling its own artifact. Publication requires the complete
+  OpenWrt and desktop package matrix and runs only for `main` with `publish` enabled.
 - Validate workflow structure and embedded shell when changing CI. Exercise the
   affected build path locally when feasible. Distinguish local verification from
   a successful GitHub-hosted run; never dispatch a release just to validate YAML.
@@ -53,4 +53,4 @@ Read only the relevant entrypoints:
   do not overwrite published assets or move a tag as a routine retry.
 - Check final artifact paths and report build/check results. Keep `dist/` and
   generated embedded assets out of commits. Parent releases do not authorize
-  modification or publication of the separate sing-box-wrap core.
+  modification of the core patch stack or its upstream source pin.

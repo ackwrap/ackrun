@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-func syncDNSMasqStateDirectory(path string) error {
+func syncStateFileDirectory(path string) error {
 	directory, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err

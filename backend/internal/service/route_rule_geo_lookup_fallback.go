@@ -27,7 +27,7 @@ func (svc *RouteRuleService) appendFallbackGeoLookup(resp *model.GeoLookupRespon
 			err = catalog.addFallback(asset.Type)
 		}
 		if err != nil {
-			resp.Message = appendLookupMessage(resp.Message, "Geo 回退查询失败: "+err.Error())
+			resp.Message = appendLookupMessage(resp.Message, "Geo Retrieval failed:"+err.Error())
 			continue
 		}
 		var fallbackPath string
@@ -46,7 +46,7 @@ func (svc *RouteRuleService) appendFallbackGeoLookup(resp *model.GeoLookupRespon
 		if asset.Type == "geosite" {
 			matches, err := lookupGeositeCodes(fallbackPath, resp.Target)
 			if err != nil {
-				resp.Message = appendLookupMessage(resp.Message, "GeoSite 回退查询失败: "+err.Error())
+				resp.Message = appendLookupMessage(resp.Message, "GeoSite Back query failed:"+err.Error())
 				continue
 			}
 			for _, match := range matches {
@@ -61,14 +61,14 @@ func (svc *RouteRuleService) appendFallbackGeoLookup(resp *model.GeoLookupRespon
 		}
 		reader, err := geoquery.OpenGeoIP(fallbackPath)
 		if err != nil {
-			resp.Message = appendLookupMessage(resp.Message, "GeoIP 回退查询失败: "+err.Error())
+			resp.Message = appendLookupMessage(resp.Message, "GeoIP returned query failed:"+err.Error())
 			continue
 		}
 		var privatePrefixes []netip.Prefix
 		if isFallback("private") {
 			privatePrefixes, err = svc.sagerNetPrivatePrefixes(context.Background())
 			if err != nil {
-				resp.Message = appendLookupMessage(resp.Message, "GeoIP private 回退查询失败: "+err.Error())
+				resp.Message = appendLookupMessage(resp.Message, "GeoIP spinback failed:"+err.Error())
 			}
 		}
 		for index, entry := range resp.GeoIPMatches {
@@ -103,6 +103,6 @@ func (svc *RouteRuleService) appendFallbackGeoLookup(resp *model.GeoLookupRespon
 	}
 	if len(used) > 0 {
 		sort.Strings(used)
-		resp.Message = appendLookupMessage(resp.Message, "使用 SagerNet 回退分类: "+strings.Join(used, ", "))
+		resp.Message = appendLookupMessage(resp.Message, "Using the SagerNet fallback category: "+strings.Join(used, ", "))
 	}
 }

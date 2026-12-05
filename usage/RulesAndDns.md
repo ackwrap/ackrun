@@ -1,130 +1,42 @@
-# 规则与 DNS
+# Rules and DNS
 
-## 规则管理
+## Routing Rules
 
-规则管理包含三部分：Geo 数据库、手动路由规则、规则订阅。
+Use **Custom Rules** to match exact domains, suffixes, keywords, IP addresses or CIDRs, GeoIP or GeoSite categories, or subscribed rule sets. Choose `proxy`, `direct`, or `block`. Rules match from top to bottom. Place specific matches first. Moving a rule saves its order immediately. Built-in Ad Blocking and Global Direct have protected positions.
 
-### 手动路由规则
+Use **View** for read-only details and **Preview** to inspect the generated `route.rules` and `route.rule_set` JSON. For a proxy rule, configure the nodes or node groups in its associated strategy.
 
-点击“自定义规则”可以创建规则。常见规则类型包括：
+## Rule Subscriptions
 
-- 域名：匹配一个完整域名。
-- 域名后缀：匹配某个域名及其子域名。
-- 域名关键词：匹配包含关键词的域名。
-- IP/CIDR：匹配 IP 地址或网段。
-- GeoIP/GeoSite：按地理区域或分类匹配。
-- Rule Set：引用规则订阅。
+Supported formats include sing-box binary rule sets, sing-box source JSON, and Clash Rule Provider YAML. Add complete Clash node subscriptions under **Subscriptions**.
 
-每条规则需要选择出站：
+Enter a name, URL, unique tag such as `geosite-cn`, format, download method, and sync schedule. Choose `auto` when unsure of the format. Downloads can connect directly or through a proxy. You can also create a referencing route rule and select its outbound.
 
-- `proxy`：走代理策略。
-- `direct`：直连。
-- `block`：阻断。
+Use **Manage** to edit, sync, preview, enable, disable, or delete a subscription. Check its row for sync errors, including unreachable URLs, invalid formats, and duplicate tags.
 
-规则从上到下匹配，越具体的规则通常越应该放在前面。点击上移或下移会立即保存排序。
+## Geo Databases
 
-系统默认的“广告拦截”和“全球直连”是受保护规则：广告拦截位于前面，全球直连作为兜底，不能随意删除或移动。
+Sync the GeoIP and GeoSite databases individually or select **Sync All**. Verify synchronization before using Geo rules. For download failures, check **Settings > Check for Updates**, the resource URL, and its proxy settings.
 
-点击“查看”可以只读查看规则详情，不必进入编辑状态。点击“预览”可以查看将生成的 sing-box `route.rules` 和 `route.rule_set` JSON。
+## DNS
 
-### 规则订阅
+Manage global settings, DNS mode, servers, static Hosts mappings, and rules. Add a built-in server from providers such as Alibaba, Tencent, Cloudflare, Google, or Quad9, or enter one manually. Keep reachable servers enabled and select an enabled default server. Reorder servers with the up and down controls. **Detour** selects direct access, a proxy, or a specific strategy for DNS queries.
 
-规则订阅用于订阅规则，不是代理节点订阅。支持：
+Global settings include DNS management, the default server, IPv4 or IPv6 preference, cache size, and cache or expiration controls. Start with the defaults.
 
-- sing-box binary 规则集。
-- sing-box source JSON。
-- Clash Rule Provider YAML。
+DNS rules match from top to bottom. Select a condition such as a domain suffix, enter one match value per line, and choose an enabled server. Set **Disable Cache** and **Rewrite TTL** as needed. DNS rules control resolution. Routing rules select the outbound for application traffic.
 
-完整的 Clash 节点订阅应添加到订阅管理，不要添加到这里。
+### FakeIP and Real IP
 
-添加规则订阅时需要填写：
+DNS mode is independent of the inbound mode.
 
-- 名称。
-- URL。
-- 规则集 Tag。Tag 应保持唯一、简洁，例如 `geosite-cn`。
-- 格式。不了解格式时可以选择 `auto`。
-- 下载方式：直连或通过代理。
-- 自动同步周期。
+- **FakeIP** returns virtual addresses for A and AAAA queries that miss device DNS, Hosts, and explicit DNS rules.
+- **Real IP (redir-host)** returns real addresses and enables `reverse_mapping`. Ackwrap uses reverse mappings and connection sniffing to match domain rules.
 
-规则订阅添加后，可以在“管理”中编辑、同步、预览转换结果、启停和删除。创建时通常可以同时生成一条引用规则，并选择它默认走代理、直连或阻断。
+Both modes preserve explicit DNS rules, fixed device outbounds, and the proxy DNS final server. Real IP can still use a proxy. Inbound changes and upgrades preserve the effective DNS mode. Save the mode, generate and validate a configuration, then apply it.
 
-同步失败原因会显示在规则订阅行中。常见原因是 URL 无法访问、格式选择错误、上游返回的内容不是规则文件或规则集 Tag 冲突。
+In redir-host mode, client-side DNS, missing mappings, shared IP addresses, or unavailable sniffing can prevent domain matches. Core bypass rules run before regular sniffing. Verify CN and GeoIP bypasses and the fallback strategy.
 
-### Geo 数据库
+Switching to redir-host stops new FakeIP allocations across all inbounds. Persisted mappings and compatible transport continue to handle cached FakeIP addresses. TUN retains address pool protection. If old mappings are missing, flush the client DNS cache. Keep the pool and existing mappings during the transition.
 
-Geo 数据库用于 GeoIP 和 GeoSite 匹配。页面默认提供 GeoIP 和 GeoSite 资源，可以单独同步或点击“同步全部”。
-
-第一次使用 GeoIP/GeoSite 规则前，先确认对应数据库同步成功。下载失败时可以在“设置 → 检查更新”调整下载加速，或在 Geo 资源设置中确认 URL 和代理选项。
-
-## 规则与策略的关系
-
-可以这样理解：
-
-1. 路由规则决定“什么流量”。
-2. 出站选项决定“这些流量走哪里”。
-3. 策略组决定“代理出站里面具体使用哪些节点”。
-
-例如：创建一条“视频服务”域名后缀规则，出站选择 `proxy`，再在策略组管理中给这条代理策略配置一组节点。最终访问匹配域名时，流量才会按照这条链路处理。
-
-## DNS 管理
-
-DNS 管理页面分为全局设置、DNS 模式、DNS 服务器、Hosts 静态映射和 DNS 规则。
-
-### 添加 DNS Server
-
-可以点击“加入内置 Server”快速添加常见的阿里、腾讯、Cloudflare、Google、Quad9 等 DNS，也可以点击“新增 Server”手动填写。
-
-添加后注意：
-
-- 只把自己确认可访问的 Server 保持启用。
-- 全局设置中的“默认 Server”必须选择一个已启用的 Server。
-- Server 的顺序可以使用上下按钮调整。
-- `Detour` 表示访问该 DNS Server 时使用直连、代理或指定策略。
-
-### 全局设置
-
-常用选项：
-
-- “启用 DNS 管理”。
-- “默认 Server”。
-- IP 返回策略：优先 IPv4、优先 IPv6、仅 IPv4 或仅 IPv6。
-- 缓存容量。
-- 是否禁用缓存或过期。
-
-普通用户建议先使用默认设置，只在出现解析慢、IPv6 不通或 DNS 泄漏排查时调整。
-
-### DNS 规则
-
-DNS 规则从上到下匹配，适合为国内域名、局域网域名或特定查询类型指定 DNS Server。
-
-添加 DNS 规则时需要：
-
-1. 选择匹配条件，例如域名后缀。
-2. 填写匹配值，每行一个。
-3. 选择已启用的 DNS Server。
-4. 按需启用“禁用缓存”和 Rewrite TTL。
-5. 保存后检查规则顺序。
-
-### DNS 模式：FakeIP / redir-host
-
-DNS 模式与 TUN、TUN + Mixed、Mixed 入站独立，可以在“DNS 模式”卡片中自由选择：
-
-- **FakeIP**：未命中设备 DNS、Hosts 或显式 DNS 规则的 A/AAAA 查询返回虚拟地址，便于核心明确关联域名。
-- **真实 IP（redir-host）**：查询返回真实地址，自动开启 `reverse_mapping`，并结合连接嗅探匹配 GeoSite 等域名规则。它不是 sing-box 的同名配置字段，而是 Ackwrap 对这组行为的模式名称。
-
-两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final。真实 IP 不代表直连，也不会自动把代理 DNS 改成运营商 DNS。切换入站不会重置已选择的 DNS 模式；升级时会保留旧版实际生效的模式。
-
-选择后点击“保存 DNS 模式”，再到配置生成页面生成、校验并应用配置。仅保存不会立即改变运行中的核心。
-
-注意：
-
-- redir-host 下，如果客户端绕过核心自行解析、缓存映射丢失、多个域名共享 IP 或连接无法嗅探，域名规则可能漏匹配。内核绕过规则仍先于普通嗅探，命中的真实 IP 不会进入后面的域名规则；应结合自己的 CN/GeoIP 绕过和兜底策略验证。
-- 所有入站（含 Mixed）切换到 redir-host 后，不再向新查询分配 FakeIP，但会保留持久化映射和兼容传输，让客户端缓存的旧 FakeIP 继续由核心处理；TUN 下继续保留地址池保护。旧映射已经丢失时，需要刷新客户端 DNS 缓存；切换时不要同时更换地址池，也不要清理 FakeIP 映射。
-- FakeIP 不是普通 DNS Server，不能手动添加。FakeIP 地址池在“DNS 模式”卡片中设置，TUN 接口地址则在配置生成参数中设置；两者用途不同。
-
-## 常见关系
-
-- 规则模式使用路由规则判断流量走向。
-- DNS 规则只负责域名解析，不直接决定业务流量是否走代理。
-- 只有选择 FakeIP DNS 模式时，未命中的 A/AAAA 查询才使用 FakeIP。
-- 修改规则或 DNS 后，建议打开配置生成页面确认校验结果。
+Set the FakeIP pool under **DNS Mode** and TUN interface addresses under **Configuration Generator**. Generate a new configuration and check validation after changing rules or DNS.

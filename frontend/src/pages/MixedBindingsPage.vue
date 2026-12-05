@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onMounted, reactive, ref } from "vue";
 import { Copy, KeyRound, Pencil, Plus, Radio, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -56,7 +57,8 @@ const nodeGroups = computed(() => {
     } else {
       groups.set(node.subscription_id, {
         subscriptionName:
-          node.subscription_name || `订阅 #${node.subscription_id}`,
+          node.subscription_name ||
+          translate("订阅 #{0}", node.subscription_id),
         nodes: [node],
       });
     }
@@ -123,7 +125,10 @@ async function load() {
     items.value = exposures;
   } catch (error) {
     show(
-      `加载失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "加载失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -177,7 +182,7 @@ function buildRequest(): NodeExposureRequest {
 async function save() {
   if (saving.value) return;
   if (!form.name.trim() || !form.nodeKey) {
-    show("请填写名称并选择目标节点", "error");
+    show(translate("请填写名称并选择目标节点"), "error");
     return;
   }
   saving.value = true;
@@ -188,12 +193,17 @@ async function save() {
     } else {
       await advancedApi.createNodeExposure(payload);
     }
-    show(editing.value ? "节点入口已更新" : "节点入口已创建");
+    show(
+      editing.value ? translate("节点入口已更新") : translate("节点入口已创建"),
+    );
     formOpen.value = false;
     await load();
   } catch (error) {
     show(
-      `保存失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "保存失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -207,11 +217,14 @@ async function remove() {
   deleting.value = null;
   try {
     await advancedApi.deleteNodeExposure(item.id);
-    show("节点入口已删除");
+    show(translate("节点入口已删除"));
     await load();
   } catch (error) {
     show(
-      `删除失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "删除失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   }
@@ -223,10 +236,13 @@ async function copyLink(item: NodeExposure) {
   try {
     const { uri } = await advancedApi.getNodeExposureShare(item.id);
     await writeClipboardText(uri);
-    show("代理链接已复制");
+    show(translate("代理链接已复制"));
   } catch (error) {
     show(
-      `复制失败: ${error instanceof Error ? error.message : "请求失败"}`,
+      translate(
+        "复制失败: {0}",
+        error instanceof Error ? error.message : "请求失败",
+      ),
       "error",
     );
   } finally {
@@ -239,14 +255,15 @@ onMounted(load);
 
 <template>
   <div class="space-y-5">
-    <PageHeader title="节点入口">
+    <PageHeader :title="translate('节点入口')">
       <template #actions>
         <Button
           variant="primary"
           :disabled="loading || !nodes.length"
           @click="openCreate"
         >
-          <template #icon><Plus :size="15" /></template>添加入口
+          <template #icon><Plus :size="15" /></template
+          >{{ translate("添加入口") }}
         </Button>
       </template>
     </PageHeader>
@@ -258,13 +275,13 @@ onMounted(load);
           class="flex items-center justify-between border-b border-[var(--border-light)] px-5 py-4"
         >
           <div>
-            <h2 class="text-sm font-semibold">节点入口</h2>
+            <h2 class="text-sm font-semibold">{{ translate("节点入口") }}</h2>
             <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-              每个 Mixed 端口固定连接一个节点。
+              {{ translate("每个 Mixed 端口固定连接一个节点。") }}
             </p>
           </div>
           <span class="font-mono text-xs text-[var(--text-tertiary)]"
-            >{{ items.length }} 个入口</span
+            >{{ items.length }} {{ translate("个入口") }}</span
           >
         </div>
 
@@ -272,13 +289,15 @@ onMounted(load);
           v-if="loading"
           class="p-10 text-center text-sm text-[var(--text-secondary)]"
         >
-          加载中...
+          {{ translate("加载中...") }}
         </div>
         <div v-else-if="!items.length" class="p-10 text-center">
           <Radio :size="30" class="mx-auto text-[var(--text-tertiary)]" />
-          <p class="mt-3 text-sm font-medium">暂无节点入口</p>
+          <p class="mt-3 text-sm font-medium">
+            {{ translate("暂无节点入口") }}
+          </p>
           <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-            选择节点，分配 Mixed 端口。
+            {{ translate("选择节点，分配 Mixed 端口。") }}
           </p>
         </div>
         <div
@@ -288,11 +307,11 @@ onMounted(load);
           <table class="aw-data-table aw-mobile-table min-w-[820px]">
             <thead>
               <tr>
-                <th>名称 / 状态</th>
-                <th>目标节点</th>
-                <th>代理入口</th>
-                <th>认证</th>
-                <th class="text-right">操作</th>
+                <th>{{ translate("名称 / 状态") }}</th>
+                <th>{{ translate("目标节点") }}</th>
+                <th>{{ translate("代理入口") }}</th>
+                <th>{{ translate("认证") }}</th>
+                <th class="text-right">{{ translate("操作") }}</th>
               </tr>
             </thead>
             <tbody>
@@ -314,34 +333,35 @@ onMounted(load);
                     <span class="h-1.5 w-1.5 rounded-full bg-current" />
                     {{
                       !item.node_exists || !item.node_enabled
-                        ? "目标失效"
+                        ? translate("目标失效")
                         : item.enabled
-                          ? "已启用"
-                          : "已停用"
+                          ? translate("已启用")
+                          : translate("已停用")
                     }}
                   </span>
                 </td>
-                <td data-label="目标节点" class="aw-mobile-wide">
+                <td :data-label="translate('目标节点')" class="aw-mobile-wide">
                   <p
                     class="max-w-60 truncate text-[var(--text-primary)]"
                     :title="item.node_name"
                   >
-                    {{ item.node_name || "节点不存在" }}
+                    {{ item.node_name || translate("节点不存在") }}
                   </p>
                   <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">
                     {{ item.node_type || "unknown" }} ·
                     {{
-                      item.subscription_name || `订阅 #${item.subscription_id}`
+                      item.subscription_name ||
+                      translate("订阅 #{0}", item.subscription_id)
                     }}
                   </p>
                 </td>
                 <td
-                  data-label="代理入口"
+                  :data-label="translate('代理入口')"
                   class="aw-mobile-wide font-mono text-[11px] text-[var(--text-primary)]"
                 >
                   {{ displayAddress(item) }}
                 </td>
-                <td data-label="认证">
+                <td :data-label="translate('认证')">
                   <span
                     v-if="item.username && item.has_password"
                     class="inline-flex items-center gap-1.5"
@@ -349,33 +369,37 @@ onMounted(load);
                     <KeyRound :size="13" class="text-[var(--color-success)]" />
                     {{ item.username }}
                   </span>
-                  <span v-else class="text-[var(--text-tertiary)]">无认证</span>
+                  <span v-else class="text-[var(--text-tertiary)]">{{
+                    translate("无认证")
+                  }}</span>
                 </td>
                 <td class="aw-mobile-actions">
                   <div class="flex justify-end gap-2">
                     <button
                       class="aw-control-action"
-                      title="复制链接"
+                      :title="translate('复制链接')"
                       :disabled="copyingID !== null"
                       @click="copyLink(item)"
                     >
                       <Copy :size="13" />{{
-                        copyingID === item.id ? "复制中…" : "复制链接"
+                        copyingID === item.id
+                          ? translate("复制中…")
+                          : translate("复制链接")
                       }}
                     </button>
                     <button
                       class="aw-control-action"
-                      title="编辑"
+                      :title="translate('编辑')"
                       @click="openEdit(item)"
                     >
-                      <Pencil :size="13" />编辑
+                      <Pencil :size="13" />{{ translate("编辑") }}
                     </button>
                     <button
                       class="aw-control-action aw-action-danger"
-                      title="删除"
+                      :title="translate('删除')"
                       @click="deleting = item"
                     >
-                      <Trash2 :size="13" />删除
+                      <Trash2 :size="13" />{{ translate("删除") }}
                     </button>
                   </div>
                 </td>
@@ -388,28 +412,33 @@ onMounted(load);
 
     <Modal
       :open="formOpen"
-      :title="editing ? '编辑节点入口' : '添加节点入口'"
+      :title="editing ? translate('编辑节点入口') : translate('添加节点入口')"
       size="lg"
       @close="formOpen = false"
     >
       <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="save">
         <label class="sm:col-span-2">
-          <span class="aw-modal-label text-xs">名称</span>
+          <span class="aw-modal-label text-xs">{{ translate("名称") }}</span>
           <input
             v-model="form.name"
             class="aw-input mt-1 w-full"
             maxlength="100"
-            placeholder="例如：香港节点专线"
+            :placeholder="translate('例如：香港节点专线')"
           />
         </label>
         <label class="sm:col-span-2">
-          <span class="aw-modal-label text-xs">目标节点</span>
+          <span class="aw-modal-label text-xs">{{
+            translate("目标节点")
+          }}</span>
           <select v-model="form.nodeKey" class="aw-input mt-1 w-full">
             <option
               v-if="editing && (!editing.node_exists || !editing.node_enabled)"
               :value="nodeKey(editing.subscription_id, editing.node_uid)"
             >
-              {{ editing.node_exists ? "已停用" : "已失效" }} ·
+              {{
+                editing.node_exists ? translate("已停用") : translate("已失效")
+              }}
+              ·
               {{ editing.node_name || editing.node_uid }}
             </option>
             <optgroup
@@ -430,12 +459,15 @@ onMounted(load);
             v-if="selectedNode"
             class="mt-1 text-[11px] text-[var(--text-tertiary)]"
           >
-            绑定 {{ selectedNode.subscription_name }} 中的
-            {{ selectedNode.type }} 节点
+            {{ translate("绑定") }} {{ selectedNode.subscription_name }}
+            {{ translate("中的") }} {{ selectedNode.type }}
+            {{ translate("节点") }}
           </p>
         </label>
         <label class="sm:col-span-2">
-          <span class="aw-modal-label text-xs">Mixed 端口</span>
+          <span class="aw-modal-label text-xs">{{
+            translate("Mixed 端口")
+          }}</span>
           <input
             v-model.number="form.listen_port"
             class="aw-input mt-1 w-full"
@@ -445,7 +477,9 @@ onMounted(load);
           />
         </label>
         <label class="sm:col-span-2">
-          <span class="aw-modal-label text-xs">监听地址</span>
+          <span class="aw-modal-label text-xs">{{
+            translate("监听地址")
+          }}</span>
           <input
             v-model="form.listen"
             class="aw-input mt-1 w-full font-mono"
@@ -455,11 +489,11 @@ onMounted(load);
             v-if="remoteListen"
             class="mt-1 text-[11px] text-[var(--color-warning)]"
           >
-            非回环监听必须配置完整认证信息。
+            {{ translate("非回环监听必须配置完整认证信息。") }}
           </p>
         </label>
         <label>
-          <span class="aw-modal-label text-xs">用户名</span>
+          <span class="aw-modal-label text-xs">{{ translate("用户名") }}</span>
           <input
             v-model="form.username"
             class="aw-input mt-1 w-full"
@@ -469,7 +503,11 @@ onMounted(load);
         </label>
         <label>
           <span class="aw-modal-label text-xs">
-            {{ editing?.has_password ? "新密码（留空不变）" : "密码" }}
+            {{
+              editing?.has_password
+                ? translate("新密码（留空不变）")
+                : translate("密码")
+            }}
           </span>
           <input
             v-model="form.password"
@@ -483,25 +521,36 @@ onMounted(load);
           v-if="editing?.has_password"
           class="sm:col-span-2 flex items-center gap-2 text-xs text-[var(--text-secondary)]"
         >
-          <input v-model="form.clear_password" type="checkbox" />清除现有认证
+          <input v-model="form.clear_password" type="checkbox" />{{
+            translate("清除现有认证")
+          }}
         </label>
         <label
           class="sm:col-span-2 flex items-center gap-2 rounded-lg border border-[var(--border-default)] p-3 text-sm"
         >
-          <input v-model="form.enabled" type="checkbox" />保存后启用该代理入口
+          <input v-model="form.enabled" type="checkbox" />{{
+            translate("保存后启用该代理入口")
+          }}
         </label>
       </form>
       <template #footer>
-        <Button @click="formOpen = false">取消</Button>
-        <Button variant="primary" :loading="saving" @click="save">保存</Button>
+        <Button @click="formOpen = false">{{ translate("取消") }}</Button>
+        <Button variant="primary" :loading="saving" @click="save">{{
+          translate("保存")
+        }}</Button>
       </template>
     </Modal>
 
     <ConfirmDialog
       :open="!!deleting"
-      title="删除节点入口"
-      :message="`确定删除「${deleting?.name || ''}」吗？对应代理端口将停止监听。`"
-      confirm-text="删除"
+      :title="translate('删除节点入口')"
+      :message="
+        translate(
+          '确定删除「{0}」吗？对应代理端口将停止监听。',
+          deleting?.name || '',
+        )
+      "
+      :confirm-text="translate('删除')"
       danger
       @confirm="remove"
       @cancel="deleting = null"

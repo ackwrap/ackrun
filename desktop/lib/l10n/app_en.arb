@@ -1,0 +1,3852 @@
+{
+  "trayStopUnavailable": "The core must be running and the service available to stop it.",
+  "updateRequiresManagedService": "Automatic updates require an Ackwrap service installed from a system package.",
+  "updateInvalidPackage": "The release package could not be verified.",
+  "updateMissingInstaller": "The system package installer is unavailable.",
+  "acceptsOnlyHomeServerOrLan": "Accepts only the home server or LAN IP direct link. Independent Token manages the above functions and the old value will expire immediately after replacement.",
+  "accessDeniedCheckTotokenInConnection": "Access denied. Check totoken in connection settings.",
+  "accessDeniedCheckTotokenOrPermissions": "Access denied. Check totoken or permissions in connection settings.",
+  "accessingIpServicesThroughThisNode": "Accessing IP services through this node…",
+  "accurateDomainName": "Exact domain",
+  "ackTierAclRules": "ACL rules",
+  "ackTierAclSaved": "ACL saved to the center draft.",
+  "ackTierAdded": "Added member",
+  "ackTierAdditionalRoutes": "Other approved routes",
+  "ackTierAddMember": "Add draft member",
+  "ackTierAddRule": "Add ACL rule",
+  "ackTierAdvertisedRoutes": "Advertised routes",
+  "ackTierAliases": "Groups and host aliases",
+  "ackTierAllow": "Allow",
+  "ackTierAlreadyCurrent": "Authorization v{version} is already current.",
+  "@ackTierAlreadyCurrent": {"placeholders": {"version": {"type": "String"}}},
+  "ackTierAny": "Any",
+  "ackTierApproveRoutes": "Approve advertised routes",
+  "ackTierAssignedAutomatically": "Leave blank for automatic assignment",
+  "ackTierAuthorizedRoutes": "Approved routes",
+  "ackTierBackendClosing": "Ackwrap is shutting down. Restart the backend before trying again.",
+  "ackTierBackendTrustPath": "Enter a path on the device running the connected Ackwrap backend.",
+  "ackTierBasedOnAuthorization": "Based on a published authorization",
+  "ackTierBaseVersion": "Based on v{version}",
+  "@ackTierBaseVersion": {"placeholders": {"version": {"type": "String"}}},
+  "ackTierCancelRequest": "Clear request",
+  "ackTierCenter": "Center management",
+  "ackTierCenterConflict": "The center state has changed. Refresh and review before trying again.",
+  "ackTierCenterDescription": "Manage devices, enrollment and signed policy through the connected backend.",
+  "ackTierCenterUnavailable": "Could not reach the center. Check its management address, certificate and service.",
+  "ackTierCenterUnconfigured": "Configure the AckTier center and delegated controller credentials on the Ackwrap backend.",
+  "ackTierChanged": "Changed member",
+  "ackTierChooseBeforeAdding": "Select or create a policy draft before adding this device.",
+  "ackTierChooseDraft": "Select a draft",
+  "ackTierCompiledRules": "Compiled rules",
+  "ackTierConfirmPublication": "Confirm authorization publication",
+  "ackTierConnectBackend": "Connect to an Ackwrap backend to manage mesh networking.",
+  "ackTierCopyFailed": "Could not copy the enrollment key.",
+  "ackTierCreateKey": "Generate enrollment key",
+  "ackTierCurrent": "Current",
+  "ackTierCurrentAuthorization": "Current authorization",
+  "ackTierDefaultDraftName": "Leave blank to use the default name",
+  "ackTierDelegationRequired": "The center has not authorized this controller. Check API delegation on the center.",
+  "ackTierDeleteDraft": "Delete policy draft",
+  "ackTierDeleteDraftHint": "Delete the draft “{name}”? The published authorization stays in effect.",
+  "@ackTierDeleteDraftHint": {"placeholders": {"name": {"type": "String"}}},
+  "ackTierDeleteRule": "Delete ACL rule",
+  "ackTierDeleteRuleHint": "Remove this rule from the draft? The published authorization stays in effect.",
+  "ackTierDestinations": "Destinations and ports",
+  "ackTierDestinationsHint": "One per line, e.g. tag:server:22,443 or [fd00::1]:443",
+  "ackTierDevices": "Devices",
+  "ackTierDiff": "Changes from the current authorization",
+  "ackTierDnsChanged": "DNS configuration changed.",
+  "ackTierDraftCannotExport": "This draft has validation errors. Refresh it and fix them before exporting.",
+  "ackTierDraftChanged": "The draft changed. Refresh and review the latest version before trying again.",
+  "ackTierDraftDeleted": "Policy draft deleted.",
+  "ackTierDraftMembers": "Draft members",
+  "ackTierDraftMetadataLimit": "Use at most 64 characters for the name and 240 for the remarks.",
+  "ackTierDraftSaved": "Policy draft saved.",
+  "ackTierDraftStale": "The center has published a newer authorization. Review the changes before updating this draft.",
+  "ackTierDrop": "Drop",
+  "ackTierEditPolicy": "Edit policy JSON",
+  "ackTierEditRule": "Edit ACL rule",
+  "ackTierExpired": "Expired",
+  "ackTierExpires": "Expires",
+  "ackTierExportPolicy": "Export policy for signing",
+  "ackTierFileReadFailed": "Could not read the selected file.",
+  "ackTierFileSaveFailed": "Could not save policy.json.",
+  "ackTierFromActive": "Create a draft from the policy that matches the current authorization.",
+  "ackTierFromInitial": "Create an initial policy draft on the center.",
+  "ackTierGroupsJson": "Groups (JSON)",
+  "ackTierHideKey": "Hide key",
+  "ackTierHistory": "Publication history",
+  "ackTierHostsJson": "Host aliases (JSON)",
+  "ackTierImportPolicy": "Import a complete policy.json",
+  "ackTierInitialPolicy": "Initial policy",
+  "ackTierInvalidAcl": "The center rejected the ACL. Check the rules, groups and host aliases.",
+  "ackTierInvalidAliases": "Groups and host aliases must both be JSON objects.",
+  "ackTierInvalidAuthorization": "Select the owner-signed authorization.json file (up to 1 MiB).",
+  "ackTierInvalidMember": "The center rejected the member. Check the public key, addresses, tags and routes for invalid or conflicting values.",
+  "ackTierInvalidPolicy": "Provide a valid policy.json with members and ACL, up to 512 KiB. Use center validation for details.",
+  "ackTierInvalidUrl": "Enter an HTTP or HTTPS control service URL without credentials, a query, or a fragment.",
+  "ackTierKeyCopied": "Enrollment key copied.",
+  "ackTierKeyCreated": "Enrollment key generated",
+  "ackTierKeyLifetime": "Lifetime in hours (1–720)",
+  "ackTierKeyOnce": "Copy the key now. The center does not return it again.",
+  "ackTierKeyRevoked": "Enrollment key revoked.",
+  "ackTierKeys": "Enrollment keys",
+  "ackTierKeyUsed": "Used",
+  "ackTierKeyValid": "Valid",
+  "ackTierKeyValidation": "Enter a label of 1–64 characters and a lifetime of 1–720 hours.",
+  "ackTierLastSeen": "Last seen",
+  "ackTierLocal": "Local mesh networking",
+  "ackTierLocalDescription": "Start and stop AckTier on the device running the connected Ackwrap backend.",
+  "ackTierMemberAdded": "Member added to the center draft.",
+  "ackTierMemberRemoved": "Member removed from the center draft.",
+  "ackTierNewDraft": "New policy draft",
+  "ackTierNoCompiledRules": "The center returned no compiled rules.",
+  "ackTierNoDevices": "No mesh devices.",
+  "ackTierNoDiff": "Members, rules, DNS and STUN settings are unchanged.",
+  "ackTierNoDrafts": "No policy drafts.",
+  "ackTierNoHistory": "No authorization has been published.",
+  "ackTierNoKeys": "No enrollment keys.",
+  "ackTierNoMembers": "No members in this draft.",
+  "ackTierNoRequests": "No join requests.",
+  "ackTierNoRules": "This draft has no ACL rules. Traffic is denied unless allowed by policy.",
+  "ackTierNotPublished": "Not published yet.",
+  "ackTierOffline": "Offline",
+  "ackTierOneRoutePerLine": "One CIDR per line",
+  "ackTierOnline": "Online",
+  "ackTierOpenPublication": "Go to signed publication",
+  "ackTierOptionalKey": "Enrollment key (optional)",
+  "ackTierSubmitJoinRequest": "Submit join request",
+  "ackTierAwaitingApproval": "Awaiting approval",
+  "ackTierKeylessTrustHint": "For a request without an enrollment code, import the public trust JSON provided by the owner unless it is already installed.",
+  "ackTierPage": "Mesh Networking",
+  "ackTierPolicy": "ACL and policies",
+  "ackTierPolicyExported": "Exported policy.json for signing.",
+  "ackTierPolicyInvalid": "Center validation failed",
+  "ackTierPolicySourceRequired": "The center has no policy source for the current authorization. Import the complete policy.json used to sign it.",
+  "ackTierPolicyUnsupported": "The center does not support policy delegation. Update it to the compatible AckTier version.",
+  "ackTierPolicyValid": "Center validation passed",
+  "ackTierPreviewRejected": "The center rejected the signed authorization. Check the network, signature, validity and version.",
+  "ackTierProtocol": "Protocol",
+  "ackTierProtocolHint": "Any, tcp, udp, icmp or a protocol number",
+  "ackTierPublication": "Signed publication",
+  "ackTierPublicationDetails": "Authorization details",
+  "ackTierPublicationEffect": "Publishing applies these access changes to the network. Review them before proceeding.",
+  "ackTierPublicationHint": "Select the owner-signed authorization.json to verify and review it before publishing.",
+  "ackTierPublicKey": "Node public key",
+  "ackTierPublicKeyRequired": "Enter the node public key.",
+  "ackTierPublish": "Publish authorization",
+  "ackTierPublished": "Published mesh authorization v{version}.",
+  "@ackTierPublished": {"placeholders": {"version": {"type": "String"}}},
+  "ackTierPublishedAt": "Published",
+  "ackTierReadPolicy": "Open policy file",
+  "ackTierRebase": "Update the draft base to the current authorization",
+  "ackTierReconnecting": "Reconnecting",
+  "ackTierRefreshCenter": "Refresh center",
+  "ackTierRefreshPolicy": "Refresh policies",
+  "ackTierRemoved": "Removed member",
+  "ackTierRemoveMember": "Remove draft member",
+  "ackTierRemoveMemberHint": "Remove “{name}” from this draft? The change takes effect when the owner signs and publishes a new authorization.",
+  "@ackTierRemoveMemberHint": {"placeholders": {"name": {"type": "String"}}},
+  "ackTierRequestDevice": "Requesting device",
+  "ackTierRequestHint": "Enrollment keys allow devices to request access. Members gain access after the owner signs and publishes the policy.",
+  "ackTierRequestIncluded": "Already in this draft.",
+  "ackTierRequestRejected": "The backend rejected the request. Check the submitted settings or file.",
+  "ackTierRequests": "Join requests",
+  "ackTierRequestWaiting": "Waiting to be added to this draft.",
+  "ackTierReusable": "Reusable",
+  "ackTierRevoked": "Revoked",
+  "ackTierRevokeKey": "Revoke enrollment key",
+  "ackTierRevokeKeyHint": "New devices can no longer use this key to submit a request. Existing signed memberships stay active.",
+  "ackTierRuntimeError": "The backend reported a mesh error. Check the application log for details.",
+  "ackTierSelectAuthorization": "Open and preview authorization",
+  "ackTierSelectorsRequired": "Enter at least one source and one destination.",
+  "ackTierServerUrl": "Control service URL",
+  "ackTierSharedTun": "Shared sing-box TUN",
+  "ackTierShowKey": "Show key",
+  "ackTierSignOffline": "Sign policy.json on the owner device, then upload the resulting authorization.json.",
+  "ackTierSingleUse": "Single use",
+  "ackTierSourceHint": "One per line, e.g. *, group:ops, tag:server or CIDR",
+  "ackTierStandalone": "Dedicated AckTier adapter",
+  "ackTierStart": "Start mesh networking",
+  "ackTierStartFailed": "Could not start AckTier. Check the control address, authorization and backend permissions. On Windows, the backend needs administrator rights and wintun.dll.",
+  "ackTierStop": "Stop mesh networking",
+  "ackTierStopFailed": "Could not stop AckTier. Refresh the status and check the application log.",
+  "ackTierStunChanged": "STUN configuration changed.",
+  "ackTierTags": "Tags",
+  "ackTierTooManyDrafts": "The center draft limit (32) has been reached. Delete an unused draft and try again.",
+  "ackTierTrustFile": "Owner trust file (optional)",
+  "ackTierUnsupported": "The backend can start mesh networking on OpenWrt, Linux, Windows or macOS.",
+  "ackTierUnsupportedStatus": "Unsupported",
+  "ackTierUseRequest": "Add to draft",
+  "ackTierUses": "Uses",
+  "ackTierValidatePolicy": "Validate at center",
+  "ackTierVerifyPublicKey": "Run acktier owner node-key on the device and verify its public key before adding it.",
+  "ackTierVirtualIpv4": "Virtual IPv4",
+  "ackTierVirtualIpv6": "Virtual IPv6",
+  "ackTierAllowInsecureHttp": "Allow plain HTTP control server",
+  "ackTierAwaitingOwner": "Owner authorization required. Retry starting after authorization is published.",
+  "ackTierConfigFailed": "Could not read or save AckTier settings.",
+  "ackTierConfigSaved": "Mesh configuration and transport listeners saved for next start.",
+  "ackTierConfigTab": "Config",
+  "ackTierDeleteEnrollment": "Delete local enrollment",
+  "ackTierDeleteEnrollmentHint": "Disconnect mesh networking and clear saved server URL, node identity, credentials, and owner trust on this device. Transport listeners and advanced settings stay preserved.",
+  "ackTierDiagnosticFailed": "AckTier diagnostic request failed.",
+  "ackTierDiagnosticsTab": "Diagnostics",
+  "ackTierDnsLookup": "Lookup MagicDNS",
+  "ackTierDnsQuery": "Host or domain",
+  "ackTierEnableLanDiscovery": "Enable LAN multicast direct discovery",
+  "ackTierEnableUpnp": "Enable UPnP / NAT-PMP port mapping",
+  "ackTierEnrollmentDeleted": "Local mesh enrollment deleted.",
+  "ackTierHostname": "Device hostname",
+  "ackTierHostnameHint": "Use system hostname when blank",
+  "ackTierImportTrust": "Import owner trust",
+  "ackTierInvalidTrust": "Provide a valid owner-trust.json (<= 64 KiB) with a hex publicKey and positive minimumVersion.",
+  "ackTierLogsTab": "Logs",
+  "ackTierNoLogs": "No AckTier logs recorded yet.",
+  "ackTierNoPeers": "No connected peers yet.",
+  "ackTierNotAuthorized": "Start mesh networking and obtain authorization first.",
+  "ackTierNotifyNetworkChange": "Re-probe network change",
+  "ackTierOverviewTab": "Peers & Links",
+  "ackTierPeerTransport": "Link protocol",
+  "ackTierPeerTransportUpdated": "Peer transport protocol updated.",
+  "ackTierPingAction": "Ping",
+  "ackTierPingTarget": "Peer name or virtual IP",
+  "ackTierRelayAuto": "Auto (when public IP / UPnP)",
+  "ackTierRelayMaxMbps": "Relay cap (Mbps, 0 = unlimited)",
+  "ackTierRelayMode": "Peer relay mode",
+  "ackTierRelayOff": "Off (never relay others)",
+  "ackTierRelayOn": "On (force relay)",
+  "ackTierRestart": "Restart mesh",
+  "ackTierRunNetCheck": "Run NetCheck",
+  "ackTierSaveConfig": "Save configuration",
+  "ackTierTlsCaFile": "Custom TLS CA path (optional)",
+  "ackTierTransportListeners": "Transport listeners",
+  "ackTierTransportListenersHint": "Apply on next start. Leave address blank or port 0 for automatic port.",
+  "ackTierTrustSaved": "Owner trust saved.",
+  "ackwrapApiClientClosed": "The Ackwrap API client is closed.",
+  "ackwrapApiDoesNotAllowReorientation": "Ackwrap API does not allow reorientation (HTTP {arg0}).",
+  "@ackwrapApiDoesNotAllowReorientation": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "ackwrapApiRefusedAccessHttp403": "Ackwrap API refused access (HTTP 403).",
+  "ackwrapApiRequestFailedHttp": "Ackwrap API request failed (HTTP {arg0}).",
+  "@ackwrapApiRequestFailedHttp": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "ackwrapApiRequestTooBig": "The Ackwrap API request is too big.",
+  "ackwrapApiRequestsTimeout": "Ackwrap API requests timeout.",
+  "ackwrapApiRespondedTooMuch": "Ackwrap API responded too much.",
+  "ackwrapConfigurationManagementSubscriptionSynchronizationTime": "Ackwrap configuration management, subscription synchronization, time task and core log startup.",
+  "ackwrapDidNotConfirmSuccessOf": "Ackwrap did not confirm success of core operation.",
+  "ackwrapDoesNotConfirmThatConfiguration": "Ackwrap does not confirm that the configuration has been verified and set to the current configuration.",
+  "ackwrapRealtimeConnectionFailed": "Could not establish the Ackwrap realtime connection.",
+  "ackwrapUpdate": "Ackwrap Update",
+  "actionAfterHit": "Action",
+  "actions": "Action",
+  "activeConnection": "Active Connection",
+  "actualExportsIp": "Actual exit IP",
+  "adBlocking": "Ad Blocking",
+  "add": "Add",
+  "addAddress": "Add Address",
+  "addAtLeastOneConditionFor": "Please add at least one condition for the match.",
+  "addBuiltupServer": "Add builtup Server",
+  "addCondition": "Add Condition",
+  "addConnectivityAddress": "Add Connectivity Address",
+  "addEmoji": "Add emoji",
+  "addEntry": "Add Entry",
+  "addExclusions": "Add Exclusions",
+  "addFile": "Add Credential",
+  "addFilterRule": "Add Filter Rule",
+  "addGeoipprovider": "Add GeoIPProvider",
+  "addHost": "Add Host",
+  "addHostsMap": "Add Hosts Map",
+  "addMap": "Add Map",
+  "addMatchConditions": "Add Match Conditions",
+  "addNodeEntry": "Add Node Entry",
+  "addNodeGroup": "Add Node Group",
+  "addPrefix": "Add Prefix",
+  "addProvider": "Add Provider",
+  "addRouteRule": "Add Route Rule",
+  "addRule": "Add Rule",
+  "addSshHost": "Add SSH Host",
+  "addSubscription": "Add Subscription",
+  "addSuffix": "Add Suffix",
+  "address": "Address",
+  "addressCurrentlyUsedCannotBeDisabled": "The address currently used cannot be disabled",
+  "addressHidden": "Address hidden",
+  "addressHidden2": "Address: Hidden",
+  "addressHidingSettingsHaveChangedRefresh": "Address hiding settings have changed. Please refresh the list.",
+  "addressParserAndAddressStrategyOnly": "The address parser and Address Strategy are only used for domain names addresses, and the parsor is automatically selected when it is empty.",
+  "addressParserForOtherDnsServers": "Address parser for other DNS servers",
+  "addressResolver": "Address Resolver",
+  "adjustOrderOfDrawOrArrow": "Adjust the order of {arg0} (draw or arrow keys)",
+  "@adjustOrderOfDrawOrArrow": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "advancedReadOnly": "Advanced · Read-only",
+  "advancedTools": "Advanced Tools",
+  "afterWritingHostAckwrapMayAutomatically": "After writing, the host Ackwrap may automatically coordinate the core configuration. Saving success does not mean that the running core is applied.",
+  "agentDnsFinancial": "Agent DNS Financial",
+  "agreedLimitations": "Protocols",
+  "agreement": "Protocol",
+  "agreement2": "Protocol: {arg0}",
+  "@agreement2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "localTrafficComparedWithQuota": "Local traffic usage compared with the reported subscription quota, for reference only",
+  "aliDnsUdp": "Ali DNS UDP",
+  "aliDnsUdpStandby": "Ali DNS UDP Standby",
+  "aliDoh": "Alibaba Cloud DoH",
+  "all": "All",
+  "all2": "All ({arg0})",
+  "@all2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "allFields": "All Fields",
+  "allNodesInLocalNodeSource": "All nodes in the local node source will be deleted, and the source itself will be retained. This operation is irrevocable.",
+  "allProtocols": "All protocols",
+  "allStatus": "All statuses",
+  "allTypes": "All Types",
+  "allowMcpOperationHome": "Allow MCP operation home",
+  "already": "{arg0} already {arg1}.",
+  "@already": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "anyHits": "{arg0} (any hits)",
+  "@anyHits": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOptional": "API Key (optional)",
+  "apiTokenCanOnlyContainAscii": "The API token must contain only non-whitespace ASCII characters.",
+  "apiTokenMissingOrInvalidHttp": "API Token is missing or invalid (HTTP 401).",
+  "apiTokenOptional": "API Token (optional)",
+  "applicationLogs": "App Logs",
+  "apply": "Application",
+  "articleConditions": "Article {arg0} Conditions: {arg1}",
+  "@articleConditions": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "articles": "Matches: {arg0}",
+  "@articles": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "asnLine": "ASN / Line",
+  "atLeast8Characters": "At least 8 characters",
+  "authentication": "Authentication",
+  "authenticationType": "Authentication type",
+  "autoInstallationCurrentlyOnlySupportsOpenwrt": "Automatic installation is only available on OpenWrt.",
+  "automatic": "Automatic",
+  "automaticParsingAfterPasting": "Automatic parsing after pasting",
+  "automaticallyAddsJsonIfExtensionNot": "Automatically adds . json if the extension is not completed. Save will not change the configuration that has been applied. Click on the control panel \" Heavy Configuration \" ; if the core has stopped, the configuration will be effective at the next start.",
+  "automaticallyGeneratedFromGeoRulesSubscription": "Automatically generated from Geo/Rules subscription",
+  "automaticallySelectByCore": "Selected automatically by the core",
+  "autoselectCompatibleWithOldConfiguration": "AutoSelect (Compatible with Old Configuration)",
+  "autoselectSpeed": "Auto-select by latency",
+  "autosync": "Auto-sync",
+  "autoupdate": "Automatic updates",
+  "autoupdate2": "{arg0} Autoupdate",
+  "@autoupdate2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "autoupdateSettingsSaved": "{arg0} Autoupdate settings saved",
+  "@autoupdateSettingsSaved": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "available": "{arg0} / {arg1} Available",
+  "@available": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "available2": "Available",
+  "availableMs": "Available . {arg0} ms",
+  "@availableMs": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "backEndDoesNotReturnResults": "The back end does not return the results for a long time and please try again.",
+  "backToDashboard": "Back to Dashboard",
+  "backendDetectionTimedOutTryAgain": "Backend detection timed out, please try again later.",
+  "backendDoesNotConfirmAddressHidden": "The backend does not confirm the address hidden settings.",
+  "backendDoesNotReturnFullEditable": "The backend does not return the full editable settings, please refresh and check the backend version.",
+  "backendEmbeddedCoreWillBeAccessed": "The embedded core will check the exit IP through this node without changing the selected proxy.",
+  "backendGeneratesAndSelectsMinimumConfiguration": "The backend generates and selects the minimum configuration and does not start the core. Default Mixed listens to all net cards; if you only need to have access to this machine, go to the configuration generation page to generate the loopback configuration.",
+  "backendGeoDataSourceHasChanged": "The backend Geo data source has changed and no request to switch has been sent.",
+  "backendHasReceivedImportButCannot": "Backend has received the import, but cannot read back the local node source. Please refresh the check.",
+  "backendListHasBeenChangedAnd": "The backend list has been changed and is not saved. Rereading will replace the local draft.",
+  "backendMcpConfigurationChangedNoSaving": "Backend MCP configuration changed, no saving request sent.",
+  "backendSettingsHaveChangedButNot": "Backend settings have changed, but are not saved. Rereading will replace the local draft.",
+  "backendTrackingFailedCheckNodeAddress": "Backend tracking failed. Check node address parsing and backend ICMP privileges.",
+  "backendUpdateSettingsHaveBeenChanged": "Backend update settings have been changed, not saved; please read again.",
+  "backendVerifiedDnsmasqForwardingConfiguration": "Backend verified dnsmasq forwarding configuration",
+  "backingUpSelectedConfiguration": "Backing up the selected configuration…",
+  "backstageSyncRequestHasBeenSubmitted": "A backstage sync request has been submitted to update the progress.",
+  "backup": "Backup: {arg0}",
+  "@backup": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "backupSavedByServiceAndCan": "The backup is saved by the service and can be reused on the same day.",
+  "backupSelectedConfiguration": "Backup selected configuration",
+  "base64RulesSharingCode": "Base64 Rules Sharing Code",
+  "batchEnable": "Batch Enable",
+  "batchNameChanges": "Batch name changes ({arg0})",
+  "@batchNameChanges": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "batchRemove": "Batch Remove",
+  "batchRemoveNode": "Batch Remove Node",
+  "batchSharing": "Batch Sharing",
+  "batchSharingNode": "Batch Sharing Node ({arg0})",
+  "@batchSharingNode": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "belowLastResultAndCannotBe": "{arg0} below is the last result and cannot be amended for the time being.",
+  "@belowLastResultAndCannotBe": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "binaryRuleSetDoesNotProvide": "The binary rule set does not provide a JPON preview.",
+  "bindingRules": "Binding rules",
+  "block": "Block",
+  "blockingWhileCoreRecovers": "Blocking direct connections while the core recovers",
+  "builtNodeGroup": "Built-in node group",
+  "bulkDisable": "Bulk Disable",
+  "businessRuleProxyGroupName": "Business Rule / proxy group Name",
+  "byDefaultAutomaticallyGroupGroupsBy": "By default, automatically group the groups by geographical area, adding new nodes, importing and subscriptions to update automatically grouping; supports custom nodes",
+  "bypassPingToRealIps": "Route ping to real IPs directly",
+  "cacheCapacity": "Cache Capacity",
+  "cacheCapacityMustBeNonNegative": "Cache capacity must be non-negative integer.",
+  "cacheFakeipRuleSetAndDns": "Cache FakeIP, rule set and DNS data to improve start-up and query performance.",
+  "cacheFile": "Cache File",
+  "cachedLines": "Cached {arg0} lines",
+  "@cachedLines": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "canNotCheckUpdateTryAgain": "Can not check update. Please try again.",
+  "canNotCopyThisMessageNode": "Can not copy this message: node sharing link",
+  "canNotDeleteSubscriptionsTryAgain": "Can not delete subscriptions, please try again.",
+  "canNotModifyThisMessage": "Can not modify this message.",
+  "canNotOpenMessage": "Can not open message",
+  "canNotParseCheckPastingAnd": "Can not parse. Please check pasting and try again.",
+  "canNotReadBackupTryAgain": "Can not read backup, please try again.",
+  "canNotReadMixedAuthenticationSettings": "Can not read Mixed authentication settings, please try again.",
+  "canNotReadNetworkStatusRefresh": "Can not read network status. Please refresh the retry.",
+  "canNotReadThisSettingTry": "Could not read this setting. Try again.",
+  "canNotSaveNodeGroupCheck": "Can not save the node group. Please check the condition or try again at a later stage.",
+  "canNotSaveSubscriptionsCheckLink": "Can not save subscriptions. Please check the link and try again after synchronizing settings.",
+  "canNotSubmitSubscriptionSyncTry": "Can not submit subscription sync. Please try again at a later date.",
+  "canNotSubmitSynchronousRequestTry": "Can not submit synchronous request, please try again.",
+  "canNotWriteSystemClipboardTry": "Can not write system clipboard, please try again.",
+  "cancel": "Cancel",
+  "cancelingTracking": "Canceling trace…",
+  "cancellationCouldNotBeConfirmedAnd": "The cancellation could not be confirmed, and the backend results were still awaited.",
+  "candidateConfigInvalid": "The candidate configuration did not pass sing-box validation. Check inbound and routing settings.",
+  "candidateConfigurationGeneratedWithEmbeddedCore": "The candidate configuration is generated with an embedded core check and does not modify the activity configuration.",
+  "cannotBackUpSelectedConfigurationConfirm": "Cannot back up the selected configuration. Please confirm the selected file and try again.",
+  "cannotBeDisabledAtThisTime": "{arg0}, cannot be disabled at this time.",
+  "@cannotBeDisabledAtThisTime": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "cannotCopyIpAddress": "Cannot copy IP address.",
+  "cannotCopyRuleSharingCodeCheck": "Cannot copy rule sharing code. Please check the clipboard and try again.",
+  "cannotOverwriteDirectoryOrSymlink": "A directory or symbolic link with that name cannot be overwritten.",
+  "cannotPreviewRuleSetCheckSynchronisation": "Cannot preview the rule set. Please check the synchronisation state, content format or size and try again.",
+  "cannotSaveProxyPolicyCheckNode": "Cannot save proxy policy. Check node selection and toggle for retrying after a different configuration.",
+  "cannotSaveRuleSubscriptionsCheckThat": "Cannot save rule subscriptions. Check that Tag is already in use, as well as formatting, address and synchronisation.",
+  "cannotSaveUpdatedSettingsCheckAcceleration": "Cannot save the updated settings. Please check the acceleration method and mirror address and try again.",
+  "cannotSelectConfigurationFileMayHave": "Cannot select configuration. File may have been removed or not verified. Please refresh and try again.",
+  "cannotUpdateFilterRulesRefreshAnd": "Cannot update filter rules. Please refresh and try again.",
+  "changeName": "Change Name",
+  "changeNameOfRuleToExisting": "Change the name of the rule to the existing rule or strategy.",
+  "changeOfNameByLine": "Change of name by line",
+  "changeProxyPolicyBindingInWebui": "Please change the proxy policy binding in WebUI.",
+  "changedAtUnknownTime": "Changed at unknown time",
+  "checkAckwrapUpdate": "Check Ackwrap Update",
+  "checkComplete": "Check complete.",
+  "checkExactDomainNameAndIpv4": "Check the exact domain name and IPv4/IPv6 address.",
+  "checkFailed": "Check failed",
+  "checkForUpdates": "Check for Updates",
+  "checkHostSFingerprints": "View host fingerprint",
+  "checkHostSFingerprints2": "Verify host fingerprint",
+  "checkMainframeFingerprintsFirst": "Verify the host fingerprint first.",
+  "checkThisStrategyToSwitchTo": "Check this strategy to switch to a straight link; direct link to IP on the home network and not to participate in automatic speed measurement.",
+  "checking": "Checking…",
+  "checking2": "Checking",
+  "checkingGeoDataSource": "Checking Geo Data Source…",
+  "chinaUnicomDnsUdp": "China Unicom DNS (UDP)",
+  "choose": "Please choose.",
+  "classificationStreamsUseSrssAvailableUpstream": "Classification streams use SRSs available upstream; query databases are used for classification selection and content queries.",
+  "clear": "Clear. {arg0}.",
+  "@clear": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "clear2": "Clear",
+  "clear3": "Clear",
+  "clearAir": "Clearing…",
+  "clearExistingAuthentication": "Clear existing authentication",
+  "clearFilter": "Clear Filter",
+  "clearLocalNodesUnconfirmed": "Could not confirm that local nodes were cleared. Refresh to verify.",
+  "clearLogs": "Clear {arg0} logs?",
+  "@clearLogs": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "clearLogsNotice": "Clear Logs",
+  "clearScreen": "Clear Screen",
+  "clearThisInput": "Clear this input",
+  "clearingLocalNodes": "Clearing local nodes…",
+  "clickCopyIp": "{arg0}\n{arg1}\nClick Copy IP",
+  "@clickCopyIp": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "clickCopyIp2": "{arg0}: {arg1}, click copy IP",
+  "@clickCopyIp2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "clientConfiguration": "Client Configuration",
+  "clientSubnet": "Client Subnet",
+  "clietSubnetMustBeValidIpv4": "Client Subnet must be a valid IPv4 or IPv6 CIDR.",
+  "clipboardDoesNotHavePastableText": "Clipboard does not have a pastable text.",
+  "clipboardDoesNotHavePrivateKey": "Clipboard does not have a private key text available, or the text is too large.",
+  "clipboardUnavailable": "Could not access the system clipboard.",
+  "close": "Close",
+  "closeAutosync": "Disable auto-sync",
+  "closeFilter": "Close Filter",
+  "closeGeoQuery": "Close Geo Query",
+  "closeIt": "Collapse",
+  "closeLogSearch": "Close Log Search",
+  "closeSearch": "Close Search",
+  "closeShell": "Close shell",
+  "closeTrafficToAvoidLeaks": "Turn off traffic leak protection",
+  "closeWindow": "Close window",
+  "closed": "Off",
+  "closedTimeReboot": "Scheduled restart is off",
+  "closeedMixedAuthentication": "Closeed Mixed authentication.",
+  "closesTimerRestart": "Disable scheduled restart",
+  "collapseSidebar": "Collapse Sidebar",
+  "common": "Common",
+  "communicateDnppdUdpBackup": "Communicate DNPPD UDP backup",
+  "completeConfigurationWasGeneratedAndVerified": "The complete configuration was generated and verified.",
+  "completed": "Completed",
+  "condition": "Condition #{arg0}",
+  "@condition": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "conductOfVisitInspections": "Run connectivity checks",
+  "configFile": "Configuration File",
+  "configFilesAndModes": "Configuration Files and Modes",
+  "configuration": "Configuration",
+  "configurationDirectoryForThisServerChanges": "The configuration directory for this server . Changes time to display in local time zones",
+  "configurationFormatReturnedByServerNot": "The configuration format returned by the server is not supported.",
+  "configurationPreviewHasBeenCopied": "The configuration preview has been copied.",
+  "configureBackup": "Configuration Backups",
+  "configureFileName": "Configure File Name",
+  "configureGenerationParametersInvalid": "Configure generation parameters is invalid.",
+  "configureProxyPolicy": "Please configure the proxy policy.",
+  "configureProxyPolicy2": "Configure proxy policy",
+  "configureSummary": "Configuration Summary",
+  "configured": "Configured",
+  "configuredClosed": "Configured off",
+  "configuredInbound": "Configured Inbound",
+  "configuredOn": "Configured on",
+  "configuredProxyMode": "Configured Proxy Mode",
+  "configuredRuleSetTabForEach": "A configured rule_set tab for each row.",
+  "configureing": "Configuring…",
+  "confirm": "Confirm {arg0}",
+  "@confirm": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmDelete": "Confirm Delete",
+  "confirmDeleteDirectoryContents": "Delete “{arg0}” and all its contents?",
+  "@confirmDeleteDirectoryContents": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmDeleteNamedItem": "Delete “{arg0}”?",
+  "@confirmDeleteNamedItem": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmDeleteRuleSubscription": "Delete the rule subscription “{arg0}”? Existing rules that reference it are kept. The active configuration will not reload.",
+  "@confirmDeleteRuleSubscription": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmDisableTrafficProtection": "This removes Ackwrap''s local traffic block. Connections may go directly to the Internet again.",
+  "confirmEnableTrafficProtection": "This immediately enables local firewall rules. Internet access will pause if the core fails or switches configuration. Common private addresses remain reachable.",
+  "confirmGenerate": "Confirm Generate",
+  "confirmOverwrite": "Confirm Overwrite",
+  "confirmRecovery": "Confirm recovery",
+  "confirmSharedPassword": "Confirm shared password",
+  "confirmSwitch": "Confirm Switch",
+  "confirmTrust": "Confirm trust.",
+  "confirmationAgentPolicyNotReadBack": "The confirmation agent policy is not read back. Please check the draft when the window is closed and do not repeat it.",
+  "confirmationOfRotation": "Confirm Token Rotation",
+  "connectInRealTime": "Live connections",
+  "connectLocalService": "Connect to the local service",
+  "connectToAckwrapServiceThatSupports": "Connect to the Ackwrap service that supports configuration management.",
+  "connectToServerServiceManaged": "Connect to the server service is managed.",
+  "connected": "Connected",
+  "connecting": "Connecting",
+  "connecting2": "Connecting",
+  "connectingToRealTimeChannel": "Connecting to real-time channel",
+  "connectingToServerAllowsForManaged": "Connecting to the server allows for managed traffic exclusions.",
+  "connection": "Connection",
+  "connectionChangedTryAgainAfterClosing": "Connection changed. Please try again after closing the window.",
+  "connectionFailed": "Connection Failed",
+  "connectionIntervalSeconds": "Check interval (seconds)",
+  "connectionNotAvailableRefresh": "Connection is not available, please refresh",
+  "connectionOrConfigurationStatusHasChanged": "Connection or configuration status has changed, please try again after closing the window.",
+  "connectionOrCoreStatusHasChanged": "Connection or core status has changed, please try again after closing.",
+  "connectionPath": "Connection Path",
+  "connectionSettings": "Connection Settings",
+  "connectionToHasBeenSuspendedCheck": "The connection to \"{arg0}\" has been suspended. Please check the fingerprints through a credible channel before deciding whether to trust them.",
+  "@connectionToHasBeenSuspendedCheck": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionToRemoteTerminalTimedOut": "Connection to remote terminal timed out. Please reconnect.",
+  "connectionsHaveBeenSwitched": "Connections have been switched.",
+  "connectionsHaveBeenSwitchedTryAgain": "Connections have been switched, please try again after closing the window.",
+  "connectionsOrCandidateConfigurationsHaveBeen": "Connections or candidate configurations have been changed. Please close the window and regenerate.",
+  "connectivityAddress": "Connectivity address {arg0}",
+  "@connectivityAddress": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "connectivityAddressDeleted": "Connectivity address deleted.",
+  "connectivityAddressDisabled": "Connectivity address disabled.",
+  "connectivityAddressEnabled": "Connectivity address is enabled.",
+  "connectivityAddressSaved": "Connectivity address saved.",
+  "connectivityChecks": "Connectivity Checks",
+  "connectivitySpeed": "Connectivity speed.",
+  "connectivitySpeedMeasurementSettingsNotValid": "Connectivity speed measurement settings are not valid.",
+  "contents": "Directory",
+  "contentsAndUpdates": "Contents and updates",
+  "contentsHidden": "Content hidden",
+  "continueServiceSettings": "Use service settings",
+  "continueToReuseFullDnsQuery": "Continue to reuse the full DNS query results after restart.",
+  "conversionResults": "{arg0} conversion results",
+  "@conversionResults": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "coordinates": "Coordinates",
+  "copy": "Copy",
+  "copyAddress": "Copy Address",
+  "copyAllLinks": "Copy All Links",
+  "copyCaptionLink": "Copy Release Notes Link",
+  "copyConfigurationTemplate": "Copy Configuration Template",
+  "copyFileOrDirectory": "Copy file or directory",
+  "copyFullConfiguration": "Copy Full Configuration",
+  "copyLinks": "Copy Links",
+  "copyMixedProxyAddressFailed": "Could not copy the Mixed proxy address.",
+  "copyPreview": "Copy Preview",
+  "copyProxyAddress": "Copy proxy address",
+  "copyReleaseNotesLinkFailed": "Could not copy the release notes link.",
+  "copySharedLinkWithLinkSend": "Copy a shared link with a link, please send it only to someone you can trust.",
+  "copySharingCode": "Copy Sharing Code",
+  "copySuccessfulLinks": "Copy Successful Links ({arg0})",
+  "@copySuccessfulLinks": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "copyToClipboardFailed": "Could not write to the clipboard. Try copying again.",
+  "copyToken": "Copy Token",
+  "copyed": "Copied",
+  "core": "Core",
+  "coreActivatedAutomatically": "The core is activated automatically.",
+  "coreAndGeoSettings": "Core and Geo Settings",
+  "coreAnomaly": "Core error",
+  "coreErrorModeChangeBlocked": "The backend blocked this mode change while the core is in an error state. Check the logs and try again once the core has stopped.",
+  "coreErrorTunUnverified": "Core error; TUN has not been verified",
+  "coreHasBeenStoppedAndMode": "The core has been stopped and the mode can be changed.",
+  "coreLogs": "Core Logs",
+  "coreNeedsToBeActivatedFirst": "Start the core before testing through a node entry.",
+  "coreNotAvailable": "Core not available",
+  "coreNotRunning": "Core not running",
+  "coreRunTime": "Core uptime",
+  "coreStatus": "Core Status",
+  "coreStatusHasChangedConfirmThat": "The core status has changed. Please confirm that the core has stopped and then the mode of transition has been changed.",
+  "coreTimedRestart": "Scheduled core restart",
+  "coreTurnedOffAutomatically": "The core is turned off automatically.",
+  "couldNotConfirmGeoDataSource": "Could not confirm the geo data source switch result, please read it again later.",
+  "couldNotConfirmIfMcpConfiguration": "Could not confirm if the MCP configuration is saved. Please reload.",
+  "couldNotConfirmImportResultClose": "Could not confirm the import result. Please close the window and check the list before deciding whether to re-import.",
+  "couldNotConfirmImportResultsRetry": "Could not confirm the import results. Please retry after checking the contents or check the local node source after closing.",
+  "couldNotConfirmRecoveryResultClose": "Could not confirm the recovery result. Please close the window to check the selected configuration before deciding whether to try again.",
+  "couldNotConfirmRefreshPostCheck": "Could not confirm {arg0}, please refresh post check.",
+  "@couldNotConfirmRefreshPostCheck": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "couldNotConfirmRuleStatusUpdated": "Could not confirm rule status updated. Please refresh and retry.",
+  "couldNotConfirmSavedResultClose": "Could not confirm the saved result. Close the window and try again by name or Tag checklist.",
+  "couldNotConfirmSavedResultsClose": "Could not confirm saved results. Close the window and read the policy again.",
+  "couldNotConfirmThatBatchSynchronization": "Could not confirm that batch synchronization has started. Please update the status.",
+  "couldNotConfirmThatDefaultConfiguration": "Could not confirm that the default configuration has been generated. Please refresh and check.",
+  "couldNotConfirmThatUpdateHas": "Could not confirm that the update has started and rereading status.",
+  "couldNotConfirmWhetherDocumentRenameed": "Could not confirm whether the document is renameed, please try again.",
+  "couldNotFinishRefreshReconciliationResults": "Could not finish {arg0}, please refresh the reconciliation results.",
+  "@couldNotFinishRefreshReconciliationResults": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "couldNotGenerateAndVerifyCheck": "Could not generate and verify. Check the service settings or check the log for retrying.",
+  "couldNotReadAlternativeStrategyTry": "Could not read alternative strategy, please try again.",
+  "couldNotReadCheckYourHost": "Could not read {arg0}. Check your host connection or refresh it.",
+  "@couldNotReadCheckYourHost": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "couldNotReadMatchingConditions": "Could not read matching conditions",
+  "couldNotSaveCandidateProfileRegenerate": "Could not save the candidate profile. Please regenerate and confirm the configuration to be retested after validation.",
+  "couldNotSaveCheckSettingsOr": "Could not save, check the settings or retry after refreshing them.",
+  "couldNotSaveExperimentalFeatureSettings": "Could not save experimental feature settings. Check the port and backend configuration to try again.",
+  "couldNotSaveFilterRuleCheck": "Could not save the filter rule. Check the Go regular syntax or try again after refreshing it.",
+  "couldNotSaveRulesAndProxy": "Could not save the rules and proxy policy. Please check the name, matching value and selected node.",
+  "couldNotSaveTrafficExclusionCheck": "Could not save the traffic exclusion. Please check the matching values and equipment rules and try again.",
+  "couldNotUseCurrentConnectionSettings": "Could not use the current connection settings. Check the management address and the Token format.",
+  "couldNotVerifyMcpBeforeSave": "Could not verify MCP settings. No save was requested.",
+  "couldNotVerifySavedResultsReading": "Could not verify the saved results. Reading again will replace the local draft.",
+  "couldNotVerifySettingsBeforeSave": "Could not verify the current settings. No save was requested.",
+  "couldNotVerifyStatusBeforeSave": "Could not verify the current status. No save was requested.",
+  "couldNotVerifyUpdateSettingsBeforeSave": "Could not verify backend update settings. No save was requested.",
+  "countryArea": "Country/area",
+  "creatingRealTimeConnection": "Creating a real-time connection…",
+  "creatingSshSessions": "Creating SSH Sessions…",
+  "credentials": "Credentials",
+  "credentialsAndFingerprint": "Credentials / Fingerprint",
+  "current": "Current: {arg0}",
+  "@current": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "current2": "Current",
+  "currentAddress": "Current Address",
+  "currentAddressCannotBeModified": "Current address cannot be modified",
+  "currentBackendNotSupported": "Current backend not supported",
+  "currentConnectionDoesNotSupportDns": "The current connection does not support the DNS sorting.",
+  "currentConnectionDoesNotSupportExport": "This connection does not support checking the exit IP for this node.",
+  "currentConnectionNotAvailable": "Current connection is not available",
+  "currentConnectionOrDataHasBeen": "The current connection or data has been refreshed, please restart after closing the dialogue box.",
+  "currentCoreSequesteredByDnsTransport": "The current core is sequestered by DNS transport without the need for intependent_cache.",
+  "currentDefault": "Current Default",
+  "currentDisplayLines": "Current display {arg0} lines",
+  "@currentDisplayLines": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "currentInstanceDidNotTakeOver": "Current instance did not take over dnsmasq",
+  "currentInstanceDoesNotHaveTun": "Current instance does not have TUN access",
+  "currentMatchingNodes": "Current matching {arg0} nodes. {arg1}",
+  "@currentMatchingNodes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "currentSelection": "Current selection: {arg0}",
+  "@currentSelection": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "currentSystemOrArchitectureHasNot": "No automatic update package is available for this platform or architecture.",
+  "currentTemplate": "Current Template",
+  "currentVersion": "Current Version",
+  "currentVersionLatest": "You’re up to date.",
+  "currentlyBuildingBeingDevelopedAndVersion": "This development build can’t be compared to a release automatically.",
+  "custom": "Custom",
+  "customEmoji": "Custom emoji",
+  "customMirror": "Custom Mirror",
+  "customMirrorUrl": "Custom Mirror URL",
+  "customOutstations": "Custom outbound…",
+  "customOutstations2": "Custom outbound",
+  "customRules": "Custom rules",
+  "customUserAgent": "Custom User-Agent",
+  "cycle": "Cycle",
+  "daily": "Daily / {arg0}",
+  "@daily": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "dashboard": "Dashboard",
+  "dataDescription": "Data description",
+  "dataSources": "Data sources",
+  "databaseFileDoesNotExistClick": "The database file does not exist. Click on Update before searching.",
+  "databaseNotInPlace": "{arg0} database not in place",
+  "@databaseNotInPlace": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "databaseOperations": "Database operations",
+  "databaseOrInterfaceNotFoundOn": "The database or interface is not found on the current backend. Please check the version and refresh it.",
+  "databaseSettingsHaveBeenChangedClose": "Database settings have been changed. Please close the window and retry after refreshing it.",
+  "databaseStatus": "Database status",
+  "day": "Day",
+  "days": "{arg0} days",
+  "@days": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "days2": "{arg0} days {arg1}",
+  "@days2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "daysHours": "{arg0} days {arg1} hours",
+  "@daysHours": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "daysPerMonth": "{arg0} days per month / {arg1}",
+  "@daysPerMonth": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "decryptHostShareFailed": "Could not decrypt the share code. Check the code and password.",
+  "decryptImport": "Decrypt & Import",
+  "defaultConfigurationWasGeneratedAndSelected": "The default configuration was generated and selected, and the core was not activated.",
+  "defaultGeoipVideoderHasBeenChanged": "The default GeoIP Videoder has been changed.",
+  "defaultLabel": "Default",
+  "defaultOutbound": "Default Outbound",
+  "defaultServer": "Default Server",
+  "defaultsToSyncEvery30Minutes": "Defaults to sync every 30 minutes; supports 30 m, 1h.",
+  "delay": "Delay",
+  "delete": "Delete",
+  "delete2": "Delete {arg0}",
+  "@delete2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "delete3": "Delete {arg0}?",
+  "@delete3": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAndItsNodesThisOperation": "Delete \"{arg0}\" and its nodes. This operation is irrevocable.",
+  "@deleteAndItsNodesThisOperation": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteDnsRule": "Delete DNS Rule",
+  "deleteDnsServer": "Delete DNS Server",
+  "deleteFailedRefreshAndTryAgain": "Delete failed, please refresh and try again.",
+  "deleteFileOrDirectory": "Delete file or directory",
+  "deleteNodeEntrances": "Delete node entry?",
+  "deleteRemoteItem": "Delete remote {arg0}?",
+  "@deleteRemoteItem": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteRule": "Delete Rule",
+  "deleteRuleSubscription": "Delete Rule Subscription",
+  "deleteSubscriptions": "Delete Subscriptions",
+  "deleteSubscriptions2": "Delete Subscriptions?",
+  "deleteSupportingEvidence": "Delete credential",
+  "deleteThisWillOnlyRemoveRules": "Delete \"{arg0}\"? This will only remove the rules from the draft and the current configuration will not be affected.",
+  "@deleteThisWillOnlyRemoveRules": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "deleted": "{arg0} deleted.",
+  "@deleted": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "deletingSubscriptions": "Deleting subscriptions…",
+  "desktopOnlyChecksVersionDownloadsAnd": "Desktop only checks the version, downloads and installs using WebUI.",
+  "desktopsOnlyUseRingbackAddresses": "Desktops only use ringback addresses.",
+  "details": "Details",
+  "detailsOfIpAttributionOptional": "Details of IP attribution (optional)",
+  "detailsOfRules": "Rule details: {arg0}",
+  "@detailsOfRules": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "detectionPath": "Detection Path",
+  "determinesToDeleteDocumentsThatStill": "Determines to delete \"{arg0}\"? Documents that are still quoted by the host cannot be deleted.",
+  "@determinesToDeleteDocumentsThatStill": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "determinesToDeleteSavedDocumentsWill": "Determines to delete \"{arg0}\"? The saved documents will not be deleted with the host.",
+  "@determinesToDeleteSavedDocumentsWill": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "determinesToDeleteSelectedNodesAll": "Determines to delete the selected {arg0} nodes? All entries of the same UID will be affected and cannot be withdrawn. The subscription node is recommended to disable.",
+  "@determinesToDeleteSelectedNodesAll": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "determinesToDeleteThisOperationCannot": "Determines to delete ''{arg0} ''? This operation cannot be revoked.",
+  "@determinesToDeleteThisOperationCannot": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "detour": "Detour",
+  "deviceDnsFollow": "Device {arg0} DNS Follow",
+  "@deviceDnsFollow": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePolicyMustFixEnabledProxy": "The device policy must fix an enabled proxy node.",
+  "deviceProtectionReadOnly": "Device Protection • Read-only",
+  "deviceRulesDnsFollow": "Device rules (DNS follow)",
+  "direct": "Direct",
+  "direct2": "Direct",
+  "direct3": "Direct",
+  "directDirect": "Direct - Direct",
+  "directDomainNameWhiteList": "Direct domain name white list",
+  "directDownloads": "Direct Downloads",
+  "directFixedDirectExportOnlyManual": "Global Direct (DIRECT) · Fixed outbound, manual selection only",
+  "directlineStillNeedsToHitDomain": "Directline still needs to hit the domain name white list ({arg0} items)",
+  "@directlineStillNeedsToHitDomain": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "directoryRefresherFailed": "{arg0} Directory refresher failed: {arg1}",
+  "@directoryRefresherFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "disable": "Disable",
+  "disableAction": "Disable",
+  "disableCache": "Disable Cache",
+  "disableDnsCacheForThisRule": "Disable DNS Cache for this rule",
+  "disableGroupSearch": "Close Group Search",
+  "disableNode": "Disable Node",
+  "disableRule": "Disable Rule",
+  "disabled": "Disabled",
+  "disabledStatus": "Disabled",
+  "disperseByRoutingRulesInConfiguration": "Disperse by the routing rules in configuration",
+  "displaysFilesAfterReadingDirectory": "Displays files after reading the directory.",
+  "dnppodDoh": "DNPPod DoH",
+  "dnpspodUdp": "DNPSPod UDP",
+  "dnsCanBeManagedByConnecting": "DNS can be managed by connecting to the server.",
+  "dnsGlobalSettings": "DNS Global Settings",
+  "dnsGlobalSettingsSaved": "DNS global settings are saved.",
+  "dnsManagement": "DNS",
+  "dnsMode": "DNS Mode",
+  "dnsModeIndependentOfInbound": "DNS mode is independent of the TUN or Mixed inbound. Changing inbounds does not change it. Both modes retain explicit DNS rules, fixed device outbounds, and the proxy DNS final rule. A real IP does not imply a direct connection. After saving, regenerate and apply the configuration.",
+  "dnsModeSaved": "DNS mode saved.",
+  "dnsOrderOrFixedEntryHas": "The DNS order or fixed entry has been changed. Please refresh and try again.",
+  "dnsOutstationCannotUseBlockOr": "A DNS outbound cannot use block or reject.",
+  "dnsParsing": "DNS Parsing",
+  "dnsRequestResultsNotConfirmedCheck": "The DNS request results are not confirmed. Check connections and configure updates.",
+  "dnsResponseFormatDoesNotMatch": "The DNS response format does not match. Please update the reconciliation results.",
+  "dnsRuleHasBeenAdded": "The DNS rule has been added.",
+  "dnsRuleHasBeenDeleted": "The DNS rule has been deleted.",
+  "dnsRules": "{arg0} DNS Rules",
+  "@dnsRules": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "dnsRules2": "DNS Rules",
+  "dnsRulesHaveBeenUpdated": "The DNS rules have been updated.",
+  "dnsServer": "DNS Server",
+  "dnsServerDeleted": "DNS server deleted.",
+  "dnsServerHasBeenAdded": "The DNS server has been added.",
+  "dnsServerHasBeenUpdated": "The DNS server has been updated.",
+  "dnsServerTagAvailable": "DNS Server Tag (available)",
+  "dnsServers": "DNS Servers",
+  "dnsTag": "Tag",
+  "dnsTag2": "Tag",
+  "dnsmasqTakeoverHelp": "Takes over dnsmasq only when the TUN inbound and DNS management are enabled. Stopping the core restores dnsmasq.",
+  "dnsmasqVerificationOfThisMachine": "dnsmasq verification of this machine",
+  "doNotParticipateInGeneration": "Excluded from generated configuration",
+  "doNotSelectToAllowAll": "Select none to allow all protocols",
+  "doNotSelectToIncludeAll": "Do not select to include all subscriptions",
+  "documentStillUsedBySshHost": "The document is still used by SSH host and cannot be deleted.",
+  "documentation": "File",
+  "domainName": "Domain name",
+  "domainNameKeywordForEachRow": "A domain name keyword for each row.",
+  "domainNameKeywords": "Domain name keywords",
+  "domainNameOrIp": "Domain Name or IP",
+  "domainSuffix": "Domain Suffix",
+  "doubleEntrySitesEnableTunAnd": "Double-entry sites enable TUN and Mixed simultaneously. TUN may need administrator privileges on Windows; the switch mode does not start core or automatically modify system agents.",
+  "download": "Download",
+  "downloadAcceleration": "Download Acceleration",
+  "downloadAddress": "Download Address",
+  "downloadCancelled": "Download cancelled.",
+  "downloadFile": "Download file",
+  "downloadProxy": "Proxy downloads",
+  "downloaded": "Downloaded {arg0}.",
+  "@downloaded": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadingAndValidatingGeoDataWait": "Downloading and validating Geo data, please wait…",
+  "downloadingFiles": "Downloading files…",
+  "draftRulesHaveBeenAddedAnd": "The draft rules have been added and have not yet entered into force.",
+  "draftRulesHaveBeenUpdatedAnd": "The draft rules have been updated and have not yet entered into force.",
+  "dualInbound": "TUN + Mixed",
+  "due": "Expired",
+  "due2": "Some expired",
+  "due3": "Expires",
+  "eGCn": "e.g. cn",
+  "eachBlockCorrespondsToTopField": "Each block corresponds to a top field of the final sing-box JSON; the result is written into a temporary file and is verified by the embedded core.",
+  "eachMixedPortConnectedToNode": "Each Mixed port is connected to a node.",
+  "edit": "Edit",
+  "edit2": "Edit {arg0}",
+  "@edit2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "editConnectivityAddress": "Edit Connectivity Address",
+  "editDnsRules": "Edit DNS Rules",
+  "editDnsServers": "Edit DNS Servers",
+  "editDocuments": "Edit Credential",
+  "editEntry": "Edit Entry",
+  "editFilterRule": "Edit Filter Rule",
+  "editGeoipprovider": "Edit GeoIPProvider",
+  "editHostsMap": "Edit Hosts Map",
+  "editNodeEntry": "Edit Node Entry",
+  "editNodeGroup": "Edit Node Group",
+  "editOriginal": "Edit Original",
+  "editPolicy": "Edit Policy",
+  "editProxyPolicy": "Edit proxy policy",
+  "editRouteRules": "Edit route rules",
+  "editRuleSubscription": "Edit Rule Subscription",
+  "editSshDocuments": "Edit SSH Documents",
+  "editSshHost": "Edit SSH Host",
+  "editSubscription": "Edit Subscription",
+  "editText": "Edit Text",
+  "embeddedCoreCloudflareTrace": "Embedded Core * Cloudflare Trace",
+  "embeddedCoreLogDescription": "Inbound, outbound, routing, and DNS logs from the embedded core.",
+  "emptyLocalNodes": "Clear local nodes",
+  "emptyLocalNodes2": "Clear all local nodes?",
+  "emptysBackendWithoutAffectingAnotherType": "Emptys the backend ''{arg0} '', without affecting another type of log. This operation is irrevocable.",
+  "@emptysBackendWithoutAffectingAnotherType": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "enable": "Enable",
+  "enableAlways": "Always enabled",
+  "enableByMode": "Enabled by mode",
+  "enableCacheFile": "Enable cache file",
+  "enableDnsAdministration": "Enable DNS administration",
+  "enableHttpMcp": "Enable HTTP MCP",
+  "enableHttpSonksMixedAccess": "Enable HTTP/ SONKS mixed access",
+  "enableMcp": "Enable MCP",
+  "enableNode": "Enable Node",
+  "enableRule": "Enable Rule",
+  "enableStatus": "Enabled status",
+  "enableThisMapAfterSaving": "Enable this map after saving",
+  "enableThisNodeEntrance": "Enable this node entry",
+  "enableThisNodeGroup": "Enable this node group",
+  "enableThisProxyPolicy": "Enable this proxy policy",
+  "enableThisSshHost": "Enable this SSH host",
+  "enableTunAndMixedAccessSimultaneously": "Enable TUN and Mixed access simultaneously",
+  "enableTunVirtualWebCardEntry": "Enable TUN Virtual Web Card Entry",
+  "enabled": "Enabled",
+  "enabledPreferred": "Enabled: {arg0} Preferred: {arg1}",
+  "@enabledPreferred": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "encryptedSharingHost": "Encrypted Sharing Host",
+  "encryptedSharingSshHost": "Encrypted Sharing SSH Host",
+  "encryptionSharingCodeHasBeenCopied": "Encryption sharing code has been copied.",
+  "end": "Endpoints",
+  "enter01000Ms": "Please enter 0-1000 ms.",
+  "enter060OnSunday": "Please enter 0-6 (0 on Sunday).",
+  "enter115ValidInterfaceName": "Please enter 1-15 valid interface name characters.",
+  "enter131": "Please enter 1-31.",
+  "enterAtLeastOneMatchingValue": "Please enter at least one matching value.",
+  "enterChanges": "Please enter the changes.",
+  "enterCidrOfCorrespondingAddressFamily": "Enter the CIDR of the corresponding address family.",
+  "enterContentsOfNodeToImport": "Enter the contents of the node to import.",
+  "enterCustomMirrorUrl": "Please enter a custom mirror URL.",
+  "enterDomainNameOrIpWithout": "Please enter a domain name or IP, without URL path.",
+  "enterDomainNameSuffixWithoutProtocol": "Enter the domain name suffix, without protocol, port or path.",
+  "enterEmoji": "Please enter an emoji",
+  "enterGeoipAreaCodeExcludeUse": "Please enter the GeoIP area code, exclude the use of the \" reverse matching \" .",
+  "enterGeoipAreaCodeForEach": "Please enter a GeoIP area code for each line and exclude the use of \" reverse matching \" .",
+  "enterGeositeTag": "Enter GeoSite tag",
+  "enterHostnameOrIpWithoutPort": "Enter the hostname or IP, without port or URL.",
+  "enterHttpHttpsUrlThatDoes": "Enter the HTTP/HTTPS URL that does not contain supporting documents or segments.",
+  "enterHttpOrHtpsSubscriptionAddress": "Enter the HTTP or HTPS subscription address.",
+  "enterHttpRingbackAddressEG": "Enter the HTTP ringback address, e.g. http://127.0.1:8080.",
+  "enterHttpSAddressForYour": "Please enter the HTTP(S) {arg0} address for your home server or LAN IP, without supporting documents, queries or segments.",
+  "@enterHttpSAddressForYour": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "enterHttpsUrlThatDoesNot": "Please enter a HTTPS URL that does not contain supporting documents or segments.",
+  "enterInteger04294967295": "Please enter the integer 0–429,4967295.",
+  "enterIpv4OrIpv6CidrWith": "Enter IPv4 or IPv6 CIDR with prefix length.",
+  "enterJsonFieldMapWithCountry": "Enter the JSON field map with country or country_code.",
+  "enterJsonFilenameNotIncludingPath": "Please enter the .json filename (not including path, up to 128 characters).",
+  "enterLineNameForEachSelected": "Enter a line name for each selected node.",
+  "enterManagementAddress": "Enter the local management address, such as http://127.0.0.1:8080.",
+  "enterManagementPort": "Include the Ackwrap management port, for example 127.0.0.1:8080.",
+  "enterMatchingValueForExclusion": "Enter the matching value for the exclusion.",
+  "enterMatchingValueOrDeleteCondition": "Enter the matching value, or delete the condition.",
+  "enterMinutesSecondsEG04": "Enter: minutes: seconds, e.g. 04:00:00.",
+  "enterName": "Please enter a name.",
+  "enterNameForEachRowIn": "Enter a name for each row in the order of the selected nodes.",
+  "enterNameOfCategoryWithoutUrl": "Enter the name of the category, without the URL or path.",
+  "enterNameOfCertificateThatDoes": "Enter the name of the certificate that does not exceed 128 words.",
+  "enterNameOfIndividualFileOr": "Enter the name of the individual file or directory, without the path separator.",
+  "enterNameOfRule": "Enter the name of the rule.",
+  "enterNameOfValidNodeGroup": "Enter the name of the valid node group. You cannot use the name for the built-in group.",
+  "enterNameOrLabelWithoutUrls": "Please enter a name or label, without URLs or supporting documents.",
+  "enterNonNegativeInteger": "Please enter a non-negative integer.",
+  "enterNumberOfSecondsBetween60": "Please enter the number of seconds between 60 and 3600.",
+  "enterPortBetween165535": "Enter the port between 1–65535.",
+  "enterPortBetweenValidIpv4Or": "Enter the port between the valid IPv4 or IPv6 address and 1-65535.",
+  "enterRegularExpression": "Please enter a regular expression.",
+  "enterRegularExpressionForFilterRules": "Enter a regular expression for the filter rules.",
+  "enterSingleLineCommentWithin200": "Please enter a single line comment within 200 words.",
+  "enterSubscriberName": "Enter a subscription name.",
+  "enterSubscriptionLink": "Please enter a subscription link.",
+  "enterTypeNumberForUpperCase": "Enter a type number for the upper case DNS query type (e. g. A, AAAA) or 0-65535.",
+  "enterValid24HourTimeE": "Enter a valid 24-hour time, e.g. 04:00.",
+  "enterValid24HourTimeE2": "Enter a valid 24-hour time, e.g. 03:30:00.",
+  "enterValidClassificationName": "Enter a valid classification name.",
+  "enterValidGeoipAreaCode": "Enter the valid GeoIP area code.",
+  "enterValidGeositeClassName": "Enter the valid GeoSite class name.",
+  "enterValidGeositeClassification": "Please enter a valid GeoSite classification.",
+  "enterValidGeositeTag": "Enter the valid GeoSite tag.",
+  "enterValidHttpOrHtpsLink": "Please enter a valid HTTP or HTPS link.",
+  "enterValidHttpOrHtpsSubscription": "Enter a valid HTTP or HTPS subscription address.",
+  "enterValidHttpOrHtpsSubscription2": "Enter a valid HTTP or HTPS subscription link.",
+  "enterValidHttpSDownloadAddress": "Enter the valid HTTP(S) download address.",
+  "enterValidHttpSUrlWithout": "Please enter a valid HTTP(S) URL, without an account password or snippet.",
+  "enterValidIntervalEG30m": "Enter a valid interval, e.g. 30m, 1h.",
+  "enterValidIpv4Ipv6AddressOr": "Enter a valid IPv4/IPv6 address or CIDR.",
+  "enterValidIpv4Ipv6AddressOr2": "Enter a valid IPv4/ IPv6 address or CIDR for each line.",
+  "enterValidIpv4OrIpv6Cidr": "Please enter a valid IPv4 or IPv6 CIDR, which can be left empty.",
+  "enterValidIpv4OrIpv6Without": "Enter a valid IPv4 or IPv6, without port, network or field of use.",
+  "enterValidJsonFilename": "Please enter a valid .json filename.",
+  "enterValidJsonFilenameInConfiguration": "Please enter a valid .json filename in the configuration directory, and no backup or system name can be used.",
+  "enterValidMatchingValueWithoutUrls": "Please enter a valid matching value, without URLs or supporting documents.",
+  "enterValidNonNegativeSwitchTolerance": "Please enter a valid non-negative switch tolerance.",
+  "enterValidProcessNameUpTo": "Enter a valid process name (up to 255 bytes).",
+  "enterValidSshHostSharingCode": "Please enter a valid SSH host sharing code.",
+  "enterValidTagWhichCannotUse": "Enter a valid Tag, which cannot use the reserved FakeIP.",
+  "enterValidUserAgent": "Please enter a valid User-Agent.",
+  "entryIpNotConsistentWithExport": "The entry IP and exit IP differ",
+  "entryList": "Entry List",
+  "error": "Error",
+  "everyDay": "Every day",
+  "exclude": "Exclude",
+  "excludeKeywords": "Exclude keywords",
+  "exclusionAlreadyExists": "The exclusion already exists.",
+  "exclusionType": "Exclusion type",
+  "executeOnBackendTimeZoneAnd": "Execute on a backend time zone and restart only when the core is running; no deactivated core will be activated.",
+  "existsItReplaced": "{arg0} Exists \"{arg1} \" , is it replaced?",
+  "@existsItReplaced": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "expand": "Expand",
+  "expandNavigation": "Expand Navigation",
+  "expandNodeOperations": "Expand Node Operations",
+  "expandSidebar": "Expand Sidebar",
+  "experimental": "Experimental",
+  "experimentalFeatureSettingsSaved": "Experimental feature settings saved",
+  "experimentalFunctions": "Experimental Functions",
+  "experimentalFunctionsCanBeManagedBy": "Experimental functions can be managed by connecting to the server.",
+  "experimentalSettings": "Experimental",
+  "exportIpAndRouteTrackerPages": "Exit IP checks and route tracing use the enabled services below. The backend contacts custom services directly, without using the current proxy.",
+  "exportIpTesting": "Exit IP Check",
+  "exports": "Outbound",
+  "exportsIp": "Exit IP · {arg0}",
+  "@exportsIp": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "externalSubscriptionSyncRequested": "Requested synchronization of external subscriptions. View progress under Subscriptions.",
+  "failed": "{arg0} Failed. {arg1}",
+  "@failed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "failedToCopy": "Failed to copy: {arg0}",
+  "@failedToCopy": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "failedToDetect": "Failed to detect",
+  "failedToReadActiveConfigurationRefresh": "Failed to read active configuration, refresh it again.",
+  "failedToReadHostFingerprint": "Failed to read host fingerprint: {arg0}",
+  "@failedToReadHostFingerprint": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "failedToReadLogHistoryRefresh": "Failed to read log history, refresh it again.",
+  "failedToReadProfileRefreshIt": "Failed to read profile, refresh it again.",
+  "failedToReadSshList": "Failed to read SSH list: {arg0}",
+  "@failedToReadSshList": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "failedToUpdateCheckNetworkOr": "Failed to update. Check the network or download proxy settings. The current cache is still searchable.",
+  "failedToUpdateCheckNetworkOr2": "Failed to update. Check the network or download proxy settings. The database is not yet available.",
+  "fakeipAaaaaQueryForOpenDefault": "FakeIP: The A/AAAaA query for the open default rule returns to the virtual address and the domain name is more clearly associated; other queries are via DNS Financial.",
+  "fakeipCache": "FakeIP Cache",
+  "featureUnavailableInBackend": "This feature is not available on the connected backend",
+  "fetchingFailed": "Fetching failed",
+  "fieldValue": "{label}: {value}",
+  "@fieldValue": {
+    "placeholders": {
+      "label": {"type": "String"},
+      "value": {"type": "String"}
+    }
+  },
+  "fieldPathEGDataCountry": "field path, e. g. data. country; numbers are used under arrays such as data.0.location. Configure at least country or country_code.",
+  "fileWithSameNameAlreadyExists": "A file with the same name already exists. The original document will be covered after confirmation.",
+  "fillIn116IpAddresses": "Please fill in 1-16 IP addresses.",
+  "fillInAtLeastOneMatching": "Please fill in at least one matching value.",
+  "fillInDnsServerTagWhich": "Please fill in the DNS Server Tag, which cannot use the reserved FakeIP.",
+  "fillInDomainNameOrIp": "Please fill in the domain name or IP and select the DNS method.",
+  "fillInDomainNameOrSuffix": "Please fill in the domain name or suffix. The wildcards and URLs are not supported.",
+  "fillInGeoipAreaCodeE": "Fill in GeoIP area code, e. g. cn, private,us; do not add! Please use \"reverse matching\".",
+  "fillInHostIpOrUrl": "Please fill in the host, IP or URL of the corresponding protocol, without supporting documents, query parameters or segments.",
+  "fillInNameHostAddressUser": "Please fill in the name, host address, user name and select the supporting documentation.",
+  "fillInNameNotExceeding100": "Please fill in a name not exceeding 100 words and select the target node.",
+  "fillInOrSearchForGeosite": "Fill in or search for the GeoSite class name; geolocation-!cn! is part of the official class name, other exclusions please use the \"reverse matching\".",
+  "fillInPasswordOrPastePrivate": "Please fill in the password or paste the private key.",
+  "fillInPreciseDomainNameAnd": "Please fill in a precise domain name and do not support wildcards; internationalized domain names use Punycode.",
+  "fillInValidCheckoutLabelDo": "Please fill in a valid checkout label, do not support Block or reject.",
+  "fillInValidGeositeTag": "Please fill in the valid GeoSite tag.",
+  "fillOutGeositeClassNameFor": "Please fill out a GeoSite class name for each line.",
+  "fillsManagementPortNotMixedProxy": "Fills the management port, not the Mixed proxy. Addresses and Token are only used in the current session.",
+  "filter": "Filter",
+  "filterByProtocolNotSelectedOr": "Filter by protocol (not selected or all)",
+  "filterEnable": "Filter (active)",
+  "filterOnProtocol": "Filter by protocol",
+  "filterOnSubscription": "Filter by subscription",
+  "filterOnSubscriptionsNonSelectOr": "Filter on subscriptions (non-select or fully selected, including future new subscriptions)",
+  "filterRuleNumberInvalid": "The filter rule number is invalid.",
+  "filterRulesDeleted": "Filter rules are deleted.",
+  "filterRulesDisabled": "Filter rules are disabled.",
+  "filterRulesEnabled": "Filter rules are enabled.",
+  "filterRulesHaveBeenAdded": "Filter rules have been added.",
+  "filterRulesHaveBeenUpdated": "Filter rules have been updated.",
+  "filterRulesNoLongerExistRefresh": "Filter rules no longer exist. Please refresh and try again.",
+  "finalProfileDeSensitizationPreview": "Final Profile (De-sensitization Preview)",
+  "finalRules": "Final rules",
+  "finalStrategy": "Final strategy",
+  "findReplace": "Find Replace",
+  "findText": "Find Text",
+  "fingerprintToBeConfirmed": "Fingerprint to be confirmed.",
+  "fingerprintTrusted": "Fingerprint trusted.",
+  "firstTimeTrustingHostSFingerprints": "Trust a new host fingerprint",
+  "fixedDirectOutstationWithoutProxyNode": "Fixed DIRECT outbound. Bypasses proxies and is excluded from node filtering and automatic latency tests.",
+  "flashApiMandatory": "● Flash API is mandatory",
+  "flashApiPort": "Flash API Port",
+  "flashApiPortNotValid": "The Flash API port is not valid.",
+  "flashApiWithRunningCacheConfiguration": "Flash API with running cache configuration.",
+  "flashModeOnlyFillsOneValue": "Enter one value in quick mode.",
+  "flowExclusionSettingsSavedConfigurationWill": "Flow exclusion settings saved, configuration will be automatically updated",
+  "flowPreventionFailed": "Flow prevention failed: {arg0}.",
+  "@flowPreventionFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "flowUse": "Usage",
+  "follow": "Follow",
+  "following": "Following",
+  "followingNodesSharingFailedAndSuccessful": "The following nodes sharing failed, and successful links could be tried again or reproduced only:",
+  "forAccurateDomainNamesReturnTo": "For accurate domain names, return to fixed IPv4/IPv6, without requesting upstream DNS; take precedence over the normal DNS rules and FakeIP.",
+  "forExample203113024": "For example, 203.113.0/24, available space",
+  "forExampleGeolocationCn": "For example, geolocation-!cn",
+  "forExampleHomeJson": "For example: home.json",
+  "forExampleHongKongNodesStream": "For example, Hong Kong nodes, stream media nodes",
+  "forExampleOpenaiProxy": "For example: 🤖OpenAI proxy",
+  "format": "Format",
+  "formatDownload": "Format / Download",
+  "formatOfRuleSubscriptionInterfaceResponse": "The format of the rule-subscription interface response does not match.",
+  "formerEntrance": "{arg0} (former entrance)",
+  "@formerEntrance": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "friday": "Friday",
+  "fromNodesNodesAndProxyGroups": "From nodes, nodes and proxy groups",
+  "fromRulesManagementAndProxyGroup": "From the rules management and proxy group",
+  "fromRunningModeAndLocalListening": "From running mode and local listening settings",
+  "fullConfigurationContainsConnectionInformationAnd": "Full configuration contains connection information and the desktop is not shown.",
+  "fullDomainName": "Exact domain",
+  "generalSettings": "General",
+  "generateDefaultConfig": "Generate Default Configuration",
+  "generateDefaultConfiguration": "Generate default configuration?",
+  "generateFullConfiguration": "Generate full configuration",
+  "generateParameters": "Generate parameters",
+  "generateRandomAuthentication": "Generate Random Authentication",
+  "generateRandomCredentialsFailed": "Could not safely generate random credentials. Enter them manually.",
+  "generateReferenceRules": "Generate reference rules",
+  "generateReferenceRulesSimultaneously": "Generate reference rules simultaneously",
+  "generateShareCode": "Generate share code",
+  "generateToken": "Generate Token",
+  "generatedSuccessfulFailed": "Generated: {arg0} successful, {arg1} failed",
+  "@generatedSuccessfulFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "generating": "Generating…",
+  "generatingAndValidatingConfiguration": "Generating and validating configuration…",
+  "generatingSharedLinks": "Generating shared links: {arg0}/ {arg1}",
+  "@generatingSharedLinks": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "geoApi": "Geo API",
+  "geoAutomaticUpdatePlanNotValid": "The Geo automatic update plan is not valid.",
+  "geoDataSourceChangeUnconfirmed": "Could not confirm the source change. Showing the current backend source.",
+  "geoDataSourceCheckFailed": "Could not verify the Geo data source. No change was requested.",
+  "geoDataSourceSwitchFailedOriginal": "Geo Data source switch failed, original source retained.",
+  "geoDataSources": "Geo Data Sources",
+  "geoDataSourcesHaveBeenSwitched": "Geo data sources have been switched; please generate and apply configurations according to the original process.",
+  "geoDatabase": "Geo Database #{arg0}",
+  "@geoDatabase": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "geoDatabase2": "Geo Database",
+  "geoDatabaseHasBeenUpdated": "Geo database has been updated",
+  "geoDatabaseInterfaceDoesNotMatch": "The Geo database interface does not match the format.",
+  "geoDatabaseUpdateCompletedFailed": "Geo database update completed, {arg0} failed",
+  "@geoDatabaseUpdateCompletedFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "geoIpProvider": "GeoIP Provider",
+  "geoLookupFailed": "Could not look up Geo information. Try again.",
+  "geoQueryDidNotReturnAttribution": "Geo query did not return the attribution result.",
+  "geoQueryResults": "Geo Query Results . {arg0}",
+  "@geoQueryResults": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "geoRules": "GEO Rules",
+  "geoServiceNotAvailable": "Geo service is not available.",
+  "geoServices": "Geo Services",
+  "geoipHit": "GeoIP hit",
+  "geoipProcesserDeleted": "GeoIP Processer deleted.",
+  "geoipProcesserDisabled": "GeoIP Processer is disabled.",
+  "geoipProcesserEnabled": "GeoIP Processer enabled.",
+  "geoipProcesserSaved": "GeoIP Processer saved.",
+  "geoipProvider": "GeoIP Provider",
+  "geoipQuery": "GeoIP Query",
+  "geositeClassificationConvertedFromDatDatabase": "GeoSite classification is converted from DAT database to SRS for core streaming.",
+  "geositeDatabaseNotReady": "The GeoSite database is not ready.",
+  "geositeHit": "GeoSite hit",
+  "geositeQuery": "GeoSite Query",
+  "geositeRules": "GeoSite Rules",
+  "getBackUpToDate": "Restore the latest backup?",
+  "global": "Global",
+  "globalDirect": "Global Direct (built-in)",
+  "globalDirectBuiltIn": "Global Direct is a fixed built-in group",
+  "globalDirectLink": "Global Direct",
+  "globalSettings": "Global Settings",
+  "globalSettingsOrRulesNotRead": "Global settings or rules not read, cannot check references",
+  "goRegularExpression": "Go Regular Expression",
+  "goTo": "Go",
+  "goToDnsRules": "Go to DNS Rules",
+  "gotItJumpsFollowing": "Got it. {arg0} jumps. Following.",
+  "@gotItJumpsFollowing": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "gotSha256Fingerprints": "Got SHA-256 fingerprints.",
+  "group": "Group",
+  "groupMembersHaveBeenSwitchedAnd": "The group members have been switched, and the configuration file has not been modified.",
+  "groupNodes": "Node Groups",
+  "groupsThatMatchGeographicalUpdateAnd": "Groups that match the geographical update and complete the default backend policy; speed measurement will not be initiated from the desktop.",
+  "harmonizesUseOfNodeGroupsProxy": "Harmonizes the use of node groups, proxy groups for automatic URLtest and back-office health checks; speed check pages only use the addresses that are enabled here.",
+  "hasBeenRestoredAndSelectedWithout": "{arg0} has been restored and selected without reloading the core.",
+  "@hasBeenRestoredAndSelectedWithout": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "hasBeenSubmittedButResultsHave": "{arg0} has been submitted but the results have not been verified.",
+  "@hasBeenSubmittedButResultsHave": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "hidden": "Hidden",
+  "hideApiKeys": "Hide API Keys",
+  "hideIp": "Hide IP",
+  "hideOriginal": "Hide Original",
+  "hidePassword": "Hide Password",
+  "hideToken": "Hide Token",
+  "hidedLeaveEmptyToKeepOriginal": "Hided, leave empty to keep original expression",
+  "homeDirectory": "Home Directory",
+  "host": "Local machine",
+  "host2": "Host",
+  "hostAddress": "Host Address",
+  "hostFingerprintConfirmedAndReconnectable": "Host fingerprint confirmed and reconnectable.",
+  "hostFingerprintConfirmedExpiredAndRe": "Host fingerprint confirmed expired and please re-test.",
+  "hostFingerprintStatusHasChangedAnd": "Host fingerprint status has changed and please confirm it after retesting.",
+  "hostFingerprintTrustRemoved": "Host fingerprint trust removed.",
+  "hostFingerprintsHaveBeenRotatedRetest": "Host fingerprints have been rotated. Please retest them.",
+  "hostName": "Host Name",
+  "hostPrintsHaveChanged": "Host fingerprint changed",
+  "hostPrintsTrustedRetestThem": "Host prints are trusted. Please retest them.",
+  "hostSettingsNotValidCheckAddress": "Host settings are not valid. Check the address, port and connection path.",
+  "hostsMap": "Hosts Map",
+  "hostsMapAdded": "Hosts map added.",
+  "hostsMapDeleted": "Hosts map deleted.",
+  "hostsMapUpdated": "Hosts map updated.",
+  "hostsStaticMap": "Hosts Static Map",
+  "hoursMinutes": "{arg0} hours {arg1} minutes",
+  "@hoursMinutes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "httpHttpsUrl": "HTTP/HTTPS URL",
+  "httpSonksProxyAuthentication": "HTTP / SONKS proxy authentication . {arg0}",
+  "@httpSonksProxyAuthentication": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "httpsUrl": "HTTPS URL",
+  "iMWorkingOn": "In progress: {arg0}…",
+  "@iMWorkingOn": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "iP": "Exit IP",
+  "ifCertificateInvalidCheckPasswordPrivate": "If the certificate is invalid, check the password, private key or private key password.",
+  "ifYouCannotGetExportIp": "If the exit IP is unavailable, check that the embedded core is running and the active configuration includes this node.",
+  "importAndMerge": "Import and Merge",
+  "importData": "Import",
+  "importHost": "Import Host",
+  "importLocalSubscription": "Import Local Subscription",
+  "importName": "Entry name",
+  "importNodes": "Import Nodes",
+  "importRule": "Import Rule",
+  "importRuleSharingCode": "Import Rule Sharing Code",
+  "importSshHost": "Import SSH Host",
+  "importedNodesToManualNodesLibrary": "Imported {arg0} nodes to manual nodes library. {arg1}",
+  "@importedNodesToManualNodesLibrary": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "importedSshHostsTestConnectionAnd": "Imported {arg0} SSH hosts. {arg1} Test each connection and verify the host fingerprint.",
+  "@importedSshHostsTestConnectionAnd": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "importing": "Importing…",
+  "importsUpdateRulesByNameAdd": "Imports update the rules by name, add missing rules, and retain other existing rules. The share code does not contain nodes, groups or rules subscriptions. The import also updates the final policy, saves only as drafts, and does not reload configurations.",
+  "inProgress": "In progress: {arg0}",
+  "@inProgress": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "inbound": "Inbound",
+  "inboundMode": "Inbound Mode",
+  "includeAllNodesAtEntranceAnd": "Include group entries and all matching nodes",
+  "includeKeywords": "Include keywords",
+  "includeOnlyNodeGroupEntrances": "Include group entries only",
+  "installLog": "Install Log",
+  "installationFailed": "Installation Failed",
+  "installing": "Installing",
+  "interfaceExclusionAlsoBypassesIpCidr": "Interface exclusion also bypasses IP/CIDR device binding, DNS taking over the device, and permanent blocking; MAC device rules cannot be excluded with interfaces or sources. Stop the core before modifying the interface to exclude. The device binding allows a direct connection to the local network (except FakeIP), but does not allow outer network targets, domain names or overlapping sources to be excluded.",
+  "interfacePathNotValid": "The interface path is not valid.",
+  "interfacesExcludeUnsavedChangesAndMust": "Interfaces exclude unsaved changes and must stop the core first.",
+  "internal": " (built-in)",
+  "internal2": "Built-in",
+  "internalDnsServers": "Internal DNS Servers",
+  "interrupt": "Interrupt",
+  "invalidHidden": "Invalid (hidden)",
+  "invalidSubscriptionId": "Invalid subscription ID.",
+  "ipAddress": "IP Address",
+  "ipAddressCopied": "IP address copied.",
+  "ipForEntryAndExit": "IP for entry and exit",
+  "ipHidden": "IP Hidden",
+  "ipLiterally": "IP literal",
+  "ipQueryParametersName": "IP Query Parameters Name",
+  "ipReturnPolicy": "IP Return Policy",
+  "ipv4AddressPool": "IPv4 Address Pool",
+  "ipv6AddressPool": "IPv6 Address Pool",
+  "itNotPossibleToReadInstallation": "It is not possible to read the installation progress for the time being and will continue to read.",
+  "itNotPossibleToReadRemote": "It is not possible to read remote monitoring for the time being.",
+  "itemDoubleClickToOpenDirectory": "Item {arg0} . Double-click to open directory or text",
+  "@itemDoubleClickToOpenDirectory": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "items": "{arg0} items",
+  "@items": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "jsonFieldMap": "JSON Field Map",
+  "jump": "Hop",
+  "keepEmptyOriginalAddress": "Leave blank to keep the current address",
+  "keepEmptyOriginalLink": "Leave blank to keep the current link",
+  "keepOriginalAddressChangedAfterClosing": "Keep the original address;changed after closing hidden",
+  "keepOriginalEntry": "Keep the original entry",
+  "keepUndetectedOriginalValue": "Keep undetected original value",
+  "keepsAllocatedFakeipMapAfterRestart": "Keeps the allocated FakeIP map after restart.",
+  "keepsOldFakeipMapForCache": "Keeps the old FakeIP map for the cache transition, but no more allocation to the new query. The real address query still selects the DNS outstation based on configuration.",
+  "keepsSingBoxInternalTimeAccurate": "Keeps sing-box internal time accurate and the Reality, VLESS-XTLS and TLS validation scenes are recommended to be opened.",
+  "kernelBypassingBypass": "kernel bypassing bypass",
+  "keyType": "Key type: {arg0}",
+  "@keyType": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "keyWordExcludedAndSubsequentlyIncluded": "The key word is excluded and subsequently included in the key word at random.",
+  "keywordsCannotContainConnectionAddressOr": "Keywords cannot contain a connection address or supporting documents.",
+  "languageName": "English",
+  "languageSaveFailed": "Could not save the display language.",
+  "languageSetting": "Display language",
+  "simplifiedMotion": "Simplified motion",
+  "simplifiedMotionHelp": "Turn off decorative motion on the dashboard and navigation while keeping live data. The system’s reduced-motion setting always applies.",
+  "simplifiedMotionSaveFailed": "Could not save the motion setting.",
+  "languageSystem": "Follow system",
+  "lastSync": "Last Sync",
+  "lastUpdateFailed": "Last update failed",
+  "lastUpdateInstallationFailed": "The last update could not be installed. See the WebUI for details.",
+  "lastingCompleteDnsCache": "Lasting complete DNS cache",
+  "latest": "Latest · ",
+  "latestBackupHasChangedAndNo": "The latest backup has changed and no recovery has been implemented. Please recheck.",
+  "latestMatchingResultsWereNotRead": "The latest matching results were not read.",
+  "latestPackageLacksValidSha256": "The latest package lacks a valid SHA-256 and the online installation is prohibited",
+  "latestReleaseNotMarkedAsEmbedded": "The latest release is not marked as an embedded core package, and online installation is prohibited",
+  "latestRequest": "Recent connections",
+  "latestVersion": "Latest version",
+  "leaveEmpty": "Leave empty",
+  "leaveEmptyOnUrlIncludingIp": "Leave empty on URL including '{'ip'}'",
+  "leaveIt": "Leave blank",
+  "leaveSpaceAndDonTSend": "Leave space and don''t send Token",
+  "likeApiExampleCom": "Like api.example.com",
+  "likePravate": "Like Pravate.",
+  "linuxNetworkTakeover": "Linux Network Takeover",
+  "listOfNodes": "List of Nodes ({arg0})",
+  "@listOfNodes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "listenToAddress": "Listen address",
+  "listeningPortOccupiedOrPortalStill": "The listen port is already in use, or an SSH host still uses this entry.",
+  "loading": "Loading…",
+  "loadingConfigurationToGenerateParametersFrom": "Loading configuration to generate parameters from backend…",
+  "loadingSettings": "Loading settings...",
+  "local": "Local",
+  "localAckwrapApiUnavailable": "Could not connect to the local Ackwrap API.",
+  "localDnsNotTakenOver": "The current instance has not taken over local DNS",
+  "localImport": "Local Import",
+  "localManualImportSourceCannotBe": "Local manual import source cannot be edited, synchronized or deleted.",
+  "localNodeEmpty": "Local nodes cleared.",
+  "localNodeSource": "Local Node Source",
+  "localNodeSourceCannotBeEdited": "Local node source cannot be edited",
+  "localNodeSourceDoesNotNeed": "Local node source does not need sync",
+  "localPingBypassHelp": "With TUN, send IPv4 and IPv6 ping to real IPs directly. FakeIP addresses are excluded.",
+  "localSubscription": "Local Subscription",
+  "localTunDnsUnverified": "Could not verify local TUN DNS",
+  "localTunDnsVerified": "Local TUN DNS configuration verified",
+  "localTunMixedHelp": "Mixed provides an HTTP/SOCKS proxy only for apps that connect to it explicitly. TUN can capture local traffic according to the active configuration.",
+  "@@locale": "en",
+  "logLevel": "Log Level",
+  "logSource": "Log Source",
+  "loginUsersAndSessions": "Login users and sessions",
+  "logs": "Logs",
+  "logsHaveBeenCleared": "{arg0} logs have been cleared.",
+  "@logsHaveBeenCleared": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "logsUnavailable": "Logs are temporarily unavailable.",
+  "lookingForClasses": "Looking for Classes…",
+  "loyalsoldierClassificationHasBeenLoaded": "The Loyalsoldier classification has been loaded;",
+  "loyalsoldierClassificationHasBeenLoadedSagernet": "The Loyalsoldier classification has been loaded; SagerNet return classification is not yet available.",
+  "loyalsoldierLacksThisClassificationAndHas": "Loyalsoldier lacks this classification and has returned to SagerNet with the same name.",
+  "loyalsoldierPriorityListContainsMissingCategories": "Loyalsoldier priority; list contains missing categories of SagerNet refunds",
+  "macOsPfRequiresStaticUpstream": "macOS uses PF for filtering. Configure the upstream proxy with a fixed IP address and port.",
+  "macosNetworkTakeover": "macOS Network Takeover",
+  "mainframeFingerprintsCouldNotBeRead": "The connection was blocked because the host fingerprint could not be read.",
+  "makeSureItSEmpty": "Confirm Clear",
+  "manageAddresses": "Management address",
+  "manageLocalNetwork": "Manage TUN and network settings on the computer running Ackwrap.",
+  "manageOpenWrtNetwork": "Manage transparent proxying and DNS takeover on the router. System firewall rules are managed in LuCI.",
+  "managePreferred": "Manage Preferred",
+  "manageSubscriptionsNodesGroupingRulesDns": "Manage subscriptions, nodes, grouping, rules, DNS, configuration and core run through MCP.",
+  "management": "Management",
+  "managementInterfaceNotValidForCall": "The management interface is not valid for the call or parameter.",
+  "managesExternalSubscriptionSourcesForSubscriptions": "Manages external subscription sources for subscriptions to synchronous nodes from third parties",
+  "managesPostSubscriptionNodesAndControls": "Manages the post-subscription nodes and controls participation in follow-up configuration generation.",
+  "managesSavedSshHostsAndConnections": "Manages saved SSH hosts and connections through the MCP client.",
+  "manual": "Manual",
+  "manualNodeSelectionSelected": "Manual Node Selection ({arg0} selected)",
+  "@manualNodeSelectionSelected": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "manualNodes": " · {arg0} manual nodes",
+  "@manualNodes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "manualSelection": "Manual Selection",
+  "manualSwitch": "Manual Switch",
+  "markPreferred": "Mark Preferred",
+  "match": "Match",
+  "matchNode": "Matching nodes",
+  "matchType": "Match Type",
+  "matchValue": "Match Value",
+  "matchingConditions": "Matching Conditions",
+  "matchingTypeForArticleConditionsInvalid": "The matching type for Article {arg0} conditions is invalid.",
+  "@matchingTypeForArticleConditionsInvalid": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "matchingValueCannotBeEmptyNor": "The matching value cannot be empty, nor can it contain a top-end blank.",
+  "maximizeRestore": "Maximize / restore",
+  "maximumNumberOfSshSessionsHas": "The maximum number of SSH sessions has been reached, please close the other sessions first.",
+  "maximumOfSshHostsSharedOn": "A maximum of {arg0} SSH hosts are shared on a single basis.",
+  "@maximumOfSshHostsSharedOn": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpConfiguration": "MCP Configuration",
+  "mcpConfigurationSaved": "MCP Configuration Saved",
+  "mcpToken": "MCP Token?",
+  "members": "{arg0} • {arg1} members {arg2}",
+  "@members": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "memory": "Memory {arg0} / {arg1}",
+  "@memory": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "memoryOccupancy": "Memory usage",
+  "menuAction": "{action} {menu}",
+  "@menuAction": {
+    "placeholders": {
+      "action": {"type": "String"},
+      "menu": {"type": "String"}
+    }
+  },
+  "minimize": "Minimize",
+  "minutes": "{arg0} minutes",
+  "@minutes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "missingCategoryAutomaticallyReturnsSagernetToggles": "The missing category automatically returns SagerNet, toggles failed to retain the original source.",
+  "mixedAuthSaveUnconfirmed": "Could not confirm that Mixed authentication was saved. Reload and verify before editing again.",
+  "mixedAuthentication": "Mixed Authentication",
+  "mixedAuthenticationHasBeenSavedAnd": "The Mixed authentication has been saved and read back.",
+  "mixedAuthenticationReadbackMismatch": "The saved Mixed authentication settings did not match the requested values.",
+  "mixedListeningAddress": "Mixed Listening Address",
+  "mixedListeningPort": "Mixed Listening Port",
+  "mixedMatchingConditions": "Mixed Matching Conditions",
+  "mixedNotIncludedInCurrentSite": "Mixed is not included in the current site",
+  "mixedPort": "Mixed Port",
+  "mixedPortMustBeBetween1": "The Mixed port must be between 1 and 65535.",
+  "mixedProxyAddressHasBeenCopied": "The Mixed proxy address has been copied.",
+  "mixedProxyAuthentication": "Mixed proxy authentication",
+  "mixedRules": "Mixed rules",
+  "modeCanBeChangedOnlyAfter": "The mode can be changed only after confirmation that the core has stopped.",
+  "modeCanBeModifiedWhenCore": "Mode can be modified when core is stopped",
+  "modeInvalid": "Mode is invalid.",
+  "modeSettings": "Mode Settings",
+  "modifyTrafficToPreventLeakageVia": "Please modify the traffic to prevent leakage via your current management address.",
+  "modularConfigurationPreview": "Modular Configuration Preview",
+  "monday": "Monday",
+  "monitorNotAvailable": "Monitor is not available",
+  "monthly": "Monthly",
+  "monthlyTrafficUsed": "Traffic Used This Month",
+  "more": "More",
+  "moreCoreActions": "More core actions",
+  "moveDnsUdp": "Move DNS UDP",
+  "moveDown": "Move Down",
+  "moveUp": "Move Up",
+  "name": "Name",
+  "name2": "Name: {arg0}",
+  "@name2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nameAddress": "Name / Address",
+  "nameAlreadyExistsChangeName": "name already exists. Please change the name.",
+  "nameOfCertificate": "Credential name",
+  "nameOfThisMachineMustBe": "The name of this machine must be within 128 characters and cannot contain line breaks.",
+  "nameOrRuleSetChangeName": "Name or rule set, change the name or Tag to the existing entry.",
+  "nameStatus": "Name / Status",
+  "network": "Network",
+  "networkAndFirewall": "Network & Firewall",
+  "networkChangedBeforeSave": "The current network state does not allow this change. Cancel and verify the network status again.",
+  "networkInterface": "Network Interface",
+  "networkNotVerified": "Unverified. Refresh network status to check again.",
+  "networkRestoration": "Network restoration",
+  "networkStateHasChangedOrCannot": "The network state has changed or cannot be verified, and has not been submitted. Please refresh and restart.",
+  "networkTakeover": "Network Takeover",
+  "networkTypeOnlySupportsTcpOr": "Network type only supports tcp or udp.",
+  "networkWhos": "Network / WHOS",
+  "newDirectory": "New Directory",
+  "newDnsRule": "New DNS Rule",
+  "newDnsServer": "New DNS Server",
+  "newFile": "New File",
+  "newRule": "New Rule",
+  "newRuleSubscription": "New Rule Subscription",
+  "newServer": "New Server",
+  "newSshDocument": "New SSH Document",
+  "newSubscription": "New Subscription",
+  "newSyncResultUnavailable": "No new sync result yet. Refresh the status to check again.",
+  "newVersionFound": "New version found",
+  "newVersionFoundCanBeAutomatically": "An automatic update is available.",
+  "nextPage": "Next page",
+  "nextSubscriptionExpiry": "Next Subscription Expiry",
+  "night": "Night",
+  "noAccelerationContinent": "Direct (no mirror)",
+  "noActiveConnectionForMoment": "No active connection for the moment",
+  "noAddressSet": "No address set",
+  "noAuthentication": "No authentication",
+  "noConfigBackups": "No configuration backups yet.",
+  "noConfiguration": "No Configuration",
+  "noConfigurationFileCurrentlyAvailableStart": "No configuration file is currently available. Please start when the configuration is generated.",
+  "noConfigurationPreviewAvailable": "No configuration preview available",
+  "noConnectionMatching": "No connection matching",
+  "noConnectivityAddressAvailable": "No connectivity address available",
+  "noDataAvailable": "No data available",
+  "noDeviceMatchingValue": "No device matching value",
+  "noDnsRulesAvailable": "No DNS rules available",
+  "noDnsServerAvailable": "No DNS server available",
+  "noDnsSortingResultsConfirmedRefresh": "No DNS sorting results confirmed, please refresh and check.",
+  "noDnsWritingConfirmedRefreshAfter": "No DNS writing confirmed, please refresh after checking configuration.",
+  "noEmojiMatchesCanBeEntered": "No emoji matches, can be entered by custom below",
+  "noEntryAvailableButItCan": "No entries available. Add one under Node Entries.",
+  "noExportIpObtained": "Exit IP unavailable",
+  "noFilterRulesAvailable": "No filter rules available",
+  "noFlowMatching": "Unmatched traffic",
+  "noJumps": "No. {arg0} jumps.",
+  "@noJumps": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "noLocalServiceConnected": "No local service connected",
+  "noLogMatching": "No matching log entries.",
+  "noLogMatchingCurrentLevel": "No log matching current level",
+  "noManagementAddressSet": "No management address set",
+  "noMatch": "No match conditions",
+  "noMatchToSshHost": "No match to SSH host.",
+  "noMatchesYet": "No matches yet.",
+  "noMatchingClassificationFound": "No matching classification found",
+  "noMatchingNodeWasFound": "No matching node was found.",
+  "noMatchingValue": "No matching value",
+  "noNeedToParse": "No need to parse",
+  "noNewPrivateKeyPastedKeep": "No new private key pasted, keep the original",
+  "noNodeEntryAvailableAndTarget": "No node entry is available, and the target node can be assigned to the Mixed port.",
+  "noNodeGroupSelectedToBe": "No node group is selected to be deleted.",
+  "noNodeMatched": "No matching nodes",
+  "noNodeMatched2": "No matching nodes",
+  "noNodeSelected": "No node selected",
+  "noNodesAvailable": "No nodes are available.",
+  "noPreciseGeositeTagFound": "No precise GeoSite tag found.",
+  "noProxyGroupCurrentlyConfigured": "No proxy group currently configured",
+  "noProxyGroupMatches": "No proxy group matches.",
+  "noProxyGroupMatching": "No proxy group matching",
+  "noRealIpException": "No real IP exception",
+  "noRecentConnection": "No recent connection",
+  "noRulesForSubscriptions": "No rule subscriptions yet",
+  "noSavedResultsConfirmedCheckFile": "No saved results are confirmed. Please check the file list and regenerate the check and try again.",
+  "noStatisticsForOriginalFilters": "No statistics for original filters",
+  "noSubscriptionsAtPresent": "No subscriptions at present",
+  "noSubscriptionsAvailable": "No subscriptions are available.",
+  "noUpdateSettingsToSave": "No update settings to save.",
+  "noValidNodeGroupMatching": "No valid node group matching",
+  "noWayOutOfIt": "No routing rules yet",
+  "nodeAddressParsing": "Node Address Parsing",
+  "nodeBatchOperationRespondedInIncorrect": "The node batch operation responded in an incorrect format.",
+  "nodeBreakArgumentInvalid": "Node break argument is invalid.",
+  "nodeDetails": "Node Details",
+  "nodeDiagnosticResponseFormatWasWrong": "The node diagnostic response format was wrong.",
+  "nodeDisabled": "Node disabled.",
+  "nodeDoesNotExistOrNot": "Node does not exist or is not loaded. Please update the list and check the activity configuration.",
+  "nodeDoesNotExistTryAgain": "Node does not exist. Try again after refreshing the list.",
+  "nodeEnabled": "Node enabled.",
+  "nodeEntrance": "Node entry · {arg0}",
+  "@nodeEntrance": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeEntrance2": "Node entry #{arg0}",
+  "@nodeEntrance2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeEntranceCanBeManagedBy": "Connect to the local service to manage node entries.",
+  "nodeEntranceCreated": "Node entry created.",
+  "nodeEntranceDeleted": "Node entry deleted.",
+  "nodeEntranceNotAvailable": "Node entry unavailable",
+  "nodeEntranceNotAvailableCheckEntrance": "Node entry unavailable. Check the entry and target node.",
+  "nodeEntranceResponseFormatNotSupported": "The node entry response format is unsupported.",
+  "nodeEntranceSettingsNotValidCheck": "Invalid node entry settings. Check the target node, listen address, and authentication.",
+  "nodeEntranceUpdated": "Node entry updated.",
+  "nodeEntrancesCannotBeAppliedTo": "The core could not apply the node entry. Check the port and refresh the list.",
+  "nodeEntrancesNoLongerExistUpdate": "The node entry no longer exists. Refresh the list.",
+  "nodeEntries": "Node Entries",
+  "nodeEntryAuthenticationFailed": "Node entry authentication failed.",
+  "nodeEntryHostConnectionFailed": "Could not connect to the host through the node entry.",
+  "nodeFilter": "Node Filter",
+  "nodeFilterOrPageBreakParameters": "Node filter or page break parameters are invalid.",
+  "nodeFilterRuleInvalid": "Node filter rule is invalid.",
+  "nodeFilterRulesRespondInIncorrect": "The node filter rules respond in an incorrect format.",
+  "nodeFilteringRules": "Node Filtering Rules",
+  "nodeGroupCreated": "Node group created.",
+  "nodeGroupDeleted": "Node group deleted.",
+  "nodeGroupDetails": "Node group details: {arg0}",
+  "@nodeGroupDetails": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeGroupFilterRangeNotValid": "The node group filter range is not valid.",
+  "nodeGroupName": "Node Group Name",
+  "nodeGroupNameAlreadyExists": "Node group name already exists.",
+  "nodeGroupNameOrFilterCondition": "Node group name or filter condition is invalid.",
+  "nodeGroupSynchronized": "Node group synchronized.",
+  "nodeGroupType": "Node Group Type",
+  "nodeGroupUpdated": "Node group updated.",
+  "nodeGroupingRespondedInIncorrectFormat": "The node grouping responded in an incorrect format.",
+  "nodeIp": "Node IP",
+  "nodeLatencyTestFailed": "Could not complete the node latency test. Refresh and try again.",
+  "nodeList": "Node List",
+  "nodeName": "Node Name",
+  "nodeNoLongerExists": "Node no longer exists",
+  "nodeNumberInvalid": "Node number is invalid.",
+  "nodePreview": "Node Preview",
+  "nodePriorityRemoved": "Node priority removed.",
+  "nodeReadingFailed": "Node reading failed: {arg0}",
+  "@nodeReadingFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeSelectedManuallyAndPriorityGiven": "Node is selected manually and priority is given, and the following dynamic filter conditions are not matched",
+  "nodeSource": "Node Source",
+  "nodeSpeed": "Node Latency Test",
+  "nodeUid": "UID: {uid}",
+  "@nodeUid": {
+    "placeholders": {
+      "uid": {
+        "type": "String"
+      }
+    }
+  },
+  "nodeSpeedMeasurementExecutedByBack": "Node speed measurement (executed by the back end of the machine)",
+  "nodes": "Nodes",
+  "nodes2": "Node count",
+  "nodesHaveBeenDeleted": "{arg0} nodes have been deleted.",
+  "@nodesHaveBeenDeleted": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nodesHaveBeenPrioritized": "Nodes have been prioritized.",
+  "nodesIdentified": "{arg0} nodes identified",
+  "@nodesIdentified": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "nonPreferred": "Non-preferred",
+  "none": "None",
+  "normal": "Normal",
+  "notAvailable": "{arg0} (not available)",
+  "@notAvailable": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "notAvailable2": "(not available)",
+  "notAvailable3": "Not available",
+  "notAvailable4": "No subscriptions available",
+  "notAvailable5": "Not available",
+  "notAvailableForTimeBeing": "No protocols available",
+  "notAvailableHostsStaticMap": "Not available Hosts static map",
+  "notAvailableOnline": "Not available online",
+  "notConnected": "Not connected",
+  "notDetected": "Not detected",
+  "notEnabled": "Not enabled",
+  "notInstalled": "Not installed",
+  "notLoaded": "Not loaded",
+  "notParsedToIpAddress": "Not parsed to IP address",
+  "notReady": "Not ready",
+  "notRunning": "Not running",
+  "notTested": "Not tested",
+  "notUpdated": "Not updated",
+  "notYet": "No {arg0} yet",
+  "@notYet": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "notYet2": "Not yet",
+  "notYetInspected": "Not yet inspected",
+  "ntpServer": "NTP Server",
+  "ntpSettingsNotValid": "NTP settings are not valid.",
+  "ntpSettingsSavedAndUsedNext": "The NTP settings are saved and are used next time the configuration is generated.",
+  "ntpTimeSync": "NTP Time Sync",
+  "numberOfLogsMustBeBetween": "The number of logs must be between 1 and 1,000.",
+  "objective": "Destination",
+  "objectiveIpCidr": "Objective IP/CIDR",
+  "ofTheseHaveBeenConvertedTo": "Of these, {arg0} have been converted to direct.",
+  "@ofTheseHaveBeenConvertedTo": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "okgNotFoundCannotAutomaticallyInstall": "Automatic installation requires opkg.",
+  "oldEdition": "Old edition",
+  "oldTokenAfterReplacementDisabledImmediately": "The old Token after replacement is disabled immediately, and the connected client needs to update the configuration.",
+  "oldVersionFakeipDoesNotParticipate": "Old version FakeIP does not participate in sorting",
+  "oneConditionHitsItCreatedWith": "One condition hits; it is created with multiple adjacent rules, by type.",
+  "oneGeositeClassNamePerRow": "One GeoSite class name per row; changes to GeoSite-* rule_set when generating configurations.",
+  "oneGoRegularExpressionPerRow": "One Go regular expression per row, which is verified when the configuration is generated.",
+  "oneIpv4OrIpv6UpTo": "One IPv4 or IPv6, up to 16 in each row; it can also be separated by commas.",
+  "oneNameForEachRowE": "One name for each row, e.g. dns, tls, quic.",
+  "oneNetworkTypePerRowTcp": "One network type per row: tcp or udp.",
+  "oneUppercaseDnsQueryTypeOr": "One uppercase DNS query type or type number for each row.",
+  "oneValuePerRow": "One value per row.",
+  "oneValuePerRowSavesEmpty": "One value per row, saves empty lines and repeats entries automatically.",
+  "only50NodesBeforePreview": "Only 50 nodes before the preview.",
+  "onlyChangesMatchingConditionsAndRule": "Only changes matching conditions and rule states; names, stops and proxy policies are retained.",
+  "onlyContentOfSupportedAndDe": "Only the content of the supported and de-sensitive rules is shown, and the excessive length of the content has been omitted.",
+  "onlyFillInAreaCodesE": "Only fill in area codes (e.g. cn), exclude using \" reverse matching \" .",
+  "onlyFillsInOneClashMode": "Only fills in one Clash mode, leaving empty defaults to rile.",
+  "onlyFullUrlSupportPathFor": "Only the full URL support path for HTTPS/H3.",
+  "onlyLatestBackupOfServiceEnd": "Only the latest backup of the service end can be used for recovery. The list does not show the configuration.",
+  "onlyMostRecentConnectionsObservedOn": "Only the most recent {arg0} connections observed on this page are recorded.",
+  "@onlyMostRecentConnectionsObservedOn": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "onlyNormalFilesCanBeSaved": "Only normal files can be saved, and no directory or link can be replaced.",
+  "onlyOneMatchingValueCanBe": "Only one matching value can be filled out for each condition.",
+  "openWrtNetworkAndFirewall": "OpenWrt Network and Firewall",
+  "openWrtPingBypassHelp": "With TUN, send IPv4 and IPv6 ping to real IPs directly. Device rules take priority. FakeIP addresses are excluded.",
+  "openWrtTunMixedHelp": "Mixed provides an HTTP/SOCKS proxy without taking over LAN traffic. The core manages TUN auto-redirect rules using the active configuration.",
+  "openwrtIpkOfLatestVersionMissing": "OpenWrt IPK of the latest version missing the current structure",
+  "openwrtSTunAutomaticallyReorientedPrefers": "OpenWrt''s TUN automatically reoriented, prefers to bypass the agent only if the target remains IP and the condition is determined; GeoSite/ domain name relies on the DNS map already exists.",
+  "operation": "Actions",
+  "operation2": "Operation {arg0}",
+  "@operation2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "operationNotCompleteRefreshAndTry": "The operation is not complete. Please refresh and try again.",
+  "operatorOrganization": "Operator / Organization",
+  "optional": "Optional",
+  "or": " or ",
+  "orderOfRulesHasBeenKept": "The order of the rules has been kept as a draft and has not yet entered into force.",
+  "orderOfRulesOrFixedEntries": "The order of rules or fixed entries has been changed. Check the list.",
+  "organisation": "Contains",
+  "originalContents": "Original Contents",
+  "originalNoteHiddenItLeftBlank": "The original note is hidden; it is left blank.",
+  "originalValueHiddenLeavingEmpty": "original value hidden; leaving empty.",
+  "otherConditions": "Other conditions",
+  "otherConnectionStatusExists": "Other connection status exists",
+  "otherFunctions": "Other functions",
+  "otherTypes": "Other types",
+  "outboundsAndProxyGroups": "Outbounds / Proxy Groups",
+  "outstationPolicy": "Outbound Policy",
+  "overwriteAndSelect": "Overwrite and select",
+  "overwriteFiles": "Overwrite {arg0} files?",
+  "@overwriteFiles": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "pageIndex": "Page {page} of {pages}",
+  "@pageIndex": {
+    "placeholders": {
+      "page": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "pages": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pageRange": "Showing {first}–{last} of {total}",
+  "@pageRange": {
+    "placeholders": {
+      "first": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "last": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "parentDirectory": "Parent Directory",
+  "parsing": "Parsing…",
+  "parsingAddresses": "Parsing Addresses",
+  "parsingJson": "Parsing JSON",
+  "partialAutomaticGroupingNotComplete": "Partial automatic grouping is not complete.",
+  "partiallyInstalledLogHiddenViewFull": "Some installation log lines are hidden. View the full log in the WebUI.",
+  "password": "Password",
+  "passwordForEntrance": "Entry password",
+  "passwordMustBeSingleLineText": "The password must be a single line text with no more than 128 characters.",
+  "paste": "Paste",
+  "pasteBase64RuleSharingCode": "Paste Base64 Rule Sharing Code",
+  "pasteContentsOriginalsHidden": "Paste contents, originals hidden.",
+  "pastePrivateKeys": "Private key pasted",
+  "pastePrivateKeys2": "Paste Private Keys",
+  "pastePrivateKeysFromClipboard": "Paste private keys from the clipboard",
+  "pasteRuleSharingCode": "Please paste the rule sharing code.",
+  "pasteShareCodeStartingWithAckwrap": "Paste the share code starting with ackwrap-SSH-v1.",
+  "pasteUriClashYamlSingBox": "Paste URI / Clash YaML / sing-box JSON",
+  "pathParametersForManagingInterfaceNot": "The path parameters for managing the interface are not valid.",
+  "perDay": "{arg0} per day",
+  "@perDay": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "perMonth": "{arg0} per month {arg1}",
+  "@perMonth": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "perWeek": "{arg0}/{arg1} per week",
+  "@perWeek": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "perWeek2": "{arg0} {arg1} per week",
+  "@perWeek2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "placeOfBelongingNotCurrentlyAvailable": "IP location unavailable.",
+  "policy": "Policy",
+  "policyGroupOrNodeNameInvalid": "The policy group or node name is invalid.",
+  "port": "Port",
+  "preferred": "Preferred",
+  "preferredStatus": "Preferred Status",
+  "prepareToStartTracking": "Preparing trace…",
+  "preset": "Preset {arg0}",
+  "@preset": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "presetReadingFailedButStillSelf": "The preset reading failed, but is still self-defined.",
+  "presetTemplates": "Preset Templates",
+  "preview": "Preview JSON",
+  "previewFinalProfile": "Preview Final Profile",
+  "previewing": "Previewing…",
+  "previousOperationHasNotBeenCompleted": "The previous operation has not been completed.",
+  "previousPage": "Previous page",
+  "privateKey": "Private Key",
+  "privateKeyPassword": "Private key password",
+  "processName": "Process Name",
+  "processingDeletion": "Processing deletion…",
+  "processingSftpOperations": "Processing SFTP operations…",
+  "processingSshOperations": "Processing SSH operations",
+  "protectionPausedAfterManualStop": "The core was stopped manually. Protection resumes on the next start.",
+  "provideEffectiveSshSessionToToken": "Please provide an effective SSH session to Token.",
+  "proxyAgent": "proxy - Agent",
+  "proxyDnsFinancialUsedForReal": "Proxy DNS Financial is used for real queries of unattended DNS rules under rules or global proxy mode. A remote Server that does not set proxy detour will be sent by Ackwrap under proxly.",
+  "proxyDownload": "Proxy Download",
+  "proxyEntrance": "Proxy entry",
+  "proxyGroupHasBeenUpdatedRe": "The proxy group has been updated. Please re-select the member.",
+  "proxyGroupNotAvailable": "Proxy groups unavailable",
+  "proxyGroups": "Proxy Groups",
+  "proxyLinkCopied": "Proxy link copied.",
+  "proxyMode": "Proxy Mode",
+  "proxyPolicyOrBindingHasChanged": "The proxy policy or binding has changed. Please open the window again after closing.",
+  "proxyPort": "Proxy Port",
+  "proxyRouteAndEquipmentRules": "Proxy route and equipment rules",
+  "proxyStrategy": "Proxy (Strategy)",
+  "proxyStrategyHasBeenRetainedAs": "The proxy strategy has been retained as a draft and has not yet entered into force.",
+  "publicKeyFingerprints": "Public Key Fingerprints",
+  "queries": "Searching…",
+  "query": "Searching…",
+  "query2": "Search",
+  "queryType": "Query type",
+  "queryAttribution": "Query attribution",
+  "queryFailedCheckDatabaseOrTry": "Query failed. Please check the database or try again after entering it.",
+  "queryTarget": "Query target",
+  "queryUsesSagernetRegressionClassification": "Query uses SagerNet regression classification.",
+  "queryWillSendExportIpTo": "The backend sends this exit IP to the selected Geo service.",
+  "quickConfigurationFailedRefreshExistingGroup": "Quick configuration failed, please refresh the existing group after retrying.",
+  "quickShell": "Quick Shell",
+  "quotedByDnsRules": "Quoted by DNS Rules",
+  "quotedRulesHaveBeenCreatedAnd": "Quoted rules have been created and have not yet entered into force.",
+  "quotingRulesAlreadyExist": "A rule already references this rule set.",
+  "quotingRulesAndProxyStrategiesHave": "Quoting rules and proxy strategies have been kept as drafts and have not yet entered into force.",
+  "randomGeneration": "Random Generation",
+  "readBackendUpdateStatusFailed": "Could not load backend update status.",
+  "readClipboardFailed": "Could not read the clipboard.",
+  "readConfigGenerationOptionsFailed": "Could not load configuration generation options. Refresh and try again.",
+  "readEnabledNodesFailed": "Could not load enabled nodes.",
+  "readExperimentalSettingsFailed": "Could not load experimental settings. Try again.",
+  "readFilterCountsFailed": "Could not load the latest filter counts.",
+  "readGeoDatabaseStatusFailed": "Could not load Geo database status.",
+  "readGeoProvidersFailed": "Could not load the list of Geo providers.",
+  "readGeoSitePageFailed": "Could not load GeoSite entries on this page. Showing the previous results.",
+  "readLatestNodeGroupsFailed": "Could not load the latest node groups.",
+  "readLatestSubscriptionsFailed": "Could not load the latest subscriptions. Showing the previous results.",
+  "readLogOrRefreshItAgain": "Read the log or refresh it again.",
+  "readMcpSettingsFailed": "Could not load MCP settings.",
+  "readNodeFiltersFailed": "Could not load node filter rules.",
+  "readNodeGroupDetailsFailed": "Could not load node group details.",
+  "readNodesFailed": "Could not load nodes.",
+  "readOnly": "Read-only",
+  "readOnlyKeepOriginalValueWhile": "Read-only, keep the original value while saving",
+  "readProtocolAndSubscriptionFiltersFailed": "Could not load protocol and subscription filters.",
+  "readProxyGroupFailedRefreshRetry": "Read proxy group failed, please refresh the retry.",
+  "readRemoteSurveillanceTimeout": "Reading remote metrics timed out.",
+  "readReplacementModeFailedRefreshRetry": "Read replacement mode failed, please refresh the retry.",
+  "readRestartScheduleFailed": "Could not load the restart schedule. Try again.",
+  "readRouteRulesFailed": "Could not load routing rules. Refresh and try again.",
+  "readRuleSubscriptionsFailed": "Could not load rule subscriptions. Refresh their status.",
+  "readSelectedConfigFailed": "Could not read back the selected configuration.",
+  "readSubscriptionsFailed": "Could not load subscriptions.",
+  "readTimedRestartSettings": "Read Timed Restart Settings",
+  "readTrafficExclusionsFailed": "Could not load saved traffic exclusions. Try again.",
+  "reading": "Reading…",
+  "reading2": "Reading {arg0}…",
+  "@reading2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "reading3": "Reading",
+  "reading4": "Reading",
+  "reading5": "Reading…",
+  "readingAvailablePortals": "Reading available portals…",
+  "readingClipboardSaveItLater": "Reading clipboard, please save it later.",
+  "readingConfiguration": "Reading Configuration…",
+  "readingConfigurationBackup": "Reading Configuration Backup…",
+  "readingDirectory": "Reading directory…",
+  "readingFilterRules": "Reading filter rules…",
+  "readingGeoService": "Reading Geo Service…",
+  "readingGeosite": "Reading GeoSite",
+  "readingLogHistory": "Reading log history…",
+  "readingMatchingNodes": "Reading matching nodes…",
+  "readingNode": "Reading node…",
+  "readingNodeEntranceFailed": "Could not read the node entry: {arg0}",
+  "@readingNodeEntranceFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "readingNodeEntrances": "Loading node entries…",
+  "readingNodeGroupAndConnectionSpeeds": "Reading node group and connection speeds settings",
+  "readingNodeGrouping": "Reading node grouping…",
+  "readingPolicyGroup": "Reading Policy Group…",
+  "readingProfile": "Reading profile…",
+  "readingRemoteMonitor": "Reading remote monitor…",
+  "readingReplacementStrategy": "Loading proxy strategy…",
+  "readingRouteRules": "Reading route rules",
+  "readingRouteRules2": "Reading route rules…",
+  "readingRuleSet": "Reading rule set",
+  "readingRuleSubscriptions": "Reading rule subscriptions",
+  "readingSettings": "Reading settings",
+  "readingSshList": "Reading SSH List…",
+  "readingStationAccessModeFailedRefresh": "Reading station access mode failed, please refresh.",
+  "readingSubscriptions": "Reading subscriptions…",
+  "readingText": "Reading text…",
+  "readsBackendRuleSetDownloadsFrom": "Reads the backend rule set; downloads from backends when there is no cache on this machine.",
+  "readsNetworkStatusAfterConnectingTo": "Reads network status after connecting to the server.",
+  "readsSettingsDifferentlyFromSubmissionClose": "Reads the settings differently from the submission. Please close the window and check the current settings.",
+  "realIpException": "Real IP exception",
+  "realIpRedirHost": "Real IP (redir-host)",
+  "realTimeConnectionDisconnectedAndReconnecting": "The real-time connection is disconnected and reconnecting…",
+  "realTimeConnectionNormal": "Real-time connection normal.",
+  "realTimeConnectionsHaveBeenDisconnected": "Real-time connections have been disconnected and the tracking has stopped receiving the results.",
+  "realTimeDownloadRate": "Real-time download rate",
+  "realTimeTrafficDisconnected": "Real-time traffic is disconnected.",
+  "realTimeUploadRate": "Real-time upload rate",
+  "rebootOnSchedule": "Scheduled restart",
+  "recentInspection": "Recent Inspection",
+  "recheck": "Recheck",
+  "recheck2": "Recheck",
+  "reconnect": "Reconnect",
+  "recoveringAndChecking": "Recovering and checking…",
+  "recoveringAndValidatingConfiguration": "Recovering and validating Configuration…",
+  "recreation": "Recreation",
+  "redirHostModeAutomaticallyOpensRevers": "The redir-host mode automatically opens revers_mapping to provide domain name streams for real IP connections.",
+  "redirHostQueryReturnsRealAddress": "Redir-host: Query returns the real address, automatically opens the reverse map and combines the rules for domain names such as GeoSite matching for sniffing connections.",
+  "referenceActions": "Reference Actions",
+  "referenceNodeGroup": "Reference Node Group",
+  "referenceNodeGroupAndNode": "Reference node group and node",
+  "referenceRuleCreationUnconfirmed": "Could not confirm that the referencing rule was generated. Refresh to verify.",
+  "referenceRuleNameOrProxyPolicy": "The reference rule name or proxy policy is invalid.",
+  "refresh": "Refresh",
+  "refreshBackup": "Refresh Backup",
+  "refreshConfigurationMode": "Refresh Configuration & Mode",
+  "refreshCurrentPage": "Refresh Current Page",
+  "refreshDashboard": "Refresh dashboard",
+  "refreshDirectory": "Refresh directory",
+  "refreshDns": "Refresh DNS",
+  "refreshIpAddress": "Refresh IP Address",
+  "refreshList": "Refresh List",
+  "refreshNetworkStatus": "Refresh network status",
+  "refreshNode": "Refresh Node",
+  "refreshNodeGroup": "Refresh Node Group",
+  "refreshStatus": "Refresh Status",
+  "refreshSubscriptions": "Refresh subscriptions",
+  "refreshing": "Refreshing…",
+  "refreshingDns": "Refreshing DNS",
+  "regenerate": "Regenerate",
+  "region": "Region",
+  "regular": "Regex",
+  "regularExpression": "Regular Expression",
+  "regularsCannotContainUrlsOrSupporting": "Regular expressions must not contain URLs or credentials.",
+  "releaseNoteLinkHasBeenCopied": "The release note link has been copied.",
+  "reload": "Reload",
+  "reloadConfiguration": "Reload Configuration",
+  "reloadCurrentConfiguration": "Reload Current Configuration",
+  "remarks": "Remarks",
+  "remarksCannotExceed200Characters": "Remarks cannot exceed 200 characters.",
+  "remarksOptional": "Remarks (optional)",
+  "remote": "Remote",
+  "remoteCollectingSurveillanceWait": "The remote host is collecting metrics. Try again in a moment.",
+  "remoteDidNotAcceptTerminalOperations": "Remote did not accept terminal operations.",
+  "remoteFileDeleted": "Remote file deleted.",
+  "remoteFileHasChangedOpenAgain": "The remote file has changed. Please open again before editing.",
+  "remoteFileOrDirectoryDoesNot": "A remote file or directory does not exist, please refresh.",
+  "remoteHostDoesNotSupportLinux": "The remote host does not support Linux monitoring.",
+  "remoteHostRunTime": "Remote host uptime",
+  "remotePath": "Remote Path",
+  "remoteSftpServiceDoesNotSupport": "The remote SFTP service does not support this operation.",
+  "remoteSurveillanceRefreshEvery3Seconds": "Remote metrics · Refreshes every 3 seconds",
+  "remoteText": "Remote Text",
+  "remoteTextSaved": "Remote text saved.",
+  "remotelyDoesNotHavePermissionsRequired": "Remotely does not have the permissions required for this SFTP operation.",
+  "removeCondition": "Remove Condition #{arg0}",
+  "@removeCondition": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "removeConnectivityAddress": "Remove Connectivity Address",
+  "removeEntrance": "Remove entry",
+  "removeExclusions": "Remove exclusions",
+  "removeFilterRule": "Remove Filter Rule",
+  "removeGeoipprovider": "Remove GeoIPProvider",
+  "removeHostsMap": "Remove Hosts Map",
+  "removeSshHost": "Remove SSH Host",
+  "removeThisMatchingCondition": "Remove this matching condition",
+  "removeTrust": "Remove Trust",
+  "removing": "Removing…",
+  "rename": "Rename",
+  "renameMethod": "Rename Method",
+  "replaceSubscriptionLinksOptional": "Replace Subscription Links (optional)",
+  "replaceWith": "Replace with",
+  "requestConflictsWithServiceState": "The request conflicts with the current service state. Refresh and try again.",
+  "requestTimeout": "Request timeout",
+  "requireAdministratorPrivileges": "Require administrator privileges",
+  "requiresUseOfExplicitProxyUpstream": "Requires the use of explicit proxy upstream IP and port",
+  "reread": "Reread",
+  "rereadGeneralSettings": "Reread General Settings",
+  "rereadSshMcpConfiguration": "Reread SSH MCP Configuration",
+  "rereadStatus": "Reread Status",
+  "reservedOrBackupFilename": "System-reserved names and backup filenames cannot be used.",
+  "resourceRequirementsNotFoundCheckManagement": "Resource requirements not found, please check the management port or service version.",
+  "responseDoesNotMatchAciFormat": "The response does not match the ACI format of the Ackwrap route rule.",
+  "responseDoesNotMatchAckwrapApi": "The response does not match the Ackwrap API format.",
+  "restartCore": "Restart Core",
+  "restoreLatestBackup": "Restore the latest backup.",
+  "resultsOfNewUpdateNotYet": "The results of the new update are not yet read, please update the status check.",
+  "retrace": "Retrace",
+  "retryStatistics": "Retry Statistics",
+  "returnList": "Back to list",
+  "returnMode": "Return Mode",
+  "returnToAddress": "Return to Address",
+  "reverseDns": "Reverse DNS",
+  "reverseMatch": "Reverse Match",
+  "rewriteTtl": "Rewrite TTL",
+  "rewriteTtlShallBeIntegerOf": "Rewrite TTL shall be an integer of 0–4294962995.",
+  "routeRuleCannotBeDeleted": "The route rule cannot be deleted.",
+  "routeRulesCanBeManagedBy": "The route rules can be managed by connecting to the server.",
+  "routeRulesCanOnlyBeViewed": "The route rules can only be viewed.",
+  "routeTracking": "Route Trace",
+  "routeTracking2": "Route tracking . {arg0}",
+  "@routeTracking2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "routes": "Routes",
+  "routingRules": "Routing Rules",
+  "rowsPerPage": "Rows per page",
+  "scheduleOff": "Off",
+  "rule": "Rule",
+  "rule2": "Rule #{arg0}",
+  "@rule2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleDeleteUnconfirmed": "Could not confirm that the rule was deleted. Refresh the list and try again.",
+  "ruleHasBeenDiscontinuedInDraft": "The rule has been discontinued in the draft and has not yet entered into force.",
+  "ruleImportCompletedNewUpdate": "Rule Import Completed: New {arg0}, Update {arg1}",
+  "@ruleImportCompletedNewUpdate": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleImportFailedCheckFormatVersion": "Rule import failed: Please check the format, version or rule content of the share code.",
+  "ruleImportFailedShareSizeToo": "Rule import failed: share size is too large.",
+  "ruleImportUnconfirmed": "Could not confirm the rule import. Close the dialog and check the drafts.",
+  "ruleName": "Rule name",
+  "ruleOperation": "Rule Operation",
+  "ruleOperationFiltering": "Rule Operation (Filtering)",
+  "ruleOrderUnconfirmedReloading": "Could not confirm the order of the rules. Reloading.",
+  "ruleSaveUnconfirmedCheckList": "Could not confirm the save. Close the dialog and check the rule list.",
+  "ruleSaveUnconfirmedCheckMatchers": "Could not confirm that the rule was saved. Check the name and match values, or close this dialog and refresh the list.",
+  "ruleSets": "Rule Sets",
+  "ruleSharingCodeExceeds1Mib": "Rule sharing code exceeds 1 MiB limit.",
+  "ruleSharingCodesHaveBeenCopied": "Rule sharing codes have been copied and there are {arg0} custom rules.",
+  "@ruleSharingCodesHaveBeenCopied": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleSubscription": "Rule Subscription #{arg0}",
+  "@ruleSubscription": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleSubscription2": "Rule Subscription",
+  "ruleSubscriptionAdded": "Rule Subscription added",
+  "ruleSubscriptionDeleteUnconfirmed": "Could not confirm that the rule subscription was deleted. Refresh to verify.",
+  "ruleSubscriptionDeleted": "Rule Subscription deleted",
+  "ruleSubscriptionDisabled": "Rule Subscription disabled",
+  "ruleSubscriptionEnabled": "Rule Subscription enabled",
+  "ruleSubscriptionFormatOrCycleNot": "The rule subscription format or cycle is not valid.",
+  "ruleSubscriptions": "Rule Subscriptions",
+  "ruleSubscriptionsHaveBeenFullyUpdated": "Rule Subscriptions have been fully updated",
+  "ruleSubscriptionsUpdated": "Rule Subscriptions Updated",
+  "rulesAndProxyStrategiesHaveBeen": "Rules and proxy strategies have been kept as drafts and have not yet entered into force.",
+  "rulesHaveBeenActivatedInDrafts": "Rules have been activated in drafts and have not yet entered into force.",
+  "rulesHaveBeenChangedOrCannot": "Rules have been changed or cannot be changed. Closes the dialogue box, if any, and updates the list.",
+  "rulesHaveBeenDeletedFromDraft": "The rules have been deleted from the draft and the current configuration remains unchanged.",
+  "rulesSharingFailedTryAgain": "Rules sharing failed, please try again.",
+  "runEmbeddedCoreOnStartup": "Run embedded core on startup",
+  "runTime": "Service uptime",
+  "running": "Running",
+  "runtimeStats": "Runtime Statistics",
+  "sagernetDefault": "SagerNet (default)",
+  "sameAddressUsedForExternalAccess": "The same address is used for external access to the node.",
+  "saturday": "Saturday",
+  "save": "Save",
+  "saveAsActiveConfiguration": "Save as Active Configuration",
+  "saveAuthentication": "Save authentication",
+  "saveConfiguration": "Save Configuration",
+  "saveCurrentGeneration": "Save the current generation",
+  "saveDnsMode": "Save DNS Mode",
+  "saveEmptyOriginalPassword": "Leave blank to keep the current password",
+  "saveExperimentalSettings": "Save Experimental Settings",
+  "saveFailed": "Save failed: {arg0}",
+  "@saveFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "saveGlobalSettings": "Save global settings",
+  "saveNtpSettings": "Save NTP Settings",
+  "saveRules": "Save Rules",
+  "saveSchedule": "Save schedule",
+  "saveSpeedSetup": "Save Speed Setup",
+  "saveTrafficExclusionSettings": "Save traffic exclusion settings",
+  "saveUpdateSettings": "Save Update Settings",
+  "savedAddressLeftEmpty": "Saved address, left empty",
+  "savedAndSelectedNotReloadedCore": "Saved and selected {arg0}, not reloaded core.",
+  "@savedAndSelectedNotReloadedCore": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "savedCoreNotActivated": "{arg0} saved, core not activated.",
+  "@savedCoreNotActivated": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "savedForNextCoreStart": "{arg0} saved for next core start.",
+  "@savedForNextCoreStart": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "savedNotConfirmedCouldConflictWith": "{arg0} saved not confirmed. Could conflict with the protective settings or configuration check. Please see the log.",
+  "@savedNotConfirmedCouldConflictWith": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "savesAndAppliedByBackendOf": "Saves and is applied by the backend of this machine; the port may start listening immediately when the core is running.",
+  "savesOrSelectsFileWithoutReloading": "Saves or selects a file without reloading the core. To apply the currently selected file, manually reload.",
+  "savesOrSelectsFilesWithoutReloading": "Saves or selects files without reloading. When the core stops, only the configuration is confirmed manually, without starting the core.",
+  "savesStationAccessOnlyCoreNot": "Saves station access only. The core is not started. Windows may need administrator privileges to start TUN on Windows.",
+  "saving": "Saving…",
+  "saving2": "Saving {arg0}…",
+  "@saving2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "saving3": "Saving…",
+  "savingAndChecking": "Saving and checking…",
+  "savingDnsSorting": "Saving DNS Sorting",
+  "savingDraftRules": "Saving draft rules",
+  "savingGeneratedConfiguration": "Saving generated configuration…",
+  "savingSorting": "Saving Sorting",
+  "savingSubscriptions": "Saving subscriptions…",
+  "scheduledStartTimeOrWeekInvalid": "The scheduled start time or week is invalid.",
+  "scopeOfAgreement": "Protocols",
+  "search": "Search",
+  "searchAndAddGeoipRange": "Search and add the GeoIP range",
+  "searchAndAddGeositeClass": "Search and add GeoSite Class",
+  "searchByNameGroupOrLabel": "Search by name, group or label",
+  "searchBySourceTargetOrExport": "Search by source, destination, or outbound",
+  "searchConnections": "Search connections",
+  "searchLogContents": "Search log contents",
+  "searchLogCtrlF": "Search Log (Ctrl+F)",
+  "searchNameAddressUid": "Search name / address / UID",
+  "searchNameOrMatchingValue": "Search name or matching value",
+  "searchNodeGroup": "Search Node Group",
+  "searchNodeName": "Search Node Name",
+  "searchNodes": "Search Nodes",
+  "searchOrPasteEmojiEG": "Search or paste emoji (e. g. US)",
+  "searchProxyGroup": "Search proxy group",
+  "searchProxyGroupOrMember": "Search proxy group or member",
+  "searchRules": "Search rules",
+  "searchableDatabaseClassificationGeolocationCnBelongs": "Searchable database classification; geolocation-! cn! belongs to the classification name.",
+  "security": "Security",
+  "select1To100SshHosts": "Please select 1 to 100 SSH hosts.",
+  "selectAll": "Select All",
+  "selectAllHosts": "Select All Hosts",
+  "selectAvailableNodeGroupOrNode": "Select the available node group or node, and check the change of formatting.",
+  "selectAvailableRemoteServer": "Select the available remote server.",
+  "selectCurrent": "Select all on this page",
+  "selectCurrentPage": "Select Current Page",
+  "selectEmoji": "Select emoji",
+  "selectFixedProxyNodeForDevice": "Select a fixed proxy node for the device. Default traffic and DNS follow this node, except for the white list of direct domain names in the equipment rules; nodes are not automatically switched to straight lines when they are not available. Effective only under the rule mode.",
+  "selectHostFileToUpload": "Select Host File to Upload",
+  "selectNameIcon": "Select Name Icon",
+  "selectNodeEntranceOrSwitchTo": "Select a node entry or connect directly.",
+  "selectNodeManually": "Select Node Manually",
+  "selectNonFakeipServerThatHas": "Please select a non-FakeIP server that has been enabled.",
+  "selectOnlyOneNodeToSave": "Please select only one node to save.",
+  "selectReferenceNodeGroup": "Select the reference node group",
+  "selectServer": "Please select Server",
+  "selectServerThatHasBeenEnabled": "Select the server that has been enabled.",
+  "selectSpeedAfterNodeYouCan": "Select the speed after the node; you can also click separately on the delay in each row.",
+  "selectSshHostForAllDisplays": "Select the SSH host for all displays",
+  "selectSupportedDnsPolicy": "Please select a supported DNS policy.",
+  "selectTargetNode": "Select Target Node",
+  "selectThisFile": "Select this file",
+  "selectToSaveFolder": "Select to save the folder ''{arg0} ''",
+  "@selectToSaveFolder": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "selectTypeOfSupportAndFill": "Please select the type of support and fill in the non-reserved Tag.",
+  "selectValidLocalFile": "Please select a valid local file.",
+  "selectYourOwnDirectory": "Please select your own directory.",
+  "selected": "Selected",
+  "selected2": "{arg0}; {arg1} selected",
+  "@selected2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "selectedConfigurationBackedUpTodayAnd": "The selected configuration is backed up today and does not reload the core.",
+  "selectedHost": "Selected {arg0} Host:{arg1} {arg2}",
+  "@selectedHost": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "selectedNodeCannotBeBatchedRefresh": "The selected node cannot be batched. Please refresh and try again.",
+  "selectedNotReloadedCore": "{arg0} selected, not reloaded core.",
+  "@selectedNotReloadedCore": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "selection": "Selection {arg0}",
+  "@selection": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "selection2": "Selection {arg0}",
+  "@selection2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "selection3": "Selection",
+  "selfReferencingAddressResolver": "The address resolver cannot point to this DNS server.",
+  "sendBoxRulePreview": "Send-box rule preview",
+  "sendsIcmpFromBackendWhenThird": "Sends the ICMP from the backend. When a third party is selected Geo API, the back end sends the jump IP (possibly containing the node server address) to the selected service.",
+  "separateWithComma": "Separate with Comma",
+  "separatingEGExpiredFlow": "Separating, e.g., expired flow",
+  "separationWithHongKongHkLeaving": "Separation with: Hong Kong |HK; leaving space for all",
+  "sequenceSaved": "{arg0} sequence saved.",
+  "@sequenceSaved": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "serverRespondedTimedOut": "The server responded timed out. {arg0}",
+  "@serverRespondedTimedOut": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceConfirmsImportButListRead": "The service confirms the import, but the list read failed. Please check the draft text after closing the window. Do not repeat the import.",
+  "serviceDenialModeConfirmThatCore": "Service denial mode. Please confirm that the core has been stopped and refreshed.",
+  "serverAddress": "Server address",
+  "serviceHasNotFoundMatchingFunction": "The service has not found a matching function or rule. Please update the list and check the backend version.",
+  "serviceHasRefusedThisOperationAnd": "The service has refused this operation and check whether connection privileges or rules are protected.",
+  "serviceStatusHasChangedRefreshAnd": "Service status has changed, please refresh and try again.",
+  "setAsDefault": "Set as Default",
+  "setBuiltInGroup": "Fixed built-in group",
+  "setCategories": "Settings categories",
+  "setOfRulesTag": "Rule set tag",
+  "setPriority": "Set Priority",
+  "settings": "Settings",
+  "settingsOrConnectionsHaveBeenChanged": "Settings or connections have been changed. Read them again.",
+  "settingsSaved": "{arg0} settings saved",
+  "@settingsSaved": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "sftpDataLengthDoesNotMatch": "The SFTP data length does not match.",
+  "sftpDownloadsMoreThanAllowed": "SFTP downloads more than allowed.",
+  "sftpFiles": "SFTP Files",
+  "sftpNotUtf8Text": "This file is not UTF-8 text. Download it to view it.",
+  "sftpPathInvalid": "SFTP path is invalid.",
+  "sftpReturnsInvalidFormat": "SFTP returns invalid format.",
+  "sftpUnavailableTerminalStillAvailable": "Could not open SFTP. The terminal is still available.",
+  "share": "Share",
+  "shareCodeContainsHostAndConnection": "The share code contains host and connection documents and is encrypted by sharing passwords.",
+  "shareCodeGeneratedAndCanBe": "The share code is generated and can be copied.",
+  "shareLinks": "Share Links",
+  "shareLinksContainNodeConnectionsPasswords": "Share links contain node connections passwords, which are sent to trusted persons only. Each link is used directly for batch import.",
+  "shareLinksHiddenClickCopyTo": "Share links ({arg0}) are hidden. Click Copy to write to the clipboard.",
+  "@shareLinksHiddenClickCopyTo": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "shareLinksWithLinksSendThem": "Share links with links, please send them to trusted persons only.",
+  "shareSelection": "Share Selection ({arg0})",
+  "@shareSelection": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "sharedLinkHasBeenCopiedSend": "The shared link has been copied. Please send it only to the trusted person.",
+  "sharing": "Sharing…",
+  "sharingPassword": "Sharing password",
+  "sharingPasswordEnteredTwiceInconsistent": "The sharing password entered twice is inconsistent.",
+  "sharingPasswordRequiresAtLeast8": "Sharing password requires at least 8 characters and cannot exceed 256 bytes.",
+  "shell": "Shell",
+  "showApiKeys": "Show API Keys",
+  "showConnectionsAfterStartingCore": "Show connections after starting core",
+  "showHostName": "Show host name",
+  "showLabel": "Show {arg0} / {arg1}",
+  "@showLabel": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "showPassword": "Show password",
+  "showToken": "Show Token",
+  "singleTerminalInputCannotExceed64": "Single terminal input cannot exceed 64 KiB.",
+  "size": "Size",
+  "sizeOrDownloadAddressOfLatest": "The size or download address of the latest package is not valid. Online installation is prohibited",
+  "smartQuickConfiguration": "Smart Quick Configuration",
+  "someDatabaseQueriesNotCompletedCheck": "Some database queries are not completed. Check the database status.",
+  "sort": "Sort",
+  "sortReverse": "Sort / Reverse",
+  "source": "Source",
+  "sourceExports": "{arg0}\nSource: {arg1} · Outbound: {arg2}",
+  "@sourceExports": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceIpCidr": "Source IP/CIDR",
+  "sourceManagementResponseFormatWasWrong": "The source management response format was wrong.",
+  "sourcePageHasBeenSwitched": "The source page has been switched.",
+  "specifiesWhichDnsServerDomainName": "Specifies which DNS Server the domain name uses. These rules are maintained in both modes, with the FakeIP model as the true IP exception.",
+  "specifiesWhichTrafficBypassesTransparencyAgent": "Specifies which traffic bypasses the transparency agent; it does not select proxy nodes for the equipment and is not equivalent to system firewall release.",
+  "specifyFixedNode": "Specify fixed node",
+  "speedMeasurementAddressUsedConsistentlyWith": "The speed measurement address is used consistently with the interval \"Setting → General function → Connectivity Speed\".",
+  "speedOfNodesCompletedToBe": "Speed of nodes completed: {arg0}/ {arg1} to be reached.",
+  "@speedOfNodesCompletedToBe": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "speedSetSavedAndConfiguredFor": "Speed set is saved and configured for application by the server.",
+  "speeding": "Testing latency…",
+  "sshAuthenticationFailed": "SSH authentication failed. Check the username and credentials.",
+  "sshChatTimedOut": "SSH chat timed out.",
+  "sshConnectionFailed": "Could not connect to the SSH host. Check the address, port, and network.",
+  "sshConnectionTimedOut": "SSH connection timed out.",
+  "sshCreated": "SSH is created.",
+  "sshDataExceedsSizeLimit": "SSH data exceeds the size limit.",
+  "sshDocuments": "SSH Credentials",
+  "sshHostAddressHasBeenShown": "The SSH host address has been shown.",
+  "sshHostAddressHidden": "SSH host address hidden.",
+  "sshHostCanBeManagedBy": "The SSH host can be managed by connecting to the server service.",
+  "sshHostCreated": "SSH host created.",
+  "sshHostKeyConfirmationRequired": "Confirm the SSH host key fingerprint.",
+  "sshHostShareCodeInvalidOr": "The SSH host share code is invalid or not supported.",
+  "sshHostSharingCode": "SSH Host Sharing Code",
+  "sshHostSharingCodeTooBig": "SSH host sharing code too big.",
+  "sshHostUpdated": "SSH Host updated.",
+  "sshHosts": "SSH Hosts",
+  "sshHostsNotAvailableYouCan": "SSH hosts are not available. You can create login documents when adding a host.",
+  "sshManagementResponseFormatNotSupported": "The SSH management response format is not supported.",
+  "sshMcpService": "SSH MCP Service",
+  "sshMonitorReturnsInvalidFormat": "SSH monitor returns invalid format.",
+  "sshNotAvailablePasswordsAndPrivate": "SSH is not available. Passwords and private keys are saved by backend encryption.",
+  "sshPassword": "SSH Password",
+  "sshPasswordReadFailed": "Could not read the password. Close this dialog and try again.",
+  "sshPort": "SSH Port",
+  "sshPortMustBeBetween1": "The SSH port must be between 1 and 65535.",
+  "sshSessionClosed": "SSH session closed.",
+  "sshSessionClosedReconnect": "SSH session closed, please reconnect.",
+  "sshSessionExpiredReconnect": "SSH session expired, please reconnect.",
+  "sshSessionHasReachedItsMaximum": "The SSH session has reached its maximum time limit.",
+  "sshSessionReturnsInvalidFormatting": "The SSH session returns invalid formatting.",
+  "sshSuccessfullyConnectedTimedMs": "SSH successfully connected, timed {arg0} ms.",
+  "@sshSuccessfullyConnectedTimedMs": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "sshSupportingDocumentUpdated": "SSH supporting document updated.",
+  "sshTerminal": "SSH Terminal",
+  "sshTestFailed": "SSH test failed: {arg0}",
+  "@sshTestFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "sshUsername": "SSH Username",
+  "sshWorkbench": "SSH Workbench",
+  "stapleInFirst": "Pinned first",
+  "startConfiguration": "Start Configuration",
+  "startCore": "Start Core",
+  "startTesting": "Start testing.",
+  "startTracking": "Start tracking.",
+  "startTunCoreWithAutomaticRoute": "Start the TUN core with automatic route",
+  "startTunWithAutomaticRouting": "Start the core with TUN and automatic routing first.",
+  "starting": "Starting",
+  "startingRouteTracking": "Starting route tracking.",
+  "startsCoreToViewAndSwitch": "Starts the core to view and switch the proxy group.",
+  "statisticsNotAvailable": "Statistics not available",
+  "status": "Status",
+  "status2": "Status: {arg0}",
+  "@status2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "statusUnknown": "Status unknown",
+  "stopCore": "Stop Core",
+  "stopCoreAndSwitchMode": "Please stop the core and switch mode.",
+  "stopCoreBeforeEditingTakeover": "Stop the core before changing these takeover settings.",
+  "stopCoreBeforeSavingInterfaceFor": "Please stop the core before saving the interface for exclusion.",
+  "stopTracing": "Stop tracing.",
+  "stopped": "Stopped",
+  "stopping": "Stopping",
+  "storageValueOfServiceDoesNot": "The storage value of the service does not represent the mode of real-time entry into force of the core.",
+  "stored": "Stored: {arg0}",
+  "@stored": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "strategyNameFollowsRule": "The name is tied to the rule. The backend verifies it again when you save.",
+  "streamableHttpAddress": "Streamable HTTP Address",
+  "stretchToBottom": "Pinned last",
+  "submitingSubscriptionSync": "Submiting subscription sync…",
+  "submitted": "Submitted",
+  "submittedButFailedToVerifyStorage": "Submitted but failed to verify the storage results.",
+  "submittedButNotConfirmedFromList": "Submitted but not confirmed from the list, please check the draft when the window is closed.",
+  "submittingSynchronizationRequest": "Submitting Synchronization Request…",
+  "subscription": "Subscription",
+  "subscriptionAll": "Subscription All",
+  "subscriptionLinks": "Subscription Links",
+  "subscriptionName": "Subscription Name",
+  "subscriptionNotFoundRefresh": "The subscription no longer exists. Refresh and try again.",
+  "subscriptionNotFoundRefreshList": "The subscription no longer exists. Refresh the list and try again.",
+  "subscriptionOrInterfaceHasNotBeen": "The subscription or interface has not been found on this server. Please refresh and check the back-end version.",
+  "subscriptionRestrictions": "Subscription Restrictions",
+  "subscriptionSaved": "Subscription saved. {arg0}",
+  "@subscriptionSaved": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionSavedNotice": "Subscription saved.",
+  "subscriptionSettingsNotValid": "Subscription settings are not valid.",
+  "subscriptionSource": "Subscription Source",
+  "subscriptionStatusHasChangedRefreshAnd": "The subscription status has changed. Please refresh and try again.",
+  "subscriptionStatusUpdateUnconfirmed": "Could not confirm that the subscription status was updated. Refresh to verify.",
+  "subscriptionSyncStartUnconfirmed": "Could not confirm that syncing started. Refresh the status.",
+  "subscriptionToRulesHasChangedOr": "The subscription to the rules has changed or cannot be modified. Please close the window and refresh.",
+  "subscriptionTotal": "Subscription Total",
+  "subscriptions": "Subscriptions",
+  "subscriptions2": "Subscriptions #{arg0}",
+  "@subscriptions2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptions3": "Subscriptions {arg0}",
+  "@subscriptions3": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptions4": "Subscriptions",
+  "subscriptions5": "Subscriptions",
+  "subscriptions6": "Subscriptions: {arg0}",
+  "@subscriptions6": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionsAndNodesCanBeManaged": "Subscriptions and nodes can be managed by connecting to the server service.",
+  "subscriptionsCountedForReferencePurposesOnly": "Subscriptions are counted for reference purposes only.",
+  "subscriptionsDeleted": "Subscriptions are deleted.",
+  "subscriptionsFrom": "{arg0} subscriptions from {arg1}",
+  "@subscriptionsFrom": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionsNotAvailableForTimeBeing": "Subscriptions are not available for the time being and can be refreshed manually.",
+  "successFailed": "{arg0}: {arg1} succeeded, {arg2} failed.",
+  "@successFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "successful": "{arg0} successful.",
+  "@successful": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "sunday": "Sunday",
+  "sundayDate": "Day of week / month",
+  "sundayDate2": "Day of week / month",
+  "supportedFormat": "Supported Format",
+  "supportedStoreValueNotReported": "The backend did not report a supported store value. Refresh and try again.",
+  "supportsSingBoxBinarySourceAnd": "Supports sing-box binary / source and Cash Rule Provider YaML. Autu will recognize Cash formatting and convert it to a rule set and does not support full Cash node subscription.",
+  "supportsUriListClashYamlAnd": "Supports URI List, Clash YaML and sing-box JSON; adds or updates to UID.",
+  "switchTo": "Switch to {arg0}?",
+  "@switchTo": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "switchToForAccess": "Switch to {arg0} for access?",
+  "@switchToForAccess": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "symbol": "Symbol",
+  "syncExternalSubscriptions": "Sync external subscriptions",
+  "syncFailed": "Sync failed",
+  "syncSubscriptions": "Sync Subscriptions",
+  "syncTimeoutSeconds": "Sync timeout (seconds)",
+  "synchroniseAllSubscriptions": "Synchronise all subscriptions",
+  "synchronisingFailedCheckDownloadAddressFormat": "Synchronising failed. Check the download address, format and proxy settings.",
+  "synchronizationCycle": "Sync schedule",
+  "synchronizationInterval": "Synchronization interval",
+  "synchronizationTime": "Synchronization Time",
+  "synchronizationTimeoutMustBeBetween5": "Synchronization timeout must be between 5 and 300 seconds.",
+  "synchronizeAll": "Synchronize All",
+  "synchronizeImmediately": "Synchronize immediately",
+  "syncing": "Syncing {arg0}%",
+  "@syncing": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "system": "System",
+  "systemBlockingRulesVerified": "System blocking rules verified",
+  "systemDefault": "System Default",
+  "systemFakeipStretchToLast": "System FakeIP Stretch to Last",
+  "systemParser": "System Parser",
+  "systemReadOnly": "System • Read-only",
+  "systemResolverVerification": "System Resolver Verification",
+  "systemState": "System status: {arg0}",
+  "@systemState": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "tabLoadingFailedReSearchOr": "tab loading failed. Please re-search or manually add.",
+  "tabLoadingFailedResearchOrManually": "tab loading failed, please research or manually fill in.",
+  "tagCanOnlyContainLettersNumbers": "Tag can only contain letters, numbers, hyphens and underlined characters.",
+  "takeOverDnsmasq": "Take over dnsmasq",
+  "targetAddressHidden": "Target address hidden",
+  "targetAlreadyExistsCheckNameOr": "The target already exists, check the name or confirm the overlay.",
+  "targetFailed": "Target failed.",
+  "targetField": "Target field",
+  "targetFile": "Target file: {arg0}",
+  "@targetFile": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "targetNode": "Target Node",
+  "targetNodesNotAvailableReplaceTarget": "The target node is unavailable. Choose another node or disable this entry.",
+  "targetType": "Target type",
+  "telecommunicationsDnsUdp": "Telecommunications DNS UDP",
+  "terminal": "Terminal",
+  "terminalAccessDisconnectedReconnect": "Terminal access is disconnected, please reconnect.",
+  "terminalChannelConnectionFailed": "Could not connect to the terminal channel. Reconnect and try again.",
+  "terminalConnected": "Terminal connected",
+  "terminalConnectionAllowsYouToBrowse": "Terminal connection allows you to browse SFTP files.",
+  "terminalOutputFormatNotValidReconnect": "The terminal output format is not valid, please reconnect.",
+  "terminalType": "Terminal Type",
+  "test": "Test",
+  "testDoesNotChangeCurrentSelector": "The test leaves the selected proxy unchanged. The check service sees the exit IP used for this request.",
+  "testSshConnection": "Test SSH connection",
+  "testing": "Testing…",
+  "testingNode": "Testing node…",
+  "text": "{arg0}",
+  "@text": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "text0MeansNoRewrite": "0 means no rewrite",
+  "text100DegreeSearch": "Baidu Search",
+  "text100DnsUdp": "100 DNS UDP",
+  "text2": "{arg0}.",
+  "@text2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "textFilesCannotExceed2Mib": "Text files cannot exceed 2 MiB.",
+  "textFilesExceed2MibAnd": "Text files exceed 2 MiB and are available for viewing after download.",
+  "thereMayBeTransitNatOr": "The node may use a relay, NAT, or a separate outbound.",
+  "thereNoEmptyLocalNodes": "There are no empty local nodes.",
+  "thereNoEnabledNodesThatMatch": "There are no enabled nodes that match.",
+  "thereNoExclusionsForTimeBeing": "There are no exclusions for the time being, and all transparent agent traffic is treated in accordance with existing rules.",
+  "thereNoExclusionsToSave": "There are no exclusions to save.",
+  "thereNoExperimentalFeatureSetupTo": "There is no experimental feature setup to save.",
+  "thereNoOptionalFileAvailableMr": "There is no optional file available. Mr. can make and save a JSON configuration.",
+  "thereNoProxyGroupForCurrent": "There is no proxy group for the current configuration.",
+  "thereNoRulesThatMeetCurrent": "There are no rules that meet the current screening conditions",
+  "thereSNoTrace": "There''s no trace.",
+  "theseDomainNamesReturnedToReal": "These domain names are returned to the real address via the selected DNS Server, which takes precedence over the system FakeIP. Edit, restart or add to the DNS rule sheet below.",
+  "thisDeviceThatRunsAckwrapWhen": "This is the device that runs Ackwrap; when turned on, the MCP client can execute commands and read and write files with the permissions of the AckWrap process.",
+  "thisDirectoryEmpty": "This directory is empty.",
+  "thisDnsMatchingConditionNotSupported": "This DNS matching condition is not supported.",
+  "thisDnsRuleCannotBeDeleted": "This DNS rule cannot be deleted on the desktop.",
+  "thisDnsRuleCannotBeEdited": "This DNS rule cannot be edited on the desktop.",
+  "thisDnsRuleStateCannotBe": "This DNS rule state cannot be modified on the desktop.",
+  "thisDnsServerCannotBeDeleted": "This DNS server cannot be deleted on the desktop.",
+  "thisDnsServerCannotBeModified": "This DNS server cannot be modified on the desktop.",
+  "thisFormatDoesNotHaveJpon": "This format does not have a JPON preview.",
+  "thisGroupUsesEnablingNodesSpecified": "This group uses the enabling nodes specified manually and the dynamic filter conditions are not matched.",
+  "thisMatchingTypeDoesNotSupport": "This matching type does not support the out-of-station action.",
+  "thisNameRetainedBySystemChange": "This name is retained by the system. Please change the name.",
+  "thisOperationWillOverwriteOrRecreate": "This operation will overwrite or recreate the target file with a backup and set it to the current selection configuration, without reloading or starting the core.",
+  "thisReadOnlyDetailsOfVerified": "This is the read-only details of the verified configuration. The passwords are masked and the device rules are available on WebUI; they cannot be used as a sing-box configuration.",
+  "thisRule": "This rule",
+  "thisServerConnected": "Local service connection",
+  "thisServerHasRespondedLateAnd": "This server has responded late and please try again at a later stage.",
+  "thisSettingUsedForNodeGroups": "This setting is used for node groups, proxy groups to automatically use URLTest and back-office health checks. When this server is saved, it automatically generates and applies configurations.",
+  "thisSshHostDisabled": "This SSH host is disabled.",
+  "thisTargetFileHasBeenChanged": "This target file has been changed. Please re-select the location.",
+  "thisTokenShowOnlyOnce": "This Token (show only once)",
+  "throughNodeEntrance": "Through a node entry",
+  "thursday": "Thursday",
+  "time": "Time",
+  "time2": "Elapsed",
+  "timeNotSet": "Time not set",
+  "timedRestartSaved": "Timed restart saved: {arg0}.",
+  "@timedRestartSaved": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "toBeConfirmed": "To be confirmed.",
+  "toSync": "To Sync",
+  "toastFailure": "Failed",
+  "toastNotice": "Notice",
+  "toastSuccess": "Success",
+  "toggleConformityMs": "Test tolerance (ms)",
+  "toggleDarkInterface": "Toggle Dark Interface",
+  "toggleLightInterface": "Toggle Light Interface",
+  "toggleMode": "Toggle Mode",
+  "toggleProxyGroupMembers": "Toggle proxy group Members",
+  "tokenReplacement": "Token replacement",
+  "topDownMatchingAppropriateToConfigure": "Top-down matching is appropriate to configure domestic, local area network, etc., exceptions that require real IPs; the FakeIP system bottom rules are always behind these explicit rules.",
+  "total": "(total {arg0})",
+  "@total": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "total2": "{arg0} Total {arg1}",
+  "@total2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "total3": "{arg0} Total:{arg1}",
+  "@total3": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "trackCancelled": "Track cancelled.",
+  "trackCompleteTargetNotReached": "Track complete. Target not reached.",
+  "trackCompleteTargetReached": "Track complete. Target reached.",
+  "trackStopped": "Track stopped.",
+  "tracking": "Tracking.",
+  "trafficExclusions": "Traffic Exclusions",
+  "trafficLeakProtection": "Traffic Leak Protection",
+  "trafficLeakProtectionHelp": "Blocks local apps from connecting directly to the Internet if the core exits unexpectedly, the configuration is reloaded, or the service restarts. Common private subnets are allowed by default, and ordinary DNS must still use the tunnel. Stopping the core manually pauses blocking.",
+  "trafficRecordsAbnormalShowingCumulativeUsage": "The traffic records are abnormal, showing the cumulative usage.",
+  "trayOpen": "Open Ackwrap",
+  "trayQuit": "Exit Ackwrap Desktop",
+  "triggerInMinutesByServiceEnd": "Trigger in minutes by service end time zone",
+  "trustedFingerprint": "Trusted fingerprint",
+  "trustedHostFingerprint": "Trusted host fingerprint",
+  "tryAgain": "Try again",
+  "tuesday": "Tuesday",
+  "tunAddress": "TUN {arg0} Address",
+  "@tunAddress": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "tunAndDnsTakeover": "TUN and DNS Takeover",
+  "tunCheckPass": "TUN Check Pass",
+  "tunDnsVerification": "TUN DNS Verification",
+  "tunInterfaceAndAddresses": "TUN Interface and Addresses",
+  "tunInterfaceMatchesConfiguration": "The interface is enabled and its addresses match the running configuration",
+  "tunRoutesAndRedirect": "TUN Routes and Redirect",
+  "turnOnTrafficToProtectAgainst": "Turn on traffic leak protection",
+  "typeLabel": "Type",
+  "typeOfAgreement": "Protocol type",
+  "unableToConfirmDnsmasqTakeover": "Unable to confirm dnsmasq takeover",
+  "unableToConfirmGeoAutoupdateSettings": "Unable to confirm Geo Autoupdate settings, rereading.",
+  "unableToConfirmStorageVerifyCurrent": "{arg0} Unable to confirm storage. Please verify the current state and try again.",
+  "@unableToConfirmStorageVerifyCurrent": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "unableToConfirmThatTimeRestart": "Unable to confirm that a time restart has been saved. Please try again or reopen the check.",
+  "unableToConfirmTunTakeover": "Unable to confirm TUN takeover",
+  "unableToReadAckwrapStateConfirm": "Unable to read the Ackwrap state. Please confirm that the service is running and the administration port is correct.",
+  "unableToReadNodeGroupOr": "Unable to read node group or connection speed measurement settings. Please try again.",
+  "unableToReadPolicyGroupYou": "Unable to read the policy group, you can still use the default outlet or manually fill in the label.",
+  "unableToStartRemoteTerminalReconnect": "Unable to start remote terminal, please reconnect.",
+  "unableToStartRouteTrackingCheck": "Unable to start route tracking. Check backend connections to ICMP privileges.",
+  "uncached": "Uncached",
+  "unconfigurated": "Not configured",
+  "undoPriority": "Undo Priority",
+  "ungenerated": "Ungenerated",
+  "unknown": "Unknown",
+  "unknownActions": "Unknown Actions",
+  "unknownProtocol": "Unknown protocol",
+  "unknownSource": "Unknown source",
+  "unknownType": "Unknown type",
+  "unnamed": "Unnamed",
+  "unnamedNode": "Unnamed Node",
+  "unnamedNodeGroup": "Unnamed Node Group",
+  "unnamedRule": "Unnamed Rule",
+  "unnamedSubscription": "Unnamed Subscription",
+  "unopened": "Off",
+  "unreachable": "Unreachable",
+  "unrecognizedIpResponse": "Could not recognize the IP address response.",
+  "unselected": "Unselected",
+  "unset": "Unset",
+  "untiedResults": "Untied results.",
+  "unverified": "Unverified",
+  "update": "Update",
+  "update2": "Update: {arg0}",
+  "@update2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAll": "Update All",
+  "updateAndQuery": "Update and Query",
+  "updateBeingInstalledWait": "Update is being installed. Please wait.",
+  "updateFailed": "Update Failed",
+  "updateInitiated": "{arg0} Update initiated.",
+  "@updateInitiated": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updateListOfMainsFormsOr": "Please update the list of mains, forms or nodes that do not exist.",
+  "updateNodeEnabledStatusFailed": "Could not update whether the node is enabled.",
+  "updateNodePreferredStatusFailed": "Could not update preferred status.",
+  "updateProgress": "{arg0} Update progress",
+  "@updateProgress": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updateProxySettingsSaved": "Update proxy settings saved",
+  "updateSettings": "Update Settings",
+  "updateSettingsSaveUnconfirmed": "Could not confirm the save. Reload update settings.",
+  "updateSubscriptions": "Update Subscriptions",
+  "updateTime": "Update Time",
+  "appUpdateConfirmTitle": "Install Ackwrap update?",
+  "appUpdateConfirmBody": "The connected OpenWrt backend will install the available update and restart. The management connection will be temporarily unavailable.",
+  "appUpdateVerified": "The new version is running.",
+  "appUpdateUnconfirmed": "The new version has not been confirmed. Recheck the update status shortly.",
+  "updateToV": "Update to v {arg0}",
+  "@updateToV": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updated": "Updated {arg0}",
+  "@updated": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updated2": "Updated",
+  "updateing": "Updateing {arg0}%",
+  "@updateing": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesFailed": "{arg0} updates failed",
+  "@updatesFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "updating": "Updating",
+  "updatingNodePriority": "Updating node priority…",
+  "updatingState": "Updating state…",
+  "updatingSubscriptions": "Updating Subscriptions",
+  "upload": "Upload",
+  "uploadFile": "Upload file",
+  "uploaded": "Uploaded {arg0}.",
+  "@uploaded": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadingFile": "Uploading file…",
+  "uploadingFilesCannotExceed512Mib": "Uploading files cannot exceed 512 MiB.",
+  "uploadsMoreThan512Mib": "Uploads more than 512 MiB.",
+  "urlMustContainIpOrFill": "URL must contain '{'ip'}' or fill in a valid parameter name.",
+  "urlProtocolDoesNotMatchServer": "The URL protocol does not match the server type.",
+  "use": "Use",
+  "useAsAgentDnsFinancial": "Use as Agent DNS Financial",
+  "useAsDefaultServer": "Use as default server",
+  "useGlobalProxyPolicy": "Use global proxy policy",
+  "useIpv6CidrModifiedToRegenerate": "Use IPv6 CIDR; modified to regenerate, save and reload the configuration.",
+  "useStraightLinkPolicy": "Use direct routing",
+  "used": "{arg0} Used {arg1} / {arg2}",
+  "@used": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "userNameMustBeSingleLine": "The user name must be a single line text with no more than 64 characters.",
+  "username": "Username",
+  "usernameAndPasswordLeftEmptyTo": "The username and password are left empty to close the authentication. This setting is used for the managed Mixed configuration, which is customised to the file.",
+  "usernameOfPortal": "Entry username",
+  "usernamesAndPasswordsMustBeFilled": "Usernames and passwords must be filled in or empty simultaneously.",
+  "usernamesAndPasswordsMustBeValid": "Usernames and passwords must be valid single-line text.",
+  "usernamesAndPasswordsNeedToBe": "Usernames and passwords need to be set simultaneously; non-ringback listening must be authenticated.",
+  "usingCidrYouNeedToAvoid": "Using the CIDR, you need to avoid the LAN, Docker and VPN sections already occupied.",
+  "usingTunsOnWindowsMayRequire": "Using TUNs on Windows may require administrator privileges. This operation changes only the service saving mode, does not start the core, and does not automatically modify the system agent.",
+  "validationFailed": "Validation Failed",
+  "verificationFailed": "Verification failed",
+  "verifyLatestBackupFailed": "Could not verify the latest backup. Try again.",
+  "verifyed": "Validation passed",
+  "verifying": "Verifying…",
+  "verifyingAndSelectingConfiguration": "Verifying and selecting configuration…",
+  "versionsCheckToAccessGithubApi": "Versions check to access GitHub API directly; downloads IPK using the proxy configured here. The proxy will not be back in line when enabled.",
+  "view": "View",
+  "viewAllProxyGroups": "View All proxy groups",
+  "viewBackup": "View Backup",
+  "viewPassword": "View password",
+  "viewCoreLogs": "View Core Logs",
+  "viewExitIpOnDashboard": "View exit IP on the dashboard",
+  "viewLocalNodes": "View local nodes",
+  "viewNetworkAndFirewall": "View Network and Firewall",
+  "viewThisSubscriptionNode": "View this subscription node",
+  "viewTrafficExclusions": "View Traffic Exclusions",
+  "wait": "Wait.",
+  "waitForCurrentDnsOperationTo": "Please wait for the current DNS operation to be completed.",
+  "waitingForCheck": "Waiting for check",
+  "waitingForConfig": "Awaiting configuration",
+  "waitingForSync": "Waiting for sync",
+  "waitingForUpdate": "Waiting for update",
+  "waitingToReadConnections": "Loading connections…",
+  "webuiBackendAndEmbeddedSingBox": "WebUI, backend and embedded sing-box are updated with the same OpenWrt IPK.",
+  "wednesday": "Wednesday",
+  "weekly": "Weekly",
+  "whenDeletedCorrespondingProxyPortWill": "When \" {arg0} \" is deleted, the corresponding proxy port will stop listening.",
+  "@whenDeletedCorrespondingProxyPortWill": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "whenDeviceActivatedOrNoRecovery": "When the device is activated or no recovery record is maintained, it needs to be configured effectively. In the same startup, Ackwrap restarts the core deactivated prior to the start-up.",
+  "whenDnsOrTacticalRouteLeft": "When the DNS or the tactical route is left behind, the LAN administration portal opens \"LuCI → Services → Ackwrap → Network Restoration.\" Mandatory repairs keep the resident anti-spills; forced replacements also remove the permanent interruptions and the equipment may be restored. Both maintain nodes, subscriptions, and equipment rules, and post-repair services will be stopped.",
+  "whenRemovedHostFingerprintWillNeed": "When removed, the host fingerprint will need to be reconfirmed for the next connection.",
+  "whichCannotBeModifiedOnDesktop": "{arg0}, which cannot be modified on the desktop.",
+  "@whichCannotBeModifiedOnDesktop": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "wildcardsNotSupportedInternationalizedDomainNames": "wildcards are not supported; internationalized domain names are filled in Ponycode.",
+  "windowFailed": "Window action failed.",
+  "windowsTunModeChangeBlocked": "The backend blocked mode changes after a core error. If Windows denied TUN startup, turn off “Run embedded core on startup” under Settings → General, restart the backend, then switch to Mixed. TUN on Windows requires administrator privileges.",
+  "windowsNetworkTakeover": "Windows Network Takeover",
+  "wireAccessWillManage": "Wire access will manage {arg0}.",
+  "@wireAccessWillManage": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "wireguardEtAlEndpointTypeNode": "WireGuard et al. endpoint type node",
+  "workbench": "Workbench",
+  "workbenchClosing": "Closing the SSH session…",
+  "workbenchInitFailed": "Could not initialize SSH Workbench.",
+  "workbenchOpenFailed": "Could not open a separate SSH Workbench window.",
+  "workbenchOpening": "Opening SSH Workbench…",
+  "workbenchTitle": "SSH Workbench · {host}",
+  "@workbenchTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "working": "Working…",
+  "writeClipboardFailed": "Could not write to the clipboard. Try again.",
+  "no": "No",
+  "yes": "Yes",
+  "youCanCheckUpdateWhenYou": "You can check the update when you connect to the server.",
+  "youCanViewLogAfterConnecting": "You can view the log after connecting to the server.",
+  "youSureYouWantToDelete": "Are you sure you want to delete \"{arg0}\"?",
+  "@youSureYouWantToDelete": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "youSureYouWantToDelete2": "Are you sure you want to delete the selected {arg0} nodes?",
+  "@youSureYouWantToDelete2": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "youSureYouWantToDelete3": "Are you sure you want to delete the node group \"{arg0}\"?",
+  "@youSureYouWantToDelete3": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "allGroups": "All",
+  "policyGroupsTab": "Policy Groups",
+  "nodeGroupsTab": "Node Groups",
+  "sortByLatency": "Sort by latency",
+  "defaultOrder": "Default order",
+  "expandAll": "Expand All",
+  "collapseAll": "Collapse All",
+  "testAll": "Test All",
+  "testCurrentGroup": "Test current policy group",
+  "testLatency": "Test",
+  "testingLatency": "Testing…",
+  "latencyMs": "{arg0} ms",
+  "@latencyMs": {
+    "placeholders": {
+      "arg0": {
+        "type": "int"
+      }
+    }
+  },
+  "batchGroupTestSummary": "Policy group tests: {completed} completed, {failed} requests failed",
+  "@batchGroupTestSummary": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "nodeLatencyFailed": "{arg0} test failed",
+  "@nodeLatencyFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "groupTestSummary": "{arg0} test complete, {arg1} reachable",
+  "@groupTestSummary": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "autoSelectNodeHint": "This group selects nodes automatically. Click a latency badge to test a node.",
+  "openProxyGroupPanel": "Open Policy Group Panel"
+}

@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -29,7 +28,7 @@ import (
 
 var outboundTagUnsafePattern = regexp.MustCompile(`[^A-Za-z0-9_.\-\p{Han}]+`)
 
-var ErrInvalidConfigFileName = errors.New("配置文件名无效")
+var ErrInvalidConfigFileName = errors.New("Invalid configuration file name")
 
 const (
 	defaultRuleSetHTTPClientTag = "ackwrap-rule-set-direct"
@@ -50,48 +49,18 @@ type ConfigGeneratorService struct {
 	paths                 *paths.Paths
 	singbox               configGeneratorCore
 	readCoreVersion       func() string
+	checkCoreConfig       func(string) error
 	dnsmasqSupported      func() bool
 	nodeBypassLookup      func(context.Context, string) ([]net.IP, error)
 	runtimeAPISecret      string
+	routingPolicy         *coreRoutingPolicy
+	generatedManifest     *coreConfigManifest // configMu, paired with the validated temp file
 	configMu              sync.Mutex
 	coreRestartGeneration atomic.Uint64
 }
 
 func (s *ConfigGeneratorService) SetRuntimeAPISecret(secret string) {
 	s.runtimeAPISecret = strings.TrimSpace(secret)
-}
-
-func (s *ConfigGeneratorService) EnsureRuntimeAPIConfig() error {
-	if s.runtimeAPISecret == "" {
-		return errors.New("核心运行时 API 密钥未初始化")
-	}
-	configPath, exists, err := s.paths.ActiveConfigPath()
-	if err != nil {
-		return fmt.Errorf("读取活动配置路径: %w", err)
-	}
-	if !exists {
-		return errors.New("活动配置不存在")
-	}
-	content, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("读取活动配置: %w", err)
-	}
-	var config map[string]interface{}
-	if err := json.Unmarshal(content, &config); err != nil {
-		return fmt.Errorf("解析活动配置: %w", err)
-	}
-	if runtimeAPIServiceMatches(config["services"], s.runtimeAPISecret) {
-		return nil
-	}
-	logging.Info("config_generator.reconcile", "活动配置缺少核心运行时 API，重新生成配置")
-	result, err := s.ReconcileCurrent()
-	if err != nil {
-		return err
-	}
-	if result != nil && !result.Valid {
-		return fmt.Errorf("配置校验失败: %s", result.Error)
-	}
-	return nil
 }
 
 func runtimeAPIServiceMatches(rawServices interface{}, secret string) bool {
@@ -122,11 +91,16 @@ func NewConfigGeneratorService(store *store.Store, paths *paths.Paths, singbox .
 	if len(singbox) > 0 {
 		sb = singbox[0]
 	}
-	return &ConfigGeneratorService{
+	service := &ConfigGeneratorService{
 		store:   store,
 		paths:   paths,
 		singbox: sb,
 	}
+	if sb != nil {
+		service.readCoreVersion = sb.getVersion
+		service.checkCoreConfig = sb.checkConfig
+	}
+	return service
 }
 
 // Generate 生成完整配置
@@ -135,20 +109,20 @@ func (s *ConfigGeneratorService) Generate(req *model.ConfigGenerateRequest) (*mo
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	result, err := s.generateLocked(req)
+	result, err := s.generateCandidateLocked(req)
 	if err != nil {
 		return nil, err
 	}
 	if result.Valid {
 		if err := s.store.SetConfigGenerateRequest(req); err != nil {
-			return nil, fmt.Errorf("保存配置生成参数失败: %w", err)
+			return nil, fmt.Errorf("Failed to save configuration generation parameters: %w", err)
 		}
 		logSettings, err := s.store.GetLogSettings()
 		if err != nil {
-			return nil, fmt.Errorf("读取日志设置失败: %w", err)
+			return nil, fmt.Errorf("Reading log settings failed: %w", err)
 		}
 		if err := s.store.SetLogSettings(&model.LogSettings{Level: req.LogLevel, Timestamp: logSettings.Timestamp}); err != nil {
-			return nil, fmt.Errorf("保存日志设置失败: %w", err)
+			return nil, fmt.Errorf("Saving log settings failed: %w", err)
 		}
 	}
 	return result, nil
@@ -160,7 +134,11 @@ func (s *ConfigGeneratorService) GenerateCurrent() (*model.ConfigGenerateRespons
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	return s.generateCurrentLocked()
+	req, err := s.currentGenerateRequest()
+	if err != nil {
+		return nil, err
+	}
+	return s.generateCandidateLocked(req)
 }
 
 // GetGenerateRequest 返回最近一次校验通过的生成参数。
@@ -178,6 +156,13 @@ func (s *ConfigGeneratorService) ReconcileCurrent() (*model.ConfigGenerateRespon
 // ReconcileCurrentWithCallback keeps configuration-visible updates blocked until
 // the caller has loaded the applied configuration into the running core.
 func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() error) (*model.ConfigGenerateResponse, error) {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
+		result, err := s.reconcileAppliedCoreConfig()
+		if err == nil && result.Valid && afterApply != nil {
+			err = afterApply()
+		}
+		return result, err
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
@@ -195,10 +180,10 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 		return result, err
 	}
 	if unchanged {
-		logging.Info("config_generator.reconcile", "生成配置与活动配置一致，跳过应用")
+		logging.Info("config_generator.reconcile", "Generate configuration consistent with activity configuration, skip application")
 		if afterApply != nil {
 			if err := afterApply(); err != nil {
-				return result, fmt.Errorf("配置已应用，但运行时加载失败: %w", err)
+				return result, fmt.Errorf("Configure applied, but running failed to load: %w", err)
 			}
 		}
 		return result, nil
@@ -208,7 +193,7 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 	}
 	if afterApply != nil {
 		if err := afterApply(); err != nil {
-			return result, fmt.Errorf("配置已应用，但运行时加载失败: %w", err)
+			return result, fmt.Errorf("Configure applied, but running failed to load: %w", err)
 		}
 	}
 	return result, nil
@@ -217,6 +202,17 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 // ReconcileCurrentForScheduledRestart regenerates and applies the latest
 // database state before performing exactly one scheduled core restart.
 func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRestartGeneration uint64) (*model.ConfigGenerateResponse, error) {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
+		result, err := s.reconcileAppliedCoreConfig()
+		if err != nil || !result.Valid {
+			return result, err
+		}
+		if _, err := core.ScheduledRestart(); err != nil {
+			return result, fmt.Errorf("Time to restart the core failed: %w", err)
+		}
+		s.coreRestartGeneration.Add(1)
+		return result, nil
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
@@ -235,7 +231,7 @@ func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRes
 	}
 	if unchanged {
 		if s.CoreRestartGeneration() > observedRestartGeneration {
-			logging.Info("config_generator.reconcile", "配置协调已完成本次定时重启所需的核心重载，跳过重复重启")
+			logging.Info("config_generator.reconcile", "Configure Coordinate completed core reload required for this scheduled restart, skip repeat restart")
 			return result, nil
 		}
 	}
@@ -245,10 +241,10 @@ func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRes
 		}
 	}
 	if s.singbox == nil {
-		return result, fmt.Errorf("配置已应用，但定时重启服务不可用")
+		return result, fmt.Errorf("Configure applied, but not available to restart service on time")
 	}
 	if _, err := s.singbox.ScheduledRestart(); err != nil {
-		return result, fmt.Errorf("配置已应用，但定时重启核心失败: %w", err)
+		return result, fmt.Errorf("Configure applied, but timed to restart core failed: %w", err)
 	}
 	s.coreRestartGeneration.Add(1)
 	return result, nil
@@ -259,32 +255,41 @@ func (s *ConfigGeneratorService) CoreRestartGeneration() uint64 {
 }
 
 func (s *ConfigGeneratorService) discardGeneratedConfig() {
+	s.generatedManifest = nil
 	tmpPath := filepath.Join(s.paths.DataDir, "config.tmp.json")
 	if err := os.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
-		logging.Info("config_generator.reconcile", "删除未变更的生成配置失败: %v", err)
+		logging.Info("config_generator.reconcile", "Failed to delete unchanged generation configuration: %v", err)
 	}
 }
 
 func (s *ConfigGeneratorService) generatedConfigMatchesActive() (bool, error) {
 	configPath, exists, err := s.paths.ActiveConfigPath()
 	if err != nil {
-		return false, fmt.Errorf("获取活动配置失败: %w", err)
+		return false, fmt.Errorf("Could not access the active configuration: %w", err)
 	}
 	if !exists {
 		return false, nil
 	}
 	generated, err := os.ReadFile(filepath.Join(s.paths.DataDir, "config.tmp.json"))
 	if err != nil {
-		return false, fmt.Errorf("读取生成配置失败: %w", err)
+		return false, fmt.Errorf("Reading generation configuration failed: %w", err)
 	}
 	active, err := os.ReadFile(configPath)
 	if err != nil {
-		return false, fmt.Errorf("读取活动配置失败: %w", err)
+		return false, fmt.Errorf("Reading activity configuration failed: %w", err)
 	}
 	return bytes.Equal(generated, active), nil
 }
 
 func (s *ConfigGeneratorService) generateCurrentLocked() (*model.ConfigGenerateResponse, error) {
+	req, err := s.currentGenerateRequest()
+	if err != nil {
+		return nil, err
+	}
+	return s.generateLocked(req)
+}
+
+func (s *ConfigGeneratorService) currentGenerateRequest() (*model.ConfigGenerateRequest, error) {
 	req, err := s.loadConfigGenerateRequest()
 	if err != nil {
 		return nil, err
@@ -292,14 +297,14 @@ func (s *ConfigGeneratorService) generateCurrentLocked() (*model.ConfigGenerateR
 	if req == nil {
 		req = &model.ConfigGenerateRequest{
 			DefaultOutbound: "direct",
-			InboundListen:   "0.0.0.0",
+			InboundListen:   defaultMixedListenAddress(),
 			InboundPort:     model.DefaultMixedInboundPort,
 			TUNIPv4Address:  defaultTUNIPv4Address,
 			TUNIPv6Address:  defaultTUNIPv6Address,
 			LogLevel:        s.store.GetLogLevel(),
 		}
 	}
-	return s.generateLocked(req)
+	return req, nil
 }
 
 func (s *ConfigGeneratorService) loadConfigGenerateRequest() (*model.ConfigGenerateRequest, error) {
@@ -310,10 +315,10 @@ func (s *ConfigGeneratorService) loadConfigGenerateRequest() (*model.ConfigGener
 		defaultTUNIPv6Address,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("读取配置生成参数失败: %w", err)
+		return nil, fmt.Errorf("Failed to read configuration generation parameters: %w", err)
 	}
 	if migrated {
-		logging.Info("config_generator.migrate", "已迁移旧默认 TUN 地址")
+		logging.Info("config_generator.migrate", "Moved old TUN address")
 	}
 	return req, nil
 }
@@ -333,35 +338,35 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 		return nil, err
 	}
 
-	logging.Info("config_generator.generate", "开始生成配置，默认出站: %s", req.DefaultOutbound)
+	logging.Info("config_generator.generate", "Start generating configuration, default exit station: %s", req.DefaultOutbound)
 	if err := s.validateDevicePolicies(); err != nil {
 		return nil, err
 	}
 	// Resolve once per generation so routing and TUN use the same address snapshot.
 	nodeBypass, err := s.resolveNodeServerBypass(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("生成节点服务器排除地址失败: %w", err)
+		return nil, fmt.Errorf("Could not generate excluded addresses for node servers: %w", err)
 	}
 
 	// 1. 生成 inbounds
 	inbounds, err := s.generateInbounds(req.InboundListen, req.InboundPort, req.TUNIPv4Address, req.TUNIPv6Address, nodeBypass)
 	if err != nil {
-		return nil, fmt.Errorf("生成 inbounds 失败: %w", err)
+		return nil, fmt.Errorf("Could not generate inbounds: %w", err)
 	}
 
 	// 2. 生成 outbounds / endpoints
 	requireUsableProxy, err := s.dnsRequiresUsableProxy(req.DefaultOutbound)
 	if err != nil {
-		return nil, fmt.Errorf("检查 DNS 代理出站失败: %w", err)
+		return nil, fmt.Errorf("Could not validate the DNS proxy outbound: %w", err)
 	}
 	outbounds, endpoints, err := s.generateOutbounds(requireUsableProxy)
 	if err != nil {
-		return nil, fmt.Errorf("生成 outbounds 失败: %w", err)
+		return nil, fmt.Errorf("Could not generate outbounds: %w", err)
 	}
 	// 3. 生成 route
 	route, err := s.generateRoute(req.DefaultOutbound, nodeBypass)
 	if err != nil {
-		return nil, fmt.Errorf("生成 route 失败: %w", err)
+		return nil, fmt.Errorf("Could not generate routing configuration: %w", err)
 	}
 	logLevel := req.LogLevel
 
@@ -393,24 +398,24 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 	}
 	if s.runtimeAPISecret != "" {
 		if req.InboundPort == singboxRuntimeAPIPort {
-			return nil, fmt.Errorf("Mixed 入站端口 %d 与核心运行时 API 冲突", singboxRuntimeAPIPort)
+			return nil, fmt.Errorf("Mixed Port %d  Conflict with core running API", singboxRuntimeAPIPort)
 		}
 		config["services"] = []map[string]interface{}{singboxRuntimeAPIServiceConfig(s.runtimeAPISecret)}
 	}
 
 	dnsGlobalSettings, err := s.effectiveDNSGlobalSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS 全局设置失败: %w", err)
+		return nil, fmt.Errorf("Reading DNS global settings failed: %w", err)
 	}
 	if dnsGlobalSettings != nil && dnsGlobalSettings.Enabled {
 		routeFinal, _ := route["final"].(string)
 		dns, err := s.generateDNSFromDatabase(routeFinal)
 		if err != nil {
-			return nil, fmt.Errorf("生成 DNS 配置失败: %w", err)
+			return nil, fmt.Errorf("Failed to generate DNS configuration: %w", err)
 		}
 		if len(dns) > 0 {
 			if err := validateDNSDetourPaths(dns, outbounds, endpoints); err != nil {
-				return nil, fmt.Errorf("验证 DNS detour 失败: %w", err)
+				return nil, fmt.Errorf("Could not validate the DNS detour: %w", err)
 			}
 			config["dns"] = dns
 		}
@@ -426,30 +431,24 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 	}
 	if s.runtimeAPISecret != "" {
 		if isSingboxRuntimeAPIPort(port) {
-			return nil, fmt.Errorf("Clash API 端口 %d 与核心运行时 API 冲突", singboxRuntimeAPIPort)
+			return nil, fmt.Errorf("Clash API Port %d  Conflict with core running API", singboxRuntimeAPIPort)
 		}
 	}
 	// 使用 proxy.mode 作为 Clash API 的默认模式，与控制面板保持一致
 	proxyMode := s.store.GetProxyMode()
-	controllerHost := clashAPIControllerHost(expSettings.ClashAPIExternalUI, expSettings.ClashAPISecret)
+	controller := net.JoinHostPort("127.0.0.1", port)
 	clashAPI := map[string]interface{}{
-		"external_controller": fmt.Sprintf("%s:%s", controllerHost, port),
+		"external_controller": controller,
 		"default_mode":        proxyMode,
-		// 面板与 API 同源，不需要开放跨域访问。
+		// 内置界面通过 Ackwrap API 访问核心，不需要开放跨域访问。
 		"access_control_allow_origin":          []string{},
 		"access_control_allow_private_network": false,
 	}
 	if expSettings.ClashAPISecret != "" {
 		clashAPI["secret"] = expSettings.ClashAPISecret
 	}
-	if expSettings.ClashAPIExternalUI != "" {
-		clashAPI["external_ui"] = expSettings.ClashAPIExternalUI
-	}
-	if downloadURL := dashboardUpdateURL(expSettings, s.paths.DashboardsDir); downloadURL != "" {
-		clashAPI["external_ui_download_url"] = downloadURL
-	}
 	experimental["clash_api"] = clashAPI
-	logging.Info("config_generator.experimental", "Clash API 已强制启用: %s:%s, 模式: %s", controllerHost, port, proxyMode)
+	logging.Info("config_generator.experimental", "Clash API has been enabled: %s, mode: %s", controller, proxyMode)
 
 	if cacheFile := s.cacheFileConfig(expSettings, retainFakeIPMappings(dnsGlobalSettings)); cacheFile != nil {
 		experimental["cache_file"] = cacheFile
@@ -477,12 +476,12 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 			ntpConfig["detour"] = ntpSettings.Detour
 		}
 		config["ntp"] = ntpConfig
-		logging.Info("config_generator.ntp", "NTP 已启用: %s:%d, 间隔: %s", ntpSettings.Server, ntpSettings.ServerPort, ntpSettings.Interval)
+		logging.Info("config_generator.ntp", "NTP enabled: %s:%d, interval: %s", ntpSettings.Server, ntpSettings.ServerPort, ntpSettings.Interval)
 	}
 
 	// 5. 生成临时配置文件
 	if err := s.writeConfigFile(tmpPath, config); err != nil {
-		return nil, fmt.Errorf("写入临时配置文件失败: %w", err)
+		return nil, fmt.Errorf("Could not write the temporary configuration file: %w", err)
 	}
 
 	// 6. 验证配置
@@ -499,13 +498,6 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 func isSingboxRuntimeAPIPort(port string) bool {
 	parsed, err := strconv.Atoi(strings.TrimSpace(port))
 	return err == nil && parsed == singboxRuntimeAPIPort
-}
-
-func clashAPIControllerHost(externalUI, secret string) string {
-	if strings.TrimSpace(externalUI) != "" && strings.TrimSpace(secret) != "" {
-		return "0.0.0.0"
-	}
-	return "127.0.0.1"
 }
 
 func redactConfigAccessTokens(value interface{}) interface{} {
@@ -558,7 +550,9 @@ func redactConfigAccessTokens(value interface{}) interface{} {
 func isSensitiveConfigField(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "-", "_"))
 	switch normalized {
-	case "password", "secret", "private_key", "private_key_path", "private_key_passphrase", "client_key", "client_key_path", "pre_shared_key", "preshared_key", "psk":
+	case "password", "secret", "private_key", "private_key_path", "private_key_passphrase",
+		"client_key", "client_key_path", "client_key_password", "pre_shared_key", "preshared_key", "psk",
+		"auth_key", "cookie", "static_key", "static_key_path", "mca_key", "mca_key_path", "mca_key_password", "pin", "key", "key_path":
 		return true
 	default:
 		return false
@@ -656,7 +650,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 	strictProxy := len(requireUsableProxy) > 0 && requireUsableProxy[0]
 	connectivitySettings, err := s.store.GetConnectivitySettings()
 	if err != nil {
-		return nil, nil, fmt.Errorf("读取连通性测速设置失败: %w", err)
+		return nil, nil, fmt.Errorf("Failed to read connectivity speedset: %w", err)
 	}
 
 	// 1. 添加基础 direct 出站。sing-box 1.13 已移除 dns/block 特殊 outbound，DNS/拦截必须通过 route action 处理。
@@ -667,11 +661,11 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 	outbounds = append(outbounds, directOutbound)
 
 	// 2. 获取所有启用的代理集合
-	collections, err := s.store.ListProxyCollectionsWithNodes()
+	collections, err := s.routeCollections()
 	if err != nil {
 		return nil, nil, err
 	}
-	routeRules, err := s.store.ListRouteRules()
+	routeRules, err := s.routeRules()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -692,7 +686,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			continue
 		}
 		if !isSupportedGroupType(group.Type) {
-			return nil, nil, fmt.Errorf("节点组 %s 使用 sing-box 不支持的类型 %s", group.Name, group.Type)
+			return nil, nil, fmt.Errorf("Node Groups %s  Use sing-box unsupported type %s", group.Name, group.Type)
 		}
 
 		var matchedNodes []model.Node
@@ -702,7 +696,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			matchedNodes, err = s.store.PreviewNodeGroupMatches(group.FilterProtocols, group.FilterSubscriptions, group.FilterInclude, group.FilterExclude)
 		}
 		if err != nil {
-			logging.Info("config_generator.outbound", "节点组 %s 匹配节点失败: %v", group.Name, err)
+			logging.Info("config_generator.outbound", "Node Groups %s  Match node failed: %v", group.Name, err)
 			continue
 		}
 
@@ -711,7 +705,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			uids = append(uids, node.UID)
 		}
 		if len(uids) == 0 {
-			logging.Info("config_generator.outbound", "节点组 %s 没有匹配到可用节点，跳过生成", group.Name)
+			logging.Info("config_generator.outbound", "Node Groups %s No available nodes match, skip generation", group.Name)
 			continue
 		}
 
@@ -725,7 +719,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			continue
 		}
 		if !isSupportedGroupType(col.Type) {
-			return nil, nil, fmt.Errorf("策略组 %s 使用 sing-box 不支持的类型 %s，请改为 selector 或 urltest", col.Name, col.Type)
+			return nil, nil, fmt.Errorf("Proxy Groups %s  Use sing-box unsupported type %s, change to selator or urltest", col.Name, col.Type)
 		}
 		for _, uid := range col.NodeUIDs {
 			usedNodeUIDs[uid] = true
@@ -757,8 +751,8 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 		if node.Type == "wireguard" {
 			endpoint, err := s.generateWireGuardEndpoint(&node, nodeTags[node.UID], nil)
 			if err != nil {
-				logging.Error("config_generator.endpoint", "WireGuard 节点 %s 生成失败: %v", node.Name, err)
-				return nil, nil, fmt.Errorf("WireGuard 节点 %s 生成失败: %w", node.Name, err)
+				logging.Error("config_generator.endpoint", "WireGuard Node %s  Generate failed: %v", node.Name, err)
+				return nil, nil, fmt.Errorf("WireGuard Node %s  Generate failed: %w", node.Name, err)
 			}
 			endpoints = append(endpoints, endpoint)
 			generatedNodeTags[node.UID] = nodeTags[node.UID]
@@ -767,10 +761,10 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 		nodeOutbound, err := s.generateNodeOutbound(&node, nodeTags[node.UID], nil)
 		if err != nil {
 			if node.Type == "hysteria" || node.Type == "hysteria2" {
-				logging.Error("config_generator.outbound", "节点 %s 生成失败: %v", node.Name, err)
-				return nil, nil, fmt.Errorf("节点 %s 生成失败: %w", node.Name, err)
+				logging.Error("config_generator.outbound", "Nodes %s  Generate failed: %v", node.Name, err)
+				return nil, nil, fmt.Errorf("Nodes %s  Generate failed: %w", node.Name, err)
 			}
-			logging.Info("config_generator.outbound", "节点 %s 生成失败: %v", node.Name, err)
+			logging.Info("config_generator.outbound", "Nodes %s  Generate failed: %v", node.Name, err)
 			continue
 		}
 		outbounds = append(outbounds, nodeOutbound)
@@ -788,7 +782,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 		}
 		groupOutbounds := nodeUIDsToOutboundTags(uids, generatedNodeTags)
 		if len(groupOutbounds) == 0 {
-			logging.Info("config_generator.outbound", "节点组 %s 没有可用 outbound tag，跳过生成", group.Name)
+			logging.Info("config_generator.outbound", "Node Groups %s Not available outside tag, skip generation", group.Name)
 			continue
 		}
 
@@ -826,12 +820,12 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 		outbound, err := s.generateCollectionOutbound(&effectiveCollection, validGroupTags, generatedNodeTags, groupNodeUIDs)
 		if err != nil {
 			if col.Name != "proxy" {
-				return nil, nil, fmt.Errorf("策略组 %s 生成失败: %w", col.Name, err)
+				return nil, nil, fmt.Errorf("Proxy Groups %s  Generate failed: %w", col.Name, err)
 			}
 			if strictProxy {
-				return nil, nil, fmt.Errorf("当前 DNS 或路由策略需要可用 proxy 路径，但该策略组没有可用代理节点: %w", err)
+				return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path, but this policy group has no available proxy node: %w", err)
 			}
-			logging.Info("config_generator.outbound", "proxy 策略组没有可用节点，降级为 direct: %v", err)
+			logging.Info("config_generator.outbound", "Proxy policy group has no no nodes available, downgraded to direct: %v", err)
 			outbound = map[string]interface{}{
 				"tag":       "proxy",
 				"type":      "selector",
@@ -857,13 +851,13 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 		outbounds = append(outbounds, outbound)
 	}
 	if hasProxyCollection && strictProxy && !hasUsableNonDirectOutboundPath(outbounds, endpoints, []string{"proxy"}) {
-		return nil, nil, fmt.Errorf("当前 DNS 或路由策略需要可用 proxy 路径，但该策略组没有可用非直连代理路径")
+		return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path, but this policy group has no non-direct proxy path")
 	}
 
 	// 8. 规则管理中的“策略”动作固定引用 proxy。若用户没有显式创建 proxy 策略组，自动生成一个代理入口承接已启用策略组。
 	if !hasProxyCollection {
 		if strictProxy && !hasUsableNonDirectOutboundPath(outbounds, endpoints, collectionTags) {
-			return nil, nil, fmt.Errorf("当前 DNS 或路由策略需要可用 proxy 路径，但当前没有可用代理策略组")
+			return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path, but no proxy policy group is available")
 		}
 		if len(collectionTags) == 0 {
 			collectionTags = []string{"direct"}
@@ -909,13 +903,13 @@ func effectiveRouteStrategyCollections(collections []*model.ProxyCollectionWithN
 				continue
 			}
 		}
-		logging.Info("config_generator.outbound", "策略组 %s 未规范绑定到启用的代理规则，保留数据但跳过生成", collection.Name)
+		logging.Info("config_generator.outbound", "Proxy Groups %s  Unstandardised binding to enable proxy rules, save data but skip generation", collection.Name)
 	}
 
 	if failOnMissingProxy {
 		for _, rule := range rules {
 			if rule.Enabled && !rule.IsSystem && rule.Outbound == "proxy" && !boundProxyRules[rule.ID] {
-				return nil, fmt.Errorf("代理规则 %q 已启用，但未绑定启用且有效的策略组，请先完成策略组配置或停用该规则", rule.Name)
+				return nil, fmt.Errorf("Proxy rules %q  Enabled, but not tied to a valid policy group, complete the policy group configuration or disable the rule", rule.Name)
 			}
 		}
 	}
@@ -933,7 +927,7 @@ func (s *ConfigGeneratorService) appendDirectStrategyOutbounds(outbounds, endpoi
 			tags[tag] = true
 		}
 	}
-	rules, err := s.store.ListRouteRules()
+	rules, err := s.routeRules()
 	if err != nil {
 		return nil, err
 	}
@@ -943,7 +937,7 @@ func (s *ConfigGeneratorService) appendDirectStrategyOutbounds(outbounds, endpoi
 		}
 		tag := strings.TrimSpace(rule.Name)
 		if tags[tag] {
-			return nil, fmt.Errorf("直连策略 %q 的 outbound tag 与现有出站冲突", tag)
+			return nil, fmt.Errorf("Straight-link strategy %q The exit tag conflicted with the existing terminal.", tag)
 		}
 		tags[tag] = true
 		outbounds = append(outbounds, map[string]interface{}{
@@ -987,9 +981,9 @@ func (s *ConfigGeneratorService) dnsNeedsProxyFinal(_ string) (bool, error) {
 	case "direct":
 		return false, nil
 	case "rule":
-		rules, err := s.store.ListRouteRules()
+		rules, err := s.routeRules()
 		if err != nil {
-			return false, fmt.Errorf("读取 DNS 防泄漏关联路由规则失败: %w", err)
+			return false, fmt.Errorf("Could not read the routing rules associated with DNS leak protection: %w", err)
 		}
 		overrides, err := s.routeRuleOutboundOverrides()
 		if err != nil {
@@ -1066,7 +1060,7 @@ func hasUsableNonDirectOutboundPath(outbounds, endpoints []interface{}, rootTags
 func validateDNSDetourPaths(dns map[string]interface{}, outbounds, endpoints []interface{}) error {
 	servers, ok := dns["servers"].([]map[string]interface{})
 	if !ok {
-		return fmt.Errorf("DNS servers 格式无效")
+		return fmt.Errorf("Invalid DNS server format")
 	}
 	for _, server := range servers {
 		detourValue, exists := server["detour"]
@@ -1079,19 +1073,19 @@ func validateDNSDetourPaths(dns map[string]interface{}, outbounds, endpoints []i
 			tag = "<unknown>"
 		}
 		if !ok || detour == "" || detour != strings.TrimSpace(detour) {
-			return fmt.Errorf("DNS Server %s 的 detour 无效", tag)
+			return fmt.Errorf("DNS Server %s  Invalid detour", tag)
 		}
 		switch detour {
 		case "direct":
 			continue
 		case "block", "reject":
-			return fmt.Errorf("DNS Server %s 的 detour %s 无效", tag, detour)
+			return fmt.Errorf("DNS Server %s The detour %s  Invalid", tag, detour)
 		}
 		if !hasUsableNonDirectOutboundPath(outbounds, endpoints, []string{detour}) {
-			return fmt.Errorf("DNS Server %s 的 detour %s 没有可用非直连代理路径", tag, detour)
+			return fmt.Errorf("DNS server %s detour %s has no non-direct proxy path", tag, detour)
 		}
 		if hasDirectOutboundPath(outbounds, endpoints, detour) {
-			return fmt.Errorf("DNS Server %s 的 detour %s 包含直连选项，请选择仅含代理的出站", tag, detour)
+			return fmt.Errorf("DNS server %s detour %s includes a direct option. Choose a proxy-only outbound", tag, detour)
 		}
 	}
 	return nil
@@ -1151,7 +1145,7 @@ func outboundMemberTags(value interface{}) []string {
 func (s *ConfigGeneratorService) generateCollectionOutbound(col *model.ProxyCollectionWithNodes, validGroupTags map[string]bool, nodeTags map[string]string, groupNodeUIDs map[int64][]string) (map[string]interface{}, error) {
 	builtins := collectionBuiltinOutboundTags(col)
 	if col.Type == "urltest" && len(builtins) > 0 {
-		return nil, fmt.Errorf("全球直连仅支持手动切换，不能参与自动测速")
+		return nil, fmt.Errorf("Global Direct supports manual selection only and cannot be used for automatic latency testing")
 	}
 	outbound := map[string]interface{}{
 		"type": col.Type,
@@ -1174,7 +1168,7 @@ func (s *ConfigGeneratorService) generateCollectionOutbound(col *model.ProxyColl
 		}
 		for _, group := range col.ReferencedGroups {
 			if !validGroupTags[group.Name] {
-				logging.Info("config_generator.outbound", "策略组 %s 跳过空节点组引用: %s", col.Name, group.Name)
+				logging.Info("config_generator.outbound", "Proxy Groups %s  Skip empty node group references: %s", col.Name, group.Name)
 				continue
 			}
 			appendUnique(group.Name)
@@ -1183,7 +1177,7 @@ func (s *ConfigGeneratorService) generateCollectionOutbound(col *model.ProxyColl
 			}
 		}
 		if len(referencedTags) == 0 {
-			return nil, fmt.Errorf("策略组没有可用节点组引用")
+			return nil, fmt.Errorf("No node group references available for the policy group")
 		}
 		// Keep DIRECT last, and never use it to hide lost proxy members.
 		appendUnique(builtins...)
@@ -1191,19 +1185,19 @@ func (s *ConfigGeneratorService) generateCollectionOutbound(col *model.ProxyColl
 	} else {
 		// 手动选节点模式（兼容旧数据）
 		if len(col.NodeUIDs) == 0 {
-			return nil, fmt.Errorf("策略组没有可用节点")
+			return nil, fmt.Errorf("No nodes available for the policy group")
 		}
 		outboundTags := nodeUIDsToOutboundTags(col.NodeUIDs, nodeTags)
 		if len(outboundTags) == 0 {
 			for _, uid := range col.NodeUIDs {
 				if uid != "direct" {
-					return nil, fmt.Errorf("策略组没有可用节点 outbound，拒绝自动回退到全球直连")
+					return nil, fmt.Errorf("The policy group has no available nodes outbound, refusing to return automatically to the global direct connection")
 				}
 			}
 		}
 		outboundTags = append(outboundTags, builtins...)
 		if len(outboundTags) == 0 {
-			return nil, fmt.Errorf("策略组没有可用节点 outbound")
+			return nil, fmt.Errorf("No node available for the policy group outside the base")
 		}
 		outbound["outbounds"] = outboundTags
 	}
@@ -1268,7 +1262,7 @@ func (s *ConfigGeneratorService) generateNodeOutbound(node *model.Node, tag stri
 	// 解析节点的 raw_json
 	var nodeData map[string]interface{}
 	if err := json.Unmarshal([]byte(node.RawJSON), &nodeData); err != nil {
-		return nil, fmt.Errorf("解析节点 JSON 失败: %w", err)
+		return nil, fmt.Errorf("Could not parse node JSON: %w", err)
 	}
 	delete(nodeData, model.NodeChainMetadataKey)
 
@@ -1293,7 +1287,7 @@ func (s *ConfigGeneratorService) generateNodeOutbound(node *model.Node, tag stri
 func (s *ConfigGeneratorService) generateWireGuardEndpoint(node *model.Node, tag string, domainResolver map[string]interface{}) (map[string]interface{}, error) {
 	var nodeData map[string]interface{}
 	if err := json.Unmarshal([]byte(node.RawJSON), &nodeData); err != nil {
-		return nil, fmt.Errorf("解析 WireGuard 节点 JSON 失败: %w", err)
+		return nil, fmt.Errorf("Could not parse WireGuard node JSON: %w", err)
 	}
 	delete(nodeData, model.NodeChainMetadataKey)
 	if _, exists := nodeData["on_demand"]; exists {
@@ -1306,15 +1300,15 @@ func (s *ConfigGeneratorService) generateWireGuardEndpoint(node *model.Node, tag
 	}
 	address := stringListValue(firstExistingValue(nodeData, "address", "local_address", "local-address"))
 	if len(address) == 0 {
-		return nil, fmt.Errorf("缺少 WireGuard address")
+		return nil, fmt.Errorf("Missing WireGuard address")
 	}
 	privateKey := firstStringValue(nodeData, "private_key", "private-key")
 	publicKey := firstStringValue(nodeData, "peer_public_key", "public_key", "public-key")
 	if privateKey == "" {
-		return nil, fmt.Errorf("缺少 WireGuard private_key")
+		return nil, fmt.Errorf("Missing WireGuard Private_key")
 	}
 	if _, hasPeers := nodeData["peers"]; !hasPeers && publicKey == "" {
-		return nil, fmt.Errorf("缺少 WireGuard public_key")
+		return nil, fmt.Errorf("Missing WireGuard public_key")
 	}
 	server := firstStringValue(nodeData, "server")
 	serverPort := intValue(firstExistingValue(nodeData, "server_port", "port"))
@@ -1346,7 +1340,7 @@ func (s *ConfigGeneratorService) generateWireGuardEndpoint(node *model.Node, tag
 		return endpoint, nil
 	}
 	if server == "" || serverPort < 1 || serverPort > 65535 {
-		return nil, fmt.Errorf("缺少 WireGuard peer address 或 port")
+		return nil, fmt.Errorf("Missing WireGuard person address or port")
 	}
 	peer := map[string]interface{}{
 		"address":     server,
@@ -1383,14 +1377,14 @@ func (s *ConfigGeneratorService) generateWireGuardEndpoint(node *model.Node, tag
 func normalizeWireGuardEndpointPeers(raw interface{}) ([]interface{}, error) {
 	values, ok := raw.([]interface{})
 	if !ok || len(values) == 0 {
-		return nil, fmt.Errorf("WireGuard peers 不能为空")
+		return nil, fmt.Errorf("WireGuard Piers cannot be empty.")
 	}
 	peers := make([]interface{}, 0, len(values))
 	hasDialablePeer := false
 	for index, value := range values {
 		peer, ok := value.(map[string]interface{})
 		if !ok {
-			return nil, fmt.Errorf("WireGuard peer %d 格式无效", index+1)
+			return nil, fmt.Errorf("WireGuard peer %d  Format Invalid", index+1)
 		}
 		normalized := make(map[string]interface{}, len(peer))
 		for key, peerValue := range peer {
@@ -1400,10 +1394,10 @@ func normalizeWireGuardEndpointPeers(raw interface{}) ([]interface{}, error) {
 		port := intValue(firstExistingValue(peer, "port", "server_port"))
 		publicKey := firstStringValue(peer, "public_key", "public-key")
 		if publicKey == "" {
-			return nil, fmt.Errorf("WireGuard peer %d 缺少 public_key", index+1)
+			return nil, fmt.Errorf("WireGuard peer %d  Missing public_key", index+1)
 		}
 		if (address == "") != (port == 0) || port < 0 || port > 65535 {
-			return nil, fmt.Errorf("WireGuard peer %d address 或 port 无效", index+1)
+			return nil, fmt.Errorf("WireGuard peer %d  Invalid letter or port", index+1)
 		}
 		if address != "" {
 			normalized["address"] = address
@@ -1417,7 +1411,7 @@ func normalizeWireGuardEndpointPeers(raw interface{}) ([]interface{}, error) {
 		peers = append(peers, normalized)
 	}
 	if !hasDialablePeer {
-		return nil, fmt.Errorf("WireGuard endpoint 没有可连接的 peer")
+		return nil, fmt.Errorf("WireGuard endpoint no connectable Peer")
 	}
 	return peers, nil
 }
@@ -1559,7 +1553,7 @@ func mapTLSFingerprintFields(nodeData map[string]interface{}) error {
 	}
 	normalizedFingerprint, ok := normalizeSHA256HexString(fingerprint)
 	if !ok {
-		return fmt.Errorf("无法识别旧节点的 TLS fingerprint")
+		return fmt.Errorf("Could not recognize old node TLS fingerprint")
 	}
 	if err := mergeCertificateSHA256Pins(tlsMap, []string{normalizedFingerprint}); err != nil {
 		return err
@@ -1615,7 +1609,7 @@ func normalizeLegacyOutboundFields(nodeData map[string]interface{}, outboundType
 	}
 	if outboundType == "hysteria" || outboundType == "hysteria2" {
 		if ports, err := parser.NormalizeHysteriaPortRanges(nodeData["server_ports"]); err != nil {
-			return fmt.Errorf("%s server_ports 无效: %w", outboundType, err)
+			return fmt.Errorf("%s has invalid server_ports: %w", outboundType, err)
 		} else if ports != nil {
 			nodeData["server_ports"] = ports
 		}
@@ -1650,7 +1644,7 @@ func normalizeLegacyOutboundFields(nodeData map[string]interface{}, outboundType
 		if token := firstStringValue(nodeData, "token"); token != "" {
 			delete(nodeData, "token")
 			if firstStringValue(nodeData, "uuid") == "" || firstStringValue(nodeData, "password") == "" {
-				return fmt.Errorf("旧版 TUIC token 认证不受当前 sing-box 版本支持")
+				return fmt.Errorf("The old TUIC token authentication is not supported by the current sing-box version")
 			}
 		}
 	case "shadowsocks":
@@ -1660,7 +1654,7 @@ func normalizeLegacyOutboundFields(nodeData map[string]interface{}, outboundType
 		}
 	case "socks":
 		if tlsEnabledValue(nodeData["tls"]) {
-			return fmt.Errorf("当前 sing-box 版本不支持 TLS 封装的 SOCKS 节点")
+			return fmt.Errorf("Current sing-box version does not support SOCKS-enclosed node for TLS")
 		}
 	}
 	if outboundType == "ssr" {
@@ -1698,7 +1692,7 @@ func normalizeLegacyOutboundFields(nodeData map[string]interface{}, outboundType
 			return nil
 		}
 	}
-	return fmt.Errorf("旧版 VMess alter_id 节点不受当前 sing-box 版本支持")
+	return fmt.Errorf("The old VMess alter_id node is not supported by the current sing-box version")
 }
 
 func normalizeLegacyV2RayTransport(nodeData map[string]interface{}, outboundType string) error {
@@ -1762,7 +1756,7 @@ func normalizeLegacyV2RayTransport(nodeData map[string]interface{}, outboundType
 			}
 		}
 	default:
-		return fmt.Errorf("旧版 %s transport 不受当前 sing-box 版本支持", network)
+		return fmt.Errorf("Old edition %s  Transport is not supported by the current sing-box version", network)
 	}
 	nodeData["transport"] = transport
 	delete(nodeData, "network")
@@ -1782,11 +1776,11 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 		plugin = "v2ray-plugin"
 	}
 	if plugin != "v2ray-plugin" && network != "" && network != "tcp" && network != "udp" {
-		return fmt.Errorf("Shadowsocks network %q 缺少兼容的 SIP003 plugin", network)
+		return fmt.Errorf("Shadowsocks network %q  Lack of compatible SIIP003 plugin", network)
 	}
 	if plugin != "v2ray-plugin" {
 		if field := legacyShadowsocksTLSField(nodeData); field != "" {
-			return fmt.Errorf("Shadowsocks TLS 字段 %s 需要 v2ray-plugin 才能迁移", field)
+			return fmt.Errorf("Shadowsocks TLS Fields %s V2ray-plugin is required to move", field)
 		}
 		normalizedPlugin, normalizedOptions, err := parser.NormalizeShadowsocksSIP003Plugin(plugin, nodeData["plugin_opts"])
 		if err != nil {
@@ -1807,13 +1801,13 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 	}
 	if existingOptions != "" {
 		if field := legacyShadowsocksTLSField(nodeData); field != "" {
-			return fmt.Errorf("旧版 Shadowsocks TLS 字段 %s 无法与已有 v2ray-plugin 选项安全合并", field)
+			return fmt.Errorf("Old Shadowsocks TLS Fields %s  Could not securely merge with the existing v2ray-plugin option", field)
 		}
 		hasLegacyFields := legacyTransport || nodeData["ws-opts"] != nil ||
 			firstStringValue(nodeData, "host", "path") != "" ||
 			nodeData["skip-cert-verify"] != nil || nodeData["skip_cert_verify"] != nil || nodeData["insecure"] != nil
 		if hasLegacyFields {
-			return fmt.Errorf("旧版 Shadowsocks transport 无法与已有 v2ray-plugin 选项安全合并")
+			return fmt.Errorf("The old Shadowslocks transport cannot be safely merged with the existing v2ray-plugin option")
 		}
 		normalizedPlugin, normalizedOptions, err := parser.NormalizeShadowsocksSIP003Plugin(plugin, existingOptions)
 		if err != nil {
@@ -1836,7 +1830,7 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 			mode = "websocket"
 		}
 		if configuredMode := firstStringValue(pluginOptions, "mode"); configuredMode != "" && configuredMode != mode {
-			return fmt.Errorf("Shadowsocks network 与 v2ray-plugin mode 冲突")
+			return fmt.Errorf("Shadowsocks network clash with v2ray-plugin mode")
 		}
 		pluginOptions["mode"] = mode
 		delete(nodeData, "network")
@@ -1847,22 +1841,22 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 	if value, exists := nodeData["ws-opts"]; exists {
 		options, ok := value.(map[string]interface{})
 		if !ok || mode != "websocket" {
-			return fmt.Errorf("无法识别旧版 Shadowsocks ws-opts")
+			return fmt.Errorf("Could not recognize old version of Shadowsocks ws-opts")
 		}
 		for key := range options {
 			if key != "path" && key != "headers" {
-				return fmt.Errorf("旧版 Shadowsocks ws-opts.%s 无法映射到 v2ray-plugin", key)
+				return fmt.Errorf("Shadowsocks ws-opts.%s  Unable to map v2ray-plugin", key)
 			}
 		}
 		wsPath = firstStringValue(options, "path")
 		if headersValue, exists := options["headers"]; exists {
 			headers, ok := headersValue.(map[string]interface{})
 			if !ok {
-				return fmt.Errorf("无法识别旧版 Shadowsocks WebSocket headers")
+				return fmt.Errorf("Shadowsocks WebSocket heads")
 			}
 			for key := range headers {
 				if !strings.EqualFold(key, "host") {
-					return fmt.Errorf("旧版 Shadowsocks WebSocket header %s 无法映射到 v2ray-plugin", key)
+					return fmt.Errorf("Old version of Shadowsocks WebSocket header %s  Unable to map v2ray-plugin", key)
 				}
 			}
 			wsHost = firstStringValue(headers, "Host", "host")
@@ -1871,7 +1865,7 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 	}
 	for _, key := range []string{"alpn", "fingerprint", "certificate-sha256", "certificate_sha256", "client-fingerprint", "client_fingerprint", "reality-opts"} {
 		if value, exists := nodeData[key]; exists && value != nil {
-			return fmt.Errorf("Shadowsocks TLS 字段 %s 无法映射到 v2ray-plugin", key)
+			return fmt.Errorf("Shadowsocks TLS Fields %s  Unable to map v2ray-plugin", key)
 		}
 	}
 
@@ -1888,19 +1882,19 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 					tlsHost = configStringValue(value)
 				case "insecure":
 					if configBoolValue(value) {
-						return fmt.Errorf("v2ray-plugin 不支持 insecure TLS，无法无损迁移 Shadowsocks 节点")
+						return fmt.Errorf("v2ray-plugin does not support insure TLS, cannot move Shadowsocks node without damage")
 					}
 				default:
-					return fmt.Errorf("Shadowsocks TLS 字段 %s 无法映射到 v2ray-plugin", key)
+					return fmt.Errorf("Shadowsocks TLS Fields %s  Unable to map v2ray-plugin", key)
 				}
 			}
 		default:
-			return fmt.Errorf("无法识别旧版 Shadowsocks TLS 配置")
+			return fmt.Errorf("Unable to recognize old Shadowslocks TLS configuration")
 		}
 	}
 	for _, key := range []string{"skip-cert-verify", "skip_cert_verify", "insecure"} {
 		if configBoolValue(nodeData[key]) {
-			return fmt.Errorf("v2ray-plugin 不支持 %s，无法无损迁移 Shadowsocks 节点", key)
+			return fmt.Errorf("v2ray-plugin not supported %s, cannot move Shadowsocks node without damage", key)
 		}
 		delete(nodeData, key)
 	}
@@ -1911,7 +1905,7 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 			continue
 		}
 		if pluginHost != "" && !strings.EqualFold(pluginHost, candidate) {
-			return fmt.Errorf("Shadowsocks WebSocket Host 与 TLS SNI 无法同时映射到 v2ray-plugin host")
+			return fmt.Errorf("The Shadowsocks WebSocket Host and TLS SNI cannot both map to v2ray-plugin host")
 		}
 		pluginHost = candidate
 	}
@@ -1929,7 +1923,7 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 			continue
 		}
 		if pluginPath != "" && pluginPath != candidate {
-			return fmt.Errorf("Shadowsocks WebSocket path 与 v2ray-plugin path 冲突")
+			return fmt.Errorf("Shadowsocks WebSocket Path in conflict with v2ray-plugin path")
 		}
 		pluginPath = candidate
 	}
@@ -1942,7 +1936,7 @@ func normalizeLegacyShadowsocksPlugin(nodeData map[string]interface{}) error {
 	}
 	delete(nodeData, "tls")
 	if boolValue, exists := pluginOptions["skip-cert-verify"]; exists && configBoolValue(boolValue) {
-		return fmt.Errorf("v2ray-plugin 不支持 skip-cert-verify")
+		return fmt.Errorf("v2ray-plugin does not support sskip-cert-verify")
 	}
 	delete(pluginOptions, "skip-cert-verify")
 	delete(pluginOptions, "skip_cert_verify")
@@ -1987,7 +1981,7 @@ func normalizeLegacyRealityOptions(nodeData map[string]interface{}) error {
 	delete(nodeData, "reality-opts")
 	realityOpts, ok := value.(map[string]interface{})
 	if !ok {
-		return fmt.Errorf("无法识别 Reality 配置")
+		return fmt.Errorf("Cannot recognize Reality configuration")
 	}
 	tlsMap, ok := nodeData["tls"].(map[string]interface{})
 	if !ok {
@@ -2079,7 +2073,7 @@ func mergeCertificateSHA256Pins(tlsMap map[string]interface{}, migratedPins []st
 	if existingValue, exists := tlsMap["certificate_sha256"]; exists {
 		existingPins, ok := normalizeSHA256HexValues(existingValue)
 		if !ok {
-			return fmt.Errorf("无法识别旧节点的 certificate_sha256")
+			return fmt.Errorf("Could not identify the existing node's certificate_sha256")
 		}
 		combined = append(combined, existingPins...)
 	}
@@ -2125,7 +2119,7 @@ func (s *ConfigGeneratorService) cacheFileConfig(settings *model.ExperimentalSet
 	}
 	storeFakeIP := settings.CacheFileStoreFakeIP || fakeIPEnabled
 	if fakeIPEnabled && (!settings.CacheFileEnabled || !settings.CacheFileStoreFakeIP) {
-		logging.Info("config_generator.experimental", "保留 FakeIP 映射持久化，支持 DNS 模式切换后的旧缓存")
+		logging.Info("config_generator.experimental", "Keep FakeIP map lasting, supporting old caches after DNS mode switching")
 	}
 	cachePath := "cache.db"
 	if s.paths != nil && s.paths.DataDir != "" {
@@ -2138,7 +2132,7 @@ func (s *ConfigGeneratorService) cacheFileConfig(settings *model.ExperimentalSet
 		"store_fakeip": storeFakeIP,
 		"store_dns":    settings.CacheFileStoreDNS,
 	}
-	logging.Info("config_generator.experimental", "启用缓存文件: store_fakeip=%t, store_dns=%t", storeFakeIP, settings.CacheFileStoreDNS)
+	logging.Info("config_generator.experimental", "Enable cache file: store_fakeip=%t, store_dns=%t", storeFakeIP, settings.CacheFileStoreDNS)
 	return cacheFile
 }
 
@@ -2242,12 +2236,12 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 	}
 	dnsSettings, err := s.effectiveDNSGlobalSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS 全局设置失败: %w", err)
+		return nil, fmt.Errorf("Reading DNS global settings failed: %w", err)
 	}
 	dnsEnabled := dnsSettings != nil && dnsSettings.Enabled
 	generalSettings, err := s.store.GetGeneralSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取通用设置失败: %w", err)
+		return nil, fmt.Errorf("Reading common settings failed: %w", err)
 	}
 	devices, err := s.deviceRules()
 	if err != nil {
@@ -2314,7 +2308,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 		for _, device := range devices {
 			outbound := overrides[device.ID]
 			if outbound == "" {
-				return nil, fmt.Errorf("设备规则 %d 尚未绑定启用的代理策略", device.ID)
+				return nil, fmt.Errorf("Equipment rules %d Not bound to enable proxy policy", device.ID)
 			}
 			// Also resolve previously cached FakeIP domains through this device's
 			// resolver, before selecting its fixed outbound.
@@ -2381,16 +2375,14 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 
 	// 获取代理模式
 	proxyMode := s.store.GetProxyMode()
-	apiToken := strings.TrimSpace(os.Getenv("ACKWRAP_API_TOKEN"))
-	apiBaseURL := internalAPIBaseURL()
 
 	if proxyMode == "rule" {
 		// 规则模式：加载所有启用的规则
-		rules, err := s.store.ListRouteRules()
+		rules, err := s.routeRules()
 		if err != nil {
 			return nil, err
 		}
-		subscriptions, err := s.store.ListRouteRuleSubscriptions()
+		subscriptions, err := s.routeSubscriptions()
 		if err != nil {
 			return nil, err
 		}
@@ -2417,14 +2409,14 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				case "proxy":
 					ruleModeFinalOutbound = "proxy"
 				default:
-					return nil, fmt.Errorf("最终策略包含不支持的出站 %q", rule.Outbound)
+					return nil, fmt.Errorf("The final strategy contains unsupported stations %q", rule.Outbound)
 				}
 				continue
 			}
 			if rule.Outbound == "proxy" {
 				outbound, ok := ruleOutboundOverrides[rule.ID]
 				if !ok {
-					return nil, fmt.Errorf("代理规则 %q 已启用，但未绑定启用且有效的策略组，请先完成策略组配置或停用该规则", rule.Name)
+					return nil, fmt.Errorf("Proxy rules %q  Enabled, but not tied to a valid policy group, complete the policy group configuration or disable the rule", rule.Name)
 				}
 				rule.Outbound = outbound
 			} else if rule.Outbound == "direct" {
@@ -2433,7 +2425,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 
 			ruleMaps, err := s.generateRouteRules(&rule)
 			if err != nil {
-				logging.Info("config_generator.route", "规则 %s 生成失败: %v", rule.Name, err)
+				logging.Info("config_generator.route", "Rules %s  Generate failed: %v", rule.Name, err)
 				continue
 			}
 			for _, ruleMap := range ruleMaps {
@@ -2444,15 +2436,15 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				}
 			}
 			if rule.RuleType == "geoip" || rule.RuleType == "geosite" {
-				ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, rule.RuleType, rule.Values, apiBaseURL, apiToken)
+				ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, rule.RuleType, rule.Values, embeddedRuleSetBaseURL)
 			}
 			if rule.RuleType == "mixed" {
-				ruleSets = addMixedGeneratedRuleSets(ruleSets, ruleSetTags, rule.Values, apiBaseURL, apiToken)
+				ruleSets = addMixedGeneratedRuleSets(ruleSets, ruleSetTags, rule.Values, embeddedRuleSetBaseURL)
 			}
 		}
 		if len(userBypassRules) > 0 {
 			if dnsEnabled && !dnsSettings.FakeIPEnabled {
-				logging.Info("config_generator.route", "redir-host 模式保留内核绕过优先级；命中绕过的真实 IP 不再进入后续嗅探和域名规则")
+				logging.Info("config_generator.route", "The redir-host mode retains the kernel bypassing priority; real IPs bypassed in a hit do not enter subsequent sniffing and domain name rules")
 			}
 			orderedRules := make([]map[string]interface{}, 0, len(routeRules)+len(userBypassRules))
 			orderedRules = append(orderedRules, routeRules[:preSniffRuleCount]...)
@@ -2475,7 +2467,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				"type":   "remote",
 				"tag":    sub.Tag,
 				"format": format,
-				"url":    routeRuleSubscriptionContentURL(apiBaseURL, sub.ID, apiToken),
+				"url":    routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID),
 			}
 			ruleSets = append(ruleSets, ruleSet)
 		}
@@ -2496,7 +2488,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 			}
 			conditions := decodeDNSRuleConditions(rule.ConditionsJSON)
 			geositeValues := dnsRuleStringConditions(conditions, "geosite")
-			ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, "geosite", geositeValues, apiBaseURL, apiToken)
+			ruleSets = appendGeneratedGeoRuleSets(ruleSets, ruleSetTags, "geosite", geositeValues, embeddedRuleSetBaseURL)
 		}
 	}
 
@@ -2523,21 +2515,17 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 	}
 
 	route["final"] = finalOutbound
-	logging.Info("config_generator.route", "代理模式: %s, final outbound: %s, 规则数: %d", proxyMode, finalOutbound, len(routeRules))
+	logging.Info("config_generator.route", "Proxy mode: %s, final outbound: %s, Rules: %d", proxyMode, finalOutbound, len(routeRules))
 
 	return route, nil
 }
 
 func (s *ConfigGeneratorService) defaultBypassRules(autoRedirect bool, nodeTargets ...*nodeServerBypass) ([]map[string]interface{}, error) {
 	currentExecutable, _ := os.Executable()
-	coreBinaryPath := ""
-	if s.paths != nil {
-		coreBinaryPath = s.paths.BinaryPath
-	}
-	processNames := defaultBypassProcessNames(currentExecutable, coreBinaryPath)
+	processNames := defaultBypassProcessNames(currentExecutable)
 	bypassSettings, err := s.store.GetTrafficBypassSettings()
 	if err != nil {
-		return nil, fmt.Errorf("加载流量排除设置失败: %w", err)
+		return nil, fmt.Errorf("Load flow exclusion settings failed: %w", err)
 	}
 	customProcesses, _, targetCIDRs, sourceCIDRs, domainSuffixes := trafficBypassValues(bypassSettings)
 	targetCIDRs, err = s.deviceBypassTargets(targetCIDRs)
@@ -2585,7 +2573,7 @@ func (s *ConfigGeneratorService) defaultBypassRules(autoRedirect bool, nodeTarge
 
 	targets, err := s.nodeServerBypassTargets(nodeTargets...)
 	if err != nil {
-		return nil, fmt.Errorf("加载节点服务器直连白名单失败: %w", err)
+		return nil, fmt.Errorf("Could not load the direct-routing allowlist for node servers: %w", err)
 	}
 	domains, ipCIDRs := targets.domains, targets.ipCIDRs
 	ipCIDRs, err = s.deviceBypassTargets(ipCIDRs)
@@ -2652,25 +2640,12 @@ func appendUniqueStrings(values []string, additions ...string) []string {
 	return values
 }
 
-func defaultBypassProcessNames(currentExecutable, coreBinaryPath string) []string {
-	processNames := make([]string, 0, 4)
-	seenProcesses := make(map[string]bool)
-	appendProcess := func(name string) {
-		name = strings.TrimSpace(name)
-		if name != "" && !seenProcesses[name] {
-			seenProcesses[name] = true
-			processNames = append(processNames, name)
-		}
+func defaultBypassProcessNames(currentExecutable string) []string {
+	names := []string{"ackwrap", "ackwrap.exe"}
+	if currentExecutable = strings.TrimSpace(currentExecutable); currentExecutable != "" {
+		names = appendUniqueStrings(names, filepath.Base(currentExecutable))
 	}
-	appendProcess("ackwrap")
-	appendProcess("ackwrap.exe")
-	if strings.TrimSpace(currentExecutable) != "" {
-		appendProcess(filepath.Base(currentExecutable))
-	}
-	if strings.TrimSpace(coreBinaryPath) != "" {
-		appendProcess(filepath.Base(coreBinaryPath))
-	}
-	return processNames
+	return names
 }
 
 func nodeServerBypassTargets(nodes []model.Node) ([]string, []string) {
@@ -2710,7 +2685,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 	// 1. 获取全局设置
 	globalSettings, err := s.effectiveDNSGlobalSettings()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS 全局设置失败: %w", err)
+		return nil, fmt.Errorf("Reading DNS global settings failed: %w", err)
 	}
 	if globalSettings == nil {
 		globalSettings = &model.DNSGlobalSettings{
@@ -2733,11 +2708,11 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 	// 2. 读取所有启用的 DNS servers
 	dnsServers, err := s.store.ListDNSServers()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS Server 失败: %w", err)
+		return nil, fmt.Errorf("Reading DNS Server failed: %w", err)
 	}
 	dnsHosts, err := s.store.ListDNSHosts()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS Hosts 映射失败: %w", err)
+		return nil, fmt.Errorf("Could not read DNS Hosts mappings: %w", err)
 	}
 	hostDomains := make([]string, 0, len(dnsHosts))
 	hostPredefined := make(map[string]interface{}, len(dnsHosts))
@@ -2747,7 +2722,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		}
 		req := &model.DNSHostRequest{Domain: host.Domain, Addresses: host.Addresses, Enabled: true, Comment: host.Comment}
 		if err := normalizeDNSHostRequest(req); err != nil {
-			return nil, fmt.Errorf("DNS Hosts 映射 %d 配置无效: %w", host.ID, err)
+			return nil, fmt.Errorf("DNS Hosts mapping %d has an invalid configuration: %w", host.ID, err)
 		}
 		hostDomains = append(hostDomains, req.Domain)
 		if len(req.Addresses) == 1 {
@@ -2781,56 +2756,10 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		if !srv.Enabled || srv.ServerType == "fakeip" {
 			continue
 		}
-		server := map[string]interface{}{
-			"tag":  srv.Tag,
-			"type": srv.ServerType,
+		server, err := generateDNSServerConfig(srv, bootstrapTag, dnsServers)
+		if err != nil {
+			return nil, err
 		}
-		serverIsDomain := applyDNSServerAddress(server, srv.ServerType, srv.Address)
-		if serverIsDomain {
-			resolver := srv.AddressResolver
-			if resolver == srv.Tag || !isSafeDNSBootstrapTag(resolver, dnsServers) {
-				if resolver != "" {
-					logging.Info("config_generator.dns", "DNS server %s 跳过不安全的 address_resolver: %s", srv.Tag, resolver)
-				}
-				resolver = bootstrapTag
-			}
-			if resolver != "" && resolver != srv.Tag {
-				server["domain_resolver"] = resolver
-			}
-		}
-		if srv.AddressStrategy != "" && serverIsDomain {
-			server["domain_strategy"] = srv.AddressStrategy
-		}
-		if srv.Strategy != "" {
-			server["strategy"] = srv.Strategy
-		}
-		if err := validateDNSServerDetour(srv.Detour); err != nil {
-			return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
-		}
-		if srv.Detour != "" && srv.Detour != "direct" {
-			server["detour"] = srv.Detour
-		}
-		if srv.ClientSubnet != "" {
-			server["client_subnet"] = srv.ClientSubnet
-		}
-		// 合并 options_json 中的额外选项
-		if srv.OptionsJSON != "" && srv.OptionsJSON != "{}" {
-			var options map[string]interface{}
-			if err := json.Unmarshal([]byte(srv.OptionsJSON), &options); err != nil {
-				return nil, fmt.Errorf("DNS Server %s options_json 无效", srv.Tag)
-			}
-			if options == nil {
-				options = make(map[string]interface{})
-			}
-			if err := validateDNSServerOptions(options); err != nil {
-				return nil, fmt.Errorf("DNS Server %s 配置无效: %w", srv.Tag, err)
-			}
-			for k, v := range options {
-				server[k] = v
-			}
-		}
-		delete(server, "address_resolver")
-		delete(server, "address_strategy")
 		servers = append(servers, server)
 	}
 	if generatedBootstrapTag != "" {
@@ -2850,7 +2779,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 	// 但不再参与配置生成，避免每个业务策略复制一套本地 DNS。
 	dnsRules, err := s.store.ListDNSRules()
 	if err != nil {
-		return nil, fmt.Errorf("读取 DNS 规则失败: %w", err)
+		return nil, fmt.Errorf("Failed to read DNS rule: %w", err)
 	}
 	if err := validateEnabledDNSRuleConditions(dnsRules); err != nil {
 		return nil, err
@@ -2869,7 +2798,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		if proxyFinalPreference == "" {
 			proxyFinalPreference = strategyDNSFallbackServerTag(globalSettings.Final, servers)
 			if proxyFinalPreference != "" {
-				logging.Info("config_generator.dns", "代理 DNS Final 未显式设置，兼容选择 %s", proxyFinalPreference)
+				logging.Info("config_generator.dns", "No proxy DNS final server was configured; falling back to %s", proxyFinalPreference)
 			}
 		}
 		generatedServer, finalServer, err := generateProxyDNSFinal(proxyFinalPreference, servers, serverTags)
@@ -2900,7 +2829,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		return nil, err
 	}
 	if len(servers) == 0 {
-		logging.Info("config_generator.dns", "没有启用的 DNS server，跳过 DNS 配置")
+		logging.Info("config_generator.dns", "Unable to enable DNS server, Skip DNS Configuration")
 		return nil, nil
 	}
 
@@ -2908,7 +2837,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 	// A/AAAA 查询仅在 fake-ip 模式下使用 FakeIP；redir-host 使用真实 DNS final。
 	nodeTargets, err := s.nodeServerBypassTargets()
 	if err != nil {
-		return nil, fmt.Errorf("加载节点服务器 DNS 白名单失败: %w", err)
+		return nil, fmt.Errorf("Failed to load node server DNS white list: %w", err)
 	}
 	// Protected devices retain their DNS policy even for node server domains.
 	// Other clients use real bootstrap DNS before ordinary rules and FakeIP.
@@ -2926,16 +2855,16 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 			continue
 		}
 		if fakeIPServerTags[rule.Server] {
-			logging.Info("config_generator.dns", "忽略旧版显式 FakeIP DNS 规则: %d", rule.ID)
+			logging.Info("config_generator.dns", "Ignore the old FakeIP DNS rule: %d", rule.ID)
 			continue
 		}
 		if !serverTags[rule.Server] {
-			logging.Info("config_generator.dns", "跳过引用无效 DNS server 的规则: %s", rule.Server)
+			logging.Info("config_generator.dns", "Skip the rules that refer to invalid DNS server: %s", rule.Server)
 			continue
 		}
 		conditions := normalizeDNSRuleConditions(decodeDNSRuleConditions(rule.ConditionsJSON))
 		if _, hasOutbound := conditions["outbound"]; hasOutbound {
-			logging.Info("config_generator.dns", "忽略旧版策略 DNS 绑定规则: %d", rule.ID)
+			logging.Info("config_generator.dns", "Ignore the old version of the DNS binding rule: %d", rule.ID)
 			continue
 		}
 		if len(conditions) == 0 {
@@ -2958,7 +2887,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 	}
 	if fakeIPServerTags[finalServer] || !serverTags[finalServer] {
 		finalServer = servers[0]["tag"].(string)
-		logging.Info("config_generator.dns", "DNS final 引用无效，回退到: %s", finalServer)
+		logging.Info("config_generator.dns", "DNS final references are invalid. Back to: %s", finalServer)
 	}
 	dns := map[string]interface{}{
 		"servers":         servers,
@@ -2992,7 +2921,7 @@ func (s *ConfigGeneratorService) generateDNSFromDatabase(routeFinal ...string) (
 		dns["client_subnet"] = globalSettings.ClientSubnet
 	}
 
-	logging.Info("config_generator.dns", "生成 DNS 配置: mode=%s, %d servers, %d rules", dnsModeName(globalSettings.FakeIPEnabled), len(servers), len(rules))
+	logging.Info("config_generator.dns", "Generated DNS configuration: mode=%s, %d servers, %d rules", dnsModeName(globalSettings.FakeIPEnabled), len(servers), len(rules))
 	return dns, nil
 }
 
@@ -3006,10 +2935,7 @@ func (s *ConfigGeneratorService) coreVersion() string {
 	if s.readCoreVersion != nil {
 		return s.readCoreVersion()
 	}
-	if s.paths != nil {
-		return readSingboxVersion(s.paths.BinaryPath)
-	}
-	return ""
+	return linkedCoreVersion()
 }
 
 func dnsRuleMap(conditions map[string]interface{}, settings *model.DNSRule) map[string]interface{} {
@@ -3031,7 +2957,7 @@ func dnsRuleMap(conditions map[string]interface{}, settings *model.DNSRule) map[
 
 func generateProxyDNSFinal(preferred string, servers []map[string]interface{}, serverTags map[string]bool) (map[string]interface{}, string, error) {
 	if preferred == "" {
-		return nil, "", fmt.Errorf("DNS 防泄漏没有可用远程 Server，请启用 udp/tcp/tls/https/quic/h3 DNS")
+		return nil, "", fmt.Errorf("DNS leak protection requires an available remote DNS server. Enable a UDP, TCP, TLS, HTTPS, QUIC, or HTTP/3 DNS server")
 	}
 	for _, server := range servers {
 		if server["tag"] != preferred {
@@ -3052,10 +2978,10 @@ func generateProxyDNSFinal(preferred string, servers []map[string]interface{}, s
 		}
 		clone["tag"] = tag
 		clone["detour"] = "proxy"
-		logging.Info("config_generator.dns", "使用 %s 生成统一代理 DNS final", preferred)
+		logging.Info("config_generator.dns", "Use %s  Generate Unified Proxy DNS final", preferred)
 		return clone, tag, nil
 	}
-	return nil, "", fmt.Errorf("代理 DNS Final Server %s 不存在、未启用或不支持远程查询", preferred)
+	return nil, "", fmt.Errorf("Proxy DNS final server %s does not exist, is disabled, or does not support remote queries", preferred)
 }
 
 func isStrategyDNSRemoteType(serverType string) bool {
@@ -3085,6 +3011,50 @@ func strategyDNSFallbackServerTag(preferred string, servers []map[string]interfa
 		}
 	}
 	return ""
+}
+
+func generateDNSServerConfig(srv model.DNSServer, bootstrapTag string, dnsServers []model.DNSServer) (map[string]interface{}, error) {
+	server := map[string]interface{}{"tag": srv.Tag, "type": srv.ServerType}
+	if applyDNSServerAddress(server, srv.ServerType, srv.Address) {
+		resolver := srv.AddressResolver
+		if resolver == srv.Tag || !isSafeDNSBootstrapTag(resolver, dnsServers) {
+			if resolver != "" {
+				logging.Info("config_generator.dns", "DNS server %s skipped an unsafe address_resolver: %s", srv.Tag, resolver)
+			}
+			resolver = bootstrapTag
+		}
+		if resolver != "" && resolver != srv.Tag {
+			server["domain_resolver"] = resolver
+		}
+		if srv.AddressStrategy != "" {
+			server["domain_strategy"] = srv.AddressStrategy
+		}
+	}
+	if srv.Strategy != "" {
+		server["strategy"] = srv.Strategy
+	}
+	if err := validateDNSServerDetour(srv.Detour); err != nil {
+		return nil, fmt.Errorf("DNS server %s has an invalid configuration: %w", srv.Tag, err)
+	}
+	if srv.Detour != "" && srv.Detour != "direct" {
+		server["detour"] = srv.Detour
+	}
+	if srv.ClientSubnet != "" {
+		server["client_subnet"] = srv.ClientSubnet
+	}
+	if srv.OptionsJSON != "" && srv.OptionsJSON != "{}" {
+		var options map[string]interface{}
+		if err := json.Unmarshal([]byte(srv.OptionsJSON), &options); err != nil {
+			return nil, fmt.Errorf("DNS Server %s  Options_json Invalid", srv.Tag)
+		}
+		if err := validateDNSServerOptions(options); err != nil {
+			return nil, fmt.Errorf("DNS server %s has an invalid configuration: %w", srv.Tag, err)
+		}
+		for key, value := range options {
+			server[key] = value
+		}
+	}
+	return server, nil
 }
 
 func applyDNSServerAddress(server map[string]interface{}, serverType, address string) bool {
@@ -3206,7 +3176,7 @@ func parseDNSRuleConditions(raw string) (map[string]interface{}, error) {
 		return nil, err
 	}
 	if conditions == nil {
-		return nil, fmt.Errorf("必须是 JSON 对象")
+		return nil, fmt.Errorf("Must be a JSON object")
 	}
 	return conditions, nil
 }
@@ -3217,7 +3187,7 @@ func validateEnabledDNSRuleConditions(rules []model.DNSRule) error {
 			continue
 		}
 		if _, err := parseDNSRuleConditions(rule.ConditionsJSON); err != nil {
-			return fmt.Errorf("DNS 规则 %d conditions_json 无效: %w", rule.ID, err)
+			return fmt.Errorf("DNS rule %d has invalid conditions_json: %w", rule.ID, err)
 		}
 	}
 	return nil
@@ -3313,7 +3283,7 @@ func selectDefaultDomainResolver(settings *model.DNSGlobalSettings, servers []mo
 
 func (s *ConfigGeneratorService) enabledRouteRuleSubscriptionTags() map[string]bool {
 	tags := map[string]bool{}
-	subscriptions, err := s.store.ListRouteRuleSubscriptions()
+	subscriptions, err := s.routeSubscriptions()
 	if err != nil {
 		return tags
 	}
@@ -3327,13 +3297,13 @@ func (s *ConfigGeneratorService) enabledRouteRuleSubscriptionTags() map[string]b
 
 func (s *ConfigGeneratorService) routeRuleOutboundOverrides() (map[int64]string, error) {
 	overrides := make(map[int64]string)
-	collections, err := s.store.ListProxyCollectionsWithNodes()
+	collections, err := s.routeCollections()
 	if err != nil {
-		return nil, fmt.Errorf("读取策略组规则绑定失败: %w", err)
+		return nil, fmt.Errorf("Reading the policy group rule binding failed: %w", err)
 	}
-	rules, err := s.store.ListRouteRules()
+	rules, err := s.routeRules()
 	if err != nil {
-		return nil, fmt.Errorf("读取策略组关联规则失败: %w", err)
+		return nil, fmt.Errorf("Reading the policy group linkage rule failed: %w", err)
 	}
 	collections, err = effectiveRouteStrategyCollections(collections, rules, false)
 	if err != nil {
@@ -3357,26 +3327,14 @@ func (s *ConfigGeneratorService) generateRouteRules(rule *model.RouteRule) ([]ma
 
 // validateConfig 验证配置文件
 func (s *ConfigGeneratorService) validateConfig(configPath string) (bool, string) {
-	binaryPath := s.paths.BinaryPath
-	if binaryPath == "" {
-		return false, "sing-box 未安装"
+	validate := s.checkCoreConfig
+	if validate == nil {
+		validate = checkLinkedCoreFile
 	}
-
-	logging.Info("config_generator.validate", "验证配置: %s", configPath)
-
-	// 执行 sing-box check
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command(binaryPath, "check", "-c", configPath)
-	} else {
-		cmd = exec.Command(binaryPath, "check", "-c", configPath)
+	logging.Info("config_generator.validate", "With embedded core verification configuration: %s", configPath)
+	if err := validate(configPath); err != nil {
+		return false, err.Error()
 	}
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return false, fmt.Sprintf("配置验证失败: %s", strings.TrimSpace(cleanLogLine(string(output))))
-	}
-
 	return true, ""
 }
 
@@ -3404,11 +3362,11 @@ func (s *ConfigGeneratorService) applyLocked(fileName string) error {
 
 func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 
-	logging.Info("config_generator.apply", "应用配置，文件名: %s", fileName)
+	logging.Info("config_generator.apply", "Apply configuration, filename: %s", fileName)
 
 	tmpPath := filepath.Join(s.paths.DataDir, "config.tmp.json")
 	if err := os.MkdirAll(s.paths.ConfigDir, 0755); err != nil {
-		return fmt.Errorf("创建配置目录失败: %w", err)
+		return fmt.Errorf("Failed to create configuration directory: %w", err)
 	}
 	targetPath := ""
 	if fileName != "" {
@@ -3418,7 +3376,7 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 		var err error
 		targetPath, exists, err = s.paths.ActiveConfigPath()
 		if err != nil {
-			return fmt.Errorf("获取配置路径失败: %w", err)
+			return fmt.Errorf("Could not resolve the configuration path: %w", err)
 		}
 		if !exists {
 			targetPath = s.paths.ConfigPath
@@ -3427,26 +3385,42 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 
 	// 1. 检查临时配置是否存在
 	if _, err := os.Stat(tmpPath); os.IsNotExist(err) {
-		return fmt.Errorf("临时配置文件不存在，请先生成配置")
+		return fmt.Errorf("The temporary profile does not exist. Please configure it, sir.")
 	}
 
 	// 2. 在目标目录创建暂存文件，并再次使用实际 sing-box 校验。
 	stagedFile, err := os.CreateTemp(filepath.Dir(targetPath), ".ackwrap-config-*.tmp")
 	if err != nil {
-		return fmt.Errorf("创建配置暂存文件失败: %w", err)
+		return fmt.Errorf("Could not create a temporary configuration file: %w", err)
 	}
 	stagedPath := stagedFile.Name()
 	if err := stagedFile.Close(); err != nil {
 		os.Remove(stagedPath)
-		return fmt.Errorf("关闭配置暂存文件失败: %w", err)
+		return fmt.Errorf("Could not close the temporary configuration file: %w", err)
 	}
 	defer os.Remove(stagedPath)
 	if err := copyFile(tmpPath, stagedPath); err != nil {
-		return fmt.Errorf("暂存配置失败: %w", err)
+		return fmt.Errorf("Could not stage the configuration: %w", err)
 	}
 	if valid, validationError := s.validateConfig(stagedPath); !valid {
 		validationError = redactConfigFileValuesFromMessage(validationError, stagedPath)
-		return fmt.Errorf("应用配置前验证失败: %s", redactAccessToken(s.redactConfigSecrets(validationError)))
+		return fmt.Errorf("Pre-apply configuration validation failed: %s", redactAccessToken(s.redactConfigSecrets(validationError)))
+	}
+	if manifest := s.generatedManifest; manifest != nil {
+		data, err := os.ReadFile(stagedPath)
+		if err != nil {
+			return fmt.Errorf("Read verified candidate configuration: %w", err)
+		}
+		if coreConfigDigest(data) != manifest.Digest {
+			return errors.New("Candidate configuration changed, please recreate")
+		}
+		record, err := json.Marshal(manifest)
+		if err != nil {
+			return err
+		}
+		if err := s.store.SetSavedCoreConfigManifest(filepath.Base(targetPath), record); err != nil {
+			return fmt.Errorf("Save candidate configuration policy: %w", err)
+		}
 	}
 
 	// 3. 先复制旧配置作为备份，再原子替换正式配置。
@@ -3454,28 +3428,29 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 	if _, err := os.Stat(targetPath); err == nil {
 		backup, created, err := ensureDailyConfigBackup(s.paths, s.store, targetPath, time.Now())
 		if err != nil {
-			return fmt.Errorf("备份当前配置失败: %w", err)
+			return fmt.Errorf("Backup current configuration failed: %w", err)
 		}
 		if created {
-			logging.Info("config_generator.apply", "已创建今日配置备份: %s", backup.FileName)
+			logging.Info("config_generator.apply", "Synchronising folder %s", backup.FileName)
 		}
 	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("检查当前配置失败: %w", err)
+		return fmt.Errorf("Could not validate the current configuration: %w", err)
 	}
 
 	if err := atomicReplaceFile(stagedPath, targetPath); err != nil {
-		return fmt.Errorf("应用配置失败，旧配置保持不变: %w", err)
+		return fmt.Errorf("Application configuration failed and the old configuration remained unchanged: %w", err)
 	}
 	if err := writeActiveConfigMarker(s.paths, targetPath); err != nil {
-		return fmt.Errorf("配置已保存，但设置为当前配置失败: %w", err)
+		return fmt.Errorf("Configure saved, but set to current configuration failed: %w", err)
 	}
 
-	logging.Info("config_generator.apply", "配置已应用到: %s", targetPath)
+	logging.Info("config_generator.apply", "Configuration applied to: %s", targetPath)
 
 	// 4. 删除生成阶段的临时配置
 	if err := os.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
-		logging.Info("config_generator.apply", "删除临时配置失败: %v", err)
+		logging.Info("config_generator.apply", "Could not remove the temporary configuration: %v", err)
 	}
+	s.generatedManifest = nil
 
 	return nil
 }
@@ -3483,28 +3458,28 @@ func (s *ConfigGeneratorService) applyConfigFileLocked(fileName string) error {
 func normalizeConfigFileName(fileName string) (string, error) {
 	fileName = strings.TrimSpace(fileName)
 	if fileName == "" {
-		return "", fmt.Errorf("%w: 文件名不能为空", ErrInvalidConfigFileName)
+		return "", fmt.Errorf("%w: Filename cannot be empty", ErrInvalidConfigFileName)
 	}
 	if filepath.Ext(fileName) == "" {
 		fileName += ".json"
 	}
 	if len([]rune(fileName)) > 128 || filepath.Base(fileName) != fileName || strings.IndexFunc(fileName, unicode.IsControl) >= 0 ||
 		strings.ContainsAny(fileName, `<>:"/\|?*`) || !strings.EqualFold(filepath.Ext(fileName), ".json") {
-		return "", fmt.Errorf("%w: 仅支持配置目录内的 .json 文件", ErrInvalidConfigFileName)
+		return "", fmt.Errorf("%w: Only support the .json files in the configuration directory", ErrInvalidConfigFileName)
 	}
 	extension := filepath.Ext(fileName)
 	stem := strings.TrimSuffix(fileName, extension)
 	if stem == "" || strings.HasSuffix(stem, ".") || strings.HasSuffix(stem, " ") {
-		return "", fmt.Errorf("%w: 文件名格式不正确", ErrInvalidConfigFileName)
+		return "", fmt.Errorf("%w: Filename format incorrect", ErrInvalidConfigFileName)
 	}
 	reservedStem := strings.ToUpper(strings.SplitN(stem, ".", 2)[0])
 	if reservedStem == "CON" || reservedStem == "PRN" || reservedStem == "AUX" || reservedStem == "NUL" ||
 		(len(reservedStem) == 4 && (strings.HasPrefix(reservedStem, "COM") || strings.HasPrefix(reservedStem, "LPT")) && reservedStem[3] >= '1' && reservedStem[3] <= '9') {
-		return "", fmt.Errorf("%w: 文件名为系统保留名称", ErrInvalidConfigFileName)
+		return "", fmt.Errorf("%w: Filename retained system name", ErrInvalidConfigFileName)
 	}
 	fileName = stem + ".json"
 	if paths.IsConfigBackupName(fileName) {
-		return "", fmt.Errorf("%w: 文件名不能使用备份格式", ErrInvalidConfigFileName)
+		return "", fmt.Errorf("%w: Filenames cannot be in backup format", ErrInvalidConfigFileName)
 	}
 	return fileName, nil
 }
@@ -3529,7 +3504,7 @@ func writeActiveConfigMarker(p *paths.Paths, targetPath string) error {
 // generateInbounds 生成入站配置
 func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIPv4Address, tunIPv6Address string, nodeTargets ...*nodeServerBypass) ([]interface{}, error) {
 	if listen == "" {
-		listen = "0.0.0.0"
+		listen = defaultMixedListenAddress()
 	}
 	if port == 0 {
 		port = model.DefaultMixedInboundPort
@@ -3537,16 +3512,15 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 
 	// 获取运行模式设置
 	mode := s.store.GetInboundMode()
-	autoRedirect := runtime.GOOS == "linux"
 	bypassSettings, err := s.store.GetTrafficBypassSettings()
 	if err != nil {
-		return nil, fmt.Errorf("加载流量排除设置失败: %w", err)
+		return nil, fmt.Errorf("Load flow exclusion settings failed: %w", err)
 	}
 	_, excludedInterfaces, excludedCIDRs, _, _ := trafficBypassValues(bypassSettings)
 	if mode != "mixed" {
 		targets, err := s.nodeServerBypassTargets(nodeTargets...)
 		if err != nil {
-			return nil, fmt.Errorf("加载节点服务器路由排除地址失败: %w", err)
+			return nil, fmt.Errorf("Failed to load node server route exclusion address: %w", err)
 		}
 		devices, err := s.deviceRules()
 		if err != nil {
@@ -3563,7 +3537,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	if mode != "tun" {
 		authSettings, err := s.store.GetMixedInboundSettings()
 		if err != nil {
-			return nil, fmt.Errorf("加载 Mixed 代理认证设置失败: %w", err)
+			return nil, fmt.Errorf("Loading Mixed proxy authentication settings failed: %w", err)
 		}
 		mixedInbound = map[string]interface{}{
 			"type":        "mixed",
@@ -3585,7 +3559,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	case "tun":
 		// 纯 TUN 模式
 		inbounds = []interface{}{
-			generatedTUNInbound(autoRedirect, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
+			generatedTUNInbound(runtime.GOOS, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
 		}
 	case "mixed":
 		// 纯 Mixed 模式
@@ -3597,7 +3571,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	default:
 		// TUN + Mixed 双模式（默认）
 		inbounds = []interface{}{
-			generatedTUNInbound(autoRedirect, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
+			generatedTUNInbound(runtime.GOOS, tunIPv4Address, tunIPv6Address, excludedInterfaces, excludedCIDRs),
 			mixedInbound,
 		}
 	}
@@ -3612,20 +3586,20 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 			}
 		}
 	}
-	if autoRedirect && (mode == "tun" || mode == "tun_mixed") {
-		logging.Info("config_generator.inbound", "Linux TUN 已启用 auto_redirect，由 sing-box 管理 nftables/OpenWrt fw4 兼容规则")
+	if runtime.GOOS == "linux" && (mode == "tun" || mode == "tun_mixed") {
+		logging.Info("config_generator.inbound", "Enabled auto_redirect for Linux TUN. sing-box manages the nftables rules compatible with OpenWrt fw4")
 	}
 	generalSettings, err := s.store.GetGeneralSettings()
 	if err != nil {
-		return nil, fmt.Errorf("加载通用设置失败: %w", err)
+		return nil, fmt.Errorf("Failed to load universal settings: %w", err)
 	}
 	dnsSettings, err := s.store.GetDNSGlobalSettings()
 	if err != nil {
-		return nil, fmt.Errorf("加载 DNS 全局设置失败: %w", err)
+		return nil, fmt.Errorf("Loading DNS global settings failed: %w", err)
 	}
 	if (mode == "tun" || mode == "tun_mixed") && generalSettings.DNSMasqTakeoverEnabled && dnsSettings.Enabled && s.supportsDNSMasqTakeover() {
 		if mode != "tun" && port == defaultDNSInboundPort {
-			return nil, fmt.Errorf("Mixed 入站端口不能与 Ackwrap DNS 端口 %d 冲突", defaultDNSInboundPort)
+			return nil, fmt.Errorf("Mixed entry port cannot connect to Ackwrap DNS port %d  Conflict", defaultDNSInboundPort)
 		}
 		inbounds = append(inbounds, generatedDNSInbound())
 	}
@@ -3636,7 +3610,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 	cidrs, macs := splitDeviceSources(deviceRuleCIDRs(devices))
 	if len(cidrs) > 0 {
 		if mode != "tun" && port == deviceDNSPort {
-			return nil, fmt.Errorf("Mixed 入站端口不能与设备 DNS 端口 %d 冲突", deviceDNSPort)
+			return nil, fmt.Errorf("Mixed entry port cannot be linked to the device DNS port %d  Conflict", deviceDNSPort)
 		}
 		inbounds = append(inbounds, map[string]interface{}{
 			"type": "direct", "tag": deviceDNSInboundTag, "listen": "::", "listen_port": deviceDNSPort,
@@ -3649,7 +3623,7 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 			}
 		}
 		if mode != "tun" && (port == deviceMACPort || port == deviceMACDNSPort) {
-			return nil, fmt.Errorf("Mixed 入站端口不能与设备 MAC 端口 %d 冲突", deviceMACPort)
+			return nil, fmt.Errorf("Mixed entry port is not allowed with device MAC port %d  Conflict", deviceMACPort)
 		}
 		inbounds = append(inbounds, map[string]interface{}{
 			"type": "tproxy", "tag": deviceMACInboundTag, "listen": "::", "listen_port": deviceMACPort,
@@ -3678,22 +3652,26 @@ func generatedDNSInbound() map[string]interface{} {
 	}
 }
 
-func generatedTUNInbound(autoRedirect bool, tunIPv4Address, tunIPv6Address string, excludedInterfaces, excludedCIDRs []string) map[string]interface{} {
+func generatedTUNInbound(platform string, tunIPv4Address, tunIPv6Address string, excludedInterfaces, excludedCIDRs []string) map[string]interface{} {
 	routeExcludeAddresses := appendUniqueStrings([]string{defaultTUNIPv4LinkLocal, defaultTUNIPv6LinkLocal}, excludedCIDRs...)
 	inbound := map[string]interface{}{
 		"type":                  "tun",
 		"tag":                   "tun-in",
-		"interface_name":        "tun0",
 		"address":               []string{tunIPv4Address, tunIPv6Address},
 		"auto_route":            true,
-		"strict_route":          true,
 		"stack":                 "system",
 		"route_exclude_address": routeExcludeAddresses,
 	}
-	if len(excludedInterfaces) > 0 {
-		inbound["exclude_interface"] = excludedInterfaces
+	if platform != "darwin" {
+		inbound["interface_name"] = "tun0"
 	}
-	if autoRedirect {
+	if platform == "linux" || platform == "windows" {
+		inbound["strict_route"] = true
+	}
+	if platform == "linux" {
+		if len(excludedInterfaces) > 0 {
+			inbound["exclude_interface"] = excludedInterfaces
+		}
 		inbound["auto_redirect"] = true
 		inbound["iproute2_table_index"] = defaultIPRoute2TableIndex
 		inbound["iproute2_rule_index"] = defaultIPRoute2RuleIndex
@@ -3712,11 +3690,11 @@ func normalizeTUNAddresses(ipv4Address, ipv6Address string) (string, string, err
 	}
 	normalizedIPv4, err := normalizeTUNAddress(ipv4Address, defaultTUNIPv4Address, false)
 	if err != nil {
-		return "", "", fmt.Errorf("TUN IPv4 地址无效: %w", err)
+		return "", "", fmt.Errorf("TUN IPv4 address invalid: %w", err)
 	}
 	normalizedIPv6, err := normalizeTUNAddress(ipv6Address, defaultTUNIPv6Address, true)
 	if err != nil {
-		return "", "", fmt.Errorf("TUN IPv6 地址无效: %w", err)
+		return "", "", fmt.Errorf("TUN IPv6 address invalid: %w", err)
 	}
 	return normalizedIPv4, normalizedIPv6, nil
 }
@@ -3728,27 +3706,27 @@ func normalizeTUNAddress(value, fallback string, ipv6 bool) (string, error) {
 	}
 	ip, network, err := net.ParseCIDR(value)
 	if err != nil {
-		return "", fmt.Errorf("必须使用 CIDR 格式")
+		return "", fmt.Errorf("Must use CIDR format")
 	}
 	ones, bits := network.Mask.Size()
 	if ipv6 {
 		if bits != net.IPv6len*8 || ip.To4() != nil {
-			return "", fmt.Errorf("必须是 IPv6 地址")
+			return "", fmt.Errorf("Must be an IPv6 address")
 		}
 	} else {
 		if bits != net.IPv4len*8 {
-			return "", fmt.Errorf("必须是 IPv4 地址")
+			return "", fmt.Errorf("Must be an IPv4 address")
 		}
 		ip = ip.To4()
 		if ip == nil {
-			return "", fmt.Errorf("必须是 IPv4 地址")
+			return "", fmt.Errorf("Must be an IPv4 address")
 		}
 	}
 	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
-		return "", fmt.Errorf("不能使用未指定、回环或组播地址")
+		return "", fmt.Errorf("Could not use unspecified, return ring or group address")
 	}
 	if ones < bits && ip.Equal(network.IP) {
-		return "", fmt.Errorf("必须填写网段内的主机地址，不能使用网段地址")
+		return "", fmt.Errorf("Host address must be filled in, not available")
 	}
 	if !ipv6 && ones < 31 {
 		broadcast := append(net.IP(nil), network.IP...)
@@ -3756,7 +3734,7 @@ func normalizeTUNAddress(value, fallback string, ipv6 bool) (string, error) {
 			broadcast[i] |= ^network.Mask[i]
 		}
 		if ip.Equal(broadcast) {
-			return "", fmt.Errorf("必须填写网段内的主机地址，不能使用广播地址")
+			return "", fmt.Errorf("Host address must be filled in on the web section, not available on broadcast address")
 		}
 	}
 	return fmt.Sprintf("%s/%d", ip.String(), ones), nil
@@ -3775,12 +3753,12 @@ func (s *ConfigGeneratorService) Preview(defaultOutbound string) (map[string]int
 	}
 	previewFile, err := os.CreateTemp(s.paths.DataDir, "config-preview-*.json")
 	if err != nil {
-		return nil, fmt.Errorf("创建配置预览文件失败: %w", err)
+		return nil, fmt.Errorf("Failed to create configuration preview file: %w", err)
 	}
 	previewPath := previewFile.Name()
 	if err := previewFile.Close(); err != nil {
 		os.Remove(previewPath)
-		return nil, fmt.Errorf("关闭配置预览文件失败: %w", err)
+		return nil, fmt.Errorf("Could not close the configuration preview file: %w", err)
 	}
 	defer os.Remove(previewPath)
 
@@ -3791,27 +3769,17 @@ func (s *ConfigGeneratorService) Preview(defaultOutbound string) (map[string]int
 	if !resp.Valid {
 		message := strings.TrimSpace(resp.Error)
 		if message == "" {
-			message = "未知校验错误"
+			message = "Unknown verification error"
 		}
-		return nil, fmt.Errorf("配置预览未通过 sing-box 校验: %s", message)
+		return nil, fmt.Errorf("Configure preview not verified through sing-box: %s", message)
 	}
 	return resp.Config, nil
 }
 
 func (s *ConfigGeneratorService) previewRequest(defaultOutbound string) (*model.ConfigGenerateRequest, error) {
-	stored, err := s.loadConfigGenerateRequest()
+	stored, err := s.currentGenerateRequest()
 	if err != nil {
 		return nil, err
-	}
-	if stored == nil {
-		stored = &model.ConfigGenerateRequest{
-			DefaultOutbound: "direct",
-			InboundListen:   "0.0.0.0",
-			InboundPort:     model.DefaultMixedInboundPort,
-			TUNIPv4Address:  defaultTUNIPv4Address,
-			TUNIPv6Address:  defaultTUNIPv6Address,
-			LogLevel:        s.store.GetLogLevel(),
-		}
 	}
 	req := *stored
 	if defaultOutbound != "" {

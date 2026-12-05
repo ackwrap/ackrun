@@ -85,12 +85,12 @@ func (svc *SSHHostService) DeploySingbox(ctx context.Context, hostID int64, requ
 		return nil, normalizeSSHStoreError(err)
 	}
 	if !host.Enabled {
-		return nil, sshError("SSH_HOST_DISABLED", "SSH 主机已停用", nil)
+		return nil, sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
 	deployCtx, cancel := context.WithTimeout(ctx, sshSingboxDeployTimeout)
 	if !svc.beginSingboxDeploy(hostID, cancel) {
 		cancel()
-		return nil, sshError("SSH_SINGBOX_DEPLOY_BUSY", "该主机正在执行 sing-box 部署", nil)
+		return nil, sshError("SSH_SINGBOX_DEPLOY_BUSY", "The host is in the process of sing-box deployment", nil)
 	}
 	defer svc.endSingboxDeploy(hostID)
 	defer cancel()
@@ -99,8 +99,8 @@ func (svc *SSHHostService) DeploySingbox(ctx context.Context, hostID int64, requ
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("ssh_singbox.deploy", "开始部署远端 sing-box: host_id=%d protocols=%s", hostID, strings.Join(deployment.protocols, ","))
-	svc.broadcastSingboxDeploy(hostID, "deploying", "正在连接远端主机", "")
+	logging.Info("ssh_singbox.deploy", "Starting remote sing-box deployment: host_id=%d protocols=%s", hostID, strings.Join(deployment.protocols, ","))
+	svc.broadcastSingboxDeploy(hostID, "deploying", "Connecting to remote host", "")
 
 	client, _, _, _, err := svc.connect(deployCtx, host)
 	if err != nil {
@@ -112,11 +112,11 @@ func (svc *SSHHostService) DeploySingbox(ctx context.Context, hostID int64, requ
 	privilegeOutput, privilegeErr := runSSHSingboxCommand(deployCtx, client, sshSingboxPrivilegeCommand, nil)
 	privilege := parseSSHSingboxPrivilege(privilegeOutput)
 	if errors.Is(privilegeErr, context.DeadlineExceeded) {
-		err = sshError("SSH_SINGBOX_DEPLOY_TIMEOUT", "远端 sing-box 部署超时", privilegeErr)
+		err = sshError("SSH_SINGBOX_DEPLOY_TIMEOUT", "Remote sing-box deployment timed out", privilegeErr)
 	} else if privilegeErr != nil || privilege == "" {
-		err = sshError("SSH_SINGBOX_PREFLIGHT_FAILED", "无法检查远端安装权限", privilegeErr)
+		err = sshError("SSH_SINGBOX_PREFLIGHT_FAILED", "Could not check remote installation permissions", privilegeErr)
 	} else if privilege == "unsupported" {
-		err = sshError("SSH_SINGBOX_ROOT_REQUIRED", "一键部署需要 root 用户或免密 sudo 权限", nil)
+		err = sshError("SSH_SINGBOX_ROOT_REQUIRED", "One-key deployment requires root user or secret sudo permissions", nil)
 	}
 	if err != nil {
 		svc.finishSingboxDeployAudit(host, started, err)
@@ -125,14 +125,14 @@ func (svc *SSHHostService) DeploySingbox(ctx context.Context, hostID int64, requ
 
 	clientConfig, err := json.MarshalIndent(deployment.clientConfig, "", "  ")
 	if err != nil {
-		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成客户端配置失败", err)
+		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate client configuration", err)
 	}
 	script := buildSSHSingboxDeployScript(deployment.serverConfig, clientConfig, request.ReplaceExistingConfig)
 	command := "sh -s"
 	if privilege == "sudo" {
 		command = "sudo -n sh -s"
 	}
-	svc.broadcastSingboxDeploy(hostID, "deploying", "正在校验配置并启动 sing-box", "")
+	svc.broadcastSingboxDeploy(hostID, "deploying", "Verifying configuration and starting sing-box", "")
 	output, runErr := runSSHSingboxCommand(deployCtx, client, command, strings.NewReader(script))
 	version, backupPath, resultErr := parseSSHSingboxDeployOutput(output, runErr)
 	if resultErr != nil {
@@ -142,10 +142,10 @@ func (svc *SSHHostService) DeploySingbox(ctx context.Context, hostID int64, requ
 
 	_ = svc.store.TouchSSHHostKey(hostID)
 	svc.audit(host, "singbox_deploy", "success", "", svc.now().Sub(started), "")
-	logging.Info("ssh_singbox.deploy", "远端 sing-box 部署完成: host_id=%d", hostID)
-	svc.broadcastSingboxDeploy(hostID, "success", "sing-box 部署完成", "")
+	logging.Info("ssh_singbox.deploy", "Remote sing-box deployment complete: host_id=%d", hostID)
+	svc.broadcastSingboxDeploy(hostID, "success", "sing-box deployment complete", "")
 	return &model.SSHSingboxDeployResponse{
-		Success: true, Message: "sing-box 已校验并启动", Version: version,
+		Success: true, Message: "sing-box verified and started", Version: version,
 		ConfigPath: sshSingboxConfigPath, BackupPath: backupPath,
 		Nodes: deployment.nodes, ClientConfig: deployment.clientConfig,
 	}, nil
@@ -177,8 +177,8 @@ func (svc *SSHHostService) endSingboxDeploy(hostID int64) {
 func (svc *SSHHostService) finishSingboxDeployAudit(host *model.SSHHost, started time.Time, err error) {
 	code, _ := sshErrorInfo(err)
 	svc.audit(host, "singbox_deploy", "error", code, svc.now().Sub(started), "")
-	logging.Error("ssh_singbox.deploy", "远端 sing-box 部署失败: host_id=%d code=%s", host.ID, code)
-	svc.broadcastSingboxDeploy(host.ID, "error", "sing-box 部署失败", code)
+	logging.Error("ssh_singbox.deploy", "Remote sing-box deployment failed: host_id=%d code=%s", host.ID, code)
+	svc.broadcastSingboxDeploy(host.ID, "error", "sing-box deployment failed", code)
 }
 
 func (svc *SSHHostService) broadcastSingboxDeploy(hostID int64, status, message, errorCode string) {
@@ -198,17 +198,17 @@ func (svc *SSHHostService) broadcastSingboxDeploy(hostID int64, status, message,
 func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDeployRequest) (*sshSingboxDeployment, error) {
 	serverAddress := strings.TrimSpace(request.ServerAddress)
 	if !validSSHDeploymentAddress(serverAddress) {
-		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "服务器地址必须是有效的 IP 或域名，且不能包含协议和端口", nil)
+		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Server address must be a valid IP or domain name and cannot contain protocols and ports", nil)
 	}
 	protocol := strings.ToLower(strings.TrimSpace(request.Protocol))
 	if !supportedSSHSingboxProtocol(protocol) {
-		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "仅支持官方 sing-box 常见服务端协议，不支持 SSR 或已移除协议", nil)
+		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Only official sing-box common service-end agreements are supported, no SSR or removed protocols are supported", nil)
 	}
 	if request.ListenPort == 0 {
 		request.ListenPort = defaultSSHSingboxPort(protocol)
 	}
 	if !validSSHDeploymentPort(request.ListenPort, host.Port) {
-		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "协议监听端口无效或与 SSH 端口冲突", nil)
+		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Protocol listening port invalid or conflicting with SSH port", nil)
 	}
 	request.RealityServerName = strings.TrimSpace(request.RealityServerName)
 	request.TLSServerName = strings.TrimSpace(request.TLSServerName)
@@ -218,17 +218,17 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 			request.RealityServerName = sshSingboxDefaultRealityServer
 		}
 		if !validSSHDeploymentDomain(request.RealityServerName) {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Reality 伪装域名必须是有效域名", nil)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Reality", nil)
 		}
 	}
 	if sshSingboxProtocolUsesACME(protocol) {
 		if !validSSHDeploymentDomain(request.TLSServerName) {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "TLS 证书域名必须是有效域名，不能使用 IP 地址", nil)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "TLS certificate domain name must be a valid domain name and cannot use IP address", nil)
 		}
 		if request.ACMEEmail != "" {
 			address, err := mail.ParseAddress(request.ACMEEmail)
 			if err != nil || address.Address != request.ACMEEmail {
-				return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "ACME 邮箱格式无效", nil)
+				return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "ACME Mailbox Format Invalid", nil)
 			}
 		}
 	}
@@ -242,15 +242,15 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolVLESSReality:
 		privateKey, publicKey, keyErr := generateSSHX25519KeyPair()
 		if keyErr != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Reality 密钥失败", keyErr)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate Reality key", keyErr)
 		}
 		uuid, uuidErr := generateSSHUUID()
 		if uuidErr != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 VLESS UUID 失败", uuidErr)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate VLESS UUID", uuidErr)
 		}
 		shortID, shortIDErr := randomHex(8)
 		if shortIDErr != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Reality Short ID 失败", shortIDErr)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate Reality Short ID", shortIDErr)
 		}
 		inbound = map[string]interface{}{
 			"type": "vless", "tag": "vless-reality-in", "listen": "::", "listen_port": port,
@@ -282,7 +282,7 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolShadowsocks:
 		password, err := generateSSHBase64Secret(16)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Shadowsocks 密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate Shadowsocks password", err)
 		}
 		const method = "2022-blake3-aes-128-gcm"
 		inbound = map[string]interface{}{
@@ -299,11 +299,11 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolVMess:
 		uuid, err := generateSSHUUID()
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 VMess UUID 失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate VMess UUID", err)
 		}
 		pathValue, err := randomHex(8)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 WebSocket 路径失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate WebSocket path", err)
 		}
 		wsPath := "/" + pathValue
 		serverTLS, clientTLS := buildSSHACMETLS(request.TLSServerName, request.ACMEEmail)
@@ -322,13 +322,13 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 			"path": wsPath, "tls": "tls", "sni": request.TLSServerName,
 		})
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 VMess 分享信息失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate VMess information-sharing", err)
 		}
 		node = model.SSHSingboxNode{Type: protocol, Name: name + " VMess WS TLS", ListenPort: port, Network: "TCP (WebSocket)", ShareURI: "vmess://" + base64.StdEncoding.EncodeToString(vmessShare), ClientOutbound: outbound}
 	case sshSingboxProtocolTrojan:
 		password, err := generateSSHURLSafeSecret(24)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Trojan 密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate Trojan password", err)
 		}
 		serverTLS, clientTLS := buildSSHACMETLS(request.TLSServerName, request.ACMEEmail)
 		inbound = map[string]interface{}{
@@ -345,11 +345,11 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolHysteria2:
 		password, err := generateSSHURLSafeSecret(24)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Hysteria2 密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate Hysteria2 password", err)
 		}
 		obfsPassword, err := generateSSHURLSafeSecret(16)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 Hysteria2 混淆密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to create Hysteria2 confused passwords", err)
 		}
 		serverTLS, clientTLS := buildSSHACMETLS(request.TLSServerName, request.ACMEEmail)
 		obfs := map[string]interface{}{"type": "salamander", "password": obfsPassword}
@@ -367,11 +367,11 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolTUIC:
 		uuid, err := generateSSHUUID()
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 TUIC UUID 失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate TUIC UUID", err)
 		}
 		password, err := generateSSHURLSafeSecret(24)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 TUIC 密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate TUIC password", err)
 		}
 		serverTLS, clientTLS := buildSSHACMETLS(request.TLSServerName, request.ACMEEmail)
 		inbound = map[string]interface{}{
@@ -390,7 +390,7 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	case sshSingboxProtocolAnyTLS:
 		password, err := generateSSHURLSafeSecret(24)
 		if err != nil {
-			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成 AnyTLS 密码失败", err)
+			return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate AnyTLS password", err)
 		}
 		serverTLS, clientTLS := buildSSHACMETLS(request.TLSServerName, request.ACMEEmail)
 		inbound = map[string]interface{}{
@@ -414,7 +414,7 @@ func buildSSHSingboxDeployment(host *model.SSHHost, request model.SSHSingboxDepl
 	}
 	serverJSON, err := json.MarshalIndent(serverConfig, "", "  ")
 	if err != nil {
-		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "生成服务端配置失败", err)
+		return nil, sshError("SSH_SINGBOX_CONFIG_INVALID", "Failed to generate service-end configuration", err)
 	}
 	finalOutbound := outbound["tag"].(string)
 	clientConfig := map[string]interface{}{
@@ -462,10 +462,10 @@ func buildSSHACMETLS(serverName, email string) (map[string]interface{}, map[stri
 		acme["email"] = email
 	}
 	return map[string]interface{}{
-			"enabled": true, "server_name": serverName, "acme": acme,
-		}, map[string]interface{}{
-			"enabled": true, "server_name": serverName,
-		}
+		"enabled": true, "server_name": serverName, "acme": acme,
+	}, map[string]interface{}{
+		"enabled": true, "server_name": serverName,
+	}
 }
 
 func generateSSHBase64Secret(size int) (string, error) {
@@ -746,13 +746,13 @@ func parseSSHSingboxDeployOutput(output []byte, runErr error) (string, string, e
 		}
 	}
 	if errors.Is(runErr, context.DeadlineExceeded) {
-		return "", "", sshError("SSH_SINGBOX_DEPLOY_TIMEOUT", "远端 sing-box 部署超时", runErr)
+		return "", "", sshError("SSH_SINGBOX_DEPLOY_TIMEOUT", "Remote sing-box deployment timed out", runErr)
 	}
 	var successVersion, successBackup string
 	for _, line := range lines {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(fields) == 1 && fields[0] == "ACKWRAP_DEPLOY_CONFLICT" {
-			return "", "", &SSHServiceError{Code: "SSH_SINGBOX_CONFIG_CONFLICT", Message: "远端已有非 Ackwrap 管理的 sing-box 配置；确认备份并覆盖后才能继续", Details: map[string]interface{}{"config_path": sshSingboxConfigPath}, Cause: runErr}
+			return "", "", &SSHServiceError{Code: "SSH_SINGBOX_CONFIG_CONFLICT", Message: "A remote is already not Ackwrap managed sing-box configuration; backup confirmed and overwhelmed before continuing", Details: map[string]interface{}{"config_path": sshSingboxConfigPath}, Cause: runErr}
 		}
 		if len(fields) == 2 && fields[0] == "ACKWRAP_DEPLOY_ERROR" {
 			return "", "", sshSingboxStepError(fields[1], runErr)
@@ -764,73 +764,73 @@ func parseSSHSingboxDeployOutput(output []byte, runErr error) (string, string, e
 	if successVersion != "" {
 		return successVersion, successBackup, nil
 	}
-	return "", "", sshError("SSH_SINGBOX_DEPLOY_FAILED", "远端 sing-box 部署失败，未收到有效结果", runErr)
+	return "", "", sshError("SSH_SINGBOX_DEPLOY_FAILED", "Remote sing-box deployment failed, no valid results received", runErr)
 }
 
 func sshSingboxStepError(step string, cause error) error {
 	if step == "deploy_locked" {
-		return &SSHServiceError{Code: "SSH_SINGBOX_DEPLOY_BUSY", Message: "远端主机正在执行另一个 sing-box 部署", Details: map[string]interface{}{"step": step}, Cause: cause}
+		return &SSHServiceError{Code: "SSH_SINGBOX_DEPLOY_BUSY", Message: "Remote host is in the process of deploying another sing-box", Details: map[string]interface{}{"step": step}, Cause: cause}
 	}
 	if step == "config_changed_during_deploy" {
-		return &SSHServiceError{Code: "SSH_SINGBOX_CONFIG_CONFLICT", Message: "远端 sing-box 配置在部署期间发生变化，本次未覆盖", Details: map[string]interface{}{"config_path": sshSingboxConfigPath}, Cause: cause}
+		return &SSHServiceError{Code: "SSH_SINGBOX_CONFIG_CONFLICT", Message: "Remote sing-box configuration changed during deployment, not covered this time", Details: map[string]interface{}{"config_path": sshSingboxConfigPath}, Cause: cause}
 	}
 	if step == "singbox_not_installed" {
-		return &SSHServiceError{Code: "SSH_SINGBOX_NOT_INSTALLED", Message: "远端尚未安装 sing-box，请先完成安装", Details: map[string]interface{}{"step": step}, Cause: cause}
+		return &SSHServiceError{Code: "SSH_SINGBOX_NOT_INSTALLED", Message: "sing-box is not yet installed at a remote end, please complete the installation first", Details: map[string]interface{}{"step": step}, Cause: cause}
 	}
 	messages := map[string]string{
-		"unsupported_os":                "仅支持 Debian 或 Ubuntu 远端主机",
-		"unsafe_config_path":            "远端 sing-box 配置或管理标记不能是符号链接",
-		"apt_unavailable":               "远端主机缺少 APT 包管理器",
-		"dpkg_unavailable":              "远端主机缺少 dpkg 包状态工具",
-		"systemd_unavailable":           "远端主机缺少 systemd 服务管理器",
-		"flock_unavailable":             "远端主机缺少部署锁工具 flock",
-		"create_deploy_lock":            "创建远端 sing-box 部署锁失败",
-		"apt_update":                    "更新远端 APT 索引失败",
-		"install_dependencies":          "安装远端基础依赖失败",
-		"create_keyring":                "创建远端 APT 密钥目录失败",
-		"download_repository_key":       "下载 sing-box 官方仓库密钥失败",
-		"repository_key_permissions":    "设置 sing-box 官方仓库密钥权限失败",
-		"unsafe_repository_path":        "远端 sing-box APT 仓库文件不能是符号链接",
-		"repository_config_conflict":    "远端已有不同的 sing-box APT 源或优先级配置，已拒绝覆盖",
-		"create_repository_temp":        "创建远端 sing-box APT 仓库临时文件失败",
-		"write_repository":              "写入 sing-box 官方 APT 软件源失败",
-		"write_repository_pin":          "写入 sing-box 官方软件源优先级失败",
-		"repository_update":             "更新 sing-box 官方软件源失败",
-		"install_singbox":               "安装 sing-box 软件包失败",
-		"singbox_downgrade_refused":     "官方源候选版本低于已安装版本，已拒绝自动降级",
-		"singbox_binary_missing":        "官方 sing-box 软件包未提供预期的核心文件",
-		"singbox_group_missing":         "官方 sing-box 软件包未创建服务用户组",
-		"singbox_service_missing":       "官方 sing-box 软件包未提供 systemd 服务",
-		"read_installed_version":        "读取已安装 sing-box 版本失败",
-		"stop_service_after_install":    "安装完成但停止未配置的 sing-box 服务失败",
-		"disable_service_after_install": "安装完成但禁用未配置的 sing-box 服务失败",
-		"restore_service_state":         "安装完成但恢复原 sing-box 服务状态失败",
-		"create_config_directory":       "创建远端 sing-box 配置目录失败",
-		"create_server_temp":            "创建远端服务端临时配置失败",
-		"create_client_temp":            "创建远端客户端临时配置失败",
-		"create_marker_temp":            "创建远端 Ackwrap 管理标记失败",
-		"backup_marker":                 "备份远端 Ackwrap 管理标记失败",
-		"decode_server_config":          "写入远端服务端临时配置失败",
-		"decode_client_config":          "写入远端客户端临时配置失败",
-		"server_config_invalid":         "生成的服务端配置未通过 sing-box 校验",
-		"client_config_invalid":         "生成的客户端配置未通过 sing-box 校验",
-		"backup_existing_config":        "备份远端原配置失败",
-		"config_ownership":              "设置远端 sing-box 配置所有者失败",
-		"config_permissions":            "设置远端 sing-box 配置权限失败",
-		"apply_config":                  "写入远端 sing-box 配置失败",
-		"fingerprint_applied_config":    "计算远端 sing-box 配置指纹失败，原配置已恢复",
-		"write_marker":                  "写入远端 Ackwrap 管理标记失败，原配置已恢复",
-		"marker_permissions":            "设置远端 Ackwrap 管理标记权限失败，原配置已恢复",
-		"apply_marker":                  "应用远端 Ackwrap 管理标记失败，原配置已恢复",
-		"enable_service":                "设置 sing-box 开机启动失败，原配置已恢复",
-		"restart_service":               "启动 sing-box 服务失败，原配置已恢复",
-		"service_inactive":              "sing-box 启动后未保持运行，原配置已恢复",
-		"interrupted":                   "sing-box 部署已取消，远端配置与服务状态已恢复",
-		"rollback_failed":               "sing-box 部署失败且自动回滚未完整完成，请立即人工检查远端配置与服务状态",
+		"unsupported_os":                "Only Debian or Ubuntu remote hosts are supported",
+		"unsafe_config_path":            "Remote sing-box Configuration or Management Tag cannot be a symbol link",
+		"apt_unavailable":               "Remote host missing APT package manager",
+		"dpkg_unavailable":              "Remote host missing dpkg package status tool",
+		"systemd_unavailable":           "Remote host missing systemd server manager",
+		"flock_unavailable":             "Remote host missing deployment lock tool",
+		"create_deploy_lock":            "Failed to create remote sing-box deployment lock",
+		"apt_update":                    "Failed to update remote APT index",
+		"install_dependencies":          "Installation of remote base dependence failed",
+		"create_keyring":                "Failed to create remote APT key directory",
+		"download_repository_key":       "Failed to download sing-box official repository key",
+		"repository_key_permissions":    "Failed to set the sing-box official repository key permission",
+		"unsafe_repository_path":        "Remote sing-box APT repository file cannot be a symbol link",
+		"repository_config_conflict":    "Remotely has different sing-box APT sources or priority configurations, overwrited",
+		"create_repository_temp":        "Failed to create remote sing-box APT repository temporary file",
+		"write_repository":              "Failed to write sing-box official APT software source",
+		"write_repository_pin":          "Failed to write to official software source priority",
+		"repository_update":             "Failed to update sing-box official software source",
+		"install_singbox":               "Failed to install sing-box package",
+		"singbox_downgrade_refused":     "The official source candidate version is lower than the installed version and the automatic downgrading has been refused",
+		"singbox_binary_missing":        "The official sing-box package does not provide the expected core document",
+		"singbox_group_missing":         "The official sing-box package did not create a service user group",
+		"singbox_service_missing":       "The official sing-box package does not provide systemd services",
+		"read_installed_version":        "Failed to read installed sing-box version",
+		"stop_service_after_install":    "Installation completed but stopped unconfigured sing-box service failed",
+		"disable_service_after_install": "Installed but disabled unconfigured sing-box service failed",
+		"restore_service_state":         "Installation completed but restored to original sing-box service failed",
+		"create_config_directory":       "Failed to create remote sing-box configuration directory",
+		"create_server_temp":            "Failed to create a remote server temporary configuration",
+		"create_client_temp":            "Failed to create remote client temporary configuration",
+		"create_marker_temp":            "Failed to create remote Ackwrap management tag",
+		"backup_marker":                 "Backup of remote Ackwrap management tag failed",
+		"decode_server_config":          "Failed to write to remote server temporary configuration",
+		"decode_client_config":          "Writing to remote client temporary configuration failed",
+		"server_config_invalid":         "The generated service-end configuration was not verified by sing-box",
+		"client_config_invalid":         "The generated client configuration was not verified by sing-box",
+		"backup_existing_config":        "Backup Remote Configuration Failed",
+		"config_ownership":              "Failed to set remote sing-box configuration owner",
+		"config_permissions":            "Failed to set remote sing-box configuration privileges",
+		"apply_config":                  "Writing to remote sing-box configuration failed",
+		"fingerprint_applied_config":    "Calculating remote sing-box configuration failed, original configuration restored",
+		"write_marker":                  "Writing to remote Ackwrap management tag failed, original configuration restored",
+		"marker_permissions":            "Failed to set remote Ackwrap administration tag privileges, original configuration restored",
+		"apply_marker":                  "Application of remote Ackwrap management tag failed, original configuration restored",
+		"enable_service":                "Setup sing-box startup failed, original configuration restored",
+		"restart_service":               "Starting sing-box service failed, original configuration restored",
+		"service_inactive":              "sing-box not kept running after startup, original configuration restored",
+		"interrupted":                   "sing-box deployment cancelled, remote configuration and service status restored",
+		"rollback_failed":               "sing-box deployment failed and automatic rollback was incomplete. Check the remote configuration and service status manually now",
 	}
 	message := messages[step]
 	if message == "" {
-		message = "远端 sing-box 部署步骤失败"
+		message = "Remote sing-box deployment step failed"
 	}
 	return &SSHServiceError{Code: "SSH_SINGBOX_DEPLOY_FAILED", Message: message, Details: map[string]interface{}{"step": monitorText(step)}, Cause: cause}
 }

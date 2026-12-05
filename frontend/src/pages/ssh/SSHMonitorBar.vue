@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   Activity,
@@ -71,9 +72,9 @@ function formatUptime(seconds: number) {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (days) return `${days}天 ${hours}小时`;
-  if (hours) return `${hours}小时 ${minutes}分钟`;
-  return `${minutes}分钟`;
+  if (days) return translate("{0}天 {1}小时", days, hours);
+  if (hours) return translate("{0}小时 {1}分钟", hours, minutes);
+  return translate("{0}分钟", minutes);
 }
 
 function diskLabel(disk: SSHMonitorDisk) {
@@ -143,7 +144,8 @@ async function poll(currentGeneration: number) {
     schedulePoll(currentGeneration, 3000);
   } catch (cause) {
     if (controller.signal.aborted || currentGeneration !== generation) return;
-    error.value = cause instanceof Error ? cause.message : "读取远端监控失败";
+    error.value =
+      cause instanceof Error ? cause.message : translate("读取远端监控失败");
     previous = null;
     cpuPercent.value = null;
     receiveRate.value = null;
@@ -195,42 +197,49 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="flex h-8 shrink-0 items-stretch overflow-x-auto border-t border-[var(--border-default)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-secondary)]"
-    :title="error || '远端 Linux 指标，每 3 秒刷新一次'"
+    :title="error || translate('远端 Linux 指标，每 3 秒刷新一次')"
     role="status"
     aria-live="off"
   >
     <div class="ssh-monitor-item font-medium text-[var(--text-primary)]">
       <Activity
         :size="13"
-        :class="error ? 'text-[var(--color-error)]' : 'text-[var(--color-success)]'"
+        :class="
+          error ? 'text-[var(--color-error)]' : 'text-[var(--color-success)]'
+        "
       />
-      <span class="max-w-40 truncate">{{ snapshot?.hostname || hostName }}</span>
+      <span class="max-w-40 truncate">{{
+        snapshot?.hostname || hostName
+      }}</span>
     </div>
-    <div v-if="error && !snapshot" class="ssh-monitor-item text-[var(--color-error)]">
-      监控不可用
+    <div
+      v-if="error && !snapshot"
+      class="ssh-monitor-item text-[var(--color-error)]"
+    >
+      {{ translate("监控不可用") }}
     </div>
     <template v-else>
-      <div class="ssh-monitor-item" title="CPU 使用率">
+      <div class="ssh-monitor-item" :title="translate('CPU 使用率')">
         <Cpu :size="13" class="text-[var(--color-primary)]" />
         {{ cpuPercent === null ? "--" : `${cpuPercent.toFixed(1)}%` }}
       </div>
-      <div class="ssh-monitor-item" title="已用内存 / 总内存">
+      <div class="ssh-monitor-item" :title="translate('已用内存 / 总内存')">
         <MemoryStick :size="13" class="text-[var(--color-success)]" />
         {{ memoryText }}
       </div>
-      <div class="ssh-monitor-item" title="实时上传速率">
+      <div class="ssh-monitor-item" :title="translate('实时上传速率')">
         <ArrowUp :size="13" class="text-[var(--color-success)]" />
         {{ formatRate(transmitRate) }}
       </div>
-      <div class="ssh-monitor-item" title="实时下载速率">
+      <div class="ssh-monitor-item" :title="translate('实时下载速率')">
         <ArrowDown :size="13" class="text-[var(--color-primary)]" />
         {{ formatRate(receiveRate) }}
       </div>
-      <div class="ssh-monitor-item" title="远端主机运行时间">
+      <div class="ssh-monitor-item" :title="translate('远端主机运行时间')">
         <Clock3 :size="13" class="text-[var(--color-info)]" />
         {{ snapshot ? formatUptime(snapshot.uptime_seconds) : "--" }}
       </div>
-      <div class="ssh-monitor-item" title="登录用户和会话数">
+      <div class="ssh-monitor-item" :title="translate('登录用户和会话数')">
         <UserRound :size="13" class="text-[var(--color-warning)]" />
         {{ identityText }}
       </div>
@@ -238,7 +247,14 @@ onBeforeUnmount(() => {
         v-for="disk in snapshot?.disks || []"
         :key="disk.mount_point"
         class="ssh-monitor-item"
-        :title="`${disk.mount_point} 已用 ${formatBytes(disk.used_bytes)} / ${formatBytes(disk.total_bytes)}`"
+        :title="
+          translate(
+            '{0} 已用 {1} / {2}',
+            disk.mount_point,
+            formatBytes(disk.used_bytes),
+            formatBytes(disk.total_bytes),
+          )
+        "
       >
         <HardDrive :size="13" class="text-[var(--text-tertiary)]" />
         {{ diskLabel(disk) }}

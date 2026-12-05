@@ -61,7 +61,7 @@ func (svc *RouteRuleService) Share() (*model.RouteRuleShareResponse, error) {
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("编码规则分享配置: %w", err)
+		return nil, fmt.Errorf("Code rules sharing configuration: %w", err)
 	}
 	logging.Info("route_rule.share", "generated route rule share code: rules=%d", len(payload.Rules))
 	return &model.RouteRuleShareResponse{
@@ -71,8 +71,9 @@ func (svc *RouteRuleService) Share() (*model.RouteRuleShareResponse, error) {
 }
 
 func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*model.RouteRuleImportResponse, error) {
+	defer svc.store.HoldConfigUpdate()()
 	if len(req.Code) > model.MaxRouteRuleShareCodeSize {
-		return nil, fmt.Errorf("规则分享码超过 %d 字节限制", model.MaxRouteRuleShareCodeSize)
+		return nil, fmt.Errorf("Rules shared more than %d  Byte Limit", model.MaxRouteRuleShareCodeSize)
 	}
 	code := strings.Map(func(value rune) rune {
 		if unicode.IsSpace(value) {
@@ -81,27 +82,27 @@ func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*mo
 		return value
 	}, strings.TrimSpace(req.Code))
 	if code == "" {
-		return nil, fmt.Errorf("规则分享码不能为空")
+		return nil, fmt.Errorf("Rule sharing code cannot be empty")
 	}
 	if len(code) > model.MaxRouteRuleShareCodeSize {
-		return nil, fmt.Errorf("规则分享码超过 %d 字节限制", model.MaxRouteRuleShareCodeSize)
+		return nil, fmt.Errorf("Rules shared more than %d  Byte Limit", model.MaxRouteRuleShareCodeSize)
 	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(code)
 	if err != nil {
-		return nil, fmt.Errorf("规则分享码不是有效 Base64")
+		return nil, fmt.Errorf("Rules sharing code is not valid, Base64.")
 	}
 	var payload routeRuleSharePayload
 	if err := json.Unmarshal(decoded, &payload); err != nil {
-		return nil, fmt.Errorf("规则分享码内容不是有效 JSON")
+		return nil, fmt.Errorf("The rules share code content is not valid, JSON")
 	}
 	if payload.Format != routeRuleShareFormat || payload.Version != routeRuleShareVersion {
-		return nil, fmt.Errorf("不支持的规则分享码格式或版本")
+		return nil, fmt.Errorf("Unsupported rule-sharing code format or version")
 	}
 	if len(payload.Rules) > maxSharedRouteRules {
-		return nil, fmt.Errorf("分享码规则数超过 %d 条限制", maxSharedRouteRules)
+		return nil, fmt.Errorf("Share code rules exceeded %d  Restrictions", maxSharedRouteRules)
 	}
 	if payload.FinalOutbound != "direct" && payload.FinalOutbound != "proxy" {
-		return nil, fmt.Errorf("最终策略只支持直连 direct 或策略 proxy")
+		return nil, fmt.Errorf("Final strategy supports direct or policy only")
 	}
 
 	existing, err := svc.store.ListRouteRules()
@@ -121,17 +122,17 @@ func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*mo
 			Values:        item.Values, Outbound: item.Outbound, Invert: item.Invert,
 		}
 		if err := svc.validateRouteRule(&rule); err != nil {
-			return nil, fmt.Errorf("第 %d 条规则无效: %w", index+1, err)
+			return nil, fmt.Errorf("I don't think so. %d The rule is invalid: %w", index+1, err)
 		}
 		if IsSystemRouteRuleName(rule.Name) {
-			return nil, fmt.Errorf("第 %d 条规则不能使用系统规则名称", index+1)
+			return nil, fmt.Errorf("I don't think so. %d  Rules cannot use the name of the system rule", index+1)
 		}
 		if seenNames[rule.Name] {
-			return nil, fmt.Errorf("分享码包含重复规则名称: %s", rule.Name)
+			return nil, fmt.Errorf("Share code contains a duplicate rule name: %s", rule.Name)
 		}
 		seenNames[rule.Name] = true
 		if err := svc.validateRouteRuleOutboundName(&rule, existingIDs[rule.Name]); err != nil {
-			return nil, fmt.Errorf("第 %d 条规则无效: %w", index+1, err)
+			return nil, fmt.Errorf("I don't think so. %d The rule is invalid: %w", index+1, err)
 		}
 		requests = append(requests, rule)
 	}
@@ -141,7 +142,7 @@ func (svc *RouteRuleService) ImportShare(req *model.RouteRuleImportRequest) (*mo
 	}
 	logging.Info("route_rule.import", "imported route rule share code: rules=%d created=%d updated=%d", len(requests), created, updated)
 	return &model.RouteRuleImportResponse{
-		Success: true, Message: "规则分享码已导入",
+		Success: true, Message: "Rule sharing code imported",
 		Created: created, Updated: updated, RuleCount: len(requests),
 	}, nil
 }

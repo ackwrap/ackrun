@@ -1,14 +1,16 @@
 package service
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
@@ -57,7 +59,7 @@ func (svc *RouteRuleService) compiledGeoRuleSetContent(ctx context.Context, tag,
 	if err := atomicReplaceFile(tmpPath, cachePath); err != nil {
 		return nil, "", err
 	}
-	logging.Info("route_rule_geo.compile", "已编译 Geo 分类为 SRS: %s，%d -> %d 字节", tag, len(data), len(binary))
+	logging.Info("route_rule_geo.compile", "_Other Organiser %s,%d -> %d  Bytes", tag, len(data), len(binary))
 	return binary, "application/octet-stream", nil
 }
 
@@ -67,19 +69,20 @@ func (svc *RouteRuleService) compileGeoRuleSet(ctx context.Context, source []byt
 	if svc.ruleSetCompiler != nil {
 		return svc.ruleSetCompiler(compileCtx, source, outputPath)
 	}
-	if svc.paths == nil || strings.TrimSpace(svc.paths.BinaryPath) == "" {
-		return fmt.Errorf("sing-box 未安装，无法编译 Geo 规则集")
+	if err := compileCtx.Err(); err != nil {
+		return err
 	}
-	// JSON exists only in memory and the compiler's stdin; only SRS is cached.
-	cmd := exec.CommandContext(compileCtx, svc.paths.BinaryPath, "rule-set", "compile", "--output", outputPath, "stdin")
-	cmd.Stdin = bytes.NewReader(source)
-	output, err := cmd.CombinedOutput()
+	plain, err := json.UnmarshalExtended[option.PlainRuleSetCompat](source)
 	if err != nil {
-		message := strings.TrimSpace(cleanLogLine(string(output)))
-		if message == "" {
-			message = err.Error()
-		}
-		return fmt.Errorf("sing-box 编译 Geo 规则集失败: %s", message)
+		return fmt.Errorf("Could not parse the source Geo rule set: %w", err)
+	}
+	file, err := os.OpenFile(outputPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	writeErr := srs.Write(file, plain.Options, plain.Version)
+	if err := errors.Join(writeErr, file.Close(), compileCtx.Err()); err != nil {
+		return fmt.Errorf("sing-box could not compile the Geo rule set: %w", err)
 	}
 	return nil
 }

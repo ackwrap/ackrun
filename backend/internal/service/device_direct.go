@@ -10,14 +10,14 @@ import (
 
 func normalizeDeviceDirectDomains(values []string) ([]string, error) {
 	if len(values) > 256 {
-		return nil, fmt.Errorf("设备直连域名白名单最多支持 256 个域名")
+		return nil, fmt.Errorf("The white list of direct domain names of devices supports a maximum of 256 domains")
 	}
 	domains := make([]string, 0, len(values))
 	for _, value := range values {
 		domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
 		_, ipErr := netip.ParseAddr(domain)
 		if !validDNSHostDomain(domain) || !strings.Contains(domain, ".") || ipErr == nil {
-			return nil, fmt.Errorf("直连域名 %q 无效：请填写域名或 punycode，不含协议、路径、端口或通配符", value)
+			return nil, fmt.Errorf("Straight-Cyber Name %q  Invalid: Please fill in the domain name or pennycode, without protocol, path, port or wildcard", value)
 		}
 		domains = appendUniqueStrings(domains, domain)
 	}

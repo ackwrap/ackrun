@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/ackwrap/ackrun/internal/apiresponse"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 )
@@ -27,7 +28,7 @@ func NewRouteRuleHandler(svc *service.RouteRuleService) *RouteRuleHandler {
 func (h *RouteRuleHandler) List(c *gin.Context) {
 	items, err := h.svc.List()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -36,7 +37,7 @@ func (h *RouteRuleHandler) List(c *gin.Context) {
 func (h *RouteRuleHandler) Strategies(c *gin.Context) {
 	items, err := h.svc.Strategies()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_STRATEGY_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_STRATEGY_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -45,7 +46,7 @@ func (h *RouteRuleHandler) Strategies(c *gin.Context) {
 func (h *RouteRuleHandler) Share(c *gin.Context) {
 	resp, err := h.svc.Share()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SHARE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SHARE_FAILED", Message: err.Error()}})
 		return
 	}
 	c.Header("Cache-Control", "no-store")
@@ -58,10 +59,10 @@ func (h *RouteRuleHandler) Import(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
-			c.JSON(http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_TOO_LARGE", Message: "规则分享码请求体过大"}})
+			apiresponse.JSON(c, http.StatusRequestEntityTooLarge, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_TOO_LARGE", Message: "The rule sharing request is too large"}})
 			return
 		}
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_IMPORT_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.ImportShare(&req)
@@ -75,7 +76,7 @@ func (h *RouteRuleHandler) Import(c *gin.Context) {
 func (h *RouteRuleHandler) Create(c *gin.Context) {
 	var req model.RouteRuleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
 		return
 	}
 	item, err := h.svc.Create(&req)
@@ -93,7 +94,7 @@ func (h *RouteRuleHandler) Update(c *gin.Context) {
 	}
 	var req model.RouteRuleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
 		return
 	}
 	item, err := h.svc.Update(id, &req)
@@ -114,7 +115,7 @@ func (h *RouteRuleHandler) Delete(c *gin.Context) {
 		writeRouteRuleMutationError(c, http.StatusInternalServerError, "ROUTE_RULE_DELETE_FAILED", err)
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func writeRouteRuleMutationError(c *gin.Context, fallbackStatus int, fallbackCode string, err error) {
@@ -127,27 +128,27 @@ func writeRouteRuleMutationError(c *gin.Context, fallbackStatus int, fallbackCod
 	case errors.Is(err, service.ErrRouteRuleNameConflict):
 		status, code = http.StatusConflict, "ROUTE_RULE_NAME_CONFLICT"
 	}
-	c.JSON(status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
 }
 
 func (h *RouteRuleHandler) Reorder(c *gin.Context) {
 	var req model.RouteRuleReorderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_INVALID", Message: err.Error()}})
 		return
 	}
 	resp, err := h.svc.Reorder(&req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_REORDER_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_REORDER_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) Preview(c *gin.Context) {
 	resp, err := h.svc.PreviewWithBaseURL(requestBaseURL(c))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_PREVIEW_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_PREVIEW_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -156,7 +157,7 @@ func (h *RouteRuleHandler) Preview(c *gin.Context) {
 func (h *RouteRuleHandler) ListSubscriptions(c *gin.Context) {
 	items, err := h.svc.ListSubscriptions()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -165,12 +166,12 @@ func (h *RouteRuleHandler) ListSubscriptions(c *gin.Context) {
 func (h *RouteRuleHandler) CreateSubscription(c *gin.Context) {
 	var req model.RouteRuleSubscriptionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_INVALID", Message: err.Error()}})
 		return
 	}
 	item, err := h.svc.CreateSubscription(&req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_CREATE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_CREATE_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -183,12 +184,12 @@ func (h *RouteRuleHandler) UpdateSubscription(c *gin.Context) {
 	}
 	var req model.RouteRuleSubscriptionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_INVALID", Message: err.Error()}})
 		return
 	}
 	item, err := h.svc.UpdateSubscription(id, &req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_UPDATE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_UPDATE_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -201,10 +202,10 @@ func (h *RouteRuleHandler) DeleteSubscription(c *gin.Context) {
 	}
 	resp, err := h.svc.DeleteSubscription(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_DELETE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_DELETE_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) SyncSubscription(c *gin.Context) {
@@ -214,19 +215,19 @@ func (h *RouteRuleHandler) SyncSubscription(c *gin.Context) {
 	}
 	resp, err := h.svc.SyncSubscription(id)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_SYNC_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_SYNC_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) SyncAllSubscriptions(c *gin.Context) {
 	resp, err := h.svc.SyncAllSubscriptions()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_SYNC_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_SYNC_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) SubscriptionContent(c *gin.Context) {
@@ -234,9 +235,9 @@ func (h *RouteRuleHandler) SubscriptionContent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, contentType, err := h.svc.SubscriptionContent(id)
+	data, contentType, err := h.svc.SubscriptionContent(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_CONTENT_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ROUTE_RULE_SUBSCRIPTION_CONTENT_FAILED", Message: err.Error()}})
 		return
 	}
 	c.Data(http.StatusOK, contentType, data)
@@ -245,7 +246,7 @@ func (h *RouteRuleHandler) SubscriptionContent(c *gin.Context) {
 func (h *RouteRuleHandler) GeneratedGeoRuleSetContent(c *gin.Context) {
 	data, contentType, err := h.svc.GeneratedGeoRuleSetContentForSource(c.Request.Context(), c.Param("tag"), c.Query("source"), c.Query("version"), c.Query("format"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_RULE_SET_CONTENT_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_RULE_SET_CONTENT_FAILED", Message: err.Error()}})
 		return
 	}
 	c.Data(http.StatusOK, contentType, data)
@@ -254,7 +255,7 @@ func (h *RouteRuleHandler) GeneratedGeoRuleSetContent(c *gin.Context) {
 func (h *RouteRuleHandler) ListGeoAssets(c *gin.Context) {
 	items, err := h.svc.ListGeoAssets()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GEO_LIST_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GEO_LIST_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -267,12 +268,12 @@ func (h *RouteRuleHandler) UpdateGeoAsset(c *gin.Context) {
 	}
 	var req model.GeoAssetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_INVALID", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_INVALID", Message: err.Error()}})
 		return
 	}
 	item, err := h.svc.UpdateGeoAsset(id, &req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_UPDATE_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_UPDATE_FAILED", Message: err.Error()}})
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -285,19 +286,19 @@ func (h *RouteRuleHandler) SyncGeoAsset(c *gin.Context) {
 	}
 	resp, err := h.svc.SyncGeoAsset(id)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_SYNC_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_SYNC_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) SyncAllGeoAssets(c *gin.Context) {
 	resp, err := h.svc.SyncAllGeoAssets()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GEO_SYNC_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "GEO_SYNC_FAILED", Message: err.Error()}})
 		return
 	}
-	c.JSON(http.StatusOK, resp)
+	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
 func (h *RouteRuleHandler) GeoLookup(c *gin.Context) {
@@ -305,9 +306,10 @@ func (h *RouteRuleHandler) GeoLookup(c *gin.Context) {
 	dnsServer := c.Query("dns_server")
 	resp, err := h.svc.GeoLookup(target, dnsServer)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_LOOKUP_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_LOOKUP_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -322,9 +324,10 @@ func (h *RouteRuleHandler) GeoTags(c *gin.Context) {
 	}
 	resp, err := h.svc.GeoTags(assetType, query, limit)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_TAGS_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_TAGS_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -344,16 +347,17 @@ func (h *RouteRuleHandler) GeoDomains(c *gin.Context) {
 	}
 	resp, err := h.svc.GeoDomains(tag, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_DOMAINS_FAILED", Message: err.Error()}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "GEO_DOMAINS_FAILED", Message: err.Error()}})
 		return
 	}
+	resp.Message = apiresponse.Message(c, resp.Message)
 	c.JSON(http.StatusOK, resp)
 }
 
 func parseRouteRuleID(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ID_INVALID", Message: "invalid id"}})
+		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "ID_INVALID", Message: "invalid id"}})
 		return 0, false
 	}
 	return id, true

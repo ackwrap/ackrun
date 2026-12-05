@@ -26,14 +26,14 @@ func EncodeProxyURI(node model.Node) (string, error) {
 	var options map[string]any
 	optionsErr := json.Unmarshal([]byte(node.RawJSON), &options)
 	if _, chained := options[model.NodeChainMetadataKey]; chained {
-		return "", fmt.Errorf("链式节点不能导出为独立分享链接，否则会丢失前置代理")
+		return "", fmt.Errorf("A chained node cannot be shared as a standalone link because the upstream proxy would be lost")
 	}
 	if raw := reusableProxyURI(node.Raw); raw != "" {
 		return raw, nil
 	}
 
 	if optionsErr != nil {
-		return "", fmt.Errorf("节点配置不是有效 JSON")
+		return "", fmt.Errorf("Node Configuration Not Effective JSON")
 	}
 	switch strings.ToLower(strings.TrimSpace(node.Type)) {
 	case "vmess":
@@ -67,7 +67,7 @@ func EncodeProxyURI(node model.Node) (string, error) {
 	case "ssh":
 		return encodeSSHURI(node, options)
 	default:
-		return "", fmt.Errorf("%s 节点缺少可复用的原始分享链接", node.Type)
+		return "", fmt.Errorf("%s Node missing original shared link for reuse", node.Type)
 	}
 }
 
@@ -115,7 +115,7 @@ func encodeVMessURI(node model.Node, options map[string]any) (string, error) {
 	copyTLSShareFields(config, tlsOptions)
 	encoded, err := json.Marshal(config)
 	if err != nil {
-		return "", fmt.Errorf("编码 VMess 分享配置: %w", err)
+		return "", fmt.Errorf("Encoding VMess Sharing Configuration: %w", err)
 	}
 	return "vmess://" + base64.StdEncoding.EncodeToString(encoded), nil
 }
@@ -166,7 +166,7 @@ func encodeShadowsocksURI(node model.Node, options map[string]any) (string, erro
 	method := getString(options, "method")
 	password := getString(options, "password")
 	if method == "" {
-		return "", fmt.Errorf("Shadowsocks 节点缺少 method")
+		return "", fmt.Errorf("Shadowsocks Missing Method")
 	}
 	auth := base64.RawURLEncoding.EncodeToString([]byte(method + ":" + password))
 	query := url.Values{}
@@ -190,7 +190,7 @@ func encodeShadowsocksRURI(node model.Node, options map[string]any) (string, err
 	obfs := getString(options, "obfs")
 	password := getString(options, "password")
 	if protocol == "" || method == "" || obfs == "" || password == "" {
-		return "", fmt.Errorf("SSR 节点缺少 protocol、method、obfs 或 password")
+		return "", fmt.Errorf("SSR node missing protocol, method, obfs or password")
 	}
 	base := strings.Join([]string{
 		server,
@@ -218,7 +218,7 @@ func encodeTrojanURI(node model.Node, options map[string]any) (string, error) {
 	}
 	password := getString(options, "password")
 	if password == "" {
-		return "", fmt.Errorf("Trojan 节点缺少 password")
+		return "", fmt.Errorf("Trojan Node Missing Password")
 	}
 	query := url.Values{}
 	addTLSShareQuery(query, nestedMap(options, "tls"))
@@ -293,7 +293,7 @@ func encodeTUICURI(node model.Node, options map[string]any) (string, error) {
 	uuid := getString(options, "uuid")
 	password := getString(options, "password")
 	if uuid == "" || password == "" {
-		return "", fmt.Errorf("TUIC 节点缺少 uuid 或 password")
+		return "", fmt.Errorf("uuid or password missing for TUIC node")
 	}
 	query := url.Values{}
 	addTLSShareQuery(query, nestedMap(options, "tls"))
@@ -311,7 +311,7 @@ func encodeAnyTLSURI(node model.Node, options map[string]any) (string, error) {
 	}
 	password := getString(options, "password")
 	if password == "" {
-		return "", fmt.Errorf("AnyTLS 节点缺少 password")
+		return "", fmt.Errorf("AnyTLS missing password")
 	}
 	query := url.Values{}
 	addTLSShareQuery(query, nestedMap(options, "tls"))
@@ -375,7 +375,7 @@ func encodeSnellURI(node model.Node, options map[string]any) (string, error) {
 	}
 	psk := getString(options, "psk")
 	if psk == "" {
-		return "", fmt.Errorf("Snell 节点缺少 psk")
+		return "", fmt.Errorf("Snell missing psk")
 	}
 	query := url.Values{}
 	setIntQuery(query, "version", options, "version")
@@ -414,7 +414,7 @@ func shareServerCredentials(node model.Node, options map[string]any) (string, in
 	}
 	uuid := getString(options, "uuid")
 	if uuid == "" {
-		return "", 0, "", fmt.Errorf("%s 节点缺少生成分享链接所需的地址、端口或 UUID", node.Type)
+		return "", 0, "", fmt.Errorf("%s Node lacks the address needed to generate shared links, port or UUID", node.Type)
 	}
 	return server, port, uuid, nil
 }
@@ -426,7 +426,7 @@ func shareServerAddress(node model.Node, options map[string]any) (string, int, e
 		port = node.ServerPort
 	}
 	if server == "" || port <= 0 || port > 65535 {
-		return "", 0, fmt.Errorf("%s 节点缺少有效地址或端口", node.Type)
+		return "", 0, fmt.Errorf("%s Node missing valid address or port", node.Type)
 	}
 	return server, port, nil
 }

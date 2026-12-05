@@ -1,0 +1,366 @@
+import 'package:flutter/material.dart';
+
+import 'theme.dart';
+import 'tokens.dart';
+
+/// WebUI's independent filter pill or tab, without Material's selected check.
+class AckwrapChoice extends StatelessWidget {
+  const AckwrapChoice({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+    this.tab = false,
+    this.icon,
+    this.minimumWidth = 0,
+    this.minimumHeight,
+    this.focusNode,
+    this.textStyle,
+    this.selectionSurface,
+  });
+
+  final String label;
+  final bool selected, tab;
+  final IconData? icon;
+  final double minimumWidth;
+  final double? minimumHeight;
+  final FocusNode? focusNode;
+  final TextStyle? textStyle;
+  final Color? selectionSurface;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final lightTab = tab && !t.dark;
+    final (fill, ink) = selected
+        ? lightTab
+              ? (
+                  Color.alphaBlend(t.accentWash, selectionSurface ?? t.card),
+                  t.accentHover,
+                )
+              : (t.buttonPrimary, t.buttonText)
+        : (
+            tab && icon != null ? Colors.transparent : t.buttonFill,
+            t.secondary,
+          );
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        focusNode: focusNode,
+        onPressed: onPressed,
+        style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
+            .copyWith(
+              textStyle: textStyle == null
+                  ? null
+                  : WidgetStatePropertyAll(textStyle),
+              minimumSize: WidgetStatePropertyAll(
+                Size(
+                  minimumWidth,
+                  t.controlHeight(
+                    minimumHeight ??
+                        (tab && icon != null
+                            ? 38
+                            : icon == null
+                            ? 28
+                            : 36),
+                  ),
+                ),
+              ),
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(
+                  horizontal: icon == null ? 10 : 16,
+                  vertical: 4,
+                ),
+              ),
+              shape: const WidgetStatePropertyAll(StadiumBorder()),
+              foregroundColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.disabled)
+                    ? t.disabled
+                    : states.contains(WidgetState.hovered) && !selected
+                    ? t.accent
+                    : ink,
+              ),
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.hovered) && !selected
+                    ? Color.alphaBlend(t.accentWash, t.buttonFill)
+                    : fill,
+              ),
+              side: WidgetStateProperty.resolveWith(
+                (states) => BorderSide(
+                  color: states.contains(WidgetState.focused)
+                      ? t.accent
+                      : selected || (tab && icon != null)
+                      ? Colors.transparent
+                      : t.border,
+                ),
+              ),
+            ),
+        child: icon == null
+            ? Text(label)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Icon(icon, size: 16),
+                  Flexible(child: Text(label)),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Equal-width choices above a single movable thumb.
+class AckwrapSegmentedTrack extends StatelessWidget {
+  const AckwrapSegmentedTrack({
+    super.key,
+    required this.selected,
+    required this.children,
+    this.emphasizeSelection = false,
+    this.outlinedPill = false,
+    this.slideDuration = const Duration(milliseconds: 200),
+    this.slideCurve = const Cubic(.2, .8, .2, 1),
+  }) : assert(children.length >= 2);
+
+  final int selected;
+  final List<Widget> children;
+  final bool emphasizeSelection;
+  final bool outlinedPill;
+  final Duration slideDuration;
+  final Curve slideCurve;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : slideDuration;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.inset,
+        borderRadius: BorderRadius.circular(
+          outlinedPill ? 99 : t.radiusModeTrack,
+        ),
+        border: outlinedPill ? Border.all(color: t.cardBorder) : null,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Stack(
+          children: [
+            if (selected >= 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ClipRect(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / children.length,
+                        heightFactor: 1,
+                        child: AnimatedSlide(
+                          key: ValueKey(duration != Duration.zero),
+                          duration: duration,
+                          curve: slideCurve,
+                          offset: Offset(
+                            Directionality.of(context) == TextDirection.rtl
+                                ? -selected.toDouble()
+                                : selected.toDouble(),
+                            0,
+                          ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: emphasizeSelection && !outlinedPill
+                                  ? t.amberSoft
+                                  : t.card,
+                              border: emphasizeSelection
+                                  ? Border.all(color: t.accent)
+                                  : null,
+                              borderRadius: BorderRadius.circular(
+                                outlinedPill ? 99 : t.radiusMode,
+                              ),
+                              boxShadow: AckwrapTokens.thumbShadows,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final child in children) Expanded(child: child),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// WebUI's three-way mode control. It keeps the selected state even when the
+/// service locks all choices, and never writes when re-selecting the same mode.
+class AckwrapModeGroup extends StatelessWidget {
+  const AckwrapModeGroup({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    this.optionKey,
+    this.tooltip,
+    this.dimLocked = false,
+    this.outlinedPill = false,
+    this.slideDuration = const Duration(milliseconds: 200),
+    this.slideCurve = const Cubic(.2, .8, .2, 1),
+  });
+
+  final Map<String, String> options;
+  final String? value;
+  final ValueChanged<String>? onChanged;
+  final Key Function(String)? optionKey;
+  final String Function(String)? tooltip;
+  final bool dimLocked;
+  final bool outlinedPill;
+  final Duration slideDuration;
+  final Curve slideCurve;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final useTrack = outlinedPill || !t.dark;
+    final padding = useTrack ? 3.0 : 6.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth - 2 * padding <
+            MediaQuery.textScalerOf(context).scale(176);
+        final animated = useTrack && !stacked && options.length >= 2;
+        final buttons = [
+          for (final option in options.entries)
+            _option(context, t, option.key, option.value, animated),
+        ];
+        if (animated) {
+          return AckwrapSegmentedTrack(
+            selected: options.keys.toList().indexWhere((mode) => mode == value),
+            emphasizeSelection: true,
+            outlinedPill: outlinedPill,
+            slideDuration: slideDuration,
+            slideCurve: slideCurve,
+            children: buttons,
+          );
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.inset,
+            borderRadius: BorderRadius.circular(t.radiusModeTrack),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(padding),
+            child: stacked
+                ? Column(
+                    spacing: 4,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: buttons,
+                  )
+                : IntrinsicHeight(
+                    child: Row(
+                      spacing: 4,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final button in buttons) Expanded(child: button),
+                      ],
+                    ),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _option(
+    BuildContext context,
+    AckwrapTokens t,
+    String mode,
+    String label,
+    bool animated,
+  ) {
+    final selected = value == mode;
+    final fill = animated
+        ? Colors.transparent
+        : outlinedPill
+        ? t.card
+        : t.dark
+        ? Color.alphaBlend(t.accent.withValues(alpha: .20), t.inset)
+        : t.amberSoft;
+    final button = Opacity(
+      opacity: dimLocked && t.dark && !outlinedPill && onChanged == null
+          ? .5
+          : 1,
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        child: TextButton(
+          key: optionKey?.call(mode),
+          onPressed: onChanged == null || selected
+              ? null
+              : () => onChanged!(mode),
+          style:
+              ackwrapButtonStyle(
+                context,
+                variant: AckwrapButtonVariant.ghost,
+              ).copyWith(
+                textStyle: WidgetStatePropertyAll(
+                  TextStyle(
+                    fontSize: 12,
+                    height: 4 / 3,
+                    fontWeight: selected && (outlinedPill || !t.dark)
+                        ? FontWeight.w700
+                        : FontWeight.w600,
+                  ),
+                ),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 2),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      outlinedPill ? 99 : t.radiusMode,
+                    ),
+                  ),
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => selected
+                      ? (t.dark || outlinedPill ? t.text : t.accentHover)
+                      : onChanged == null
+                      ? (outlinedPill ? t.secondary : t.tertiary)
+                      : t.secondary,
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => selected
+                      ? fill
+                      : states.contains(WidgetState.hovered)
+                      ? t.buttonHover
+                      : Colors.transparent,
+                ),
+                side: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.focused) ||
+                      (t.dark && !outlinedPill && selected)) {
+                    return BorderSide(color: t.accent, width: 1.5);
+                  }
+                  if (selected && !animated) return BorderSide(color: t.accent);
+                  return BorderSide.none;
+                }),
+              ),
+          child: Text(label, textAlign: TextAlign.center),
+        ),
+      ),
+    );
+    return tooltip == null
+        ? button
+        : Tooltip(message: tooltip!(mode), child: button);
+  }
+}

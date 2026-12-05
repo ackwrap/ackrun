@@ -10,7 +10,6 @@ import (
 func RegisterRoutes(
 	r *gin.Engine,
 	runtimeSvc *service.RuntimeService,
-	installerSvc *service.InstallerService,
 	singboxSvc *service.SingboxService,
 	configSvc *service.ConfigService,
 	settingsSvc *service.SettingsService,
@@ -27,11 +26,10 @@ func RegisterRoutes(
 	reconcileSvc *service.ConfigReconcileService,
 	coreRestartSvc *service.CoreRestartScheduler,
 	appUpdateSvc *service.AppUpdateService,
-	dashboardSvc *service.DashboardService,
 	sshHostSvc *service.SSHHostService,
 ) {
 	runtimeH := handler.NewRuntimeHandler(runtimeSvc)
-	installerH := handler.NewInstallerHandler(installerSvc)
+	installerH := &handler.InstallerHandler{}
 	coreH := handler.NewCoreHandler(singboxSvc)
 	configH := handler.NewConfigHandler(configSvc)
 	settingsH := handler.NewSettingsHandler(settingsSvc)
@@ -41,22 +39,29 @@ func RegisterRoutes(
 	routeRuleH := handler.NewRouteRuleHandler(routeRuleSvc)
 	proxyCollectionH := handler.NewProxyCollectionHandler(proxyCollectionSvc)
 	configGenH := handler.NewConfigGeneratorHandler(configGenSvc)
-	realtimeH := handler.NewRealtimeHandler(realtimeSvc, runtimeSvc, installerSvc, configSvc, singboxSvc)
+	realtimeH := handler.NewRealtimeHandler(realtimeSvc, runtimeSvc, configSvc)
 	logH := handler.NewLogHandler(coreLogSvc)
 	dnsH := handler.NewDNSHandler(dnsSvc)
 	nodeGroupH := handler.NewNodeGroupHandler(nodeGroupSvc)
 	coreRestartH := handler.NewCoreRestartHandler(coreRestartSvc)
 	appUpdateH := handler.NewAppUpdateHandler(appUpdateSvc)
-	dashboardH := handler.NewDashboardHandler(dashboardSvc)
 	sshHostH := handler.NewSSHHostHandler(sshHostSvc)
 
-	clashProxyH := handler.NewClashProxyHandler(settingsSvc)
+	clashProxyH := handler.NewClashProxyHandler(singboxSvc)
+	clashProxyH.SetDefaultProbeURL(func() string {
+		settings, err := settingsSvc.GetConnectivitySettings()
+		if err != nil || settings == nil {
+			return ""
+		}
+		return settings.TestURL
+	})
 
 	v1 := r.Group("/api/v1")
 	v1.Use(configMutationMiddleware(reconcileSvc))
 	{
 		v1.GET("/runtime", runtimeH.GetStatus)
 		v1.GET("/runtime/summary", runtimeH.GetSummary)
+		v1.GET("/runtime/network", runtimeH.GetNetworkStatus)
 
 		v1.GET("/installer/sing-box", installerH.GetStatus)
 		v1.POST("/installer/sing-box/install", installerH.Install)
@@ -74,6 +79,24 @@ func RegisterRoutes(
 		v1.POST("/core/stop", coreH.Stop)
 		v1.POST("/core/restart", coreH.Restart)
 		v1.POST("/core/reload-config", coreH.ReloadConfig)
+		v1.GET("/settings/local-traffic-protection", coreH.GetLocalTrafficProtection)
+		v1.PUT("/settings/local-traffic-protection", coreH.SetLocalTrafficProtection)
+		v1.GET("/acktier", coreH.AckTierStatus)
+		v1.POST("/acktier/start", coreH.StartAckTier)
+		v1.POST("/acktier/stop", coreH.StopAckTier)
+		v1.GET("/acktier/overview", coreH.AckTierOverview)
+		v1.GET("/acktier/preferences", coreH.AckTierPreferences)
+		v1.PUT("/acktier/preferences", coreH.SaveAckTierPreferences)
+		v1.PUT("/acktier/transport-listeners", coreH.SaveAckTierTransportListeners)
+		v1.DELETE("/acktier/enrollment", coreH.DeleteAckTierEnrollment)
+		v1.POST("/acktier/restart", coreH.RestartAckTier)
+		v1.PUT("/acktier/peer-transport", coreH.SetAckTierPeerTransport)
+		v1.PUT("/acktier/trust", coreH.SaveAckTierOwnerTrust)
+		v1.POST("/acktier/ping", coreH.AckTierPing)
+		v1.POST("/acktier/netcheck", coreH.AckTierNetCheck)
+		v1.GET("/acktier/dns", coreH.AckTierLookupDNS)
+		v1.POST("/acktier/network-change", coreH.AckTierRefreshNetwork)
+		v1.GET("/acktier/logs", coreH.AckTierLogs)
 		v1.GET("/settings/core-restart", coreRestartH.GetSettings)
 		v1.PUT("/settings/core-restart", coreRestartH.UpdateSettings)
 		v1.GET("/logs/core", logH.ListCore)
@@ -83,6 +106,8 @@ func RegisterRoutes(
 
 		v1.GET("/settings/update", settingsH.GetUpdateSettings)
 		v1.PUT("/settings/update", settingsH.SetUpdateSettings)
+		v1.GET("/settings/language", settingsH.GetLanguage)
+		v1.PUT("/settings/language", settingsH.SetLanguage)
 		v1.GET("/app/update", appUpdateH.Check)
 		v1.GET("/app/update/status", appUpdateH.Status)
 		v1.POST("/app/update", appUpdateH.Install)
@@ -114,10 +139,6 @@ func RegisterRoutes(
 		v1.PUT("/settings/proxy-mode", settingsH.SetProxyMode)
 		v1.GET("/settings/experimental", settingsH.GetExperimentalSettings)
 		v1.PUT("/settings/experimental", settingsH.SetExperimentalSettings)
-		v1.GET("/settings/dashboards", dashboardH.List)
-		v1.POST("/settings/dashboards/check", dashboardH.CheckUpdates)
-		v1.POST("/settings/dashboards/:id/install", dashboardH.Install)
-		v1.DELETE("/settings/dashboards/:id", dashboardH.Delete)
 		v1.GET("/settings/node-filters", settingsH.ListNodeFilters)
 		v1.POST("/settings/node-filters", settingsH.CreateNodeFilter)
 		v1.PUT("/settings/node-filters/:id", settingsH.UpdateNodeFilter)
@@ -225,11 +246,13 @@ func RegisterRoutes(
 
 		v1.GET("/realtime/ws", realtimeH.HandleWS)
 
-		// 控制面板统计使用的 Clash API。
-		v1.GET("/clash/traffic", clashProxyH.Proxy)
-		v1.GET("/clash/connections", clashProxyH.Proxy)
-		v1.GET("/clash/proxies", clashProxyH.Proxy)
-		v1.PUT("/clash/proxies/*name", clashProxyH.Proxy)
+		// 控制面板统计与策略组测速使用的 Clash API。
+		v1.GET("/clash/traffic", clashProxyH.Read)
+		v1.GET("/clash/connections", clashProxyH.Read)
+		v1.GET("/clash/proxies", clashProxyH.Read)
+		v1.GET("/clash/proxies/*name", clashProxyH.ProxySubroute)
+		v1.PUT("/clash/proxies/*name", clashProxyH.SelectProxy)
+		v1.GET("/clash/group/*name", clashProxyH.GroupSubroute)
 	}
 }
 
@@ -275,6 +298,7 @@ func registerSSHHostRoutes(group *gin.RouterGroup, sshHostH *handler.SSHHostHand
 	group.DELETE("/advanced/ssh/hosts/:id/host-key", sshHostH.DeleteHostKey)
 	group.GET("/advanced/ssh/credentials", sshHostH.ListCredentials)
 	group.POST("/advanced/ssh/credentials", sshHostH.CreateCredential)
+	group.POST("/advanced/ssh/credentials/:id/reveal-password", requireSSHPasswordAccess, sshHostH.RevealCredentialPassword)
 	group.PUT("/advanced/ssh/credentials/:id", sshHostH.UpdateCredential)
 	group.DELETE("/advanced/ssh/credentials/:id", sshHostH.DeleteCredential)
 }

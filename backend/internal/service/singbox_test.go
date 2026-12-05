@@ -1,7 +1,6 @@
 package service
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,48 +10,17 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-func TestCoreExitStateReportsUnexpectedTUNFailure(t *testing.T) {
-	status, runtimeStatus, message := coreExitState(
-		errors.New("exit status 1"),
-		false,
-		"FATAL start inbound/tun[tun-in]: configure tun interface: Access is denied.",
-	)
-	if status != "error" || runtimeStatus != model.RuntimeError {
-		t.Fatalf("unexpected exit state: status=%s runtime=%s", status, runtimeStatus)
-	}
-	if !strings.Contains(message, "管理员身份") {
+func TestEmbeddedStartupReportsTUNPermissionFailure(t *testing.T) {
+	message := embeddedStartupErrorMessage("start inbound/tun[tun-in]: configure tun interface: Access is denied.")
+	if !strings.Contains(message, "administrator") {
 		t.Fatalf("unexpected TUN error message: %s", message)
 	}
 }
 
-func TestCoreExitStateReportsIntentionalStop(t *testing.T) {
-	status, runtimeStatus, message := coreExitState(errors.New("signal: killed"), true, "")
-	if status != "stopped" || runtimeStatus != model.RuntimeStopped || message != "" {
-		t.Fatalf("unexpected intentional stop state: status=%s runtime=%s message=%q", status, runtimeStatus, message)
-	}
-}
-
-func TestCoreExitStateReportsOpenWrtNFTablesFailure(t *testing.T) {
-	status, runtimeStatus, message := coreExitState(
-		errors.New("exit status 1"),
-		false,
-		"FATAL initialize auto-redirect: create nftables table: operation not permitted",
-	)
-	if status != "error" || runtimeStatus != model.RuntimeError {
-		t.Fatalf("unexpected exit state: status=%s runtime=%s", status, runtimeStatus)
-	}
+func TestEmbeddedStartupReportsOpenWrtNFTablesFailure(t *testing.T) {
+	message := embeddedStartupErrorMessage("initialize auto-redirect: create nftables table: operation not permitted")
 	if !strings.Contains(message, "OpenWrt") || !strings.Contains(message, "CAP_NET_ADMIN") {
 		t.Fatalf("unexpected auto_redirect error message: %s", message)
-	}
-}
-
-func TestCoreExitStateReportsUnexpectedCleanExit(t *testing.T) {
-	status, runtimeStatus, message := coreExitState(nil, false, "")
-	if status != "error" || runtimeStatus != model.RuntimeError {
-		t.Fatalf("unexpected exit state: status=%s runtime=%s", status, runtimeStatus)
-	}
-	if !strings.Contains(message, "without an error status") {
-		t.Fatalf("unexpected clean-exit message: %s", message)
 	}
 }
 

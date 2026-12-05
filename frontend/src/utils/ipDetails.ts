@@ -1,3 +1,5 @@
+import { displayLanguage, translate } from "../services/i18n.ts";
+
 export interface IPDetails {
   flag: string;
   country: string;
@@ -23,7 +25,10 @@ export function normalizeIP(value: unknown): string {
   }
 }
 
-const countryNames = new Intl.DisplayNames(["zh-CN"], { type: "region" });
+const countryNames = {
+  zh: new Intl.DisplayNames(["zh-CN"], { type: "region" }),
+  en: new Intl.DisplayNames(["en"], { type: "region" }),
+};
 const field = (value: unknown) =>
   typeof value === "string" || typeof value === "number"
     ? String(value)
@@ -45,7 +50,7 @@ export function parseIPDetails(
   const code = field(data.country_code).toUpperCase();
   const validCode = /^[A-Z]{2}$/.test(code) && !["ZZ", "XX"].includes(code);
   const country = validCode
-    ? countryNames.of(code) || field(data.country)
+    ? countryNames[displayLanguage.value].of(code) || field(data.country)
     : field(data.country);
   const flag = validCode
     ? String.fromCodePoint(
@@ -67,10 +72,10 @@ export function parseIPDetails(
     summary: unique([country, city || region, isp]).join(" · "),
     description: [
       location,
-      isp && `运营商：${isp}`,
-      organization && organization !== isp && `网络：${organization}`,
-      asn && `ASN：${asn.startsWith("AS") ? asn : `AS${asn}`}`,
-      timezone && `时区：${timezone}`,
+      isp && translate("运营商：{0}", isp),
+      organization && organization !== isp && translate("网络：{0}", organization),
+      asn && translate("ASN：{0}", asn.startsWith("AS") ? asn : `AS${asn}`),
+      timezone && translate("时区：{0}", timezone),
     ]
       .filter(Boolean)
       .join("\n"),

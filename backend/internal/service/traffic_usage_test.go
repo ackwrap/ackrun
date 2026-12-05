@@ -1,16 +1,9 @@
 package service
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
-	"os"
-	"os/exec"
+	"errors"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,107 +11,82 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-func testTrafficRecorder(t *testing.T, server *httptest.Server) *TrafficUsageService {
+type trafficRuntimeFixture struct {
+	embeddedInstanceFixture
+	embeddedRuntimeOps // Only counter reads are used by these tests.
+	upload, download   int64
+	err                error
+}
+
+func (f *trafficRuntimeFixture) trafficTotals() (int64, int64, error) {
+	return f.upload, f.download, f.err
+}
+
+func testTrafficRecorder(t *testing.T, instance EmbeddedCoreInstance) *TrafficUsageService {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "traffic.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	address, _ := url.Parse(server.URL)
-	if err := db.SetExperimentalSettings(&model.ExperimentalSettings{ClashAPIEnabled: true, ClashAPIPort: address.Port(), ClashAPISecret: "synthetic-secret"}); err != nil {
-		t.Fatal(err)
+	core := &SingboxService{
+		embeddedRun:   &embeddedRun{instance: instance},
+		coreStartedAt: time.Now().Add(-time.Minute),
 	}
-	core := &SingboxService{pid: 123, cmd: &exec.Cmd{Process: &os.Process{}}, coreStartedAt: time.Now().Add(-time.Minute)}
 	return NewTrafficUsageService(db, core)
 }
 
 func TestTrafficRecorderCollectsCountersAndPreservesUsageOnFailure(t *testing.T) {
-	var payload atomic.Value
-	payload.Store(`{"uploadTotal":1000,"downloadTotal":2000,"connections":[]}`)
-	var status atomic.Int64
-	status.Store(http.StatusOK)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/connections" || r.Header.Get("Authorization") != "Bearer synthetic-secret" {
-			t.Error("traffic request path/auth mismatch")
-		}
-		w.WriteHeader(int(status.Load()))
-		_, _ = w.Write([]byte(payload.Load().(string)))
-	}))
-	defer server.Close()
-	svc := testTrafficRecorder(t, server)
+	core := &trafficRuntimeFixture{upload: 1000, download: 2000}
+	svc := testTrafficRecorder(t, core)
 	svc.Sample()
-	payload.Store(`{"uploadTotal":1100,"downloadTotal":2300}`)
+	core.upload, core.download = 1100, 2300
 	svc.Sample()
 	got, err := svc.store.GetMonthlyTraffic(time.Now().In(svc.location))
 	if err != nil || got.UploadBytes != 100 || got.DownloadBytes != 300 || svc.Error() != "" {
 		t.Fatalf("usage = %+v, error = %v, collection error = %q", got, err, svc.Error())
 	}
-	status.Store(http.StatusBadGateway)
-	payload.Store("synthetic-secret must never reach the error")
+	core.err = errors.New("合成采样失败")
 	svc.Sample()
-	if svc.Error() == "" || strings.Contains(svc.Error(), "synthetic-secret") {
-		t.Fatalf("unsafe or missing collection error: %q", svc.Error())
+	if svc.Error() != core.err.Error() {
+		t.Fatalf("missing collection error: %q", svc.Error())
 	}
-	status.Store(http.StatusOK)
-	payload.Store(`{"uploadTotal":1120,"downloadTotal":2330}`)
+	core.err = nil
+	core.upload, core.download = 1120, 2330
 	svc.Sample()
 	got, err = svc.store.GetMonthlyTraffic(time.Now().In(svc.location))
 	if err != nil || got.UploadBytes != 120 || got.DownloadBytes != 330 || svc.Error() != "" {
 		t.Fatalf("recovered usage = %+v, error = %v, collection error = %q", got, err, svc.Error())
 	}
-	for _, invalid := range []string{`{}`, `{"uploadTotal":-1,"downloadTotal":10}`, `not json`} {
-		payload.Store(invalid)
-		svc.Sample()
-		if svc.Error() == "" {
-			t.Fatalf("accepted invalid counters %s", invalid)
-		}
+	core.upload = -1
+	svc.Sample()
+	if svc.Error() == "" {
+		t.Fatal("accepted invalid counters")
 	}
 }
 
-func TestTrafficRecorderShutdownCancelsInflightRequest(t *testing.T) {
-	entered := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
-		<-r.Context().Done()
-	}))
-	defer server.Close()
-	svc := testTrafficRecorder(t, server)
-	svc.Start()
-	defer svc.Close()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("collector did not start")
-	}
-	closed := make(chan struct{})
-	go func() { svc.Close(); close(closed) }()
-	select {
-	case <-closed:
-	case <-time.After(time.Second):
-		t.Fatal("collector shutdown did not cancel the request")
-	}
+func TestTrafficRecorderSkipsUnreadyCoreAndSeparatesReplacementSession(t *testing.T) {
+	core := &trafficRuntimeFixture{upload: 1000, download: 2000}
+	svc := testTrafficRecorder(t, core)
+	svc.core.stopping = true
+	core.err = errors.New("不应读取正在停止的实例")
+	svc.Sample()
 	if svc.Error() != "" {
-		t.Fatalf("shutdown reported a collection failure: %s", svc.Error())
+		t.Fatalf("collected from a stopping instance: %s", svc.Error())
 	}
-}
-
-func TestTrafficRecorderDiscardsSampleFromReplacedCore(t *testing.T) {
-	var svc *TrafficUsageService
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		svc.core.mu.Lock()
-		svc.core.coreStartedAt = time.Now()
-		svc.core.mu.Unlock()
-		_, _ = w.Write([]byte(`{"uploadTotal":1000,"downloadTotal":2000}`))
-	}))
-	defer server.Close()
-	svc = testTrafficRecorder(t, server)
-	if err := svc.collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	svc.core.stopping = false
+	core.err = nil
+	svc.Sample() // Baseline the old instance without counting historical usage.
+	core.upload, core.download = 1010, 2020
+	svc.core.closing.Store(true)
+	svc.Sample() // Still collect the last counters before graceful shutdown.
+	svc.core.closing.Store(false)
+	svc.core.embeddedRun = &embeddedRun{instance: &trafficRuntimeFixture{upload: 1200, download: 2400}}
+	svc.core.coreStartedAt = time.Now()
+	svc.Sample()
 	got, err := svc.store.GetMonthlyTraffic(time.Now().In(svc.location))
-	if err != nil || got.UploadBytes != 0 || got.DownloadBytes != 0 {
-		t.Fatalf("stale session was recorded: %+v, error = %v", got, err)
+	if err != nil || got.UploadBytes != 1210 || got.DownloadBytes != 2420 || svc.Error() != "" {
+		t.Fatalf("usage = %+v, error = %v, collection error = %q", got, err, svc.Error())
 	}
 }
 

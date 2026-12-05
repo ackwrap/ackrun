@@ -2,8 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,7 +86,7 @@ func TestGenerateOutboundsRejectsDisabledChainDependencyAcrossSubscriptions(t *t
 		t.Fatal(err)
 	}
 	_, _, err = NewConfigGeneratorService(db, nil).generateOutbounds()
-	if err == nil || !strings.Contains(err.Error(), "代理链依赖") {
+	if err == nil || !strings.Contains(err.Error(), "proxy chain dependency") {
 		t.Fatalf("expected a missing/disabled dependency error, got %v", err)
 	}
 }
@@ -134,7 +132,7 @@ func TestNodeFiltersAlsoExcludeDependentChains(t *testing.T) {
 	if err := NewSubscriptionService(db, nil).applyNodeFilters(result); err != nil {
 		t.Fatal(err)
 	}
-	if result.NodeCount != 2 || len(result.ExcludedNodes) != 2 || !strings.Contains(result.ExcludedNodes[1].Reason, "代理链") {
+	if result.NodeCount != 2 || len(result.ExcludedNodes) != 2 || !strings.Contains(result.ExcludedNodes[1].Reason, "proxy chain") {
 		t.Fatal("filtering an upstream must also exclude its dependent, with a reason")
 	}
 	preview, err := NewNodeService(db).ImportPreview(model.NodeImportRequest{Content: clashCompatibilitySubscription})
@@ -145,22 +143,25 @@ func TestNodeFiltersAlsoExcludeDependentChains(t *testing.T) {
 
 func TestChainedHTTPProbeUsesCoreAndNeverFallsBackToDirectTCP(t *testing.T) {
 	db, _, parsed := chainTestStore(t)
-	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+	}{
+		{name: "active"},
+		{name: "missing", err: ErrCoreOutboundNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				if !strings.Contains(r.URL.Path, "/delay") {
-					t.Errorf("unexpected core API path: %s", r.URL.Path)
-				}
-				w.WriteHeader(status)
-				_, _ = w.Write([]byte(`{"delay":42}`))
-			}))
-			defer server.Close()
 			svc := NewNodeService(db)
-			svc.clashBaseURL, svc.httpClient = server.URL, server.Client()
+			svc.SetCoreDelayProbe(func(tag, _ string) (int, error) {
+				calls++
+				if !strings.HasSuffix(tag, "-"+parsed[3].UID) {
+					t.Errorf("unexpected core probe tag: %s", tag)
+				}
+				return 42, test.err
+			})
 			results, err := svc.TCPing([]string{parsed[3].UID})
-			if err != nil || len(results) != 1 || calls != 1 || results[0].Success != (status == http.StatusOK) {
+			if err != nil || len(results) != 1 || calls != 1 || results[0].Success != (test.err == nil) {
 				t.Fatalf("chained HTTP probe must use the core path: calls=%d err=%v", calls, err)
 			}
 		})

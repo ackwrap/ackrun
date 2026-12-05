@@ -50,7 +50,7 @@ func (svc *RouteRuleService) validateGeoIPRuleValues(kind string, values []strin
 		return err
 	}
 	if !ready {
-		return fmt.Errorf("GeoIP 数据库未就绪，请先同步后再选择分类")
+		return fmt.Errorf("GeoIP database is not ready, please sync and then select a category")
 	}
 	known := make(map[string]bool, len(codes))
 	for _, code := range codes {
@@ -58,7 +58,7 @@ func (svc *RouteRuleService) validateGeoIPRuleValues(kind string, values []strin
 	}
 	for _, value := range wanted {
 		if !known[strings.ToLower(strings.TrimSpace(value))] {
-			return fmt.Errorf("当前来源不存在 GeoIP 分类: %s", value)
+			return fmt.Errorf("Current source does not exist GeoIP classification: %s", value)
 		}
 	}
 	return nil
@@ -74,19 +74,19 @@ func (svc *RouteRuleService) PrepareGeoSource(source string) ([]model.GeoAsset, 
 	if err != nil {
 		return nil, err
 	}
-	logging.Info("geo.source", "准备切换 Geo 来源: %s", source)
+	logging.Info("geo.source", "Prepare to switch Geo source: %s", source)
 	for i := range assets {
 		asset := &assets[i]
 		asset.Source = source
 		asset.URL = model.GeoSourceAssetURL(source, asset.Type)
 		asset.LocalPath, err = svc.fetchAndCacheGeoAsset(asset, nil)
 		if err != nil {
-			logging.Error("geo.source", "目标来源下载或校验失败，保留原来源: %s/%s: %v", source, asset.Type, err)
-			return nil, fmt.Errorf("%s %s 下载或校验失败，原来源未更改: %w", source, asset.Name, err)
+			logging.Error("geo.source", "Target source download or validation failed, original source retained: %s/%s: %v", source, asset.Type, err)
+			return nil, fmt.Errorf("%s %s  Download or validation failed, source unchanged: %w", source, asset.Name, err)
 		}
 	}
 	if err := svc.validateGeoSourceCategories(assets); err != nil {
-		logging.Error("geo.source", "目标来源缺少所需分类，保留原来源: %s: %v", source, err)
+		logging.Error("geo.source", "The target source lacks the required classification and retains the original source: %s: %v", source, err)
 		return nil, err
 	}
 	return assets, nil
@@ -160,7 +160,7 @@ func (svc *RouteRuleService) validateGeoSourceCategories(assets []model.GeoAsset
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
-		return fmt.Errorf("已启用规则的 Geo 分类不可用: %s；原来源及有效数据未更改", strings.Join(missing, "; "))
+		return fmt.Errorf("The Geo category of enabled rules is not available: %s;source and valid data unchanged", strings.Join(missing, "; "))
 	}
 	return nil
 }
@@ -245,7 +245,7 @@ func (svc *RouteRuleService) cacheGeoDatabase(asset *model.GeoAsset, body []byte
 	// The caller has not yet published this path to the store. Keep it as well
 	// as the currently selected asset if cleanup cannot infer which is active.
 	if err := svc.pruneGeoDatabaseCache(source, asset.Type, path); err != nil {
-		logging.Error("geo.cache", "清理旧 Geo 缓存失败，保留已同步数据库: %s/%s: %v", source, asset.Type, err)
+		logging.Error("geo.cache", "Clearing the old Geo cache failed to maintain synchronized database: %s/%s: %v", source, asset.Type, err)
 	}
 	return path, nil
 }
@@ -388,7 +388,7 @@ func (svc *RouteRuleService) pruneGeoDatabaseCache(source, kind, publishedPath s
 		}
 	}
 	if removed > 0 {
-		logging.Info("geo.cache", "已清理旧 Geo 快照: %s/%s: %d，保留最近两个及当前使用版本", source, kind, removed)
+		logging.Info("geo.cache", "Cleared old Geoshot: %s/%s: %d, last two and current versions are retained", source, kind, removed)
 	}
 	return nil
 }
@@ -402,10 +402,10 @@ func (svc *RouteRuleService) latestUsableGeoSnapshot(source, kind string) (geoDa
 		if codes, err := cachedGeoAssetCodes(kind, snapshot.path); err == nil && len(codes) > 0 {
 			return snapshot, nil
 		} else {
-			logging.Error("geo.cache", "忽略无法读取的 Geo 历史快照: %s/%s/%s: %v", source, kind, snapshot.version, err)
+			logging.Error("geo.cache", "Ignore unreadable Geo History Snapshot: %s/%s/%s: %v", source, kind, snapshot.version, err)
 		}
 	}
-	return geoDatabaseSnapshot{}, fmt.Errorf("%s %s 没有可用的保留快照，请先同步 Geo 数据", source, kind)
+	return geoDatabaseSnapshot{}, fmt.Errorf("%s %s  Synchronise Geo data first, if there is no available reservation snapshot", source, kind)
 }
 
 func geoAssetVersion(asset model.GeoAsset) string {
@@ -459,7 +459,7 @@ func applyGeneratedGeoSource(db *store.Store, p *paths.Paths, ruleSets []map[str
 			}
 		}
 		if version == "" {
-			return fmt.Errorf("%s %s 数据库未就绪，请先同步 Geo 数据", settings.GeoSource, kind)
+			return fmt.Errorf("%s %s  Database is not ready, please sync Geo data first", settings.GeoSource, kind)
 		}
 		query := parsed.Query()
 		query.Set("source", settings.GeoSource)
@@ -525,12 +525,12 @@ func (svc *RouteRuleService) GeneratedGeoRuleSetContentForSource(ctx context.Con
 			if err != nil {
 				return nil, "", err
 			}
-			logging.Info("geo.cache", "旧 Geo 版本已清理，使用同来源保留快照: %s/%s: %s -> %s", source, kind, version, snapshot.version)
+			logging.Info("geo.cache", "The old Geo version has been cleaned and a snapshot is kept from the same source: %s/%s: %s -> %s", source, kind, version, snapshot.version)
 			path, version = snapshot.path, snapshot.version
 		}
 	}
 	if path == "" || version == "" {
-		return nil, "", fmt.Errorf("%s %s 数据库未就绪，请先同步 Geo 数据", source, kind)
+		return nil, "", fmt.Errorf("%s %s  Database is not ready, please sync Geo data first", source, kind)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
@@ -550,7 +550,7 @@ func (svc *RouteRuleService) GeneratedGeoRuleSetContentForSource(ctx context.Con
 		return nil, "", err
 	}
 	if selected.source == model.GeoSourceSagerNet {
-		logging.Info("geo.fallback", "提供 SagerNet 回退规则集: %s", tag)
+		logging.Info("geo.fallback", "This post is part of our special coverage Global Voices 2011. %s", tag)
 		if format == "binary" {
 			unlock()
 			unlock = nil
@@ -590,7 +590,7 @@ func (svc *RouteRuleService) GeneratedGeoRuleSetContentForSource(ctx context.Con
 	if err := os.WriteFile(cachePath, data, 0644); err != nil {
 		return nil, "", err
 	}
-	logging.Info("route_rule_geo.convert", "已转换 Geo 分类: %s/%s", source, tag)
+	logging.Info("route_rule_geo.convert", "Converted Geo classification: %s/%s", source, tag)
 	return data, "application/json; charset=utf-8", nil
 }
 

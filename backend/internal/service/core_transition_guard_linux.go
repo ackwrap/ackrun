@@ -11,6 +11,9 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/ackwrap/acktier/pkg/types"
+
+	"github.com/ackwrap/ackrun/internal/acktier"
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/paths"
 )
@@ -39,8 +42,8 @@ func newCoreTransitionGuard(p *paths.Paths) coreTransitionGuard {
 	return g
 }
 
-func (g *nftTransitionGuard) inspect() (present bool, rulesetData []byte, err error) {
-	output, err := g.run("", "-j", "list", "ruleset")
+func (g *nftTransitionGuard) inspect(checkOffload bool) (present bool, flows []byte, err error) {
+	output, err := g.run("", "-j", "list", "tables")
 	if err != nil {
 		// Enable classifies a missing nft only when no recovery state is pending.
 		return false, nil, err
@@ -54,18 +57,21 @@ func (g *nftTransitionGuard) inspect() (present bool, rulesetData []byte, err er
 			} `json:"table"`
 		} `json:"nftables"`
 	}
-	if err := json.Unmarshal(output, &ruleset); err != nil {
-		return false, nil, fmt.Errorf("解析 nftables 状态失败: %w", err)
+	if err := json.Unmarshal(output, &ruleset); err != nil || ruleset.NFTables == nil {
+		return false, nil, errors.New("Could not parse the nftables table list")
 	}
 	for _, object := range ruleset.NFTables {
 		if table := object.Table; table != nil && table.Family == "inet" && table.Name == transitionGuardTable {
 			if table.Comment != transitionGuardOwner && table.Comment != legacyTransitionGuardOwner {
-				return false, nil, errors.New("防泄漏表名称被非 Ackwrap 规则占用")
+				return false, nil, errors.New("The leak-proof list name is occupied by non-Ackwrap rules")
 			}
 			present = true
 		}
 	}
-	return present, output, nil
+	if checkOffload {
+		flows, err = readNFTFlowtables(g.run)
+	}
+	return present, flows, err
 }
 
 func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...string) error {
@@ -82,12 +88,12 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 	}
 	_, markerErr := os.Stat(g.statePath)
 	canSkip := os.IsNotExist(markerErr) && !pendingOffload
-	present, rulesetData, err := g.inspect()
+	present, rulesetData, err := g.inspect(true)
 	if err != nil {
 		if canSkip && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist)) {
-			return fmt.Errorf("%w: nft 不可用", errTransitionProtectionUnsupported)
+			return fmt.Errorf("%w Not available: nft", errTransitionProtectionUnsupported)
 		}
-		return fmt.Errorf("检查 nftables 防泄漏状态失败: %w", err)
+		return fmt.Errorf("Failed to check leakproofs: %w", err)
 	}
 	// Preserve both identities and pools through failed reloads and restarts.
 	if data, err := os.ReadFile(g.statePath); err == nil {
@@ -98,17 +104,17 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 			sources = nil
 			var previous []string
 			if len(lines) == 2 && json.Unmarshal([]byte(lines[1]), &previous) != nil {
-				return errors.New("重启防泄漏 FakeIP 记录无效")
+				return errors.New("The FakeIP record for restart protection is invalid")
 			}
 			fakeIPs = append(fakeIPs, previous...)
 		case transitionGuardOwner:
 			var previous transitionGuardPolicy
 			if len(lines) != 2 || json.Unmarshal([]byte(lines[1]), &previous) != nil || previous.Sources == nil || previous.FakeIPs == nil {
-				return errors.New("重启防泄漏设备范围记录无效")
+				return errors.New("Reactivation of leak-proof equipment range is invalid.")
 			}
 			if len(previous.Sources) > 0 {
 				if _, err := normalizeDeviceSources(previous.Sources); err != nil {
-					return fmt.Errorf("重启防泄漏设备范围记录无效: %w", err)
+					return fmt.Errorf("The re-entry of the leak-proof equipment range is invalid: %w", err)
 				}
 			}
 			if len(previous.Sources) == 0 || len(sources) == 0 {
@@ -118,12 +124,12 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 			}
 			fakeIPs = append(fakeIPs, previous.FakeIPs...)
 		default:
-			return errors.New("重启防泄漏状态记录无效")
+			return errors.New("Reactivation of leak-proof record is invalid.")
 		}
 	} else if !os.IsNotExist(err) {
 		return err
 	} else if present {
-		return errors.New("重启防泄漏表存在但范围记录缺失，拒绝覆盖；请先执行网络修复")
+		return errors.New("Reactivation of leak-proof meters but missing range records; denied coverage; first proceed with network repair")
 	}
 	if len(sources) > 0 {
 		sources, err = normalizeDeviceSources(sources)
@@ -150,13 +156,13 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 				err = errors.Join(err, flowErr)
 			}
 			if errors.Is(err, errTransitionProtectionUnsupported) && (!canSkip || present) {
-				return fmt.Errorf("已有保护不能跳过: %v", err)
+				return fmt.Errorf("There are protections that cannot be Skipped: %v", err)
 			}
 			return err
 		}
 		// Reloads can change tables and handles. Re-check ownership and fast
 		// paths before writing intent or stopping the still-running core.
-		present, rulesetData, err = g.inspect()
+		present, rulesetData, err = g.inspect(true)
 		if err != nil {
 			return err
 		}
@@ -169,7 +175,7 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 	// installing the table, the next ready core can still remove it. Mixed-only,
 	// unprivileged deployments never need to inspect the host firewall.
 	if err := writeProtectionFile(g.statePath, []byte(transitionGuardOwner+"\n"+string(policyData)+"\n")); err != nil {
-		return fmt.Errorf("记录防泄漏保护状态失败: %w", err)
+		return fmt.Errorf("Recording leak protection failed: %w", err)
 	}
 	rules := transitionGuardRules(present, excluded, fakeIPs...)
 	if len(sources) > 0 {
@@ -177,12 +183,12 @@ func (g *nftTransitionGuard) Enable(sources, excluded []string, fakeIPs ...strin
 	}
 	if _, err := g.run(rules, "-f", "-"); err != nil {
 		// Do not log nft diagnostics: they may contain existing network data.
-		return fmt.Errorf("原子安装防泄漏规则失败: %w", err)
+		return fmt.Errorf("Could not install the traffic protection rules atomically: %w", err)
 	}
 	if len(sources) > 0 {
-		logging.Info("core.network_guard", "已按 %d 个设备身份安装重启保护（含未完成操作的历史范围），保留其他设备通信", len(sources))
+		logging.Info("core.network_guard", "Pressed %d  Restart protection (including historical scope of uncompleted operations) for installation of equipment identity and maintenance of other equipment communications", len(sources))
 	} else {
-		logging.Info("core.network_guard", "已安装全局 TUN 重启保护（无设备身份或存在旧版未完成保护），保留 %d 个明确排除接口", len(excluded))
+		logging.Info("core.network_guard", "Global TUN restarted protection (unequipped identity or old version not fully protected), maintained %d  Clear exclusion interface", len(excluded))
 	}
 	return nil
 }
@@ -216,6 +222,8 @@ func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) st
 		type filter hook output priority 300; policy drop;
 		oifname "lo" accept
 		meta mark 0x%x accept
+		oifname %q ip daddr %s ct original ip daddr %s accept
+		oifname %q ip6 daddr %s ct original ip6 daddr %s accept
 		ct direction reply accept
 		icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
 		ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept
@@ -228,6 +236,8 @@ func transitionGuardRules(replace bool, excluded []string, fakeIPs ...string) st
 }
 `, transitionGuardTable, transitionGuardOwner, bypass.String(),
 		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...), defaultAutoRedirectMark,
+		acktier.InterfaceName, types.OverlayIPv4Prefix, types.OverlayIPv4Prefix,
+		acktier.InterfaceName, types.OverlayIPv6Prefix, types.OverlayIPv6Prefix,
 		deviceLocalNFTMatch("ip", fakeIPs...), deviceLocalNFTMatch("ip6", fakeIPs...))
 	return rules.String()
 }
@@ -247,13 +257,13 @@ func (g *nftTransitionGuard) disable(force bool) error {
 			return err
 		}
 	}
-	present, _, err := g.inspect()
+	present, _, err := g.inspect(false)
 	if err != nil {
 		return err
 	}
 	if present {
 		if _, err := g.run("", "delete", "table", "inet", transitionGuardTable); err != nil {
-			return fmt.Errorf("删除 Ackwrap 防泄漏表失败: %w", err)
+			return fmt.Errorf("Could not remove the Ackwrap traffic protection table: %w", err)
 		}
 	}
 	if err := os.Remove(g.statePath); err != nil && !os.IsNotExist(err) {

@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -25,25 +23,15 @@ func TestUsesUDPTransport(t *testing.T) {
 	}
 }
 
-func TestURLTestNodeUsesSingboxClashAPI(t *testing.T) {
+func TestURLTestNodeUsesCoreProbe(t *testing.T) {
 	node := model.Node{UID: "1234567890abcdef", Name: "UDP Test", Type: "hysteria2"}
 	tag := buildNodeOutboundTags([]model.Node{node})[node.UID]
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			t.Fatalf("unexpected method: %s", r.Method)
+	svc := &NodeService{probeDelay: func(outboundTag, testURL string) (int, error) {
+		if outboundTag != tag || testURL != "https://www.gstatic.com/generate_204" {
+			t.Fatalf("unexpected probe: tag %q, URL %q", outboundTag, testURL)
 		}
-		if !strings.HasPrefix(r.URL.Path, "/proxies/"+tag+"/delay") {
-			t.Fatalf("unexpected path: %s", r.URL.Path)
-		}
-		if r.URL.Query().Get("url") != "https://www.gstatic.com/generate_204" {
-			t.Fatalf("unexpected test URL: %s", r.URL.Query().Get("url"))
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"delay":42}`))
-	}))
-	defer server.Close()
-
-	svc := &NodeService{clashBaseURL: server.URL, httpClient: server.Client()}
+		return 42, nil
+	}}
 	result := svc.urlTestNode(node, tag)
 	if !result.Success || result.LatencyMS != 42 || result.Error != "" {
 		t.Fatalf("unexpected result: %+v", result)
@@ -51,15 +39,12 @@ func TestURLTestNodeUsesSingboxClashAPI(t *testing.T) {
 }
 
 func TestURLTestNodeReportsMissingActiveOutbound(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-
 	node := model.Node{UID: "udp-node", Name: "UDP Test", Type: "tuic"}
-	svc := &NodeService{clashBaseURL: server.URL, httpClient: server.Client()}
+	svc := &NodeService{probeDelay: func(string, string) (int, error) {
+		return 0, ErrCoreOutboundNotFound
+	}}
 	result := svc.urlTestNode(node, "udp-test")
-	if result.Success || !strings.Contains(result.Error, "未载入当前配置") {
+	if result.Success || !strings.Contains(result.Error, "not loaded in the running configuration") {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }

@@ -1,3 +1,4 @@
+import { translate } from "@/services/i18n";
 import { useTableRowSort } from "@/composables/useTableRowSort";
 import type { RouteRule } from "@/services/types";
 
@@ -6,7 +7,7 @@ export function isFixedRouteRule(rule: RouteRule) {
     rule.system_key === "ad_block" ||
     rule.system_key === "global_direct" ||
     ["fallback", "final"].includes(rule.rule_type) ||
-    (rule.is_system && ["广告拦截", "全球直连", "最终策略"].includes(rule.name))
+    (rule.is_system && [translate("广告拦截"), translate("全球直连"), translate("最终策略")].includes(rule.name))
   );
 }
 

@@ -1,33 +1,36 @@
+export type DisplayLanguage = "zh" | "en";
+
+export interface LanguageSettings {
+  language: DisplayLanguage;
+  supported_languages: DisplayLanguage[];
+}
+
 export type RuntimeStatus =
-  "not_installed" | "no_config" | "stopped" | "running" | "error";
+  | "no_config"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "error";
 
 export interface RuntimeResponse {
   status: RuntimeStatus;
-  pid?: number;
   version?: string;
+  core_mode?: "embedded";
   platform?: string;
   proxy_port?: number;
   uptime_seconds?: number;
   core_uptime_seconds?: number;
 }
 
-export type InstallStatusType =
-  "idle" | "downloading" | "extracting" | "done" | "failed";
-
-export interface InstallStateResponse {
-  status: InstallStatusType;
-  version?: string;
-  latest_version?: string;
-  progress?: number;
-  message?: string;
-  error?: string;
+export interface RuntimeNetworkCheck {
+  status: "unknown" | "inactive" | "verified" | "error";
+  message: string;
 }
 
-export interface InstallerProgressData {
-  percent: number;
-  downloaded_bytes: number;
-  total_bytes: number;
-  speed_bps: number;
+export interface RuntimeNetworkStatus {
+  tun: RuntimeNetworkCheck;
+  dnsmasq: RuntimeNetworkCheck;
 }
 
 export interface ConfigStatus {
@@ -60,16 +63,11 @@ export interface ConfigBackup {
   created_at: number;
 }
 
-export interface CoreStatus {
-  status: "starting" | "running" | "stopping" | "stopped" | "error";
-  pid: number;
-  error?: string;
-}
-
 export interface CoreLogEntry {
   id: number;
   time: number;
   source: "stdout" | "stderr" | string;
+  level: string;
   line: string;
 }
 
@@ -315,9 +313,6 @@ export interface ExperimentalSettings {
   clash_api_enabled: boolean;
   clash_api_port: string;
   clash_api_secret?: string;
-  clash_api_external_ui?: string;
-  clash_api_external_ui_download_url?: string;
-  clash_api_dashboard?: string;
   cache_file_enabled: boolean;
   cache_file_store_fakeip: boolean;
   cache_file_store_dns: boolean;
@@ -327,26 +322,9 @@ export interface ExperimentalSettingsResponse {
   clash_api_enabled: boolean;
   clash_api_port: string;
   clash_api_secret?: string;
-  clash_api_external_ui?: string;
-  clash_api_external_ui_download_url?: string;
-  clash_api_dashboard?: string;
   cache_file_enabled: boolean;
   cache_file_store_fakeip: boolean;
   cache_file_store_dns: boolean;
-}
-
-export interface Dashboard {
-  id: string;
-  name: string;
-  description: string;
-  installed: boolean;
-  selected: boolean;
-  local_path?: string;
-  updated_at?: number;
-  current_version?: string;
-  latest_version?: string;
-  update_available: boolean;
-  check_error?: string;
 }
 
 export interface NodeFilter {
