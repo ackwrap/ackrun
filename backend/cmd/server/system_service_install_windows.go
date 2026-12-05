@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -63,7 +64,16 @@ func manageSystemService(action string) error {
 		if config.StartType == mgr.StartDisabled {
 			return nil
 		}
-		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		if err != nil {
+			return fmt.Errorf("identify the Windows installer account: %w", err)
+		}
+		var session uint32
+		if err := windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); err != nil {
+			return fmt.Errorf("identify the Windows installer session: %w", err)
+		}
+		if err := service.Start(user.User.Sid.String(), strconv.FormatUint(uint64(session), 10)); err != nil &&
+			!errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			return err
 		}
 		return waitServiceState(service, svc.Running)

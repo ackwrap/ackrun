@@ -120,7 +120,10 @@ void main() {
       final first = await serveRuntime(1);
       final second = await serveRuntime(2);
       int? port = first.port;
-      final api = AckwrapApi.managed(readPort: () async => port, token: _token);
+      final api = AckwrapApi.managed(
+        readConnection: () async =>
+            port == null ? null : (port: port!, token: _token),
+      );
       addTearDown(api.close);
 
       expect((await api.getRuntime()).version, 'instance-1');

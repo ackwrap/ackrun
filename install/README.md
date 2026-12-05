@@ -17,7 +17,7 @@ OpenWrt builds are published on [GitHub Releases](https://github.com/ackwrap/ack
 | Platform | Console | Notes |
 |---|---|---|
 | OpenWrt | `http://<router-ip>:8080/` | Port is configurable in LuCI. The launch button signs in automatically. |
-| Windows | System-assigned loopback port | The desktop app reads the current port from the Windows service record. |
+| Windows | System-assigned loopback port | The desktop app reads the protected connection file for the installing Windows account. |
 | Linux | `http://127.0.0.1:18080/` | The desktop panel opens this address. The service binds to loopback. |
 | macOS | `http://127.0.0.1:18080/` | The app opens this address. The launch daemon binds to loopback. |
 

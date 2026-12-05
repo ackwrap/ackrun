@@ -55,7 +55,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
-    final token = _token.text.trim();
+    final token = _managed ? '' : _token.text.trim();
     Navigator.of(context).pop<ConnectionSettings>((
       endpoint: _managed ? null : parseDesktopEndpoint(_endpoint.text),
       token: token.isEmpty ? null : token,
@@ -114,22 +114,22 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                     ),
                   ),
                 ),
-              AckwrapField(
-                label: strings.apiTokenOptional,
-                child: TextFormField(
-                  controller: _token,
-                  autofocus: _managed,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    hintText: strings.leaveSpaceAndDonTSend,
+              if (!_managed)
+                AckwrapField(
+                  label: strings.apiTokenOptional,
+                  child: TextFormField(
+                    controller: _token,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      hintText: strings.leaveSpaceAndDonTSend,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

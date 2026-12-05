@@ -64,6 +64,9 @@ Name: "{commondesktop}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_deskt
 [Run]
 Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Description: "{cm:LaunchPanel}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchPanel
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\PanelConnections"
+
 [Code]
 var
   ServiceInstallError: String;

@@ -235,6 +235,8 @@ class ManagedServiceUnavailable extends ApiException {
   ManagedServiceUnavailable() : super(strings.managedServiceUnavailable);
 }
 
+typedef ManagedServiceDetails = ({int port, String token});
+
 class ConfigValidationException extends ApiException {
   ConfigValidationException() : super(strings.candidateConfigInvalid);
 }
@@ -265,12 +267,14 @@ class AckwrapApi
         WorkspaceTransport {
   AckwrapApi({required Uri baseUri, String? token})
     : _resolvedBaseUri = parseBaseUri(baseUri.toString()),
-      _readManagedPort = null,
-      _token = _parseToken(token);
+      _readManagedConnection = null,
+      _explicitToken = _parseToken(token);
 
-  AckwrapApi.managed({required Future<int?> Function() readPort, String? token})
-    : _readManagedPort = readPort,
-      _token = _parseToken(token);
+  AckwrapApi.managed({
+    required Future<ManagedServiceDetails?> Function() readConnection,
+    String? token,
+  }) : _readManagedConnection = readConnection,
+       _explicitToken = _parseToken(token);
 
   static const _requestTimeout = Duration(seconds: 8);
   // Reload can use the 60-second readiness budget for both the new core and
@@ -351,8 +355,10 @@ class AckwrapApi
   );
 
   Uri? _resolvedBaseUri;
-  final Future<int?> Function()? _readManagedPort;
-  final String? _token;
+  final Future<ManagedServiceDetails?> Function()? _readManagedConnection;
+  final String? _explicitToken;
+  String? _managedToken;
+  String? get _token => _explicitToken ?? _managedToken;
   final _clients = <HttpClient>{};
   final _sockets = <WebSocket>{};
   bool _closed = false;
@@ -368,21 +374,30 @@ class AckwrapApi
 
   Future<Uri> _resolveBaseUri() async {
     if (_closed) throw _closedClient;
-    final readPort = _readManagedPort;
-    if (readPort == null) return _resolvedBaseUri!;
-    int? port;
+    final readConnection = _readManagedConnection;
+    if (readConnection == null) return _resolvedBaseUri!;
+    ManagedServiceDetails? connection;
     try {
-      port = await readPort();
+      connection = await readConnection();
     } catch (_) {
-      // A missing or unavailable native channel is a discovery failure.
+      // Only report the local failure, never native data or credentials.
     }
     if (_closed) throw _closedClient;
-    if (port == null || port < 1 || port > 65535) {
+    if (connection == null ||
+        connection.port < 1 ||
+        connection.port > 65535 ||
+        !_tokenPattern.hasMatch(connection.token)) {
       _resolvedBaseUri = null;
+      _managedToken = null;
       throw ManagedServiceUnavailable();
     }
-    final address = Uri(scheme: 'http', host: '127.0.0.1', port: port);
+    final address = Uri(
+      scheme: 'http',
+      host: '127.0.0.1',
+      port: connection.port,
+    );
     _resolvedBaseUri = address;
+    _managedToken = connection.token;
     return address;
   }
 

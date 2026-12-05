@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"os"
@@ -11,30 +10,10 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 )
 
 const windowsServiceName = "Ackwrap"
-
-func publishWindowsManagementAddress(address net.Addr) error {
-	tcp, ok := address.(*net.TCPAddr)
-	if !ok || !tcp.IP.IsLoopback() || tcp.Port <= 0 || tcp.Port > 65535 {
-		return fmt.Errorf("invalid Windows management listener: %v", address)
-	}
-	const serviceParameters = `SYSTEM\CurrentControlSet\Services\Ackwrap\Parameters`
-	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, serviceParameters, registry.SET_VALUE)
-	if err != nil {
-		return fmt.Errorf("open Windows management endpoint registry key: %w", err)
-	}
-	defer key.Close()
-	// Store the owning PID and port together so readers can reject stale values.
-	endpoint := uint64(os.Getpid())<<32 | uint64(tcp.Port)
-	if err := key.SetQWordValue("ManagementEndpoint", endpoint); err != nil {
-		return fmt.Errorf("publish Windows management endpoint: %w", err)
-	}
-	return nil
-}
 
 func runSystemService(ctx context.Context) error {
 	// Keep service startup and shutdown errors available outside the console.
@@ -55,7 +34,7 @@ type serviceHandler struct {
 	logError func(string, ...any)
 }
 
-func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, updates chan<- svc.Status) (bool, uint32) {
+func (handler *serviceHandler) Execute(args []string, requests <-chan svc.ChangeRequest, updates chan<- svc.Status) (bool, uint32) {
 	ctx, cancel := context.WithCancel(handler.ctx)
 	defer cancel()
 	status := svc.Status{State: svc.StartPending, CheckPoint: 1, WaitHint: 10000}
@@ -65,9 +44,10 @@ func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeReq
 	done := make(chan error, 1)
 	go func() {
 		done <- startManagedBackend(ctx, "127.0.0.1:0", func(address net.Addr) error {
-			if err := publishWindowsManagementAddress(address); err != nil {
+			if err := publishWindowsPanelConnection(address, args); err != nil {
 				return err
 			}
+			handler.logError("published the Windows panel connection on %s", address)
 			close(ready)
 			return nil
 		})

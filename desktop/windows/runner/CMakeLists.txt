@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "desktop_tray.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "managed_panel_connection.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_chrome.cpp"

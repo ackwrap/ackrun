@@ -6,7 +6,7 @@ The Windows build installs three pieces:
 - `wintun.dll` — the TUN driver used by the service
 - `Ackwrap` — the native Flutter control panel and tray
 
-The installer registers the service as **Ackwrap**, starts it, and adds a Start menu shortcut. The service uses a Windows-assigned loopback port. The panel discovers the current port from the service's registry record, including after a restart.
+The installer registers the service as **Ackwrap**, starts it, and adds a Start menu shortcut. The service uses a Windows-assigned loopback port and writes a protected connection file for the Windows account that installed it. The panel reads the updated connection after a restart.
 
 ## Requirements
 
@@ -44,15 +44,15 @@ The installer is not code-signed. Windows SmartScreen may ask you to confirm the
 
 ## First access
 
-Open **Start > Ackwrap**. The panel finds the installed service automatically. On first use, enter the management token in **Connection Settings**; no port number is needed.
+Open **Start > Ackwrap** using the Windows account that ran the installer. The panel connects without asking for a port number or token.
 
-Read the token from the service data directory in an elevated PowerShell window:
+For a manual API connection, read the token in an elevated PowerShell window:
 
 ```powershell
 & "C:\Program Files\Ackwrap\ackwrap.exe" service-token
 ```
 
-Paste it under **Settings > Connection Settings**. The token is kept in memory and is not written to the panel's configuration. You can also set `ACKWRAP_DESKTOP_URL` and `ACKWRAP_API_TOKEN` before launching the panel for initial connection settings.
+Use **Settings > Connection Settings** to switch to a manual address and token. Developers can also set `ACKWRAP_DESKTOP_URL` and `ACKWRAP_API_TOKEN` before launching the panel.
 
 ## Installed paths
 
@@ -62,7 +62,7 @@ Paste it under **Settings > Connection Settings**. The token is kept in memory a
 | Desktop panel | `C:\Program Files\Ackwrap\Panel\<version>\ackwrap_desktop.exe` |
 | Wintun driver | `C:\Program Files\Ackwrap\wintun.dll` |
 | Service data | `%SystemRoot%\System32\config\systemprofile\Ackwrap` |
-| Management port record | `HKLM\SYSTEM\CurrentControlSet\Services\Ackwrap\Parameters\ManagementEndpoint` |
+| Protected panel connection | `C:\Program Files\Ackwrap\PanelConnections\<Windows account SID>.json` |
 | Management token | `%SystemRoot%\System32\config\systemprofile\Ackwrap\management-token` |
 | Service log | `%SystemRoot%\System32\config\systemprofile\Ackwrap\service.log` |
 
@@ -94,5 +94,5 @@ The service data directory is kept so an upgrade or reinstall retains your data.
 ## Troubleshooting
 
 - Service does not start: check `service.log` in the service data directory.
-- Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and automatic service discovery is enabled in **Connection Settings**.
+- Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and open the panel under the Windows account used to install it.
 - Token rejected: run `ackwrap.exe service-token` again after the service has started.

@@ -45,7 +45,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     super.key,
     required this.initialEndpoint,
     this.initialToken,
-    this.readManagedPort,
+    this.readManagedConnection,
     this.discoverManagedService = false,
     this.apiFactory,
     this.probe,
@@ -57,7 +57,7 @@ class AckwrapDesktopApp extends StatefulWidget {
 
   final String initialEndpoint;
   final String? initialToken;
-  final Future<int?> Function()? readManagedPort;
+  final Future<ManagedServiceDetails?> Function()? readManagedConnection;
   final bool discoverManagedService;
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
@@ -87,14 +87,16 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   @override
   void initState() {
     super.initState();
-    final readManagedPort = widget.readManagedPort;
+    final readManagedConnection = widget.readManagedConnection;
     _session = DesktopSession(
       widget.apiFactory ??
           (baseUri, token) => AckwrapApi(baseUri: baseUri, token: token),
-      createManagedApi: readManagedPort == null
+      createManagedApi: readManagedConnection == null
           ? null
-          : (token) =>
-                AckwrapApi.managed(readPort: readManagedPort, token: token),
+          : (token) => AckwrapApi.managed(
+              readConnection: readManagedConnection,
+              token: token,
+            ),
       onOperation: (result) => _toastHost.currentState?.show(
         result.message,
         kind: result.succeeded

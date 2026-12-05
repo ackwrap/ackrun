@@ -177,10 +177,9 @@ jobs:
         run: |
           function Get-ManagedEndpointPort {
             $service = Get-CimInstance Win32_Service -Filter "Name='Ackwrap'"
-            $record = [uint64](Get-ItemPropertyValue `
-              -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\Ackwrap\Parameters' -Name ManagementEndpoint)
-            $port = [int]($record -band 0xffffffffL)
-            if ($service.State -ne 'Running' -or ($record -shr 32) -ne $service.ProcessId -or
+            $record = Get-Content -Raw -LiteralPath $connectionFile | ConvertFrom-Json
+            $port = [int]$record.port
+            if ($service.State -ne 'Running' -or $record.pid -ne $service.ProcessId -or
                 $port -lt 1 -or $port -gt 65535 -or $port -eq 18080) {
               throw 'The running Ackwrap service did not publish a valid endpoint'
             }
@@ -193,8 +192,8 @@ jobs:
             $exe = (Resolve-Path "dist/ackwrap_${env:VERSION}_windows_amd64.exe").Path
             $setup = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
-            $token = & "$env:ProgramFiles/Ackwrap/ackwrap.exe" service-token
-            if ($LASTEXITCODE -or !$token) { throw 'Unable to read Ackwrap service token' }
+            $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $connectionFile = Join-Path $env:ProgramFiles "Ackwrap/PanelConnections/$account.json"
             $firstPort = Get-ManagedEndpointPort
             Stop-Service Ackwrap
             $previousPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $firstPort)
@@ -204,6 +203,8 @@ jobs:
               Start-Service Ackwrap
               $nextPort = Get-ManagedEndpointPort
               if ($nextPort -eq $firstPort) { throw 'The service reused an occupied port' }
+              $token = (Get-Content -Raw -LiteralPath $connectionFile | ConvertFrom-Json).token
+              if (!$token) { throw 'The installed account connection file has no token' }
               $version = (Invoke-RestMethod -Headers @{Authorization="Bearer $token"} `
                 -Uri "http://127.0.0.1:$nextPort/api/v1/app/update/status").current_version
               if ($version -ne $env:VERSION) { throw "Expected $env:VERSION, got $version" }
