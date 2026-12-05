@@ -164,6 +164,13 @@ jobs:
           } finally {
             $legacyPort.Stop()
           }
+      - name: Upload desktop package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify macOS installer and service
         if: runner.os == 'macOS'
         run: |
@@ -193,10 +200,3 @@ jobs:
             fi
             sleep 1
           done
-      - name: Upload desktop package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ackwrap-${{ inputs.version }}-${{ matrix.target }}-${{ matrix.arch }}
-          path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
-          if-no-files-found: error
-          retention-days: 14
