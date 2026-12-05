@@ -1,17 +1,16 @@
 <p align="center">
-  <img src="./frontend/public/favicon.png" width="96" alt="Ackwrap logo">
-</p>
-
-<h1 align="center">Ackwrap</h1>
-
-<p align="center">
-  <strong>A local-first control plane for sing-box.</strong><br>
-  One console for subscriptions, nodes, policies, DNS, routes, and the running core — on OpenWrt, Windows, Linux, and macOS.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./image/hero-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./image/hero-light.png">
+    <img src="./image/hero-dark.png" width="100%" alt="Ackwrap — one console for sing-box">
+  </picture>
 </p>
 
 <p align="center">
   <a href="https://github.com/ackwrap/ackrun/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ackwrap/ackrun?display_name=tag&style=for-the-badge&label=Release&color=2563eb"></a>
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/ackwrap/ackrun?style=for-the-badge&color=0f766e"></a>
+  <img alt="Stars" src="https://img.shields.io/github/stars/ackwrap/ackrun?style=for-the-badge&color=f59e0b">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/ackwrap/ackrun/total?style=for-the-badge&color=10b981">
   <img alt="Go and Vue" src="https://img.shields.io/badge/Go%20%2B%20Vue-Local--first-334155?style=for-the-badge">
 </p>
 
@@ -23,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#screenshots">Screenshots</a> &middot;
+  <a href="#live-preview">Live preview</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#features">Features</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
@@ -33,11 +32,28 @@
 
 Ackwrap turns remote subscriptions and local imports into a validated sing-box runtime. The Go service owns parsing, filtering, persistence, configuration generation, validation, and core control; the Vue console stays thin. Desktop builds pair the same service with a native Flutter window and platform service integration. The OpenWrt package bundles the service, LuCI entry, and procd integration in a single IPK.
 
+## Highlights
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><strong>🧩 One node pipeline</strong><br><sub>Parse remote subscriptions and local imports, apply filters, and keep stable node identity.</sub></td>
+    <td width="33%" valign="top"><strong>🛡️ Validated changes</strong><br><sub>Generate candidates and validate them with the embedded core before reloading the runtime.</sub></td>
+    <td width="33%" valign="top"><strong>📊 Runtime visibility</strong><br><sub>Core state, logs, connections, traffic, sync progress, and failures in one console.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><strong>🌐 Routing and DNS</strong><br><sub>Geo assets, rule subscriptions, policy groups, FakeIP, TUN, and leak protection.</sub></td>
+    <td width="33%" valign="top"><strong>🖥️ Four platforms</strong><br><sub>OpenWrt, Windows, Linux, and macOS with native packaging and service integration.</sub></td>
+    <td width="33%" valign="top"><strong>🧠 Embedded core</strong><br><sub>Pinned upstream sing-box with an ordered Ackwrap patch stack and VLESS encryption support.</sub></td>
+  </tr>
+</table>
+
+## Live preview
+
 <p align="center">
-  <a href="./image/desktop.png"><img src="./image/desktop.png" width="100%" alt="Ackwrap desktop app control panel"></a>
+  <img src="./image/demo.gif" width="100%" alt="Ackwrap desktop app live preview">
 </p>
 
-<p align="center"><sub>The native desktop app on Windows, Linux, and macOS.</sub></p>
+<p align="center"><sub>Real desktop app with synthetic data: animated connectivity races, live traffic, and runtime statistics. <a href="./image/desktop.png">Full-size screenshot</a></sub></p>
 
 ## Platforms
 
@@ -55,8 +71,8 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./image/web-nodes.png"><img src="./image/web-nodes.png" width="100%" alt="Ackwrap web console node management"></a><br>
-      <sub><strong>Web console</strong> · node filters, latency, availability, and batch actions</sub>
+      <a href="./image/web-subscriptions.png"><img src="./image/web-subscriptions.png" width="100%" alt="Ackwrap web console subscriptions"></a><br>
+      <sub><strong>Web console</strong> · quotas, expiry, scheduled sync, and subscription imports</sub>
     </td>
     <td width="50%" align="center">
       <a href="./image/web-rules.png"><img src="./image/web-rules.png" width="100%" alt="Ackwrap web console routing rules"></a><br>
@@ -66,15 +82,6 @@ OpenWrt packages are published on [GitHub Releases](https://github.com/ackwrap/a
 </table>
 
 <p align="center"><sub>Desktop app: Windows, Linux, and macOS. Web console: OpenWrt and any browser. Screenshots use synthetic data; no real nodes, subscriptions, or addresses are shown.</sub></p>
-
-## Why Ackwrap
-
-- **One node pipeline.** Parse remote subscriptions and local imports, apply filters, preserve node identity, and manage availability in one place.
-- **Policy without JSON wrestling.** Build selector, URLTest, and fallback strategies from dynamic node groups and route rules.
-- **Safer configuration changes.** Validate candidates with the embedded core. Saving a candidate does not change the running configuration until you explicitly reload it.
-- **Runtime visibility.** Inspect core state, logs, connections, traffic, synchronization progress, and failures from the browser.
-- **Platform-native packaging.** An IPK on OpenWrt; a service plus native desktop window on Windows, Linux, and macOS.
-- **Local by design.** SQLite and cache files stay on your device. No cloud account or external database is required.
 
 ## Features
 
@@ -137,6 +144,17 @@ flowchart LR
 ```
 
 Parsing, filtering, synchronization, persistence, config generation, validation, and runtime control all happen in the Go service. REST triggers actions; WebSocket events report progress and final state. Rule and strategy changes stay as database drafts until you regenerate, save, and reload a configuration.
+
+### Stack
+
+| Layer | Technology |
+|---|---|
+| Console | Vue 3, TypeScript, Vite, Tailwind CSS 4, DaisyUI |
+| Desktop | Flutter and Dart, with native Windows, Linux, and macOS runners |
+| Service | Go, Gin, modernc SQLite, Gorilla WebSocket, robfig/cron |
+| Runtime | sing-box with Ackwrap's ordered patches and embedded library |
+| Storage | Local SQLite plus filesystem caches |
+| OpenWrt | procd, UCI, LuCI, and iStoreOS metadata |
 
 ## Documentation
 
