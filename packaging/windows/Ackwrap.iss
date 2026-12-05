@@ -41,8 +41,8 @@ english.LaunchPanel=Open Ackwrap
 chinesesimplified.LaunchPanel=打开 Ackwrap
 english.InstallIncomplete=Ackwrap setup could not finish
 chinesesimplified.InstallIncomplete=Ackwrap 安装未完成
-english.ServicePortInUse=The Ackwrap service cannot start because 127.0.0.1:18080 is already in use. Close the application using this port, then run Setup again.
-chinesesimplified.ServicePortInUse=127.0.0.1:18080 已被占用，Ackwrap 后台服务无法启动。请关闭占用此端口的程序，再重新运行安装程序。
+english.ServicePortInUse=Windows could not assign a local management port to the Ackwrap service. Check the service log and try again.
+chinesesimplified.ServicePortInUse=Windows 无法为 Ackwrap 后台服务分配本机管理端口。请查看服务日志后重试。
 english.ServiceFailed=The Ackwrap service operation %1 failed (code %2).%n%n%3%n%nService log: %4
 chinesesimplified.ServiceFailed=Ackwrap 后台服务操作 %1 失败（错误码 %2）。%n%n%3%n%n服务日志：%4
 
@@ -58,11 +58,11 @@ Source: "..\..\sing-box\LICENSE"; DestDir: "{app}"; DestName: "sing-box-LICENSE.
 Source: "{#Panel}\*"; DestDir: "{app}\Panel\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{commonprograms}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"
-Name: "{commondesktop}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Tasks: desktopicon
+Name: "{commonprograms}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"
+Name: "{commondesktop}\Ackwrap"; Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Description: "{cm:LaunchPanel}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchPanel
+Filename: "{app}\Panel\{#Version}\ackwrap_desktop.exe"; Parameters: "--managed-service"; Description: "{cm:LaunchPanel}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchPanel
 
 [Code]
 var

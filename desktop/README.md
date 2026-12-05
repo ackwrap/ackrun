@@ -1,6 +1,6 @@
 # Ackwrap Desktop for Windows
 
-The native Flutter window and Win32 tray connect to an already running local Ackwrap backend. The Go service owns the configuration, database, and embedded sing-box. The default address is `http://127.0.0.1:18080`. Set the address or management token under **Settings > Connection Settings**. The same entry is available after a connection failure. The token stays in memory.
+The native Flutter window and Win32 tray connect to an already running local Ackwrap backend. The Go service owns the configuration, database, and embedded sing-box. The installed Windows panel reads the current port from the service; otherwise the default address is `http://127.0.0.1:18080`. Set the address or management token under **Settings > Connection Settings**. The same entry is available after a connection failure. The token stays in memory.
 
 The title bar follows Windows minimize, maximize or restore, and close order. Drag the empty area to move the window or double-click it to maximize. The application opens maximized with the taskbar available. Restoring from the tray preserves the window state. Closing hides the window when the tray is available. Exiting leaves the backend and core running.
 

@@ -13,7 +13,7 @@
 | 平台 | 安装包命名格式 | 后台服务管理方式 | 默认控制台地址 | 服务默认数据目录 | 详细安装指南 |
 | --- | --- | --- | --- | --- | --- |
 | **OpenWrt** | `ackwrap_<版本>-1_<架构>.ipk` | `procd` (`/etc/init.d/ackwrap`) | `http://<路由器IP>:8080/`（可在 UCI 修改） | `/etc/ackwrap` | [OpenWrt 安装](../install/openwrt.md) |
-| **Windows** | `ackwrap_<版本>_windows_amd64.exe` | Windows 系统服务 `Ackwrap` | `http://127.0.0.1:18080/`（仅限本机回环） | `%SystemRoot%\System32\config\systemprofile\Ackwrap` | [Windows 安装](../install/windows.md) |
+| **Windows** | `ackwrap_<版本>_windows_amd64.exe` | Windows 系统服务 `Ackwrap` | 系统分配的回环端口，由面板自动读取 | `%SystemRoot%\System32\config\systemprofile\Ackwrap` | [Windows 安装](../install/windows.md) |
 | **Linux** | `ackwrap_<版本>_linux_amd64.deb` / `.rpm` | `systemd` 服务 `ackwrap` | `http://127.0.0.1:18080/`（仅限本机回环） | `/var/lib/ackwrap` | [Linux 安装](../install/linux.md) |
 | **macOS** | `ackwrap_<版本>_macos_<架构>.pkg` | `launchd` 守护进程 `com.ackwrap.service` | `http://127.0.0.1:18080/`（仅限本机回环） | `/Library/Application Support/Ackwrap` | [macOS 安装](../install/macos.md) |
 
@@ -35,7 +35,7 @@
 ### 2. Windows / Linux / macOS 桌面端
 
 1. 后台系统服务首次启动时，会自动生成 64 位十六进制随机管理 Token，并原子写入服务数据目录下的 `management-token` 文件。
-2. 启动 **Ackwrap** 桌面客户端（默认连接 `http://127.0.0.1:18080`）。
+2. 启动 **Ackwrap** 桌面客户端。Windows 面板自动读取服务端口；Linux 和 macOS 默认连接 `http://127.0.0.1:18080`。
 3. 若界面提示输入认证 Token，请以管理员或 `root` 权限执行以下命令获取：
    - **Windows（以管理员身份运行 PowerShell）**：
      ```powershell

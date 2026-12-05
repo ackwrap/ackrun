@@ -15,6 +15,37 @@ constexpr UINT kFinishWorkbenchClose = WM_APP + 4;
 constexpr UINT_PTR kWorkbenchCloseTimer = 1;
 constexpr UINT kWorkbenchCloseTimeoutMs = 12000;
 
+int ManagedServicePort() {
+  const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!manager) return 0;
+  const SC_HANDLE service = OpenServiceW(manager, L"Ackwrap", SERVICE_QUERY_STATUS);
+  CloseServiceHandle(manager);
+  if (!service) return 0;
+
+  SERVICE_STATUS_PROCESS status{};
+  DWORD needed = 0;
+  const BOOL queried = QueryServiceStatusEx(
+      service, SC_STATUS_PROCESS_INFO, reinterpret_cast<BYTE*>(&status),
+      sizeof(status), &needed);
+  CloseServiceHandle(service);
+  if (!queried || status.dwCurrentState != SERVICE_RUNNING ||
+      status.dwProcessId == 0) {
+    return 0;
+  }
+
+  ULONGLONG endpoint = 0;
+  DWORD size = sizeof(endpoint);
+  if (RegGetValueW(HKEY_LOCAL_MACHINE,
+                   L"SYSTEM\\CurrentControlSet\\Services\\Ackwrap\\Parameters",
+                   L"ManagementEndpoint", RRF_RT_REG_QWORD, nullptr, &endpoint,
+                   &size) != ERROR_SUCCESS ||
+      (endpoint >> 32) != status.dwProcessId) {
+    return 0;
+  }
+  const DWORD port = static_cast<DWORD>(endpoint);
+  return port > 0 && port <= 65535 ? static_cast<int>(port) : 0;
+}
+
 std::string StringArgument(const flutter::EncodableMap& values,
                            const char* key) {
   const auto entry = values.find(flutter::EncodableValue(key));
@@ -74,6 +105,10 @@ bool FlutterWindow::OnCreate() {
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
     const HWND window = GetHandle();
+    if (method == "managedServicePort") {
+      result->Success(flutter::EncodableValue(ManagedServicePort()));
+      return;
+    }
     if (method == "openSshWorkbench" && !main_window_) {
       const auto* launch = call.arguments();
       result->Success(flutter::EncodableValue(

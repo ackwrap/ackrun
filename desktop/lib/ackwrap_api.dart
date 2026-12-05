@@ -231,6 +231,10 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class ManagedServiceUnavailable extends ApiException {
+  ManagedServiceUnavailable() : super(strings.managedServiceUnavailable);
+}
+
 class ConfigValidationException extends ApiException {
   ConfigValidationException() : super(strings.candidateConfigInvalid);
 }
@@ -260,7 +264,12 @@ class AckwrapApi
         DesktopConfigApi,
         WorkspaceTransport {
   AckwrapApi({required Uri baseUri, String? token})
-    : _baseUri = parseBaseUri(baseUri.toString()),
+    : _resolvedBaseUri = parseBaseUri(baseUri.toString()),
+      _readManagedPort = null,
+      _token = _parseToken(token);
+
+  AckwrapApi.managed({required Future<int?> Function() readPort, String? token})
+    : _readManagedPort = readPort,
       _token = _parseToken(token);
 
   static const _requestTimeout = Duration(seconds: 8);
@@ -341,16 +350,40 @@ class AckwrapApi
     r'^(CON|PRN|AUX|NUL|(COM|LPT)[1-9])$',
   );
 
-  final Uri _baseUri;
+  Uri? _resolvedBaseUri;
+  final Future<int?> Function()? _readManagedPort;
   final String? _token;
   final _clients = <HttpClient>{};
   final _sockets = <WebSocket>{};
   bool _closed = false;
 
   /// Hand off the validated local connection to a new in-process window.
-  Future<void> handOffSshWorkbench(Future<void> Function(Uri, String?) open) {
+  Future<void> handOffSshWorkbench(
+    Future<void> Function(Uri, String?) open,
+  ) async {
+    return open(await _resolveBaseUri(), _token);
+  }
+
+  Uri? get resolvedEndpoint => _resolvedBaseUri;
+
+  Future<Uri> _resolveBaseUri() async {
     if (_closed) throw _closedClient;
-    return open(_baseUri, _token);
+    final readPort = _readManagedPort;
+    if (readPort == null) return _resolvedBaseUri!;
+    int? port;
+    try {
+      port = await readPort();
+    } catch (_) {
+      // A missing or unavailable native channel is a discovery failure.
+    }
+    if (_closed) throw _closedClient;
+    if (port == null || port < 1 || port > 65535) {
+      _resolvedBaseUri = null;
+      throw ManagedServiceUnavailable();
+    }
+    final address = Uri(scheme: 'http', host: '127.0.0.1', port: port);
+    _resolvedBaseUri = address;
+    return address;
   }
 
   /// Accepts only HTTP on numeric IPv4 (127/8) or IPv6 (::1) loopback.
@@ -1258,23 +1291,20 @@ class AckwrapApi
     Future<void> connect() async {
       try {
         if (_closed) return;
-        final uri = _endpoint(path, query);
-        final socket = await _withClient(
-          _requestTimeout,
-          (client) {
-            handshake = client;
-            final token = _token;
-            return WebSocket.connect(
-              uri.replace(scheme: 'ws').toString(),
-              headers: token == null
-                  ? null
-                  : {HttpHeaders.authorizationHeader: 'Bearer $token'},
-              compression: CompressionOptions.compressionOff,
-              customClient: _UpgradeHttpClient(client, uri),
-            );
-          },
-          discardLateResult: (socket) => unawaited(_closeSocket(socket)),
-        );
+        final uri = await _endpoint(path, query);
+        if (canceled) return;
+        final socket = await _withClient(_requestTimeout, (client) {
+          handshake = client;
+          final token = _token;
+          return WebSocket.connect(
+            uri.replace(scheme: 'ws').toString(),
+            headers: token == null
+                ? null
+                : {HttpHeaders.authorizationHeader: 'Bearer $token'},
+            compression: CompressionOptions.compressionOff,
+            customClient: _UpgradeHttpClient(client, uri),
+          );
+        }, discardLateResult: (socket) => unawaited(_closeSocket(socket)));
         handshake = null;
         if (_closed || canceled) {
           unawaited(_closeSocket(socket));
@@ -1337,13 +1367,13 @@ class AckwrapApi
     }
   }
 
-  Uri _endpoint(List<String> path, [Map<String, String>? query]) => Uri(
-    scheme: 'http',
-    host: _baseUri.host,
-    port: _baseUri.port,
-    path: '/api/v1/${path.map(Uri.encodeComponent).join('/')}',
-    queryParameters: query,
-  );
+  Future<Uri> _endpoint(List<String> path, [Map<String, String>? query]) async {
+    final base = await _resolveBaseUri();
+    return base.replace(
+      path: '/api/v1/${path.map(Uri.encodeComponent).join('/')}',
+      queryParameters: query,
+    );
+  }
 
   Future<Object?> _request(
     String method,
@@ -1396,7 +1426,11 @@ class AckwrapApi
     String? sshSessionToken,
     String accept = 'application/json',
   }) async {
-    final request = await _openDirect(client, method, _endpoint(path, query));
+    final request = await _openDirect(
+      client,
+      method,
+      await _endpoint(path, query),
+    );
     request.headers.set(HttpHeaders.acceptHeader, accept);
     if (_token case final token?) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');

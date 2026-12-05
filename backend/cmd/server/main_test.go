@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestStartHTTPServerAndCoreSkipsCoreWhenListenFails(t *testing.T) {
 	restored := false
 	started := false
 	server := &http.Server{Addr: "127.0.0.1", Handler: http.NewServeMux()}
-	if _, err := startHTTPServerAndCore(server, func() { restored = true }, func() error {
+	if _, err := startHTTPServerAndCore(server, nil, func() { restored = true }, func() error {
 		started = true
 		return nil
 	}); err == nil {
@@ -73,13 +74,20 @@ func TestStartHTTPServerAndCoreStartsCoreAfterListen(t *testing.T) {
 	restored := make(chan struct{}, 1)
 	started := make(chan struct{}, 1)
 	server := &http.Server{Addr: "127.0.0.1:0", Handler: http.NewServeMux()}
-	serverErrors, err := startHTTPServerAndCore(server, func() { restored <- struct{}{} }, func() error {
+	var published net.Addr
+	serverErrors, err := startHTTPServerAndCore(server, func(address net.Addr) error {
+		published = address
+		return nil
+	}, func() { restored <- struct{}{} }, func() error {
 		<-restored
 		started <- struct{}{}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if address, ok := published.(*net.TCPAddr); !ok || !address.IP.IsLoopback() || address.Port == 0 {
+		t.Fatalf("expected an assigned loopback port, got %v", published)
 	}
 	select {
 	case <-started:

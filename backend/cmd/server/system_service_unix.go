@@ -8,7 +8,7 @@ import (
 )
 
 func runSystemService(ctx context.Context) error {
-	return startManagedBackend(ctx, nil)
+	return startManagedBackend(ctx, managedListenAddr, nil)
 }
 
 func manageSystemService(string) error {

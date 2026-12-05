@@ -106,7 +106,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func()) error {
+func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, publishAddress func(net.Addr) error) error {
 	app, err := application.New(application.Options{Paths: p, APIToken: serverCfg.APIToken})
 	if err != nil {
 		return fmt.Errorf("start application: %w", err)
@@ -129,6 +129,7 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func
 	defer cancelStartup()
 	serverErrors, err := startHTTPServerAndCore(
 		server,
+		publishAddress,
 		app.RestoreCoreAfterUpdate,
 		func() error {
 			err := app.StartCoreIfConfigured()
@@ -139,10 +140,6 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func
 	if err != nil {
 		return fmt.Errorf("listen server: %w", err)
 	}
-	if ready != nil {
-		ready()
-	}
-
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -163,14 +160,20 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, ready func
 	return nil
 }
 
-func startHTTPServerAndCore(server *http.Server, restoreCore func(), startCore func() error) (<-chan error, error) {
+func startHTTPServerAndCore(server *http.Server, publishAddress func(net.Addr) error, restoreCore func(), startCore func() error) (<-chan error, error) {
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return nil, err
 	}
+	if publishAddress != nil {
+		if err := publishAddress(listener.Addr()); err != nil {
+			_ = listener.Close()
+			return nil, err
+		}
+	}
 	serverErrors := make(chan error, 1)
 	go func() {
-		logging.Info("main", "starting server on %s", server.Addr)
+		logging.Info("main", "starting server on %s", listener.Addr())
 		serverErrors <- server.Serve(listener)
 	}()
 	go func() {

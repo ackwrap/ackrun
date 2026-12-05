@@ -6,7 +6,7 @@ The Windows build installs three pieces:
 - `wintun.dll` — the TUN driver used by the service
 - `Ackwrap` — the native Flutter control panel and tray
 
-The installer registers the service as **Ackwrap**, starts it, and adds a Start menu shortcut. The panel connects to `http://127.0.0.1:18080`.
+The installer registers the service as **Ackwrap**, starts it, and adds a Start menu shortcut. The service uses a Windows-assigned loopback port. The panel discovers the current port from the service's registry record, including after a restart.
 
 ## Requirements
 
@@ -44,7 +44,7 @@ The installer is not code-signed. Windows SmartScreen may ask you to confirm the
 
 ## First access
 
-Open **Start > Ackwrap**. The panel connects to `http://127.0.0.1:18080` and asks for the management token on first use.
+Open **Start > Ackwrap**. The panel finds the installed service automatically. On first use, enter the management token in **Connection Settings**; no port number is needed.
 
 Read the token from the service data directory in an elevated PowerShell window:
 
@@ -62,6 +62,7 @@ Paste it under **Settings > Connection Settings**. The token is kept in memory a
 | Desktop panel | `C:\Program Files\Ackwrap\Panel\<version>\ackwrap_desktop.exe` |
 | Wintun driver | `C:\Program Files\Ackwrap\wintun.dll` |
 | Service data | `%SystemRoot%\System32\config\systemprofile\Ackwrap` |
+| Management port record | `HKLM\SYSTEM\CurrentControlSet\Services\Ackwrap\Parameters\ManagementEndpoint` |
 | Management token | `%SystemRoot%\System32\config\systemprofile\Ackwrap\management-token` |
 | Service log | `%SystemRoot%\System32\config\systemprofile\Ackwrap\service.log` |
 
@@ -93,6 +94,5 @@ The service data directory is kept so an upgrade or reinstall retains your data.
 ## Troubleshooting
 
 - Service does not start: check `service.log` in the service data directory.
-- Setup reports that `127.0.0.1:18080` is already in use: close the application using that port, then run Setup again.
-- Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and that the address is `http://127.0.0.1:18080`.
+- Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and automatic service discovery is enabled in **Connection Settings**.
 - Token rejected: run `ackwrap.exe service-token` again after the service has started.

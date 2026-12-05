@@ -4,12 +4,19 @@ import 'package:flutter/material.dart';
 import 'desktop_session.dart';
 import '../l10n/desktop_language.dart';
 
-typedef ConnectionSettings = ({Uri endpoint, String? token});
+typedef ConnectionSettings = ({Uri? endpoint, String? token});
 
 class ConnectionDialog extends StatefulWidget {
-  const ConnectionDialog({super.key, required this.endpoint});
+  const ConnectionDialog({
+    super.key,
+    required this.endpoint,
+    this.allowManagedService = false,
+    this.useManagedService = false,
+  });
 
   final Uri? endpoint;
+  final bool allowManagedService;
+  final bool useManagedService;
 
   @override
   State<ConnectionDialog> createState() => _ConnectionDialogState();
@@ -19,6 +26,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _endpoint;
   final _token = TextEditingController();
+  late bool _managed = widget.useManagedService;
 
   @override
   void initState() {
@@ -49,7 +57,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     if (!_form.currentState!.validate()) return;
     final token = _token.text.trim();
     Navigator.of(context).pop<ConnectionSettings>((
-      endpoint: parseDesktopEndpoint(_endpoint.text),
+      endpoint: _managed ? null : parseDesktopEndpoint(_endpoint.text),
       token: token.isEmpty ? null : token,
     ));
   }
@@ -70,32 +78,47 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
+              if (widget.allowManagedService)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(strings.discoverManagedService),
+                  value: _managed,
+                  onChanged: (enabled) => setState(() => _managed = enabled!),
+                ),
               Text(
-                strings.fillsManagementPortNotMixedProxy,
+                _managed
+                    ? strings.managedServiceAddress
+                    : strings.fillsManagementPortNotMixedProxy,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              AckwrapField(
-                label: strings.manageAddresses,
-                child: TextFormField(
-                  controller: _endpoint,
-                  autofocus: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.next,
-                  validator: _validateAddress,
-                  decoration: const InputDecoration(
-                    hintText: 'http://127.0.0.1:18080',
-                    errorMaxLines: 3,
+              if (_managed && widget.useManagedService)
+                if (widget.endpoint case final address?)
+                  SelectableText(describeEndpoint(address)),
+              if (!_managed)
+                AckwrapField(
+                  label: strings.manageAddresses,
+                  child: TextFormField(
+                    controller: _endpoint,
+                    autofocus: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.next,
+                    validator: _validateAddress,
+                    decoration: const InputDecoration(
+                      hintText: 'http://127.0.0.1:18080',
+                      errorMaxLines: 3,
+                    ),
                   ),
                 ),
-              ),
               AckwrapField(
                 label: strings.apiTokenOptional,
                 child: TextFormField(
                   controller: _token,
+                  autofocus: _managed,
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,

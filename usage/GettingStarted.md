@@ -13,7 +13,7 @@
 | Platform | Package | Service Manager | Default Management URL | Service Data Directory | Install Guide |
 | --- | --- | --- | --- | --- | --- |
 | **OpenWrt** | `ackwrap_<ver>-1_<arch>.ipk` | `procd` (`/etc/init.d/ackwrap`) | `http://<router-ip>:8080/` (UCI-configurable) | `/etc/ackwrap` | [Install on OpenWrt](../install/openwrt.md) |
-| **Windows** | `ackwrap_<ver>_windows_amd64.exe` | Windows service `Ackwrap` | `http://127.0.0.1:18080/` (loopback-only) | `%SystemRoot%\System32\config\systemprofile\Ackwrap` | [Install on Windows](../install/windows.md) |
+| **Windows** | `ackwrap_<ver>_windows_amd64.exe` | Windows service `Ackwrap` | System-assigned loopback port; the panel finds it automatically | `%SystemRoot%\System32\config\systemprofile\Ackwrap` | [Install on Windows](../install/windows.md) |
 | **Linux** | `ackwrap_<ver>_linux_amd64.deb` / `.rpm` | `systemd` (`ackwrap.service`) | `http://127.0.0.1:18080/` (loopback-only) | `/var/lib/ackwrap` | [Install on Linux](../install/linux.md) |
 | **macOS** | `ackwrap_<ver>_macos_<arch>.pkg` | `launchd` (`com.ackwrap.service`) | `http://127.0.0.1:18080/` (loopback-only) | `/Library/Application Support/Ackwrap` | [Install on macOS](../install/macos.md) |
 
@@ -32,7 +32,7 @@
 ### Desktop App (Windows / Linux / macOS)
 
 1. On initial startup, the background service generates a 64-hex-character management token in `<serviceDataDir>/management-token`.
-2. Launch the **Ackwrap** desktop application (connects to `http://127.0.0.1:18080`). When prompted for an API token, retrieve it with elevated privileges:
+2. Launch the **Ackwrap** desktop application. Windows finds the service automatically; Linux and macOS connect to `http://127.0.0.1:18080`. When prompted for an API token, retrieve it with elevated privileges:
    - **Windows (Admin PowerShell)**:
      ```powershell
      & "C:\Program Files\Ackwrap\ackwrap.exe" service-token

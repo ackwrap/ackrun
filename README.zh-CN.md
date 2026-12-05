@@ -239,7 +239,7 @@ npm run dev
 
 ## 安全
 
-Ackwrap 的数据库与缓存保存在本机。桌面服务安装默认监听 `127.0.0.1:18080`；OpenWrt 包监听配置端口（默认 `8080`），应保持在路由器防火墙之后。管理 API 与两个 MCP 端点属于不同信任边界：MCP 默认关闭，需要独立 Bearer Token，并且只接受本地或局域网直连。HTTP 不提供传输加密，请使用可信局域网、VPN 或 SSH 隧道。对外暴露前请阅读 [应用 MCP](usage/Mcp.md) 与 [SSH MCP](usage/SshMcp.md)。
+Ackwrap 的数据库与缓存保存在本机。桌面服务只监听回环地址：Windows 由系统分配端口，面板自动读取；Linux 和 macOS 使用 `127.0.0.1:18080`。OpenWrt 包监听配置端口（默认 `8080`），应保持在路由器防火墙之后。管理 API 与两个 MCP 端点属于不同信任边界：MCP 默认关闭，需要独立 Bearer Token，并且只接受本地或局域网直连。HTTP 不提供传输加密，请使用可信局域网、VPN 或 SSH 隧道。对外暴露前请阅读 [应用 MCP](usage/Mcp.md) 与 [SSH MCP](usage/SshMcp.md)。
 
 ## 许可证
 

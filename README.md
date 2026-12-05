@@ -237,7 +237,7 @@ The frontend dev server listens on `http://127.0.0.1:5173` and proxies API reque
 
 ## Security
 
-Ackwrap stores its database and caches on the device. Desktop service installs bind to `127.0.0.1:18080`; the OpenWrt package listens on its configured port (`8080` by default) and should stay behind the router firewall. The management API and both MCP endpoints are separate trust boundaries: MCP is disabled by default, requires its own bearer token, and accepts direct local or LAN peers only. HTTP adds no transport encryption, so use a trusted LAN, VPN, or SSH tunnel. Read [Application MCP](usage/Mcp.md) and [SSH MCP](usage/SshMcp.md) before exposing either endpoint.
+Ackwrap stores its database and caches on the device. Desktop services bind to loopback: Windows uses an assigned port discovered by the panel, while Linux and macOS use `127.0.0.1:18080`. The OpenWrt package listens on its configured port (`8080` by default) and should stay behind the router firewall. The management API and both MCP endpoints are separate trust boundaries: MCP is disabled by default, requires its own bearer token, and accepts direct local or LAN peers only. HTTP adds no transport encryption, so use a trusted LAN, VPN, or SSH tunnel. Read [Application MCP](usage/Mcp.md) and [SSH MCP](usage/SshMcp.md) before exposing either endpoint.
 
 ## License
 
