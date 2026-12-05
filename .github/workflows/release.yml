@@ -15,7 +15,7 @@ on:
         default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.version }}
+  group: ackwrap-linux-recheck-${{ inputs.version }}
   cancel-in-progress: false
 
 permissions:
