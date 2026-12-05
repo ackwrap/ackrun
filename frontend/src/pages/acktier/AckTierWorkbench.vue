@@ -579,7 +579,7 @@ onMounted(() => {
   .cockpit-root
   .cockpit-dialog
   .dialog-inner
-  > :is(.dialog-title, .mod-head, .dialog-footer) {
+  > :is(.dialog-title, :has(> .dialog-title), .dialog-footer) {
   margin-inline: calc(-1 * var(--dialog-gutter));
 }
 
@@ -587,7 +587,7 @@ onMounted(() => {
   .cockpit-root
   .cockpit-dialog
   .dialog-inner
-  > :is(.dialog-title, .mod-head) {
+  > :is(.dialog-title, :has(> .dialog-title)) {
   padding: 16px var(--dialog-gutter) 12px;
   border-bottom: 1px solid var(--border-divider);
 }
