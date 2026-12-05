@@ -34,10 +34,10 @@
 </p>
 
 <p align="center">
-  <img src="./image/hero-devices.zh-CN.png" width="100%" alt="Ackwrap 桌面端与紧凑布局">
+  <img src="./image/hero-macos.zh-CN.png" width="100%" alt="Ackwrap 在 macOS 上运行">
 </p>
 
-<p align="center"><sub>设备样机 · 真实 App 界面 · 合成数据</sub></p>
+<p align="center"><sub>macOS 样机 · 真实 App 界面 · 合成数据 · MacBook Air 是 Apple Inc. 的商标</sub></p>
 
 Ackwrap 把远程订阅与本地导入转换成经过校验的 sing-box 运行时。Go 服务负责解析、过滤、持久化、配置生成、校验与核心控制；Vue 控制台保持轻量。桌面端在同一服务之上提供原生 Flutter 窗口与平台服务集成；OpenWrt 安装包将服务、LuCI 入口与 procd 集成打包进单个 IPK。
 
