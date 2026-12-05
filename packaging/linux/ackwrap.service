@@ -1,0 +1,16 @@
+[Unit]
+Description=Ackwrap proxy management service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ackwrap --system-service
+StateDirectory=ackwrap
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ackwrap
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

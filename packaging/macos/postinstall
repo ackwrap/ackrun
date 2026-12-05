@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+launchctl bootstrap system /Library/LaunchDaemons/com.ackwrap.service.plist

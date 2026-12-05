@@ -7,11 +7,12 @@ const ackwrapWindowChannel = OptionalMethodChannel('ackwrap/window');
 const windowsCaptionHeight = 34.0;
 const _controlsWidth = 84.0;
 
-Future<void> syncWindowsDesktopLanguage() async {
+Future<void> syncDesktopTrayLanguage() async {
   try {
     await ackwrapWindowChannel.invokeMethod<void>('setDesktopLanguage', {
       'locale': desktopLocale.toLanguageTag(),
       'open': strings.trayOpen,
+      'stop': strings.stopCore,
       'quit': strings.trayQuit,
     });
   } on PlatformException {

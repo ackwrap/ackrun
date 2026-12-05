@@ -10,10 +10,11 @@
 class DesktopTray {
  public:
   static constexpr UINT kShowPanelMessage = WM_APP + 2;
+  static constexpr UINT kStopCoreMessage = WM_APP + 5;
 
   void Start(HWND window) noexcept;
   void Stop() noexcept;
-  void SetLabels(std::wstring open, std::wstring quit) noexcept;
+  void SetLabels(std::wstring open, std::wstring stop, std::wstring quit) noexcept;
   std::optional<LRESULT> HandleMessage(UINT message, LPARAM lparam) noexcept;
 
  private:
@@ -26,6 +27,7 @@ class DesktopTray {
   bool installed_ = false;
   bool quitting_ = false;
   std::wstring open_label_;
+  std::wstring stop_label_;
   std::wstring quit_label_;
 };
 

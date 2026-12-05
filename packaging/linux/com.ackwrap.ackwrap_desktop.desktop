@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ackwrap
+Comment=Manage the Ackwrap service
+Comment[zh_CN]=管理 Ackwrap 后台服务
+Exec=/usr/lib/ackwrap/panel/ackwrap_desktop
+Icon=com.ackwrap.ackwrap_desktop
+Categories=Network;
+Terminal=false

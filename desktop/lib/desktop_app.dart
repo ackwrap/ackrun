@@ -48,6 +48,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.apiFactory,
     this.probe,
     this.requestCustomCaption = false,
+    this.useNativeTray = false,
     this.languagePreference,
     this.motionPreference,
   });
@@ -57,6 +58,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final DesktopApiFactory? apiFactory;
   final DashboardProbe? probe;
   final bool requestCustomCaption;
+  final bool useNativeTray;
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
 
@@ -98,12 +100,25 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     _session.addListener(_clearStaleToasts);
     WidgetsBinding.instance.addObserver(this);
     desktopLocaleChanges.addListener(_languageChanged);
-    if (widget.requestCustomCaption) {
+    if (widget.useNativeTray) {
+      ackwrapWindowChannel.setMethodCallHandler((call) async {
+        if (call.method != 'stopCore' || !mounted) return;
+        if (_session.canRunCoreAction(CoreAction.stop)) {
+          _session.runCoreAction(CoreAction.stop);
+        } else {
+          _toastHost.currentState?.show(
+            strings.trayStopUnavailable,
+            kind: AckwrapToastKind.error,
+          );
+        }
+      });
+    }
+    if (widget.useNativeTray || widget.requestCustomCaption) {
       // The runner's platform handler is registered by the first frame.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        await syncWindowsDesktopLanguage();
-        if (!mounted) return;
+        if (widget.useNativeTray) await syncDesktopTrayLanguage();
+        if (!mounted || !widget.requestCustomCaption) return;
         final enabled = await enableCustomWindowsCaption();
         if (mounted && enabled) {
           setState(() => _customCaption = true);
@@ -123,7 +138,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   void _languageChanged() {
     _toastHost.currentState?.clear();
     setState(() {});
-    if (widget.requestCustomCaption) unawaited(syncWindowsDesktopLanguage());
+    if (widget.useNativeTray) unawaited(syncDesktopTrayLanguage());
   }
 
   void _updateWindowVisibility(AppLifecycleState? state) {
@@ -156,6 +171,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
 
   @override
   void dispose() {
+    if (widget.useNativeTray) ackwrapWindowChannel.setMethodCallHandler(null);
     desktopLocaleChanges.removeListener(_languageChanged);
     WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
@@ -740,7 +756,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               9,
-                               expanded ? _rabbitPeekHeight : 4,
+                              expanded ? _rabbitPeekHeight : 4,
                               9,
                               0,
                             ),

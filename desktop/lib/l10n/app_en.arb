@@ -1,4 +1,8 @@
 {
+  "trayStopUnavailable": "The core must be running and the service available to stop it.",
+  "updateRequiresManagedService": "Automatic updates require an Ackwrap service installed from a system package.",
+  "updateInvalidPackage": "The release package could not be verified.",
+  "updateMissingInstaller": "The system package installer is unavailable.",
   "acceptsOnlyHomeServerOrLan": "Accepts only the home server or LAN IP direct link. Independent Token manages the above functions and the old value will expire immediately after replacement.",
   "accessDeniedCheckTotokenInConnection": "Access denied. Check totoken in connection settings.",
   "accessDeniedCheckTotokenOrPermissions": "Access denied. Check totoken or permissions in connection settings.",

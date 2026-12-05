@@ -13,7 +13,7 @@ commit and artifact rules live in [AGENTS.md](../../../AGENTS.md).
 Read only the relevant entrypoints:
 
 - `build.py` for local build and packaging mechanics; `openwrt/` for package files.
-- `.github/workflows/build-openwrt.yml` for CI changes or release gate checks.
+- `.github/workflows/release.yml` for CI changes or release gate checks.
 - `build_release.py` and the workflow before dispatching a release.
 
 ## Local build
@@ -38,9 +38,9 @@ Read only the relevant entrypoints:
 - Keep manual dispatch, version validation, SHA-pinned actions, bounded job
   timeouts and read-only build permissions. Pass user inputs through environment
   variables into quoted shell arguments, not directly into executable shell text.
-- The amd64 matrix entry runs backend tests/vet; arm64 reuses that release gate
-  while cross-compiling its own artifact. Publication depends on all build entries
-  succeeding and runs only for `main`.
+- The OpenWrt amd64 entry runs backend tests/vet; arm64 reuses that release gate
+  while cross-compiling its own artifact. Publication requires the complete
+  OpenWrt and desktop package matrix and runs only for `main` with `publish` enabled.
 - Validate workflow structure and embedded shell when changing CI. Exercise the
   affected build path locally when feasible. Distinguish local verification from
   a successful GitHub-hosted run; never dispatch a release just to validate YAML.

@@ -68,6 +68,7 @@ type AppUpdateService struct {
 	releaseAPIURL      string
 	goos               string
 	goarch             string
+	managedService     bool
 	openWrtReleasePath string
 	lookPath           func(string) (string, error)
 	runCommand         func(context.Context, string, ...string) error
@@ -83,6 +84,7 @@ func NewAppUpdateService(db *store.Store, p *paths.Paths, core appUpdateCore, re
 		releaseAPIURL:      ackwrapLatestReleaseURL,
 		goos:               runtime.GOOS,
 		goarch:             runtime.GOARCH,
+		managedService:     os.Getenv("ACKWRAP_MANAGED_SERVICE") == "1",
 		openWrtReleasePath: "/etc/openwrt_release",
 		lookPath:           exec.LookPath,
 	}
@@ -122,25 +124,25 @@ func (svc *AppUpdateService) InstallStatus() *model.AppUpdateInstallStatus {
 }
 
 func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUpdateInstallResponse, returnErr error) {
+	openWrt := svc.isOpenWrt()
+	if !openWrt && !svc.managedService {
+		return nil, ErrAppUpdateUnsupported
+	}
 	if err := svc.beginUpdate(); err != nil {
 		return nil, err
 	}
 	svc.appendInstallLog("Start checking for updates")
 	launched := false
 	defer func() {
+		if returnErr != nil && !launched {
+			svc.recordUpdateFailure(returnErr)
+		}
 		svc.mu.Lock()
-		svc.updating = false
-		svc.mu.Unlock()
 		if !launched {
 			os.Remove(svc.paths.AppUpdateLockPath())
 		}
-		if returnErr != nil && !launched {
-			svc.appendInstallLog("Could not prepare the update: " + returnErr.Error())
-			if err := os.WriteFile(svc.paths.AppUpdateResultPath(), []byte(returnErr.Error()+"\n"), 0600); err != nil {
-				logging.Error("app_update.install", "write update failure result failed: %v", err)
-			}
-			svc.broadcast("failed", 0, returnErr.Error())
-		}
+		svc.updating = false
+		svc.mu.Unlock()
 	}()
 
 	status, release, err := svc.check(ctx)
@@ -166,6 +168,17 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	attempts, err := buildAppUpdateDownloadAttempts(settings, asset.DownloadURL)
 	if err != nil {
 		return nil, err
+	}
+	if !openWrt {
+		launched = true
+		// The download routinely outlives the HTTP request. The worker
+		// inherits ownership of both the update lock and the staged files.
+		go svc.prepareDesktopUpdate(attempts, *asset, release.Version)
+		return &model.AppUpdateInstallResponse{
+			Success: true,
+			Message: "The system update is being prepared",
+			Version: release.Version,
+		}, nil
 	}
 	staged, err := os.CreateTemp("", "ackwrap-update-*.ipk")
 	if err != nil {
@@ -195,7 +208,6 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if err := svc.ensureNohup(ctx); err != nil {
 		return nil, err
 	}
-
 	scriptPath, err := svc.writeOpenWrtInstallerScript(stagedPath)
 	if err != nil {
 		return nil, err
@@ -207,12 +219,21 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	launched = true
 	svc.appendInstallLog("Backstage installation process initiated")
 	svc.broadcast("installing", 100, "")
-	logging.Info("app_update.install", "OpenWrt update scheduled: version=%s", release.Version)
+	logging.Info("app_update.install", "update scheduled: platform=%s version=%s", svc.goos, release.Version)
 	return &model.AppUpdateInstallResponse{
 		Success: true,
 		Message: "The update package has been verified. Ackwrap will restart after installation",
 		Version: release.Version,
 	}, nil
+}
+
+func (svc *AppUpdateService) recordUpdateFailure(err error) {
+	svc.appendInstallLog("Could not prepare the update: " + err.Error())
+	if writeErr := os.WriteFile(svc.paths.AppUpdateResultPath(), []byte(err.Error()+"\n"), 0600); writeErr != nil {
+		logging.Error("app_update.install", "write update failure result failed: %v", writeErr)
+	}
+	logging.Error("app_update.install", "update preparation failed: %v", err)
+	svc.broadcast("failed", 0, err.Error())
 }
 
 func (svc *AppUpdateService) launchProtectedInstaller(scriptPath string) error {
@@ -326,6 +347,10 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 		status.Message = "You are running the latest version"
 		return status
 	}
+	if !svc.isOpenWrt() {
+		svc.addDesktopPackage(status, release)
+		return status
+	}
 	arch := appUpdateArchitecture(svc.goos, svc.goarch)
 	if arch == "" {
 		status.Message = "No update package is available for this platform or architecture"
@@ -333,10 +358,6 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 	}
 	assetName := fmt.Sprintf("ackwrap_%s-1_%s.ipk", release.Version, arch)
 	status.AssetName = assetName
-	if _, err := os.Stat(svc.openWrtReleasePath); err != nil {
-		status.Message = "Automatic installation is currently available on OpenWrt"
-		return status
-	}
 	if _, err := svc.lookPath("opkg"); err != nil {
 		status.Message = "Automatic installation requires opkg"
 		return status
@@ -361,6 +382,14 @@ func (svc *AppUpdateService) statusForRelease(release *appRelease) *model.AppUpd
 	status.CanInstall = true
 	status.Message = "A new version is available for automatic installation"
 	return status
+}
+
+func (svc *AppUpdateService) isOpenWrt() bool {
+	if svc.goos != "linux" {
+		return false
+	}
+	_, err := os.Stat(svc.openWrtReleasePath)
+	return err == nil
 }
 
 func appUpdateArchitecture(goos, goarch string) string {

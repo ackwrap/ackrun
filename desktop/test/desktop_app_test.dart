@@ -59,6 +59,7 @@ void main() {
         },
         languagePreference: preference,
         requestCustomCaption: true,
+        useNativeTray: true,
         probe: (_) async => (address: null, details: null, milliseconds: null),
       ),
     );
@@ -73,6 +74,7 @@ void main() {
         arguments: {
           'locale': 'en',
           'open': 'Open Ackwrap',
+          'stop': 'Stop Core',
           'quit': 'Exit Ackwrap Desktop',
         },
       ),
@@ -132,7 +134,12 @@ void main() {
       windowCalls.last,
       isMethodCall(
         'setDesktopLanguage',
-        arguments: {'locale': 'zh', 'open': '打开 Ackwrap', 'quit': '退出桌面端'},
+        arguments: {
+          'locale': 'zh',
+          'open': '打开 Ackwrap',
+          'stop': '停止核心',
+          'quit': '退出桌面端',
+        },
       ),
     );
     await selectLanguage('跟随系统', null, 'Display language');
@@ -145,6 +152,17 @@ void main() {
     expect(connections, 1);
     expect(api.eventAttempts, 1);
     expect(api.closed, isFalse);
+    api.runtime = _runtime('running');
+    api.emit(const RealtimeEvent(type: 'core.status', runtimeStatus: 'running'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    await messenger.handlePlatformMessage(
+      ackwrapWindowChannel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('stopCore')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(api.coreWrites, [CoreAction.stop]);
     tester.view.physicalSize = const Size(430, 820);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

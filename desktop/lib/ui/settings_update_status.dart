@@ -126,6 +126,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
         _observed = value;
         _statusUnavailable = false;
         final target = _targetVersion;
+        if (target != null && value.updating) _armVerificationDeadline();
         if (!_submitting && target != null && !value.updating) {
           if (value.version == target && !value.failed) {
             _finishInstall(installed: true, notice: strings.appUpdateVerified);
@@ -183,6 +184,15 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     _checked = false;
   }
 
+  void _armVerificationDeadline() {
+    _verificationTimer?.cancel();
+    _verificationTimer = Timer(const Duration(seconds: 90), () {
+      if (!mounted) return;
+      setState(() => _finishInstall(notice: strings.appUpdateUnconfirmed));
+      _scheduleStatusRead();
+    });
+  }
+
   Future<void> _confirmInstall() async {
     final api = widget.api;
     final release = _release;
@@ -232,11 +242,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
-        _verificationTimer = Timer(const Duration(seconds: 90), () {
-          if (!mounted) return;
-          setState(() => _finishInstall(notice: strings.appUpdateUnconfirmed));
-          _scheduleStatusRead();
-        });
+        _armVerificationDeadline();
         await _readStatus();
       }
     }
