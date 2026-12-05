@@ -175,6 +175,12 @@ jobs:
           test "$(stat -c '%u:%a' "$connection")" = "$account:400"
           python -c 'import json, sys; entry = json.load(open(sys.argv[1])); assert entry["port"] == 18080 and entry["pid"] > 0 and len(entry["token"]) >= 32' "$connection"
           bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
+          sudo systemctl disable --now ackwrap.service
+          sudo env "SUDO_UID=$account" dpkg --install "./dist/ackwrap_${VERSION}_linux_amd64.deb"
+          systemctl is-enabled --quiet ackwrap.service
+          systemctl is-active --quiet ackwrap.service
+          test "$(stat -c '%u:%a' "$connection")" = "$account:400"
+          bash packaging/check-service.sh /usr/bin/ackwrap "$VERSION"
       - name: Verify Windows installer and service
         if: runner.os == 'Windows'
         shell: pwsh

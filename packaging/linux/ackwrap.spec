@@ -37,7 +37,13 @@ fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || exit $?
   if [ "$1" -ge 1 ]; then
-    systemctl try-restart ackwrap.service
+    state=$(systemctl is-enabled ackwrap.service 2>/dev/null || true)
+    if [ "$state" = disabled ]; then
+      systemctl enable ackwrap.service || exit $?
+    fi
+    if systemctl is-enabled --quiet ackwrap.service || systemctl is-active --quiet ackwrap.service; then
+      systemctl restart ackwrap.service
+    fi
   fi
 fi
 
