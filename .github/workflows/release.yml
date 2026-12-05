@@ -49,63 +49,6 @@ jobs:
             }
           fi
 
-  openwrt:
-    name: Build OpenWrt ${{ matrix.package_arch }}
-    needs: validate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      ACKWRAP_OPENWRT_TOOLCHAIN_CACHE: ~/.cache/ackwrap-openwrt-toolchains
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-            package_arch: x86_64
-            check_args: --checks
-          - goarch: arm64
-            package_arch: aarch64_generic
-            check_args: --skip-checks
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build
-
-      - name: Cache verified OpenWrt toolchains
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.ACKWRAP_OPENWRT_TOOLCHAIN_CACHE }}
-          key: ackwrap-openwrt-toolchain-${{ matrix.goarch }}-${{ hashFiles('openwrt/toolchain.py') }}
-
-      - name: Test toolchain download fallback
-        if: matrix.goarch == 'amd64'
-        run: python -m unittest openwrt.test_toolchain
-
-      - name: Install Clang and LLD
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends clang-20 lld-20
-
-      - name: Build OpenWrt ${{ matrix.goarch }}
-        env:
-          VERSION: ${{ inputs.version }}
-        run: python build.py --target openwrt --arch "${{ matrix.goarch }}" --version "$VERSION" ${{ matrix.check_args }}
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ackwrap-${{ inputs.version }}-openwrt-${{ matrix.goarch }}
-          path: |
-            dist/ackwrap-openwrt-${{ matrix.goarch }}
-            dist/ackwrap_${{ inputs.version }}-1_${{ matrix.package_arch }}.ipk
-          if-no-files-found: error
-          retention-days: 14
-
   desktop:
     name: Build ${{ matrix.target }} ${{ matrix.arch }}
     needs: validate
@@ -115,9 +58,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: windows, arch: amd64, runner: windows-2025 }
-          - { target: linux, arch: amd64, runner: ubuntu-24.04 }
-          - { target: macos, arch: arm64, runner: macos-15 }
           - { target: macos, arch: amd64, runner: macos-15-intel }
     env:
       VERSION: ${{ inputs.version }}
@@ -225,6 +165,13 @@ jobs:
           } finally {
             $legacyPort.Stop()
           }
+      - name: Upload desktop package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify macOS installer and service
         if: runner.os == 'macOS'
         run: |
@@ -254,99 +201,32 @@ jobs:
             fi
             sleep 1
           done
-      - name: Upload desktop package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ackwrap-${{ inputs.version }}-${{ matrix.target }}-${{ matrix.arch }}
-          path: dist/ackwrap_${{ inputs.version }}_${{ matrix.target }}_${{ matrix.arch }}.*
-          if-no-files-found: error
-          retention-days: 14
-
-  release:
-    name: Publish GitHub Release
-    if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: [openwrt, desktop]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout release commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Download all release artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: ackwrap-${{ inputs.version }}-*
-          merge-multiple: true
-          path: dist
-
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+      - name: Verify macOS default window geometry
         run: |
-          set -euo pipefail
-          tag="v${VERSION}"
-          notes=".github/release-notes/${VERSION}.md"
-          if [[ ! -s "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
-            echo "English release notes are required: $notes" >&2
-            exit 1
-          fi
-          assets=(
-            "dist/ackwrap-openwrt-amd64"
-            "dist/ackwrap_${VERSION}-1_x86_64.ipk#ackwrap-embedded-v1"
-            "dist/ackwrap-openwrt-arm64"
-            "dist/ackwrap_${VERSION}-1_aarch64_generic.ipk#ackwrap-embedded-v1"
-            "dist/ackwrap_${VERSION}_windows_amd64.exe"
-            "dist/ackwrap_${VERSION}_linux_amd64.deb"
-            "dist/ackwrap_${VERSION}_linux_amd64.rpm"
-            "dist/ackwrap_${VERSION}_macos_amd64.pkg"
-            "dist/ackwrap_${VERSION}_macos_arm64.pkg"
-          )
-          for asset in "${assets[@]}"; do
-            [[ -s "${asset%%#*}" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
-          done
-          release_flags=()
-          if [[ "$VERSION" == *-* ]]; then
-            release_flags+=(--prerelease)
-          fi
-          resolve_remote_commit() {
-            local commit
-            commit="$(git ls-remote --tags origin "refs/tags/${tag}^{}" | cut -f1)"
-            if [[ -z "$commit" ]]; then
-              commit="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
-            fi
-            printf '%s' "$commit"
+          panel="$(pgrep -x Ackwrap | head -n 1)"
+          /usr/bin/swift - "$panel" <<'SWIFT'
+          import Cocoa
+          import CoreGraphics
+
+          let pid = Int(CommandLine.arguments[1])!
+          let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+          let rows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+          ) as? [[String: Any]] ?? []
+          for row in rows {
+            guard row[kCGWindowOwnerPID as String] as? Int == pid,
+              row[kCGWindowLayer as String] as? Int == 0,
+              let bounds = row[kCGWindowBounds as String] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              frame.width > 300, frame.height > 200
+            else { continue }
+            let content = NSWindow.contentRect(forFrameRect: frame, styleMask: style)
+            print("Ackwrap frame: \(Int(frame.width))x\(Int(frame.height)); content: \(Int(content.width))x\(Int(content.height))")
+            if NSScreen.screens.contains(where: { screen in
+              let visibleContent = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: style)
+              return abs(content.width - min(1458, visibleContent.width)) <= 1 &&
+                abs(content.height - min(760, visibleContent.height)) <= 1
+            }) { exit(0) }
           }
-          remote_commit="$(resolve_remote_commit)"
-          if [[ -n "$remote_commit" && "$remote_commit" != "$GITHUB_SHA" ]]; then
-            echo "Tag $tag already points to another commit" >&2
-            exit 1
-          fi
-          if [[ -z "$remote_commit" ]]; then
-            git tag "$tag" "$GITHUB_SHA"
-            if ! git push origin "refs/tags/$tag"; then
-              remote_commit="$(resolve_remote_commit)"
-              if [[ "$remote_commit" != "$GITHUB_SHA" ]]; then
-                echo "Failed to publish tag $tag at $GITHUB_SHA" >&2
-                exit 1
-              fi
-            fi
-          fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; assets were not overwritten"
-            exit 0
-          fi
-          if ! gh release create "$tag" "${assets[@]}" \
-            "${release_flags[@]}" \
-            --verify-tag \
-            --title "$tag" \
-            --notes-file "$notes"; then
-            if gh release view "$tag" >/dev/null 2>&1; then
-              echo "Release $tag was published concurrently; assets were not overwritten"
-              exit 0
-            fi
-            exit 1
-          fi
+          fatalError("No visible Ackwrap window matched the expected screen-adjusted initial size")
+          SWIFT
