@@ -1,0 +1,351 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="一只骑着复古自行车的鹈鹕">
+  <defs>
+    <!-- 天空与环境渐变 -->
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7EC8E3" />
+      <stop offset="65%" stop-color="#CBEBF7" />
+      <stop offset="100%" stop-color="#FFF5E1" />
+    </linearGradient>
+    <linearGradient id="seaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4AA3C8" />
+      <stop offset="100%" stop-color="#2D7BA0" />
+    </linearGradient>
+    <linearGradient id="roadGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E6D5B8" />
+      <stop offset="100%" stop-color="#D4BC94" />
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFE680" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#FFD166" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#FFD166" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- 鹈鹕身体与喙渐变 -->
+    <linearGradient id="bodyGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#F6F2E9" />
+      <stop offset="100%" stop-color="#DFD7C8" />
+    </linearGradient>
+    <linearGradient id="wingGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#EAE4D7" />
+      <stop offset="100%" stop-color="#B9B2A6" />
+    </linearGradient>
+    <linearGradient id="beakGrad" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#FFB74D" />
+      <stop offset="65%" stop-color="#FFA033" />
+      <stop offset="100%" stop-color="#E87A24" />
+    </linearGradient>
+    <linearGradient id="pouchGrad" x1="0.2" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#FFD27F" />
+      <stop offset="55%" stop-color="#F9A842" />
+      <stop offset="100%" stop-color="#DF7E26" />
+    </linearGradient>
+    <linearGradient id="legGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F39C38" />
+      <stop offset="100%" stop-color="#D9731A" />
+    </linearGradient>
+
+    <!-- 自行车与篮子材质 -->
+    <linearGradient id="frameGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#EE6C57" />
+      <stop offset="100%" stop-color="#C84431" />
+    </linearGradient>
+    <linearGradient id="basketGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D9A05B" />
+      <stop offset="100%" stop-color="#A86E32" />
+    </linearGradient>
+  </defs>
+
+  <!-- ==================== 1. 背景层 ==================== -->
+  <rect width="800" height="600" fill="url(#skyGrad)" />
+
+  <!-- 太阳 -->
+  <circle cx="685" cy="95" r="78" fill="url(#sunGlow)" />
+  <circle cx="685" cy="95" r="34" fill="#FFE066" />
+
+  <!-- 云朵 -->
+  <g fill="#FFFFFF" opacity="0.88">
+    <path d="M90 118 C90 100 112 92 126 100 C136 82 168 82 178 100 C196 96 212 108 210 122 C210 132 198 136 184 136 L104 136 C94 136 90 128 90 118 Z" />
+    <path d="M510 82 C510 70 526 64 538 70 C546 56 572 56 580 70 C594 68 606 76 604 88 C604 94 596 98 586 98 L522 98 C514 98 510 90 510 82 Z" opacity="0.75" />
+    <path d="M270 165 C270 156 282 152 290 156 C298 146 318 146 324 156 C334 154 344 162 342 170 C342 176 334 178 326 178 L280 178 C274 178 270 172 270 165 Z" opacity="0.65" />
+  </g>
+
+  <!-- 远处海鸥剪影 -->
+  <g fill="none" stroke="#4D7C96" stroke-width="2.2" stroke-linecap="round" opacity="0.65">
+    <path d="M168 175 Q176 167 184 175 Q192 167 200 175" />
+    <path d="M214 196 Q220 190 226 196 Q232 190 238 196" />
+    <path d="M608 145 Q614 139 620 145 Q626 139 632 145" />
+  </g>
+
+  <!-- 远景海面与小岛 -->
+  <rect x="0" y="380" width="800" height="82" fill="url(#seaGrad)" />
+  <path d="M0 382 Q130 356 250 382 Z" fill="#74A98E" opacity="0.8" />
+  <path d="M620 382 Q710 348 800 374 L800 382 Z" fill="#63987E" opacity="0.85" />
+  <!-- 海面反光 -->
+  <g stroke="#B8E5F5" stroke-width="2.5" stroke-linecap="round" opacity="0.5">
+    <line x1="65" y1="400" x2="135" y2="400" />
+    <line x1="440" y1="412" x2="530" y2="412" />
+    <line x1="660" y1="398" x2="735" y2="398" />
+    <line x1="180" y1="426" x2="230" y2="426" />
+  </g>
+
+  <!-- 滨海绿带与道路 -->
+  <rect x="0" y="454" width="800" height="22" fill="#7BB661" />
+  <rect x="0" y="474" width="800" height="126" fill="url(#roadGrad)" />
+  <line x1="0" y1="474" x2="800" y2="474" stroke="#C5AD86" stroke-width="3" />
+  <!-- 路面装饰石子与线条 -->
+  <g stroke="#C2A77D" stroke-width="3" stroke-linecap="round" opacity="0.65">
+    <line x1="45" y1="564" x2="125" y2="564" />
+    <line x1="615" y1="568" x2="725" y2="568" />
+    <line x1="320" y1="582" x2="430" y2="582" />
+  </g>
+
+  <!-- 速度风线 -->
+  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.72">
+    <line x1="110" y1="240" x2="178" y2="240" />
+    <line x1="86" y1="262" x2="142" y2="262" />
+    <line x1="125" y1="348" x2="172" y2="348" />
+    <line x1="115" y1="448" x2="160" y2="448" />
+  </g>
+
+  <!-- 地面阴影 -->
+  <ellipse cx="410" cy="536" rx="225" ry="15" fill="#9A8463" opacity="0.45" />
+
+  <!-- ==================== 2. 远侧部件（左翅、左腿、左脚踏） ==================== -->
+  <!-- 远侧翅膀（伸出握住远侧车把） -->
+  <path d="M372 222 C410 218 450 236 485 262 C492 267 487 278 477 275 C445 266 410 256 368 248 Z"
+        fill="#D6CFC2" stroke="#6E675F" stroke-width="2.5" stroke-linejoin="round" />
+
+  <!-- 远侧腿与蹼足（踩在上方前踏板 418,405） -->
+  <g id="far-leg">
+    <path d="M358 292 L416 346 L418 398" fill="none" stroke="#C86A18" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- 远侧蹼足 -->
+    <path d="M402 403 C412 394 428 394 438 402 C442 406 436 410 426 409 L404 409 C398 409 398 405 402 403 Z"
+          fill="#D4741D" stroke="#8C460E" stroke-width="2" />
+  </g>
+
+  <!-- 远侧曲柄与脚踏 -->
+  <line x1="390" y1="448" x2="418" y2="405" stroke="#5A636A" stroke-width="7" stroke-linecap="round" />
+  <rect x="403" y="401" width="32" height="8" rx="3" fill="#2E3438" />
+
+  <!-- ==================== 3. 自行车主体 ==================== -->
+  <!-- 后轮 (圆心 265,445 半径 82) -->
+  <g id="rear-wheel">
+    <!-- 辐条 -->
+    <g stroke="#B8C2C8" stroke-width="2">
+      <line x1="265" y1="367" x2="265" y2="523" />
+      <line x1="187" y1="445" x2="343" y2="445" />
+      <line x1="210" y1="390" x2="320" y2="500" />
+      <line x1="320" y1="390" x2="210" y2="500" />
+      <line x1="226" y1="377" x2="304" y2="513" />
+      <line x1="304" y1="377" x2="226" y2="513" />
+      <line x1="197" y1="406" x2="333" y2="484" />
+      <line x1="333" y1="406" x2="197" y2="484" />
+    </g>
+    <!-- 外胎、白边与金属轮圈 -->
+    <circle cx="265" cy="445" r="82" fill="none" stroke="#2D3338" stroke-width="12" />
+    <circle cx="265" cy="445" r="76" fill="none" stroke="#F4EFE6" stroke-width="3.5" />
+    <circle cx="265" cy="445" r="72" fill="none" stroke="#9AA5AD" stroke-width="3" />
+    <!-- 后挡泥板 -->
+    <path d="M180 426 A88 88 0 0 1 344 405" fill="none" stroke="#C84431" stroke-width="6" stroke-linecap="round" />
+    <!-- 后飞轮与花鼓 -->
+    <circle cx="265" cy="445" r="12" fill="#6F7A82" stroke="#3D454B" stroke-width="2" />
+    <circle cx="265" cy="445" r="5" fill="#DCE2E6" />
+  </g>
+
+  <!-- 前轮 (圆心 555,445 半径 82) -->
+  <g id="front-wheel">
+    <!-- 辐条 -->
+    <g stroke="#B8C2C8" stroke-width="2">
+      <line x1="555" y1="367" x2="555" y2="523" />
+      <line x1="477" y1="445" x2="633" y2="445" />
+      <line x1="500" y1="390" x2="610" y2="500" />
+      <line x1="610" y1="390" x2="500" y2="500" />
+      <line x1="516" y1="377" x2="594" y2="513" />
+      <line x1="594" y1="377" x2="516" y2="513" />
+      <line x1="487" y1="406" x2="623" y2="484" />
+      <line x1="623" y1="406" x2="487" y2="484" />
+    </g>
+    <!-- 外胎、白边与金属轮圈 -->
+    <circle cx="555" cy="445" r="82" fill="none" stroke="#2D3338" stroke-width="12" />
+    <circle cx="555" cy="445" r="76" fill="none" stroke="#F4EFE6" stroke-width="3.5" />
+    <circle cx="555" cy="445" r="72" fill="none" stroke="#9AA5AD" stroke-width="3" />
+    <!-- 前挡泥板 -->
+    <path d="M474 410 A88 88 0 0 1 620 386" fill="none" stroke="#C84431" stroke-width="6" stroke-linecap="round" />
+    <!-- 前花鼓 -->
+    <circle cx="555" cy="445" r="9" fill="#6F7A82" stroke="#3D454B" stroke-width="2" />
+    <circle cx="555" cy="445" r="4" fill="#DCE2E6" />
+  </g>
+
+  <!-- 链条与大牙盘 -->
+  <g id="drivetrain">
+    <line x1="265" y1="433" x2="390" y2="424" stroke="#474F56" stroke-width="3.5" stroke-dasharray="6 3" />
+    <line x1="265" y1="457" x2="390" y2="472" stroke="#474F56" stroke-width="3.5" stroke-dasharray="6 3" />
+    <circle cx="390" cy="448" r="24" fill="#8C97A0" stroke="#464E54" stroke-width="3.5" />
+    <circle cx="390" cy="448" r="14" fill="none" stroke="#DCE2E6" stroke-width="3" stroke-dasharray="8 6" />
+  </g>
+
+  <!-- 菱形复古车架 -->
+  <g id="bicycle-frame" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 主车架管材 -->
+    <path d="M265 445 L390 448 L504 338 L494 314 L335 324 L265 445 M335 324 L390 448"
+          stroke="url(#frameGrad)" stroke-width="10" />
+    <!-- 头管与前叉 -->
+    <line x1="490" y1="304" x2="508" y2="346" stroke="#B63A28" stroke-width="12" />
+    <path d="M506 344 Q525 396 555 445" stroke="url(#frameGrad)" stroke-width="9" />
+    <!-- 金属高光细节 -->
+    <line x1="344" y1="322" x2="486" y2="314" stroke="#FF9B8A" stroke-width="2.5" opacity="0.7" />
+    <line x1="398" y1="440" x2="496" y2="346" stroke="#FF9B8A" stroke-width="2.5" opacity="0.6" />
+  </g>
+
+  <!-- 车座与座杆 -->
+  <g id="saddle">
+    <line x1="335" y1="324" x2="327" y2="296" stroke="#9AA5AD" stroke-width="7" stroke-linecap="round" />
+    <path d="M294 294 C302 285 338 286 355 294 C362 297 356 305 344 304 L304 303 C292 303 290 298 294 294 Z"
+          fill="#6D4325" stroke="#452814" stroke-width="2.5" />
+  </g>
+
+  <!-- 把立、复古车把与小车铃 -->
+  <g id="handlebars">
+    <!-- 把立 -->
+    <path d="M490 304 L481 268 L496 266" fill="none" stroke="#B8C2C8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- 远侧把横 -->
+    <path d="M494 266 Q488 265 478 268" fill="none" stroke="#9AA5AD" stroke-width="6.5" stroke-linecap="round" />
+    <!-- 近侧巡航弯把 -->
+    <path d="M484 268 Q476 272 456 276" fill="none" stroke="#C8D0D6" stroke-width="7" stroke-linecap="round" />
+    <!-- 棕色把套 -->
+    <line x1="471" y1="273" x2="454" y2="276" stroke="#6D4325" stroke-width="10" stroke-linecap="round" />
+    <!-- 复古车铃 -->
+    <path d="M485 262 A8 8 0 0 1 501 262 Z" fill="#F2C94C" stroke="#8C6D1F" stroke-width="1.8" />
+  </g>
+
+  <!-- 前车筐（装有一条探头小鱼） -->
+  <g id="front-basket">
+    <!-- 支架 -->
+    <line x1="504" y1="336" x2="538" y2="338" stroke="#7A858E" stroke-width="3.5" stroke-linecap="round" />
+    <line x1="494" y1="300" x2="520" y2="300" stroke="#7A858E" stroke-width="3.5" stroke-linecap="round" />
+    <!-- 篮子里的小鱼 -->
+    <g transform="translate(556, 286) rotate(-18)">
+      <path d="M-24 2 C-12 -12 10 -12 22 0 C10 12 -12 12 -24 2 Z" fill="#6BB6D6" stroke="#2D6A87" stroke-width="2" />
+      <path d="M-22 2 L-34 -7 L-31 2 L-34 11 Z" fill="#529EC2" stroke="#2D6A87" stroke-width="2" stroke-linejoin="round" />
+      <circle cx="10" cy="-2" r="2.3" fill="#1E2B33" />
+      <path d="M-4 -6 Q0 0 -4 6" fill="none" stroke="#BFE8FA" stroke-width="1.8" stroke-linecap="round" />
+    </g>
+    <!-- 编织车筐本体 -->
+    <path d="M518 292 L584 292 L575 342 L525 342 Z" fill="url(#basketGrad)" stroke="#75481B" stroke-width="2.5" stroke-linejoin="round" />
+    <g stroke="#75481B" stroke-width="1.8" opacity="0.65">
+      <line x1="520" y1="308" x2="581" y2="308" />
+      <line x1="523" y1="325" x2="578" y2="325" />
+      <line x1="538" y1="292" x2="541" y2="342" />
+      <line x1="556" y1="292" x2="556" y2="342" />
+      <line x1="572" y1="292" x2="569" y2="342" />
+    </g>
+    <!-- 筐口卷边 -->
+    <rect x="515" y="287" width="72" height="7" rx="3.5" fill="#E3B06B" stroke="#75481B" stroke-width="2" />
+  </g>
+
+  <!-- ==================== 4. 鹈鹕角色主体 ==================== -->
+  <g id="pelican">
+    <!-- 随风飘动的海军蓝条纹丝巾（尾端） -->
+    <path d="M388 188 C355 186 322 174 285 184 C308 198 348 208 386 202 Z"
+          fill="#2B59C3" stroke="#1A3980" stroke-width="2" stroke-linejoin="round" />
+    <path d="M362 190 C342 188 320 184 300 187" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-dasharray="5 5" />
+
+    <!-- 尾羽 -->
+    <path d="M268 258 L224 246 L246 268 L218 272 L254 282 L236 292 L276 286 Z"
+          fill="#4A5157" stroke="#2D3338" stroke-width="2.2" stroke-linejoin="round" />
+
+    <!-- 躯干与修长 S 形脖颈 -->
+    <path d="M312 294
+             C272 292 252 264 268 232
+             C284 198 332 192 368 196
+             C382 174 388 144 402 126
+             C414 111 440 112 452 126
+             C460 135 456 150 446 158
+             C430 168 424 192 414 222
+             C402 258 378 294 312 294 Z"
+          fill="url(#bodyGrad)" stroke="#5E5850" stroke-width="2.8" stroke-linejoin="round" />
+
+    <!-- 头顶迎风翘起的冠羽 -->
+    <path d="M402 126 C386 116 376 118 368 124 C382 126 388 131 394 136
+             C380 132 370 136 364 142 C378 142 387 145 394 150"
+          fill="#F6F2E9" stroke="#5E5850" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- 围脖丝巾环 -->
+    <path d="M372 191 C390 198 410 198 425 190 C424 201 420 208 416 212 C398 216 382 213 367 204 Z"
+          fill="#2B59C3" stroke="#1A3980" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="M376 202 C392 208 408 207 420 201" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-dasharray="6 5" />
+
+    <!-- 标志性长喙与大喉囊 -->
+    <g id="pelican-bill">
+      <!-- 弹性大喉囊（下喙囊袋） -->
+      <path d="M446 146
+               L594 155
+               C582 176 554 208 510 212
+               C466 216 438 186 436 160 Z"
+            fill="url(#pouchGrad)" stroke="#9C5214" stroke-width="2.6" stroke-linejoin="round" />
+      <!-- 喉囊内部柔和纹理与高光 -->
+      <path d="M454 166 C474 192 518 198 552 176" fill="none" stroke="#FFE2A8" stroke-width="3.5" stroke-linecap="round" opacity="0.7" />
+      <path d="M466 184 C488 199 522 199 544 186" fill="none" stroke="#C86819" stroke-width="1.8" stroke-linecap="round" opacity="0.45" />
+
+      <!-- 细长上喙（带经典小弯钩） -->
+      <path d="M446 128
+               C492 130 554 138 596 149
+               C604 151 604 159 596 164
+               C592 166 590 160 591 157
+               C548 153 494 150 444 148 Z"
+            fill="url(#beakGrad)" stroke="#9C5214" stroke-width="2.6" stroke-linejoin="round" />
+      <!-- 上喙高光与鼻孔 -->
+      <path d="M456 135 C502 138 548 143 584 150" fill="none" stroke="#FFE4A0" stroke-width="3" stroke-linecap="round" opacity="0.75" />
+      <ellipse cx="468" cy="140" rx="4.5" ry="1.8" transform="rotate(6 468 140)" fill="#9C5214" />
+    </g>
+
+    <!-- 眼周淡黄斑块与有神的大眼睛 -->
+    <ellipse cx="430" cy="136" rx="13" ry="10" fill="#FFE08A" opacity="0.75" />
+    <circle cx="432" cy="135" r="6.5" fill="#1F2428" />
+    <circle cx="434.5" cy="132.8" r="2.2" fill="#FFFFFF" />
+    <circle cx="430" cy="137.5" r="1" fill="#FFFFFF" />
+    <!-- 开心微扬的眼睑弧线 -->
+    <path d="M423 140 Q432 137 441 141" fill="none" stroke="#9C5214" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+
+    <!-- 近侧腿与蹼足（踩在下方后踏板 362,490） -->
+    <g id="near-leg">
+      <!-- 大腿羽裤 -->
+      <path d="M322 284 C332 304 352 308 364 290" fill="#EDE7DA" stroke="#5E5850" stroke-width="2.4" stroke-linecap="round" />
+      <!-- 橙色小腿与关节 -->
+      <path d="M342 298 L392 394 L362 484" fill="none" stroke="url(#legGrad)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M342 298 L392 394 L362 484" fill="none" stroke="#9C5214" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.35" />
+      <!-- 近侧橙色大蹼足 -->
+      <path d="M345 487 C354 478 374 479 388 487 C393 490 388 495 376 495 L348 495 C342 495 341 490 345 487 Z"
+            fill="#F39C38" stroke="#9C5214" stroke-width="2.2" stroke-linejoin="round" />
+      <!-- 脚趾分节线 -->
+      <line x1="364" y1="485" x2="375" y2="493" stroke="#9C5214" stroke-width="1.6" stroke-linecap="round" />
+      <line x1="357" y1="486" x2="363" y2="494" stroke="#9C5214" stroke-width="1.6" stroke-linecap="round" />
+    </g>
+
+    <!-- 近侧舒展的翅膀（前伸握住近侧车把 458,276） -->
+    <g id="near-wing">
+      <!-- 深灰初级飞羽底层 -->
+      <path d="M294 236 C322 214 374 226 422 254 C444 266 458 269 468 273 C473 275 470 284 461 285 C444 287 424 278 398 272 C354 264 316 276 290 258 C282 252 284 243 294 236 Z"
+            fill="#4A5157" stroke="#2D3338" stroke-width="2.4" stroke-linejoin="round" />
+      <!-- 白色覆羽表层 -->
+      <path d="M292 234 C326 206 382 218 426 248 C444 260 456 266 465 271 C469 274 464 282 456 280 C436 276 416 265 392 259 C354 250 322 262 292 248 C286 245 286 239 292 234 Z"
+            fill="url(#wingGrad)" stroke="#5E5850" stroke-width="2.5" stroke-linejoin="round" />
+      <!-- 翅膀羽毛层次弧线 -->
+      <path d="M324 238 C348 232 374 236 396 246" fill="none" stroke="#A69F93" stroke-width="2.2" stroke-linecap="round" />
+      <path d="M338 249 C360 245 384 249 406 258" fill="none" stroke="#A69F93" stroke-width="2" stroke-linecap="round" />
+      <!-- 羽尖包握车把细节 -->
+      <path d="M454 270 C464 268 470 273 466 280 C463 284 456 283 452 280" fill="#EAE4D7" stroke="#5E5850" stroke-width="2.2" stroke-linecap="round" />
+    </g>
+  </g>
+
+  <!-- ==================== 5. 最前景近侧曲柄与脚踏 ==================== -->
+  <g id="near-pedal">
+    <line x1="390" y1="448" x2="362" y2="490" stroke="#7A858E" stroke-width="8" stroke-linecap="round" />
+    <circle cx="390" cy="448" r="7" fill="#DCE2E6" stroke="#464E54" stroke-width="2" />
+    <rect x="346" y="489" width="34" height="9" rx="3.5" fill="#2E3438" stroke="#181C1F" stroke-width="1.5" />
+    <!-- 脚踏反光片 -->
+    <rect x="355" y="492" width="16" height="3" rx="1" fill="#F2994A" />
+  </g>
+</svg>
