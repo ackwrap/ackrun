@@ -77,6 +77,10 @@ func TestAckTierEnrollmentDeletionPreservesTransportPreferences(t *testing.T) {
 	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"invalid"}`, http.StatusBadRequest)
 	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"hy2"}`, http.StatusConflict)
 	call(http.MethodPut, "peer-transport", `{"peer":"fixture-key","protocol":"auto"}`, http.StatusConflict)
+	peer, relay := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+peer+`"}`, http.StatusBadRequest)
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+relay+`"}`, http.StatusConflict)
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"auto"}`, http.StatusConflict)
 
 	call(http.MethodDelete, "enrollment", `{"confirm":false}`, http.StatusBadRequest)
 	if _, err := os.Stat(statePath); err != nil {

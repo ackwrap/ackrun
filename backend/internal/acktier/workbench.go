@@ -5,6 +5,8 @@ package acktier
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 
 	"github.com/ackwrap/acktier/pkg/client"
@@ -133,6 +135,21 @@ func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) erro
 	}
 	if err := node.SetPeerTransport(peer, proto); err != nil {
 		return ErrInvalidPeerTransport
+	}
+	return nil
+}
+
+func (m *Manager) SetPeerRelay(peer, relay string) error {
+	node, err := m.authorizedNode()
+	if err != nil {
+		return err
+	}
+	if err := node.SetPeerRelay(peer, relay); err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return errors.New("Could not save AckTier first-hop relay preference")
+		}
+		return fmt.Errorf("%w: %w", ErrInvalidPeerRelay, err)
 	}
 	return nil
 }

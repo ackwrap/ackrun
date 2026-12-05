@@ -41,7 +41,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
   AckTierOverview? _overview;
   bool _loadingOverview = false;
   Object? _workbenchError;
-  String _peerBusy = '';
+  bool _peerBusy = false;
 
   final _pingTarget = TextEditingController();
   AckTierPingResult? _pingResult;
@@ -287,20 +287,76 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
     if (mounted) _ackTierSuccess(context, strings.ackTierEnrollmentDeleted);
   }
 
-  Future<void> _setPeerTransport(String peer, String protocol) async {
+  Future<void> _updatePeerPath(
+    Future<void> Function() save,
+    String successMessage,
+  ) async {
+    if (_peerBusy) return;
     setState(() {
-      _peerBusy = peer;
+      _peerBusy = true;
       _workbenchError = null;
     });
     try {
-      await widget.api.setPeerTransport(peer: peer, protocol: protocol);
+      await save();
       await _loadOverview();
-      if (mounted) _ackTierSuccess(context, strings.ackTierPeerTransportUpdated);
+      if (mounted) _ackTierSuccess(context, successMessage);
     } catch (error) {
       if (mounted) setState(() => _workbenchError = error);
     } finally {
-      if (mounted) setState(() => _peerBusy = '');
+      if (mounted) setState(() => _peerBusy = false);
     }
+  }
+
+  Widget _peerRelayPicker(AckTierPeer peer, List<AckTierPeer> peers) {
+    final directLocked = const [
+      'udp',
+      'hy2',
+      'anytls',
+      'tcp',
+    ].contains(peer.peerTransport);
+    final candidates = peers.where(
+      (candidate) =>
+          candidate.nodePublicKey.isNotEmpty &&
+          candidate.nodePublicKey != peer.nodePublicKey &&
+          ((candidate.online && candidate.canRelay) ||
+              candidate.nodePublicKey == peer.peerRelay),
+    );
+    return DropdownButton<String>(
+      key: ValueKey('peer-relay-${peer.name}'),
+      value: peer.peerRelay,
+      hint: Text(strings.ackTierPeerRelay),
+      items: [
+        DropdownMenuItem(value: 'auto', child: Text(strings.automatic)),
+        for (final candidate in candidates)
+          DropdownMenuItem(
+            value: candidate.nodePublicKey,
+            enabled: !directLocked && candidate.online && candidate.canRelay,
+            child: Text(
+              candidate.name.isEmpty ? candidate.ipv4 : candidate.name,
+            ),
+          ),
+        if (peer.peerRelay != 'auto' &&
+            !candidates.any(
+              (candidate) => candidate.nodePublicKey == peer.peerRelay,
+            ))
+          DropdownMenuItem(
+            value: peer.peerRelay,
+            enabled: false,
+            child: Text(strings.ackTierPeerRelayUnavailable),
+          ),
+      ],
+      onChanged: _peerBusy
+          ? null
+          : (relay) {
+              if (relay == null || relay == peer.peerRelay) return;
+              unawaited(
+                _updatePeerPath(
+                  () => widget.api.setPeerRelay(peer.nodePublicKey, relay),
+                  strings.ackTierPeerRelayUpdated,
+                ),
+              );
+            },
+    );
   }
 
   Future<void> _runPing([String? target]) async {
@@ -461,7 +517,16 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                     Text(
                       [
                         if (peer.activePath.isNotEmpty) peer.activePath,
-                        if (peer.meshHops.isNotEmpty)
+                        if (peer.pathHops.isNotEmpty)
+                          [
+                            peer.pathHops.first.from,
+                            for (final hop in peer.pathHops)
+                              if (hop.protocol.isEmpty)
+                                '→ ${hop.to}'
+                              else
+                                '—${hop.protocol.toUpperCase()}→ ${hop.to}',
+                          ].join(' ')
+                        else if (peer.meshHops.isNotEmpty)
                           peer.meshHops.replaceAll('->', ' → '),
                         if (peer.online)
                           '${peer.rttMillis.toStringAsFixed(1)} ms · ${(peer.lossRate * 100).toStringAsFixed(1)}%',
@@ -503,18 +568,31 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                                 child: Text('TCP'),
                               ),
                             ],
-                            onChanged: _peerBusy == peer.name
+                            onChanged: _peerBusy
                                 ? null
                                 : (value) {
                                     if (value != null) {
                                       unawaited(
-                                        _setPeerTransport(
-                                          peer.nodePublicKey,
-                                          value,
+                                        _updatePeerPath(
+                                          () => widget.api.setPeerTransport(
+                                            peer: peer.nodePublicKey,
+                                            protocol: value,
+                                          ),
+                                          strings.ackTierPeerTransportUpdated,
                                         ),
                                       );
                                     }
                                   },
+                          ),
+                        if (peer.nodePublicKey.isNotEmpty &&
+                            peer.peerRelay.isNotEmpty)
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(strings.ackTierPeerRelay),
+                              _peerRelayPicker(peer, overview.peers),
+                            ],
                           ),
                         AckwrapActionButton(
                           label: strings.ackTierPingAction,

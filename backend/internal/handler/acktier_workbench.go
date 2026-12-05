@@ -193,6 +193,31 @@ func (h *CoreHandler) SetAckTierPeerTransport(c *gin.Context) {
 	}
 }
 
+func (h *CoreHandler) SetAckTierPeerRelay(c *gin.Context) {
+	c.Set(ConfigReconcileContextKey, false)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+	var request struct {
+		Peer      string `json:"peer"`
+		PeerRelay string `json:"peerRelay"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier peer relay request")
+		return
+	}
+	peer := strings.ToLower(strings.TrimSpace(request.Peer))
+	relay := strings.ToLower(strings.TrimSpace(request.PeerRelay))
+	if !acktier.ValidPeerRelay(peer, relay) {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", acktier.ErrInvalidPeerRelay.Error())
+		return
+	}
+	err := h.singbox.SetAckTierPeerRelay(peer, relay)
+	if errors.Is(err, acktier.ErrInvalidPeerRelay) {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+	writeAckTierDiagnostic(c, gin.H{"ok": true}, err)
+}
+
 func (h *CoreHandler) SaveAckTierOwnerTrust(c *gin.Context) {
 	c.Set(ConfigReconcileContextKey, false)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 72*1024)

@@ -29,6 +29,20 @@ func ValidPeerTransport(peer string, proto types.TransportProto) bool {
 	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto.Valid())
 }
 
+var ErrInvalidPeerRelay = errors.New("Invalid peer or first-hop relay")
+
+func ValidPeerRelay(peer, relay string) bool {
+	target, err := types.ParsePublicKey(peer)
+	if err != nil || target.IsZero() {
+		return false
+	}
+	if relay == "auto" {
+		return true
+	}
+	via, err := types.ParsePublicKey(relay)
+	return err == nil && !via.IsZero() && target != via
+}
+
 type Status struct {
 	Status                string `json:"status"`
 	Mode                  string `json:"mode,omitempty"`

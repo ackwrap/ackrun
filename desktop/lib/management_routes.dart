@@ -42,6 +42,7 @@ enum ManagementRoute {
   deleteAckTierEnrollment('DELETE', 'acktier/enrollment'),
   postAckTierRestart('POST', 'acktier/restart'),
   putAckTierPeerTransport('PUT', 'acktier/peer-transport'),
+  putAckTierPeerRelay('PUT', 'acktier/peer-relay'),
   putAckTierTrust('PUT', 'acktier/trust'),
   postAckTierPing('POST', 'acktier/ping'),
   postAckTierNetCheck('POST', 'acktier/netcheck'),
