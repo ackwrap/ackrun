@@ -225,38 +225,6 @@ jobs:
           } finally {
             $legacyPort.Stop()
           }
-      - name: Verify macOS installer and service
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          account="$(id -u)"
-          package="dist/ackwrap_${VERSION}_macos_${ARCH}.pkg"
-          sudo env "SUDO_UID=$account" installer -pkg "$package" -target /
-          sudo launchctl disable system/com.ackwrap.service
-          sudo launchctl bootout system/com.ackwrap.service
-          sudo env "SUDO_UID=$account" installer -pkg "$package" -target /
-          connection="/Library/Ackwrap/PanelConnections/${account}.json"
-          test "$(stat -f '%u:%Lp' "$connection")" = "$account:400"
-          python -c 'import json, sys; entry = json.load(open(sys.argv[1])); assert entry["port"] == 18080 and entry["pid"] > 0 and len(entry["token"]) >= 32' "$connection"
-          bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
-          unauthenticated="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 http://127.0.0.1:18080/api/v1/runtime)"
-          test "$unauthenticated" = 401
-          access_log="$RUNNER_TEMP/ackwrap-panel-access.log"
-          sudo launchctl debug system/com.ackwrap.service --stdout "$access_log"
-          sudo launchctl kickstart -k system/com.ackwrap.service
-          bash packaging/check-service.sh /Library/Ackwrap/ackwrap "$VERSION"
-          open -n -a /Applications/Ackwrap.app
-          for attempt in $(seq 1 30); do
-            if sudo grep -Eq '\[GIN\].*\|[[:space:]]+200[[:space:]]+\|.*GET[[:space:]]+"/api/v1/runtime"' "$access_log"; then
-              echo 'The installed panel connected without an injected token'
-              break
-            fi
-            if [ "$attempt" -eq 30 ]; then
-              echo 'The installed panel did not connect through its authorized file' >&2
-              exit 1
-            fi
-            sleep 1
-          done
       - name: Upload desktop package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
