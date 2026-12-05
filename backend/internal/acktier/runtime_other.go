@@ -41,3 +41,5 @@ func (*Manager) LookupDNS(string) (DNSResult, error) { return DNSResult{}, ErrUn
 func (*Manager) RefreshNetwork() error { return ErrUnsupported }
 
 func (*Manager) SetPeerTransport(string, types.TransportProto) error { return ErrUnsupported }
+
+func (*Manager) SetPeerRelay(string, string) error { return ErrUnsupported }

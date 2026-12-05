@@ -159,6 +159,17 @@ func (svc *SingboxService) SetAckTierPeerTransport(peer string, proto types.Tran
 	return svc.ackTier.SetPeerTransport(peer, proto)
 }
 
+func (svc *SingboxService) SetAckTierPeerRelay(peer, relay string) error {
+	if svc.ackTier == nil {
+		return acktier.ErrUnsupported
+	}
+	if err := svc.ackTier.SetPeerRelay(peer, relay); err != nil {
+		return err
+	}
+	logging.Info("core.acktier", "AckTier first-hop relay preference updated")
+	return nil
+}
+
 func (svc *SingboxService) DeleteAckTierEnrollment() error {
 	return svc.deleteAckTierEnrollment(nil)
 }

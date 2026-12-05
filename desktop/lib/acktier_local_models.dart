@@ -21,15 +21,20 @@ typedef AckTierPreferences = ({
   AckTierTransportListeners listeners,
 });
 
+typedef AckTierPathHop = ({String from, String to, String protocol});
+
 typedef AckTierPeer = ({
   String name,
   String nodePublicKey,
   String ipv4,
   String ipv6,
   bool online,
+  bool canRelay,
   String peerTransport,
+  String peerRelay,
   String activePath,
   String meshHops,
+  List<AckTierPathHop> pathHops,
   double rttMillis,
   double lossRate,
   int rxBytes,
@@ -122,9 +127,22 @@ extension AckTierApiLocal on AckTierApi {
             ipv4: _text(p['ipv4']),
             ipv6: _text(p['ipv6']),
             online: p['online'] == true,
+            canRelay: p['canRelay'] == true,
             peerTransport: _text(p['peerTransport']),
+            peerRelay: _text(p['peerRelay']),
             activePath: _text(p['activePath']),
             meshHops: _text(p['meshHops']),
+            pathHops: switch (p['pathHops']) {
+              final List<Object?> hops => [
+                for (final hop in hops.whereType<Map<String, Object?>>())
+                  (
+                    from: _text(hop['from']),
+                    to: _text(hop['to']),
+                    protocol: _text(hop['protocol']),
+                  ),
+              ],
+              _ => const <AckTierPathHop>[],
+            },
             rttMillis: _double(p['rttMillis']),
             lossRate: _double(p['lossRate']),
             rxBytes: _count(p['rxBytes']),
@@ -221,6 +239,13 @@ extension AckTierApiLocal on AckTierApi {
     await _transport.callManagement(
       ManagementRoute.putAckTierPeerTransport,
       body: {'peer': peer, 'protocol': protocol},
+    );
+  }
+
+  Future<void> setPeerRelay(String peer, String relay) async {
+    await _transport.callManagement(
+      ManagementRoute.putAckTierPeerRelay,
+      body: {'peer': peer, 'peerRelay': relay},
     );
   }
 

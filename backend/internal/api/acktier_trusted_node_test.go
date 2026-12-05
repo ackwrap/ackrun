@@ -85,7 +85,7 @@ func TestOpenWrtEnrollmentResetRequiresManagementAccessAndConfirmation(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			router := gin.New()
 			router.Use(SecurityMiddleware(tc.token))
-			registerAckTierEnrollmentDelete(router.Group("/api/v1"), nil, &service.AckTierTrustedNodeService{})
+			router.DELETE("/api/v1/acktier/enrollment", ackTierEnrollmentDeleteHandlers(nil, &service.AckTierTrustedNodeService{})...)
 			req := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1/api/v1/acktier/enrollment", strings.NewReader(tc.body))
 			req.RemoteAddr = tc.from
 			req.Header.Set("Content-Type", "application/json")

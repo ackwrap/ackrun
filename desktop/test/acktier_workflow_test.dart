@@ -281,19 +281,36 @@ void main() {
   );
 
   testWidgets(
-    'local workbench saves listeners and preferences together, imports trust, switches peer transport, diagnoses, and deletes enrollment',
+    'local workbench edits peer paths, configures networking, and deletes enrollment',
     (tester) async {
       final fixture = (await tester.runAsync(_Fixture.open))!;
       final transport = fixture.connect();
       fixture
         ..configured = false
-        ..meshState = 'running';
+        ..meshState = 'running'
+        ..lastPeerTransport = 'auto';
       _size(tester, const Size(1440, 900));
       try {
         await tester.pumpWidget(
           _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
         await _wait(tester, find.text('fixture-peer'));
+
+        final relayDropdown = find.byKey(const ValueKey('peer-relay-fixture-peer'));
+        await _tap(tester, relayDropdown);
+        await _tap(
+          tester,
+          find.descendant(
+            of: find.byType(DropdownMenuItem<String>),
+            matching: find.text('fixture-relay'),
+          ).last,
+        );
+        await _wait(tester, find.textContaining('—UDP→ fixture-relay —TCP→ fixture-peer'));
+        expect(fixture.lastPeerRelay, 'pk-fixture-relay');
+        await _tap(tester, relayDropdown);
+        await _tap(tester, find.text(strings.automatic).last);
+        await _wait(tester, find.textContaining('—UDP→ fixture-peer'));
+        expect(fixture.lastPeerRelay, 'auto');
 
         // Switch peer transport protocol
         final protoDropdown = find.byKey(const ValueKey('peer-proto-fixture-peer'));
@@ -384,6 +401,7 @@ class _Fixture {
   String meshState = 'stopped';
   int unauthorized = 0;
   String lastPeerTransport = '';
+  String lastPeerRelay = 'auto';
   String savedServerUrl = '';
   Map<String, Object?> savedListeners = {
     'udp': '0.0.0.0:0',
@@ -465,11 +483,27 @@ class _Fixture {
                 'ipv4': '10.77.0.2',
                 'online': true,
                 'peerTransport': lastPeerTransport.isEmpty ? 'udp' : lastPeerTransport,
+                'peerRelay': lastPeerRelay,
                 'activePath': 'direct',
+                'pathHops': [
+                  if (lastPeerRelay == 'auto')
+                    {'from': 'desktop-node', 'to': 'fixture-peer', 'protocol': 'udp'}
+                  else ...[
+                    {'from': 'desktop-node', 'to': 'fixture-relay', 'protocol': 'udp'},
+                    {'from': 'fixture-relay', 'to': 'fixture-peer', 'protocol': 'tcp'},
+                  ],
+                ],
                 'rttMillis': 12.4,
                 'lossRate': 0.0,
                 'rxBytes': 1024,
                 'txBytes': 2048,
+              },
+              {
+                'name': 'fixture-relay',
+                'nodePublicKey': 'pk-fixture-relay',
+                'ipv4': '10.77.0.3',
+                'online': true,
+                'canRelay': true,
               },
             ],
           },
@@ -490,6 +524,7 @@ class _Fixture {
       ('PUT', '$_mesh/transport-listeners') => _saveListeners(body),
       ('PUT', '$_mesh/trust') => _saveTrust(),
       ('PUT', '$_mesh/peer-transport') => _savePeerTransport(body),
+      ('PUT', '$_mesh/peer-relay') => _savePeerRelay(body),
       ('DELETE', '$_mesh/enrollment') => _deleteEnrollment(),
       ('POST', '$_mesh/ping') => {
         'targetName': 'fixture-peer',
@@ -620,6 +655,13 @@ class _Fixture {
 
   Map<String, Object?> _saveTrust() {
     trustSaved = true;
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _savePeerRelay(String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    expect(payload['peer'], 'pk-fixture-peer');
+    lastPeerRelay = payload['peerRelay'] as String;
     return {'ok': true};
   }
 

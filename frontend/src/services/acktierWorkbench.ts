@@ -108,6 +108,9 @@ export function ackTierWorkbenchBridge(
       get setPeerTransport() {
         return Boolean(hooks.deleteEnrollment);
       },
+      get setPeerRelay() {
+        return Boolean(hooks.deleteEnrollment);
+      },
     },
     get deleteEnrollment() {
       return hooks.deleteEnrollment;
@@ -126,6 +129,13 @@ export function ackTierWorkbenchBridge(
     },
     async setPeerTransport(peer, protocol) {
       await setAckTierPeerTransport(peer, protocol);
+      await hooks.onStatusChange?.();
+    },
+    async setPeerRelay(peer, peerRelay) {
+      await request<{ ok: true }>("/acktier/peer-relay", {
+        method: "PUT",
+        body: JSON.stringify({ peer, peerRelay }),
+      });
       await hooks.onStatusChange?.();
     },
     get transportListeners() {
