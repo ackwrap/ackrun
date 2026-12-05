@@ -49,9 +49,14 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 		return svc.AckTierStatus(), err
 	}
 	status, err := svc.startAckTierSession(ctx, cfg, enrollLocal)
-	if err == nil && preferences.ServerURL == "" {
-		if serverURL := svc.ackTier.ActiveServerURL(); serverURL != "" {
-			preferences.ServerURL = serverURL
+	if preferences.ServerURL == "" {
+		switch {
+		case err == nil:
+			preferences.ServerURL = svc.ackTier.ActiveServerURL()
+		case errors.Is(err, acktier.ErrAwaitingAuthorization):
+			preferences.ServerURL = cfg.ServerURL
+		}
+		if preferences.ServerURL != "" {
 			_ = svc.writeAckTierPreferences(preferences)
 		}
 	}

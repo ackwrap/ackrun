@@ -146,6 +146,46 @@ void main() {
     },
   );
 
+  testWidgets('keyless join closes the form and shows pending approval', (
+    tester,
+  ) async {
+    final fixture = (await tester.runAsync(_Fixture.open))!;
+    final transport = fixture.connect();
+    fixture
+      ..configured = false
+      ..awaitingApproval = true;
+    _size(tester, const Size(1440, 850));
+    try {
+      await tester.pumpWidget(
+        _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+      );
+      await _wait(tester, find.text(strings.ackTierCenterUnconfigured));
+      await _action(tester, strings.ackTierStart);
+      await _enter(
+        tester,
+        strings.ackTierServerUrl,
+        'https://mesh.example.test',
+      );
+      await _enter(tester, strings.ackTierTrustFile, 'fixture/trust.json');
+      await _action(tester, strings.ackTierSubmitJoinRequest, inDialog: true);
+      await _wait(tester, find.text(strings.ackTierAwaitingApproval));
+      expect(find.text(strings.ackTierSubmitJoinRequest), findsNothing);
+      expect(
+        jsonDecode(
+          fixture.calls.lastWhere((call) => call.path.endsWith('/start')).body,
+        ),
+        {
+          'server_url': 'https://mesh.example.test',
+          'owner_trust_file': 'fixture/trust.json',
+        },
+      );
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      transport.close();
+      await tester.runAsync(fixture.close);
+    }
+  });
+
   testWidgets(
     'join routes require opt-in and signed files require confirmation',
     (tester) async {
@@ -336,6 +376,8 @@ class _Fixture {
   final calls = <_Call>[];
   bool configured = true;
   bool failStart = false;
+  bool awaitingApproval = false;
+  bool joinPending = false;
   bool published = false;
   String? keyLabel;
   bool keyRevoked = false;
@@ -532,6 +574,10 @@ class _Fixture {
   }
 
   Map<String, Object?> _start(HttpResponse response) {
+    if (awaitingApproval) {
+      joinPending = true;
+      return _error(response, HttpStatus.conflict, 'ACKTIER_AWAITING_OWNER');
+    }
     if (failStart) {
       failStart = false;
       meshState = 'error';
@@ -593,6 +639,7 @@ class _Fixture {
 
   Map<String, Object?> _status() => {
     'status': meshState,
+    if (joinPending) 'awaiting_authorization': true,
     if (meshState == 'running') ...{
       'mode': 'standalone',
       'interface_name': 'acktier',

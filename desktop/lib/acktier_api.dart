@@ -21,6 +21,7 @@ typedef AckTierStatus = ({
   AckTierState state,
   String mode,
   String interfaceName,
+  bool awaitingAuthorization,
 });
 
 typedef AckTierDevice = ({
@@ -180,6 +181,7 @@ class AckTierApi {
       state: state,
       mode: _text(result['mode']),
       interfaceName: _text(result['interface_name']),
+      awaitingAuthorization: result['awaiting_authorization'] == true,
     );
   }
 }

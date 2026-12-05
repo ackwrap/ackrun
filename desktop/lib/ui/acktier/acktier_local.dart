@@ -52,16 +52,27 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
     }
   }
 
-  Future<void> _readBack() async {
+  Future<AckTierStatus?> _readBack() async {
     try {
       final status = await widget.api.status();
       if (mounted) setState(() => _status = status);
+      return status;
     } on ApiException {
       // Keep the original operation error visible.
+      return null;
     }
   }
 
   Future<void> _start() async {
+    if (_lastUrl.isEmpty) {
+      try {
+        final preferences = await widget.api.preferences();
+        _lastUrl = preferences.serverUrl;
+      } on ApiException {
+        // The form can still be opened with a manually entered address.
+      }
+      if (!mounted) return;
+    }
     final status = await _dialogs.show<AckTierStatus>(
       context,
       (_) => _AckTierStartDialog(
@@ -77,8 +88,13 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
               authKey: key,
               trustPath: path,
             );
-          } catch (_) {
-            if (mounted) await _readBack();
+          } catch (error) {
+            final confirmed = mounted ? await _readBack() : null;
+            if (error is ApiException &&
+                error.statusCode == 409 &&
+                confirmed?.awaitingAuthorization == true) {
+              return confirmed!;
+            }
             rethrow;
           }
         },
@@ -163,7 +179,9 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               AckwrapStatusPill(
-                label: label,
+                label: status?.awaitingAuthorization == true
+                    ? strings.ackTierAwaitingApproval
+                    : label,
                 highlight: state == AckTierState.running,
                 isError: state == AckTierState.error,
               ),
@@ -181,6 +199,8 @@ class _AckTierLocalPanelState extends State<_AckTierLocalPanel> {
           ),
           if (_error case final error?)
             _ackTierError(error)
+          else if (status?.awaitingAuthorization == true)
+            AckwrapNotice(message: strings.ackTierAwaitingOwner)
           else if (state == AckTierState.error)
             AckwrapNotice(message: strings.ackTierRuntimeError, isError: true)
           else if (state == AckTierState.unsupported)
@@ -228,6 +248,14 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
   late final _trust = TextEditingController(text: widget.initialTrustPath);
 
   @override
+  void initState() {
+    super.initState();
+    _key.addListener(_keyChanged);
+  }
+
+  void _keyChanged() => setState(() {});
+
+  @override
   void dispose() {
     _url.dispose();
     _key.dispose();
@@ -238,7 +266,9 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
   @override
   Widget build(BuildContext context) => AdvancedEditDialog<AckTierStatus>(
     title: strings.ackTierStart,
-    label: strings.ackTierStart,
+    label: _key.text.trim().isEmpty
+        ? strings.ackTierSubmitJoinRequest
+        : strings.ackTierStart,
     active: widget.active,
     content: (saving) => Column(
       spacing: 12,
@@ -257,6 +287,7 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
           secret: true,
         ),
         advancedTextField(strings.ackTierTrustFile, _trust, enabled: !saving),
+        if (_key.text.trim().isEmpty) Text(strings.ackTierKeylessTrustHint),
         Text(strings.ackTierBackendTrustPath),
       ],
     ),

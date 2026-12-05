@@ -26,6 +26,7 @@ const startDialogOpen = ref(false);
 const statusRegion = ref<HTMLDivElement>();
 const serverURL = ref("");
 const authKey = ref("");
+const keylessRequest = computed(() => !authKey.value.trim());
 const ownerTrustInput = ref<HTMLInputElement>();
 
 const badges = {
@@ -405,9 +406,13 @@ onUnmounted(() => clearInterval(statusTimer));
               class="mt-1 text-xs text-[var(--text-secondary)]"
             >
               {{
-                translate(
-                  "使用普通入网码时可导入所有者提供的公开信任 JSON；托管入网码已包含信任信息。",
-                )
+                keylessRequest
+                  ? translate(
+                      "无码申请需导入所有者提供的公开信任 JSON；已导入则不用重复选择。",
+                    )
+                  : translate(
+                      "使用普通入网码时可导入所有者提供的公开信任 JSON；托管入网码已包含信任信息。",
+                    )
               }}
             </p>
             <input
@@ -437,7 +442,9 @@ onUnmounted(() => clearInterval(statusTimer));
             :loading="pending === 'start'"
           >
             {{
-              pending === "start" ? translate("启动中…") : translate("启动组网")
+              pending === "start"
+                ? translate(keylessRequest ? "提交中…" : "启动中…")
+                : translate(keylessRequest ? "提交入网申请" : "启动组网")
             }}
           </Button>
         </div>

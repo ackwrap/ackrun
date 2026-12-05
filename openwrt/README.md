@@ -27,13 +27,16 @@ upgrade prerequisites and test limits.
 
 ## Network and service management
 
-In the Ackwrap WebUI, open **Advanced > Mesh networking** to add the router
-to an AckTier network. Enter its control service URL and an enrollment code.
-For a plain enrollment code, you can import the owner's public trust JSON.
-If the center requires approval, retry after the owner has approved the node.
+In the Ackwrap WebUI, open **Mesh networking** and enter the control center
+URL. To request approval without an enrollment code, import the owner's
+public trust JSON, leave the code blank, and select **Submit join request**.
+The center must support keyless requests. After the owner approves the device,
+select **Start networking** again. Enrollment codes still work; plain codes
+can be used together with the owner's public trust JSON.
 The embedded client includes Overview, Peers, Policy & ACL, Diagnostics,
-Settings, and Logs. Policy management uses the configured Ackwrap center
-delegation. Settings change the next join and do not store enrollment codes.
+Settings, and Logs. In a trusted-node network, the paired router can review
+requests under **Policy & ACL > Members**. Delegated center management is also
+available when configured. Settings do not store enrollment codes.
 Ackwrap runs its own node and keeps its identity under the data directory;
 you do not need to install `luci-app-acktier` or `acktierd`. Open the page
 and start the mesh again after restarting the Ackwrap service.
