@@ -3604,6 +3604,10 @@
   "updateSettingsSaveUnconfirmed": "Could not confirm the save. Reload update settings.",
   "updateSubscriptions": "Update Subscriptions",
   "updateTime": "Update Time",
+  "appUpdateConfirmTitle": "Install Ackwrap update?",
+  "appUpdateConfirmBody": "The connected OpenWrt backend will install the available update and restart. The management connection will be temporarily unavailable.",
+  "appUpdateVerified": "The new version is running.",
+  "appUpdateUnconfirmed": "The new version has not been confirmed. Recheck the update status shortly.",
   "updateToV": "Update to v {arg0}",
   "@updateToV": {
     "placeholders": {
