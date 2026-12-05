@@ -85,7 +85,7 @@ void main() {
     });
   }
 
-  testWidgets('explicit save preserves fresh dashboard fields and reads back', (
+  testWidgets('explicit save ignores legacy dashboard fields and reads back', (
     tester,
   ) async {
     final fixture = _Fixture();
@@ -106,7 +106,6 @@ void main() {
     expect(fixture.writes.single, {
       ..._initial,
       'clash_api_port': '19091',
-      'clash_api_external_ui': 'fixtures/changed-dashboard',
       'cache_file_enabled': false,
     });
     expect(_enabled(tester), isFalse);
@@ -322,9 +321,6 @@ const _initial = <String, Object?>{
   'clash_api_enabled': true,
   'clash_api_port': _initialPort,
   'clash_api_secret': 'fixture-only-sample',
-  'clash_api_dashboard': 'custom',
-  'clash_api_external_ui': 'fixtures/control-panel',
-  'clash_api_external_ui_download_url': 'https://fixture.invalid/panel.zip',
   'cache_file_enabled': true,
   'cache_file_store_fakeip': true,
   'cache_file_store_dns': false,

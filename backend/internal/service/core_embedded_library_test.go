@@ -60,6 +60,26 @@ func TestEmbeddedLibraryConstructsTUNWithoutStartingIt(t *testing.T) {
 	}
 }
 
+func TestEmbeddedIgnoresLegacyExternalDashboardOptions(t *testing.T) {
+	_, options, err := decodeEmbeddedOptions(t.Context(), []byte(`{
+		"experimental":{"clash_api":{
+			"external_controller":"127.0.0.1:19090","secret":"fixture",
+			"external_ui":"dash/zashboard","external_ui_download_url":"https://example.invalid/panel.zip",
+			"external_ui_download_detour":"missing-obsolete-outbound"
+		}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clash := options.Experimental.ClashAPI
+	if clash.ExternalUI != "" || clash.ExternalUIDownloadURL != "" || clash.ExternalUIDownloadDetour != "" {
+		t.Fatal("retired dashboard options reached the embedded core")
+	}
+	if clash.ExternalController != "127.0.0.1:19090" || clash.Secret != "fixture" {
+		t.Fatal("Clash API settings were removed with the retired dashboard")
+	}
+}
+
 func TestEmbeddedRejectsUnsupportedTUNStackDuringValidation(t *testing.T) {
 	err := checkEmbeddedConfig(NewEmbeddedCore(), []byte(`{"inbounds":[{"type":"tun","stack":"go"}]}`))
 	if err == nil || !strings.Contains(err.Error(), "inbounds[0].stack") {

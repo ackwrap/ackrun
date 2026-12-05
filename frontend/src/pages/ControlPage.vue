@@ -27,7 +27,6 @@ import ControlUpdateDialog from "./control/ControlUpdateDialog.vue";
 import ControlNetworkProbes from "./control/ControlNetworkProbes.vue";
 import ControlRestartSchedule from "./ControlRestartSchedule.vue";
 import ControlMixedProxyDialog from "./control/ControlMixedProxyDialog.vue";
-import ControlNodePanelDialog from "./control/ControlNodePanelDialog.vue";
 import { useAdaptiveActions } from "@/composables/useAdaptiveActions";
 import { useControlActivity } from "@/composables/useControlActivity";
 import ControlActivityCards from "./control/ControlActivityCards.vue";
@@ -46,7 +45,6 @@ const runtimeAction = ref<{ key: CoreAction; label: string } | null>(null);
 const modeChanging = ref(false);
 const appUpdating = ref(false);
 const mixedSaving = ref(false);
-const panelSaving = ref(false);
 const headerRow = ref<HTMLElement | null>(null);
 const statusGroup = ref<HTMLElement | null>(null);
 const actionsRow = ref<HTMLElement | null>(null);
@@ -90,7 +88,6 @@ const busy = computed(
     modeChanging.value ||
     appUpdating.value ||
     mixedSaving.value ||
-    panelSaving.value ||
     ["starting", "stopping"].includes(runtime.value?.status || ""),
 );
 const configReady = computed(
@@ -397,12 +394,6 @@ onBeforeUnmount(() => {
               :disabled="(busy && !mixedSaving) || !runtime || !inboundMode"
               @message="notify"
               @busy="mixedSaving = $event"
-            />
-            <ControlNodePanelDialog
-              :is-running="isRunning"
-              :disabled="busy && !panelSaving"
-              @notify="notify"
-              @busy="panelSaving = $event"
             />
           </div>
         </div>

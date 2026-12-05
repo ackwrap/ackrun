@@ -54,6 +54,14 @@ func decodeEmbeddedOptions(ctx context.Context, data []byte) (context.Context, o
 	ctx = box.Context(ctx, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
 		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, data)
+	if err == nil && options.Experimental != nil && options.Experimental.ClashAPI != nil {
+		// Older saved configurations can still reference the retired UI. Do
+		// not serve it or let the core download it after upgrade cleanup.
+		clash := options.Experimental.ClashAPI
+		clash.ExternalUI = ""
+		clash.ExternalUIDownloadURL = ""
+		clash.ExternalUIDownloadDetour = ""
+	}
 	return ctx, options, err
 }
 

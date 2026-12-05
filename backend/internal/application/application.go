@@ -122,9 +122,13 @@ func New(options Options) (*Application, error) {
 	if _, backupErr := configSvc.ListBackups(); backupErr != nil {
 		logging.Error("config.backup", "Could not organize configuration backups on startup: %v", backupErr)
 	}
+	if count, cleanupErr := options.Paths.CleanLegacyDashboardFiles(); cleanupErr != nil {
+		logging.Error("application.start", "Legacy dashboard cleanup incomplete after removing %d entries: %v", count, cleanupErr)
+	} else if count > 0 {
+		logging.Info("application.start", "Removed %d legacy dashboard entries", count)
+	}
 
 	settingsSvc := service.NewSettingsService(db)
-	settingsSvc.SetDashboardsDir(options.Paths.DashboardsDir)
 	experimentalSettings, _ := settingsSvc.GetExperimentalSettings()
 	if experimentalSettings == nil || experimentalSettings.ClashAPIPort == "" {
 		logging.Info("application.start", "Initializing default experimental settings")
@@ -160,7 +164,6 @@ func New(options Options) (*Application, error) {
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
 	coreRestartSvc := service.NewCoreRestartScheduler(db, singboxSvc, configGenSvc, realtimeSvc)
 	appUpdateSvc := service.NewAppUpdateService(db, options.Paths, singboxSvc, realtimeSvc)
-	dashboardSvc := service.NewDashboardService(db, options.Paths)
 	nodeGroupSvc := service.NewNodeGroupService(db)
 	if _, err := nodeGroupSvc.AutoGroup(); err != nil {
 		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
@@ -175,7 +178,7 @@ func New(options Options) (*Application, error) {
 	)
 	router.Use(apiresponse.UseLanguage(settingsSvc.GetLanguage), api.SecurityMiddleware(options.APIToken))
 	api.RegisterSSHMCPRoutes(router, service.NewSSHMCPService(db), sshHostSvc)
-	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, dashboardSvc, sshHostSvc)
+	api.RegisterRoutes(router, runtimeSvc, singboxSvc, configSvc, settingsSvc, subscriptionSvc, nodeSvc, nodeExposureSvc, routeRuleSvc, proxyCollectionSvc, configGenSvc, realtimeSvc, coreLogSvc, dnsSvc, nodeGroupSvc, reconcileSvc, coreRestartSvc, appUpdateSvc, sshHostSvc)
 	ackTierCenter, centerErr := service.NewAckTierCenterService(service.AckTierCenterConfigFromEnv())
 	if centerErr != nil {
 		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)

@@ -68,7 +68,7 @@ func TestApplicationServesEmbeddedSPAAndAssets(t *testing.T) {
 	}
 }
 
-func TestApplicationKeepsExternalPanelsAndSharedClashRoutes(t *testing.T) {
+func TestApplicationKeepsSharedClashRoutesWithoutExternalPanels(t *testing.T) {
 	app := testApplication(t)
 	defer app.Close()
 
@@ -86,6 +86,10 @@ func TestApplicationKeepsExternalPanelsAndSharedClashRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v1/setup"},
 		{http.MethodGet, "/api/v1/setup/options"},
 		{http.MethodPut, "/api/v1/setup/options"},
+		{http.MethodGet, "/api/v1/settings/dashboards"},
+		{http.MethodPost, "/api/v1/settings/dashboards/check"},
+		{http.MethodPost, "/api/v1/settings/dashboards/example/install"},
+		{http.MethodDelete, "/api/v1/settings/dashboards/example"},
 	} {
 		recorder := httptest.NewRecorder()
 		app.Handler().ServeHTTP(recorder, httptest.NewRequest(request.method, request.path, nil))
@@ -95,19 +99,15 @@ func TestApplicationKeepsExternalPanelsAndSharedClashRoutes(t *testing.T) {
 	}
 
 	want := map[string]bool{
-		"GET /api/v1/settings/dashboards":              false,
-		"POST /api/v1/settings/dashboards/check":       false,
-		"POST /api/v1/settings/dashboards/:id/install": false,
-		"DELETE /api/v1/settings/dashboards/:id":       false,
-		"GET /api/v1/clash/traffic":                    false,
-		"GET /api/v1/clash/connections":                false,
-		"GET /api/v1/clash/proxies":                    false,
-		"GET /api/v1/clash/proxies/*name":              false,
-		"PUT /api/v1/clash/proxies/*name":              false,
-		"GET /api/v1/clash/group/*name":                false,
+		"GET /api/v1/clash/traffic":       false,
+		"GET /api/v1/clash/connections":   false,
+		"GET /api/v1/clash/proxies":       false,
+		"GET /api/v1/clash/proxies/*name": false,
+		"PUT /api/v1/clash/proxies/*name": false,
+		"GET /api/v1/clash/group/*name":   false,
 	}
 	for _, route := range app.Handler().(*gin.Engine).Routes() {
-		if !strings.HasPrefix(route.Path, "/api/v1/clash/") && !strings.HasPrefix(route.Path, "/api/v1/settings/dashboards") {
+		if !strings.HasPrefix(route.Path, "/api/v1/clash/") {
 			continue
 		}
 		key := route.Method + " " + route.Path

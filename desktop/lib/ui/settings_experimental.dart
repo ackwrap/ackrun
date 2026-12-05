@@ -50,7 +50,7 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
     _error = null;
   }
 
-  Future<ExperimentalSettingsSnapshot?> _read(DesktopSettingsApi api) async {
+  Future<ExperimentalSettings?> _read(DesktopSettingsApi api) async {
     try {
       return await api.getExperimentalSettings();
     } catch (_) {
@@ -72,12 +72,12 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
       _showSecret = false;
       _error = null;
     });
-    final snapshot = await _read(api);
+    final values = await _read(api);
     if (!mounted) return;
     setState(() {
       _reading = false;
-      if (snapshot != null) {
-        _populate(snapshot.values);
+      if (values != null) {
+        _populate(values);
       } else {
         _needsRead = true;
         _error = strings.readExperimentalSettingsFailed;
@@ -130,21 +130,21 @@ class _ExperimentalPaneState extends State<_ExperimentalPane> {
       }
       // Avoid knowingly replacing a newer form value. The existing PUT
       // endpoint does not give clients an atomic version precondition.
-      if (!baseline.sameValues(latest.values)) {
+      if (!baseline.sameValues(latest)) {
         _fail(strings.backendSettingsHaveChangedButNot, needsRead: true);
         return;
       }
 
       var accepted = false;
       try {
-        await api.setExperimentalSettings(intended, latest: latest);
+        await api.setExperimentalSettings(intended);
         accepted = true;
       } catch (_) {
         // A failed response can follow a partial application. Read back
         // before deciding whether it is safe to offer another save.
       }
       if (!mounted) return;
-      final current = (await _read(api))?.values;
+      final current = await _read(api);
       if (!mounted) return;
       if (accepted && current != null && intended.sameValues(current)) {
         setState(() => _populate(current));

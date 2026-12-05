@@ -22,23 +22,11 @@ class ExperimentalSettings {
       storeDns == other.storeDns;
 }
 
-class ExperimentalSettingsSnapshot {
-  const ExperimentalSettingsSnapshot._(this.values, this._dashboardFields);
-
-  final ExperimentalSettings values;
-  final Map<String, String> _dashboardFields;
-}
-
 extension ExperimentalSettingsApi on DesktopSettingsApi {
   static const _path = ['settings', 'experimental'];
   static const _secretKey = 'clash_api_secret';
-  static const _dashboardKeys = [
-    'clash_api_dashboard',
-    'clash_api_external_ui',
-    'clash_api_external_ui_download_url',
-  ];
 
-  Future<ExperimentalSettingsSnapshot> getExperimentalSettings() async {
+  Future<ExperimentalSettings> getExperimentalSettings() async {
     final data = await _request('GET', _path);
     if (data case {
       'clash_api_enabled': true,
@@ -47,41 +35,26 @@ extension ExperimentalSettingsApi on DesktopSettingsApi {
       'cache_file_store_fakeip': final bool fakeIp,
       'cache_file_store_dns': final bool dns,
     }) {
-      final strings = <String, String>{};
-      for (final key in [_secretKey, ..._dashboardKeys]) {
-        if (data.containsKey(key)) {
-          final value = data[key];
-          if (value is! String) throw DesktopSettingsApi._invalid;
-          strings[key] = value;
-        }
-      }
-      return ExperimentalSettingsSnapshot._(
-        ExperimentalSettings(
-          port: port.isEmpty ? '9090' : port,
-          secret: strings.remove(_secretKey) ?? '',
-          cacheEnabled: cache,
-          storeFakeIp: fakeIp,
-          storeDns: dns,
-        ),
-        strings,
+      final secret = data.containsKey(_secretKey) ? data[_secretKey] : '';
+      if (secret is! String) throw DesktopSettingsApi._invalid;
+      return ExperimentalSettings(
+        port: port.isEmpty ? '9090' : port,
+        secret: secret,
+        cacheEnabled: cache,
+        storeFakeIp: fakeIp,
+        storeDns: dns,
       );
     }
     throw DesktopSettingsApi._invalid;
   }
 
-  Future<void> setExperimentalSettings(
-    ExperimentalSettings values, {
-    required ExperimentalSettingsSnapshot latest,
-  }) async {
+  Future<void> setExperimentalSettings(ExperimentalSettings values) async {
     final port = normalizedExperimentalPort(values.port);
     if (port == null) throw ApiException(strings.flashApiPortNotValid);
     if (await _request(
           'PUT',
           _path,
           body: {
-            // This endpoint replaces the settings. Carry the unedited dashboard
-            // fields from the fresh GET; never render or act on their URLs here.
-            ...latest._dashboardFields,
             'clash_api_enabled': true,
             'clash_api_port': port,
             _secretKey: values.secret,

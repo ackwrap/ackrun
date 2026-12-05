@@ -436,25 +436,19 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 	}
 	// 使用 proxy.mode 作为 Clash API 的默认模式，与控制面板保持一致
 	proxyMode := s.store.GetProxyMode()
-	controllerHost := clashAPIControllerHost(expSettings.ClashAPIExternalUI, expSettings.ClashAPISecret)
+	controller := net.JoinHostPort("127.0.0.1", port)
 	clashAPI := map[string]interface{}{
-		"external_controller": fmt.Sprintf("%s:%s", controllerHost, port),
+		"external_controller": controller,
 		"default_mode":        proxyMode,
-		// 面板与 API 同源，不需要开放跨域访问。
+		// 内置界面通过 Ackwrap API 访问核心，不需要开放跨域访问。
 		"access_control_allow_origin":          []string{},
 		"access_control_allow_private_network": false,
 	}
 	if expSettings.ClashAPISecret != "" {
 		clashAPI["secret"] = expSettings.ClashAPISecret
 	}
-	if expSettings.ClashAPIExternalUI != "" {
-		clashAPI["external_ui"] = expSettings.ClashAPIExternalUI
-	}
-	if downloadURL := dashboardUpdateURL(expSettings, s.paths.DashboardsDir); downloadURL != "" {
-		clashAPI["external_ui_download_url"] = downloadURL
-	}
 	experimental["clash_api"] = clashAPI
-	logging.Info("config_generator.experimental", "Clash API has been enabled: %s:%s, mode: %s", controllerHost, port, proxyMode)
+	logging.Info("config_generator.experimental", "Clash API has been enabled: %s, mode: %s", controller, proxyMode)
 
 	if cacheFile := s.cacheFileConfig(expSettings, retainFakeIPMappings(dnsGlobalSettings)); cacheFile != nil {
 		experimental["cache_file"] = cacheFile
@@ -504,13 +498,6 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 func isSingboxRuntimeAPIPort(port string) bool {
 	parsed, err := strconv.Atoi(strings.TrimSpace(port))
 	return err == nil && parsed == singboxRuntimeAPIPort
-}
-
-func clashAPIControllerHost(externalUI, secret string) string {
-	if strings.TrimSpace(externalUI) != "" && strings.TrimSpace(secret) != "" {
-		return "0.0.0.0"
-	}
-	return "127.0.0.1"
 }
 
 func redactConfigAccessTokens(value interface{}) interface{} {
