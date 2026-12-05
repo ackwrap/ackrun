@@ -108,6 +108,10 @@
   color: var(--color-primary-hover);
 }
 
+:root[data-theme="light"] .aw-nodes-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-width: 0;
+}
+
 :root[data-theme] .aw-data-table-wrap {
   border-width: 0;
   border-radius: var(--radius-lg);

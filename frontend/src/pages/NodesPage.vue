@@ -361,7 +361,7 @@ onMounted(async () => {
   <div class="space-y-4">
     <PageHeader :title="translate('节点管理')" />
     <div
-      class="flex gap-2 border-b border-[var(--border-default)]"
+      class="aw-nodes-tabs flex gap-2 border-b border-[var(--border-default)]"
       role="tablist"
       :aria-label="translate('节点管理')"
     >
