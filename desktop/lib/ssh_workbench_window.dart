@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'ackwrap_api.dart';
 import 'l10n/desktop_language.dart';
 import 'l10n/desktop_ui_labels.dart';
+import 'managed_service_connection.dart';
 import 'ssh_hosts_api.dart';
 import 'ssh_sessions_api.dart';
 import 'ui/ssh_session_view.dart';
@@ -20,7 +21,7 @@ Future<void> openSshWorkbenchWindow(
   try {
     final opened = await ackwrapWindowChannel
         .invokeMethod<bool>('openSshWorkbench', {
-          'endpoint': endpoint.toString(),
+          'endpoint': endpoint?.toString(),
           'token': token,
           'hostId': host.id,
           'hostName': host.name,
@@ -75,7 +76,7 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
       );
       if (!mounted || _closing) return;
       if (config case {
-        'endpoint': final String endpoint,
+        'endpoint': final String? endpoint,
         'token': final String? token,
         'hostId': final int hostId,
         'hostName': final String hostName,
@@ -84,10 +85,16 @@ class _SshWorkbenchWindowState extends State<SshWorkbenchWindow> {
         if (config case {'locale': final String tag} when !_receivedLocale) {
           _applyLocale(tag);
         }
-        final api = AckwrapApi(
-          baseUri: AckwrapApi.parseBaseUri(endpoint),
-          token: token,
-        );
+        final api = endpoint == null
+            ? AckwrapApi.managed(
+                readConnection: readManagedServiceConnection,
+                socketPath: managedServiceSocketPath,
+                token: token,
+              )
+            : AckwrapApi(
+                baseUri: AckwrapApi.parseBaseUri(endpoint),
+                token: token,
+              );
         _api = api;
         _hosts = SshHostsApi(api.workspaceRequest);
         _sessions = SshSessionsApi(api);

@@ -43,7 +43,7 @@ func (handler *serviceHandler) Execute(args []string, requests <-chan svc.Change
 	ready := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- startManagedBackend(ctx, "127.0.0.1:0", func(address net.Addr) error {
+		done <- startManagedBackend(ctx, serverConfig{ListenAddr: "127.0.0.1:0"}, func(address net.Addr) error {
 			if err := publishWindowsPanelConnection(address, args); err != nil {
 				return err
 			}

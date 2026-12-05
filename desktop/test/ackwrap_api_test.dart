@@ -128,6 +128,10 @@ void main() {
 
       expect((await api.getRuntime()).version, 'instance-1');
       expect(api.resolvedEndpoint, first);
+      await api.handOffSshWorkbench((endpoint, token) async {
+        expect(endpoint, isNull);
+        expect(token, isNull);
+      });
       port = second.port;
       expect((await api.getRuntime()).version, 'instance-2');
       expect(api.resolvedEndpoint, second);
@@ -140,6 +144,46 @@ void main() {
       expect(calls, [1, 2]);
     },
   );
+
+  test('Unix managed HTTP and WebSocket never fall back to TCP', () async {
+    final directory = await Directory.systemTemp.createTemp('ack-panel-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/management.sock';
+    final address = InternetAddress(path, type: InternetAddressType.unix);
+    final server = await HttpServer.bind(address, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      expect(
+        request.headers.value(HttpHeaders.authorizationHeader),
+        'Bearer $_token',
+      );
+      if (request.uri.path == '/api/v1/realtime/ws') {
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.listen((_) {});
+        socket.add(jsonEncode({'type': 'runtime.status', 'data': _runtime}));
+        await socket.close();
+        return;
+      }
+      await _json(request, _runtime);
+    });
+
+    var tcpRequests = 0;
+    final tcp = await _serve((request) async {
+      tcpRequests++;
+      await _json(request, _runtime);
+    });
+    final api = AckwrapApi.managed(
+      readConnection: () async => (port: tcp.port, token: _token),
+      socketPath: path,
+    );
+    addTearDown(api.close);
+    expect((await api.getRuntime()).version, 'synthetic-version');
+    expect((await api.events().first).runtimeStatus, _runtime['status']);
+    await server.close(force: true);
+    await expectLater(api.getRuntime(), throwsA(isA<ApiException>()));
+    await expectLater(api.events().first, throwsA(isA<ApiException>()));
+    expect(tcpRequests, 0);
+  }, skip: !(Platform.isLinux || Platform.isMacOS));
 
   test(
     'recognizes Ackwrap runtime state without requiring a version',

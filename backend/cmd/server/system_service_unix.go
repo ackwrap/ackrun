@@ -11,6 +11,7 @@ import (
 )
 
 func runSystemService(ctx context.Context) error {
+	config := serverConfig{ListenAddr: managedListenAddr}
 	dir := ""
 	switch {
 	case runtime.GOOS == "linux" && os.Getenv("RUNTIME_DIRECTORY") == linuxPanelRuntimeDir:
@@ -19,11 +20,14 @@ func runSystemService(ctx context.Context) error {
 		dir = macOSPanelConnectionDir
 	}
 	if dir != "" {
-		return startManagedBackend(ctx, managedListenAddr, func(address net.Addr) error {
+		config.listenPanel = func() (net.Listener, error) {
+			return listenUnixPanel(dir)
+		}
+		return startManagedBackend(ctx, config, func(address net.Addr) error {
 			return publishUnixPanelConnection(dir, address)
 		})
 	}
-	return startManagedBackend(ctx, managedListenAddr, nil)
+	return startManagedBackend(ctx, config, nil)
 }
 
 func manageSystemService(string) error {

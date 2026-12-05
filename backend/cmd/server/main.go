@@ -22,8 +22,9 @@ import (
 const defaultListenAddr = "0.0.0.0:8080"
 
 type serverConfig struct {
-	ListenAddr string
-	APIToken   string
+	ListenAddr  string
+	APIToken    string
+	listenPanel func() (net.Listener, error)
 }
 
 func loadServerConfig() (serverConfig, error) {
@@ -125,10 +126,12 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, publishAdd
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	defer server.Close()
 	startupCtx, cancelStartup := context.WithCancel(ctx)
 	defer cancelStartup()
 	serverErrors, err := startHTTPServerAndCore(
 		server,
+		serverCfg.listenPanel,
 		publishAddress,
 		app.RestoreCoreAfterUpdate,
 		func() error {
@@ -160,22 +163,35 @@ func run(ctx context.Context, serverCfg serverConfig, p *paths.Paths, publishAdd
 	return nil
 }
 
-func startHTTPServerAndCore(server *http.Server, publishAddress func(net.Addr) error, restoreCore func(), startCore func() error) (<-chan error, error) {
+func startHTTPServerAndCore(server *http.Server, listenPanel func() (net.Listener, error), publishAddress func(net.Addr) error, restoreCore func(), startCore func() error) (<-chan error, error) {
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return nil, err
 	}
-	if publishAddress != nil {
-		if err := publishAddress(listener.Addr()); err != nil {
+	listeners := []net.Listener{listener}
+	if listenPanel != nil {
+		panel, err := listenPanel()
+		if err != nil {
 			_ = listener.Close()
 			return nil, err
 		}
+		listeners = append(listeners, panel)
 	}
-	serverErrors := make(chan error, 1)
-	go func() {
-		logging.Info("main", "starting server on %s", listener.Addr())
-		serverErrors <- server.Serve(listener)
-	}()
+	if publishAddress != nil {
+		if err := publishAddress(listener.Addr()); err != nil {
+			for _, opened := range listeners {
+				_ = opened.Close()
+			}
+			return nil, err
+		}
+	}
+	serverErrors := make(chan error, len(listeners))
+	for _, opened := range listeners {
+		go func() {
+			logging.Info("main", "starting server on %s", opened.Addr())
+			serverErrors <- server.Serve(opened)
+		}()
+	}
 	go func() {
 		restoreCore()
 		if err := startCore(); err != nil {

@@ -10,10 +10,81 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
+	"time"
 )
 
 const linuxPanelRuntimeDir = "/run/ackwrap-panel"
 const macOSPanelConnectionDir = "/Library/Ackwrap/PanelConnections"
+
+func listenUnixPanel(dir string) (net.Listener, error) {
+	if dir == macOSPanelConnectionDir {
+		if err := checkUnixPanelDirectory(filepath.Dir(dir)); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkUnixPanelDirectory(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "management.sock")
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("panel socket path is not a socket: %s", path)
+		}
+		conn, err := net.DialTimeout("unix", path, time.Second)
+		if err == nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("panel socket is already listening: %s", path)
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, fmt.Errorf("check existing panel socket: %w", err)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, fmt.Errorf("remove stale panel socket: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("check panel socket path: %w", err)
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("listen on panel socket: %w", err)
+	}
+	// Authorized users read their protected Token file. The socket itself still
+	// uses the same HTTP authentication as the TCP listener.
+	if err := os.Chmod(path, 0666); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("set panel socket permissions: %w", err)
+	}
+	return unixPanelListener{Listener: listener}, nil
+}
+
+func checkUnixPanelDirectory(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("check panel socket directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode().Perm()&0022 != 0 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+		return fmt.Errorf("panel socket directory must be root-owned and protected: %s", dir)
+	}
+	return nil
+}
+
+type unixPanelListener struct{ net.Listener }
+
+func (listener unixPanelListener) Accept() (net.Conn, error) {
+	conn, err := listener.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return unixPanelConn{Conn: conn}, nil
+}
+
+type unixPanelConn struct{ net.Conn }
+
+// Local-only management routes also work over the protected Unix listener.
+func (unixPanelConn) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
+}
 
 func publishUnixPanelConnection(dir string, address net.Addr) error {
 	tcp, ok := address.(*net.TCPAddr)

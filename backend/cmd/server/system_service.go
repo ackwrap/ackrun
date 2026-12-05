@@ -62,7 +62,7 @@ func printServiceToken() error {
 	return err
 }
 
-func startManagedBackend(ctx context.Context, listenAddr string, publishAddress func(net.Addr) error) error {
+func startManagedBackend(ctx context.Context, config serverConfig, publishAddress func(net.Addr) error) error {
 	dir := serviceDataDir()
 	if !filepath.IsAbs(dir) {
 		return errors.New("system service data directory must be absolute")
@@ -80,7 +80,8 @@ func startManagedBackend(ctx context.Context, listenAddr string, publishAddress 
 	if err := os.Setenv("ACKWRAP_MANAGED_SERVICE", "1"); err != nil {
 		return err
 	}
-	return run(ctx, serverConfig{ListenAddr: listenAddr, APIToken: token}, paths.ForDataDir(dir), publishAddress)
+	config.APIToken = token
+	return run(ctx, config, paths.ForDataDir(dir), publishAddress)
 }
 
 func ensureServiceToken(dir string) (string, error) {

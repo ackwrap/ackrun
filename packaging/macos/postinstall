@@ -2,7 +2,8 @@
 set -eu
 
 state='/Library/Application Support/Ackwrap'
-connections=/Library/Ackwrap/PanelConnections
+install_dir=/Library/Ackwrap
+connections="$install_dir/PanelConnections"
 accounts="$state/panel-accounts"
 
 valid_uid() {
@@ -11,6 +12,7 @@ valid_uid() {
 }
 
 install -d -o root -g wheel -m 0700 "$state" "$accounts"
+install -d -o root -g wheel -m 0755 "$install_dir"
 install -d -o root -g wheel -m 0711 "$connections"
 uid=${SUDO_UID:-}
 if ! valid_uid "$uid"; then
