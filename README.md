@@ -187,7 +187,7 @@ Parsing, filtering, synchronization, persistence, config generation, validation,
 
 Start with the [Ackwrap User Guide](usage/UsageGuide.md):
 
-- [Getting Started](usage/GettingStarted.md) — installation summary, first access, permissions, and 5-minute quick start
+- [Getting Started](usage/GettingStarted.md) — installation summary, first access, permissions, and initial setup checklist
 - [Control Panel](usage/ControlPanel.md) — core controls, modes, probes, traffic stats, and policy workbench
 - [Subscriptions and Nodes](usage/SubscriptionsAndNodes.md) — remote sync, local import, 15 protocols, filters, latency, and diagnostics
 - [Strategy Groups](usage/StrategyGroups.md) — node groups, smart setup, and rule-bound strategies

@@ -4,7 +4,7 @@
 
 # 5. Routing Rules & DNS
 
-This chapter covers **Routing rules** (deciding which path each destination, app, or LAN device takes) and **DNS** (preventing slow lookups and DNS leaks).
+This chapter covers **Routing rules** (controlling outbound selection per destination, application, or LAN device) and **DNS** (controlling domain name resolution and leak protection).
 
 ---
 
@@ -17,12 +17,12 @@ This chapter covers **Routing rules** (deciding which path each destination, app
 ### Geo Database & Built-in Lookups
 
 The collapsible top panel manages `geoip.db` and `geosite.db`:
-- **Update All / Auto Update**: Configure scheduled updates and check **Download via Proxy** if direct GitHub access is slow.
-- **Built-in Lookup Tools**: Use **GeoIP Query** (check which `geoip`/`geosite` tags match any domain or IP via a selectable DoH resolver) and **GeoSite Query** (browse all matching rules inside tags like `openai` or `cn`).
+- **Update All / Auto Update**: Configure scheduled updates and enable **Download via Proxy** when direct GitHub access is slow or restricted.
+- **Built-in Lookup Tools**: Use **GeoIP Query** (check which `geoip` and `geosite` tags match any domain or IP via a selectable DoH resolver) and **GeoSite Query** (browse matching entries inside tags such as `openai` or `cn`).
 
-### Priority Rules (Top-to-Bottom Wins!)
+### Priority Rules (Top-to-Bottom Evaluation)
 
-> **Golden rule**: `sing-box` evaluates rules **from top to bottom** and stops at the first match. Always place specific rules above broader rules!
+> **Evaluation order**: `sing-box` evaluates routing rules **from top to bottom** and stops at the first matching rule. Place specific rules above broader fallback rules.
 
 - Drag the left handle to reorder rules.
 - Two system rules stay locked: **`Ad Blocking`** (`ad_block`) at `#1` (read-only) and **`Final Policy`** (`final`) last (editable between `direct` and `proxy`).
@@ -36,35 +36,35 @@ Click **`+ Custom rules`** (or **`+ GEO Rules`**) to open the editor with a live
 | Match Type | Meaning | Example Value (one per line) |
 | --- | --- | --- |
 | `domain` | Exact full hostname match | `api.example.com` |
-| `domain_suffix` | Domain + all subdomains (**most common**) | `google.com` |
+| `domain_suffix` | Domain and all subdomains (most common) | `google.com` |
 | `domain_keyword` | Substring match anywhere in domain | `openai` |
 | `ip_cidr` | Destination IP or CIDR | `192.0.2.0/24`, `10.0.0.0/8` |
-| `geoip` | GeoIP country/org tag (searchable chips) | `cn`, `private`, `telegram` |
+| `geoip` | GeoIP country/organization tag (searchable chips) | `cn`, `private`, `telegram` |
 | `geosite` | GeoSite category tag (searchable chips) | `youtube`, `openai`, `category-ads-all`, `cn` |
 | `rule_set` | Tag of a Rule Subscription below | `ads`, `ai` |
-| `process_name` | Originating local app (Desktop) | `git.exe`, `curl` |
+| `process_name` | Originating local application (Desktop) | `git.exe`, `curl` |
 | `mixed` | Multi-condition OR block combining types | `geosite:openai` + `domain_suffix:chatgpt.com` |
-| `source_ip_cidr` | **Device Rules (WebUI-only)** by LAN MAC or IP/CIDR | See Device Rules recipe below |
+| `source_ip_cidr` | **Device Rules (WebUI-only)** by LAN MAC or IP/CIDR | See Device Rules example below |
 
 - **Actions**: `direct`, `proxy` (opens **Edit Strategy**), `bypass` (OpenWrt TUN kernel bypass), and `block` (reject). Optional **Invert Match** matches everything *except* the listed values.
 
 ---
 
-### Recipe: Per-Device Routing on OpenWrt (WebUI-Only)
+### Example: Per-Device Routing on OpenWrt (WebUI-Only)
 
-> **Platform boundary**: Device rules are built for WebUI/router administration and intentionally excluded from the Desktop app.
+> **Platform boundary**: Device rules are designed for WebUI and router administration and are intentionally excluded from the Desktop application.
 
-**Goal**: Force your living-room Apple TV or console (`192.168.1.50/32` or MAC `AA:BB:CC:DD:EE:FF`) through one fixed Singapore node for everything, while letting domestic streaming sites go direct.
+**Goal**: Route all traffic from a specific LAN device (`192.168.1.50/32` or MAC `AA:BB:CC:DD:EE:FF`) through one fixed Singapore node while allowing domestic streaming domains to connect directly.
 
-1. Prerequisites: **Linux/OpenWrt + TUN/TUN+Mixed + Rule mode + DNS management** (max 128 device addresses; MAC binding requires **Persistent Device Anti-Leak** in [Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)).
+1. Prerequisites: **Linux/OpenWrt + TUN/TUN+Mixed + Rule mode + DNS management** (maximum 128 device addresses; MAC binding requires **Persistent Device Anti-Leak** under [Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)).
 2. Click **`+ Device Rule`**, enter the MAC or IP/CIDR, optionally add up to 256 domains to the **Direct Domain Allowlist**, and bind **1 fixed manual proxy node** (device DNS automatically follows that node).
-3. Save, then generate & save in [Config Generation](ConfigurationAndMonitoring.md) and click **Reload Configuration** on the Dashboard.
+3. Save, generate and save in [Config Generation](ConfigurationAndMonitoring.md), and click **Reload Configuration** on the Dashboard.
 
 ---
 
 ### Rule Subscriptions
 
-Subscribe to `auto`, `binary` (`.srs`), `source` (JSON), or `clash` (YAML) rule lists with scheduled sync, **Download via Proxy**, 1-click **Generate Reference Rule** on create, and converted JSON preview via **Manage**.
+Subscribe to `auto`, `binary` (`.srs`), `source` (JSON), or `clash` (YAML) rule lists with scheduled sync, **Download via Proxy**, 1-click **Generate Reference Rule** on creation, and converted JSON preview via **Manage**.
 
 ---
 
@@ -78,12 +78,12 @@ Subscribe to `auto`, `binary` (`.srs`), `source` (JSON), or `clash` (YAML) rule 
 
 | Field | Default | Purpose & Recommendation |
 | --- | --- | --- |
-| **Enable DNS Management** | Enabled | Keep enabled |
+| **Enable DNS Management** | Enabled | Keep enabled so the core manages domain resolution |
 | **Default Server (`final`)** | Auto / System | Fallback server for unmatched queries |
 | **Proxy DNS Final (`proxy_final`)** | `https://1.1.1.1/dns-query` | Remote DoH used through proxy for unmatched non-direct queries (prevents ISP DNS leaks) |
-| **IP Strategy** | `prefer_ipv4` | Keep `prefer_ipv4` unless you have native reliable IPv6 |
-| **Cache Capacity** | `4096` | DNS entry cache size |
-| `reverse_mapping` | Auto-on in `redir-host` | Maps IPs back to domains for accurate logs and rules |
+| **IP Strategy** | `prefer_ipv4` | Keep `prefer_ipv4` unless native reliable IPv6 is available |
+| **Cache Capacity** | `4096` | DNS entry cache capacity |
+| `reverse_mapping` | Auto-on in `redir-host` | Maps IPs back to domains for accurate logs and domain rules |
 
 ---
 
@@ -91,17 +91,17 @@ Subscribe to `auto`, `binary` (`.srs`), `source` (JSON), or `clash` (YAML) rule 
 
 | Comparison | **Real IP (`redir-host`, Default)** | **FakeIP** |
 | --- | --- | --- |
-| **How it works** | Queries upstream DNS and returns actual IPs. | Returns reserved `198.18.0.1/16` (IPv4) / `fc00::/18` (IPv6) fake IPs immediately and maps domains inside the core. |
-| **Pros** | Best everyday compatibility with LAN devices, Docker, NAS, and Ping. | Near-zero DNS latency and strict anti-leak even when apps ignore system proxy settings. |
-| **Caveat** | Some apps may cache local DNS briefly. | Must exclude router/LAN suffixes via **Real IP Exceptions** so local admin pages still load! |
+| **How it works** | Queries upstream DNS and returns actual IPs. | Returns reserved `198.18.0.1/16` (IPv4) / `fc00::/18` (IPv6) placeholder IPs immediately and maps domains internally. |
+| **Advantages** | Broadest compatibility with LAN devices, Docker, NAS, and Ping diagnostics. | Minimal DNS latency and strict anti-leak enforcement even if applications bypass system proxy settings. |
+| **Considerations** | Applications may briefly retain local OS DNS cache entries. | Router and LAN suffixes must be added to **Real IP Exceptions** so local management pages remain accessible. |
 
-### Recipe: Adding the 14-Suffix LAN Preset When Using FakeIP
+### Example: Adding the 14-Suffix LAN Preset When Using FakeIP
 
 ![Ackwrap Real IP Exception modal](../image/web-dns-exceptions.png)
 
-1. Ensure at least one non-FakeIP server (e.g. Ali DoH or `local`) is enabled under **DNS Servers**.
+1. Ensure at least one non-FakeIP server (such as Ali DoH or `local`) is enabled under **DNS Servers**.
 2. Click **Real IP exception** in the **DNS Mode** card.
-3. Click **Add Common Exception Preset** to exclude 14 local suffixes (`localhost`, `lan`, `local`, `miwifi.com`, `tplogin.cn`, `router.asus.com`, etc.) in one click.
+3. Click **Add Common Exception Preset** to exclude 14 local suffixes (`localhost`, `lan`, `local`, `miwifi.com`, `tplogin.cn`, `router.asus.com`, etc.) in one step.
 
 ---
 

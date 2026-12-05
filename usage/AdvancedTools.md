@@ -14,9 +14,9 @@ The collapsible **Advanced** sidebar group provides **Node Inbounds**, **AckTier
 
 > Light theme preview: [Light theme screenshot](../image/web-node-inbounds-light.png)
 
-**When to use**: Pin a specific CLI tool, script, or browser to **one fixed proxy node** on its own dedicated Mixed (HTTP+SOCKS5) port (default `127.0.0.1:18080`) without touching global routing rules.
-- Click **`+ Add Inbound`**, pick the target node, and set the listen IP/port (non-loopback listeners require full username/password auth).
-- Once enabled, click **Copy Link** on the row and point your client at it.
+**Use case**: Bind a specific CLI tool, script, or browser to **one fixed proxy node** on its own dedicated Mixed (HTTP+SOCKS5) port (default `127.0.0.1:18080`) without modifying global routing rules.
+- Click **`+ Add Inbound`**, select the target node, and configure the listen IP and port (non-loopback listeners require full username and password authentication).
+- Once enabled, click **Copy Link** on the row and configure your client to use that address.
 
 ---
 
@@ -28,8 +28,8 @@ The collapsible **Advanced** sidebar group provides **Node Inbounds**, **AckTier
 
 > Exposed in the **WebUI sidebar**; `sing-box` TUN automatically bypasses AckTier mesh interfaces and pools.
 
-- **Two interface modes**: **Shared TUN** (with sing-box) or **Standalone Interface**.
-- **Enrollment**: Click **Start Mesh**, enter the controller URL and **Auth Key** (or leave blank + upload an owner trust `.json` ≤ 64 KiB for a keyless join request).
+- **Interface modes**: **Shared TUN** (with sing-box) or **Standalone Interface**.
+- **Enrollment**: Click **Start Mesh**, enter the controller URL and **Auth Key** (or leave blank and upload an owner trust `.json` file up to 64 KiB for a keyless enrollment request).
 - **Center Management**: Authorized owners see Devices, Join Requests, ACL & Policy, Auth Keys, and Signed Publication. See [AckTier Mesh Guide](AckTier.md).
 
 ---
@@ -40,35 +40,35 @@ The collapsible **Advanced** sidebar group provides **Node Inbounds**, **AckTier
 
 > Light theme preview: [Light theme screenshot](../image/web-ssh-light.png)
 
-Includes a global **Hide IP** toggle in the header (masks full IPs across both WebUI and SSH MCP responses):
+Includes a global **Hide IP** privacy toggle in the header (masks full server addresses across both WebUI and SSH MCP responses):
 
 ### Hosts, Encrypted Credentials & TOFU Security
 - **Credentials Tab**: Stores passwords and private keys encrypted with `.ssh-secrets-key`.
-- **Connection Mode**: Choose **Direct** or **Via Node Inbound** (explicitly fails if the chosen exposure or core is down—never silently leaks your real IP by falling back to direct).
-- **TOFU Host Keys**: Prompts for SHA-256 fingerprint verification on first connect or key rotation before sending secrets.
+- **Connection Mode**: Select **Direct** or **Via Node Inbound** (explicitly fails if the chosen exposure or core is unavailable; never falls back silently to direct).
+- **TOFU Host Keys**: Prompts for SHA-256 fingerprint verification on first connect or key rotation before transmitting credentials.
 - **Encrypted Share / Import**: Share up to 100 hosts securely with a passphrase.
 
-### Recipe: 3-Step 1-Click sing-box Server Deploy on a Blank VPS
+### 3-Step 1-Click sing-box Server Deploy
 
-Click **`sing-box`** on any host row to deploy a server with zero manual shell commands:
-1. **Detect Environment**: Checks OS/arch and installs `sing-box` if missing.
-2. **Choose Protocol (7 supported protocols)**:
+Click **`sing-box`** on any host row to deploy a server with no manual shell setup:
+1. **Detect Environment**: Checks OS and architecture and installs `sing-box` if missing.
+2. **Configure Protocol (7 supported protocols)**:
 
-| Protocol | Default Port/Transport | When to Choose |
+| Protocol | Default Port / Transport | Recommended Scenario |
 | --- | --- | --- |
-| **`VLESS + REALITY`** | TCP / `443` (uTLS Chrome) | **Best with no domain**—zero TLS cert needed, strong anti-censorship |
-| **`Hysteria2`** | UDP / `443` (ACME + Salamander) | **High packet-loss / long-haul links**, ultra fast |
-| **`TUIC v5`** | UDP / `443` (ACME + BBR) | Modern QUIC low-latency multiplexing |
+| **`VLESS + REALITY`** | TCP / `443` (uTLS Chrome) | Recommended when no domain or TLS certificate is available |
+| **`Hysteria2`** | UDP / `443` (ACME + Salamander) | High packet-loss or high-latency long-haul links |
+| **`TUIC v5`** | UDP / `443` (ACME + BBR) | QUIC low-latency multiplexing |
 | **`AnyTLS`** | TCP / `443` (ACME) | Next-gen multiplexed TLS (requires sing-box ≥ 1.12) |
-| **`Trojan + TLS`** | TCP / `443` (ACME) | Classic domain + automatic ACME TLS |
-| **`VMess + WebSocket + TLS`** | TCP / `443` (ACME) | CDN / reverse-proxy friendly |
-| **`Shadowsocks 2022`** | TCP+UDP / `8388` (AES-128-GCM) | Lightweight, great for relays |
+| **`Trojan + TLS`** | TCP / `443` (ACME) | Standard domain + automatic ACME TLS |
+| **`VMess + WebSocket + TLS`** | TCP / `443` (ACME) | CDN or reverse-proxy fronting |
+| **`Shadowsocks 2022`** | TCP+UDP / `8388` (AES-128-GCM) | Lightweight relay and direct links |
 
-3. **Validate & Deploy**: Auto-generates UUIDs/keys/passwords, starts the server, and outputs ready-to-import share links & JSON for **Subscriptions → Local Import**.
+3. **Validate & Deploy**: Generates UUIDs, keys, and passwords automatically, starts the remote service, and outputs ready-to-import share links and JSON for **Subscriptions → Import Local Subscription**.
 
 ### Interactive Workbench & SSH MCP
 
-- **Workbench** (`/ssh-terminal/:hostId` browser tab or separate Desktop window): Left **SFTP File Manager** (upload, download, create, copy/cut/rename/delete, inline text editor) + Right **`xterm-256color` Terminal** + Bottom **Live Resource Monitor** (CPU, RAM, disk, Rx/Tx, uptime).
+- **Workbench** (`/ssh-terminal/:hostId` browser tab or separate Desktop window): Left **SFTP File Manager** (upload, download, create, copy/cut/rename/delete, inline text editor), right **`xterm-256color` Terminal**, and bottom **Live Resource Monitor** (CPU, RAM, disk, Rx/Tx, uptime).
 - **SSH MCP (`MCP Configuration` tab)**:
 
 ![Ackwrap SSH MCP configuration view](../image/web-ssh-mcp.png)

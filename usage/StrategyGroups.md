@@ -4,7 +4,7 @@
 
 # 4. Node Groups & Proxy Strategies
 
-Understand the clean 4-layer relationship between nodes, groups, rule strategies, and the Dashboard workbench:
+Ackwrap separates **Node Groups** (organizing nodes into collections) from **Proxy Strategies** (defining how each `proxy` routing rule selects from those collections):
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
     S2 --> W
 ```
 
-- **Node Groups** (`Nodes → Node Groups`) organize nodes into reusable buckets.
+- **Node Groups** live under **Nodes → Node Groups (`#node-groups`)**.
 - **Proxy Strategies** are bound **1:1** to custom `proxy` rules inside **Routing rules** (there is no separate Strategy Groups sidebar page).
 
 ---
@@ -32,36 +32,36 @@ flowchart LR
 
 ### Built-in Group & Smart Quick Setup
 - **`DIRECT`**: Read-only built-in group, always enabled.
-- **Smart Quick Setup**: Click **Smart Quick Setup** to automatically generate regional node groups (HK, JP, SG, US, DE, Auto Select, All Nodes)—best starting point for beginners.
+- **Smart Quick Setup**: Automatically generates regional node groups (HK, JP, SG, US, DE, Auto Select, All Nodes) for initial deployment.
 
 ### Custom Node Group Fields
 
 | Field | Purpose | Recommendation |
 | --- | --- | --- |
 | **Name** | Display label | e.g. `Japan Fast` |
-| **Type** | `Selector (Manual)` or `URLTest (Auto)` | Use `URLTest` for hands-off speed selection |
-| **Tolerance (ms)** | Minimum latency gain required before `URLTest` switches nodes | Keep default **`100` ms** to avoid jittery switching |
+| **Type** | `Selector (Manual)` or `URLTest (Auto)` | Use `URLTest` for automatic lowest-latency selection |
+| **Tolerance (ms)** | Minimum latency improvement required before `URLTest` switches nodes | Keep default **`100` ms** to prevent frequent switching on minor fluctuations |
 | **Fixed Manual Nodes** | Pin specific nodes manually | Leave empty if you want dynamic filters below to apply |
-| **Protocol / Subscription Filters** | Restrict allowed protocols or sources (empty = all) | Isolate specific providers or protocols like `hysteria2` |
+| **Protocol / Subscription Filters** | Restrict allowed protocols or sources (empty = all) | Isolate specific providers or protocols such as `hysteria2` |
 | **Include / Exclude Regex** | Go regex against node names | e.g. Include `JP\|Tokyo\|Osaka\|Japan` |
 
-> **Where are the test URL and interval configured?**  
-> All `URLTest` groups share the single **Connectivity Test** URL (`http://www.gstatic.com/generate_204`) and interval (`300s`) under [Settings → General](Settings.md#1-general-general).
+> **Shared Speed-Test Parameters**  
+> All `URLTest` groups use the single **Connectivity Test** URL (`http://www.gstatic.com/generate_204`) and interval (`300s`) configured under [Settings → General](Settings.md#1-general-general).
 
 ---
 
-## Two Practical Recipes
+## Configuration Examples
 
-### Recipe 1: Auto-Fastest "Japan Streaming" Node Group
-1. Go to **Nodes → Node Groups → `+ Add Node Group`**.
-2. Set Name `Japan Auto`, Type `URLTest (Auto)`, Tolerance `100`.
+### Example 1: Automatic "Japan Streaming" Node Group
+1. Navigate to **Nodes → Node Groups → `+ Add Node Group`**.
+2. Set Name to `Japan Auto`, Type to `URLTest (Auto)`, and Tolerance to `100`.
 3. Leave Fixed Nodes empty and set **Include Regex** to `JP|Tokyo|Osaka|Japan`.
-4. Save—any future Japanese nodes synced from subscriptions join automatically.
+4. Save. Any future Japanese nodes synced from subscriptions are included automatically.
 
-### Recipe 2: Rule-Bound Strategy with Region Switching + Optional `DIRECT`
+### Example 2: Rule-Bound Strategy with Region Switching and `DIRECT` Fallback
 1. Under **Routing rules**, edit (or create) your `OpenAI` rule (`proxy`) and click **Edit Strategy**.
-2. Set Switching Mode to `Selector`, Node Source to `Node Groups`, check `Japan` / `Singapore` / `US`, and check **Include `DIRECT`**.
-3. Save, then generate & save in [Config Generation](ConfigurationAndMonitoring.md) and click **Reload Configuration** on the Dashboard.
+2. Set Switching Mode to `Selector`, Node Source to `Node Groups`, select `Japan` / `Singapore` / `US`, and check **Include `DIRECT`**.
+3. Save, generate and save in [Config Generation](ConfigurationAndMonitoring.md), and click **Reload Configuration** on the Dashboard.
 
 ---
 

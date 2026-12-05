@@ -187,15 +187,15 @@ flowchart LR
 
 从 [Ackwrap 使用指南总目录](usage/UsageGuide.zh-CN.md) 开始，按模块分篇阅读（含配套截图）：
 
-- [1. 安装、首次打开与快速上手](usage/GettingStarted.zh-CN.md) — 四平台端口与数据目录、`service-token` 获取、7 步通网清单
+- [1. 安装、首次访问与快速配置](usage/GettingStarted.zh-CN.md) — 四平台端口与数据目录、`service-token` 获取、7 步初始配置流程
 - [2. 控制面板详解](usage/ControlPanel.zh-CN.md) — 核心控制、定时重启、Mixed 认证、代理/入站模式与内置策略组工作台
 - [3. 订阅管理与节点列表](usage/SubscriptionsAndNodes.zh-CN.md) — 远程订阅、本地导入、15 种协议、节点过滤、测速与路由追踪/出口 IP
 - [4. 节点分组与代理策略](usage/StrategyGroups.zh-CN.md) — 全球直连、智能快速配置、手动/自动测速策略
 - [5. 规则管理与 DNS 管理](usage/RulesAndDns.zh-CN.md) — 分流规则、WebUI 专属设备规则、Geo 查询、FakeIP 与真实 IP
 - [6. 配置生成与日志监控](usage/ConfigurationAndMonitoring.zh-CN.md) — 生成参数、9 大模块预校验、保存与重载闭环、核心/应用日志
 - [7. 设置中心](usage/Settings.zh-CN.md) — 测速、NTP、OpenWrt 防火墙防泄漏、流量排除、实验性功能、更新镜像与 MCP
-- [8. 高级功能与跨端差异](usage/AdvancedTools.zh-CN.md) — 节点入口、AckTier 组网、SSH 工作台与一键部署 sing-box、WebUI 与桌面端对比
-- [9. 常见问题与排错急救](usage/TroubleshootingAndMaintenance.zh-CN.md) — 常见排错、`network-repair` 急救与完整备份迁移
+- [8. 高级功能与平台差异](usage/AdvancedTools.zh-CN.md) — 节点入口、AckTier 组网、SSH 工作台与 sing-box 服务端部署、WebUI 与桌面端对比
+- [9. 常见问题与故障恢复](usage/TroubleshootingAndMaintenance.zh-CN.md) — 常见故障排查、`network-repair` 网络修复与完整备份迁移
 
 ### 集成
 
