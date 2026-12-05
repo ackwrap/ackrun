@@ -90,7 +90,7 @@ def build_native_backend(args: argparse.Namespace, output_dir: Path) -> None:
     )
     build_frontend()
     env = {**os.environ, "CGO_ENABLED": "0"}
-    if not args.skip_checks:
+    if args.checks:
         host_os, host_arch = subprocess.check_output(
             ["go", "env", "GOHOSTOS", "GOHOSTARCH"], env=env, text=True
         ).splitlines()
@@ -287,8 +287,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--arch", choices=tuple(toolchain.TARGETS), default="amd64")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--version", default="1.0.10")
-    parser.add_argument("--skip-checks", action="store_true")
-    return parser.parse_args()
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--checks", action="store_true", help="run backend build, test, and vet before packaging")
+    checks.add_argument("--skip-checks", dest="checks", action="store_false", help="skip backend checks")
+    parser.set_defaults(checks=None)
+    args = parser.parse_args()
+    if args.checks is None:
+        args.checks = args.target != "openwrt"
+    return args
 
 
 def main() -> None:
@@ -303,7 +309,7 @@ def main() -> None:
         work = Path(directory)
         env = toolchain.go_environment(work, args.arch)
         build_frontend()
-        if not args.skip_checks:
+        if args.checks:
             # The test binaries execute on the Linux x86_64 build host.
             check_env = env if args.arch == "amd64" else toolchain.go_environment(work, "amd64")
             run_checks(check_env)

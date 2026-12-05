@@ -10,8 +10,11 @@ and `acktier` submodules.
 ```sh
 git submodule update --init -- sing-box acktier
 python build.py --arch amd64
-python build.py --arch arm64 --skip-checks # after checks pass on the same source
+python build.py --arch arm64
 ```
+
+Local OpenWrt builds compile and package without running backend checks. Add
+`--checks` to run backend build, test, and vet before packaging.
 
 The build verifies the SHA-256 of the pinned OpenWrt musl toolchain before
 extracting it. Both architectures include NaiveProxy outbound via statically

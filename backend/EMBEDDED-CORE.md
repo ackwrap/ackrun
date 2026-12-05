@@ -95,8 +95,8 @@ Build local packages on x86_64 Linux with the [OpenWrt toolchain](../openwrt/REA
 `python build.py --target android --arch arm64` uses `ANDROID_NDK_HOME` and targets API 24 or later. `python build.py --target ios --arch arm64` uses Xcode and the iPhoneOS SDK. Both output a library and its C header. `AckwrapStartVPNBackend` accepts the private data directory and native VPN callbacks and returns the loopback endpoint, session token and version or an error. The native host authorizes the VPN before calling `AckwrapConnectVPN`. `AckwrapDisconnectVPN` stops the core; `AckwrapStop` also shuts down the management server and store. Release each returned string with `AckwrapFreeString`. The `AckwrapStart` compatibility entry point hosts Mixed without a system VPN. See [mobile builds](../mobile/README.md) for the installable native hosts.
 
 ```sh
-python build.py --arch amd64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive
-python build.py --arch arm64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive --skip-checks
+python build.py --arch amd64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive --checks
+python build.py --arch arm64 --version 0.0.0-embedded-naive --output-dir ./dist/embedded-naive
 ```
 
 `TestEmbeddedNaiveOpenWrt` runs with OpenWrt musl and NaiveProxy tags. It validates all inbound modes, runs Mixed against a local TLS/HTTP/2 peer, and checks that rejected credentials cannot reach the fixture after reload.

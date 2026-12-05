@@ -20,15 +20,15 @@ Read only the relevant entrypoints:
 
 - `python build.py` builds the OpenWrt binary and IPK on an x86_64 Linux build
   host. See [build prerequisites](../../../openwrt/README.md#build-locally).
-- Select `--arch amd64` (default) or `--arch arm64`. Checks execute the
-  OpenWrt-tagged backend build, tests and vet on the x86_64 build host;
-  the requested target is then linked and checked for a static ELF.
+- Select `--arch amd64` (default) or `--arch arm64`. Local OpenWrt builds
+  compile and package without running backend checks. `--checks` runs the
+  OpenWrt-tagged backend build, tests and vet on the x86_64 build host.
+  The target binary is always checked for a static ELF.
 - The frontend uses `npm ci` if dependencies are absent and `npm run build`
   embeds fresh assets into the backend. In a reused checkout, synchronize
   dependencies when the lockfile changed; do not rely on stale `node_modules`.
-- `--skip-checks` is appropriate only when the same source's backend tests and
-  vet already passed or a required CI dependency gates publication on them.
-  Target builds and frontend typechecking/build must still succeed.
+- Before releasing, run with `--checks` unless the same source has already
+  passed the checks or a required CI job gates publication on them.
 - OpenWrt outputs one IPK combining the Ackwrap daemon, LuCI and iStoreOS app metadata.
   Verify archive members, architecture, executable modes, version and expected
   binary names when packaging changes. Do not install on a router to test an archive.
