@@ -1,9 +1,12 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./image/hero-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="./image/hero-light.png">
-    <img src="./image/hero-dark.png" width="100%" alt="Ackwrap — one console for sing-box">
-  </picture>
+  <strong>English</strong> &middot; <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+<h1 align="center">Ackwrap</h1>
+
+<p align="center">
+  <strong>A local-first control plane for sing-box.</strong><br>
+  One console for subscriptions, nodes, policies, DNS, routes, and the running core — on OpenWrt, Windows, Linux, and macOS.
 </p>
 
 <p align="center">
@@ -28,6 +31,10 @@
   <a href="#how-it-works">How it works</a> &middot;
   <a href="#documentation">Documentation</a> &middot;
   <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <img src="./image/hero-devices.png" width="100%" alt="Ackwrap desktop and mobile apps">
 </p>
 
 Ackwrap turns remote subscriptions and local imports into a validated sing-box runtime. The Go service owns parsing, filtering, persistence, configuration generation, validation, and core control; the Vue console stays thin. Desktop builds pair the same service with a native Flutter window and platform service integration. The OpenWrt package bundles the service, LuCI entry, and procd integration in a single IPK.
