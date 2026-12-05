@@ -98,6 +98,9 @@ func waitServiceState(service *mgr.Service, desired svc.State) error {
 			return nil
 		}
 		if desired == svc.Running && status.State == svc.Stopped {
+			if status.ServiceSpecificExitCode == managedAddressInUseExitCode {
+				return errManagedAddressInUse
+			}
 			return fmt.Errorf("Ackwrap service failed to start (Windows exit %d, service exit %d)", status.Win32ExitCode, status.ServiceSpecificExitCode)
 		}
 		time.Sleep(250 * time.Millisecond)

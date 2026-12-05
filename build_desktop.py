@@ -63,6 +63,18 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
         for source, name in (("bin/amd64/wintun.dll", "wintun.dll"), ("LICENSE.txt", "Wintun-LICENSE.txt")):
             (work / name).write_bytes(archive.read("wintun/" + source))
 
+    license_notice = work / "Licenses.txt"
+    license_sections = [
+        ("Ackwrap — MIT License / MIT 许可证", ROOT / "LICENSE"),
+        ("sing-box — Upstream license notice / 上游许可声明", ROOT / "sing-box" / "LICENSE"),
+        ("Wintun — Driver license / 驱动许可", work / "Wintun-LICENSE.txt"),
+    ]
+    license_notice.write_text(
+        "\n\n".join(f"{title}\n\n{path.read_text(encoding='utf-8-sig').strip()}" for title, path in license_sections)
+        + "\n",
+        encoding="utf-8-sig",
+    )
+
     # Harvest the installed Flutter bundle, excluding CMake intermediates and
     # debug symbols from the Visual Studio output directory.
     bundle = work / "panel"
@@ -81,6 +93,7 @@ def package_windows(backend: Path, client: Path, work: Path, output: Path, versi
     run([
         str(compiler), "/Qp", f"/DVersion={version}", f"/DBackend={backend}",
         f"/DDriver={work}", f"/DPanel={bundle}", f"/DOutputDir={output}", f"/DChinese={chinese}",
+        f"/DLicenseNotice={license_notice}",
         str(PACKAGING / "windows/Ackwrap.iss"),
     ], ROOT)
 

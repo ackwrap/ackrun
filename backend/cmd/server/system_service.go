@@ -16,6 +16,11 @@ import (
 
 const managedListenAddr = "127.0.0.1:18080"
 
+// This exit code is also consumed by the Windows installer.
+const managedAddressInUseExitCode = 2
+
+var errManagedAddressInUse = fmt.Errorf("management address %s is already in use", managedListenAddr)
+
 func serviceDataDir() string {
 	switch runtime.GOOS {
 	case "windows":

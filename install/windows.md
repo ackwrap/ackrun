@@ -34,9 +34,11 @@ The installer is written to `dist\ackwrap_1.0.10_windows_amd64.exe`. The script 
 
 ## Install
 
-1. Run the installer as administrator.
-2. Accept or change the install directory (`C:\Program Files\Ackwrap` by default).
-3. Wait for the service to start.
+1. Open the installer and approve the Windows administrator prompt.
+2. Review and accept the licenses for Ackwrap and the bundled components.
+3. Choose whether to create a desktop shortcut and review the installation location.
+4. Click **Install**. Setup installs the panel and starts the background service.
+5. Choose whether to open Ackwrap from the completion page.
 
 The installer is not code-signed. Windows SmartScreen may ask you to confirm the publisher before running it.
 
@@ -91,5 +93,6 @@ The service data directory is kept so an upgrade or reinstall retains your data.
 ## Troubleshooting
 
 - Service does not start: check `service.log` in the service data directory.
+- Setup reports that `127.0.0.1:18080` is already in use: close the application using that port, then run Setup again.
 - Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and that the address is `http://127.0.0.1:18080`.
 - Token rejected: run `ackwrap.exe service-token` again after the service has started.

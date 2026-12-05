@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -75,6 +77,9 @@ func (handler *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeReq
 		case err := <-done:
 			if err != nil {
 				handler.logError("server stopped: %v", err)
+				if errors.Is(err, windows.WSAEADDRINUSE) {
+					return true, managedAddressInUseExitCode
+				}
 				return true, 1
 			}
 			return false, 0

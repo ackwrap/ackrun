@@ -99,6 +99,9 @@ func main() {
 	}
 	if err != nil {
 		log.Printf("server stopped: %v", err)
+		if errors.Is(err, errManagedAddressInUse) {
+			os.Exit(managedAddressInUseExitCode)
+		}
 		os.Exit(1)
 	}
 }
