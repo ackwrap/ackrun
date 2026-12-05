@@ -1,0 +1,95 @@
+# Install on Windows
+
+The Windows build installs three pieces:
+
+- `ackwrap.exe` — the Go service and embedded sing-box core
+- `wintun.dll` — the TUN driver used by the service
+- `Ackwrap` — the native Flutter control panel and tray
+
+The installer registers the service as **Ackwrap**, starts it, and adds a Start menu shortcut. The panel connects to `http://127.0.0.1:18080`.
+
+## Requirements
+
+- 64-bit Windows 10 or later.
+- Administrator rights for installation and uninstallation.
+- The Windows service runs as `LocalSystem`, so TUN does not require starting the panel as administrator.
+
+### Build requirements
+
+Build on Windows with:
+
+- Go and Python 3.10+ on `PATH`
+- Node.js 22 and npm
+- Flutter with the Visual Studio **Desktop development with C++** workload
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+
+Initialize the submodules and run:
+
+```powershell
+git submodule update --init -- sing-box acktier
+python build_desktop.py --target windows --arch amd64 --version 1.0.10
+```
+
+The installer is written to `dist\ackwrap_1.0.10_windows_amd64.exe`. The script also downloads Wintun 0.14.1 and verifies its SHA-256 before packaging.
+
+## Install
+
+1. Run the installer as administrator.
+2. Accept or change the install directory (`C:\Program Files\Ackwrap` by default).
+3. Wait for the service to start.
+
+The installer is not code-signed. Windows SmartScreen may ask you to confirm the publisher before running it.
+
+## First access
+
+Open **Start > Ackwrap**. The panel connects to `http://127.0.0.1:18080` and asks for the management token on first use.
+
+Read the token from the service data directory in an elevated PowerShell window:
+
+```powershell
+& "C:\Program Files\Ackwrap\ackwrap.exe" service-token
+```
+
+Paste it under **Settings > Connection Settings**. The token is kept in memory and is not written to the panel's configuration. You can also set `ACKWRAP_DESKTOP_URL` and `ACKWRAP_API_TOKEN` before launching the panel for initial connection settings.
+
+## Installed paths
+
+| Item | Path |
+|---|---|
+| Service binary | `C:\Program Files\Ackwrap\ackwrap.exe` |
+| Desktop panel | `C:\Program Files\Ackwrap\Panel\<version>\ackwrap_desktop.exe` |
+| Wintun driver | `C:\Program Files\Ackwrap\wintun.dll` |
+| Service data | `%SystemRoot%\System32\config\systemprofile\Ackwrap` |
+| Management token | `%SystemRoot%\System32\config\systemprofile\Ackwrap\management-token` |
+| Service log | `%SystemRoot%\System32\config\systemprofile\Ackwrap\service.log` |
+
+## Service management
+
+```powershell
+Get-Service Ackwrap
+Restart-Service Ackwrap   # elevated
+```
+
+Closing the panel hides it to the tray. Quitting from the tray leaves the service and core running. Use the control panel to stop the core; use the Windows service controls only when you need to restart the backend itself.
+
+## TUN and networking
+
+TUN mode uses the bundled Wintun driver through the `LocalSystem` service. No separate driver installation is required. Changing TUN interfaces or traffic exclusions requires stopping the core first.
+
+The service binds to loopback, so Windows Firewall does not need an inbound rule for the console. If you expose an additional listener from Ackwrap, restrict it to trusted networks.
+
+## Upgrade
+
+Run the newer installer over the existing installation. It stops the old service, replaces the service, panel, and driver, and starts the service again. Settings and subscriptions remain in the service data directory.
+
+## Uninstall
+
+Use **Settings > Apps > Installed apps > Ackwrap > Uninstall**, or **Control Panel > Programs and Features**. The uninstaller stops and removes the `Ackwrap` service.
+
+The service data directory is kept so an upgrade or reinstall retains your data. Remove `%SystemRoot%\System32\config\systemprofile\Ackwrap` manually only if you want to delete subscriptions, nodes, rules, and logs.
+
+## Troubleshooting
+
+- Service does not start: check `service.log` in the service data directory.
+- Panel cannot connect: confirm `Get-Service Ackwrap` reports `Running` and that the address is `http://127.0.0.1:18080`.
+- Token rejected: run `ackwrap.exe service-token` again after the service has started.

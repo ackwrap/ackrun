@@ -2,37 +2,33 @@
 
 ## Prerequisites
 
-- An OpenWrt device with fw4/nftables and TUN support.
-- Access to the Ackwrap web interface.
-- Access to GitHub Releases and your subscription URLs, or node definitions ready to import.
-- Administrative or root privileges and permission to create a TUN interface when using TUN mode.
-- An OpenWrt device configured as the LAN clients' default gateway and DNS server when using transparent proxying.
+- A supported platform: OpenWrt, Windows, Linux, or macOS.
+- Access to the Ackwrap console for your platform.
+- Access to GitHub Releases (or a local build), your subscription URLs, or node definitions ready to import.
+- The privileges required by your platform for the service, TUN, and firewall changes.
 
 The recommended minimum is one CPU core, 512 MB of RAM, and about 100 MB of free storage. Allow additional space for rule caches and Geo databases.
 
+Platform-specific requirements (nftables, TUN kernel modules, Wintun, launchd, and packaging tools) are in the [installation guides](../install/README.md).
+
 ## Install Ackwrap
 
-### OpenWrt
+Choose the guide for your platform:
 
-The Ackwrap IPK includes the web interface, backend, and sing-box core. Upload the IPK through LuCI or install it over SSH.
+- [OpenWrt](../install/openwrt.md) — install the IPK and open the console from LuCI.
+- [Windows](../install/windows.md) — run the installer and connect the desktop app.
+- [Linux](../install/linux.md) — install the deb or rpm and start the systemd unit.
+- [macOS](../install/macos.md) — install the pkg and open the app.
+
+Every package bundles the backend and the embedded sing-box core. You do not need a separate sing-box installation.
+
+### OpenWrt quick install
 
 ```sh
 opkg install ./ackwrap_<version>-1_<arch>.ipk
 ```
 
 In LuCI, open **Services > Ackwrap** to enable or disable the service, set its listen port, view or regenerate the API token, configure the data directory and logging, or select **Open Web Interface**.
-
-The default data directory is `/etc/ackwrap`. Keep its `ackwrap.db` database and its `config`, `rules`, and `geo` directories.
-
-The first installation generates an API token. Launching the web interface through LuCI authenticates the same-host session automatically. Keep the token out of the URL.
-
-Before using TUN for transparent proxying on OpenWrt, check these requirements.
-
-- `/dev/net/tun` exists.
-- OpenWrt uses fw4/nftables.
-- `kmod-nfnetlink-queue` and `kmod-nft-queue` match the running kernel.
-- IPv4 forwarding is enabled. Enable IPv6 forwarding if you proxy IPv6 traffic.
-- The management and proxy ports are restricted to trusted networks such as the LAN.
 
 ## First Access
 
@@ -56,4 +52,4 @@ To allow access from another device, use these settings.
 
 ## Next Steps
 
-Open the [Control Panel](ControlPanel.md) and generate the default configuration. The IPK already supplies sing-box.
+Open the [Control Panel](ControlPanel.md) and generate the default configuration. Every package supplies the embedded sing-box core.

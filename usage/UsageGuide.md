@@ -4,7 +4,14 @@ Use this guide to install, configure, operate, and maintain Ackwrap through its 
 
 ## Documentation
 
-- [Getting Started](GettingStarted.md) covers installation, first access, permissions, and secure remote access.
+### Install
+
+- [Platform overview](../install/README.md) covers artifacts, ports, data directories, and requirements.
+- [OpenWrt](../install/openwrt.md), [Windows](../install/windows.md), [Linux](../install/linux.md), and [macOS](../install/macos.md) cover installation, first access, service management, and uninstall.
+
+### Use
+
+- [Getting Started](GettingStarted.md) covers first access, permissions, and secure remote access.
 - [Control Panel](ControlPanel.md) covers package updates, core controls, and operating modes.
 - [Subscriptions and Nodes](SubscriptionsAndNodes.md) covers synchronization, manual imports, node filters, and latency tests.
 - [Strategy Groups](StrategyGroups.md) covers node groups, strategy groups, and automatic selection based on latency tests.
@@ -13,9 +20,15 @@ Use this guide to install, configure, operate, and maintain Ackwrap through its 
 - [Settings](Settings.md) covers connectivity testing, NTP, traffic exclusions, external dashboards, and updates.
 - [Troubleshooting and Maintenance](TroubleshootingAndMaintenance.md) covers common issues, backups, upgrades, and security.
 
+### Integrations
+
+- [Application MCP](Mcp.md) covers the built-in application control endpoint.
+- [SSH MCP](SshMcp.md) covers remote shell and file transfer tools.
+- [AckTier mesh networking](AckTier.md) covers enrollment, center delegation, and signed policy publication.
+
 ## What Ackwrap Does
 
-Ackwrap is a web management service with an embedded sing-box core. It manages subscriptions, nodes, routing rules, DNS, and the running core from one interface.
+Ackwrap is a local management service with an embedded sing-box core. It runs on OpenWrt, Windows, Linux, and macOS and manages subscriptions, nodes, routing rules, DNS, and the running core from one interface.
 
 - Install and update the web interface, backend, and embedded core together.
 - Add multiple proxy subscriptions and synchronize them manually or on a schedule.

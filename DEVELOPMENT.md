@@ -1,0 +1,151 @@
+# Development
+
+This page covers building Ackwrap from source, running it locally, packaging desktop installers, and producing OpenWrt releases.
+
+## Prerequisites
+
+| Tool | Version | Used for |
+|---|---|---|
+| Go | 1.27.4+ | Backend and embedded-core build |
+| Python | 3.10+ | Build scripts and `embedded-core.py` |
+| Node.js | 22 | Frontend build |
+| Flutter / Dart | 3.44.8 / 3.12.2 | Desktop app |
+| Clang / LLD | 20 | OpenWrt cross-compilation |
+| Git | current | Submodules and releases |
+
+Desktop packaging also needs the native toolchain:
+
+- **Windows:** Visual Studio **Desktop development with C++** workload and Inno Setup 6.
+- **Linux:** GTK 3 development headers, CMake, Ninja, pkg-config, `rpmbuild`, and `dpkg-deb`.
+- **macOS:** Xcode and command line tools (`pkgbuild`).
+
+Initialize the submodules once:
+
+```sh
+git submodule update --init -- sing-box acktier
+```
+
+## Validate
+
+Run the backend checks against the pinned patch stack from `backend/`:
+
+```sh
+cd backend
+python scripts/embedded-core.py build ./...
+python scripts/embedded-core.py test ./...
+python scripts/embedded-core.py vet ./...
+```
+
+Build the frontend from the repository root:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+`npm run build` runs `vue-tsc --noEmit` and writes the UI into `backend/internal/webui/dist/` for Go embedding.
+
+## Run locally
+
+Start the backend in one terminal:
+
+```sh
+cd backend
+ACKWRAP_LISTEN_ADDR=127.0.0.1:8080 python scripts/embedded-core.py run ./cmd/server
+```
+
+Start the Vite dev server in another:
+
+```sh
+cd frontend
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` and `/mcp` to port `8080`.
+
+To run the Flutter desktop panel against a development backend:
+
+```powershell
+# backend/
+$env:ACKWRAP_LISTEN_ADDR = "127.0.0.1:18080"
+$env:ACKWRAP_API_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+python scripts/embedded-core.py run ./cmd/server
+```
+
+```powershell
+# desktop/
+flutter pub get --enforce-lockfile
+flutter run -d windows
+```
+
+Enter the same token under **Settings > Connection Settings**, or set `ACKWRAP_DESKTOP_URL` and `ACKWRAP_API_TOKEN` before launching the panel.
+
+## Build desktop installers
+
+Run `build_desktop.py` on the target OS. It builds the frontend, the Go service, and the Flutter app, then packages them with the platform service definition.
+
+```sh
+python build_desktop.py --target windows --arch amd64 --version 1.0.10
+python build_desktop.py --target linux   --arch amd64 --version 1.0.10
+python build_desktop.py --target macos   --arch arm64 --version 1.0.10
+python build_desktop.py --target macos   --arch amd64 --version 1.0.10
+```
+
+Outputs are written to `dist/`:
+
+| Target | Artifact |
+|---|---|
+| Windows | `ackwrap_<version>_windows_amd64.exe` |
+| Linux | `ackwrap_<version>_linux_amd64.deb` and `.rpm` |
+| macOS | `ackwrap_<version>_macos_arm64.pkg` and `_amd64.pkg` |
+
+The Windows build downloads Wintun 0.14.1 and verifies its SHA-256. The macOS build verifies the app architecture with `lipo`.
+
+## Build OpenWrt packages
+
+OpenWrt builds run on an x86_64 Linux host (WSL works) with Clang 20, LLD 20, `curl`, `tar` with xz support, `sha256sum`, and `readelf`. See the [OpenWrt build notes](openwrt/README.md#build-locally) for the full list.
+
+```sh
+python build.py --arch amd64
+python build.py --arch arm64
+```
+
+The script downloads and verifies the pinned musl toolchain, cross-compiles the backend with the embedded core, and writes the IPK to `dist/`. Add `--checks` to run backend build, test, and vet before packaging.
+
+The IPK includes the web UI, backend, patched sing-box, UCI defaults, procd, LuCI, and iStoreOS metadata. It does not need a separate `sing-box` package or `libcronet.so`.
+
+## Release
+
+OpenWrt releases are produced by `.github/workflows/build-openwrt.yml`. The version must already have English release notes:
+
+```sh
+# .github/release-notes/<version>.md
+python build_release.py 1.0.11
+```
+
+The script triggers the workflow on `main`. The workflow builds `amd64` and `arm64`, validates the version and release notes, pushes the `v<version>` tag, and publishes the IPK and standalone binaries.
+
+Desktop installers are currently built from source per platform; the release workflow publishes OpenWrt artifacts only.
+
+## Project layout
+
+```text
+backend/          Go API, services, stores, parsers, and embedded UI
+frontend/         Vue 3 + TypeScript web console
+desktop/          Flutter desktop app and native runners
+mobile/           Optional Android and iOS VPN apps
+openwrt/          UCI, procd, LuCI, iStoreOS, and package files
+packaging/        Windows, Linux, and macOS installers and service files
+core/             Ackwrap's ordered sing-box patches
+sing-box/         Official sing-box source submodule
+acktier/          AckTier mesh networking submodule
+install/          Per-platform installation guides
+usage/            User guide and integration documentation
+image/            Screenshots used by the documentation
+```
+
+## Related documentation
+
+- [Embedded core](backend/EMBEDDED-CORE.md) — patch stack, validation, and distribution requirements
+- [Core patches](core/README.md) — ordered patches against upstream sing-box
+- [AckTier mesh](usage/AckTier.md) — center configuration, enrollment, and signed policy
