@@ -82,6 +82,9 @@ export function ackTierWorkbenchBridge(
       get policy() {
         return capabilities.policy;
       },
+      get trustedPair() {
+        return capabilities.trustedPair;
+      },
       saveTrust: supported,
       restart: supported && Boolean(hooks.restart),
       setPeerTransport: supported,
@@ -94,7 +97,8 @@ export function ackTierWorkbenchBridge(
             return await (hooks.saveTrust ?? saveAckTierTrust)(content);
           } catch (cause) {
             return {
-              error: cause instanceof Error ? cause.message : translate("请求失败"),
+              error:
+                cause instanceof Error ? cause.message : translate("请求失败"),
             };
           }
         }

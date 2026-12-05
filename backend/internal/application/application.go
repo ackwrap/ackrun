@@ -40,6 +40,7 @@ type Application struct {
 	routeRule              *service.RouteRuleService
 	proxyCollection        *service.ProxyCollectionService
 	sshHost                *service.SSHHostService
+	ackTierTrustedNode     *service.AckTierTrustedNodeService
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
 	stopProcdWatchdog      func()
@@ -179,8 +180,13 @@ func New(options Options) (*Application, error) {
 		logging.Error("acktier.center.config", "Could not configure center management: %v", centerErr)
 	}
 	api.RegisterAckTierCenterRoutes(router, ackTierCenter, centerErr, options.APIToken == "")
+	ackTierTrustedNode := service.NewAckTierTrustedNodeService(singboxSvc)
+	api.RegisterAckTierTrustedNodeRoutes(router, ackTierTrustedNode)
 	api.RegisterMCPRoutes(router, service.NewMCPService(db), options.APIToken)
 	if err := registerWebUI(router); err != nil {
+		if ackTierTrustedNode != nil {
+			ackTierTrustedNode.Close()
+		}
 		reconcileSvc.Close()
 		stopToolLogEvents()
 		<-toolLogEventsCompleted
@@ -202,6 +208,7 @@ func New(options Options) (*Application, error) {
 		routeRule:              routeRuleSvc,
 		proxyCollection:        proxyCollectionSvc,
 		sshHost:                sshHostSvc,
+		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
 	}, nil
@@ -228,6 +235,9 @@ func (app *Application) Start() error {
 	app.proxyCollection.StartScheduler()
 	app.runtime.StartTrafficRecording()
 	app.stopProcdWatchdog = app.singbox.StartProcdWatchdog()
+	if app.ackTierTrustedNode != nil {
+		app.ackTierTrustedNode.Start()
+	}
 	app.started = true
 	logging.Info("application.start", "backend schedulers started")
 	return nil
@@ -297,6 +307,9 @@ func (app *Application) PrepareShutdown() {
 		return
 	}
 	app.closed = true
+	if app.ackTierTrustedNode != nil {
+		app.ackTierTrustedNode.Close()
+	}
 	app.sshHost.Close()
 	if app.started {
 		app.stopProcdWatchdog()

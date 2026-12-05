@@ -8,6 +8,10 @@ import {
   type AckTierCenterNode,
 } from "@/services/acktierCenterApi";
 import { ackTierWorkbenchBridge } from "@/services/acktierWorkbench";
+import {
+  ackTierTrustedNodeBridge,
+  getAckTierTrustedNodeStatus,
+} from "@/services/acktierTrustedNode";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
 
 const props = defineProps<{
@@ -16,6 +20,8 @@ const props = defineProps<{
   onStatusChange?: () => void | Promise<void>;
 }>();
 const centerNodes = ref<AckTierCenterNode[] | null>(null);
+const trustedNodeSupported = ref(false);
+const trustedNodePaired = ref(false);
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
 
@@ -36,23 +42,41 @@ function bindClientRef(instance: Element | ComponentPublicInstance | null) {
 }
 
 const capabilities = {
-  get policy(): "host" | false {
-    return centerNodes.value === null ? false : "host";
+  get policy(): "host" | "trusted-node" | false {
+    if (trustedNodePaired.value) return "trusted-node";
+    if (centerNodes.value !== null) return "host";
+    return trustedNodeSupported.value ? "trusted-node" : false;
+  },
+  get trustedPair() {
+    return trustedNodeSupported.value;
   },
   advertiseRoutes: false,
   setExitNode: false,
 };
-const bridge = computed(() =>
-  ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
+const bridge = computed(() => ({
+  ...ackTierWorkbenchBridge(displayLanguage.value, capabilities, {
     deleteEnrollment: props.deleteEnrollment,
     restart: props.restartEnrollment,
     onStatusChange: props.onStatusChange,
   }),
-);
+  ...ackTierTrustedNodeBridge(displayLanguage.value, () => {
+    trustedNodePaired.value = true;
+  }),
+}));
 
-onMounted(async () => {
-  const center = await ackTierCenterApi.status().catch(() => null);
-  if (center?.status === "available") centerNodes.value = center.nodes;
+onMounted(() => {
+  void ackTierCenterApi
+    .status()
+    .then((center) => {
+      if (center.status === "available") centerNodes.value = center.nodes;
+    })
+    .catch(() => undefined);
+  void getAckTierTrustedNodeStatus()
+    .then((status) => {
+      trustedNodePaired.value = status.paired;
+      trustedNodeSupported.value = status.supported;
+    })
+    .catch(() => undefined);
 });
 </script>
 
@@ -67,10 +91,10 @@ onMounted(async () => {
     </div>
     <AckTierClient
       :ref="bindClientRef"
-      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}:${Boolean(restartEnrollment)}`"
+      :key="`${displayLanguage}:${Boolean(deleteEnrollment)}:${Boolean(restartEnrollment)}:${trustedNodeSupported}`"
       :bridge="bridge"
     >
-      <template #policy>
+      <template v-if="capabilities.policy === 'host'" #policy>
         <AckTierCenterPanel
           v-if="centerNodes !== null"
           :initial-nodes="centerNodes"

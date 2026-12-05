@@ -108,13 +108,16 @@ func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences
 	if cfg.RelayMaxMbps == 0 {
 		cfg.RelayMaxMbps = preferences.RelayMaxMbps
 	}
-	if cfg.OwnerTrustFile == "" && cfg.EnrollmentTrust == "" {
-		if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
-			cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
-		}
-	}
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
+	}
+	if cfg.OwnerTrustFile == "" && cfg.EnrollmentTrust == "" {
+		cfg.OwnerTrustFile = pairedAckTierTrustFile(svc.paths, cfg.ServerURL)
+		if cfg.OwnerTrustFile == "" {
+			if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
+				cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
+			}
+		}
 	}
 	if preferences.TransportListeners == nil && cfg.UDPListen != "" {
 		preferences.UDPListen = cfg.UDPListen

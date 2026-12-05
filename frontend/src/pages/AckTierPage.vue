@@ -69,13 +69,15 @@ const feedback = computed(
 
 async function runAction(
   action: Action,
-  request: () => Promise<AckTierStatus>,
+  request: () => Promise<AckTierStatus | undefined>,
 ) {
   if (pending.value) return;
   pending.value = action;
   requestError.value = "";
   try {
-    status.value = await request();
+    const next = await request();
+    if (!next) return;
+    status.value = next;
     if (action === "start") startDialog.value?.close();
     if (action !== "refresh") void nextTick(() => statusRegion.value?.focus());
   } catch (cause) {
@@ -111,19 +113,24 @@ function openStartDialog() {
   requestError.value = "";
   dialog.showModal();
   startDialogOpen.value = true;
-  const initialURL = serverURL.value;
-  if (status.value?.awaiting_authorization && initialURL) return;
-  void getAckTierPreferences()
-    .then((preferences) => {
-      if (
-        dialog.open &&
-        serverURL.value === initialURL &&
-        preferences.server_url
-      ) {
-        serverURL.value = preferences.server_url;
-      }
-    })
-    .catch(() => undefined);
+}
+
+async function startWithSavedSettings() {
+  if (pending.value || !canStart.value) return;
+  let needsConfiguration = false;
+  await runAction("start", async () => {
+    const preferences = await getAckTierPreferences();
+    const pendingServer = status.value?.awaiting_authorization
+      ? serverURL.value.trim()
+      : "";
+    serverURL.value = pendingServer || preferences.server_url.trim();
+    if (!serverURL.value) {
+      needsConfiguration = true;
+      return;
+    }
+    return advancedApi.startAckTier({ server_url: serverURL.value });
+  });
+  if (needsConfiguration) openStartDialog();
 }
 
 function clearStartDialog() {
@@ -139,10 +146,8 @@ function start() {
     if (trustFile && (!trustFile.size || trustFile.size > 64 * 1024)) {
       throw new Error(translate("所有者信任文件不能为空或超过 64 KiB。"));
     }
-    const preferences = await getAckTierPreferences();
     return advancedApi.startAckTier({
       server_url: serverURL.value.trim(),
-      hostname: preferences.hostname || undefined,
       auth_key: authKey.value.trim() || undefined,
       enrollment_trust: trustFile ? await trustFile.text() : undefined,
     });
@@ -307,9 +312,9 @@ onUnmounted(() => clearInterval(statusTimer));
               v-if="canStart"
               size="sm"
               variant="primary"
-              aria-haspopup="dialog"
               :disabled="pending !== null"
-              @click="openStartDialog"
+              :loading="pending === 'start'"
+              @click="startWithSavedSettings"
             >
               <template #icon><Play :size="13" aria-hidden="true" /></template>
               {{ translate("启动组网") }}
@@ -325,13 +330,23 @@ onUnmounted(() => clearInterval(statusTimer));
         >
           {{ translate("授权发布后请重试启动组网。") }}
         </p>
-        <p
+        <div
           v-if="feedback && !startDialogOpen"
-          role="alert"
-          class="border-t border-[var(--border-divider)] px-1 pt-2 break-words text-xs text-[var(--color-error)]"
+          class="flex flex-wrap items-center gap-2 border-t border-[var(--border-divider)] px-1 pt-2"
         >
-          {{ feedback }}
-        </p>
+          <p role="alert" class="break-words text-xs text-[var(--color-error)]">
+            {{ feedback }}
+          </p>
+          <Button
+            v-if="canStart"
+            size="sm"
+            aria-haspopup="dialog"
+            :disabled="pending !== null"
+            @click="openStartDialog"
+          >
+            {{ translate("启动组网参数") }}
+          </Button>
+        </div>
       </template>
     </AckTierWorkbench>
 
