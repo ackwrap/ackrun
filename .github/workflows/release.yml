@@ -143,7 +143,10 @@ jobs:
       - name: Test desktop controls
         if: runner.os == 'Linux'
         working-directory: desktop
-        run: flutter test
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter test --no-pub
       - name: Build installer
         shell: bash
         run: python build_desktop.py --target "$TARGET" --arch "$ARCH" --version "$VERSION"
