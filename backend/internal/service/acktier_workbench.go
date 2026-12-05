@@ -49,9 +49,7 @@ func (svc *SingboxService) AckTierPreferences() (acktier.Preferences, error) {
 	if err != nil {
 		return preferences, err
 	}
-	if preferences.ServerURL == "" && svc.ackTier != nil {
-		preferences.ServerURL = svc.ackTier.ActiveServerURL()
-	}
+	preferences.ServerURL = svc.ackTierDefaultServerURL(preferences.ServerURL)
 	preferences.EnableUPnP = boolPtr(preferences.UPnPEnabled())
 	preferences.EnableLANDiscovery = boolPtr(preferences.LANDiscoveryEnabled())
 	preferences.RelayMode = preferences.EffectiveRelayMode()
@@ -59,6 +57,18 @@ func (svc *SingboxService) AckTierPreferences() (acktier.Preferences, error) {
 		preferences.OwnerTrustConfigured = true
 	}
 	return preferences, nil
+}
+
+func (svc *SingboxService) ackTierDefaultServerURL(saved string) string {
+	if saved != "" {
+		return saved
+	}
+	if svc.ackTier != nil {
+		if active := svc.ackTier.ActiveServerURL(); active != "" {
+			return active
+		}
+	}
+	return pairedAckTierCenter(svc.paths)
 }
 
 func (svc *SingboxService) readStoredAckTierPreferences() (acktier.Preferences, error) {

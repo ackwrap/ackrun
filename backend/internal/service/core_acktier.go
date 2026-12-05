@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/ackwrap/acktier/pkg/trustednode"
 	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/sagernet/sing-box/option"
 
@@ -38,10 +41,14 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 	if err != nil {
 		return svc.AckTierStatus(), errors.New("Could not read AckTier preferences")
 	}
-	if err := svc.prepareAckTierConfig(&cfg, preferences); err != nil {
+	if strings.TrimSpace(cfg.ServerURL) == "" {
+		cfg.ServerURL = svc.ackTierDefaultServerURL(preferences.ServerURL)
+	}
+	enrollLocal, err := svc.prepareAckTierConfig(&cfg, preferences)
+	if err != nil {
 		return svc.AckTierStatus(), err
 	}
-	status, err := svc.ackTier.Start(ctx, cfg)
+	status, err := svc.startAckTierSession(ctx, cfg, enrollLocal)
 	if err == nil && preferences.ServerURL == "" {
 		if serverURL := svc.ackTier.ActiveServerURL(); serverURL != "" {
 			preferences.ServerURL = serverURL
@@ -72,7 +79,8 @@ func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, 
 		return svc.AckTierStatus(), ErrAckTierServerRequired
 	}
 	cfg := acktier.Config{ServerURL: serverURL}
-	if err := svc.prepareAckTierConfig(&cfg, preferences); err != nil {
+	enrollLocal, err := svc.prepareAckTierConfig(&cfg, preferences)
+	if err != nil {
 		return svc.AckTierStatus(), err
 	}
 	if err := ctx.Err(); err != nil {
@@ -81,10 +89,19 @@ func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, 
 	if err := svc.stopAckTier(); err != nil {
 		return svc.AckTierStatus(), err
 	}
+	return svc.startAckTierSession(ctx, cfg, enrollLocal)
+}
+
+func (svc *SingboxService) startAckTierSession(ctx context.Context, cfg acktier.Config, enrollLocal bool) (acktier.Status, error) {
+	if enrollLocal && svc.ackTier.ActiveServerURL() == "" {
+		if err := svc.enrollLocalTrustedAckTier(ctx, cfg); err != nil {
+			return svc.AckTierStatus(), err
+		}
+	}
 	return svc.ackTier.Start(ctx, cfg)
 }
 
-func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences acktier.Preferences) error {
+func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences acktier.Preferences) (enrollLocal bool, err error) {
 	if cfg.Hostname == "" {
 		cfg.Hostname = preferences.Hostname
 	}
@@ -109,14 +126,14 @@ func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences
 		cfg.RelayMaxMbps = preferences.RelayMaxMbps
 	}
 	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
+		return false, fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
 	}
 	if cfg.OwnerTrustFile == "" && cfg.EnrollmentTrust == "" {
-		cfg.OwnerTrustFile = pairedAckTierTrustFile(svc.paths, cfg.ServerURL)
-		if cfg.OwnerTrustFile == "" {
-			if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
-				cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
-			}
+		if cfg.ServerURL == pairedAckTierCenter(svc.paths) {
+			cfg.OwnerTrustFile = filepath.Join(svc.paths.AckTierTrustedNodeDir(), trustednode.TrustFile)
+			enrollLocal = cfg.AuthKey == ""
+		} else if _, err := os.Stat(svc.paths.AckTierOwnerTrustPath()); err == nil {
+			cfg.OwnerTrustFile = svc.paths.AckTierOwnerTrustPath()
 		}
 	}
 	if preferences.TransportListeners == nil && cfg.UDPListen != "" {
@@ -124,10 +141,10 @@ func (svc *SingboxService) prepareAckTierConfig(cfg *acktier.Config, preferences
 	}
 	listeners := preferences.Listeners()
 	if err := listeners.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
+		return false, fmt.Errorf("%w: %w", ErrInvalidAckTierConfig, err)
 	}
 	cfg.TransportListeners = &listeners
-	return nil
+	return enrollLocal, nil
 }
 
 func (svc *SingboxService) StopAckTier() error {

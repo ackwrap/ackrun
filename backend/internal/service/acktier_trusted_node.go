@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +22,7 @@ var (
 	ErrAckTierTrustedNotPaired = errors.New("Pair this device as a trusted node first")
 	ErrAckTierTrustedPaired    = errors.New("This trusted node is already paired")
 	ErrAckTierTrustedInput     = errors.New("Invalid trusted node settings")
+	errAckTierTrustedLocalJoin = errors.New("Could not enroll this router with the paired AckTier center. Check the center connection and active signed policy, then retry")
 )
 
 // AckTierTrustedNodeService owns the policy signer independently of the local
@@ -54,13 +54,28 @@ func (svc *AckTierTrustedNodeService) Status() (trustednode.Status, error) {
 	return status, err
 }
 
-func pairedAckTierTrustFile(p *paths.Paths, serverURL string) string {
-	dir := p.AckTierTrustedNodeDir()
-	status, err := trustednode.Inspect(dir)
-	if err == nil && status.Paired && status.CenterURL == serverURL {
-		return filepath.Join(dir, trustednode.TrustFile)
+func pairedAckTierCenter(p *paths.Paths) string {
+	status, err := trustednode.Inspect(p.AckTierTrustedNodeDir())
+	if err == nil && status.Paired {
+		return status.CenterURL
 	}
 	return ""
+}
+
+func (svc *SingboxService) enrollLocalTrustedAckTier(ctx context.Context, cfg acktier.Config) error {
+	dir := svc.paths.AckTierTrustedNodeDir()
+	joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cc, err := trustednode.NewClient(dir, cfg.ServerURL, cfg.TLSCAFile)
+	if err == nil {
+		err = trustednode.JoinLocal(joinCtx, cc, dir, svc.paths.AckTierStatePath(), cfg.ServerURL, cfg.TLSCAFile, true)
+	}
+	if err != nil {
+		logging.Error("acktier.trusted_node", "%s", errAckTierTrustedLocalJoin)
+		return errAckTierTrustedLocalJoin
+	}
+	logging.Info("acktier.trusted_node", "Verified this router's enrollment with the paired AckTier center")
+	return nil
 }
 
 func (svc *AckTierTrustedNodeService) Start() {
