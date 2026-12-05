@@ -34,10 +34,8 @@
 </p>
 
 <p align="center">
-  <img src="./image/hero-macos.png" width="100%" alt="Ackwrap running on macOS">
+  <img src="./image/desktop.png" width="100%" alt="Ackwrap desktop app">
 </p>
-
-<p align="center"><sub>macOS mockup · real app UI · synthetic data · MacBook Air is a trademark of Apple Inc.</sub></p>
 
 Ackwrap turns remote subscriptions and local imports into a validated sing-box runtime. The Go service owns parsing, filtering, persistence, configuration generation, validation, and core control; the Vue console stays thin. Desktop builds pair the same service with a native Flutter window and platform service integration. The OpenWrt package bundles the service, LuCI entry, and procd integration in a single IPK.
 
