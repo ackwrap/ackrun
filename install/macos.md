@@ -36,7 +36,7 @@ The script verifies the app's architecture with `lipo` and runs `codesign --veri
 sudo installer -pkg ackwrap_1.0.10_macos_arm64.pkg -target /
 ```
 
-The preinstall script requires the startup volume. The postinstall script enables and loads `com.ackwrap.service`, then waits for an authenticated response before reporting success.
+The preinstall script requires the startup volume. The postinstall script enables and loads `com.ackwrap.service`, then checks that the service owns the management listener and rejects requests without a token.
 
 If Gatekeeper blocks an unsigned package, open **System Settings > Privacy & Security**, review the blocked item, and choose **Open Anyway**. Only do this for a package you built yourself or obtained from a source you trust.
 

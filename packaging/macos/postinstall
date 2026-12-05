@@ -33,17 +33,14 @@ launchctl bootstrap system /Library/LaunchDaemons/com.ackwrap.service.plist
 
 attempt=0
 while [ "$attempt" -lt 30 ]; do
-  token=$(/Library/Ackwrap/ackwrap service-token 2>/dev/null) || token=
-  case "$token" in
-    ''|*[!0-9a-fA-F]*) ;;
-    *)
-      if printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        curl --config - --noproxy '*' --silent --fail --output /dev/null --max-time 2 \
-          http://127.0.0.1:18080/api/v1/runtime; then
-        exit 0
-      fi
-      ;;
-  esac
+  pid=$(launchctl print system/com.ackwrap.service 2>/dev/null |
+    awk '$1 == "pid" && $2 == "=" && $3 ~ /^[1-9][0-9]*$/ { print $3; exit }')
+  if [ -n "$pid" ] &&
+    lsof -nP -a -p "$pid" -iTCP:18080 -sTCP:LISTEN >/dev/null 2>&1 &&
+    [ "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' \
+      --max-time 2 http://127.0.0.1:18080/api/v1/runtime)" = 401 ]; then
+    exit 0
+  fi
   attempt=$((attempt + 1))
   sleep 1
 done
