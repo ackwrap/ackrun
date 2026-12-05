@@ -21,8 +21,10 @@ Future<void> main(List<String> arguments) async {
   );
   final endpoint = Platform.environment['ACKWRAP_DESKTOP_URL']?.trim();
   final managed =
+      (Platform.isMacOS &&
+          const bool.fromEnvironment('ACKWRAP_PACKAGED_MACOS')) ||
       (Platform.isWindows || Platform.isLinux) &&
-      arguments.contains('--managed-service');
+          arguments.contains('--managed-service');
   final automatic = managed && (endpoint == null || endpoint.isEmpty);
   runApp(
     AckwrapDesktopApp(

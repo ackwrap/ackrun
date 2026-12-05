@@ -5,13 +5,23 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"runtime"
 )
 
 func runSystemService(ctx context.Context) error {
-	if runtime.GOOS == "linux" && os.Getenv("RUNTIME_DIRECTORY") == linuxPanelRuntimeDir {
-		return startManagedBackend(ctx, managedListenAddr, publishUnixPanelConnection)
+	dir := ""
+	switch {
+	case runtime.GOOS == "linux" && os.Getenv("RUNTIME_DIRECTORY") == linuxPanelRuntimeDir:
+		dir = linuxPanelRuntimeDir
+	case runtime.GOOS == "darwin" && os.Getenv("ACKWRAP_MACOS_PANEL_DIRECTORY") == macOSPanelConnectionDir:
+		dir = macOSPanelConnectionDir
+	}
+	if dir != "" {
+		return startManagedBackend(ctx, managedListenAddr, func(address net.Addr) error {
+			return publishUnixPanelConnection(dir, address)
+		})
 	}
 	return startManagedBackend(ctx, managedListenAddr, nil)
 }

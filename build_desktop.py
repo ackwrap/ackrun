@@ -36,7 +36,10 @@ def build_client(target: str, arch: str, version: str) -> Path:
     if not flutter:
         raise RuntimeError("Flutter was not found in PATH")
     run([flutter, "pub", "get"], DESKTOP)
-    run([flutter, "build", target, "--release", "--no-pub", "--build-name", version], DESKTOP)
+    command = [flutter, "build", target, "--release", "--no-pub", "--build-name", version]
+    if target == "macos":
+        command.append("--dart-define=ACKWRAP_PACKAGED_MACOS=true")
+    run(command, DESKTOP)
     if target == "macos":
         app = DESKTOP / "build/macos/Build/Products/Release/Ackwrap.app"
         cpu = "arm64" if arch == "arm64" else "x86_64"

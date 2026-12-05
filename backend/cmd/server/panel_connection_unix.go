@@ -13,22 +13,23 @@ import (
 )
 
 const linuxPanelRuntimeDir = "/run/ackwrap-panel"
+const macOSPanelConnectionDir = "/Library/Ackwrap/PanelConnections"
 
-func publishUnixPanelConnection(address net.Addr) error {
+func publishUnixPanelConnection(dir string, address net.Addr) error {
 	tcp, ok := address.(*net.TCPAddr)
 	if !ok || !tcp.IP.IsLoopback() || tcp.Port <= 0 || tcp.Port > 65535 {
-		return errors.New("invalid Linux panel management address")
+		return errors.New("invalid panel management address")
 	}
 	accounts, err := os.ReadDir(filepath.Join(serviceDataDir(), "panel-accounts"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read Linux panel authorization list: %w", err)
+		return fmt.Errorf("read panel authorization list: %w", err)
 	}
 	token, err := readServiceToken(filepath.Join(serviceDataDir(), "management-token"))
 	if err != nil {
-		return fmt.Errorf("read the Linux panel management credential: %w", err)
+		return fmt.Errorf("read the panel management credential: %w", err)
 	}
 	connection := panelConnection{PID: os.Getpid(), Port: tcp.Port, Token: token}
 	for _, account := range accounts {
@@ -36,8 +37,8 @@ func publishUnixPanelConnection(address net.Addr) error {
 		if err != nil || uid <= 0 || strconv.Itoa(uid) != account.Name() || !account.Type().IsRegular() {
 			continue
 		}
-		if err := writeUnixPanelConnection(linuxPanelRuntimeDir, uid, connection); err != nil {
-			return fmt.Errorf("publish Linux panel connection: %w", err)
+		if err := writeUnixPanelConnection(dir, uid, connection); err != nil {
+			return fmt.Errorf("publish panel connection: %w", err)
 		}
 	}
 	return nil
