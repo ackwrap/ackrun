@@ -34,8 +34,10 @@
 </p>
 
 <p align="center">
-  <img src="./image/hero-devices.png" width="100%" alt="Ackwrap desktop and mobile apps">
+  <img src="./image/hero-devices.png" width="100%" alt="Ackwrap desktop app and compact console">
 </p>
+
+<p align="center"><sub>Device mockup · real app UI · synthetic data</sub></p>
 
 Ackwrap turns remote subscriptions and local imports into a validated sing-box runtime. The Go service owns parsing, filtering, persistence, configuration generation, validation, and core control; the Vue console stays thin. Desktop builds pair the same service with a native Flutter window and platform service integration. The OpenWrt package bundles the service, LuCI entry, and procd integration in a single IPK.
 
