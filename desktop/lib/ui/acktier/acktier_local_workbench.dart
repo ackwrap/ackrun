@@ -461,6 +461,44 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
     ],
   );
 
+  Widget? _peerRoles(AckTierPeer peer, AckTierOverview overview) {
+    const defaultRoutes = {'0.0.0.0/0', '::/0'};
+    final subnets = peer.approvedRoutes.where(
+      (route) => !defaultRoutes.contains(route),
+    );
+    final selectedExit =
+        overview.exitNode.isNotEmpty &&
+        [peer.name, peer.ipv4, peer.ipv6, peer.nodePublicKey].contains(
+          overview.exitNode,
+        );
+    final activeExit = overview.exitNodeState == 'reachable';
+    final tags = <Widget>[
+      if (selectedExit)
+        AckwrapStatusPill(
+          label: activeExit
+              ? strings.ackTierTagActiveExit
+              : strings.ackTierTagSelectedExit,
+          highlight: activeExit,
+        )
+      else if (peer.approvedRoutes.any(defaultRoutes.contains))
+        AckwrapStatusPill(label: strings.ackTierTagExitCapable),
+      if (peer.canRelay)
+        AckwrapStatusPill(label: strings.ackTierTagCanRelay, highlight: true),
+      if (subnets.isNotEmpty)
+        Tooltip(
+          message: subnets.join(', '),
+          child: AckwrapStatusPill(label: strings.ackTierTagSubnet),
+        ),
+    ];
+    if (tags.isEmpty) return null;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
+      children: [Text('${strings.ackTierTags}:'), ...tags],
+    );
+  }
+
   Widget _buildPeersTab(BuildContext context) {
     final overview = _overview;
     final theme = Theme.of(context);
@@ -514,6 +552,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                         if (peer.ipv4.isNotEmpty) SelectableText(peer.ipv4),
                       ],
                     ),
+                    if (_peerRoles(peer, overview) case final roles?) roles,
                     Text(
                       [
                         if (peer.activePath.isNotEmpty) peer.activePath,
@@ -529,7 +568,12 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                         else if (peer.meshHops.isNotEmpty)
                           peer.meshHops.replaceAll('->', ' → '),
                         if (peer.online)
-                          '${peer.rttMillis.toStringAsFixed(1)} ms · ${(peer.lossRate * 100).toStringAsFixed(1)}%',
+                          if (peer.rttMillis.isFinite && peer.rttMillis > 0)
+                            '${peer.rttMillis.toStringAsFixed(1)} ms'
+                          else
+                            '—',
+                        if (peer.online)
+                          '${(peer.lossRate * 100).toStringAsFixed(1)}%',
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),

@@ -295,6 +295,12 @@ void main() {
           _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
         await _wait(tester, find.text('fixture-peer'));
+        expect(find.text(strings.ackTierTagCanRelay), findsOneWidget);
+        expect(find.text(strings.ackTierTagExitCapable), findsOneWidget);
+        expect(find.text(strings.ackTierTagSelectedExit), findsOneWidget);
+        expect(find.text(strings.ackTierTagActiveExit), findsNothing);
+        expect(find.byTooltip('192.0.2.0/24'), findsOneWidget);
+        expect(find.textContaining('12.4 ms'), findsOneWidget);
 
         final relayDropdown = find.byKey(const ValueKey('peer-relay-fixture-peer'));
         await _tap(tester, relayDropdown);
@@ -307,6 +313,10 @@ void main() {
         );
         await _wait(tester, find.textContaining('—UDP→ fixture-relay —TCP→ fixture-peer'));
         expect(fixture.lastPeerRelay, 'pk-fixture-relay');
+        expect(find.text(strings.ackTierTagActiveExit), findsOneWidget);
+        expect(find.text(strings.ackTierTagSelectedExit), findsNothing);
+        expect(find.textContaining('— · 0.0%'), findsWidgets);
+        expect(find.textContaining('0.0 ms'), findsNothing);
         await _tap(tester, relayDropdown);
         await _tap(tester, find.text(strings.automatic).last);
         await _wait(tester, find.textContaining('—UDP→ fixture-peer'));
@@ -475,6 +485,8 @@ class _Fixture {
             'selfName': 'desktop-node',
             'ipv4': '10.77.0.1',
             'tunName': 'acktier',
+            'exitNode': '10.77.0.3',
+            'exitNodeState': lastPeerRelay == 'auto' ? 'connecting' : 'reachable',
             'activeProtocols': {'udp': '0.0.0.0:41234'},
             'peers': [
               {
@@ -482,9 +494,10 @@ class _Fixture {
                 'nodePublicKey': 'pk-fixture-peer',
                 'ipv4': '10.77.0.2',
                 'online': true,
+                'approvedRoutes': ['::/0', '192.0.2.0/24'],
                 'peerTransport': lastPeerTransport.isEmpty ? 'udp' : lastPeerTransport,
                 'peerRelay': lastPeerRelay,
-                'activePath': 'direct',
+                'activePath': lastPeerRelay == 'auto' ? 'direct-udp' : 'peer-relay',
                 'pathHops': [
                   if (lastPeerRelay == 'auto')
                     {'from': 'desktop-node', 'to': 'fixture-peer', 'protocol': 'udp'}
@@ -493,7 +506,7 @@ class _Fixture {
                     {'from': 'fixture-relay', 'to': 'fixture-peer', 'protocol': 'tcp'},
                   ],
                 ],
-                'rttMillis': 12.4,
+                'rttMillis': lastPeerRelay == 'auto' ? 12.4 : 0,
                 'lossRate': 0.0,
                 'rxBytes': 1024,
                 'txBytes': 2048,
