@@ -24,6 +24,7 @@ func (m *Manager) Overview() Overview {
 	if !status.NetworkAuthorized || status.NetworkError != "" {
 		return Overview{DaemonRunning: true, SelfHostname: m.session.hostname, Status: &client.StatusResponse{
 			State: "WaitingForControl", TUNName: status.TUNName,
+			ControlMapPath: status.ControlMapPath, ControlViaRelay: status.ControlViaRelay,
 		}}
 	}
 	// The cockpit needs mesh telemetry, not underlay endpoints or the SDK's

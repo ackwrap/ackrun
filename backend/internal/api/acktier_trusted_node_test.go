@@ -48,6 +48,7 @@ func TestAckTierTrustedNodeReportsPairingAvailabilityWithoutGrantingAccess(t *te
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/acktier/trusted-node"},
 		{http.MethodPost, "/api/v1/acktier/trusted-node/pair"},
+		{http.MethodDelete, "/api/v1/acktier/trusted-node/requests/" + strings.Repeat("1", 64)},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, "http://router.test"+tc.path, nil)

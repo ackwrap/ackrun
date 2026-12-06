@@ -22,6 +22,7 @@ func RegisterAckTierTrustedNodeRoutes(r *gin.Engine, node *service.AckTierTruste
 	group.POST("/members/prepare", h.PrepareMember)
 	group.POST("/renew", h.Renew)
 	group.GET("/requests", h.Requests)
+	group.DELETE("/requests/:key", h.RejectRequest)
 	group.GET("/keys", h.Keys)
 	group.POST("/keys", h.CreateKey)
 	group.POST("/keys/revoke", h.RevokeKey)

@@ -502,11 +502,27 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
   Widget _buildPeersTab(BuildContext context) {
     final overview = _overview;
     final theme = Theme.of(context);
+    final control = switch (overview?.controlMapPath) {
+      'direct' => strings.ackTierControlDirect,
+      'relay' => [strings.ackTierControlRelay, overview!.controlViaRelay]
+          .where((part) => part.isNotEmpty)
+          .join(' · '),
+      'disconnected' => strings.ackTierControlDisconnected,
+      _ => '',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
         if (_loadingOverview) const LinearProgressIndicator(),
+        if (control.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AckwrapStatusPill(
+              label: control,
+              highlight: overview?.controlMapPath == 'direct',
+            ),
+          ),
         if (overview != null && overview.networkAuthorized)
           Wrap(
             spacing: 12,

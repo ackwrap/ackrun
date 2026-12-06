@@ -305,6 +305,21 @@ func (svc *AckTierTrustedNodeService) Keys(ctx context.Context) ([]types.PreAuth
 	return items, err
 }
 
+func (svc *AckTierTrustedNodeService) RejectRequest(ctx context.Context, key types.PublicKey) error {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
+	cc, err := svc.controller()
+	if err != nil {
+		return err
+	}
+	if err := cc.RejectOwnerJoinRequest(ctx, key.String()); err != nil {
+		logging.Error("acktier.trusted_node", "Could not reject an AckTier join request")
+		return err
+	}
+	logging.Info("acktier.trusted_node", "Rejected an AckTier join request")
+	return nil
+}
+
 func (svc *AckTierTrustedNodeService) CreateKey(ctx context.Context, label string, reusable bool, ttlHours int) (types.PreAuthKey, error) {
 	svc.mu.RLock()
 	defer svc.mu.RUnlock()

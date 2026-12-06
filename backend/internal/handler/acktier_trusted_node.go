@@ -132,6 +132,15 @@ func (h *AckTierTrustedNodeHandler) Keys(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "items": items})
 }
 
+func (h *AckTierTrustedNodeHandler) RejectRequest(c *gin.Context) {
+	key, err := types.ParsePublicKey(c.Param("key"))
+	if err != nil || key.IsZero() {
+		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "A valid node public key is required")
+		return
+	}
+	writeTrustedNodeAction(c, h.node.RejectRequest(c.Request.Context(), key), "Could not reject the join request")
+}
+
 func (h *AckTierTrustedNodeHandler) CreateKey(c *gin.Context) {
 	var req struct {
 		Label    string `json:"label"`
