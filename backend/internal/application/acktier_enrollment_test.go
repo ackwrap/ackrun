@@ -81,6 +81,11 @@ func TestAckTierEnrollmentDeletionPreservesTransportPreferences(t *testing.T) {
 	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+peer+`"}`, http.StatusBadRequest)
 	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+relay+`"}`, http.StatusConflict)
 	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"auto"}`, http.StatusConflict)
+	hops := `[{"peer":"` + relay + `","protocol":"udp"},{"peer":"` + peer + `","protocol":"tcp"}]`
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+relay+`","hops":`+hops+`}`, http.StatusConflict)
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"auto","hops":`+hops+`}`, http.StatusBadRequest)
+	mismatchedHops := `[{"peer":"` + peer + `","protocol":"udp"}]`
+	call(http.MethodPut, "peer-relay", `{"peer":"`+peer+`","peerRelay":"`+relay+`","hops":`+mismatchedHops+`}`, http.StatusBadRequest)
 
 	call(http.MethodDelete, "enrollment", `{"confirm":false}`, http.StatusBadRequest)
 	if _, err := os.Stat(statePath); err != nil {

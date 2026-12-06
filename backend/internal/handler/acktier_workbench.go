@@ -197,8 +197,9 @@ func (h *CoreHandler) SetAckTierPeerRelay(c *gin.Context) {
 	c.Set(ConfigReconcileContextKey, false)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
 	var request struct {
-		Peer      string `json:"peer"`
-		PeerRelay string `json:"peerRelay"`
+		Peer      string                   `json:"peer"`
+		PeerRelay string                   `json:"peerRelay"`
+		Hops      []types.PeerRelayHopSpec `json:"hops"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier peer relay request")
@@ -206,11 +207,11 @@ func (h *CoreHandler) SetAckTierPeerRelay(c *gin.Context) {
 	}
 	peer := strings.ToLower(strings.TrimSpace(request.Peer))
 	relay := strings.ToLower(strings.TrimSpace(request.PeerRelay))
-	if !acktier.ValidPeerRelay(peer, relay) {
+	if !acktier.ValidPeerRelay(peer, relay, request.Hops) {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", acktier.ErrInvalidPeerRelay.Error())
 		return
 	}
-	err := h.singbox.SetAckTierPeerRelay(peer, relay)
+	err := h.singbox.SetAckTierPeerRelay(peer, relay, request.Hops)
 	if errors.Is(err, acktier.ErrInvalidPeerRelay) {
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return

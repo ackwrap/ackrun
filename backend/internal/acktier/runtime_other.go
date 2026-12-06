@@ -42,4 +42,4 @@ func (*Manager) RefreshNetwork() error { return ErrUnsupported }
 
 func (*Manager) SetPeerTransport(string, types.TransportProto) error { return ErrUnsupported }
 
-func (*Manager) SetPeerRelay(string, string) error { return ErrUnsupported }
+func (*Manager) SetPeerRelay(string, string, []types.PeerRelayHopSpec) error { return ErrUnsupported }

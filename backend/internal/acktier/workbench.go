@@ -139,15 +139,15 @@ func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) erro
 	return nil
 }
 
-func (m *Manager) SetPeerRelay(peer, relay string) error {
+func (m *Manager) SetPeerRelay(peer, relay string, hops []types.PeerRelayHopSpec) error {
 	node, err := m.authorizedNode()
 	if err != nil {
 		return err
 	}
-	if err := node.SetPeerRelay(peer, relay); err != nil {
+	if err := node.SetPeerRelayPath(peer, relay, hops); err != nil {
 		var pathErr *os.PathError
 		if errors.As(err, &pathErr) {
-			return errors.New("Could not save AckTier first-hop relay preference")
+			return errors.New("Could not save AckTier relay path")
 		}
 		return fmt.Errorf("%w: %w", ErrInvalidPeerRelay, err)
 	}
