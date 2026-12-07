@@ -35,6 +35,8 @@ Hosts are addressed by `host_id`, and host creation references an existing `cred
 
 Command timeout defaults to 30 seconds (maximum 600), with stdout and stderr each capped at 1 MiB and truncation reported. Batch execution accepts up to 10 hosts. Directory results return at most 1000 entries and indicate truncation. Operation logs record tool names, host IDs, and results without command text, file content, or credentials.
 
+SSH MCP accepts up to 32 active HTTP requests, including file streams. Commands and transfers share the SSH session pool with interactive terminals: MCP can use up to 8 slots in total and 4 per host, including the built-in local target. New interactive terminals still require fewer than 4 total and 2 per-host slots in use.
+
 ## File transfers
 
 Large files stream between HTTP and SFTP with no total file-size cap, a bounded copy buffer, and no intermediate file on Ackwrap. Transfers have a one-hour timeout and share SSH session limits; disk space and client timeouts still apply.

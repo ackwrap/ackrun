@@ -17,6 +17,8 @@ import (
 	"github.com/ackwrap/ackrun/internal/service"
 )
 
+const sshMCPMaxRequests = 32
+
 type SSHMCPHandler struct {
 	service   *service.SSHMCPService
 	hosts     *service.SSHHostService
@@ -37,7 +39,7 @@ func NewSSHMCPHandler(settings *service.SSHMCPService, hosts *service.SSHHostSer
 			shared.ServeHTTP(w, r)
 		})
 	}
-	return &SSHMCPHandler{service: settings, hosts: hosts, transport: transport, requests: make(chan struct{}, 16)}
+	return &SSHMCPHandler{service: settings, hosts: hosts, transport: transport, requests: make(chan struct{}, sshMCPMaxRequests)}
 }
 
 func sshMCPTransport(server *mcp.Server) http.Handler {

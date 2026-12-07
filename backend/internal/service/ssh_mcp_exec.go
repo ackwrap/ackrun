@@ -13,7 +13,15 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
-const sshMCPMaxContent = 1 << 20
+const (
+	sshMCPMaxContent          = 1 << 20
+	sshMCPMaximumSessions     = 8
+	sshMCPMaximumHostSessions = 4
+)
+
+func (svc *SSHHostService) reserveMCPSessionSlot(hostID int64) error {
+	return svc.reserveSessionSlotWithLimits(hostID, sshMCPMaximumSessions, sshMCPMaximumHostSessions)
+}
 
 func (svc *SSHHostService) withMCPHost(ctx context.Context, hostID int64, timeout time.Duration, action string, run func(context.Context, *ssh.Client) error) (resultErr error) {
 	return svc.withMCPOperation(ctx, hostID, timeout, action, func(ctx context.Context, host *model.SSHHost) error {
@@ -38,7 +46,7 @@ func (svc *SSHHostService) withMCPOperation(ctx context.Context, hostID int64, t
 	if !host.Enabled {
 		return sshError("SSH_HOST_DISABLED", "SSH Host disabled", nil)
 	}
-	if err := svc.reserveSessionSlot(hostID); err != nil {
+	if err := svc.reserveMCPSessionSlot(hostID); err != nil {
 		return err
 	}
 	defer svc.releaseSessionSlot(hostID)

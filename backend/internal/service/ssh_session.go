@@ -563,21 +563,17 @@ func (svc *SSHHostService) ownedSession(conn *websocket.Conn, sessionID string) 
 }
 
 func (svc *SSHHostService) reserveSessionSlot(hostID int64) error {
-	svc.sessionMu.Lock()
-	defer svc.sessionMu.Unlock()
-	if err := svc.checkSessionLimitLocked(hostID); err != nil {
-		return err
-	}
-	svc.pendingSessions++
-	svc.pendingByHost[hostID]++
-	return nil
+	return svc.reserveSessionSlotWithLimits(hostID, sshMaximumSessions, sshMaximumHostSessions)
 }
 
-func (svc *SSHHostService) checkSessionLimitLocked(hostID int64) error {
+// Terminal sessions and MCP operations share capacity, but use different admission limits.
+func (svc *SSHHostService) reserveSessionSlotWithLimits(hostID int64, maxSessions, maxHostSessions int) error {
+	svc.sessionMu.Lock()
+	defer svc.sessionMu.Unlock()
 	if svc.closed {
 		return sshError("SSH_SESSION_CLOSED", "SSH Session Service stopped", nil)
 	}
-	if len(svc.sessions)+svc.pendingSessions >= sshMaximumSessions {
+	if len(svc.sessions)+svc.pendingSessions >= maxSessions {
 		return sshError("SSH_SESSION_LIMIT", "SSH Session has reached the global alltime limit", nil)
 	}
 	hostCount := 0
@@ -586,9 +582,11 @@ func (svc *SSHHostService) checkSessionLimitLocked(hostID int64) error {
 			hostCount++
 		}
 	}
-	if hostCount+svc.pendingByHost[hostID] >= sshMaximumHostSessions {
+	if hostCount+svc.pendingByHost[hostID] >= maxHostSessions {
 		return sshError("SSH_SESSION_LIMIT", "The host's SSH session has reached the condensed limit", nil)
 	}
+	svc.pendingSessions++
+	svc.pendingByHost[hostID]++
 	return nil
 }
 
