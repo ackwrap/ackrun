@@ -432,8 +432,6 @@ func testAckTierControl(t *testing.T, enrollmentKey string) (*httptest.Server, s
 			ID: 2, Name: "peer", Online: true,
 			ApprovedRoutes: []netip.Prefix{
 				netip.MustParsePrefix("192.168.250.0/24"),
-				netip.MustParsePrefix("0.0.0.0/0"),
-				netip.MustParsePrefix("::/0"),
 			},
 			IPv4: netip.MustParseAddr("10.77.77.3"), IPv6: netip.MustParseAddr("fdab:abcd:77::3"),
 		},
