@@ -446,6 +446,27 @@ func TestSSHSessionReservationsEnforceLimits(t *testing.T) {
 	}
 }
 
+func TestSSHMCPSessionReservationsShareLimits(t *testing.T) {
+	svc := &SSHHostService{sessions: make(map[string]*managedSSHSession), pendingByHost: make(map[int64]int)}
+	for range 2 {
+		if err := svc.reserveSessionSlot(1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, hostID := range []int64{1, 1, 2, 2, 2, 2} {
+		if err := svc.reserveMCPSessionSlot(hostID); err != nil {
+			t.Fatalf("reserve MCP slot for host %d: %v", hostID, err)
+		}
+	}
+	if err := svc.reserveMCPSessionSlot(3); sshServiceCode(err) != "SSH_SESSION_LIMIT" {
+		t.Fatalf("ninth shared reservation: %v", err)
+	}
+	svc.releaseSessionSlot(1)
+	if err := svc.reserveMCPSessionSlot(3); err != nil {
+		t.Fatalf("released terminal slot was not reusable by MCP: %v", err)
+	}
+}
+
 func TestSSHSessionTerminationPreventsAttachCommit(t *testing.T) {
 	managed := &managedSSHSession{done: make(chan struct{}), input: make(chan []byte, 1), terminated: true}
 	if managed.commitAttach(&ssh.Session{}, nil) || managed.session != nil {

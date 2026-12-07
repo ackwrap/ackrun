@@ -102,8 +102,8 @@ func TestSSHMCPTransferConcurrentFiles(t *testing.T) {
 	svc, hostID, root := newMCPTransferFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	names := []string{"one.bin", "two.bin"}
-	payloads := [][]byte{bytes.Repeat([]byte{0, 255, 3}, 128<<10), bytes.Repeat([]byte{128, 4, 1}, 128<<10)}
+	names := []string{"one.bin", "two.bin", "three.bin", "four.bin"}
+	payloads := make([][]byte, len(names))
 	type outcome struct {
 		index  int
 		result *model.SSHMCPTransferResult
@@ -112,6 +112,7 @@ func TestSSHMCPTransferConcurrentFiles(t *testing.T) {
 	finished := make(chan outcome, len(names))
 	writers := make([]*io.PipeWriter, len(names))
 	for index, name := range names {
+		payloads[index] = bytes.Repeat([]byte{byte(index), 255, 3}, 128<<10)
 		reader, writer := io.Pipe()
 		writers[index] = writer
 		defer writer.Close()
@@ -119,14 +120,14 @@ func TestSSHMCPTransferConcurrentFiles(t *testing.T) {
 			result, err := svc.UploadMCPStream(ctx, model.SSHMCPTransferRequest{HostID: hostID, Path: name}, reader, -1)
 			finished <- outcome{index: index, result: result, err: err}
 		}()
-		// Keep both uploads open after they have acquired their SSH sessions.
+		// Keep every upload open after it has acquired its SSH session.
 		if _, err := writer.Write(payloads[index][:64<<10]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	_, err := svc.UploadMCPStream(ctx, model.SSHMCPTransferRequest{HostID: hostID, Path: "over-limit.bin"}, io.NopCloser(strings.NewReader("unused")), 6)
 	if sshServiceCode(err) != "SSH_SESSION_LIMIT" {
-		t.Fatalf("third simultaneous upload: %v", err)
+		t.Fatalf("fifth simultaneous upload: %v", err)
 	}
 	for index, writer := range writers {
 		if _, err := writer.Write(payloads[index][64<<10:]); err != nil {

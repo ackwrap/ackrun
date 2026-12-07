@@ -399,9 +399,9 @@ func TestSSHSFTPProbeLimitsAndInvalidReplies(t *testing.T) {
 func TestSSHSFTPProbeDeduplicationAndShutdown(t *testing.T) {
 	svc, hostID, _ := newMCPTransferFixture(t)
 	p := waitTestSFTPProbe(t, svc, hostID)
-	// Occupy both host slots, so a scheduled probe waits without dialing.
-	for range sshMaximumHostSessions {
-		if err := svc.reserveSessionSlot(hostID); err != nil {
+	// Occupy all of the MCP host slots, so a scheduled probe waits without dialing.
+	for range sshMCPMaximumHostSessions {
+		if err := svc.reserveMCPSessionSlot(hostID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -424,7 +424,7 @@ func TestSSHSFTPProbeDeduplicationAndShutdown(t *testing.T) {
 	if time.Since(started) > time.Second {
 		t.Fatal("shutdown did not cancel waiting probe")
 	}
-	for range sshMaximumHostSessions {
+	for range sshMCPMaximumHostSessions {
 		svc.releaseSessionSlot(hostID)
 	}
 }
