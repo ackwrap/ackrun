@@ -24,6 +24,7 @@ func (m *Manager) Overview() Overview {
 	if !status.NetworkAuthorized || status.NetworkError != "" {
 		return Overview{DaemonRunning: true, SelfHostname: m.session.hostname, Status: &client.StatusResponse{
 			State: "WaitingForControl", TUNName: status.TUNName,
+			ControlMapPath: status.ControlMapPath, ControlViaRelay: status.ControlViaRelay,
 		}}
 	}
 	// The cockpit needs mesh telemetry, not underlay endpoints or the SDK's
@@ -139,15 +140,15 @@ func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) erro
 	return nil
 }
 
-func (m *Manager) SetPeerRelay(peer, relay string) error {
+func (m *Manager) SetPeerRelay(peer, relay string, hops []types.PeerRelayHopSpec) error {
 	node, err := m.authorizedNode()
 	if err != nil {
 		return err
 	}
-	if err := node.SetPeerRelay(peer, relay); err != nil {
+	if err := node.SetPeerRelayPath(peer, relay, hops); err != nil {
 		var pathErr *os.PathError
 		if errors.As(err, &pathErr) {
-			return errors.New("Could not save AckTier first-hop relay preference")
+			return errors.New("Could not save AckTier relay path")
 		}
 		return fmt.Errorf("%w: %w", ErrInvalidPeerRelay, err)
 	}

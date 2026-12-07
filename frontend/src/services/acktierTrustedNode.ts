@@ -31,11 +31,16 @@ export function ackTierTrustedNodeBridge(
   | "trustedKeys"
   | "trustedKeyCreate"
   | "trustedKeyRevoke"
-> {
+> & {
+  trustedRequestReject: (key: string) => Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+} {
   function action<T extends { ok: boolean }>(
     path: string,
-    method: "POST" | "PUT",
-    body: object,
+    method: "POST" | "PUT" | "DELETE",
+    body?: object,
   ): Promise<T | { ok: false; error: string }> {
     return request<T>(endpoint + path, {
       method,
@@ -77,6 +82,8 @@ export function ackTierTrustedNodeBridge(
       request<{ ok: boolean; items: Record<string, unknown>[] }>(
         endpoint + "/requests",
       ),
+    trustedRequestReject: (key) =>
+      action(`/requests/${encodeURIComponent(key)}`, "DELETE"),
     trustedKeys: () =>
       request<{ ok: boolean; items: Record<string, unknown>[] }>(
         endpoint + "/keys",

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ackwrap/acktier/pkg/client"
+	"github.com/ackwrap/acktier/pkg/protocol"
 	"github.com/ackwrap/acktier/pkg/types"
 )
 
@@ -26,21 +27,28 @@ const defaultUDPListen = "0.0.0.0:0"
 const maxOwnerTrustBytes = 64 * 1024
 
 func ValidPeerTransport(peer string, proto types.TransportProto) bool {
-	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto.Valid())
+	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto == "direct" || proto.Valid())
 }
 
-var ErrInvalidPeerRelay = errors.New("Invalid peer or first-hop relay")
+var ErrInvalidPeerRelay = errors.New("Invalid peer relay path")
 
-func ValidPeerRelay(peer, relay string) bool {
+func ValidPeerRelay(peer, relay string, hops []types.PeerRelayHopSpec) bool {
 	target, err := types.ParsePublicKey(peer)
 	if err != nil || target.IsZero() {
 		return false
 	}
 	if relay == "auto" {
-		return true
+		return len(hops) == 0
 	}
 	via, err := types.ParsePublicKey(relay)
-	return err == nil && !via.IsZero() && target != via
+	if err != nil || via.IsZero() || target == via || len(hops) > protocol.MaxSourceRouteHops {
+		return false
+	}
+	if len(hops) == 0 {
+		return true
+	}
+	firstHop, err := types.ParsePublicKey(strings.TrimSpace(hops[0].Peer))
+	return err == nil && firstHop == via
 }
 
 type Status struct {

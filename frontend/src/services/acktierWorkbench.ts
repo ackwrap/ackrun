@@ -131,10 +131,10 @@ export function ackTierWorkbenchBridge(
       await setAckTierPeerTransport(peer, protocol);
       await hooks.onStatusChange?.();
     },
-    async setPeerRelay(peer, peerRelay) {
+    async setPeerRelay(peer, peerRelay, hops) {
       await request<{ ok: true }>("/acktier/peer-relay", {
         method: "PUT",
-        body: JSON.stringify({ peer, peerRelay }),
+        body: JSON.stringify({ peer, peerRelay, hops }),
       });
       await hooks.onStatusChange?.();
     },

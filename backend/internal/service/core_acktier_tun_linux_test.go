@@ -59,7 +59,8 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	run("ip", "route", "add", "default", "via", "192.168.250.254")
 
 	ctx := t.Context()
-	control, trustFile := testAckTierControl(t)
+	const enrollmentKey = "mesh-test-enrollment"
+	control, trustFile := testAckTierControl(t, enrollmentKey)
 	peerTransport, err := net.ListenPacket("udp4", "192.168.250.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	t.Cleanup(func() { _ = peerTransport.Close() })
 	peer := &acknet.Server{
 		Hostname: "peer", ControlURL: control.URL, CustomUDPConn: peerTransport, DisableDefaultBind: true,
-		StateDir: t.TempDir(), OwnerTrustFile: trustFile,
+		AuthKey: enrollmentKey, StateDir: t.TempDir(), OwnerTrustFile: trustFile,
 	}
 	t.Cleanup(func() { _ = peer.Close() })
 	joinCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -136,7 +137,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := svc.StartAckTier(joinCtx, acktier.Config{
-		ServerURL: control.URL, Hostname: "desktop", OwnerTrustFile: trustFile,
+		ServerURL: control.URL, Hostname: "desktop", AuthKey: enrollmentKey, OwnerTrustFile: trustFile,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +406,7 @@ python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 	}
 }
 
-func testAckTierControl(t *testing.T) (*httptest.Server, string) {
+func testAckTierControl(t *testing.T, enrollmentKey string) (*httptest.Server, string) {
 	t.Helper()
 	pub, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -431,8 +432,6 @@ func testAckTierControl(t *testing.T) (*httptest.Server, string) {
 			ID: 2, Name: "peer", Online: true,
 			ApprovedRoutes: []netip.Prefix{
 				netip.MustParsePrefix("192.168.250.0/24"),
-				netip.MustParsePrefix("0.0.0.0/0"),
-				netip.MustParsePrefix("::/0"),
 			},
 			IPv4: netip.MustParseAddr("10.77.77.3"), IPv6: netip.MustParseAddr("fdab:abcd:77::3"),
 		},
@@ -481,6 +480,10 @@ func testAckTierControl(t *testing.T) (*httptest.Server, string) {
 			var req types.RegisterRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid synthetic registration", http.StatusBadRequest)
+				return
+			}
+			if req.AuthKey != enrollmentKey {
+				http.Error(w, "invalid synthetic enrollment key", http.StatusUnauthorized)
 				return
 			}
 			if req.Hostname == "desktop" && len(req.AdvertisedRoutes) != 0 {
