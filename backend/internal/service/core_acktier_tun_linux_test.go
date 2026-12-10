@@ -56,12 +56,17 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	run("ip", "link", "add", "test-uplink", "type", "dummy")
 	run("ip", "link", "set", "test-uplink", "up")
 	run("ip", "addr", "add", "192.168.250.1/24", "dev", "test-uplink")
+	// Both nodes run in this namespace. Their shared transport address must
+	// not match the selector's filter for the node's own private addresses.
+	transportIP := netip.MustParseAddr("198.51.100.1")
+	run("ip", "addr", "add", netip.PrefixFrom(transportIP, 32).String(), "dev", "test-uplink")
 	run("ip", "route", "add", "default", "via", "192.168.250.254")
 
 	ctx := t.Context()
 	const enrollmentKey = "mesh-test-enrollment"
-	control, trustFile := testAckTierControl(t, enrollmentKey)
-	peerTransport, err := net.ListenPacket("udp4", "192.168.250.1:0")
+	control, trustFile := testAckTierControl(t, enrollmentKey, transportIP)
+	bind := netip.AddrPortFrom(transportIP, 0).String()
+	peerTransport, err := net.ListenPacket("udp4", bind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +135,6 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if status := svc.AckTierStatus(); status.Status != "stopped" {
 		t.Fatalf("starting sing-box changed the AckTier state: %+v", status)
 	}
-	const bind = "192.168.250.1:0"
 	if err := svc.SaveAckTierTransportListeners(client.TransportListeners{
 		UDP: bind, HY2: bind, AnyTLS: bind, TCP: bind,
 	}); err != nil {
@@ -145,7 +149,7 @@ func TestAckTierIndependentTUNRestart(t *testing.T) {
 	if status.Status != "running" || status.Mode != "standalone" || status.InterfaceName != acktier.InterfaceName {
 		t.Fatalf("unexpected AckTier status: %+v", status)
 	}
-	checkAckTierListenerMarks(t, svc.AckTierOverview().Status, netip.MustParseAddr("192.168.250.1"))
+	checkAckTierListenerMarks(t, svc.AckTierOverview().Status, transportIP)
 	// A neighboring IP in the signed pool is not a member and therefore has
 	// no host route through AckTier. The core must still capture and reject it.
 	if conn, err := net.DialTimeout("tcp", "10.77.77.4:80", 3*time.Second); !errors.Is(err, syscall.ECONNREFUSED) {
@@ -406,7 +410,7 @@ python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 	}
 }
 
-func testAckTierControl(t *testing.T, enrollmentKey string) (*httptest.Server, string) {
+func testAckTierControl(t *testing.T, enrollmentKey string, transportIP netip.Addr) (*httptest.Server, string) {
 	t.Helper()
 	pub, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -500,7 +504,7 @@ func testAckTierControl(t *testing.T, enrollmentKey string) (*httptest.Server, s
 			self.NodeKey, self.MachineKey = req.NodeKey, req.MachineKey
 			self.Endpoints = []types.Endpoint{{
 				Proto: types.ProtoUDP,
-				Addr:  netip.AddrPortFrom(netip.MustParseAddr("192.168.250.1"), req.TransportPorts[types.ProtoUDP]).String(),
+				Addr:  netip.AddrPortFrom(transportIP, req.TransportPorts[types.ProtoUDP]).String(),
 			}}
 			peers[req.Hostname] = self
 			nm := getMap(req.Hostname, 1)
