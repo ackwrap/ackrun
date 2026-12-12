@@ -1,3 +1,47 @@
+<style>
+	.aw-luci-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: .45rem;
+		padding: .2rem .7rem;
+		border-radius: 999px;
+		font-weight: 600;
+		font-size: .92em;
+		line-height: 1.4;
+		border: 1px solid currentColor;
+	}
+	.aw-luci-pill-dot {
+		width: .5rem;
+		height: .5rem;
+		border-radius: 999px;
+		background: currentColor;
+	}
+	.aw-luci-pill--ok {
+		color: #15803d;
+		background: rgba(22, 163, 74, .12);
+		border-color: rgba(22, 163, 74, .35);
+	}
+	.aw-luci-pill--off {
+		color: #dc2626;
+		background: rgba(220, 38, 38, .12);
+		border-color: rgba(220, 38, 38, .35);
+	}
+	.aw-luci-open-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 2.5rem;
+		padding: .4rem 1rem;
+		text-decoration: none;
+	}
+	@media (max-width: 640px) {
+		.aw-luci-open-btn {
+			width: 100%;
+			min-height: 2.75rem;
+			box-sizing: border-box;
+		}
+	}
+</style>
 <fieldset class="cbi-section">
 	<legend><%:状态%></legend>
 	<div class="cbi-section-node">
@@ -5,16 +49,16 @@
 			<label class="cbi-value-title"><%:状态%></label>
 			<div class="cbi-value-field">
 				<% if self.running then %>
-				<span style="color: green; font-weight: bold"><%:运行中%></span>
+				<span class="aw-luci-pill aw-luci-pill--ok"><span class="aw-luci-pill-dot" aria-hidden="true"></span><%:运行中%></span>
 				<% else %>
-				<span style="color: red; font-weight: bold"><%:未运行%></span>
+				<span class="aw-luci-pill aw-luci-pill--off"><span class="aw-luci-pill-dot" aria-hidden="true"></span><%:未运行%></span>
 				<% end %>
 			</div>
 		</div>
 		<div class="cbi-value">
 			<label class="cbi-value-title"><%:打开 Web 界面%></label>
 			<div class="cbi-value-field">
-				<a href="<%=self.url%>" target="_blank" rel="noreferrer"><%:打开 Web 界面%></a>
+				<a class="btn cbi-button cbi-button-apply aw-luci-open-btn" href="<%=self.url%>" target="_blank" rel="noreferrer"><%:打开 Web 界面%></a>
 			</div>
 		</div>
 	</div>

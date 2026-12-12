@@ -148,7 +148,7 @@ body {
   background-color: var(--bg-base);
   background-image: var(--app-bg-image);
   line-height: 1.5;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .emoji,
@@ -160,7 +160,7 @@ body {
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 select,
@@ -673,10 +673,134 @@ button:disabled {
   color: #1d4ed8 !important;
 }
 
-:root[data-theme="light"] .aw-modal-panel input,
+:root[data-theme="light"]
+  .aw-modal-panel
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+    [type="file"]
+  ):not([type="color"]),
 :root[data-theme="light"] .aw-modal-panel textarea,
 :root[data-theme="light"] .aw-modal-panel select {
   background-color: var(--bg-input) !important;
   border-color: var(--border-default) !important;
   color: var(--text-primary) !important;
+}
+
+.aw-scroll-rail {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.aw-scroll-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.aw-switch {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-inset);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-interaction),
+    border-color var(--duration-interaction);
+}
+
+.aw-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--text-tertiary);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  transition:
+    transform var(--duration-interaction),
+    background-color var(--duration-interaction);
+}
+
+.aw-switch:checked {
+  border-color: var(--button-primary-border);
+  background: var(--button-primary-bg);
+}
+
+.aw-switch:checked::after {
+  transform: translateX(20px);
+  background: var(--button-primary-text);
+}
+
+.aw-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (max-width: 639px) {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :root[data-theme="light"] button:disabled {
+    background-color: var(--bg-subtle) !important;
+    border-color: var(--border-default) !important;
+    color: var(--text-muted) !important;
+  }
+
+  :root[data-theme="light"] .aw-toast-info {
+    --toast-from: #c87938;
+    --toast-to: #ac6029;
+    --toast-glow: var(--color-primary-bg);
+    --toast-label: var(--color-primary);
+    border-color: var(--button-primary-border) !important;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+      [type="file"]
+    ):not([type="color"]),
+  textarea,
+  select,
+  .aw-input {
+    min-height: 42px;
+    height: auto;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  .aw-action-button,
+  main button:not([class]) {
+    min-height: 38px;
+    padding-inline: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .aw-filter-chip {
+    min-height: 34px;
+    height: auto;
+    padding-inline: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .aw-control-action {
+    min-height: 36px;
+    height: auto;
+    padding-inline: 0.625rem;
+    font-size: 0.75rem;
+  }
+
+  .aw-data-table .aw-action-button {
+    min-height: 36px;
+    height: auto;
+    padding-inline: 0.625rem;
+  }
 }

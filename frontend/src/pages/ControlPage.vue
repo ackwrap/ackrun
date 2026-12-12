@@ -3,6 +3,7 @@ import { translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
+  Clock3,
   LockKeyhole,
   MoreHorizontal,
   Play,
@@ -36,6 +37,9 @@ import { vSpotlight } from "@/directives/spotlight";
 const runtime = ref<RuntimeResponse | null>(null);
 const configStatus = ref<ConfigStatus | null>(null);
 const usageSummary = ref<InstanceType<typeof ControlUsageSummary> | null>(null);
+const restartSchedule = ref<InstanceType<typeof ControlRestartSchedule> | null>(
+  null,
+);
 const inboundMode = ref("");
 const proxyMode = ref("");
 const loading = ref(false);
@@ -340,7 +344,7 @@ onBeforeUnmount(() => {
             class="text-xs text-[var(--text-tertiary)]"
             >{{ runtime.version }}</span
           >
-          <ControlRestartSchedule @notify="notify" />
+          <ControlRestartSchedule ref="restartSchedule" @notify="notify" />
         </div>
         <div
           class="aw-core-action-cluster relative flex flex-wrap items-center justify-end gap-2"
@@ -398,6 +402,16 @@ onBeforeUnmount(() => {
                 <component :is="command.icon" :size="14" aria-hidden="true" />
               </template>
               {{ command.label }}
+            </Button>
+            <Button
+              class="aw-core-overflow-primary"
+              variant="secondary"
+              @click="restartSchedule?.show()"
+            >
+              <template #icon>
+                <Clock3 :size="14" aria-hidden="true" />
+              </template>
+              {{ translate("定时重启") }}
             </Button>
             <ControlUpdateDialog
               :disabled="busy && !appUpdating"

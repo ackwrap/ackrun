@@ -84,7 +84,7 @@ const input =
   <div class="space-y-4">
     <PageHeader :title="translate('设置')" />
     <nav
-      class="flex flex-wrap gap-1.5 pb-2"
+      class="aw-scroll-rail -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
       :aria-label="translate('设置分类')"
     >
       <RouterLink

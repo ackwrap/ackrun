@@ -357,7 +357,7 @@ onMounted(() => void loadLogs());
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <div
-            class="flex flex-wrap items-center gap-2"
+            class="aw-scroll-rail flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0"
             role="group"
             :aria-label="translate('日志级别')"
           >
@@ -420,7 +420,7 @@ onMounted(() => void loadLogs());
       </div>
       <div
         ref="logPanel"
-        class="max-h-[calc(100vh-260px)] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-tertiary)]"
+        class="max-h-[calc(100dvh-310px)] min-h-[260px] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] p-3 font-mono text-xs text-[var(--text-tertiary)] sm:max-h-[calc(100dvh-260px)] sm:min-h-0"
         role="tabpanel"
         :aria-labelledby="`logs-tab-${activeTab}`"
         tabindex="0"
@@ -441,13 +441,17 @@ onMounted(() => void loadLogs());
           v-for="item in displayLogs"
           v-else
           :key="item.key"
-          class="aw-log-row grid grid-cols-[82px_58px_minmax(0,1fr)] gap-2 whitespace-pre-wrap break-all py-0.5"
+          class="aw-log-row flex flex-col gap-0.5 border-b border-[var(--border-light)]/50 py-1.5 whitespace-pre-wrap break-words sm:grid sm:grid-cols-[82px_58px_minmax(0,1fr)] sm:gap-2 sm:border-b-0 sm:py-0.5 sm:break-all"
         >
-          <span class="text-[var(--text-muted)]">{{
-            formatTime(item.time)
-          }}</span>
-          <span :class="logLevelClass(item.level)">
-            {{ item.level }}
+          <span
+            class="flex items-center gap-2 text-[11px] sm:contents sm:text-xs"
+          >
+            <span class="text-[var(--text-muted)]">{{
+              formatTime(item.time)
+            }}</span>
+            <span :class="logLevelClass(item.level)">
+              {{ item.level }}
+            </span>
           </span>
           <span class="text-[var(--text-secondary)]">{{ item.line }}</span>
         </div>
