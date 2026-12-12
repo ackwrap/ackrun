@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
     private boolean lightTheme;
     private long lastBackPressMs;
     private Runnable splashWatchdog;
+    private Runnable pageFinishedFallback;
 
     private FrameLayout root;
     private WebView web;
@@ -221,14 +222,18 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
 
-            @Override public void onPageCommitVisible(WebView view, String url) {
-                if (url == null || !managementOrigin(Uri.parse(url))) return;
-                markPageReady();
-            }
-
             @Override public void onPageFinished(WebView view, String url) {
                 if (url == null || !managementOrigin(Uri.parse(url))) return;
-                markPageReady();
+                pushVpnStateToWeb();
+                if (!pageReady) {
+                    cancelPageFinishedFallback();
+                    pageFinishedFallback = () -> {
+                        if (!isDestroyed() && !isFinishing() && !pageReady) {
+                            markPageReady();
+                        }
+                    };
+                    mainHandler.postDelayed(pageFinishedFallback, 2000L);
+                }
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -312,6 +317,7 @@ public final class MainActivity extends Activity {
 
     private void retryStartup() {
         cancelSplashWatchdog();
+        cancelPageFinishedFallback();
         autoRetried = false;
         pageReady = false;
         splashProgress.setVisibility(View.VISIBLE);
@@ -329,6 +335,7 @@ public final class MainActivity extends Activity {
 
     private void showSplashError(String message) {
         cancelSplashWatchdog();
+        cancelPageFinishedFallback();
         pageReady = false;
         splashOverlay.animate().cancel();
         splashOverlay.setAlpha(1f);
@@ -340,6 +347,7 @@ public final class MainActivity extends Activity {
 
     private void markPageReady() {
         cancelSplashWatchdog();
+        cancelPageFinishedFallback();
         pageReady = true;
         autoRetried = false;
         pushVpnStateToWeb();
@@ -382,6 +390,13 @@ public final class MainActivity extends Activity {
         if (splashWatchdog != null) {
             mainHandler.removeCallbacks(splashWatchdog);
             splashWatchdog = null;
+        }
+    }
+
+    private void cancelPageFinishedFallback() {
+        if (pageFinishedFallback != null) {
+            mainHandler.removeCallbacks(pageFinishedFallback);
+            pageFinishedFallback = null;
         }
     }
 
@@ -655,6 +670,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         cancelSplashWatchdog();
+        cancelPageFinishedFallback();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         }

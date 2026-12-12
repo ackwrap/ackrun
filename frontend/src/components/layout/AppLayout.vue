@@ -171,7 +171,9 @@ onMounted(() => {
     }
     return false;
   });
-  requestAnimationFrame(() => notifyNativeAppReady());
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => notifyNativeAppReady());
+  });
 });
 
 onBeforeUnmount(() => {
