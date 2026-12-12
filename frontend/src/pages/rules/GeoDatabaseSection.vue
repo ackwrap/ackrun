@@ -9,6 +9,10 @@ import {
   Search,
 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
+import {
+  MobileTimePicker,
+  mobilePickerLabel,
+} from "@/components/ui/mobilePickers";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { api } from "@/services/api";
 import type {
@@ -282,7 +286,7 @@ async function lookupTag(offset = 0) {
                 :placeholder="translate('域名或 IP')"
                 @keydown.enter="lookup"
               />
-              <select v-model="dns">
+              <select v-model="dns" :aria-label="mobilePickerLabel('DNS 解析')">
                 <option
                   v-for="server in [
                     'cloudflare-doh',
@@ -614,7 +618,17 @@ async function lookupTag(offset = 0) {
           </label>
           <label class="text-xs"
             >{{ translate("时间") }}
-            <input v-model="drafts[asset.id].sync_time" type="time" step="1" />
+            <MobileTimePicker
+              v-if="MobileTimePicker"
+              v-model="drafts[asset.id].sync_time"
+              seconds
+            />
+            <input
+              v-else
+              v-model="drafts[asset.id].sync_time"
+              type="time"
+              step="1"
+            />
           </label>
           <label class="text-xs"
             >{{ translate("星期/日期") }}

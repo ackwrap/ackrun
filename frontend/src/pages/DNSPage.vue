@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
+import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, ref } from "vue";
 import { GripVertical, LockKeyhole, Plus, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -112,7 +113,12 @@ const types = [
     "clash_mode",
     "rule_set",
   ],
-  strategies = ["prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"],
+  strategies = {
+    prefer_ipv4: mobilePickerLabel("优先 IPv4") ?? "prefer_ipv4",
+    prefer_ipv6: mobilePickerLabel("优先 IPv6") ?? "prefer_ipv6",
+    ipv4_only: mobilePickerLabel("仅 IPv4") ?? "ipv4_only",
+    ipv6_only: mobilePickerLabel("仅 IPv6") ?? "ipv6_only",
+  },
   presets = [
     [
       translate("阿里 DoH"),
@@ -538,7 +544,11 @@ onMounted(load);
         >
           <h3 class="font-semibold">{{ translate("DNS 服务器") }}</h3>
           <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <select v-model.number="preset" class="w-full min-w-0 sm:w-auto">
+            <select
+              v-model.number="preset"
+              :aria-label="mobilePickerLabel('内置 DNS 服务器')"
+              class="w-full min-w-0 sm:w-auto"
+            >
               <option v-for="(x, i) in presets" :value="i">
                 {{ x[0] }}
               </option>

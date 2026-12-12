@@ -32,7 +32,7 @@ interface ServerOption {
 const global = defineModel<GlobalSettings>({ required: true });
 const props = defineProps<{
   servers: ServerOption[];
-  strategies: string[];
+  strategies: Record<string, string>;
   busy: boolean;
 }>();
 defineEmits<{ save: [] }>();
@@ -107,8 +107,12 @@ const proxyFinalUnavailable = computed(
       <label
         >{{ translate("IP 返回策略")
         }}<select v-model="global.strategy">
-          <option v-for="strategy in strategies" :key="strategy">
-            {{ strategy }}
+          <option
+            v-for="(label, value) in strategies"
+            :key="value"
+            :value="value"
+          >
+            {{ label }}
           </option>
         </select></label
       >

@@ -2,6 +2,7 @@
 import { translate } from "@/services/i18n";
 import { Link2 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
+import { MobileTimePicker } from "@/components/ui/mobilePickers";
 import type { RouteRuleSubscriptionRequest } from "@/services/types";
 
 defineProps<{ editing: boolean }>();
@@ -63,7 +64,12 @@ defineEmits<{
       </label>
       <label class="text-xs">
         {{ translate("同步时间") }}
-        <input v-model="form.sync_time" type="time" step="1" />
+        <MobileTimePicker
+          v-if="MobileTimePicker"
+          v-model="form.sync_time"
+          seconds
+        />
+        <input v-else v-model="form.sync_time" type="time" step="1" />
       </label>
       <label class="text-xs">
         {{ translate("星期 / 日期") }}

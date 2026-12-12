@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { displayLocale, translate } from "@/services/i18n";
+import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -556,28 +557,48 @@ onMounted(async () => {
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
           class="aw-input xl:col-span-2"
-        /><select v-model="subscriptionID" class="aw-input">
+        /><select
+          v-model="subscriptionID"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('订阅来源')"
+        >
           <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
             {{ s.name }}
           </option></select
-        ><select v-model="typeFilter" class="aw-input">
+        ><select
+          v-model="typeFilter"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('协议类型')"
+        >
           <option value="">{{ translate("全部协议") }}</option>
           <option v-for="x in typeFacets" :key="x.value" :value="x.value">
             {{ x.label }}
           </option></select
-        ><select v-model="statusFilter" class="aw-input">
+        ><select
+          v-model="statusFilter"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('节点状态')"
+        >
           <option value="">{{ translate("全部状态") }}</option>
           <option value="unknown">{{ translate("未知") }}</option>
           <option value="available">{{ translate("可用") }}</option>
           <option value="unavailable">{{ translate("不可用") }}</option>
         </select>
         <div class="grid grid-cols-2 gap-2">
-          <select v-model="enabledFilter" class="aw-input">
+          <select
+            v-model="enabledFilter"
+            class="aw-input"
+            :aria-label="mobilePickerLabel('启用状态')"
+          >
             <option value="">{{ translate("启用状态") }}</option>
             <option value="true">{{ translate("已启用") }}</option>
             <option value="false">{{ translate("已禁用") }}</option></select
-          ><select v-model="preferredFilter" class="aw-input">
+          ><select
+            v-model="preferredFilter"
+            class="aw-input"
+            :aria-label="mobilePickerLabel('首选状态')"
+          >
             <option value="">{{ translate("首选状态") }}</option>
             <option value="true">{{ translate("首选") }}</option>
             <option value="false">{{ translate("非首选") }}</option>
@@ -836,7 +857,11 @@ onMounted(async () => {
       :open="renameOpen"
       :title="translate('批量修改名称 ({0})', selectedNodes.length)"
       @close="renameOpen = false"
-      ><select v-model="renameMode" class="aw-input w-full">
+      ><select
+        v-model="renameMode"
+        class="aw-input w-full"
+        :aria-label="mobilePickerLabel('重命名方式')"
+      >
         <option value="prefix">{{ translate("添加前缀") }}</option>
         <option value="suffix">{{ translate("添加后缀") }}</option>
         <option value="replace">{{ translate("查找替换") }}</option>

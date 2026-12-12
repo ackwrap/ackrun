@@ -18,7 +18,7 @@ interface ServerForm {
 defineProps<{
   form: ServerForm;
   types: string[];
-  strategies: string[];
+  strategies: Record<string, string>;
   detours: string[];
 }>();
 defineEmits<{ close: []; save: [] }>();
@@ -46,13 +46,25 @@ defineEmits<{ close: []; save: [] }>();
       <label
         >Address Strategy<select v-model="form.address_strategy">
           <option value="">{{ translate("留空") }}</option>
-          <option v-for="item in strategies" :key="item">{{ item }}</option>
+          <option
+            v-for="(label, value) in strategies"
+            :key="value"
+            :value="value"
+          >
+            {{ label }}
+          </option>
         </select></label
       >
       <label
         >Strategy<select v-model="form.strategy">
           <option value="">{{ translate("留空") }}</option>
-          <option v-for="item in strategies" :key="item">{{ item }}</option>
+          <option
+            v-for="(label, value) in strategies"
+            :key="value"
+            :value="value"
+          >
+            {{ label }}
+          </option>
         </select></label
       >
       <label

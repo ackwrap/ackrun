@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed } from "vue";
+import { mobilePickerLabel } from "./mobilePickers";
 const p = withDefaults(
   defineProps<{
     total: number;
@@ -26,6 +27,7 @@ const start = computed(() => (p.total ? (p.page - 1) * p.pageSize + 1 : 0));
     >
     <div class="flex flex-wrap items-center gap-2">
       <select
+        :aria-label="mobilePickerLabel('每页条数')"
         :value="pageSize"
         @change="
           emit('pageChange', 1);

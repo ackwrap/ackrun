@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { Clock3 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { MobileTimePicker } from "@/components/ui/mobilePickers";
 import { api } from "@/services/api";
 import type { CoreRestartSettings } from "@/services/types";
 
@@ -143,7 +144,13 @@ defineExpose({ show });
       </label>
       <label class="text-sm">
         {{ translate("时间") }}
+        <MobileTimePicker
+          v-if="MobileTimePicker"
+          v-model="form.time"
+          :disabled="form.mode === 'off'"
+        />
         <input
+          v-else
           v-model="form.time"
           type="time"
           class="aw-input mt-1 w-full"
