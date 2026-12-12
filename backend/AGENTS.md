@@ -1,26 +1,30 @@
 # Backend contracts
 
-This file adds backend contracts to the [root instructions](../AGENTS.md).
-Dependency versions are defined by `go.mod` and `go.sum`; API routes and schemas
-are defined by the source. Read only the implementation relevant to the task.
+Follow [root validation](../AGENTS.md#validation). Use the same [runner](scripts/embedded-core.py)
+for focused checks so they use the indexed pin, ordered patches and build tags.
+For example, to test rule reloads from `backend/`:
+
+```sh
+python scripts/embedded-core.py test -run '^TestRuleReload' ./internal/service
+```
 
 ## Architecture
 
-- Keep the existing Go, Gin, SQLite (`modernc.org/sqlite`), Gorilla WebSocket,
-  and `robfig/cron/v3` stack. Do not introduce GORM, Redis, queues, a DI framework,
-  or another database without a concrete requirement.
-- `handler` parses requests and returns API responses; `service` owns business
-  logic, logging and orchestration; `store` owns SQL; `model` contains data types;
-  `parser` parses subscriptions and protocols without HTTP or database access.
-- Register routes in `internal/api/`; assemble dependencies in `cmd/server/`.
-  Handlers must not access SQL or execute sing-box; services do not return Gin
-  responses. Split business code by feature and protocol parsers by protocol.
+- [Server startup](cmd/server/main.go) reads process settings. Wire shared
+  services and lifecycle in [application](internal/application/application.go);
+  register routes in [internal/api](internal/api/router.go).
+- Keep the stack pinned in [go.mod](go.mod) and `go.sum`. Use the existing
+  SQLite store; new infrastructure needs a concrete requirement.
+- `handler` translates HTTP requests and responses; `service` owns behavior,
+  orchestration and logging; `store` owns SQL; `model` defines data types.
+  Keep Gin out of services and SQL and core execution out of handlers.
+  Split `parser` by protocol and keep it independent of HTTP and storage.
 - Use `internal/paths.Paths` for filesystem locations. Preserve environment
   overrides, legacy config migration, active config selection and backup exclusion.
   Defaults and markers are maintained in `internal/paths/paths.go`.
 - Put DDL in `internal/store/migrations.go`. Add columns with the existing
   `ALTER TABLE` convention and ignore only allowlisted duplicate-column errors
-  through `isDuplicateColumnMigration()`; preserve existing user data.
+  through `isDuplicateColumnMigration()`. Verify migrations preserve existing data.
 
 ## API and observability
 
@@ -34,33 +38,35 @@ are defined by the source. Read only the implementation relevant to the task.
   `error` so the UI can show the cause.
 - Use `internal/logging` for key actions, state transitions, sync and scheduler
   failures, with the existing `module.action` names. Never log connection secrets.
+- For wire changes check the [WebUI services](../frontend/src/services/) and
+  [desktop routes](../desktop/lib/management_routes.dart) against the Go contract.
+  Verify both the success payload and the error the client receives.
 
 ## Subscriptions and nodes
 
-- Preserve the formats supported by the existing parser pipeline. Fetch with
-  the saved user agent and sync timeout.
-- Parse, apply enabled backend filters, then write. Zero parsed nodes or zero
-  remaining nodes is a failed sync that preserves the previous nodes. Validate
-  Go regular expressions on filter writes; previews use the same backend pipeline.
-- Replace subscription nodes by stable UID and update usage, expiry, count and
-  sync state. UID is a short SHA-256 hash of the connection-field whitelist;
-  names, tags, raw text, status, IDs and timestamps must not affect it.
+- Preserve supported formats. Fetch with the saved user agent and sync timeout.
+  Parse, apply enabled backend filters, then write. Zero parsed or remaining
+  nodes is a failed sync that preserves the previous nodes. Validate Go regular
+  expressions on filter writes; previews use the same backend pipeline.
+- Replace subscription nodes by [stable UID](internal/nodeidentity/identity.go)
+  and update usage, expiry, count and sync state. Preserve the short SHA-256
+  hash of whitelisted connection fields. Names, tags, raw text, status,
+  database IDs and timestamps must not affect it.
 - Inherit `enabled`, `preferred`, `latency_ms`, `status` and overridden names by
   UID. Rename and emoji actions set `name_overridden=1`; later sync must preserve
   the custom name. Prefer disabling subscription nodes over deleting them.
 - Manual imports use `manual://local`, append/update by UID and retain older
   manual nodes. `SyncAll()` skips this source. Apply the same parsers and enabled
   filters to manual import and preview as to subscription sync.
-- Maintain cron jobs on create/update/delete. Use `cron.WithSeconds()` for the
-  existing six-field expressions, daily time and weekly weekday, and the configured
-  `ACKWRAP_TIMEZONE`. Creation and URL changes trigger an asynchronous sync.
-- Preserve the distinction between core delay probes and TCP probes. Determine
-  protocol selection from the current probe implementation. Core probes require
+- Maintain jobs on create/update/delete via the [shared scheduler](internal/service/scheduler_timezone.go).
+  Preserve six-field cron, daily and weekly scheduling and `ACKWRAP_TIMEZONE`.
+  Creation and URL changes trigger asynchronous sync.
+- Follow existing protocol selection for latency probes. Core probes require
   nodes in the active config; missing nodes fail without falling back to TCPing.
   TCP probes use `net.JoinHostPort` for IPv6 and prove only TCP reachability.
   Success stores latency and `available`; failure stores zero and `unavailable`.
 
-## Routing and core configuration
+## Routing and rule sources
 
 - Node filters are separate from routing rules. Rule preview converts enabled
   manual rules and rule subscriptions to `route.rules` and `route.rule_set`.
@@ -75,27 +81,30 @@ are defined by the source. Read only the implementation relevant to the task.
 - Rule subscription creation and URL/format/proxy changes trigger async sync.
   Maintain manual and daily/weekly sync for rule subscriptions and Geo assets,
   including observable failures. Geo assets use `Paths.GeoDir`.
-- Write generated configs to a temporary file and validate them with the linked
-  sing-box library without starting listeners. Replace the active file only on
-  success. A failure must preserve the working config and reach the caller/UI.
-- Preserve process and enabled-node direct bypass rules ahead of user rules,
-  with process lookup enabled, to prevent TUN/global proxy loops. Match node
-  domains as `domain`, IPv4 as `/32` and IPv6 as `/128`; never log the addresses.
+- Apply [platform limits](../AGENTS.md#platform-and-data-boundaries) to the
+  runtime copy. Preserve the portable configuration, applied snapshot and
+  original subscription cache. Removing a condition must not broaden a match.
+- Keep Ackwrap's own process and enabled-node direct bypasses ahead of user
+  rules, with the process lookup needed for TUN loop prevention. Match domains
+  as `domain`, IPv4 as `/32` and IPv6 as `/128`; never log the addresses.
 - Device source policies take precedence over node/process bypasses, including
   DNS and ICMP. While device policies are active, do not add node IPs to global
   TUN destination exclusions; ordinary sources use the pre-match bypass instead.
-- Diagnose `unknown outbound type` against the actual binary version/build tags,
-  [linked patch stack](../core/patches/series), upstream `constant/`, `option/`, `include/` registration
-  and Ackwrap's generator/tests. Core support and standalone node support differ.
-  Do not invent an unsupported-protocol list or silently skip a protocol merely
-  because it is called third-party; use version-matched official documentation
-  and a synthetic config to establish the supported behavior.
 
-## Verification
+## Embedded core
 
-Follow the [root verification matrix](../AGENTS.md#validation). Choose focused tests
-for changed contracts, especially sync failure preserving nodes, UID inheritance,
-migrations preserving data, and invalid configuration preserving the active file.
-Exercise only the cases affected by the task; this is not an additional full-suite gate.
-Use `python scripts/embedded-core.py <build|test|vet> ./...` in `backend/` to run
-Go against the pinned patch stack; see [embedded core](EMBEDDED-CORE.md).
+- Keep drafts, the selected candidate and the applied revision distinct. Validate
+  a temporary candidate with the linked library without starting listeners or
+  TUN. Replace the file only on success. Saving alone must not apply a draft;
+  recovery uses the applied snapshot.
+- For [in-place reloads](internal/service/core_hot_reload.go), verify network
+  ownership, DNS and protection before reuse. Fall back to a full reload when
+  dependencies need initialization. Test failure rollback as well as success:
+  running rules and the saved revision must agree, and errors must reach callers.
+- For lifecycle or update changes, exercise startup, interruption and recovery
+  with isolated resources. Prove traffic with data exchange; a timeout alone
+  is not evidence of disconnection. Keep protection active until readiness.
+- For `unknown outbound type`, compare the actual version, build tags,
+  [patch series](../core/patches/series), upstream registration and Ackwrap's
+  generator/tests. Verify with a synthetic config and matching official docs.
+  Core protocol support and standalone node import support are distinct.

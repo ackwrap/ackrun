@@ -1,43 +1,43 @@
 ---
 name: ackwrap-core-maintenance
-description: Investigate or maintain Ackwrap's ordered sing-box patches or upstream source pin. Use for core sync, patch changes, or layout migration, not ordinary backend or frontend work.
+description: Inspect or change Ackwrap's sing-box patch series, upstream pin or core layout. Skip for ordinary backend work, including builds with embedded-core.py.
 ---
 
 # Core maintenance
 
-Read the [core layout](../../../core/README.md), the relevant source and
-patches, and the shared [authorization and branch rules](../../../AGENTS.md).
+## Establish the baseline
 
-## Establish the boundary
+Follow the [branch and authorization rules](../../../AGENTS.md#branches-and-submodules).
+Compare `git ls-files --stage -- sing-box` in the parent with the submodule
+HEAD and status. Check the [layout](../../../core/README.md) and the relevant
+[series](../../../core/patches/series) entries. On legacy `sing-box-wrap/`
+branches, use the pinned wrapper's own instructions and preparation workflow.
 
-- Read-only investigation does not require core mutation permission. Updating
-  the pin, editing the patch stack, or creating a patched worktree for core
-  changes requires explicit authorization. If blocked, finish the independent
-  work and describe the target files and impact before requesting authorization.
-- Record the parent branch and status, the pinned official commit, and the
-  submodule HEAD and status before changing the stack. On older branches that
-  pin `sing-box-wrap/`, follow the pinned wrapper's `AGENTS.md` and preparation
-  workflow instead of assuming the current layout.
+For investigation, identify the affected patch, upstream behavior and Ackwrap
+caller. Stop there for a read-only request. Inspecting source and running the
+standard [backend runner](../../../backend/scripts/embedded-core.py) need no
+core mutation permission. Creating a patched worktree for development, editing
+patches or updating the pin requires explicit core authorization.
 
-## Work on the patch stack
+## Change the stack
 
-- Never edit the official `sing-box/` checkout. Develop against a disposable
-  copy of the pinned source, applying `core/patches/series` in order.
-- Export only the intended production changes to the appropriate feature
-  patch. Keep phases separated and do not commit generated source or binaries.
-  Add Ackwrap integration tests in the backend, not to official test files.
-- For upstream updates, compare the old base, the new official commit and the
-  intent of each patch. Update the gitlink and only the patches that need
-  changes. Verify that the official remote can supply the target commit.
+1. Work in a disposable copy of the pinned source. Keep the official checkout
+   read-only. Apply patches in series order.
+2. For an upstream update, verify the target is reachable from the configured
+   remote. Compare the old and new bases against each patch's intent. Prove the
+   series applies and builds on the target before changing the gitlink.
+3. Export only intended production changes to the relevant feature patches.
+   Preserve order and unrelated patches. Put integration tests in Ackwrap's
+   backend; leave upstream tests intact.
 
-## Verify and deliver
+## Verify the exported result
 
-- Recreate the patched source from clean inputs. Verify `go mod tidy` does not
-  change its module files, and run `make build` and `go build ./cmd/sing-box`
-  in the disposable source. Do not weaken upstream tests to obtain a pass.
-- Run the backend checks via `backend/scripts/embedded-core.py` and exercise
-  affected contracts with synthetic endpoints. For changed OpenWrt build
-  paths, use the [release skill](../ackwrap-release/SKILL.md) for local checks.
-- Check the final pin, upstream checkout status, patch order and changed files.
-  Report any validation gaps. Do not push, publish or deploy without explicit
-  authorization.
+- Recreate the patched tree from clean inputs. In that disposable tree check
+  that `go mod tidy` leaves module files unchanged, then run `make build` and
+  `go build ./cmd/sing-box`.
+- For a pin change, stage only the intended gitlink update and align the clean
+  submodule HEAD with it before [backend validation](../../../AGENTS.md#validation).
+  The runner archives the **index** pin and rejects a different HEAD.
+- Exercise affected contracts with synthetic endpoints. For OpenWrt build
+  changes use the [local packaging checks](../ackwrap-release/SKILL.md#local-builds).
+  Recheck the final pin, checkout status, series order and diff.

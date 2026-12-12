@@ -1,6 +1,6 @@
 # Development
 
-This page covers building Ackwrap from source, running it locally, packaging desktop installers, and producing OpenWrt releases.
+This page covers building Ackwrap from source, running it locally, and packaging and releasing OpenWrt and desktop builds.
 
 ## Prerequisites
 
@@ -27,6 +27,15 @@ git submodule update --init -- sing-box acktier
 
 ## Validate
 
+On a fresh checkout, build the frontend from the repository root first:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+`npm run build` runs `vue-tsc --noEmit` and writes the UI into `backend/internal/webui/dist/`. Rebuild after UI changes. The embedded application tests need the generated index and assets.
+
 Run the backend checks against the pinned patch stack from `backend/`:
 
 ```sh
@@ -35,15 +44,6 @@ python scripts/embedded-core.py build ./...
 python scripts/embedded-core.py test ./...
 python scripts/embedded-core.py vet ./...
 ```
-
-Build the frontend from the repository root:
-
-```sh
-npm --prefix frontend ci
-npm --prefix frontend run build
-```
-
-`npm run build` runs `vue-tsc --noEmit` and writes the UI into `backend/internal/webui/dist/` for Go embedding.
 
 ## Run locally
 
@@ -116,16 +116,9 @@ The IPK includes the web UI, backend, patched sing-box, UCI defaults, procd, LuC
 
 ## Release
 
-OpenWrt releases are produced by `.github/workflows/build-openwrt.yml`. The version must already have English release notes:
+The [release workflow](.github/workflows/release.yml) builds OpenWrt binaries and IPKs plus Windows, Linux and macOS installers. Manual dispatch defaults to `publish=false` for build-only runs.
 
-```sh
-# .github/release-notes/<version>.md
-python build_release.py 1.0.11
-```
-
-The script triggers the workflow on `main`. The workflow builds `amd64` and `arm64`, validates the version and release notes, pushes the `v<version>` tag, and publishes the IPK and standalone binaries.
-
-Desktop installers are currently built from source per platform; the release workflow publishes OpenWrt artifacts only.
+For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`**. After both build matrices pass, the publication job verifies or creates the `v<version>` tag and publishes the packages. It does not overwrite an existing release.
 
 ## Project layout
 

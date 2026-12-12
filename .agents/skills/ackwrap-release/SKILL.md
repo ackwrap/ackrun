@@ -1,56 +1,62 @@
 ---
 name: ackwrap-release
-description: Build or audit Ackwrap release artifacts, OpenWrt IPK packaging, or the GitHub Actions release workflow. Use for build.py, build_release.py, openwrt, or release CI changes; not ordinary application edits.
+description: Build, audit or publish Ackwrap packages. Use for OpenWrt IPKs, desktop installers, build.py, build_desktop.py, build_release.py, release notes and release CI; skip ordinary application changes.
 ---
 
 # Release workflow
 
-Choose the workflow from the requested outcome: audit, local artifact build,
-CI change or publication. An audit stays read-only; a local build does not imply
-publication. Commands below run from the repository root. Shared branch,
-commit and artifact rules live in [AGENTS.md](../../../AGENTS.md).
+Choose the requested outcome. An audit stays read-only. A local build ends with
+verified artifacts. Remote dispatch requires authorization; publication requires
+explicit release authorization. [build_release.py](../../../build_release.py)
+dispatches on `main` with `publish=true`. It is **not** a local build command.
+Follow [repository boundaries](../../../AGENTS.md#branches-and-submodules);
+release permission does not cover changes to the core pin or patches.
 
-Read only the relevant entrypoints:
+## Local builds
 
-- `build.py` for local build and packaging mechanics; `openwrt/` for package files.
-- `.github/workflows/release.yml` for CI changes or release gate checks.
-- `build_release.py` and the workflow before dispatching a release.
+Run from the repository root. The build scripts rebuild the WebUI and install
+missing dependencies. Sync stale dependencies after lockfile changes.
 
-## Local build
+- **OpenWrt:** On an [x86_64 Linux host](../../../openwrt/README.md#build-locally)
+  use [build.py](../../../build.py) with `--arch amd64` (default) or `--arch arm64`.
+  Local packaging skips backend checks by default. `--checks` runs the tagged
+  build, tests and vet on x86_64, even for an arm64 target. Verify the static
+  target ELF and the IPK's version, architecture, members, names and executable
+  modes. One IPK bundles the daemon, LuCI and iStoreOS metadata. Inspect the
+  archive without installing it on a router.
+- **Desktop:** Run [build_desktop.py](../../../build_desktop.py) on the target OS
+  with the [supported target, architecture and version](../../../DEVELOPMENT.md#build-desktop-installers).
+  Check the installer contents, service integration and architecture against the
+  corresponding workflow job. A backend binary alone is not an installer.
 
-- `python build.py` builds the OpenWrt binary and IPK on an x86_64 Linux build
-  host. See [build prerequisites](../../../openwrt/README.md#build-locally).
-- Select `--arch amd64` (default) or `--arch arm64`. Local OpenWrt builds
-  compile and package without running backend checks. `--checks` runs the
-  OpenWrt-tagged backend build, tests and vet on the x86_64 build host.
-  The target binary is always checked for a static ELF.
-- The frontend uses `npm ci` if dependencies are absent and `npm run build`
-  embeds fresh assets into the backend. In a reused checkout, synchronize
-  dependencies when the lockfile changed; do not rely on stale `node_modules`.
-- Before releasing, run with `--checks` unless the same source has already
-  passed the checks or a required CI job gates publication on them.
-- OpenWrt outputs one IPK combining the Ackwrap daemon, LuCI and iStoreOS app metadata.
-  Verify archive members, architecture, executable modes, version and expected
-  binary names when packaging changes. Do not install on a router to test an archive.
+Report verified paths in `dist/` and any untested targets. For a release, require
+backend build, tests and vet, the frontend build and all target packages for the
+same revision. Reuse passing checks or required CI gates for that revision.
 
-## CI and publication
+## CI changes
 
-- Keep manual dispatch, version validation, SHA-pinned actions, bounded job
-  timeouts and read-only build permissions. Pass user inputs through environment
-  variables into quoted shell arguments, not directly into executable shell text.
-- The OpenWrt amd64 entry runs backend tests/vet; arm64 reuses that release gate
-  while cross-compiling its own artifact. Publication requires the complete
-  OpenWrt and desktop package matrix and runs only for `main` with `publish` enabled.
-- Validate workflow structure and embedded shell when changing CI. Exercise the
-  affected build path locally when feasible. Distinguish local verification from
-  a successful GitHub-hosted run; never dispatch a release just to validate YAML.
-- Publication needs explicit release authorization; reuse authorization already
-  given for the same scope. Prepare authorized checks and resolve the version,
-  commit and expected assets before asking for any missing publication approval.
-  Cite this boundary when approval is required. `build_release.py` dispatches on
-  `main` and may publish.
-  Preserve the existing checks for a tag pointing elsewhere and an existing release;
-  do not overwrite published assets or move a tag as a routine retry.
-- Check final artifact paths and report build/check results. Keep `dist/` and
-  generated embedded assets out of commits. Parent releases do not authorize
-  modification of the core patch stack or its upstream source pin.
+Use [release.yml](../../../.github/workflows/release.yml) and the shared
+[build setup](../../../.github/actions/setup-build/action.yml). Keep manual
+dispatch, version validation, SHA-pinned external actions, bounded timeouts and
+read-only build permissions. Pass inputs through environment variables into
+quoted shell arguments. Validate workflow structure, embedded shell and affected
+build paths locally. Do not dispatch to check syntax.
+
+The OpenWrt amd64 job runs `--checks`; arm64 builds its own artifact. The Linux
+desktop job tests Flutter. Publication depends on both complete matrices and
+requires `main` and `publish=true`.
+
+## Publication
+
+1. Resolve the requested version, release commit and expected files from the
+   workflow. Check that `main` contains `.github/release-notes/<version>.md`
+   (no `v` prefix) with English, user-facing changes. Publish via `--notes-file`;
+   generated commit titles alone are insufficient.
+2. Preserve checks for conflicting tags and existing releases. Never move a tag
+   or overwrite published assets as a routine retry. Show actual asset filenames,
+   including platform, architecture and extension where applicable. Avoid `#label`
+   overrides; keep compatibility markers in machine-readable metadata and
+   preserve existing update clients.
+3. After authorized dispatch, verify the hosted run, `v<version>` tag commit,
+   release notes and actual assets. Distinguish a successful dispatch from a
+   verified release, especially when an existing release was skipped.
