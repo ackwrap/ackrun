@@ -97,15 +97,18 @@ async function save() {
     saving.value = false;
   }
 }
+
+defineExpose({ show });
 </script>
 
 <template>
   <Button
+    class="aw-core-inline-command"
     size="sm"
     :title="loaded ? summary : translate('设置核心定时重启时间')"
     @click="show"
   >
-    <Clock3 :size="14" />{{ translate("定时重启") }}
+    <Clock3 :size="14" aria-hidden="true" />{{ translate("定时重启") }}
   </Button>
   <Modal
     :open="open"

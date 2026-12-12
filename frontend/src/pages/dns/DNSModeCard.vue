@@ -612,8 +612,10 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         {{ translate("请先在 DNS 服务器区域启用一个非 FakeIP Server。") }}
       </div>
 
-      <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-        <table class="aw-data-table aw-mobile-table min-w-[760px]">
+      <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+        <table
+          class="aw-data-table aw-mobile-table aw-mobile-compact-row min-w-[760px]"
+        >
           <thead>
             <tr>
               <th>{{ translate("类型") }}</th>
@@ -633,17 +635,23 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
               </td>
             </tr>
             <tr v-for="item in exceptions" :key="item.rule.id">
-              <td :data-label="translate('类型')">
+              <td
+                :data-label="translate('类型')"
+                class="aw-mobile-inline aw-mobile-meta-a"
+              >
                 {{ conditionLabel(item.conditionType) }}
               </td>
               <td
                 :data-label="translate('域名')"
-                class="aw-mobile-wide max-w-[440px] truncate"
+                class="aw-mobile-name max-w-[440px] truncate"
                 :title="item.values.join('\n')"
               >
                 {{ item.values.join("、") }}
               </td>
-              <td data-label="DNS Server">
+              <td
+                data-label="DNS Server"
+                class="aw-mobile-inline aw-mobile-meta-b"
+              >
                 {{ item.rule.server }}
                 <span
                   v-if="
@@ -656,7 +664,7 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                   >{{ translate("不可用") }}</span
                 >
               </td>
-              <td :data-label="translate('状态')">
+              <td :data-label="translate('状态')" class="aw-mobile-status">
                 <button
                   class="aw-action-button"
                   :class="

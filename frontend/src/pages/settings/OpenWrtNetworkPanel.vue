@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <dl
-          class="grid grid-cols-2 gap-2 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs sm:grid-cols-3"
+          class="grid grid-cols-3 gap-2 rounded-[var(--radius-lg)] bg-[var(--bg-base)] p-3 text-xs"
         >
           <div>
             <dt class="text-[var(--text-secondary)]">
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
             v-if="settings"
             :id="`${confirmationID}-${row.key}`"
             type="checkbox"
-            class="focus-ring h-4 w-4 shrink-0 disabled:opacity-50"
+            class="aw-switch focus-ring shrink-0"
             :checked="settings[row.key]"
             :disabled="
               !canEdit ||
@@ -635,7 +635,7 @@ onBeforeUnmount(() => {
 
     <dialog
       ref="confirmation"
-      class="protection-confirm m-auto rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-xl)]"
+      class="protection-confirm m-auto max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-xl)]"
       :aria-labelledby="`${confirmationID}-title`"
       :aria-describedby="`${confirmationID}-description`"
       @close="confirmProtection"

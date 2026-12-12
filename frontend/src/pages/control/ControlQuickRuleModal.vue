@@ -336,17 +336,21 @@ async function submit() {
     @pointerup="onDialogPointerUp"
   >
     <div
-      class="flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-xl)]"
+      class="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-[20px] rounded-b-none border border-b-0 border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-xl)] sm:max-h-[calc(100dvh-2rem)] sm:rounded-[var(--radius-xl)] sm:border-b"
     >
+      <div
+        class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-[var(--border-default)] sm:hidden"
+        aria-hidden="true"
+      />
       <header
-        class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5"
+        class="flex items-center justify-between border-b border-[var(--border-light)] px-4 py-3 sm:px-5 sm:py-3.5"
       >
         <h1 id="quick-rule-dialog-title" class="text-sm font-semibold">
           {{ translate("快速新增分流规则") }}
         </h1>
         <button
           type="button"
-          class="focus-ring flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)]"
+          class="focus-ring flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)] sm:h-7 sm:w-7"
           :aria-label="translate('关闭')"
           :disabled="saving"
           @click="requestClose"
@@ -356,7 +360,7 @@ async function submit() {
       </header>
 
       <form
-        class="space-y-3.5 overflow-y-auto px-5 py-4"
+        class="space-y-3.5 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] pt-3.5 sm:px-5 sm:py-4"
         @submit.prevent="submit"
       >
         <div
@@ -392,8 +396,8 @@ async function submit() {
               class="focus-ring rounded-[var(--radius-md)] border px-2.5 py-1.5 text-left text-xs transition-colors"
               :class="
                 ruleType === item.value
-                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-bg)] font-semibold text-[var(--text-primary)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-default)]'
+                  ? 'border-[var(--color-primary)] bg-[var(--color-primary-bg)] font-semibold text-[var(--text-primary)]'
+                  : 'border-[var(--border-light)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-default)]'
               "
               :title="item.hint"
               @click="selectRuleType(item.value)"
@@ -437,8 +441,8 @@ async function submit() {
               class="focus-ring rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-medium transition-colors"
               :class="
                 outbound === opt.value
-                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-bg)] font-semibold text-[var(--text-primary)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-default)]'
+                  ? 'border-[var(--color-primary)] bg-[var(--color-primary-bg)] font-semibold text-[var(--text-primary)]'
+                  : 'border-[var(--border-light)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-default)]'
               "
               @click="outbound = opt.value"
             >
@@ -524,8 +528,16 @@ async function submit() {
   background: transparent;
   width: min(460px, calc(100vw - 2rem));
   max-width: none;
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   overflow: visible;
+}
+
+@media (max-width: 639px) {
+  .aw-quick-rule-dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-height: 90dvh;
+  }
 }
 
 .aw-quick-rule-dialog[open] {

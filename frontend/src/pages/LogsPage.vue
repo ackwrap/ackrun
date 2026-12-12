@@ -328,14 +328,16 @@ onMounted(() => void loadLogs());
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-3 sm:space-y-4">
     <PageHeader :title="translate('日志')" />
     <section
-      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
+      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-card)] sm:p-5"
     >
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        class="mb-2.5 flex flex-wrap items-center justify-between gap-2 sm:mb-4 sm:gap-3"
+      >
         <div
-          class="flex min-w-0 items-center gap-2 overflow-x-auto"
+          class="flex min-w-0 items-center gap-1.5 overflow-x-auto sm:gap-2"
           role="tablist"
           :aria-label="translate('日志来源')"
         >
@@ -355,9 +357,11 @@ onMounted(() => void loadLogs());
             {{ logSources[tab].label }}
           </button>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div
+          class="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2"
+        >
           <div
-            class="flex flex-wrap items-center gap-2"
+            class="aw-scroll-rail flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0"
             role="group"
             :aria-label="translate('日志级别')"
           >
@@ -394,7 +398,7 @@ onMounted(() => void loadLogs());
         </div>
       </div>
       <div
-        class="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]"
+        class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-snug text-[var(--text-tertiary)] sm:mb-3 sm:gap-2 sm:text-xs sm:leading-normal"
       >
         <p class="w-full">{{ activeSource.description }}</p>
         <span
@@ -420,7 +424,7 @@ onMounted(() => void loadLogs());
       </div>
       <div
         ref="logPanel"
-        class="max-h-[calc(100vh-260px)] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-tertiary)]"
+        class="max-h-[calc(100dvh-235px)] min-h-[300px] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] p-2.5 font-mono text-xs text-[var(--text-tertiary)] sm:max-h-[calc(100dvh-260px)] sm:min-h-0 sm:p-3"
         role="tabpanel"
         :aria-labelledby="`logs-tab-${activeTab}`"
         tabindex="0"
@@ -441,13 +445,17 @@ onMounted(() => void loadLogs());
           v-for="item in displayLogs"
           v-else
           :key="item.key"
-          class="aw-log-row grid grid-cols-[82px_58px_minmax(0,1fr)] gap-2 whitespace-pre-wrap break-all py-0.5"
+          class="aw-log-row flex flex-col gap-0.5 border-b border-[var(--border-light)]/50 py-1 text-[11.5px] leading-[1.45] whitespace-pre-wrap break-words sm:grid sm:grid-cols-[82px_58px_minmax(0,1fr)] sm:gap-2 sm:border-b-0 sm:py-0.5 sm:text-xs sm:leading-normal sm:break-all"
         >
-          <span class="text-[var(--text-muted)]">{{
-            formatTime(item.time)
-          }}</span>
-          <span :class="logLevelClass(item.level)">
-            {{ item.level }}
+          <span
+            class="flex items-center gap-2 text-[11px] sm:contents sm:text-xs"
+          >
+            <span class="text-[var(--text-muted)]">{{
+              formatTime(item.time)
+            }}</span>
+            <span :class="logLevelClass(item.level)">
+              {{ item.level }}
+            </span>
           </span>
           <span class="text-[var(--text-secondary)]">{{ item.line }}</span>
         </div>

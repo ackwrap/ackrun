@@ -104,11 +104,11 @@ function toggleAdvanced() {
 </script>
 <template>
   <aside
-    class="aw-sidebar h-screen shrink-0 flex-col bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width] duration-300"
+    class="aw-sidebar h-dvh shrink-0 flex-col bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width] duration-300"
     :data-collapsed="collapsed && !mobileOpen"
     :class="[
       mobileOpen
-        ? 'fixed inset-y-0 left-0 z-50 flex w-64 shadow-[var(--shadow-xl)] lg:static lg:z-auto lg:shadow-none'
+        ? 'fixed inset-y-0 left-0 z-50 flex w-[min(17.5rem,84vw)] pb-[env(safe-area-inset-bottom,0px)] pt-[env(safe-area-inset-top,0px)] shadow-[var(--shadow-xl)] lg:static lg:z-auto lg:w-56 lg:py-0 lg:shadow-none'
         : 'hidden lg:flex',
       collapsed ? 'lg:w-16' : 'lg:w-56',
     ]"
@@ -125,11 +125,11 @@ function toggleAdvanced() {
         v-if="mobileOpen"
         id="close-workspace-navigation"
         type="button"
-        class="focus-ring absolute right-2 top-2 grid size-8 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
+        class="focus-ring absolute right-2 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
         :aria-label="translate('关闭导航')"
         @click="$emit('close')"
       >
-        <X :size="16" aria-hidden="true" />
+        <X :size="18" aria-hidden="true" />
       </button>
     </div>
     <nav
@@ -204,7 +204,7 @@ function toggleAdvanced() {
               :to="path"
               :data-active="advancedVisible && activePath === path"
               :aria-current="activePath === path ? 'page' : undefined"
-              class="focus-ring relative flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent px-3 text-xs text-[var(--text-secondary)]"
+              class="focus-ring relative flex min-h-11 items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent px-3 text-sm text-[var(--text-secondary)] lg:h-9 lg:min-h-0 lg:text-xs"
               :class="
                 activePath !== path &&
                 'hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--text-primary)]'

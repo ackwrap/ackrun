@@ -503,15 +503,106 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 1023px) {
   :root[data-theme] .aw-app {
+    .aw-cream-heading {
+      display: block;
+      flex: 1 1 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .aw-header-actions:empty {
+      display: none;
+    }
+
     .aw-topbar {
-      padding-inline: 12px;
+      min-block-size: calc(56px + env(safe-area-inset-top, 0px));
+      height: auto;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-inline: max(14px, env(safe-area-inset-left, 0px))
+        max(14px, env(safe-area-inset-right, 0px));
+      border-bottom: 1px solid var(--border-light);
+      background: color-mix(in srgb, var(--bg-base) 88%, transparent);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
 
     .aw-header-info {
       gap: 8px;
     }
+
+    .aw-theme-toggle {
+      inline-size: 38px;
+      block-size: 38px;
+      justify-content: center;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-full);
+      background: var(--button-secondary-bg);
+      padding-inline: 0;
+    }
+
+    .aw-theme-toggle > svg {
+      display: block;
+      inline-size: 16px;
+      block-size: 16px;
+    }
+
+    .aw-theme-toggle-label {
+      display: none;
+    }
+
+    .aw-header-info > .aw-header-connection::before {
+      display: none;
+    }
+
+    .aw-header-connection {
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+  }
+
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 1.5rem;
+    padding-inline: max(var(--page-gutter), env(safe-area-inset-left, 0px))
+      max(var(--page-gutter), env(safe-area-inset-right, 0px));
+  }
+}
+
+.aw-mobile-tabbar {
+  border-top: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  padding-top: 6px;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  padding-inline: max(8px, env(safe-area-inset-left, 0px))
+    max(8px, env(safe-area-inset-right, 0px));
+  box-shadow: 0 -4px 18px rgb(0 0 0 / 0.06);
+}
+
+:root[data-theme="dark"] .aw-mobile-tabbar {
+  background: color-mix(in srgb, var(--bg-sidebar) 94%, transparent);
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 0.32);
+}
+
+.aw-mobile-tab {
+  color: var(--text-secondary);
+  transition:
+    color var(--duration-interaction),
+    background-color var(--duration-interaction);
+}
+
+.aw-mobile-tab[data-active="true"] {
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
+  font-weight: 650;
+}
+
+@media (max-width: 639px) {
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 12px;
+    padding-top: 14px;
   }
 }
 
@@ -618,12 +709,5 @@
 
   :root[data-theme] .aw-core-status > .aw-button {
     padding-inline: 8px;
-  }
-}
-
-@media (max-width: 639px) {
-  :root[data-theme] .aw-page-content {
-    padding-top: 16px;
-    padding-bottom: 24px;
   }
 }

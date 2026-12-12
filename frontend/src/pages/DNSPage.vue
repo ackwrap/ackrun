@@ -531,12 +531,14 @@ onMounted(load);
       </div>
       <section
         v-spotlight
-        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 sm:p-5"
       >
-        <header class="flex flex-wrap items-center justify-between gap-3">
+        <header
+          class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        >
           <h3 class="font-semibold">{{ translate("DNS 服务器") }}</h3>
-          <div class="flex flex-wrap items-center gap-2">
-            <select v-model.number="preset">
+          <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select v-model.number="preset" class="w-full min-w-0 sm:w-auto">
               <option v-for="(x, i) in presets" :value="i">
                 {{ x[0] }}
               </option>
@@ -556,10 +558,12 @@ onMounted(load);
           </div>
         </header>
         <div
-          class="aw-data-table-wrap aw-mobile-table-wrap mt-4"
+          class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4"
           :aria-busy="serverOrderPending"
         >
-          <table class="aw-data-table aw-mobile-table min-w-[760px]">
+          <table
+            class="aw-data-table aw-mobile-table aw-mobile-compact min-w-[760px]"
+          >
             <thead>
               <tr>
                 <th>{{ translate("排序") }}</th>
@@ -583,7 +587,7 @@ onMounted(load);
                 :data-sort-id="s.id"
                 :class="{ 'aw-sort-placeholder': draggingServerID === s.id }"
               >
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <button
                     v-if="!isLegacyFakeIPServer(s)"
                     type="button"
@@ -609,7 +613,7 @@ onMounted(load);
                 </td>
                 <td
                   data-label="Tag"
-                  class="font-medium text-[var(--text-primary)]"
+                  class="aw-mobile-name font-medium text-[var(--text-primary)]"
                 >
                   {{ s.tag }}
                   <small
@@ -618,16 +622,26 @@ onMounted(load);
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td :data-label="translate('类型')">{{ s.server_type }}</td>
+                <td
+                  :data-label="translate('类型')"
+                  class="aw-mobile-inline aw-mobile-meta-a"
+                >
+                  {{ s.server_type }}
+                </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide max-w-[420px] truncate"
+                  class="aw-mobile-wide aw-mobile-inline max-w-[420px] truncate"
                   :title="s.address"
                 >
                   {{ s.address }}
                 </td>
-                <td data-label="Detour">{{ s.detour || "-" }}</td>
-                <td :data-label="translate('状态')">
+                <td
+                  data-label="Detour"
+                  class="aw-mobile-inline aw-mobile-meta-b"
+                >
+                  {{ s.detour || "-" }}
+                </td>
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span
                     v-if="isLegacyFakeIPServer(s)"
                     class="text-xs text-[var(--color-warning)]"
@@ -662,7 +676,7 @@ onMounted(load);
                 </td>
               </tr>
               <tr v-if="global.fakeip_enabled">
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     role="img"
                     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-light)] text-[var(--text-tertiary)]"
@@ -674,7 +688,7 @@ onMounted(load);
                 </td>
                 <td
                   data-label="Tag"
-                  class="font-medium text-[var(--text-primary)]"
+                  class="aw-mobile-name font-medium text-[var(--text-primary)]"
                 >
                   fakeip
                   <small
@@ -682,17 +696,27 @@ onMounted(load);
                     >{{ translate("系统") }}</small
                   >
                 </td>
-                <td :data-label="translate('类型')">fakeip</td>
+                <td
+                  :data-label="translate('类型')"
+                  class="aw-mobile-inline aw-mobile-meta-a"
+                >
+                  fakeip
+                </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide max-w-[420px] truncate"
+                  class="aw-mobile-wide aw-mobile-inline max-w-[420px] truncate"
                   :title="`${global.fakeip_inet4_range} / ${global.fakeip_inet6_range}`"
                 >
                   {{ global.fakeip_inet4_range }} /
                   {{ global.fakeip_inet6_range }}
                 </td>
-                <td data-label="Detour">-</td>
-                <td :data-label="translate('状态')">
+                <td
+                  data-label="Detour"
+                  class="aw-mobile-inline aw-mobile-meta-b"
+                >
+                  -
+                </td>
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
                   }}</span>
@@ -710,9 +734,11 @@ onMounted(load);
       <DNSHostsCard @notify="show" />
       <section
         v-spotlight
-        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 sm:p-5"
       >
-        <header class="flex items-center justify-between gap-3">
+        <header
+          class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        >
           <div>
             <h3 class="font-semibold">{{ translate("DNS 规则") }}</h3>
             <p class="mt-1 text-xs text-[var(--text-tertiary)]">
@@ -727,8 +753,10 @@ onMounted(load);
             <Plus :size="13" />{{ translate("新增规则") }}
           </button>
         </header>
-        <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-          <table class="aw-data-table aw-mobile-table min-w-[760px]">
+        <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+          <table
+            class="aw-data-table aw-mobile-table aw-mobile-compact min-w-[760px]"
+          >
             <thead>
               <tr>
                 <th>{{ translate("排序") }}</th>
@@ -746,7 +774,7 @@ onMounted(load);
                 </td>
               </tr>
               <tr v-for="(r, i) in matchingRules" :key="r.id">
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <OrderButtons
                     :up-disabled="
                       ruleOrderPending ||
@@ -766,7 +794,7 @@ onMounted(load);
                 </td>
                 <td
                   :data-label="translate('匹配条件')"
-                  class="aw-mobile-wide max-w-[520px] truncate"
+                  class="aw-mobile-name max-w-[520px] truncate"
                   :title="conditionText(r)"
                 >
                   {{ conditionText(r) }}
@@ -776,11 +804,19 @@ onMounted(load);
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td :data-label="translate('DNS 服务器')">{{ r.server }}</td>
-                <td :data-label="translate('禁用缓存')">
+                <td
+                  :data-label="translate('DNS 服务器')"
+                  class="aw-mobile-inline aw-mobile-meta-a"
+                >
+                  {{ r.server }}
+                </td>
+                <td
+                  :data-label="translate('禁用缓存')"
+                  class="aw-mobile-inline aw-mobile-meta-b"
+                >
                   {{ r.disable_cache ? translate("是") : translate("否") }}
                 </td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span
                     v-if="isLegacyFakeIPRule(r)"
                     class="text-xs text-[var(--color-warning)]"
@@ -815,7 +851,7 @@ onMounted(load);
                 </td>
               </tr>
               <tr v-if="global.fakeip_enabled">
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
                     >{{ translate("系统") }}</span
@@ -823,15 +859,23 @@ onMounted(load);
                 </td>
                 <td
                   :data-label="translate('匹配条件')"
-                  class="aw-mobile-wide max-w-[520px] truncate"
+                  class="aw-mobile-name max-w-[520px] truncate"
                 >
                   query_type: ["A", "AAAA"]
                 </td>
-                <td :data-label="translate('DNS 服务器')">fakeip</td>
-                <td :data-label="translate('禁用缓存')">
+                <td
+                  :data-label="translate('DNS 服务器')"
+                  class="aw-mobile-inline aw-mobile-meta-a"
+                >
+                  fakeip
+                </td>
+                <td
+                  :data-label="translate('禁用缓存')"
+                  class="aw-mobile-inline aw-mobile-meta-b"
+                >
                   {{ translate("否") }}
                 </td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
                   }}</span>
