@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:acktier_app/acktier.dart' as tier;
+
 import 'ackwrap_api.dart';
 import 'l10n/desktop_language.dart';
 
 part 'acktier_local_models.dart';
+part 'acktier_node_backend.dart';
 part 'acktier_policy_api.dart';
 part 'acktier_policy_models.dart';
 
@@ -69,16 +72,26 @@ class AckTierApi {
     required String serverUrl,
     required String authKey,
     required String trustPath,
-  }) async => _status(
-    await _transport.callManagement(
-      ManagementRoute.postAckTierStart,
-      body: {
-        'server_url': serverUrl,
-        if (authKey.isNotEmpty) 'auth_key': authKey,
-        if (trustPath.isNotEmpty) 'owner_trust_file': trustPath,
-      },
-    ),
-  );
+    String? trustContent,
+  }) async {
+    if (trustPath.isNotEmpty && trustContent != null) {
+      throw ApiException(strings.ackTierInvalidTrust);
+    }
+    return _status(
+      await _transport.callManagement(
+        ManagementRoute.postAckTierStart,
+        body: {
+          'server_url': serverUrl,
+          if (authKey.isNotEmpty) 'auth_key': authKey,
+          if (trustPath.isNotEmpty) 'owner_trust_file': trustPath,
+          if (trustContent != null)
+            'enrollment_trust': AckTierApiLocal.validateOwnerTrust(
+              trustContent,
+            ),
+        },
+      ),
+    );
+  }
 
   Future<AckTierStatus> stop() async =>
       _status(await _transport.callManagement(ManagementRoute.postAckTierStop));
@@ -101,7 +114,7 @@ class AckTierApi {
               os: _text(node['os']),
               ipv4: _text(node['ipv4']),
               ipv6: _text(node['ipv6']),
-              routes: _strings(node['routes']),
+              routes: _subnets(node['routes']),
               online: node['online'] == true,
               revoked: node['key_revoked'] == true,
               lastSeen: _date(node['last_seen']),
@@ -120,7 +133,7 @@ class AckTierApi {
         nodeKey: _requiredString(request['node_key']),
         hostname: _text(request['hostname']),
         os: _text(request['os']),
-        routes: _strings(request['routes']),
+        routes: _subnets(request['routes']),
         lastSeen: _date(request['last_seen']),
       ),
     ),

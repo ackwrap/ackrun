@@ -11,7 +11,15 @@ Open **Mesh networking**, enter the control center URL, and choose one of these 
 
 After the owner approves the device, start networking again. Enrollment codes still work and may be combined with the owner's public trust JSON.
 
-The embedded client includes Overview, Peers, Policy & ACL, Diagnostics, Settings, and Logs. Settings do not store enrollment codes. Ackwrap keeps its identity under the data directory.
+On desktop, use the paste button beside the enrollment code to fill in an invitation. Review the center address before submitting. You can supply either an owner trust file path on the connected backend or the public JSON selected or pasted on your computer. Settings do not store enrollment codes. Ackwrap keeps its identity under the data directory.
+
+## Desktop workbench
+
+**Peers** shows authorized devices. Open **Path settings** on a peer to select a relay, add another hop or choose a protocol per hop. **Automatic** restores automatic path selection. The reported path can lag behind the saved preference. Mesh relays apply to peer traffic only. Ackwrap owns the default route, so the desktop workbench has no exit-node controls or badges.
+
+Use **Overview** to inspect the topology, transfer rates and recent events. **Diagnostics** offers Ping, NetCheck, MagicDNS and network refresh. In **Logs**, you can filter or pause the view. Clearing the view does not erase backend logs.
+
+**Config** saves node preferences and transport listeners separately. Restart the node to apply listener changes. Deleting enrollment affects the connected backend, including any trusted signing keys and local policies on that backend. **Center management** uses the delegated workflow below.
 
 Mesh networking resumes when Ackwrap restarts if it was running. **Stop networking** keeps it stopped across restarts.
 

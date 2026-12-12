@@ -1,20 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:acktier_app/acktier.dart' as tier;
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' as cockpit;
 
 import '../../ackwrap_api.dart' show ApiException;
 import '../../acktier_api.dart';
 import '../../l10n/desktop_language.dart';
 import '../advanced_tool_widgets.dart';
 import '../source_widgets.dart';
+import '../workspace_page_insets.dart';
 import 'acktier_files.dart';
 
 part 'acktier_center.dart';
+part 'acktier_config.dart';
 part 'acktier_keys.dart';
-part 'acktier_local.dart';
+part 'acktier_enrollment.dart';
+part 'acktier_logs.dart';
 part 'acktier_local_workbench.dart';
 part 'acktier_members.dart';
 part 'acktier_policy.dart';
@@ -28,15 +33,33 @@ class AckTierPage extends StatelessWidget {
     super.key,
     required this.api,
     this.files = const AckTierFiles(),
+    this.visible = true,
+    this.refreshRevision = 0,
   });
 
   final AckTierApi api;
   final AckTierFiles files;
+  final bool visible;
+  final int refreshRevision;
 
   @override
-  Widget build(BuildContext context) => AdvancedToolScroll(
-    key: const ValueKey('acktier-page'),
-    children: [_AckTierLocalPanel(api, files), _AckTierCenterPanel(api, files)],
+  Widget build(BuildContext context) => cockpit.Theme(
+    data: tier.ackTierTheme(
+      Theme.of(context).brightness,
+      platform: Theme.of(context).platform,
+    ),
+    child: cockpit.ScaffoldMessenger(
+      child: cockpit.Scaffold(
+        backgroundColor: Colors.transparent,
+        body: _AckTierLocalWorkbench(
+          key: ObjectKey(api),
+          api: api,
+          files: files,
+          visible: visible,
+          refreshRevision: refreshRevision,
+        ),
+      ),
+    ),
   );
 }
 

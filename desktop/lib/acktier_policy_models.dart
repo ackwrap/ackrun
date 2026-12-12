@@ -43,7 +43,7 @@ class AckTierDraft {
             ipv4: _text(member['ipv4']),
             ipv6: _text(member['ipv6']),
             tags: _strings(member['tags']),
-            routes: _strings(member['routes']),
+            routes: _subnets(member['routes']),
           ),
         ),
       ),

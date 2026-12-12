@@ -4,9 +4,12 @@ publish_to: 'none'
 version: 0.6.15+23
 
 environment:
-  sdk: ^3.12.2
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
 
 dependencies:
+  acktier_app:
+    path: ../acktier/apps/acktier
   ackwrap_ui:
     path: ../packages/ackwrap_ui
   file_picker: 13.4.1
@@ -15,6 +18,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.2
+  material_ui: ^1.13.0
   xterm: 4.0.0
 
 dev_dependencies:

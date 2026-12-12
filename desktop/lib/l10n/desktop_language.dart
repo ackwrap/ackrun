@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' as cockpit;
 
 import '../desktop_preferences.dart';
 import 'generated/app_localizations.dart';
@@ -9,6 +10,11 @@ import 'generated/app_localizations.dart';
 export 'generated/app_localizations.dart' show AppLocalizations;
 
 const supportedDesktopLocales = AppLocalizations.supportedLocales;
+// AckTier opens its dialogs on the host navigator, above the workbench theme.
+const desktopLocalizationDelegates = [
+  ...AppLocalizations.localizationsDelegates,
+  ...cockpit.GlobalMaterialLocalizations.delegates,
+];
 final _locale = ValueNotifier(supportedDesktopLocales.first);
 var _strings = lookupAppLocalizations(_locale.value);
 

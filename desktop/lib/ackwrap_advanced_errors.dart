@@ -160,7 +160,8 @@ Future<ApiException> _ackTierHttpError(HttpClientResponse response) async {
         'ACKTIER_STOP_FAILED' => strings.ackTierStopFailed,
         'ACKTIER_AWAITING_OWNER' => strings.ackTierAwaitingOwner,
         'ACKTIER_CONFIG_FAILED' => strings.ackTierConfigFailed,
-        'ACKTIER_ENROLLMENT_DELETE_FAILED' => strings.ackTierStopFailed,
+        'ACKTIER_HOSTNAME_SYNC_FAILED' => strings.ackTierHostnameSyncFailed,
+        'ACKTIER_ENROLLMENT_DELETE_FAILED' => strings.ackTierDeleteFailed,
         'ACKTIER_NOT_AUTHORIZED' => strings.ackTierNotAuthorized,
         'ACKTIER_DIAGNOSTIC_FAILED' => strings.ackTierDiagnosticFailed,
         'ACKTIER_CENTER_UNCONFIGURED' ||
@@ -193,7 +194,9 @@ Future<ApiException> _ackTierHttpError(HttpClientResponse response) async {
         'ACKTIER_CENTER_REJECTED' => strings.ackTierRequestRejected,
         _ => null,
       };
-      if (message != null) return ApiException(message, statusCode: status);
+      if (message != null) {
+        return ApiException(message, statusCode: status, code: code);
+      }
     }
   } on ApiException {
     // Do not surface raw diagnostics that could include connection credentials.

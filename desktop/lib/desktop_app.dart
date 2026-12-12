@@ -202,7 +202,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     title: 'Ackwrap',
     locale: desktopLocale,
     supportedLocales: supportedDesktopLocales,
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: desktopLocalizationDelegates,
     debugShowCheckedModeBanner: false,
     themeMode: _mode,
     theme: _lightTheme,
@@ -497,6 +497,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       final api? => AckTierPage(
         key: ValueKey(session.connectionIdentity),
         api: api,
+        visible: session.windowVisible && session.isOnline,
+        refreshRevision: _refreshRevision,
       ),
       null => AckwrapEmptyState(
         message: strings.ackTierConnectBackend,
