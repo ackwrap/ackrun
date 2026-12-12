@@ -36,7 +36,7 @@ func configMutationMiddlewareWithTrigger(trigger func(string)) gin.HandlerFunc {
 }
 
 func shouldReconcileRequest(method, path string) bool {
-	if method == http.MethodGet || strings.HasPrefix(path, "/api/v1/config/") || strings.HasPrefix(path, "/api/v1/core/") {
+	if method == http.MethodGet || strings.HasPrefix(path, "/api/v1/config/") || strings.HasPrefix(path, "/api/v1/core/") || strings.HasPrefix(path, "/api/v1/runtime/") {
 		return false
 	}
 	// Rule and strategy edits are drafts in the database until explicit config generation.

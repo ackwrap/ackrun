@@ -1,6 +1,6 @@
 part of 'overview_page.dart';
 
-enum _ActivityKind { live, recent }
+enum _ActivityKind { live, recent, insights }
 
 enum _FlowColumn { source, target, outbound, download, upload }
 
@@ -18,6 +18,168 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   bool _searching = false;
   String _query = '';
 
+  String _dimension = 'domain';
+  String _direction = 'all';
+  TrafficInsightsSnapshot? _insights;
+  bool _insightsLoading = false;
+  bool _insightsClearing = false;
+  String? _insightsError;
+  Timer? _insightsTimer;
+  Timer? _searchTimer;
+  int _insightsSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActivityPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
+      _syncInsightsPolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_onSessionChanged);
+    _stopInsightsPolling();
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    final running = widget.session.runtime?.isRunning == true;
+    if (!running && (_insights != null || _insightsError != null)) {
+      _stopInsightsPolling();
+      setState(() {
+        _insights = null;
+        _insightsError = null;
+      });
+      return;
+    }
+    if (_kind == _ActivityKind.insights && running && _insightsTimer == null) {
+      _syncInsightsPolling();
+    }
+  }
+
+  void _stopInsightsPolling() {
+    _insightsTimer?.cancel();
+    _insightsTimer = null;
+    _searchTimer?.cancel();
+    _searchTimer = null;
+    _insightsSeq++;
+  }
+
+  void _syncInsightsPolling() {
+    _stopInsightsPolling();
+    final running = widget.session.runtime?.isRunning == true;
+    if (_kind != _ActivityKind.insights || !running) return;
+    unawaited(_fetchInsights(silent: false));
+    _insightsTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => unawaited(_fetchInsights(silent: true)),
+    );
+  }
+
+  Future<void> _fetchInsights({required bool silent}) async {
+    final request = widget.session.workspaceRequest;
+    final running = widget.session.runtime?.isRunning == true;
+    if (!running || request == null) {
+      if (mounted && (_insights != null || _insightsError != null)) {
+        setState(() {
+          _insights = null;
+          _insightsError = null;
+        });
+      }
+      return;
+    }
+    final seq = ++_insightsSeq;
+    if (!silent && mounted) {
+      setState(() => _insightsLoading = true);
+    }
+    try {
+      final query = <String, String>{
+        'dimension': _dimension,
+        'direction': _direction,
+        'limit': '100',
+      };
+      final trimmed = _query.trim();
+      if (trimmed.isNotEmpty) query['search'] = trimmed;
+      final raw = await request(
+        'GET',
+        const ['runtime', 'traffic-insights'],
+        query: query,
+      );
+      if (!mounted || seq != _insightsSeq) return;
+      final parsed = _parseTrafficInsights(raw);
+      setState(() {
+        _insights = parsed;
+        _insightsError = null;
+        _insightsLoading = false;
+      });
+    } catch (err) {
+      if (!mounted || seq != _insightsSeq) return;
+      setState(() {
+        _insightsError = err.toString();
+        _insightsLoading = false;
+      });
+    }
+  }
+
+  Future<void> _clearInsights() async {
+    final request = widget.session.workspaceRequest;
+    if (_insightsClearing || request == null) return;
+    setState(() => _insightsClearing = true);
+    try {
+      await request('DELETE', const ['runtime', 'traffic-insights']);
+      if (!mounted) return;
+      _notify(strings.trafficInsightsCleared);
+      await _fetchInsights(silent: false);
+    } catch (err) {
+      if (!mounted) return;
+      _notify(err.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _insightsClearing = false);
+    }
+  }
+
+  void _notify(String message, {bool isError = false}) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? AckwrapTokens.of(context).error : null,
+      ),
+    );
+  }
+
+  Future<void> _openQuickRule(_QuickRuleCandidate candidate) async {
+    if (!candidate.hasCandidate || widget.session.workspaceRequest == null) {
+      return;
+    }
+    final message = await _showDesktopQuickRuleDialog(
+      context,
+      widget.session,
+      candidate,
+    );
+    if (!mounted || message == null) return;
+    _notify(message);
+    if (_kind == _ActivityKind.insights) {
+      unawaited(_fetchInsights(silent: false));
+    }
+  }
+
+  void _selectKind(_ActivityKind kind) {
+    if (_kind == kind) return;
+    setState(() => _kind = kind);
+    _syncInsightsPolling();
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
@@ -25,6 +187,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     final colors = theme.colorScheme;
     final activity = session.activity;
     final running = session.runtime?.isRunning == true;
+    final canQuickRule = session.workspaceRequest != null;
     final source = _kind == _ActivityKind.live
         ? activity?.flows ?? const <DesktopFlow>[]
         : session.recentFlows;
@@ -37,9 +200,11 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                 row.source,
                 row.target,
                 row.outbound,
+                row.rule,
               ].any((value) => value.toLowerCase().contains(term)),
         )
         .toList(growable: false);
+    final insightRows = _insights?.rows ?? const <TrafficInsightRow>[];
     final tabs = [
       (
         _ActivityKind.live,
@@ -51,11 +216,17 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         strings.latestRequest,
         '${session.recentFlows.length}',
       ),
+      (
+        _ActivityKind.insights,
+        strings.trafficInsights,
+        _insights == null ? '—' : '${_insights!.rows.length}',
+      ),
     ];
     final buttons = [
       for (final (kind, label, count) in tabs)
         _activityTab(context, kind, label, count),
     ];
+
     return Padding(
       padding: const EdgeInsets.all(13),
       child: Column(
@@ -64,7 +235,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         children: [
           Row(
             children: [
-              Expanded(child: Wrap(spacing: 4, children: buttons)),
+              Expanded(child: Wrap(spacing: 4, runSpacing: 4, children: buttons)),
               IconButton(
                 tooltip: _searching
                     ? strings.closeSearch
@@ -74,74 +245,109 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                   size: 17,
                 ),
                 style: _panelIconStyle,
-                onPressed: () => setState(() {
-                  _searching = !_searching;
-                  if (!_searching) _query = '';
-                }),
+                onPressed: () {
+                  setState(() {
+                    _searching = !_searching;
+                    if (!_searching) _query = '';
+                  });
+                  if (_kind == _ActivityKind.insights && !_searching) {
+                    unawaited(_fetchInsights(silent: true));
+                  }
+                },
               ),
             ],
           ),
           if (_searching)
             TextField(
               autofocus: true,
-              onChanged: (value) => setState(() => _query = value),
+              onChanged: (value) {
+                setState(() => _query = value);
+                if (_kind == _ActivityKind.insights) {
+                  _searchTimer?.cancel();
+                  _searchTimer = Timer(
+                    const Duration(milliseconds: 200),
+                    () => unawaited(_fetchInsights(silent: true)),
+                  );
+                }
+              },
               decoration: InputDecoration(
                 hintText: strings.searchBySourceTargetOrExport,
               ),
             ),
-          DesktopMotionCue(
-            trigger: (
-              _kind,
-              running,
-              session.activityUnavailable,
-              Object.hashAll(rows.map((row) => row.id)),
-            ),
-            builder: DesktopMotion.fade,
-            child: rows.isEmpty
-                ? _OverviewEmpty(
-                    icon: Icons.swap_horiz_rounded,
-                    sticker: CreamSticker.fish,
-                    swimming: session.coreStopped,
-                    message: !running
-                        ? strings.showConnectionsAfterStartingCore
-                        : session.activityUnavailable
-                        ? strings.connectionNotAvailableRefresh
-                        : source.isNotEmpty
-                        ? strings.noConnectionMatching
-                        : activity == null
-                        ? strings.waitingToReadConnections
-                        : _kind == _ActivityKind.live
-                        ? strings.noActiveConnectionForMoment
-                        : strings.noRecentConnection,
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final compact =
-                          constraints.maxWidth <
-                          MediaQuery.textScalerOf(context).scale(445);
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _FlowRow(compact: compact),
-                          const Divider(height: 1),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 188),
-                            child: ListView.separated(
-                              primary: false,
-                              shrinkWrap: true,
-                              itemCount: rows.length,
-                              padding: EdgeInsets.zero,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1),
-                              itemBuilder: (_, index) =>
-                                  _FlowRow(compact: compact, flow: rows[index]),
+          if (_kind == _ActivityKind.insights) _insightsToolbar(context, running),
+          if (_kind == _ActivityKind.insights)
+            _insightsBody(context, running, insightRows, canQuickRule)
+          else
+            DesktopMotionCue(
+              trigger: (
+                _kind,
+                running,
+                session.activityUnavailable,
+                Object.hashAll(rows.map((row) => row.id)),
+              ),
+              builder: DesktopMotion.fade,
+              child: rows.isEmpty
+                  ? _OverviewEmpty(
+                      icon: Icons.swap_horiz_rounded,
+                      sticker: CreamSticker.fish,
+                      swimming: session.coreStopped,
+                      message: !running
+                          ? strings.showConnectionsAfterStartingCore
+                          : session.activityUnavailable
+                          ? strings.connectionNotAvailableRefresh
+                          : source.isNotEmpty
+                          ? strings.noConnectionMatching
+                          : activity == null
+                          ? strings.waitingToReadConnections
+                          : _kind == _ActivityKind.live
+                          ? strings.noActiveConnectionForMoment
+                          : strings.noRecentConnection,
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact =
+                            constraints.maxWidth <
+                            MediaQuery.textScalerOf(context).scale(445);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _FlowRow(compact: compact, showAction: canQuickRule),
+                            const Divider(height: 1),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 196),
+                              child: ListView.separated(
+                                primary: false,
+                                shrinkWrap: true,
+                                itemCount: rows.length,
+                                padding: EdgeInsets.zero,
+                                separatorBuilder: (_, _) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (_, index) {
+                                  final flow = rows[index];
+                                  final candidate = _QuickRuleCandidate(
+                                    domain: flow.host,
+                                    ip: flow.destinationIP,
+                                    processName: flow.processName,
+                                    currentRule: flow.rule,
+                                    currentOutbound: flow.outbound,
+                                  );
+                                  return _FlowRow(
+                                    compact: compact,
+                                    flow: flow,
+                                    showAction: canQuickRule,
+                                    onQuickRule:
+                                        canQuickRule && candidate.hasCandidate
+                                        ? () => _openQuickRule(candidate)
+                                        : null,
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
           if (_kind == _ActivityKind.recent)
             Text(
               strings.onlyMostRecentConnectionsObservedOn(
@@ -151,6 +357,338 @@ class _ActivityPanelState extends State<_ActivityPanel> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _insightsToolbar(BuildContext context, bool running) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final dims = [
+      ('domain', strings.trafficInsightsDimDomain),
+      ('source', strings.trafficInsightsDimSource),
+      ('ip', strings.trafficInsightsDimIp),
+      ('outbound', strings.trafficInsightsDimOutbound),
+    ];
+    final dirs = [
+      ('all', strings.trafficInsightsDirAll),
+      ('proxy', strings.trafficInsightsDirProxy),
+      ('direct', strings.trafficInsightsDirDirect),
+      ('block', strings.trafficInsightsDirBlock),
+    ];
+    final summary = _insights?.summary;
+
+    Widget pill(String label, bool selected, VoidCallback onTap) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: selected ? t.amberSoft : t.inset,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: selected ? t.accent : Colors.transparent),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: selected ? t.text : t.secondary,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (key, label) in dims)
+          pill(label, _dimension == key, () {
+            if (_dimension == key) return;
+            setState(() => _dimension = key);
+            _syncInsightsPolling();
+          }),
+        Text('|', style: theme.textTheme.bodySmall?.copyWith(color: t.line)),
+        for (final (key, label) in dirs)
+          pill(label, _direction == key, () {
+            if (_direction == key) return;
+            setState(() => _direction = key);
+            _syncInsightsPolling();
+          }),
+        if (summary != null && summary.totalConnections > 0)
+          Text(
+            strings.trafficInsightsSummarySplit(
+              formatDashboardBytes(summary.proxyBytes),
+              formatDashboardBytes(summary.directBytes),
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: t.tertiary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        IconButton(
+          tooltip: strings.trafficInsightsRefresh,
+          icon: const Icon(Icons.refresh_rounded, size: 15),
+          style: _panelIconStyle,
+          onPressed: running && !_insightsLoading
+              ? () => unawaited(_fetchInsights(silent: false))
+              : null,
+        ),
+        IconButton(
+          tooltip: strings.trafficInsightsClear,
+          icon: const Icon(Icons.delete_outline_rounded, size: 15),
+          style: _panelIconStyle,
+          onPressed: running && !_insightsClearing ? _clearInsights : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _insightsBody(
+    BuildContext context,
+    bool running,
+    List<TrafficInsightRow> rows,
+    bool canQuickRule,
+  ) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    if (!running) {
+      return _OverviewEmpty(
+        icon: Icons.analytics_outlined,
+        sticker: CreamSticker.fish,
+        swimming: widget.session.coreStopped,
+        message: strings.showConnectionsAfterStartingCore,
+      );
+    }
+    if (_insightsError != null && rows.isEmpty) {
+      return _OverviewEmpty(
+        icon: Icons.analytics_outlined,
+        message: strings.trafficInsightsUnavailable,
+      );
+    }
+    if (rows.isEmpty) {
+      return _OverviewEmpty(
+        icon: Icons.analytics_outlined,
+        sticker: CreamSticker.fish,
+        message: _insightsLoading && _insights == null
+            ? strings.loading
+            : (_query.trim().isNotEmpty || _direction != 'all')
+            ? strings.trafficInsightsNoMatch
+            : strings.trafficInsightsEmpty,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 4,
+                child: Text(
+                  strings.trafficInsightsGroup,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: t.secondary,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  strings.trafficInsightsOutboundRule,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: t.secondary,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  strings.trafficInsightsConns,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: t.secondary,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  strings.trafficInsightsTraffic,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: t.secondary,
+                  ),
+                ),
+              ),
+              if (canQuickRule) const SizedBox(width: 28),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 184),
+          child: ListView.separated(
+            primary: false,
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            itemCount: rows.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final primaryExit = row.exits.isNotEmpty ? row.exits.first : null;
+              final ruleText = row.latestMatch?.rule ?? '';
+              final candidate = _QuickRuleCandidate(
+                domain: row.sampleDomain,
+                ip: row.sampleIP,
+                processName: row.sampleProcess,
+                currentRule: ruleText,
+                currentOutbound:
+                    row.latestMatch?.outbound ?? primaryExit?.outbound ?? '',
+              );
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Row(
+                        spacing: 4,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              row.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (row.activeConnections > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.inset,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${row.activeConnections}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: t.success,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 5,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              spacing: 4,
+                              children: [
+                                Icon(
+                                  Icons.circle,
+                                  size: 6,
+                                  color: primaryExit?.direction == 'direct'
+                                      ? t.success
+                                      : primaryExit?.direction == 'block'
+                                      ? t.error
+                                      : t.download,
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    primaryExit?.outbound ?? '—',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                                if (row.exits.length > 1)
+                                  Text(
+                                    '+${row.exits.length - 1}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: t.tertiary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (ruleText.isNotEmpty)
+                              Tooltip(
+                                message: ruleText,
+                                child: Text(
+                                  ruleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: t.tertiary,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        '${row.connections}',
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        formatDashboardBytes(row.downloadBytes + row.uploadBytes),
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (canQuickRule)
+                      SizedBox(
+                        width: 28,
+                        child: candidate.hasCandidate
+                            ? IconButton(
+                                key: ValueKey('insight-quick-rule-${row.key}'),
+                                tooltip: strings.quickRuleActionTooltip,
+                                icon: const Icon(Icons.add_rounded, size: 15),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                ),
+                                onPressed: () => _openQuickRule(candidate),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -184,7 +722,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           ),
           textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
         ),
-        onPressed: () => setState(() => _kind = kind),
+        onPressed: () => _selectKind(kind),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -216,6 +754,82 @@ class _ActivityPanelState extends State<_ActivityPanel> {
       ),
     );
   }
+}
+
+TrafficInsightsSnapshot _parseTrafficInsights(Object? data) {
+  if (data is! Map<String, Object?>) {
+    throw ApiException(strings.responseDoesNotMatchAckwrapApi);
+  }
+  int asInt(Object? v) => v is int ? v : (v is num ? v.toInt() : 0);
+  String asStr(Object? v) => v is String ? v : '';
+
+  final rawSummary = data['summary'] as Map<String, Object?>? ?? const {};
+  final summary = TrafficInsightsSummary(
+    totalUploadBytes: asInt(rawSummary['total_upload_bytes']),
+    totalDownloadBytes: asInt(rawSummary['total_download_bytes']),
+    totalConnections: asInt(rawSummary['total_connections']),
+    activeConnections: asInt(rawSummary['active_connections']),
+    blockedConnections: asInt(rawSummary['blocked_connections']),
+    proxyBytes: asInt(rawSummary['proxy_bytes']),
+    directBytes: asInt(rawSummary['direct_bytes']),
+    evicted: rawSummary['evicted'] == true,
+  );
+
+  final rawRows = data['rows'] as List<Object?>? ?? const [];
+  final rows = <TrafficInsightRow>[];
+  for (final item in rawRows) {
+    if (item is! Map<String, Object?>) continue;
+    final rawExits = item['exits'] as List<Object?>? ?? const [];
+    final exits = <TrafficInsightExit>[
+      for (final rawExit in rawExits)
+        if (rawExit is Map<String, Object?>)
+          TrafficInsightExit(
+            outbound: asStr(rawExit['outbound']),
+            direction: asStr(rawExit['direction']),
+            uploadBytes: asInt(rawExit['upload_bytes']),
+            downloadBytes: asInt(rawExit['download_bytes']),
+            connections: asInt(rawExit['connections']),
+          ),
+    ];
+    TrafficInsightMatch? latestMatch;
+    if (item['latest_match'] case final Map<String, Object?> m) {
+      final rawChain = m['chain'] as List<Object?>? ?? const [];
+      latestMatch = TrafficInsightMatch(
+        rule: asStr(m['rule']),
+        outbound: asStr(m['outbound']),
+        direction: asStr(m['direction']),
+        chain: [for (final c in rawChain) if (c is String) c],
+        atMs: asInt(m['at']),
+      );
+    }
+    rows.add(
+      TrafficInsightRow(
+        key: asStr(item['key']),
+        label: asStr(item['label']),
+        dimension: asStr(item['dimension']),
+        uploadBytes: asInt(item['upload_bytes']),
+        downloadBytes: asInt(item['download_bytes']),
+        connections: asInt(item['connections']),
+        activeConnections: asInt(item['active_connections']),
+        blockedCount: asInt(item['blocked_count']),
+        lastSeenAtMs: asInt(item['last_seen_at']),
+        exits: exits,
+        latestMatch: latestMatch,
+        sampleDomain: asStr(item['sample_domain']),
+        sampleIP: asStr(item['sample_ip']),
+        sampleProcess: asStr(item['sample_process']),
+        sampleSourceIP: asStr(item['sample_source_ip']),
+      ),
+    );
+  }
+
+  return TrafficInsightsSnapshot(
+    coreRunning: data['core_running'] == true,
+    dimension: asStr(data['dimension']),
+    direction: asStr(data['direction']),
+    summary: summary,
+    rows: rows,
+  );
 }
 
 class _OverviewEmpty extends StatelessWidget {
@@ -271,10 +885,17 @@ class _OverviewEmpty extends StatelessWidget {
 }
 
 class _FlowRow extends StatelessWidget {
-  const _FlowRow({required this.compact, this.flow});
+  const _FlowRow({
+    required this.compact,
+    this.flow,
+    this.showAction = false,
+    this.onQuickRule,
+  });
 
   final bool compact;
   final DesktopFlow? flow;
+  final bool showAction;
+  final VoidCallback? onQuickRule;
 
   @override
   Widget build(BuildContext context) {
@@ -284,8 +905,14 @@ class _FlowRow extends StatelessWidget {
     final data = flow;
     final columns = [
       if (!compact) (_FlowColumn.source, strings.source, data?.source, 3),
-      (_FlowColumn.target, strings.objective, data?.target, 5),
-      if (!compact) (_FlowColumn.outbound, strings.exports, data?.outbound, 3),
+      (_FlowColumn.target, strings.objective, data?.target, 4),
+      if (!compact)
+        (
+          _FlowColumn.outbound,
+          strings.trafficInsightsOutboundRule,
+          data?.outbound,
+          4,
+        ),
       (
         _FlowColumn.download,
         strings.download,
@@ -326,7 +953,7 @@ class _FlowRow extends StatelessWidget {
       if (column != _FlowColumn.outbound || value == null || value.isEmpty) {
         return label;
       }
-      return Align(
+      final pill = Align(
         alignment: AlignmentDirectional.centerStart,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -347,6 +974,20 @@ class _FlowRow extends StatelessWidget {
             ],
           ),
         ),
+      );
+      if (data == null || data.rule.isEmpty) return pill;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          pill,
+          Text(
+            data.rule,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(color: t.tertiary),
+          ),
+        ],
       );
     }
 
@@ -371,11 +1012,31 @@ class _FlowRow extends StatelessWidget {
                             (data.outbound.isEmpty ? '—' : data.outbound)
                                 .toString(),
                           )
+                        : data != null &&
+                              column == _FlowColumn.outbound &&
+                              data.rule.isNotEmpty
+                        ? '${value ?? '—'} · ${data.rule}'
                         : value ?? heading,
                     excludeFromSemantics: data == null || !compact,
                     child: cell(column, heading, value),
                   ),
                 ),
+              ),
+            if (showAction)
+              SizedBox(
+                width: 28,
+                child: data != null && onQuickRule != null
+                    ? IconButton(
+                        tooltip: strings.quickRuleActionTooltip,
+                        icon: const Icon(Icons.add_rounded, size: 15),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 24,
+                          minHeight: 24,
+                        ),
+                        onPressed: onQuickRule,
+                      )
+                    : const SizedBox.shrink(),
               ),
           ],
         ),

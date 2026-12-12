@@ -33,6 +33,63 @@ export interface RuntimeNetworkStatus {
   dnsmasq: RuntimeNetworkCheck;
 }
 
+export type TrafficInsightsDimension = "domain" | "source" | "ip" | "outbound";
+export type TrafficInsightsDirection = "all" | "proxy" | "direct" | "block";
+
+export interface TrafficInsightsExit {
+  outbound: string;
+  direction: Exclude<TrafficInsightsDirection, "all"> | string;
+  upload_bytes: number;
+  download_bytes: number;
+  connections: number;
+}
+
+export interface TrafficInsightsMatch {
+  rule: string;
+  outbound: string;
+  direction: Exclude<TrafficInsightsDirection, "all"> | string;
+  chain?: string[];
+  at: number;
+}
+
+export interface TrafficInsightsRow {
+  key: string;
+  label: string;
+  dimension: TrafficInsightsDimension;
+  upload_bytes: number;
+  download_bytes: number;
+  connections: number;
+  active_connections: number;
+  blocked_count: number;
+  last_seen_at: number;
+  exits: TrafficInsightsExit[];
+  latest_match?: TrafficInsightsMatch | null;
+  sample_domain?: string;
+  sample_ip?: string;
+  sample_process?: string;
+  sample_source_ip?: string;
+}
+
+export interface TrafficInsightsSummary {
+  total_upload_bytes: number;
+  total_download_bytes: number;
+  total_connections: number;
+  active_connections: number;
+  blocked_connections: number;
+  proxy_bytes: number;
+  direct_bytes: number;
+  evicted: boolean;
+  started_at: number;
+}
+
+export interface TrafficInsightsResponse {
+  core_running: boolean;
+  dimension: TrafficInsightsDimension;
+  direction: TrafficInsightsDirection;
+  summary: TrafficInsightsSummary;
+  rows: TrafficInsightsRow[];
+}
+
 export interface ConfigStatus {
   has_config: boolean;
   validated: boolean;

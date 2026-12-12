@@ -229,6 +229,50 @@ void main() {
       }, noConfig: true);
     },
   );
+
+  testWidgets(
+    'Traffic insights tab shows rule evidence and quick-adds a rule with hot reload',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        await _until(tester, '流量聚合');
+        await _tap(tester, find.text('流量聚合'));
+        await _until(tester, 'api.example.com');
+        expect(
+          find.text('domain_suffix=[example.com] => route(proxy)'),
+          findsOneWidget,
+        );
+
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _until(tester, '快速新增分流规则');
+        expect(
+          tester.widget<TextField>(_key('quick-rule-value')).controller!.text,
+          'example.com',
+        );
+        expect(
+          tester.widget<TextField>(_key('quick-rule-name')).controller!.text,
+          '直连 example.com',
+        );
+
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '规则「直连 example.com」已保存并热重载生效。');
+        expect(fixture.createdRules, hasLength(1));
+        expect(fixture.createdRules.single['rule_type'], 'domain_suffix');
+        expect(fixture.createdRules.single['values'], ['example.com']);
+        expect(fixture.createdRules.single['outbound'], 'direct');
+        expect(fixture.createdRules.single['priority'], 1);
+        expect(fixture.writes, [
+          'POST rules',
+          'POST config/generate',
+          'POST config/apply',
+          'POST core/reload-config',
+        ]);
+
+        await _tap(tester, find.byTooltip('清空聚合记录'));
+        await _until(tester, '暂无聚合流量记录');
+        expect(fixture.writes.last, 'DELETE runtime/traffic-insights');
+      }, running: true);
+    },
+  );
 }
 
 const _token = 'synthetic-dashboard-token';
@@ -238,13 +282,17 @@ Future<void> _withDashboard(
   WidgetTester tester,
   Future<void> Function(_DashboardFixture) scenario, {
   bool noConfig = false,
+  bool running = false,
 }) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = const Size(1500, 950);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final fixture = _DashboardFixture(noConfig ? null : 'primary.json');
+  final fixture = _DashboardFixture(
+    noConfig ? null : 'primary.json',
+    running: running,
+  );
   final server = (await tester.runAsync(() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen(fixture.handle);
@@ -301,9 +349,12 @@ Future<void> _waitFor(
 }
 
 class _DashboardFixture {
-  _DashboardFixture(this.active);
+  _DashboardFixture(this.active, {this.running = false});
 
   String? active;
+  bool running;
+  bool insightsCleared = false;
+  final createdRules = <Map<String, Object?>>[];
   var ipv4 = '203.0.113.24';
   var ipv6 = '2001:db8::24';
   bool geoUnavailable = false;
@@ -312,7 +363,8 @@ class _DashboardFixture {
   final calls = <String>[], writes = <String>[], probes = <String>[];
   final unexpected = <String>[];
 
-  String get _status => active == null ? 'no_config' : 'stopped';
+  String get _status =>
+      active == null ? 'no_config' : (running ? 'running' : 'stopped');
 
   Future<void> handle(HttpRequest request) async {
     final path = request.uri.path;
@@ -397,6 +449,88 @@ class _DashboardFixture {
           unexpected.add('Unexpected default config write');
         }
         active = 'config.json';
+        await _json(request, {'success': true});
+      case 'GET clash/traffic':
+        await _json(request, {}, status: 503);
+      case 'GET clash/connections':
+        await _json(request, {
+          'uploadTotal': 1200,
+          'downloadTotal': 4800,
+          'connections': [],
+        });
+      case 'GET clash/proxies':
+        await _json(request, {'proxies': {}});
+      case 'GET runtime/traffic-insights':
+        await _json(request, {
+          'core_running': running,
+          'dimension': request.uri.queryParameters['dimension'] ?? 'domain',
+          'direction': request.uri.queryParameters['direction'] ?? 'all',
+          'summary': {
+            'total_upload_bytes': insightsCleared ? 0 : 1200,
+            'total_download_bytes': insightsCleared ? 0 : 4800,
+            'total_connections': insightsCleared ? 0 : 3,
+            'active_connections': insightsCleared ? 0 : 1,
+            'blocked_connections': 0,
+            'proxy_bytes': insightsCleared ? 0 : 6000,
+            'direct_bytes': 0,
+            'evicted': false,
+            'started_at': 1700000000000,
+          },
+          'rows': insightsCleared
+              ? []
+              : [
+                  {
+                    'key': 'api.example.com',
+                    'label': 'api.example.com',
+                    'dimension': 'domain',
+                    'upload_bytes': 1200,
+                    'download_bytes': 4800,
+                    'connections': 3,
+                    'active_connections': 1,
+                    'blocked_count': 0,
+                    'last_seen_at': 1700000001000,
+                    'exits': [
+                      {
+                        'outbound': 'HK-01',
+                        'direction': 'proxy',
+                        'upload_bytes': 1200,
+                        'download_bytes': 4800,
+                        'connections': 3,
+                      },
+                    ],
+                    'latest_match': {
+                      'rule': 'domain_suffix=[example.com] => route(proxy)',
+                      'outbound': 'HK-01',
+                      'direction': 'proxy',
+                      'chain': ['HK-01', 'proxy'],
+                      'at': 1700000001000,
+                    },
+                    'sample_domain': 'api.example.com',
+                    'sample_ip': '198.51.100.10',
+                    'sample_process': 'chrome.exe',
+                    'sample_source_ip': '127.0.0.1',
+                  },
+                ],
+        });
+      case 'DELETE runtime/traffic-insights':
+        insightsCleared = true;
+        await _json(request, {'success': true});
+      case 'POST rules':
+        final body =
+            jsonDecode(await utf8.decoder.bind(request).join())
+                as Map<String, Object?>;
+        createdRules.add(body);
+        await _json(request, {'id': 101, ...body});
+      case 'GET config/generate':
+        await _json(request, {'default_outbound': 'proxy'});
+      case 'POST config/generate':
+        await utf8.decoder.bind(request).join();
+        await _json(request, {'valid': true, 'config': {}});
+      case 'POST config/apply':
+        await utf8.decoder.bind(request).join();
+        await _json(request, {'success': true});
+      case 'POST core/reload-config':
+        await utf8.decoder.bind(request).join();
         await _json(request, {'success': true});
       default:
         unexpected.add(call);

@@ -3,6 +3,9 @@ import type {
   LanguageSettings,
   RuntimeResponse,
   RuntimeNetworkStatus,
+  TrafficInsightsDimension,
+  TrafficInsightsDirection,
+  TrafficInsightsResponse,
   ControlSummary,
   ConfigStatus,
   ConfigFileItem,
@@ -136,6 +139,28 @@ export const api = {
   getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
+  getTrafficInsights: (
+    params?: {
+      dimension?: TrafficInsightsDimension;
+      direction?: TrafficInsightsDirection;
+      search?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.dimension) query.set("dimension", params.dimension);
+    if (params?.direction) query.set("direction", params.direction);
+    if (params?.search) query.set("search", params.search);
+    if (params?.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString();
+    return request<TrafficInsightsResponse>(
+      `/runtime/traffic-insights${suffix ? `?${suffix}` : ""}`,
+      { signal },
+    );
+  },
+  resetTrafficInsights: () =>
+    request<ActionResponse>("/runtime/traffic-insights", { method: "DELETE" }),
 
   getConfigStatus: (validate = true) =>
     request<ConfigStatus>(`/config/status${validate ? "" : "?validate=false"}`),

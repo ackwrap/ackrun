@@ -824,11 +824,11 @@ class AckwrapApi
           : '$address:$port';
       final chains = data['chains'];
       final start = data['start'];
+      final destIP = _shortFlowLabel(metadata['destinationIP']);
+      final srcIP = _shortFlowLabel(metadata['sourceIP']);
       return DesktopFlow(
         id: id,
-        source: process.isNotEmpty
-            ? process
-            : _shortFlowLabel(metadata['sourceIP']),
+        source: process.isNotEmpty ? process : srcIP,
         target: target,
         outbound: _shortFlowLabel(
           chains is List<Object?> ? chains.firstOrNull : null,
@@ -836,6 +836,11 @@ class AckwrapApi
         uploadBytes: upload,
         downloadBytes: download,
         startedAt: start is String ? DateTime.tryParse(start) : null,
+        rule: _shortFlowLabel(data['rule']),
+        host: host,
+        destinationIP: destIP,
+        sourceIP: srcIP,
+        processName: process,
       );
     }
     return null;

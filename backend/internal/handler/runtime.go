@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -48,4 +49,24 @@ func (h *RuntimeHandler) GetNetworkStatus(c *gin.Context) {
 		status.SystemDNS.Message = apiresponse.Message(c, status.SystemDNS.Message)
 	}
 	c.JSON(http.StatusOK, status)
+}
+
+func (h *RuntimeHandler) GetTrafficInsights(c *gin.Context) {
+	limit := 0
+	if raw := c.Query("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			limit = parsed
+		}
+	}
+	resp := h.svc.GetTrafficInsights(model.TrafficInsightsQuery{
+		Dimension: c.Query("dimension"),
+		Direction: c.Query("direction"),
+		Search:    c.Query("search"),
+		Limit:     limit,
+	})
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *RuntimeHandler) ResetTrafficInsights(c *gin.Context) {
+	c.JSON(http.StatusOK, h.svc.ResetTrafficInsights())
 }

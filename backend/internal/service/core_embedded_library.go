@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sync/atomic"
 
+	"github.com/ackwrap/ackrun/internal/logging"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/experimental/clashapi"
@@ -38,11 +41,12 @@ type embeddedLibrary struct {
 
 type embeddedLibraryInstance struct {
 	*box.Box
-	ctx           context.Context
-	nodeExposures *boxapi.Service
-	clashReads    http.Handler
-	systemDNS     *desktopTUNDNS
-	vpn           *mobilePlatform
+	ctx             context.Context
+	nodeExposures   *boxapi.Service
+	clashReads      http.Handler
+	systemDNS        *desktopTUNDNS
+	vpn              *mobilePlatform
+	insightsRecorder atomic.Pointer[trafficInsightsRecorder]
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -149,7 +153,25 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	}, nil
 }
 
+func (instance *embeddedLibraryInstance) Start() error {
+	if err := instance.Box.Start(); err != nil {
+		return err
+	}
+	if traffic := singservice.PtrFromContext[trafficcontrol.Manager](instance.ctx); traffic != nil {
+		recorder := newTrafficInsightsRecorder(traffic)
+		if err := recorder.Start(); err != nil {
+			logging.Error("traffic_insights.start", "subscribe traffic events failed: %v", err)
+		} else {
+			instance.insightsRecorder.Store(recorder)
+		}
+	}
+	return nil
+}
+
 func (instance *embeddedLibraryInstance) Close() error {
+	if recorder := instance.insightsRecorder.Swap(nil); recorder != nil {
+		recorder.Close()
+	}
 	if instance.systemDNS != nil {
 		instance.systemDNS.close()
 	}

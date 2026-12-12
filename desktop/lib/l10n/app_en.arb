@@ -3866,5 +3866,69 @@
     }
   },
   "autoSelectNodeHint": "This group selects nodes automatically. Click a latency badge to test a node.",
-  "openProxyGroupPanel": "Open Policy Group Panel"
+  "openProxyGroupPanel": "Open Policy Group Panel",
+  "trafficInsights": "Traffic Insights",
+  "trafficInsightsDimDomain": "Domain",
+  "trafficInsightsDimSource": "Source",
+  "trafficInsightsDimIp": "IP",
+  "trafficInsightsDimOutbound": "Outbound",
+  "trafficInsightsDirAll": "All",
+  "trafficInsightsDirProxy": "Proxy",
+  "trafficInsightsDirDirect": "Direct",
+  "trafficInsightsDirBlock": "Block",
+  "trafficInsightsEmpty": "No aggregated traffic yet",
+  "trafficInsightsNoMatch": "No matching aggregated traffic",
+  "trafficInsightsUnavailable": "Traffic insights unavailable",
+  "trafficInsightsRefresh": "Refresh insights",
+  "trafficInsightsClear": "Clear insights",
+  "trafficInsightsCleared": "Traffic insights cleared for the current session.",
+  "trafficInsightsGroup": "Group",
+  "trafficInsightsOutboundRule": "Outbound & Rule",
+  "trafficInsightsConns": "Conns",
+  "trafficInsightsTraffic": "Traffic",
+  "trafficInsightsSummarySplit": "Proxy {proxy} · Direct {direct}",
+  "@trafficInsightsSummarySplit": {
+    "placeholders": {
+      "proxy": { "type": "String" },
+      "direct": { "type": "String" }
+    }
+  },
+  "quickRuleTitle": "Quick Add Routing Rule",
+  "quickRuleActionTooltip": "Quickly add a routing rule",
+  "quickRuleTypeDomainSuffix": "Domain Suffix",
+  "quickRuleTypeDomain": "Exact Domain",
+  "quickRuleTypeIpCidr": "Target IP / CIDR",
+  "quickRuleTypeProcessName": "Process Name",
+  "quickRuleTargetAction": "Target Action",
+  "quickRuleApplyNowRunning": "Generate config and hot-reload immediately",
+  "quickRuleApplyNowStopped": "Generate and write config immediately",
+  "quickRuleSaveAndApply": "Save & Apply",
+  "quickRuleSaveOnly": "Save Rule Only",
+  "quickRuleCurrentEvidence": "Current: {outbound} · {rule}",
+  "@quickRuleCurrentEvidence": {
+    "placeholders": {
+      "outbound": { "type": "String" },
+      "rule": { "type": "String" }
+    }
+  },
+  "quickRuleSavedReloaded": "Rule \"{name}\" saved and hot-reloaded.",
+  "@quickRuleSavedReloaded": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleSavedApplied": "Rule \"{name}\" saved and written to config.",
+  "@quickRuleSavedApplied": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleSavedDraft": "Rule \"{name}\" saved as draft.",
+  "@quickRuleSavedDraft": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleEnterName": "Please enter a rule name.",
+  "quickRuleEnterValue": "Please enter a match value."
 }
