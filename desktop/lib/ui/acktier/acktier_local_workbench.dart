@@ -1,12 +1,16 @@
 part of 'acktier_page.dart';
 
 enum _MeshTab {
-  overview,
-  peers,
-  policy,
-  diagnostics,
-  config,
-  logs;
+  overview(Icons.dashboard_outlined),
+  peers(Icons.hub_outlined),
+  policy(Icons.verified_user_outlined),
+  diagnostics(Icons.monitor_heart_outlined),
+  config(Icons.settings_outlined),
+  logs(Icons.description_outlined);
+
+  const _MeshTab(this.icon);
+
+  final IconData icon;
 
   String get label => switch (this) {
     overview => strings.ackTierOverviewTab,
@@ -55,14 +59,9 @@ class _AckTierLocalWorkbench extends StatefulWidget {
   State<_AckTierLocalWorkbench> createState() => _AckTierLocalWorkbenchState();
 }
 
-class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
-    with SingleTickerProviderStateMixin {
+class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
   final _dialogs = SourceDialogScope();
   final _nodeDialogs = SourceDialogScope();
-  late final _tabs = cockpit.TabController(
-    length: _MeshTab.values.length,
-    vsync: this,
-  );
   late final _node = AckwrapNodeBackend(widget.api, runP2PStart: _runP2PStart);
   final _telemetry = tier.NodeTelemetryBuffer();
   final _logWindow = _AckTierLogWindow();
@@ -87,7 +86,6 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
   @override
   void initState() {
     super.initState();
-    _tabs.addListener(_switchTab);
     _refresh();
   }
 
@@ -102,8 +100,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     }
   }
 
-  void _switchTab() {
-    final next = _MeshTab.values[_tabs.index];
+  void _switchTab(_MeshTab next) {
     if (next == _tab) return;
     setState(() {
       if (_tab == _MeshTab.diagnostics) _target = '';
@@ -116,7 +113,6 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
   @override
   void dispose() {
     _invalidate();
-    _tabs.dispose();
     _dialogs.dispose();
     super.dispose();
   }
@@ -340,7 +336,6 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
     final status = _status;
     final state = status?.state;
     final pending = status?.awaitingAuthorization == true;
@@ -366,9 +361,6 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     final insets =
         WorkspacePageInsets.maybeOf(context) ??
         WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width);
-    final tabRadius = BorderRadius.circular(t.radiusNav);
-    final tabStyle = Theme.of(context).textTheme.labelLarge
-        ?.copyWith(fontSize: 13);
     final address = _node.nodeStatus?['ipv4'];
     return Column(
       key: const ValueKey('acktier-page'),
@@ -380,89 +372,67 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: tier.CockpitToolbar(
-                    leading: cockpit.TabBar(
-                      key: const ValueKey('acktier-tabs'),
-                      controller: _tabs,
-                      isScrollable: true,
-                      tabAlignment: cockpit.TabAlignment.start,
-                      dividerHeight: 0,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
-                      labelColor: t.accent,
-                      unselectedLabelColor: t.secondary,
-                      labelStyle: tabStyle?.copyWith(
-                        fontWeight: FontWeight.w600,
+              tier.CockpitToolbar(
+                key: const ValueKey('acktier-toolbar'),
+                leading: Wrap(
+                  key: const ValueKey('acktier-tabs'),
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tab in _MeshTab.values)
+                      AckwrapChoice(
+                        key: ValueKey('acktier-tab-${tab.name}'),
+                        label: tab.label,
+                        icon: tab.icon,
+                        tab: true,
+                        minimumWidth: 108,
+                        selected: tab == _tab,
+                        onPressed: () => _switchTab(tab),
                       ),
-                      unselectedLabelStyle: tabStyle,
-                      indicatorSize: cockpit.TabBarIndicatorSize.tab,
-                      indicator: BoxDecoration(
-                        color: t.accentWash,
-                        borderRadius: tabRadius,
-                      ),
-                      splashBorderRadius: tabRadius,
-                      tabs: [
-                        for (final tab in _MeshTab.values)
-                          cockpit.Tab(
-                            height: t.controlHeight(32),
-                            text: tab.label,
-                          ),
-                      ],
-                    ),
-                    trailing: [
-                      tier.CockpitStatusPill(
-                        label: label,
-                        dot: true,
-                        compact: true,
-                        tone: authorized
-                            ? tier.PillTone.ok
-                            : tier.PillTone.neutral,
-                      ),
-                      if (mode.isNotEmpty) Text(mode),
-                      if (status != null && status.interfaceName.isNotEmpty)
-                        SelectableText(status.interfaceName),
-                      if (address is String && address.isNotEmpty)
-                        SelectableText(address),
-                      AckwrapActionButton(
-                        label: strings.refresh,
-                        icon: Icons.refresh_rounded,
-                        onPressed: disabled
-                            ? null
-                            : () {
-                                setState(() {
-                                  _actionError = null;
-                                  if (_tab == _MeshTab.policy) _policyRefresh++;
-                                });
-                                _refresh();
-                              },
-                      ),
-                      if (running || state == AckTierState.error)
-                        AckwrapActionButton(
-                          label: strings.ackTierStop,
-                          icon: Icons.stop_rounded,
-                          onPressed: disabled
-                              ? null
-                              : () => _run(widget.api.stop),
-                        ),
-                      if (state == AckTierState.stopped ||
-                          state == AckTierState.error)
-                        AckwrapActionButton(
-                          label: status?.p2pSaved == true
-                              ? strings.ackTierP2PResume
-                              : strings.ackTierStart,
-                          icon: Icons.play_arrow_rounded,
-                          variant: AckwrapButtonVariant.primary,
-                          onPressed: disabled ? null : () => _run(_start),
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
+                trailing: [
+                  tier.CockpitStatusPill(
+                    label: label,
+                    dot: true,
+                    compact: true,
+                    tone: authorized ? tier.PillTone.ok : tier.PillTone.neutral,
+                  ),
+                  if (mode.isNotEmpty) Text(mode),
+                  if (status != null && status.interfaceName.isNotEmpty)
+                    SelectableText(status.interfaceName),
+                  if (address is String && address.isNotEmpty)
+                    SelectableText(address),
+                  AckwrapActionButton(
+                    label: strings.refresh,
+                    icon: Icons.refresh_rounded,
+                    onPressed: disabled
+                        ? null
+                        : () {
+                            setState(() {
+                              _actionError = null;
+                              if (_tab == _MeshTab.policy) _policyRefresh++;
+                            });
+                            _refresh();
+                          },
+                  ),
+                  if (running || state == AckTierState.error)
+                    AckwrapActionButton(
+                      label: strings.ackTierStop,
+                      icon: Icons.stop_rounded,
+                      onPressed: disabled ? null : () => _run(widget.api.stop),
+                    ),
+                  if (state == AckTierState.stopped ||
+                      state == AckTierState.error)
+                    AckwrapActionButton(
+                      label: status?.p2pSaved == true
+                          ? strings.ackTierP2PResume
+                          : strings.ackTierStart,
+                      icon: Icons.play_arrow_rounded,
+                      variant: AckwrapButtonVariant.primary,
+                      onPressed: disabled ? null : () => _run(_start),
+                    ),
+                ],
               ),
               if (_busy || (_reading && status == null))
                 const LinearProgressIndicator(),
@@ -601,7 +571,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
         mesh: _node.meshStatus,
         showExitInfo: false,
         capabilities: AckwrapNodeBackend.capabilities,
-        onManageNetwork: () => _tabs.animateTo(_MeshTab.policy.index),
+        onManageNetwork: () => _switchTab(_MeshTab.policy),
         onRefresh: _refresh,
       );
     }
@@ -613,11 +583,11 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
         showExitInfo: false,
         onRefresh: _refresh,
         onPing: _node.ping,
-        onOpenConfig: () => _tabs.animateTo(_MeshTab.config.index),
-        onOpenPolicy: () => _tabs.animateTo(_MeshTab.policy.index),
+        onOpenConfig: () => _switchTab(_MeshTab.config),
+        onOpenPolicy: () => _switchTab(_MeshTab.policy),
         onOpenDiagnostics: (target) {
           _target = target;
-          _tabs.animateTo(_MeshTab.diagnostics.index);
+          _switchTab(_MeshTab.diagnostics);
         },
         rxSeries: _telemetry.rxSeries,
         txSeries: _telemetry.txSeries,

@@ -79,6 +79,7 @@ ButtonStyle _buttonStyle(
     textStyle: WidgetStatePropertyAll(
       (baseTextStyle ?? const TextStyle()).copyWith(
         fontSize: size.fontSize,
+        letterSpacing: 0,
         height: size == AckwrapButtonSize.toolbar ? 16 / 13 : 1.38,
         fontWeight: switch (size) {
           AckwrapButtonSize.action ||

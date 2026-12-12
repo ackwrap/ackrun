@@ -559,12 +559,7 @@ void main() {
         );
         await _wait(tester, find.byType(tier.LocalNodeOverview));
         final toolbar = tester.getRect(
-          find
-              .ancestor(
-                of: find.byKey(const ValueKey('acktier-tabs')),
-                matching: find.byType(Card),
-              )
-              .first,
+          find.byKey(const ValueKey('acktier-toolbar')),
         );
         expect(toolbar.width, greaterThan(1800));
         await _tab(tester, strings.ackTierPolicy);
@@ -740,8 +735,8 @@ void main() {
         final item = tester.widget<AckwrapNavigationItem>(entry);
         expect(item.label, '异地组网');
         expect(item.selected, isTrue);
-        final labels = tester.widgetList<cockpit.Tab>(find.byType(cockpit.Tab));
-        expect(labels.map((tab) => tab.text), [
+        final labels = tester.widgetList<AckwrapChoice>(_meshTabs);
+        expect(labels.map((tab) => tab.label), [
           '概览',
           '节点',
           '策略与 ACL',
@@ -1618,8 +1613,13 @@ void _expectNoExit() {
   );
 }
 
+Finder get _meshTabs => find.descendant(
+  of: find.byKey(const ValueKey('acktier-tabs')),
+  matching: find.byType(AckwrapChoice),
+);
+
 Future<void> _tab(WidgetTester tester, String label) =>
-    _tap(tester, find.widgetWithText(cockpit.Tab, label));
+    _tap(tester, find.descendant(of: _meshTabs, matching: find.text(label)));
 
 Future<void> _policyTab(WidgetTester tester, String label) => _tap(
   tester,
@@ -1632,10 +1632,10 @@ Future<void> _policyTab(WidgetTester tester, String label) => _tap(
 );
 
 String? _selectedTab(WidgetTester tester) {
-  final bar = tester.widget<cockpit.TabBar>(
-    find.byKey(const ValueKey('acktier-tabs')),
-  );
-  return (bar.tabs[bar.controller!.index] as cockpit.Tab).text;
+  return tester
+      .widgetList<AckwrapChoice>(_meshTabs)
+      .singleWhere((tab) => tab.selected)
+      .label;
 }
 
 Future<void> _refreshCenterList(WidgetTester tester) => _tap(

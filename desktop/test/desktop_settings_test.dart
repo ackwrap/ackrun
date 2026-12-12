@@ -200,7 +200,7 @@ void main() {
             tester.getTopRight(_key('settings-add-target')).dx,
         closeTo(21, .1),
       );
-      expect(tester.getSize(_key('settings-general')).height, 42);
+      expect(tester.getSize(_key('settings-general')).height, 38);
       await tester.enterText(host, 'changed.example.test');
 
       tester.view.physicalSize = const Size(637, 790);

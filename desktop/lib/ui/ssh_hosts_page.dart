@@ -606,97 +606,86 @@ class _SshHostsPageState extends State<SshHostsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = AckwrapTokens.of(context);
     return Padding(
       key: const ValueKey('ssh-hosts-page'),
       padding:
           WorkspacePageInsets.maybeOf(context) ??
           WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width),
-      child: DefaultTabController(
-        length: _SshTab.values.length,
-        child: FutureBuilder(
-          future: _workspace,
-          builder: (context, snapshot) {
-            final data = snapshot.data;
-            final loaded =
-                !_changingPrivacy &&
-                snapshot.connectionState == ConnectionState.done;
-            final query = _search.text.trim().toLowerCase();
-            final hosts =
-                data?.hosts
-                    .where(
-                      (host) => [
-                        host.name,
-                        host.group,
-                        ...host.tags,
-                      ].any((value) => value.toLowerCase().contains(query)),
-                    )
-                    .toList(growable: false) ??
-                const <SshHost>[];
-            final selected = hosts
-                .where((host) => _selectedHosts.contains(host.id))
-                .toList();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _toolbar(data, selected, loaded: loaded),
-                const SizedBox(height: 8),
-                ExcludeFocus(
-                  excluding: _busy,
-                  child: IgnorePointer(
-                    ignoring: _busy,
-                    child: TabBar(
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      dividerColor: t.line,
-                      indicatorColor: t.accent,
-                      labelColor: t.accent,
-                      unselectedLabelColor: t.secondary,
-                      onTap: (index) =>
-                          setState(() => _tab = _SshTab.values[index]),
-                      tabs: [
-                        for (final tab in _SshTab.values)
-                          Tab(
-                            key: ValueKey('ssh-tab-${tab.name}'),
-                            height: t.controlHeight(42),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 8,
-                              children: [
-                                Icon(tab.icon, size: 15),
-                                Text(tab.label),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
+      child: FutureBuilder(
+        future: _workspace,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final loaded =
+              !_changingPrivacy &&
+              snapshot.connectionState == ConnectionState.done;
+          final query = _search.text.trim().toLowerCase();
+          final hosts =
+              data?.hosts
+                  .where(
+                    (host) => [
+                      host.name,
+                      host.group,
+                      ...host.tags,
+                    ].any((value) => value.toLowerCase().contains(query)),
+                  )
+                  .toList(growable: false) ??
+              const <SshHost>[];
+          final selected = hosts
+              .where((host) => _selectedHosts.contains(host.id))
+              .toList();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OverflowBar(
+                spacing: 8,
+                overflowSpacing: 8,
+                alignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tab in _SshTab.values)
+                        AckwrapChoice(
+                          key: ValueKey('ssh-tab-${tab.name}'),
+                          label: tab.label,
+                          icon: tab.icon,
+                          tab: true,
+                          minimumWidth: 108,
+                          selected: tab == _tab,
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() => _tab = tab),
+                        ),
+                    ],
                   ),
-                ),
-                SizedBox(
-                  height: 2,
-                  child: _busy
-                      ? LinearProgressIndicator(
-                          semanticsLabel: strings.processingSshOperations,
-                        )
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: _tab == _SshTab.mcp
-                      ? SingleChildScrollView(
-                          child: McpSettingsPane(
-                            key: ValueKey(widget.refreshRevision),
-                            api: widget.settings,
-                            endpoint: widget.endpoint,
-                            service: McpService.ssh,
-                          ),
-                        )
-                      : _list(data, snapshot.error, hosts, loaded),
-                ),
-              ],
-            );
-          },
-        ),
+                  _toolbar(data, selected, loaded: loaded),
+                ],
+              ),
+              SizedBox(
+                height: 2,
+                child: _busy
+                    ? LinearProgressIndicator(
+                        semanticsLabel: strings.processingSshOperations,
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 22),
+              Expanded(
+                child: _tab == _SshTab.mcp
+                    ? SingleChildScrollView(
+                        child: McpSettingsPane(
+                          key: ValueKey(widget.refreshRevision),
+                          api: widget.settings,
+                          endpoint: widget.endpoint,
+                          service: McpService.ssh,
+                        ),
+                      )
+                    : _list(data, snapshot.error, hosts, loaded),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -141,76 +141,65 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
   }
 
   Widget _buildToolbar(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 8,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                AckwrapActionButton(
-                  key: const ValueKey('ai-tab-usage'),
-                  label: strings.aiTabUsage,
-                  icon: Icons.analytics_outlined,
-                  size: AckwrapButtonSize.toolbar,
-                  variant: _tab == _AiWorkbenchTab.usage
-                      ? AckwrapButtonVariant.primary
-                      : AckwrapButtonVariant.secondary,
-                  onPressed: () => setState(() => _tab = _AiWorkbenchTab.usage),
-                ),
-                AckwrapActionButton(
-                  key: const ValueKey('ai-tab-profiles'),
-                  label: strings.aiTabProfiles,
-                  icon: Icons.switch_account_outlined,
-                  size: AckwrapButtonSize.toolbar,
-                  variant: _tab == _AiWorkbenchTab.profiles
-                      ? AckwrapButtonVariant.primary
-                      : AckwrapButtonVariant.secondary,
-                  onPressed: () =>
-                      setState(() => _tab = _AiWorkbenchTab.profiles),
-                ),
-              ],
+            AckwrapChoice(
+              key: const ValueKey('ai-tab-usage'),
+              label: strings.aiTabUsage,
+              icon: Icons.analytics_outlined,
+              tab: true,
+              minimumWidth: 108,
+              selected: _tab == _AiWorkbenchTab.usage,
+              onPressed: () => setState(() => _tab = _AiWorkbenchTab.usage),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (_tab == _AiWorkbenchTab.usage)
-                  for (final (w, label) in [
-                    (AiUsageWindow.today, strings.aiWindowToday),
-                    (AiUsageWindow.days7, strings.aiWindow7Days),
-                    (AiUsageWindow.days30, strings.aiWindow30Days),
-                  ])
-                    AckwrapActionButton(
-                      key: ValueKey('ai-window-${w.days}'),
-                      label: label,
-                      size: AckwrapButtonSize.toolbar,
-                      variant: _window == w
-                          ? AckwrapButtonVariant.primary
-                          : AckwrapButtonVariant.secondary,
-                      onPressed: _loadingUsage ? null : () => _selectWindow(w),
-                    ),
-                AckwrapActionButton(
-                  key: const ValueKey('ai-refresh'),
-                  label: strings.aiRefreshScan,
-                  icon: Icons.refresh_rounded,
-                  size: AckwrapButtonSize.toolbar,
-                  onPressed: _loadingUsage || _loadingProfiles
-                      ? null
-                      : _reloadAll,
-                ),
-              ],
+            AckwrapChoice(
+              key: const ValueKey('ai-tab-profiles'),
+              label: strings.aiTabProfiles,
+              icon: Icons.switch_account_outlined,
+              tab: true,
+              minimumWidth: 108,
+              selected: _tab == _AiWorkbenchTab.profiles,
+              onPressed: () => setState(() => _tab = _AiWorkbenchTab.profiles),
             ),
           ],
         ),
-      ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (_tab == _AiWorkbenchTab.usage)
+              for (final (w, label) in [
+                (AiUsageWindow.today, strings.aiWindowToday),
+                (AiUsageWindow.days7, strings.aiWindow7Days),
+                (AiUsageWindow.days30, strings.aiWindow30Days),
+              ])
+                AckwrapActionButton(
+                  key: ValueKey('ai-window-${w.days}'),
+                  label: label,
+                  size: AckwrapButtonSize.toolbar,
+                  variant: _window == w
+                      ? AckwrapButtonVariant.primary
+                      : AckwrapButtonVariant.secondary,
+                  onPressed: _loadingUsage ? null : () => _selectWindow(w),
+                ),
+            AckwrapActionButton(
+              key: const ValueKey('ai-refresh'),
+              label: strings.aiRefreshScan,
+              icon: Icons.refresh_rounded,
+              size: AckwrapButtonSize.toolbar,
+              onPressed: _loadingUsage || _loadingProfiles ? null : _reloadAll,
+            ),
+          ],
+        ),
+      ],
     );
   }
 

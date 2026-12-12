@@ -39,17 +39,16 @@ part 'settings_mcp.dart';
 part 'settings_mcp_fields.dart';
 
 enum SettingsCategory {
-  general(Icons.settings_outlined, 114),
-  network(Icons.verified_user_outlined, 142),
-  bypass(Icons.gpp_bad_outlined, 114),
-  experimental(Icons.science_outlined, 128),
-  update(Icons.refresh_rounded, 114),
-  mcp(Icons.power_outlined, 88);
+  general(Icons.settings_outlined),
+  network(Icons.verified_user_outlined),
+  bypass(Icons.gpp_bad_outlined),
+  experimental(Icons.science_outlined),
+  update(Icons.refresh_rounded),
+  mcp(Icons.power_outlined);
 
-  const SettingsCategory(this.icon, this.width);
+  const SettingsCategory(this.icon);
 
   final IconData icon;
-  final double width;
 
   String get label => switch (this) {
     general => strings.generalSettings,
@@ -171,16 +170,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             icon: category.icon,
                             tab: true,
                             selected: category == _category,
-                            minimumWidth: MediaQuery.textScalerOf(
-                              context,
-                            ).scale(category.width),
-                            minimumHeight: 42,
-                            selectionSurface: t.base,
-                            textStyle: const TextStyle(
-                              fontSize: 14,
-                              height: 20 / 14,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            minimumWidth: 108,
                             onPressed: () => _select(category),
                           ),
                       ],

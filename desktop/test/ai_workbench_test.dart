@@ -794,7 +794,14 @@ void main() {
     expect(find.textContaining('Antigravity'), findsWidgets);
 
     // Switch to API Profiles tab, create and apply a Codex profile.
-    await tester.tap(find.byKey(const ValueKey('ai-tab-profiles')));
+    final profiles = find.byKey(const ValueKey('ai-tab-profiles'));
+    tester.view.physicalSize = const Size(420, 840);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(profiles).height, 38);
+    await tester.tap(profiles);
+    await tester.pumpAndSettle();
+    expect(tester.widget<AckwrapChoice>(profiles).selected, isTrue);
+    tester.view.physicalSize = const Size(1280, 900);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('ai-profile-add')));
     await tester.pumpAndSettle();
