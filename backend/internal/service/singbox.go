@@ -737,13 +737,7 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	logging.Info("core.reload_config", "reloading sing-box config")
-	svc.mu.Lock()
-	running := svc.isRunning()
-	run := svc.readyEmbeddedRunLocked()
-	svc.mu.Unlock()
-	if err := run.restorePendingRules(); err != nil {
-		return nil, err
-	}
+	running := svc.IsRunning()
 	if !running {
 		// Approving a stopped configuration can still change nftables.
 		// Do not do so if another daemon owns this data directory's core.

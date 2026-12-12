@@ -43,6 +43,7 @@ type embeddedLibraryInstance struct {
 	clashReads    http.Handler
 	systemDNS     *desktopTUNDNS
 	vpn           *mobilePlatform
+	cachePath     string
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -143,6 +144,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		clashReads:    clashapi.EmbeddedReadHandler(ctx),
 		systemDNS:     planDesktopTUNDNS(runtime.GOOS, options),
 		vpn:           platform,
+		cachePath:     ruleSetCachePath(options.Experimental),
 	}, nil
 }
 

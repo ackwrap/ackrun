@@ -72,9 +72,9 @@ func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
 			if section == "route" && isPlainProcessBypass(rule) &&
 				(rule["inbound"] == "tun-in" || stringListEquals(rule["inbound"], "tun-in")) {
 				names := dnsRuleStringConditions(rule, "process_name")
-				// The generator combines Traffic Exclusions with our own
-				// names in both auto-redirect and direct bypass rules.
-				if !mobile && rule["action"] == "bypass" && slices.Contains(names, "ackwrap") && slices.Contains(names, "ackwrap.exe") {
+				// Older applied snapshots use route-to-direct rather than
+				// bypass for the same generated TUN process exclusions.
+				if !mobile && slices.Contains(names, "ackwrap") && slices.Contains(names, "ackwrap.exe") {
 					kept = append(kept, raw)
 					continue
 				}

@@ -227,6 +227,115 @@ func TestPlatformSubscriptionInvertedRefresh(t *testing.T) {
 	check()
 }
 
+func TestPlatformSubscriptionGuardedCacheRecovery(t *testing.T) {
+	for format, data := range subscriptionTestFormats(t, `{"version":3,"rules":[{"domain":"keep.invalid"}]}`) {
+		for _, damage := range []string{"missing", "corrupt"} {
+			t.Run(format+"/"+damage, func(t *testing.T) {
+				content, db := geoSourceTestService(t)
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if requests.Add(1) > 1 {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					_, _ = w.Write(data)
+				}))
+				defer server.Close()
+				sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+					Name: "Fixture", Enabled: true, Tag: "fixture", Format: format, URL: server.URL,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cacheID := ""
+				if format == "binary" {
+					cacheID = "default"
+				}
+				config := fmt.Appendf(nil, `{"experimental":{"cache_file":{"enabled":true,"cache_id":%q,"path":%q}},
+					"route":{"rule_set":[{"type":"remote","format":%q,"tag":"fixture","url":%q}],
+					"rules":[{"type":"logical","mode":"or","invert":true,"rules":[{"rule_set":"fixture"}],"action":"reject"}]}}`,
+					cacheID, filepath.Join(content.paths.DataDir, "cache.db"), format, routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID))
+				core := startSubscriptionTestCore(t, content, config, true)
+				first := core.embeddedRun
+				cached, err := db.GetRouteRuleSubscription(sub.ID)
+				if err != nil || cached == nil || cached.CachedPath == "" {
+					t.Fatalf("missing subscription cache: %v", err)
+				}
+				if damage == "missing" {
+					err = os.Remove(cached.CachedPath)
+				} else {
+					err = os.WriteFile(cached.CachedPath, []byte("broken"), 0600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				reloadTestRules(t, core, string(config))
+				if core.embeddedRun != first {
+					t.Fatal("unchanged guarded rules restarted the core")
+				}
+				if _, err := core.Stop(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := core.Start(); err != nil {
+					t.Fatalf("cold restart with guarded cache: %v", err)
+				}
+				rules := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().Rules()
+				if len(rules) != 1 || rules[0].Match(&adapter.InboundContext{Domain: "keep.invalid"}) ||
+					!rules[0].Match(&adapter.InboundContext{Domain: "other.invalid"}) {
+					t.Fatal("the guarded inversion did not retain its original matches")
+				}
+				if requests.Load() != 1 || !bytes.Equal(core.embeddedRun.snapshot.Data, config) {
+					t.Fatal("recovery contacted upstream or modified the portable snapshot")
+				}
+			})
+		}
+	}
+}
+
+func TestPlatformSubscriptionRejectsUnverifiedCache(t *testing.T) {
+	content, db := geoSourceTestService(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"version":3,"rules":[{"domain":"keep.invalid"},{"process_name":"desktop-app"}]}`)
+	}))
+	defer server.Close()
+	sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+		Name: "Fixture", Enabled: true, Tag: "fixture", Format: "source", URL: server.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := fmt.Appendf(nil, `{"experimental":{"cache_file":{"enabled":true,"path":%q}},
+		"route":{"rule_set":[{"type":"remote","format":"source","tag":"fixture","url":%q}],
+		"rules":[{"rule_set":"fixture","action":"reject"}]}}`,
+		filepath.Join(content.paths.DataDir, "cache.db"), routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID))
+	core := startSubscriptionTestCore(t, content, config, true)
+	cached, err := db.GetRouteRuleSubscription(sub.ID)
+	if err != nil || cached == nil {
+		t.Fatalf("missing subscription: %v", err)
+	}
+	if err := os.WriteFile(cached.CachedPath, []byte(`{"version":255,"rules":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	inverted := bytes.Replace(config, []byte(`"action":"reject"`), []byte(`"invert":true,"action":"reject"`), 1)
+	if err := os.WriteFile(core.paths.ConfigPath, inverted, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := core.embeddedRun
+	for _, running := range []bool{true, false} {
+		if !running {
+			if _, err := core.Stop(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := core.ReloadConfig(); err == nil || !strings.Contains(err.Error(), "cannot verify inverted subscription") {
+			t.Fatalf("accepted a filtered cache or invalid source (running=%t): %v", running, err)
+		}
+		if running && core.embeddedRun != first {
+			t.Fatal("failed preflight displaced a healthy core")
+		}
+	}
+}
+
 func TestPlatformSubscriptionCheckCanceledOnShutdown(t *testing.T) {
 	content, db := geoSourceTestService(t)
 	entered, release := make(chan struct{}), make(chan struct{})

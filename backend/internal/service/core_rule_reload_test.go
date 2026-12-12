@@ -101,6 +101,39 @@ func TestOpenWrtProcessPolicyPreservesOwnBypass(t *testing.T) {
 	}
 }
 
+func TestOpenWrtLegacyAppliedProcessExclusions(t *testing.T) {
+	for _, action := range []string{"", "route"} {
+		t.Run("action="+action, func(t *testing.T) {
+			field := ""
+			if action != "" {
+				field = fmt.Sprintf(`"action":%q,`, action)
+			}
+			data := fmt.Appendf(nil, `{"outbounds":[{"type":"direct","tag":"direct"}],"route":{"rules":[
+				{%s"inbound":["tun-in"],"process_name":["ackwrap","ackwrap.exe","easytier-core","local-service"],"outbound":"direct"},
+				{"inbound":"tun-in","process_name":["ackwrap","unrelated-app"],"outbound":"direct"},
+				{"inbound":"tun-in","process_name":["ackwrap","ackwrap.exe","conditional-app"],"domain":"example.invalid","outbound":"direct"}
+			]}}`, field)
+			svc := newEmbeddedServiceFixture(t, `{}`, NewEmbeddedCore())
+			svc.dnsmasqSupported = func() bool { return true }
+			if err := writeAppliedCoreConfig(svc.paths, &coreConfigSnapshot{Data: data, BaseDigest: coreConfigDigest(data)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer svc.Shutdown()
+			runtime := svc.embeddedRun.config
+			if !bytes.Contains(runtime, []byte("easytier-core")) || !bytes.Contains(runtime, []byte("local-service")) ||
+				bytes.Contains(runtime, []byte("unrelated-app")) || bytes.Contains(runtime, []byte("conditional-app")) {
+				t.Fatal("legacy TUN exclusions were lost or desktop process routing survived")
+			}
+			if !bytes.Equal(svc.embeddedRun.snapshot.Data, data) {
+				t.Fatal("runtime filtering modified the portable snapshot")
+			}
+		})
+	}
+}
+
 func TestOpenWrtGeneratedTrafficExclusions(t *testing.T) {
 	content, db := geoSourceTestService(t)
 	generator := NewConfigGeneratorService(db, content.paths)
@@ -239,11 +272,15 @@ func (ruleReloadFixture) hotReloadRules([]byte, []byte, bool, bool) error { retu
 
 type failedRuleRollback struct {
 	embeddedInstanceFixture
-	live []byte
-	fail bool
+	live       []byte
+	fail       bool
+	calls      int
+	route, dns bool
 }
 
-func (r *failedRuleRollback) hotReloadRules(_, next []byte, _, _ bool) error {
+func (r *failedRuleRollback) hotReloadRules(_, next []byte, route, dns bool) error {
+	r.calls++
+	r.route, r.dns = route, dns
 	if r.fail && bytes.Contains(next, []byte("old.invalid")) {
 		return errors.New("injected rollback failure")
 	}
@@ -251,10 +288,14 @@ func (r *failedRuleRollback) hotReloadRules(_, next []byte, _, _ bool) error {
 	return nil
 }
 
-func TestRuleReloadDoubleFailureKeepsCoreAndRetriesRollback(t *testing.T) {
-	const old = `{"route":{"rules":[{"domain":"old.invalid","action":"reject"}]}}`
-	const next = `{"route":{"rules":[{"domain":"new.invalid","action":"reject"}]}}`
-	svc := newEmbeddedServiceFixture(t, old, embeddedCoreFixture{
+const (
+	rollbackOld  = `{"route":{"rules":[{"domain":"old.invalid","action":"reject"}]},"dns":{"rules":[]}}`
+	rollbackNext = `{"route":{"rules":[{"domain":"new.invalid","action":"reject"}]},"dns":{"rules":[{"domain":"new.invalid","action":"reject"}]}}`
+)
+
+func doubleFailureFixture(t *testing.T) (*SingboxService, *failedRuleRollback) {
+	t.Helper()
+	svc := newEmbeddedServiceFixture(t, rollbackOld, embeddedCoreFixture{
 		newInstance: func(data []byte) (EmbeddedCoreInstance, error) {
 			return &failedRuleRollback{live: data, fail: true}, nil
 		},
@@ -262,7 +303,7 @@ func TestRuleReloadDoubleFailureKeepsCoreAndRetriesRollback(t *testing.T) {
 	if _, err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer svc.Shutdown()
+	t.Cleanup(func() { _, _ = svc.Shutdown() })
 	run := svc.embeddedRun
 	instance := run.instance.(*failedRuleRollback)
 	path := svc.paths.AppliedCoreConfigPath()
@@ -272,37 +313,81 @@ func TestRuleReloadDoubleFailureKeepsCoreAndRetriesRollback(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(svc.paths.ConfigPath, []byte(next), 0600); err != nil {
+	if err := os.WriteFile(svc.paths.ConfigPath, []byte(rollbackNext), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.ReloadConfig(); err == nil || !strings.Contains(err.Error(), "save applied configuration") ||
 		!strings.Contains(err.Error(), "injected rollback failure") {
 		t.Fatalf("expected both errors, got %v", err)
 	}
-	if !svc.IsRunning() || svc.embeddedRun != run || string(instance.live) != next || string(run.snapshot.Data) != old {
+	if !svc.IsRunning() || svc.embeddedRun != run || string(instance.live) != rollbackNext || string(run.snapshot.Data) != rollbackOld {
 		t.Fatal("lost the live instance or published the failed revision")
 	}
-	// The old file and disk snapshot now agree, but the live rules do not.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(path+".original", path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(svc.paths.ConfigPath, []byte(old), 0600); err != nil {
+	instance.calls = 0
+	return svc, instance
+}
+
+func TestRuleReloadDoubleFailureKeepsCoreAndRetriesRollback(t *testing.T) {
+	svc, instance := doubleFailureFixture(t)
+	run := svc.embeddedRun
+	// The old file and disk snapshot now agree, but the live rules do not.
+	if err := os.WriteFile(svc.paths.ConfigPath, []byte(rollbackOld), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.ReloadConfig(); err == nil || svc.embeddedRun != run {
 		t.Fatalf("failed retry returned success or stopped the core: %v", err)
 	}
 	instance.fail = false
-	reloadTestRules(t, svc, old)
-	if svc.embeddedRun != run || string(instance.live) != old {
+	reloadTestRules(t, svc, rollbackOld)
+	if svc.embeddedRun != run || string(instance.live) != rollbackOld {
 		t.Fatal("no-op check skipped recovery of unconfirmed rules")
 	}
-	reloadTestRules(t, svc, next)
-	if svc.embeddedRun != run || string(instance.live) != next || string(run.snapshot.Data) != next {
+	reloadTestRules(t, svc, rollbackNext)
+	if svc.embeddedRun != run || string(instance.live) != rollbackNext || string(run.snapshot.Data) != rollbackNext {
 		t.Fatal("subsequent hot reload failed")
+	}
+}
+
+func TestRuleReloadDoubleFailureCanMoveForward(t *testing.T) {
+	for _, tt := range []struct {
+		name, target           string
+		rollbackFails, restart bool
+	}{
+		{"retry without rollback window", rollbackNext, false, false},
+		{"retry while old rules still fail", rollbackNext, true, false},
+		{"repair DNS even when it matches the snapshot", `{"route":{"rules":[{"domain":"third.invalid","action":"reject"}]},"dns":{"rules":[]}}`, true, false},
+		{"structural change", `{"outbounds":[{"type":"direct","tag":"direct"}],"route":{"final":"direct"}}`, true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, instance := doubleFailureFixture(t)
+			run := svc.embeddedRun
+			instance.fail = tt.rollbackFails
+			reloadTestRules(t, svc, tt.target)
+			if tt.restart {
+				if svc.embeddedRun == run || instance.calls != 0 {
+					t.Fatal("structural reload must not depend on the old rule manager")
+				}
+			} else if svc.embeddedRun != run || instance.calls != 1 || !instance.route || !instance.dns || string(instance.live) != tt.target {
+				t.Fatal("expected one forward replacement of both unconfirmed rule tables")
+			}
+			snapshot, err := readAppliedCoreConfig(svc.paths)
+			if err != nil || snapshot == nil || string(snapshot.Data) != tt.target || string(svc.embeddedRun.config) != tt.target {
+				t.Fatalf("new revision was not published: %v", err)
+			}
+			current := svc.embeddedRun
+			active := current.instance.(*failedRuleRollback)
+			calls := active.calls
+			reloadTestRules(t, svc, tt.target)
+			if svc.embeddedRun != current || active.calls != calls {
+				t.Fatal("recovery was not cleared after a successful reload")
+			}
+		})
 	}
 }
 

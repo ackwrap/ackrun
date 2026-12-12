@@ -19,6 +19,12 @@ type embeddedRuleHotReloader interface {
 
 var _ embeddedRuleHotReloader = (*embeddedLibraryInstance)(nil)
 
+type ruleTables struct {
+	route, dns bool
+}
+
+func (tables ruleTables) any() bool { return tables.route || tables.dns }
+
 // coreHotReloadEligible checks whether nextData differs from prevData strictly
 // in route.rules and/or dns.rules. Any structural change (inbounds, outbounds,
 // rule_set, dns.servers, route.final, etc.) returns eligible=false so ReloadConfig
@@ -146,25 +152,32 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 		return false, err
 	}
 
-	changed := routeChanged || dnsChanged
-	if changed {
-		if err := reloader.hotReloadRules(prevConfig, plan.runtimeData, routeChanged, dnsChanged); err != nil {
+	// A failed rollback can leave either table different from the published
+	// snapshot. Replace every uncertain table directly with the requested
+	// rules, even when that table matches the snapshot. A structural change
+	// goes through the normal restart path above without touching old rules.
+	pending := run.unconfirmedRules
+	tables := ruleTables{route: routeChanged || pending.route, dns: dnsChanged || pending.dns}
+	if tables.any() {
+		if err := reloader.hotReloadRules(prevConfig, plan.runtimeData, tables.route, tables.dns); err != nil {
+			if pending.any() {
+				return false, run.markUnconfirmedRules(tables, err)
+			}
 			logging.Info("core.hot_reload", "Rule hot-reload fell back to full core reload: %v", err)
 			return false, nil
 		}
+		run.unconfirmedRules = ruleTables{}
 	}
 
 	if err := svc.persistRuleReload(run.snapshot, plan.snapshot); err != nil {
 		logging.Error("core.hot_reload", "Could not publish the new rule snapshot: %v", err)
-		if changed {
+		if routeChanged || dnsChanged {
 			// Restarting also needs a successful snapshot write. Never give
 			// up live listeners, TUN or DNS to retry a failed publication.
-			run.retryRuleRollback = func() error {
-				return reloader.hotReloadRules(plan.runtimeData, prevConfig, routeChanged, dnsChanged)
+			if rollbackErr := reloader.hotReloadRules(plan.runtimeData, prevConfig, routeChanged, dnsChanged); rollbackErr != nil {
+				return false, errors.Join(err, run.markUnconfirmedRules(ruleTables{route: routeChanged, dns: dnsChanged}, rollbackErr))
 			}
-			if rollbackErr := run.restorePendingRules(); rollbackErr != nil {
-				return false, errors.Join(err, rollbackErr)
-			}
+			logging.Info("core.hot_reload", "Restored the previous live rules")
 		}
 		return false, err
 	}
@@ -173,23 +186,14 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 	run.snapshot = plan.snapshot
 	svc.mu.Unlock()
 
-	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", routeChanged, dnsChanged)
+	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", tables.route, tables.dns)
 	return true, nil
 }
 
-// Caller holds lifecycleMu. Until both tables are restored it is unsafe to
-// infer what is live from the last published revision, even for a no-op reload.
-func (run *embeddedRun) restorePendingRules() error {
-	if run == nil || run.retryRuleRollback == nil {
-		return nil
-	}
-	if err := run.retryRuleRollback(); err != nil {
-		logging.Error("core.hot_reload", "Rule rollback failed; core left running with unconfirmed rules. Retry configuration reload")
-		return fmt.Errorf("restore previous rules failed; core still running with unconfirmed rules, retry reload: %w", err)
-	}
-	run.retryRuleRollback = nil
-	logging.Info("core.hot_reload", "Restored the previous live rules")
-	return nil
+func (run *embeddedRun) markUnconfirmedRules(tables ruleTables, err error) error {
+	run.unconfirmedRules = tables
+	logging.Error("core.hot_reload", "Rule recovery failed; core still running with unconfirmed rules: route=%t dns=%t", tables.route, tables.dns)
+	return fmt.Errorf("rule recovery failed; core still running with unconfirmed rules, retry reload: %w", err)
 }
 
 func (svc *SingboxService) persistRuleReload(previous, next *coreConfigSnapshot) error {

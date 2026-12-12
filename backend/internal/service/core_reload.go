@@ -24,7 +24,7 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 	svc.mu.Lock()
 	run := svc.readyEmbeddedRunLocked()
 	svc.mu.Unlock()
-	if run == nil || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
+	if run == nil || run.unconfirmedRules.any() || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
 		return false, nil
 	}
 	return svc.canReuseCoreNetwork(run, plan, true)

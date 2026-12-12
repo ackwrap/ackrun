@@ -1312,22 +1312,39 @@ func (svc *RouteRuleService) fetchAndCacheGeoAsset(item *model.GeoAsset, reportP
 }
 
 func (svc *RouteRuleService) SubscriptionContent(ctx context.Context, id int64) ([]byte, string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, "", err
-	}
-	item, err := svc.store.GetRouteRuleSubscription(id)
+	item, data, err := svc.cachedRuleSubscription(ctx, id)
 	if err != nil {
 		return nil, "", err
 	}
+	if len(data) > 0 {
+		return data, routeRuleSubscriptionContentType(item.Format), nil
+	}
+	return svc.loadRuleSubscription(ctx, item)
+}
+
+// Separate local reads from downloads so startup can check the core's last
+// verified rules before attempting to reach an unavailable upstream.
+func (svc *RouteRuleService) cachedRuleSubscription(ctx context.Context, id int64) (*model.RouteRuleSubscription, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	item, err := svc.store.GetRouteRuleSubscription(id)
+	if err != nil {
+		return nil, nil, err
+	}
 	if item == nil {
-		return nil, "", fmt.Errorf("route rule subscription not found")
+		return nil, nil, fmt.Errorf("route rule subscription not found")
 	}
 	if item.CachedPath != "" {
 		if data, err := os.ReadFile(item.CachedPath); err == nil && len(data) > 0 {
-			return data, routeRuleSubscriptionContentType(item.Format), nil
+			return item, data, nil
 		}
 	}
+	return item, nil, nil
+}
 
+func (svc *RouteRuleService) loadRuleSubscription(ctx context.Context, item *model.RouteRuleSubscription) ([]byte, string, error) {
+	id := item.ID
 	logging.Info("route_rule_subscription.convert", "loading route rule subscription content: %d", id)
 	data, contentType, cachedPath, err := svc.fetchAndCacheRouteRuleSubscription(ctx, item)
 	if err != nil {

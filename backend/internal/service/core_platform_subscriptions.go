@@ -89,9 +89,12 @@ func (svc *SingboxService) configurePlatformSubscriptions(data []byte, config ma
 			if err != nil || !handled || ref.subscriptionID == 0 {
 				continue
 			}
+			base := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?process="
 			policy := processFilter
 			if inverted[tag] {
-				contains, err := svc.subscriptionHasProcesses(ctx, ref.subscriptionID)
+				contains, err := svc.subscriptionHasProcesses(ctx, ref.subscriptionID, set.Format, func() bool {
+					return svc.hasGuardedRuleSet(options.Experimental, tag, base+processGuard, set.Format)
+				})
 				if err != nil {
 					return false, err
 				}
@@ -102,7 +105,7 @@ func (svc *SingboxService) configurePlatformSubscriptions(data []byte, config ma
 					policy = processGuard // reject future refreshes that would broaden the inversion
 				}
 			}
-			urls[tag] = routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?process=" + policy
+			urls[tag] = base + policy
 		}
 		if len(urls) == 0 {
 			runtimeSets = append(runtimeSets, sets[i])
@@ -124,24 +127,46 @@ func (svc *SingboxService) configurePlatformSubscriptions(data []byte, config ma
 	return changed, nil
 }
 
-func (svc *SingboxService) subscriptionHasProcesses(ctx context.Context, id int64) (bool, error) {
+func (svc *SingboxService) subscriptionHasProcesses(ctx context.Context, id int64, format string, hasGuardedCache func() bool) (bool, error) {
 	lib, ok := svc.embeddedCore.(embeddedLibrary)
 	if !ok || lib.ruleContent == nil {
 		return false, errors.New("embedded ruleset content service not available")
 	}
-	data, contentType, err := lib.ruleContent.SubscriptionContent(ctx, id)
-	if cause := context.Cause(ctx); cause != nil {
-		return false, cause
+	// Subscription errors can contain upstream credentials.
+	unverified := fmt.Errorf("cannot verify inverted subscription %d", id)
+	item, data, err := lib.ruleContent.cachedRuleSubscription(ctx, id)
+	if ctx.Err() != nil {
+		return false, context.Cause(ctx)
+	}
+	binary := format == C.RuleSetFormatBinary
+	if err != nil || (item.Format == "binary") != binary {
+		return false, unverified
+	}
+	if len(data) > 0 {
+		_, err = filterSubscriptionProcesses(data, binary, true)
+		if err == nil || errors.Is(err, errInvertedProcessSubscription) {
+			return err != nil, nil
+		}
+	}
+	if hasGuardedCache() {
+		logging.Info("core.config", "Using verified core cache for inverted subscription %d", id)
+		return false, nil
+	}
+	if len(data) > 0 {
+		return false, unverified
+	}
+	data, _, err = lib.ruleContent.loadRuleSubscription(ctx, item)
+	if ctx.Err() != nil {
+		return false, context.Cause(ctx)
 	}
 	if err == nil {
-		_, err = filterSubscriptionProcesses(data, contentType == "application/octet-stream", true)
+		_, err = filterSubscriptionProcesses(data, binary, true)
 	}
 	if errors.Is(err, errInvertedProcessSubscription) {
 		return true, nil
 	}
 	if err != nil {
-		// Subscription errors can contain upstream credentials.
-		return false, fmt.Errorf("cannot verify inverted subscription %d", id)
+		return false, unverified
 	}
 	return false, nil
 }
@@ -153,12 +178,13 @@ func filterSubscriptionProcesses(data []byte, binary, guard bool) ([]byte, error
 		// Don't expand compressed IP/domain matchers unless a rewrite is needed.
 		source, err = srs.Read(bytes.NewReader(data), false)
 	} else {
-		if !bytes.Contains(data, []byte("process_")) && !bytes.Contains(data, []byte(`\u`)) {
-			return data, nil
-		}
 		source, err = boxjson.UnmarshalExtended[option.PlainRuleSetCompat](data)
 	}
-	if err != nil || !rule.HasHeadlessRule(source.Options.Rules, hasHeadlessProcess) {
+	if err != nil {
+		return nil, err
+	}
+	ruleSet, err := source.Upgrade()
+	if err != nil || !rule.HasHeadlessRule(ruleSet.Rules, hasHeadlessProcess) {
 		return data, err
 	}
 	if guard {
