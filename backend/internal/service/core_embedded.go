@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ type embeddedRun struct {
 	tun             bool
 	tunInterface    string
 	dnsmasqTakeover bool
+	deviceDNSCIDRs  []string
 
 	unconfirmedRules ruleTables // lifecycleMu; live tables may differ from config
 }
@@ -176,6 +178,8 @@ func (svc *SingboxService) startEmbeddedLocked(plan *coreLaunchConfig, releaseLe
 	run.tun = tunState.Enabled
 	run.tunInterface = tunState.InterfaceName
 	run.dnsmasqTakeover = dnsmasqTakeover
+	run.deviceDNSCIDRs = slices.Clone(tunState.DeviceDNSCIDRs)
+	slices.Sort(run.deviceDNSCIDRs)
 	svc.embeddedRun = run
 	logging.Info("core.start", "starting embedded sing-box %s", svc.embeddedCore.Version())
 	startErr := func() (err error) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/sagernet/bbolt"
@@ -17,10 +18,32 @@ func ruleSetCachePath(experimental *option.ExperimentalOptions) string {
 	if experimental == nil || experimental.CacheFile == nil || !experimental.CacheFile.Enabled {
 		return ""
 	}
-	if experimental.CacheFile.Path == "" {
-		return "cache.db"
+	path := experimental.CacheFile.Path
+	if path == "" {
+		path = "cache.db"
 	}
-	return experimental.CacheFile.Path
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return filepath.Clean(path)
+}
+
+func sameFilePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	infoA, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }
 
 func (svc *SingboxService) hasGuardedRuleSet(experimental *option.ExperimentalOptions, tag, url, format string) bool {
@@ -37,7 +60,7 @@ func (svc *SingboxService) hasGuardedRuleSet(experimental *option.ExperimentalOp
 	svc.mu.Unlock()
 
 	var saved *adapter.SavedBinary
-	if live != nil && live.cachePath == path {
+	if live != nil && sameFilePath(live.cachePath, path) {
 		// The running core holds the database's exclusive lock.
 		cache := singservice.FromContext[adapter.CacheFile](live.ctx)
 		if cache == nil || cache.CacheID() != cacheID {

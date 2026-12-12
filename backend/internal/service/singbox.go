@@ -1243,7 +1243,9 @@ func systemDNSFlushCommands(platform string, lookPath func(string) (string, erro
 	}}
 }
 
-func flushSystemDNS() error {
+var flushSystemDNS = flushSystemDNSDefault
+
+func flushSystemDNSDefault() error {
 	commands := systemDNSFlushCommands(goruntime.GOOS, exec.LookPath)
 	if len(commands) == 0 {
 		return nil

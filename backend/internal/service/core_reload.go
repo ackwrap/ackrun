@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
@@ -57,6 +58,11 @@ func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunc
 				return nil
 			}
 		} else if _, err := os.Stat(svc.paths.DNSMasqTakeoverStatePath()); !os.IsNotExist(err) {
+			return nil
+		}
+		nextDeviceDNSCIDRs := slices.Clone(plan.network.DeviceDNSCIDRs)
+		slices.Sort(nextDeviceDNSCIDRs)
+		if !slices.Equal(run.deviceDNSCIDRs, nextDeviceDNSCIDRs) {
 			return nil
 		}
 		if run.ownership != nil && verifyCoreTUNOwnership(svc.routeTableStatePath(), run.tunInterface).Status != "verified" {

@@ -561,6 +561,104 @@ func TestEmbeddedRuleSetLoadsRetainedGeoSnapshot(t *testing.T) {
 	}
 }
 
+func TestPlatformSubscriptionGuardedCachePathNormalization(t *testing.T) {
+	t.Run("normalize and compare paths", func(t *testing.T) {
+		dir := t.TempDir()
+		subDir := filepath.Join(dir, "sub")
+		if err := os.MkdirAll(subDir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		clean := filepath.Join(dir, "cache.db")
+		if err := os.WriteFile(clean, []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		unclean := subDir + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "cache.db"
+		got := ruleSetCachePath(&option.ExperimentalOptions{CacheFile: &option.CacheFileOptions{Enabled: true, Path: unclean}})
+		if got != clean {
+			t.Fatalf("ruleSetCachePath(%q) = %q, want %q", unclean, got, clean)
+		}
+		if sameFilePath("", clean) || sameFilePath(clean, "") {
+			t.Fatal("empty path matched a non-empty cache path")
+		}
+		if !sameFilePath(clean, clean) {
+			t.Fatal("identical paths did not match")
+		}
+		link := filepath.Join(dir, "cache-link.db")
+		if err := os.Symlink(clean, link); err == nil {
+			if !sameFilePath(clean, link) {
+				t.Fatal("sameFilePath failed to match symlink to cache file")
+			}
+		}
+	})
+
+	content, db := geoSourceTestService(t)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) > 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"version":3,"rules":[{"domain":"keep.invalid"}]}`)
+	}))
+	defer server.Close()
+	sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+		Name: "Fixture", Enabled: true, Tag: "fixture", Format: "source", URL: server.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subURL := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID)
+	makeConfig := func(cachePath string) []byte {
+		cacheField := `"enabled":true`
+		if cachePath != "" {
+			cacheField = fmt.Sprintf(`"enabled":true,"path":%q`, cachePath)
+		}
+		return fmt.Appendf(nil, `{"experimental":{"cache_file":{%s}},
+			"route":{"rule_set":[{"type":"remote","format":"source","tag":"fixture","url":%q}],
+			"rules":[{"type":"logical","mode":"or","invert":true,"rules":[{"rule_set":"fixture"}],"action":"reject"}]}}`,
+			cacheField, subURL)
+	}
+
+	subDir := filepath.Join(content.paths.DataDir, "nested")
+	if err := os.MkdirAll(subDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cleanPath := filepath.Join(content.paths.DataDir, "cache.db")
+	core := startSubscriptionTestCore(t, content, makeConfig(cleanPath), true)
+	cached, err := db.GetRouteRuleSubscription(sub.ID)
+	if err != nil || cached == nil || cached.CachedPath == "" {
+		t.Fatalf("missing subscription cache: %v", err)
+	}
+	// Remove the subscription disk cache while upstream returns 503 so
+	// ReloadConfig preflight must read the guarded rule set from the running
+	// core's live CacheFile instead of opening the locked bbolt file.
+	if err := os.Remove(cached.CachedPath); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(content.paths.DataDir)
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"unclean parent traversal", subDir + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "cache.db"},
+		{"relative dot path", "." + string(os.PathSeparator) + "cache.db"},
+		{"default cache path", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reloadTestRules(t, core, string(makeConfig(tc.path)))
+			rules := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().Rules()
+			if len(rules) != 1 || rules[0].Match(&adapter.InboundContext{Domain: "keep.invalid"}) ||
+				!rules[0].Match(&adapter.InboundContext{Domain: "other.invalid"}) {
+				t.Fatalf("guarded rule set lost after reload with path %q", tc.path)
+			}
+			if requests.Load() != 1 {
+				t.Fatalf("reload with path %q contacted upstream (%d requests)", tc.path, requests.Load())
+			}
+		})
+	}
+}
+
 func startEmbeddedTestRuleSet(t *testing.T, svc *RouteRuleService, config []byte, tag string, emit func(string, string)) (adapter.RuleSet, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())

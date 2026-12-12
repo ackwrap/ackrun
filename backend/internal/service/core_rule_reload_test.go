@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/experimental/clashmode"
 	singservice "github.com/sagernet/sing/service"
 )
 
@@ -425,5 +428,209 @@ func TestRuleReloadConcurrentNetworkStatus(t *testing.T) {
 		if svc.embeddedRun != live {
 			t.Fatal("rule update unexpectedly replaced the core")
 		}
+	}
+}
+
+type deviceDNSReloadStub struct {
+	activated [][]string
+	restores  int
+}
+
+func (d *deviceDNSReloadStub) Activate(cidrs []string, _ ...string) error {
+	d.activated = append(d.activated, slices.Clone(cidrs))
+	return nil
+}
+
+func (d *deviceDNSReloadStub) Restore() error {
+	d.restores++
+	return nil
+}
+
+func TestRuleReloadDeviceDNSCIDRsForcesRestart(t *testing.T) {
+	config := func(cidrs []string, domain string) string {
+		t.Helper()
+		rawCIDRs, err := json.Marshal(cidrs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf(`{
+			"inbounds":[
+				{"type":"tun","tag":"tun-in","interface_name":"tun0","address":["172.254.0.1/30"],"auto_route":true,"auto_redirect":true,"auto_redirect_output_mark":"0x2024"},
+				{"type":"direct","tag":"%s","listen":"::","listen_port":%d}
+			],
+			"dns":{"servers":[{"type":"local","tag":"local"}]},
+			"route":{"rules":[
+				{"inbound":"%s","source_ip_cidr":%s,"action":"hijack-dns"},
+				{"domain":%q,"action":"reject"}
+			]}
+		}`, deviceDNSInboundTag, deviceDNSPort, deviceDNSInboundTag, rawCIDRs, domain)
+	}
+
+	t.Run("tryHotReloadRules rejects changed device DNS CIDRs", func(t *testing.T) {
+		initial := config([]string{"192.0.2.10/32", "192.0.2.20/32"}, "initial.invalid")
+		svc := newEmbeddedServiceFixture(t, initial, embeddedCoreFixture{
+			newInstance: func([]byte) (EmbeddedCoreInstance, error) { return ruleReloadFixture{}, nil },
+		})
+		basePlan, err := svc.prepareCoreLaunch(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.writeCoreRecoveryIntent(recoverRunning); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeAppliedCoreConfig(svc.paths, basePlan.snapshot); err != nil {
+			t.Fatal(err)
+		}
+		deviceCIDRs := slices.Clone(basePlan.network.DeviceDNSCIDRs)
+		slices.Sort(deviceCIDRs)
+		svc.embeddedRun = &embeddedRun{
+			instance:       ruleReloadFixture{},
+			config:         basePlan.runtimeData,
+			snapshot:       basePlan.snapshot,
+			tun:            basePlan.network.Enabled,
+			tunInterface:   basePlan.network.InterfaceName,
+			deviceDNSCIDRs: deviceCIDRs,
+			releaseLease:   func() {},
+		}
+		svc.coreStartedAt = time.Now()
+
+		// Reordering the same device DNS CIDRs with an unrelated route rule
+		// change keeps the same device DNS set and can hot-reload in place.
+		reordered := config([]string{"192.0.2.20/32", "192.0.2.10/32"}, "reordered.invalid")
+		if err := os.WriteFile(svc.paths.ConfigPath, []byte(reordered), 0600); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := svc.prepareCoreLaunch(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hotReloaded, err := svc.tryHotReloadRules(plan); err != nil || !hotReloaded {
+			t.Fatalf("expected hot reload for unchanged device DNS set, got hotReloaded=%t err=%v", hotReloaded, err)
+		}
+
+		for _, tt := range []struct {
+			name  string
+			cidrs []string
+		}{
+			{"added", []string{"192.0.2.10/32", "192.0.2.20/32", "192.0.2.30/32"}},
+			{"modified", []string{"192.0.2.10/32", "192.0.2.99/32"}},
+			{"removed", []string{"192.0.2.10/32"}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				next := config(tt.cidrs, "changed-"+tt.name+".invalid")
+				if err := os.WriteFile(svc.paths.ConfigPath, []byte(next), 0600); err != nil {
+					t.Fatal(err)
+				}
+				nextPlan, err := svc.prepareCoreLaunch(true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if unchanged, err := svc.coreReloadUnchanged(nextPlan); err != nil || unchanged {
+					t.Fatalf("coreReloadUnchanged(%s) = (%t, %v), want (false, nil)", tt.name, unchanged, err)
+				}
+				if hotReloaded, err := svc.tryHotReloadRules(nextPlan); err != nil || hotReloaded {
+					t.Fatalf("tryHotReloadRules(%s) = (%t, %v), want fallback (false, nil)", tt.name, hotReloaded, err)
+				}
+			})
+		}
+	})
+
+	if runtime.GOOS != "linux" {
+		t.Run("ReloadConfig restarts and re-activates device DNS", func(t *testing.T) {
+			prevFlush := flushSystemDNS
+			flushSystemDNS = func() error { return nil }
+			t.Cleanup(func() { flushSystemDNS = prevFlush })
+			stub := &deviceDNSReloadStub{}
+			svc := newEmbeddedServiceFixture(t, config([]string{"192.0.2.10/32"}, "initial.invalid"), embeddedCoreFixture{
+				newInstance: func([]byte) (EmbeddedCoreInstance, error) { return ruleReloadFixture{}, nil },
+			})
+			svc.deviceDNS = stub
+			if _, err := svc.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = svc.Shutdown() })
+			first := svc.embeddedRun
+			if len(stub.activated) != 1 || !slices.Equal(stub.activated[0], []string{"192.0.2.10/32"}) {
+				t.Fatalf("unexpected initial device DNS activation: %+v", stub.activated)
+			}
+
+			// Unrelated rule change should still hot-reload without restarting.
+			reloadTestRules(t, svc, config([]string{"192.0.2.10/32"}, "same-devices.invalid"))
+			if svc.embeddedRun != first || len(stub.activated) != 1 {
+				t.Fatalf("unrelated rule change restarted core or re-activated device DNS: calls=%d", len(stub.activated))
+			}
+
+			for _, tt := range []struct {
+				name  string
+				cidrs []string
+			}{
+				{"added", []string{"192.0.2.10/32", "192.0.2.20/32"}},
+				{"modified", []string{"192.0.2.10/32", "192.0.2.30/32"}},
+				{"removed", []string{"192.0.2.10/32"}},
+			} {
+				prev := svc.embeddedRun
+				prevCalls := len(stub.activated)
+				reloadTestRules(t, svc, config(tt.cidrs, tt.name+".invalid"))
+				if svc.embeddedRun == prev {
+					t.Fatalf("%s device DNS CIDR hot-reloaded in place instead of restarting", tt.name)
+				}
+				if len(stub.activated) != prevCalls+1 || !slices.Equal(stub.activated[len(stub.activated)-1], tt.cidrs) {
+					t.Fatalf("%s device DNS did not re-activate with %v: %+v", tt.name, tt.cidrs, stub.activated)
+				}
+			}
+		})
+	}
+}
+
+func TestRuleReloadClashModeDependencies(t *testing.T) {
+	makeConfig := func(routeRules, dnsRules string) string {
+		return fmt.Sprintf(`{"log":{"disabled":true},"route":{"rules":%s},"dns":{"servers":[{"type":"local","tag":"local"}],"rules":%s}}`,
+			routeRules, dnsRules)
+	}
+	svc := startRuleTestCore(t, makeConfig(`[]`, `[]`), false)
+	initial := svc.embeddedRun
+
+	// Introducing a new clash_mode in route.rules must trigger a full restart
+	// so clashmode.Manager recalculates its mode list.
+	reloadTestRules(t, svc, makeConfig(`[{"clash_mode":"Global","domain":"a.invalid","action":"reject"}]`, `[]`))
+	afterGlobal := svc.embeddedRun
+	if afterGlobal == initial {
+		t.Fatal("introducing a new route clash_mode did not restart the core")
+	}
+	modeMgr := singservice.PtrFromContext[clashmode.Manager](afterGlobal.instance.(*embeddedLibraryInstance).ctx)
+	if modeMgr == nil || !slices.Contains(modeMgr.ModeList(), "Global") {
+		t.Fatalf("clashmode.Manager missing Global after restart: %v", modeMgr)
+	}
+
+	// Reusing an already known clash_mode in route/dns rules should hot-reload in place.
+	reloadTestRules(t, svc, makeConfig(
+		`[{"type":"logical","mode":"or","rules":[{"clash_mode":"Global"},{"domain":"b.invalid"}],"action":"reject"}]`,
+		`[{"clash_mode":"Global","domain":"dns.invalid","action":"reject"}]`,
+	))
+	if svc.embeddedRun != afterGlobal {
+		t.Fatal("reusing an existing clash_mode restarted the core")
+	}
+
+	// Introducing a new clash_mode in dns.rules must also trigger a full restart.
+	reloadTestRules(t, svc, makeConfig(
+		`[{"clash_mode":"Global","domain":"b.invalid","action":"reject"}]`,
+		`[{"clash_mode":"Custom","domain":"dns.invalid","action":"reject"}]`,
+	))
+	afterCustom := svc.embeddedRun
+	if afterCustom == afterGlobal {
+		t.Fatal("introducing a new DNS clash_mode did not restart the core")
+	}
+	modeMgr = singservice.PtrFromContext[clashmode.Manager](afterCustom.instance.(*embeddedLibraryInstance).ctx)
+	if modeMgr == nil || !slices.Contains(modeMgr.ModeList(), "Custom") {
+		t.Fatalf("clashmode.Manager missing Custom after restart: %v", modeMgr)
+	}
+
+	// Reusing a clash_mode previously declared only in dns.rules should hot-reload in place.
+	reloadTestRules(t, svc, makeConfig(
+		`[{"clash_mode":"Custom","domain":"c.invalid","action":"reject"}]`,
+		`[{"clash_mode":"Custom","domain":"dns2.invalid","action":"reject"}]`,
+	))
+	if svc.embeddedRun != afterCustom {
+		t.Fatal("reusing a clash_mode across route and DNS restarted the core")
 	}
 }

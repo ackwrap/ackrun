@@ -70,8 +70,8 @@ func coreHotReloadEligible(prevData, nextData []byte) (routeChanged, dnsChanged,
 	return routeChanged, dnsChanged, true
 }
 
-// Route and DNS share rule sets and metadata providers. Count references in
-// both tables, including nested logical rules and scalar rule_set tags.
+// Route and DNS share rule sets, clash modes and metadata providers. Count
+// references in both tables, including nested logical rules and scalar fields.
 func ruleDependencies(tables ...any) map[string]bool {
 	deps := make(map[string]bool)
 	var visit func(any)
@@ -93,6 +93,9 @@ func ruleDependencies(tables ...any) map[string]bool {
 			}
 			for _, tag := range dnsRuleStringConditions(rule, "rule_set") {
 				deps["set:"+tag] = true
+			}
+			for _, mode := range dnsRuleStringConditions(rule, "clash_mode") {
+				deps["clash_mode:"+mode] = true
 			}
 		}
 	}
