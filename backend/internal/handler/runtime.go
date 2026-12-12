@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -53,6 +54,12 @@ func (h *RuntimeHandler) GetNetworkStatus(c *gin.Context) {
 func (h *RuntimeHandler) NetworkCheckup(c *gin.Context) {
 	resp, err := h.svc.NetworkCheckup(c.Request.Context())
 	if err != nil {
+		if errors.Is(err, service.ErrCoreNotReady) {
+			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
+				Error: model.APIError{Code: "CORE_NOT_READY", Message: "Core unavailable or changed during network checkup"},
+			})
+			return
+		}
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "NETWORK_CHECKUP_ERROR", Message: "Network checkup failed"},
 		})

@@ -26,7 +26,6 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/protocol/group"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	singservice "github.com/sagernet/sing/service"
@@ -46,7 +45,7 @@ const (
 )
 
 var (
-	checkupDNSIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9]{8,64}$`)
+	checkupDNSIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9]{1,63}$`)
 	checkupCountryPattern = regexp.MustCompile(`^[A-Za-z]{2}$`)
 	checkupColoPattern    = regexp.MustCompile(`^[A-Z]{3}$`)
 )
@@ -99,7 +98,20 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	checkupCtx, cancel := context.WithTimeout(ctx, checkupTotalTimeout)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	core, err := svc.singbox.checkupCore()
+	if err != nil {
+		return nil, err
+	}
+	parent := ctx
+	if core != nil {
+		var stop func()
+		parent, stop = mergeProbeContext(core.ctx, ctx)
+		defer stop()
+	}
+	checkupCtx, cancel := context.WithTimeout(parent, checkupTotalTimeout)
 	defer cancel()
 
 	resp := &model.NetworkCheckupResponse{
@@ -116,26 +128,38 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	var coreOutboundTag string
 	var coreDNSRouter adapter.DNSRouter
 
-	if svc.singbox != nil {
-		if outbound, dnsRouter, tag, running := svc.singbox.checkupCoreHandles(); running {
-			resp.CoreRunning = true
-			coreDNSRouter = dnsRouter
-			if outbound != nil && outbound.Type() != C.TypeDirect && outbound.Type() != C.TypeBlock && outbound.Type() != C.TypeDNS {
-				resp.ProbePath = "core_default"
-				coreOutboundTag = tag
-				primaryDial = func(dialCtx context.Context, network, addr string) (net.Conn, error) {
-					return outbound.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddr(addr))
-				}
+	if core != nil {
+		resp.CoreRunning = true
+		coreDNSRouter = singservice.FromContext[adapter.DNSRouter](core.ctx)
+		outbound := core.Outbound().Default()
+		// Pin the selected member for all samples. Never silently substitute
+		// the host dialer for an unavailable or blocked default outbound.
+		for {
+			selector, ok := outbound.(adapter.OutboundGroup)
+			if !ok {
+				break
 			}
+			resp.ProbePath = "core_default"
+			outbound = selector.Selected(N.NetworkTCP)
+		}
+		if outbound == nil || outbound.Type() == C.TypeBlock || outbound.Type() == C.TypeDNS {
+			return nil, ErrCoreNotReady
+		}
+		if outbound.Type() != C.TypeDirect {
+			resp.ProbePath = "core_default"
+		}
+		coreOutboundTag = outbound.Tag()
+		primaryDial = func(dialCtx context.Context, _ string, addr string) (net.Conn, error) {
+			return outbound.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddr(addr))
 		}
 	}
 
-	primaryClient := newCheckupHTTPClient(primaryDial, cfg.tlsConfig)
+	primaryClient := newCheckupHTTPClient(checkupCtx, primaryDial, cfg.tlsConfig)
 	defer primaryClient.CloseIdleConnections()
 
 	var directClient *http.Client
 	if resp.ProbePath == "core_default" {
-		directClient = newCheckupHTTPClient(directDial, cfg.tlsConfig)
+		directClient = newCheckupHTTPClient(checkupCtx, directDial, cfg.tlsConfig)
 		defer directClient.CloseIdleConnections()
 	}
 
@@ -146,11 +170,13 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 				_, err := coreDNSRouter.Lookup(lookupCtx, domain, adapter.DNSQueryOptions{DisableCache: true})
 				return err
 			}
-		} else {
+		} else if core == nil {
 			lookupFn = func(lookupCtx context.Context, domain string) error {
 				_, err := net.DefaultResolver.LookupIPAddr(lookupCtx, domain)
 				return err
 			}
+		} else if cfg.dnsLeakBaseURL != "" {
+			return nil, ErrCoreNotReady
 		}
 	}
 
@@ -199,8 +225,11 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	}
 
 	wg.Wait()
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return nil, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if current, err := svc.singbox.checkupCore(); err != nil || current != core || (core != nil && core.ctx.Err() != nil) {
+		return nil, ErrCoreNotReady
 	}
 
 	resp.Egress = egress
@@ -214,33 +243,46 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	return resp, nil
 }
 
-func (svc *SingboxService) checkupCoreHandles() (adapter.Outbound, adapter.DNSRouter, string, bool) {
+// Only a fully stopped core permits a host-only check. A restart also has
+// a short interval with no instance, while lifecycleMu is held.
+func (svc *SingboxService) checkupCore() (*embeddedLibraryInstance, error) {
+	if svc == nil {
+		return nil, nil
+	}
+	if !svc.lifecycleMu.TryLock() {
+		return nil, ErrCoreNotReady
+	}
+	defer svc.lifecycleMu.Unlock()
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
+	if svc.closing.Load() {
+		return nil, ErrCoreNotReady
+	}
+	if svc.embeddedRun == nil {
+		return nil, nil
+	}
 	run := svc.readyEmbeddedRunLocked()
-	if svc.closing.Load() || run == nil {
-		return nil, nil, "", false
+	if run == nil {
+		return nil, ErrCoreNotReady
 	}
 	core, ok := run.instance.(*embeddedLibraryInstance)
 	if !ok || core.Box == nil || core.Outbound() == nil {
-		return nil, nil, "", true
+		return nil, ErrCoreNotReady
 	}
-	dnsRouter := singservice.FromContext[adapter.DNSRouter](core.ctx)
-	outbound := core.Outbound().Default()
-	if outbound == nil {
-		return nil, dnsRouter, "", true
-	}
-	tag := outbound.Tag()
-	if resolved := group.RealTag(outbound, N.NetworkTCP); resolved != "" {
-		tag = resolved
-	}
-	return outbound, dnsRouter, tag, true
+	return core, nil
 }
 
-func newCheckupHTTPClient(dial checkupDialFunc, tlsCfg *tls.Config) *http.Client {
+func newCheckupHTTPClient(parent context.Context, dial checkupDialFunc, tlsCfg *tls.Config) *http.Client {
 	transport := &http.Transport{
-		Proxy:                 nil,
-		DialContext:           dial,
+		// Transport may keep a dial alive independently of its request.
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if err := parent.Err(); err != nil {
+				return nil, err
+			}
+			ctx, stop := mergeProbeContext(ctx, parent)
+			defer stop()
+			return dial(ctx, network, addr)
+		},
 		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Second,
@@ -273,6 +315,7 @@ func probeDNSLeakResolvers(parent context.Context, client *http.Client, baseURL,
 	if suffix == "" {
 		suffix = checkupDNSLeakSuffix
 	}
+	var answered atomic.Bool
 	var wg sync.WaitGroup
 	for i := 0; i < checkupDNSProbeCount; i++ {
 		name := randomCheckupToken() + "." + sessionID + "." + suffix
@@ -281,7 +324,9 @@ func probeDNSLeakResolvers(parent context.Context, client *http.Client, baseURL,
 			defer wg.Done()
 			lookupCtx, lookupCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 			defer lookupCancel()
-			_ = lookup(lookupCtx, domain)
+			if lookup(lookupCtx, domain) == nil {
+				answered.Store(true)
+			}
 		}(name)
 	}
 	wg.Wait()
@@ -293,14 +338,23 @@ func probeDNSLeakResolvers(parent context.Context, client *http.Client, baseURL,
 	if err != nil {
 		return nil, err
 	}
-	return parseDNSLeakResolvers(resultBody)
+	// A negative answer can still reach the authority. Prefer its actual
+	// observations, and distinguish an empty report from failed lookups.
+	resolvers, err := parseDNSLeakResolvers(resultBody)
+	if err != nil || len(resolvers) != 0 {
+		return resolvers, err
+	}
+	if !answered.Load() {
+		return nil, errors.New("dns_failed")
+	}
+	return nil, errors.New("dns_no_resolvers")
 }
 
 func parseDNSLeakResolvers(data []byte) ([]model.NetworkCheckupDNSResolver, error) {
 	var rows []struct {
 		IP      string `json:"ip"`
 		Country string `json:"country"`
-		ASN     string `json:"asn"`
+		ASN     any    `json:"asn"`
 		Org     string `json:"org"`
 		Type    string `json:"type"`
 	}
@@ -328,7 +382,12 @@ func parseDNSLeakResolvers(data []byte) ([]model.NetworkCheckupDNSResolver, erro
 		}
 		org := strings.TrimSpace(row.Org)
 		if org == "" {
-			org = strings.TrimSpace(row.ASN)
+			switch asn := row.ASN.(type) {
+			case string:
+				org = strings.TrimSpace(asn)
+			case float64:
+				org = fmt.Sprint(asn)
+			}
 		}
 		if len(org) > 160 {
 			org = org[:160]
@@ -548,19 +607,26 @@ func probeCheckupTarget(parent context.Context, client *http.Client, spec checku
 	}
 	defer resp.Body.Close()
 
-	var body []byte
-	if spec.CFTrace && resp.StatusCode == http.StatusOK {
-		body, _ = io.ReadAll(io.LimitReader(resp.Body, checkupBodyLimit))
-	} else {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	}
-
 	result.Stage = "response"
 	result.HTTPStatus = resp.StatusCode
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 400:
+		var body []byte
+		if spec.CFTrace && resp.StatusCode == http.StatusOK {
+			body, err = io.ReadAll(io.LimitReader(resp.Body, checkupBodyLimit+1))
+			if err == nil && len(body) > checkupBodyLimit {
+				err = errors.New("response_too_large")
+			}
+		} else {
+			_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		}
+		result.DurationMs = max(time.Since(started).Milliseconds(), 1)
+		if err != nil {
+			result.Error = summarizeCheckupError(err)
+			return result
+		}
 		result.State = "ok"
-		if spec.CFTrace && len(body) > 0 {
+		if len(body) > 0 {
 			parsed := parseCFTrace(string(body))
 			if addr, err := netip.ParseAddr(parsed.IP); err == nil {
 				result.ObservedIP = addr.String()
@@ -612,6 +678,10 @@ func classifyCheckupStage(err error, observed string) string {
 func summarizeCheckupError(err error) string {
 	if err == nil {
 		return ""
+	}
+	switch err.Error() {
+	case "dns_session_invalid", "dns_response_invalid", "dns_no_resolvers", "dns_failed", "response_too_large", "invalid_ip", "ipv4_mismatch", "ipv6_mismatch":
+		return err.Error()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"

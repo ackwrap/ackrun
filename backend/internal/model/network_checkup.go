@@ -1,7 +1,7 @@
 package model
 
 // NetworkCheckupEgress reports the observed egress IP and edge metadata for a
-// single probe path (active core default outbound or direct physical WAN).
+// single probe path (active core default outbound or the host's system route).
 type NetworkCheckupEgress struct {
 	Available bool   `json:"available"`
 	IPv4      string `json:"ipv4,omitempty"`

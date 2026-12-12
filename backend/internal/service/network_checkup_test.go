@@ -3,13 +3,107 @@ package service
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func TestNetworkCheckupDoesNotFallBackDuringShutdown(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	sb := newEmbeddedServiceFixture(t, `{}`, NewEmbeddedCore())
+	rt := &RuntimeService{singbox: sb}
+	cfg := networkCheckupConfig{targets: []checkupTargetSpec{{URL: server.URL}}}
+	resp, err := rt.runNetworkCheckup(t.Context(), cfg)
+	if err != nil || resp.CoreRunning || resp.ProbePath != "direct" || requests.Load() != 1 {
+		t.Fatalf("stopped core should allow a host check: %v", err)
+	}
+	sb.BeginShutdown()
+	if _, err := rt.runNetworkCheckup(t.Context(), cfg); !errors.Is(err, ErrCoreNotReady) || requests.Load() != 1 {
+		t.Fatalf("checkup used the host during shutdown: requests=%d, err=%v", requests.Load(), err)
+	}
+}
+
+func TestNetworkCheckupCancelsWithRunningCore(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	sb := newEmbeddedServiceFixture(t, `{"outbounds":[{"type":"direct","tag":"direct"}]}`, NewEmbeddedCore())
+	if _, err := sb.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer sb.Shutdown()
+	rt := &RuntimeService{singbox: sb}
+	done := make(chan error, 1)
+	go func() {
+		_, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{targets: []checkupTargetSpec{{URL: server.URL}}})
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("checkup finished before reaching target: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("no checkup request")
+	}
+	if _, err := sb.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrCoreNotReady) {
+			t.Fatalf("stale checkup returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("checkup outlived its core")
+	}
+}
+
+func TestNetworkCheckupDNSObservation(t *testing.T) {
+	for _, tt := range []struct {
+		name, body, wantError string
+		lookupErr             error
+	}{
+		{"failed lookups", `[]`, "dns_failed", errors.New("synthetic failure")},
+		{"no observations", `[{"type":"ip","ip":"192.0.2.1"}]`, "dns_no_resolvers", nil},
+		{"authority failure", `not json`, "dns_response_invalid", nil},
+		{"observed despite negative answer", `[{"type":"dns","ip":"203.0.113.1","country":"US","asn":64500}]`, "", &net.DNSError{IsNotFound: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/id" {
+					_, _ = w.Write([]byte("session123456"))
+					return
+				}
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			resp, err := (&RuntimeService{}).runNetworkCheckup(t.Context(), networkCheckupConfig{
+				dnsLeakBaseURL: server.URL, dnsLeakSuffix: "test.invalid",
+				dnsLookup: func(context.Context, string) error { return tt.lookupErr },
+			})
+			if err != nil || resp.DNSError != tt.wantError || (len(resp.Resolvers) == 1) != (tt.wantError == "") {
+				t.Fatalf("DNS observation: %+v, err=%v", resp, err)
+			}
+		})
+	}
+}
 
 func TestParseCFTrace(t *testing.T) {
 	body := "fl=123f45\nh=1.1.1.1\nip=198.51.100.42\nts=1700000000\ncolo=NRT\nloc=jp\nwarp=off\nhttp=http/2\ntls=TLSv1.3\n"
@@ -33,6 +127,20 @@ func TestParseDNSLeakResolvers(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].IP != "1.1.1.1" || got[0].Organization != "Cloudflare" || got[1].IP != "8.8.8.8" || got[1].Organization != "AS15169" {
 		t.Fatalf("unexpected resolvers: %+v", got)
+	}
+}
+
+func TestNetworkCheckupTruncatedResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "128")
+		_, _ = w.Write([]byte("ip=203.0.113.10\n"))
+	}))
+	defer server.Close()
+	for _, trace := range []bool{false, true} {
+		got := probeCheckupTarget(t.Context(), server.Client(), checkupTargetSpec{URL: server.URL, CFTrace: trace})
+		if got.State != "failed" || got.Stage != "response" || got.HTTPStatus != http.StatusOK || got.Error != "connection_closed" || got.ObservedIP != "" {
+			t.Fatalf("truncated response misclassified, trace=%t: %+v", trace, got)
+		}
 	}
 }
 

@@ -398,7 +398,6 @@ onBeforeUnmount(() => {
     <ControlNetworkCheckupModal
       :open="checkupOpen"
       @close="checkupOpen = false"
-      @message="(msg, type) => emit('message', msg, type)"
     />
   </article>
   <section

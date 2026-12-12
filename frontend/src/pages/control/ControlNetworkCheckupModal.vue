@@ -11,40 +11,33 @@ import {
   X,
   XCircle,
 } from "lucide-vue-next";
-import { api } from "@/services/api";
+import { api, ApiRequestError } from "@/services/api";
 import { translate } from "@/services/i18n";
 import type { NetworkCheckupResponse } from "@/services/types";
-import {
-  createIPDetailsLookup,
-  normalizeIP,
-  type IPDetails,
-} from "@/utils/ipDetails";
+import { normalizeIP, parseIPDetails, type IPDetails } from "@/utils/ipDetails";
 import FlagText from "@/components/ui/FlagText.vue";
 
 const props = defineProps<{ open: boolean }>();
-const emit = defineEmits<{
-  close: [];
-  message: [message: string, type: "success" | "error" | "info"];
-}>();
+const emit = defineEmits<{ close: [] }>();
 
 const titleId = useId();
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const loading = ref(false);
 const hostError = ref("");
 const hostResult = ref<NetworkCheckupResponse | null>(null);
-const hostIPDetails = ref<IPDetails | null>(null);
 const browserIPv4 = ref("");
 const browserIPv6 = ref("");
 const browserIPDetails = ref<IPDetails | null>(null);
 const browserError = ref("");
-const rtcState = ref<"idle" | "checking" | "clear" | "leaked" | "unsupported">(
-  "idle",
-);
+const rtcState = ref<
+  "idle" | "checking" | "complete" | "timeout" | "unsupported"
+>("idle");
 const rtcPublicIPs = ref<string[]>([]);
 const browserTimezone = ref("");
 const browserLanguage = ref("");
 
-let activeControllers = new Set<AbortController>();
+const activeControllers = new Set<AbortController>();
+let stopRTC: (() => void) | undefined;
 let activeRunId = 0;
 let pressedOutside = false;
 
@@ -52,13 +45,10 @@ const supportsClosedBy =
   typeof HTMLDialogElement !== "undefined" &&
   "closedBy" in HTMLDialogElement.prototype;
 
-const lookupIPDetails = createIPDetailsLookup(async (url) => {
-  const response = await timedBrowserFetch(url);
-  if (!response.ok) throw new Error("GeoIP lookup failed");
-  return JSON.parse(response.body);
-});
-
 function abortActiveProbes() {
+  activeRunId++;
+  stopRTC?.();
+  stopRTC = undefined;
   activeControllers.forEach((c) => c.abort());
   activeControllers.clear();
 }
@@ -99,17 +89,8 @@ function isPublicIPv4(ip: string): boolean {
 }
 
 function isPublicIPv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (!lower.includes(":")) return false;
-  if (lower === "::1" || lower === "::") return false;
-  if (
-    lower.startsWith("fe80:") ||
-    lower.startsWith("fc") ||
-    lower.startsWith("fd")
-  ) {
-    return false;
-  }
-  return true;
+  // Only globally routed unicast candidates, not link-local, ULA or mapped IPv4.
+  return /^[23][0-9a-f]{3}:/i.test(ip);
 }
 
 function isPublicIP(ip: string): boolean {
@@ -124,6 +105,8 @@ async function probeBrowserWebRTC(runId: number) {
   rtcState.value = "checking";
   const found = new Set<string>();
   let pc: RTCPeerConnection | null = null;
+  let timer: number | undefined;
+  let completed = false;
   try {
     pc = new RTCPeerConnection({
       iceServers: [
@@ -132,55 +115,45 @@ async function probeBrowserWebRTC(runId: number) {
       ],
     });
     pc.createDataChannel("checkup");
-    const done = new Promise<void>((resolve) => {
-      const timer = window.setTimeout(resolve, 2500);
-      if (!pc) {
-        clearTimeout(timer);
+    const peer = pc;
+    const done = new Promise<void>((resolve, reject) => {
+      stopRTC = resolve;
+      timer = window.setTimeout(resolve, 2500);
+      const finish = () => {
+        completed = true;
         resolve();
-        return;
-      }
-      pc.onicecandidate = (event) => {
-        if (!event.candidate) {
-          clearTimeout(timer);
-          resolve();
-          return;
-        }
-        const cand = event.candidate.candidate || "";
-        const match = cand.match(
-          /candidate:\S+\s+\d+\s+\S+\s+\d+\s+([^\s]+)\s+\d+\s+typ\s+(\S+)/i,
+      };
+      peer.onicecandidate = ({ candidate }) => {
+        if (!candidate) return finish();
+        const normalized = normalizeIP(
+          candidate.address || candidate.candidate.split(/\s+/)[4],
         );
-        if (!match) return;
-        const rawHost = match[1];
-        if (!rawHost || rawHost.endsWith(".local")) return;
-        const normalized = normalizeIP(rawHost);
-        if (normalized && isPublicIP(normalized)) {
-          found.add(normalized);
-        }
+        if (normalized && isPublicIP(normalized)) found.add(normalized);
       };
-      pc.onicegatheringstatechange = () => {
-        if (pc?.iceGatheringState === "complete") {
-          clearTimeout(timer);
-          resolve();
-        }
+      peer.onicegatheringstatechange = () => {
+        if (peer.iceGatheringState === "complete") finish();
       };
+      peer
+        .createOffer()
+        .then((offer) => {
+          if (peer.signalingState !== "closed")
+            return peer.setLocalDescription(offer);
+        })
+        .catch(reject);
     });
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
     await done;
   } catch {
     if (runId !== activeRunId) return;
     rtcState.value = "unsupported";
     return;
   } finally {
-    try {
-      pc?.close();
-    } catch {
-      // ignore close errors
-    }
+    clearTimeout(timer);
+    if (runId === activeRunId) stopRTC = undefined;
+    pc?.close();
   }
   if (runId !== activeRunId) return;
   rtcPublicIPs.value = Array.from(found);
-  rtcState.value = rtcPublicIPs.value.length > 0 ? "leaked" : "clear";
+  rtcState.value = completed ? "complete" : "timeout";
 }
 
 async function probeBrowserEgress(runId: number) {
@@ -200,6 +173,7 @@ async function probeBrowserEgress(runId: number) {
       },
     ];
     for (const ep of endpoints) {
+      if (runId !== activeRunId) return;
       try {
         const res = await timedBrowserFetch(ep.url, 5000);
         if (!res.ok) continue;
@@ -239,8 +213,12 @@ async function probeBrowserEgress(runId: number) {
     return;
   }
   try {
-    const details = await lookupIPDetails(primary);
-    if (runId === activeRunId) browserIPDetails.value = details;
+    // The provider can describe its own caller. Do not forward an address
+    // observed by a different provider or by a remote management host.
+    const res = await timedBrowserFetch("https://api.ip.sb/geoip", 2500);
+    if (res.ok && runId === activeRunId) {
+      browserIPDetails.value = parseIPDetails(JSON.parse(res.body), primary);
+    }
   } catch {
     // optional GeoIP enrichment
   }
@@ -248,11 +226,10 @@ async function probeBrowserEgress(runId: number) {
 
 async function runCheckup() {
   abortActiveProbes();
-  const runId = ++activeRunId;
+  const runId = activeRunId;
   loading.value = true;
   hostError.value = "";
   hostResult.value = null;
-  hostIPDetails.value = null;
   browserIPv4.value = "";
   browserIPv6.value = "";
   browserIPDetails.value = null;
@@ -262,28 +239,26 @@ async function runCheckup() {
 
   const hostController = new AbortController();
   activeControllers.add(hostController);
+  const timeout = window.setTimeout(() => hostController.abort(), 15000);
 
   const hostTask = (async () => {
     try {
       const res = await api.runNetworkCheckup(hostController.signal);
       if (runId !== activeRunId) return;
-      hostResult.value = res;
-      const primary = res.egress.ipv4 || res.egress.ipv6;
-      if (primary) {
-        try {
-          const details = await lookupIPDetails(primary);
-          if (runId === activeRunId) hostIPDetails.value = details;
-        } catch {
-          // optional GeoIP enrichment
-        }
+      if (!res?.egress || !Array.isArray(res.targets)) {
+        hostError.value = translate("后端体检请求失败");
+        return;
       }
-    } catch (err: any) {
-      if (runId !== activeRunId || hostController.signal.aborted) return;
-      hostError.value = translate(
-        "后端体检请求失败: {0}",
-        err?.message || "unknown",
-      );
+      hostResult.value = res;
+    } catch (err) {
+      if (runId !== activeRunId) return;
+      hostError.value = hostController.signal.aborted
+        ? translate("请求超时")
+        : err instanceof ApiRequestError && err.status === 409
+          ? translate("核心不可用或已切换，请重新体检")
+          : translate("后端体检请求失败");
     } finally {
+      clearTimeout(timeout);
       activeControllers.delete(hostController);
     }
   })();
@@ -294,10 +269,25 @@ async function runCheckup() {
   }
 }
 
-const rtcLeakedExternalIPs = computed(() => {
-  const hostV4 = hostResult.value?.egress.ipv4 || "";
-  const hostV6 = hostResult.value?.egress.ipv6 || "";
-  return rtcPublicIPs.value.filter((ip) => ip !== hostV4 && ip !== hostV6);
+const rtcUnverified = computed(() => {
+  const host = hostResult.value;
+  return (
+    !host?.core_running ||
+    !host.egress.available ||
+    rtcState.value !== "complete" ||
+    rtcPublicIPs.value.some(
+      (ip) => !(ip.includes(":") ? host.egress.ipv6 : host.egress.ipv4),
+    )
+  );
+});
+
+const rtcMismatches = computed(() => {
+  const host = hostResult.value;
+  if (!host?.core_running || !host.egress.available) return [];
+  return rtcPublicIPs.value.filter((ip) => {
+    const refIP = ip.includes(":") ? host.egress.ipv6 : host.egress.ipv4;
+    return refIP && ip !== refIP;
+  });
 });
 
 const egressMismatch = computed(() => {
@@ -309,9 +299,7 @@ const egressMismatch = computed(() => {
 const ipv6Mismatch = computed(() => {
   const hostV6 = hostResult.value?.egress.ipv6 || "";
   const brV6 = browserIPv6.value || "";
-  if (!brV6) return false;
-  if (!hostResult.value?.core_running) return false;
-  return !hostV6 || hostV6 !== brV6;
+  return Boolean(hostV6 && brV6 && hostV6 !== brV6);
 });
 
 const proxyEqualsDirect = computed(() => {
@@ -340,46 +328,55 @@ const verdict = computed<{
   tone: "loading" | "ok" | "warn" | "error";
   title: string;
 }>(() => {
-  if (loading.value && !hostResult.value && !browserIPv4.value) {
+  if (loading.value) {
     return { tone: "loading", title: translate("正在执行网络体检…") };
   }
+  const host = hostResult.value;
+  const incomplete = {
+    tone: "warn",
+    title: translate("未能获取完整对照结果，请稍后重试"),
+  } as const;
+  if (!host) return incomplete;
+  if (!host.core_running) {
+    return {
+      tone: "warn",
+      title: translate("核心未运行，当前体检仅反映系统网络"),
+    };
+  }
+  if (!host.egress.available) return incomplete;
   if (egressMismatch.value) {
     return {
       tone: "error",
       title: translate("出口不一致：宿主/核心与浏览器走了不同出口"),
     };
   }
-  if (rtcLeakedExternalIPs.value.length > 0) {
+  if (rtcMismatches.value.length > 0) {
     return {
       tone: "error",
-      title: translate("检测到 WebRTC 公网地址泄露"),
-    };
-  }
-  if (dnsLeakDetected.value) {
-    return {
-      tone: "warn",
-      title: translate("检测到 DNS 潜在泄露：代理在海外但 DNS 解析落回国内"),
+      title: translate("WebRTC 公网地址与核心出口不一致"),
     };
   }
   if (ipv6Mismatch.value) {
     return {
       tone: "warn",
-      title: translate("检测到 IPv6 潜在泄露或地址族不一致"),
+      title: translate("IPv6 出口不一致，请检查 IPv6 路由"),
+    };
+  }
+  if (dnsLeakDetected.value) {
+    return {
+      tone: "warn",
+      title: translate(
+        "观测到中国大陆 DNS 解析器，与出口地区不同，请核对 DNS 分流",
+      ),
     };
   }
   if (proxyEqualsDirect.value) {
     return {
       tone: "warn",
-      title: translate("代理出口与物理直连 IP 相同，请确认节点与分流规则"),
+      title: translate("核心与系统出口 IPv4 相同，请核对节点与规则"),
     };
   }
-  if (hostResult.value && !hostResult.value.core_running) {
-    return {
-      tone: "warn",
-      title: translate("核心未运行，当前体检反映物理直连环境"),
-    };
-  }
-  const targets = hostResult.value?.targets || [];
+  const targets = host.targets;
   if (targets.some((t) => t.state !== "ok")) {
     return {
       tone: "warn",
@@ -387,17 +384,21 @@ const verdict = computed<{
     };
   }
   if (
-    hostResult.value?.egress.available &&
-    (browserIPv4.value || browserIPv6.value)
-  ) {
-    return {
-      tone: "ok",
-      title: translate("宿主与浏览器出口一致，未发现明显泄露"),
-    };
-  }
+    (!browserIPv4.value && !browserIPv6.value) ||
+    (host.egress.ipv4 || "") !== browserIPv4.value ||
+    (host.egress.ipv6 || "") !== browserIPv6.value ||
+    host.dns_error ||
+    !host.resolvers?.length ||
+    !targets.length ||
+    (host.probe_path === "core_default" &&
+      host.egress.ipv4 &&
+      !host.direct_egress?.ipv4) ||
+    rtcUnverified.value
+  )
+    return incomplete;
   return {
-    tone: "warn",
-    title: translate("未能获取完整对照结果，请稍后重试"),
+    tone: "ok",
+    title: translate("宿主与浏览器出口一致，未发现明显泄露"),
   };
 });
 
@@ -450,7 +451,6 @@ function closeDialog() {
 function onNativeClose() {
   if (dialogEl.value) dialogEl.value.returnValue = "";
   abortActiveProbes();
-  activeRunId++;
   loading.value = false;
   if (props.open) emit("close");
 }
@@ -488,33 +488,28 @@ onBeforeUnmount(() => {
     @pointerup="onPointerUp"
   >
     <header
-      class="flex items-start justify-between gap-3 border-b border-[var(--border-light)] px-5 py-4"
+      class="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 border-b border-[var(--border-light)] px-4 py-3 sm:px-5"
     >
-      <div class="min-w-0">
-        <h1
-          :id="titleId"
-          class="flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]"
-        >
-          <ShieldCheck
-            :size="18"
-            class="shrink-0 text-[var(--color-primary)]"
-          />
-          <span>{{ translate("网络防漏体检") }}</span>
-        </h1>
-        <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          {{
-            translate(
-              "按需并行采样宿主/核心出口与当前浏览器出口，检查出口一致性、IPv6/WebRTC 泄露与目标站分阶段可达性。",
-            )
-          }}
-        </p>
-      </div>
-      <div class="flex shrink-0 items-center gap-2">
+      <h1
+        :id="titleId"
+        class="flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]"
+      >
+        <ShieldCheck :size="18" class="shrink-0 text-[var(--color-primary)]" />
+        <span>{{ translate("网络防漏体检") }}</span>
+      </h1>
+      <p class="col-span-2 row-start-2 text-xs text-[var(--text-secondary)]">
+        {{
+          translate(
+            "按需并行采样宿主/核心出口与当前浏览器出口，检查出口一致性、IPv6/WebRTC 泄露与目标站分阶段可达性。",
+          )
+        }}
+      </p>
+      <div class="flex shrink-0 items-center gap-1">
         <button
           type="button"
           autofocus
           :disabled="loading"
-          class="focus-ring inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-inset)] disabled:opacity-50"
+          class="focus-ring inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-inset)] disabled:opacity-50"
           @click="runCheckup"
         >
           <RefreshCw
@@ -536,18 +531,19 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
       <!-- Verdict Banner -->
       <div
+        role="status"
         class="flex items-center gap-2.5 rounded-[var(--radius-lg)] border px-3.5 py-2.5 text-sm font-medium"
         :class="{
           'border-[var(--border-default)] bg-[var(--bg-inset)] text-[var(--text-secondary)]':
             verdict.tone === 'loading',
-          'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300':
+          'border-[var(--border-default)] bg-[var(--color-success-bg)] text-[var(--color-success)]':
             verdict.tone === 'ok',
-          'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300':
+          'border-[var(--border-default)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]':
             verdict.tone === 'warn',
-          'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300':
+          'border-[var(--border-default)] bg-[var(--color-error-bg)] text-[var(--color-error)]':
             verdict.tone === 'error',
         }"
       >
@@ -588,12 +584,12 @@ onBeforeUnmount(() => {
               {{
                 hostResult.probe_path === "core_default"
                   ? translate("经核心默认出站")
-                  : translate("物理直连")
+                  : translate("直连")
               }}
             </span>
           </header>
 
-          <p v-if="hostError" class="text-xs text-rose-600 dark:text-rose-400">
+          <p v-if="hostError" class="text-xs text-[var(--color-error)]">
             {{ hostError }}
           </p>
           <dl v-else class="space-y-1.5 text-xs">
@@ -616,20 +612,14 @@ onBeforeUnmount(() => {
               </dd>
             </div>
             <div
-              v-if="hostIPDetails?.summary || hostResult?.egress.country"
+              v-if="hostResult?.egress.country || hostResult?.egress.colo"
               class="flex items-center justify-between gap-2"
             >
               <dt class="text-[var(--text-secondary)]">
                 {{ translate("边缘节点") }}
               </dt>
               <dd class="flex min-w-0 items-center gap-1 truncate">
-                <FlagText
-                  v-if="hostIPDetails?.flag"
-                  :text="hostIPDetails.flag"
-                  class="shrink-0"
-                />
                 <span class="truncate">{{
-                  hostIPDetails?.summary ||
                   [hostResult?.egress.country, hostResult?.egress.colo]
                     .filter(Boolean)
                     .join(" · ")
@@ -652,7 +642,7 @@ onBeforeUnmount(() => {
               class="flex items-center justify-between gap-2 border-t border-[var(--border-light)] pt-1.5"
             >
               <dt class="text-[var(--text-secondary)]">
-                {{ translate("物理直连 IPv4") }}
+                {{ translate("系统出口 IPv4") }}
               </dt>
               <dd
                 class="truncate font-mono tabular-nums text-[var(--text-secondary)]"
@@ -671,23 +661,26 @@ onBeforeUnmount(() => {
                 <span
                   v-for="r in hostResult.resolvers"
                   :key="r.ip"
-                  class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px]"
+                  class="inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px]"
                   :class="
                     dnsLeakDetected && (r.country || '').toUpperCase() === 'CN'
-                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]'
                       : 'bg-[var(--bg-inset)] text-[var(--text-secondary)]'
                   "
                   :title="r.organization || r.ip"
                 >
-                  <span>{{ r.ip }}</span>
+                  <span class="min-w-0 break-all">{{ r.ip }}</span>
                   <span v-if="r.country">· {{ r.country }}</span>
                 </span>
               </dd>
               <dd v-else class="text-[var(--text-tertiary)]">
                 {{
-                  loading
+                  !hostResult && loading
                     ? translate("检查中…")
-                    : hostResult?.dns_error || translate("未观测到 DNS 解析器")
+                    : hostResult?.dns_error &&
+                        hostResult.dns_error !== "dns_no_resolvers"
+                      ? translate("DNS 检测失败")
+                      : translate("未观测到 DNS 解析器")
                 }}
               </dd>
             </div>
@@ -707,7 +700,7 @@ onBeforeUnmount(() => {
 
           <p
             v-if="browserError && !browserIPv4 && !browserIPv6"
-            class="text-xs text-rose-600 dark:text-rose-400"
+            class="text-xs text-[var(--color-error)]"
           >
             {{ browserError }}
           </p>
@@ -716,7 +709,7 @@ onBeforeUnmount(() => {
               <dt class="text-[var(--text-secondary)]">IPv4</dt>
               <dd
                 class="truncate font-mono font-semibold tabular-nums"
-                :class="egressMismatch && 'text-rose-600 dark:text-rose-400'"
+                :class="egressMismatch && 'text-[var(--color-error)]'"
               >
                 {{
                   browserIPv4 ||
@@ -728,7 +721,7 @@ onBeforeUnmount(() => {
               <dt class="text-[var(--text-secondary)]">IPv6</dt>
               <dd
                 class="truncate font-mono font-medium tabular-nums"
-                :class="ipv6Mismatch && 'text-amber-600 dark:text-amber-400'"
+                :class="ipv6Mismatch && 'text-[var(--color-warning)]'"
               >
                 {{
                   browserIPv6 ||
@@ -759,29 +752,39 @@ onBeforeUnmount(() => {
               <dd
                 class="truncate font-medium"
                 :class="{
-                  'text-emerald-700 dark:text-emerald-300':
-                    rtcState === 'clear' ||
-                    (rtcState === 'leaked' &&
-                      rtcLeakedExternalIPs.length === 0),
-                  'text-rose-600 dark:text-rose-400':
-                    rtcLeakedExternalIPs.length > 0,
+                  'text-[var(--color-success)]':
+                    !rtcUnverified && !rtcMismatches.length,
+                  'text-[var(--color-error)]': rtcMismatches.length > 0,
                   'text-[var(--text-secondary)]':
-                    rtcState === 'checking' || rtcState === 'unsupported',
+                    rtcUnverified && !rtcMismatches.length,
                 }"
+                :title="rtcPublicIPs.join(', ')"
               >
-                <template v-if="rtcState === 'checking'">
+                <template
+                  v-if="rtcState === 'checking' || (loading && !hostResult)"
+                >
                   {{ translate("检查中…") }}
                 </template>
-                <template v-else-if="rtcLeakedExternalIPs.length > 0">
-                  {{ translate("发现公网暴露") }} ({{
-                    rtcLeakedExternalIPs.join(", ")
+                <template v-else-if="rtcMismatches.length > 0">
+                  {{ translate("发现不同公网地址") }} ({{
+                    rtcMismatches.join(", ")
                   }})
                 </template>
                 <template v-else-if="rtcState === 'unsupported'">
                   {{ translate("不支持或已禁用") }}
                 </template>
+                <template v-else-if="rtcState === 'timeout'">
+                  {{ translate("请求超时") }}
+                </template>
+                <template v-else-if="rtcUnverified">
+                  {{ translate("缺少可比出口") }}
+                </template>
                 <template v-else>
-                  {{ translate("未发现公网泄露") }}
+                  {{
+                    rtcPublicIPs.length
+                      ? translate("与出口一致")
+                      : translate("未观测到公网地址")
+                  }}
                 </template>
               </dd>
             </div>
@@ -829,17 +832,17 @@ onBeforeUnmount(() => {
               <CheckCircle2
                 v-if="item.state === 'ok'"
                 :size="14"
-                class="shrink-0 text-emerald-600 dark:text-emerald-400"
+                class="shrink-0 text-[var(--color-success)]"
               />
               <AlertTriangle
                 v-else-if="item.state === 'blocked'"
                 :size="14"
-                class="shrink-0 text-amber-600 dark:text-amber-400"
+                class="shrink-0 text-[var(--color-warning)]"
               />
               <XCircle
                 v-else
                 :size="14"
-                class="shrink-0 text-rose-600 dark:text-rose-400"
+                class="shrink-0 text-[var(--color-error)]"
               />
               <span class="font-semibold">{{ item.name }}</span>
               <span class="truncate text-[var(--text-tertiary)]">{{
@@ -850,15 +853,15 @@ onBeforeUnmount(() => {
                   : item.host
               }}</span>
             </div>
-            <div class="flex items-center gap-2 tabular-nums">
+            <div class="flex flex-wrap items-center gap-2 tabular-nums">
               <span
                 class="rounded-full px-2 py-0.5 text-[11px] font-medium"
                 :class="{
-                  'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300':
+                  'bg-[var(--color-success-bg)] text-[var(--color-success)]':
                     item.state === 'ok',
-                  'bg-amber-500/10 text-amber-700 dark:text-amber-300':
+                  'bg-[var(--color-warning-bg)] text-[var(--color-warning)]':
                     item.state === 'blocked',
-                  'bg-rose-500/10 text-rose-700 dark:text-rose-300':
+                  'bg-[var(--color-error-bg)] text-[var(--color-error)]':
                     item.state === 'failed',
                 }"
               >

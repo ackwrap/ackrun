@@ -51,6 +51,7 @@ func TestShouldReconcileRequest(t *testing.T) {
 		{http.MethodPost, "/api/v1/nodes/uid/traceroute", false},
 		{http.MethodPost, "/api/v1/config/generate", false},
 		{http.MethodPost, "/api/v1/core/restart", false},
+		{http.MethodPost, "/api/v1/runtime/network-checkup", false},
 		{http.MethodPut, "/api/v1/clash/proxies/example", false},
 		{http.MethodPost, "/api/v1/rules", false},
 		{http.MethodPost, "/api/v1/rules/import", false},

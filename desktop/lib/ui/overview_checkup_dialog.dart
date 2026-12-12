@@ -6,8 +6,7 @@ Future<void> _openNetworkCheckupDialog(
   DashboardProbe probe,
 ) => showDialog<void>(
   context: context,
-  builder: (context) =>
-      _NetworkCheckupDialog(session: session, probe: probe),
+  builder: (context) => _NetworkCheckupDialog(session: session, probe: probe),
 );
 
 class _NetworkCheckupDialog extends StatefulWidget {
@@ -55,18 +54,23 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
           ManagementRoute.postRuntimeNetworkCheckup.bind(const {}),
         );
         if (!mounted || runId != _runId) return;
-        if (raw is Map<String, Object?>) {
-          setState(() => _hostData = raw);
-        } else if (raw is Map) {
-          setState(
-            () => _hostData = raw.map(
-              (key, value) => MapEntry(key.toString(), value),
-            ),
-          );
+        final data = _asMap(raw);
+        if (data['egress'] is! Map || data['core_running'] is! bool) {
+          setState(() => _hostError = strings.networkCheckupRequestFailed);
+          return;
         }
+        setState(() => _hostData = data);
       } catch (err) {
         if (!mounted || runId != _runId) return;
-        setState(() => _hostError = err.toString());
+        setState(() {
+          _hostError = switch (err) {
+            ApiException(statusCode: 401 || 403) =>
+              strings.accessDeniedCheckTotokenInConnection,
+            ApiException(statusCode: 409) => strings.networkCheckupCoreChanged,
+            TimeoutException() => strings.backendDetectionTimedOutTryAgain,
+            _ => strings.networkCheckupRequestFailed,
+          };
+        });
       }
     }();
 
@@ -115,7 +119,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
 
   (Color, IconData, String) _verdict(BuildContext context) {
     final t = AckwrapTokens.of(context);
-    if (_loading && _hostData == null && _clientIPv4 == null) {
+    if (_loading) {
       return (
         t.secondary,
         Icons.hourglass_top_rounded,
@@ -123,47 +127,89 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
       );
     }
     final data = _hostData;
-    final egress = _asMap(data?['egress']);
-    final direct = _asMap(data?['direct_egress']);
-    final resolvers = _asList(data?['resolvers']);
-    final targets = _asList(data?['targets']);
-    final coreRunning = data?['core_running'] == true;
-    final probePath = _str(data ?? const {}, 'probe_path');
+    final incomplete = (
+      t.warning,
+      Icons.info_outline_rounded,
+      strings.networkCheckupVerdictIncomplete,
+    );
+    if (data == null) return incomplete;
+    if (data['core_running'] != true) {
+      return (
+        t.warning,
+        Icons.info_outline_rounded,
+        strings.networkCheckupVerdictCoreStopped,
+      );
+    }
+    final egress = _asMap(data['egress']);
+    if (egress['available'] != true) return incomplete;
+    final direct = _asMap(data['direct_egress']);
+    final resolvers = _asList(data['resolvers']);
+    final targets = _asList(data['targets']);
+    final probePath = _str(data, 'probe_path');
     final hostV4 = _str(egress, 'ipv4');
+    final hostV6 = _str(egress, 'ipv6');
+    final clientV4 = _clientIPv4 ?? '';
+    final clientV6 = _clientIPv6 ?? '';
     final directV4 = _str(direct, 'ipv4');
     final egressCountry = _str(egress, 'country').toUpperCase();
 
-    if (hostV4.isNotEmpty && _clientIPv4 != null && hostV4 != _clientIPv4) {
+    if (hostV4.isNotEmpty && clientV4.isNotEmpty && hostV4 != clientV4) {
       return (
         t.error,
         Icons.gpp_bad_outlined,
         strings.networkCheckupVerdictMismatch,
       );
     }
-    if (coreRunning &&
-        probePath == 'core_default' &&
+    if (hostV6.isNotEmpty && clientV6.isNotEmpty && hostV6 != clientV6) {
+      return (
+        t.warning,
+        Icons.warning_amber_rounded,
+        strings.networkCheckupVerdictIpv6,
+      );
+    }
+    if (probePath == 'core_default' &&
         egressCountry.isNotEmpty &&
         egressCountry != 'CN' &&
         resolvers.any((r) => _str(r, 'country').toUpperCase() == 'CN')) {
-      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictDnsLeak);
+      return (
+        t.warning,
+        Icons.warning_amber_rounded,
+        strings.networkCheckupVerdictDnsLeak,
+      );
     }
-    if (coreRunning &&
-        probePath == 'core_default' &&
+    if (probePath == 'core_default' &&
         hostV4.isNotEmpty &&
         directV4.isNotEmpty &&
         hostV4 == directV4) {
-      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictSameAsDirect);
-    }
-    if (data != null && !coreRunning) {
-      return (t.warning, Icons.info_outline_rounded, strings.networkCheckupVerdictCoreStopped);
+      return (
+        t.warning,
+        Icons.warning_amber_rounded,
+        strings.networkCheckupVerdictSameAsDirect,
+      );
     }
     if (targets.any((item) => _str(item, 'state') != 'ok')) {
-      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictTargetsIssue);
+      return (
+        t.warning,
+        Icons.warning_amber_rounded,
+        strings.networkCheckupVerdictTargetsIssue,
+      );
     }
-    if (egress['available'] == true && (_clientIPv4 != null || _clientIPv6 != null)) {
-      return (t.success, Icons.verified_user_outlined, strings.networkCheckupVerdictOk);
+    if ((hostV4.isEmpty && hostV6.isEmpty) ||
+        hostV4 != clientV4 ||
+        hostV6 != clientV6 ||
+        _str(data, 'dns_error').isNotEmpty ||
+        resolvers.isEmpty ||
+        targets.isEmpty ||
+        (probePath == 'core_default' &&
+            hostV4.isNotEmpty &&
+            directV4.isEmpty)) {
+      return incomplete;
     }
-    return (t.warning, Icons.info_outline_rounded, strings.networkCheckupVerdictIncomplete);
+    return (
+      t.success,
+      Icons.verified_user_outlined,
+      strings.networkCheckupVerdictOk,
+    );
   }
 
   Widget _kvRow(String label, String value) => Padding(
@@ -335,7 +381,8 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
                         style: TextStyle(fontSize: 12, color: t.secondary),
                       )
                     else
-                      for (final item in targets) _buildTargetRow(context, item),
+                      for (final item in targets)
+                        _buildTargetRow(context, item),
                   ],
                 ),
               ),
@@ -385,10 +432,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
           ),
           const SizedBox(height: 6),
           if (_hostError != null)
-            Text(
-              _hostError!,
-              style: TextStyle(fontSize: 12, color: t.error),
-            )
+            Text(_hostError!, style: TextStyle(fontSize: 12, color: t.error))
           else ...[
             _kvRow('IPv4', _str(egress, 'ipv4')),
             _kvRow('IPv6', _str(egress, 'ipv6')),
@@ -402,7 +446,14 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
               style: TextStyle(fontSize: 11, color: t.secondary),
             ),
             const SizedBox(height: 4),
-            if (resolvers.isEmpty)
+            if (_str(_hostData ?? const {}, 'dns_error').isNotEmpty)
+              Text(
+                _hostData?['dns_error'] == 'dns_no_resolvers'
+                    ? strings.networkCheckupNoResolvers
+                    : strings.networkCheckupDnsFailed,
+                style: TextStyle(fontSize: 12, color: t.warning),
+              )
+            else if (resolvers.isEmpty)
               Text(
                 _loading
                     ? strings.networkCheckupChecking
@@ -427,8 +478,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
                       child: Text(
                         [
                           _str(r, 'ip'),
-                          if (_str(r, 'country').isNotEmpty)
-                            _str(r, 'country'),
+                          if (_str(r, 'country').isNotEmpty) _str(r, 'country'),
                         ].join(' · '),
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -459,8 +509,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
           const SizedBox(height: 6),
           _kvRow('IPv4', _clientIPv4 ?? ''),
           _kvRow('IPv6', _clientIPv6 ?? ''),
-          if ((_clientSummary ?? '').isNotEmpty)
-            _kvRow('Geo', _clientSummary!),
+          if ((_clientSummary ?? '').isNotEmpty) _kvRow('Geo', _clientSummary!),
         ],
       ),
     );
@@ -469,7 +518,12 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
   Widget _buildTargetRow(BuildContext context, Map<String, Object?> item) {
     final t = AckwrapTokens.of(context);
     final state = _str(item, 'state');
-    final stage = _str(item, 'stage');
+    final stage = switch (_str(item, 'stage')) {
+      'dns' => 'DNS',
+      'tls' => 'TLS',
+      'connection' => strings.networkCheckupStageConnection,
+      _ => strings.networkCheckupStageResponse,
+    };
     final status = item['http_status'];
     final duration = item['duration_ms'];
     final observed = [
