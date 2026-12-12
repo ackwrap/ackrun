@@ -767,6 +767,11 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 		}
 		return &model.ActionResponse{Success: true, Message: "core is stopped; config will be used on next start"}, nil
 	}
+	if hotReloaded, err := svc.tryHotReloadRules(plan); err != nil {
+		return nil, err
+	} else if hotReloaded {
+		return &model.ActionResponse{Success: true, Message: "routing and DNS rules hot-reloaded without restarting core"}, nil
+	}
 	return svc.restartCoreLaunch(plan, "config reload", prior)
 }
 

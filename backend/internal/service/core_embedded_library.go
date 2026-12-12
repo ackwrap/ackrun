@@ -11,6 +11,7 @@ import (
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/experimental/clashapi"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
@@ -25,6 +26,8 @@ import (
 // Keep the management API contract: a stock sing-box build must not compile
 // as the Ackwrap library because it does not serve the patched runtime APIs.
 var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
+var _ adapter.RuntimeRuleManager = (*route.Router)(nil)
+var _ adapter.RuntimeDNSRuleManager = (*dns.Router)(nil)
 
 var errNativeMobileVPNRequired = errors.New("TUN requires a native VPN service on this platform")
 
