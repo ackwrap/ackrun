@@ -281,11 +281,29 @@ const rtcUnverified = computed(() => {
   );
 });
 
-const proxyLacksIPv6 = computed(
+const proxyWithoutObservedIPv6 = computed(
   () =>
     hostResult.value?.probe_path === "core_default" &&
-    hostResult.value.egress.ipv6_error === "unsupported_address_family",
+    !hostResult.value.egress.ipv6 &&
+    !!hostResult.value.egress.ipv4,
 );
+
+function ipv6ProbeLabel(error?: string) {
+  switch (error) {
+    case "unsupported_address_family":
+      return translate("不支持 IPv6");
+    case "network_unreachable":
+      return translate("IPv6 网络不可达");
+    case "timeout":
+      return translate("请求超时");
+    case "connection_reset":
+    case "connection_closed":
+    case "connection_refused":
+      return translate("IPv6 连接失败");
+    default:
+      return error ? translate("IPv6 探测失败") : translate("未检测到");
+  }
+}
 
 const rtcMismatches = computed(() => {
   const host = hostResult.value;
@@ -294,7 +312,7 @@ const rtcMismatches = computed(() => {
     const isV6 = ip.includes(":");
     const refIP = isV6 ? host.egress.ipv6 : host.egress.ipv4;
     if (refIP) return ip !== refIP;
-    return isV6 && proxyLacksIPv6.value;
+    return isV6 && proxyWithoutObservedIPv6.value;
   });
 });
 
@@ -311,7 +329,7 @@ const ipv6Mismatch = computed(() => {
   const brV6 = browserIPv6.value || "";
   if (!brV6) return false;
   if (hostV6) return hostV6 !== brV6;
-  return proxyLacksIPv6.value;
+  return proxyWithoutObservedIPv6.value;
 });
 
 const proxyEqualsDirect = computed(() => {
@@ -399,7 +417,6 @@ const verdict = computed<{
     (!browserIPv4.value && !browserIPv6.value) ||
     (host.egress.ipv4 || "") !== browserIPv4.value ||
     (host.egress.ipv6 || "") !== browserIPv6.value ||
-    (host.egress.ipv6_error && !proxyLacksIPv6.value) ||
     host.dns_error ||
     !host.resolvers?.length ||
     !targets.length ||
@@ -620,7 +637,9 @@ onBeforeUnmount(() => {
               <dd class="truncate font-mono font-medium tabular-nums">
                 {{
                   hostResult?.egress.ipv6 ||
-                  (loading ? translate("检查中…") : translate("未检测到"))
+                  (loading
+                    ? translate("检查中…")
+                    : ipv6ProbeLabel(hostResult?.egress.ipv6_error))
                 }}
               </dd>
             </div>

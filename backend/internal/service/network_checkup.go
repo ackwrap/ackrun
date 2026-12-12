@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
@@ -763,7 +764,8 @@ func summarizeCheckupError(err error) string {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "address family not supported"), strings.Contains(msg, "address family incompatible"), strings.Contains(msg, "ipv6 is not supported"):
+	case errors.Is(err, syscall.EAFNOSUPPORT), errors.Is(err, syscall.Errno(10047)), // Windows WSAEAFNOSUPPORT
+		strings.Contains(msg, "address family not supported"), strings.Contains(msg, "address family incompatible"), strings.Contains(msg, "ipv6 is not supported"):
 		return "unsupported_address_family"
 	case strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "handshake"):
 		return "tls_handshake"

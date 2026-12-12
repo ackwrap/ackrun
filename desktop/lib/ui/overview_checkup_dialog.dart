@@ -196,7 +196,22 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     if (clientV6.isEmpty) return false;
     if (hostV6.isNotEmpty) return hostV6 != clientV6;
     return _str(data, 'probe_path') == 'core_default' &&
-        _str(egress, 'ipv6_error') == 'unsupported_address_family';
+        _str(egress, 'ipv4').isNotEmpty;
+  }
+
+  String _ipv6ProbeLabel(Map<String, Object?> egress) {
+    final address = _str(egress, 'ipv6');
+    if (address.isNotEmpty) return address;
+    return switch (_str(egress, 'ipv6_error')) {
+      '' => '',
+      'unsupported_address_family' => strings.networkCheckupIpv6Unsupported,
+      'network_unreachable' => strings.networkCheckupIpv6Unreachable,
+      'timeout' => strings.requestTimeout,
+      'connection_reset' ||
+      'connection_closed' ||
+      'connection_refused' => strings.networkCheckupIpv6ConnectionFailed,
+      _ => strings.networkCheckupIpv6ProbeFailed,
+    };
   }
 
   (Color, IconData, String) _verdict(BuildContext context) {
@@ -276,14 +291,9 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
         strings.networkCheckupVerdictTargetsIssue,
       );
     }
-    final ipv6Error = _str(egress, 'ipv6_error');
-    final proxyLacksIPv6 =
-        probePath == 'core_default' &&
-        ipv6Error == 'unsupported_address_family';
     if ((hostV4.isEmpty && hostV6.isEmpty) ||
         hostV4 != clientV4 ||
         hostV6 != clientV6 ||
-        (ipv6Error.isNotEmpty && !proxyLacksIPv6) ||
         _str(data, 'dns_error').isNotEmpty ||
         resolvers.isEmpty ||
         targets.isEmpty ||
@@ -526,7 +536,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
             Text(_hostError!, style: TextStyle(fontSize: 12, color: t.error))
           else ...[
             _kvRow('IPv4', _str(egress, 'ipv4')),
-            _kvRow('IPv6', _str(egress, 'ipv6')),
+            _kvRow('IPv6', _ipv6ProbeLabel(egress)),
             if (_str(egress, 'outbound').isNotEmpty)
               _kvRow(strings.networkCheckupOutbound, _str(egress, 'outbound')),
             if (_str(direct, 'ipv4').isNotEmpty)

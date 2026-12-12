@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -415,6 +416,9 @@ func TestNetworkCheckupIPv6FailureDoesNotImplyIPv4Only(t *testing.T) {
 	result := probeCheckupEgress(t.Context(), server.Client(), server.URL, server.URL+"/v6", "proxy")
 	if !result.Available || result.IPv4 == "" || result.IPv6 != "" || result.IPv6Error != "request_failed" {
 		t.Fatalf("unexpected partial egress: %+v", result)
+	}
+	if summarizeCheckupError(fmt.Errorf("dial: %w", syscall.Errno(10047))) != "unsupported_address_family" {
+		t.Fatal("wrapped WSAEAFNOSUPPORT should not depend on the system language")
 	}
 	if summarizeCheckupError(errors.New("dial: address family not supported by protocol")) != "unsupported_address_family" {
 		t.Fatal("missing address family diagnostic")

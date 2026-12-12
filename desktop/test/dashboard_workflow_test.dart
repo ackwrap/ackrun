@@ -292,12 +292,23 @@ void main() {
       fixture.hostIPv6 = '';
       fixture.ipv6Error = 'request_failed';
       await _tap(tester, _key('overview-ip-checkup-button'));
-      await _until(tester, '未能获取完整结果，请稍后重试');
-      expect(find.text('IPv6 出口不一致，请检查 IPv6 路由'), findsNothing);
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      await _until(tester, 'IPv6 探测失败');
+      fixture.ipv6 = '';
+      fixture.ipv6Error = 'network_unreachable';
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      await _until(tester, 'IPv6 网络不可达');
+      fixture.probePath = 'direct';
+      fixture.ipv6Error = 'timeout';
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      fixture.probePath = 'core_default';
       fixture.sameDirectIPv4 = true;
       await _tap(tester, find.text('重新体检'));
       await _until(tester, '核心与系统出口 IPv4 相同，请核对节点与规则');
       fixture.sameDirectIPv4 = false;
+      fixture.ipv6 = '2001:db8::24';
       fixture.ipv6Error = 'unsupported_address_family';
       await _tap(tester, find.text('重新体检'));
       await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
@@ -478,6 +489,7 @@ class _DashboardFixture {
   var ipv6 = '2001:db8::24';
   var hostIPv6 = '2001:db8::24';
   var ipv6Error = '';
+  var probePath = 'core_default';
   bool sameDirectIPv4 = false;
   bool dnsFailed = false;
   bool checkupFailed = false;
@@ -586,7 +598,7 @@ class _DashboardFixture {
           'core_running': true,
           'proxy_mode': 'rule',
           'inbound_mode': 'mixed',
-          'probe_path': 'core_default',
+          'probe_path': probePath,
           'egress': {
             'available': true,
             'ipv4': ipv4,
