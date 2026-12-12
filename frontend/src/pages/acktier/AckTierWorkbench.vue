@@ -510,6 +510,72 @@ async function refreshTrustedNode() {
   height: 34px;
 }
 
+@media (max-width: 767px) {
+  :root.aw-native-mobile .acktier-workbench .lk-card {
+    padding: 8px 10px;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-cat-card {
+    min-width: 0;
+    padding: 4px;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-cat-card .side-head {
+    display: none;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .cat-list {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .cat-btn {
+    flex: none;
+    width: auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-main-card .pane-block {
+    padding: 8px 10px;
+  }
+
+  /* Share the two action columns between pause/refresh and export/copy. */
+  :root.aw-native-mobile .acktier-workbench .log-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-title-wrap {
+    gap: 2px 6px;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-tools {
+    display: contents;
+  }
+
+  :root.aw-native-mobile
+    .acktier-workbench
+    .log-tools
+    input.log-filter[type="search"] {
+    grid-area: 2 / 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 36px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+
+  :root.aw-native-mobile .acktier-workbench .log-tools .btn {
+    height: 36px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+}
+
 .acktier-workbench .cockpit-root .field-input:focus,
 .acktier-workbench .cockpit-root .field-select:focus,
 .acktier-workbench .cockpit-root .field-textarea:focus {

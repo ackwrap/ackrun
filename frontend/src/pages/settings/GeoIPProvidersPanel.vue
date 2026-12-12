@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
-import { Edit, MapPin, Plus, Trash2 } from "lucide-vue-next";
+import { Edit, MapPin, Plus, Star, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type {
   GeoIPFieldMapping,
   GeoIPProvider,
@@ -15,6 +16,7 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
+const isNativeMobile = hasNativeMobileShell();
 const providers = ref<GeoIPProvider[]>([]);
 const templates = ref<GeoIPProviderTemplate[]>([]);
 const loading = ref(true);
@@ -183,7 +185,87 @@ onMounted(load);
         )
       }}
     </p>
-    <div class="aw-data-table-wrap aw-mobile-table-wrap min-h-[170px] flex-1">
+    <ul
+      v-if="isNativeMobile"
+      class="divide-y divide-[var(--border-light)] border-t border-[var(--border-light)]"
+    >
+      <li
+        v-if="loading && !providers.length"
+        class="py-3 text-center text-sm text-[var(--text-secondary)]"
+      >
+        {{ translate("加载中...") }}
+      </li>
+      <li
+        v-for="provider in providers"
+        :key="provider.id"
+        class="flex items-center gap-1 py-1.5 last:pb-0"
+      >
+        <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <div
+            class="line-clamp-2 text-sm font-semibold"
+            :title="provider.name"
+          >
+            {{ provider.name }}
+          </div>
+          <div class="text-[13px] leading-5 text-[var(--text-secondary)]">
+            {{ provider.builtin ? translate("内置") : provider.template }}
+            <span
+              v-if="provider.is_default"
+              class="text-[var(--color-primary)]"
+            >
+              · {{ translate("默认") }}
+            </span>
+          </div>
+        </div>
+        <template v-if="!provider.builtin">
+          <button
+            class="focus-ring grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-secondary)]"
+            :aria-label="`${translate('编辑')} ${provider.name}`"
+            @click="openEdit(provider)"
+          >
+            <Edit :size="17" />
+          </button>
+          <button
+            class="focus-ring grid size-10 shrink-0 place-items-center rounded-full text-[var(--color-error)]"
+            :aria-label="`${translate('删除')} ${provider.name}`"
+            @click="deleting = provider"
+          >
+            <Trash2 :size="17" />
+          </button>
+        </template>
+        <button
+          class="focus-ring grid size-10 shrink-0 place-items-center rounded-full"
+          :class="
+            provider.is_default
+              ? 'text-[var(--color-primary)]'
+              : 'text-[var(--text-tertiary)]'
+          "
+          :aria-label="`${provider.name} · ${translate('设为默认')}`"
+          :aria-pressed="provider.is_default"
+          :aria-disabled="provider.is_default"
+          @click="!provider.is_default && makeDefault(provider)"
+        >
+          <Star
+            :size="19"
+            :fill="provider.is_default ? 'currentColor' : 'none'"
+          />
+        </button>
+        <label class="grid h-11 shrink-0 place-items-center pl-1">
+          <input
+            type="checkbox"
+            role="switch"
+            class="aw-switch focus-ring"
+            :aria-label="`${provider.name} · ${translate('启用')}`"
+            :checked="provider.enabled"
+            @click.prevent="toggle(provider)"
+          />
+        </label>
+      </li>
+    </ul>
+    <div
+      v-else
+      class="aw-data-table-wrap aw-mobile-table-wrap min-h-[170px] flex-1"
+    >
       <table
         class="aw-data-table aw-mobile-table aw-mobile-compact-row h-full min-w-[700px]"
       >
