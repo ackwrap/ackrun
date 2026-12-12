@@ -18,6 +18,7 @@ import 'ssh_hosts_api.dart';
 import 'ssh_sessions_api.dart';
 import 'workspace_request.dart';
 import 'ui/acktier/acktier_page.dart';
+import 'ui/ai_workbench/ai_workbench_page.dart';
 import 'ui/configuration_page.dart';
 import 'ui/connection_dialog.dart';
 import 'ui/desktop_motion.dart';
@@ -262,6 +263,7 @@ const _advancedPages = [
   DesktopPage.nodeEntries,
   DesktopPage.sshHosts,
   DesktopPage.ackTier,
+  DesktopPage.aiWorkbench,
 ];
 
 extension _Destination on DesktopPage {
@@ -278,6 +280,7 @@ extension _Destination on DesktopPage {
     DesktopPage.nodeEntries => strings.nodeEntries,
     DesktopPage.sshHosts => strings.sshHosts,
     DesktopPage.ackTier => strings.ackTierPage,
+    DesktopPage.aiWorkbench => strings.aiWorkbenchPage,
   };
 
   IconData get icon => switch (this) {
@@ -293,6 +296,7 @@ extension _Destination on DesktopPage {
     DesktopPage.nodeEntries => Icons.settings_input_antenna_rounded,
     DesktopPage.sshHosts => Icons.terminal_rounded,
     DesktopPage.ackTier => Icons.device_hub_outlined,
+    DesktopPage.aiWorkbench => Icons.auto_awesome_outlined,
   };
 }
 
@@ -497,6 +501,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         icon: Icons.terminal_rounded,
       ),
     },
+    DesktopPage.aiWorkbench => AiWorkbenchPage(
+      refreshRevision: _refreshRevision,
+    ),
     DesktopPage.ackTier => switch (_ackTier) {
       final api? => AckTierPage(
         key: ValueKey(session.connectionIdentity),
@@ -538,6 +545,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             (page == DesktopPage.nodeEntries && _nodeEntries != null) ||
             (page == DesktopPage.sshHosts && _sshHosts != null) ||
             (page == DesktopPage.ackTier && _ackTier != null) ||
+            page == DesktopPage.aiWorkbench ||
             page == DesktopPage.logs ||
             inSettings;
         final refreshLabel = inOverview

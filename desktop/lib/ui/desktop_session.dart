@@ -20,6 +20,7 @@ enum DesktopPage {
   nodeEntries,
   sshHosts,
   ackTier,
+  aiWorkbench,
   groups,
 }
 
@@ -346,6 +347,7 @@ class DesktopSession extends ChangeNotifier {
     DesktopPage.nodeEntries ||
     DesktopPage.sshHosts ||
     DesktopPage.ackTier ||
+    DesktopPage.aiWorkbench ||
     DesktopPage.settings => const [],
     DesktopPage.logs => [_Read.logs],
   };
