@@ -172,14 +172,31 @@ onMounted(() => {
       closeNavigation();
       return true;
     }
-    const openDialog = document.querySelector<HTMLElement>(
-      'dialog[open], [role="dialog"][aria-modal="true"]',
-    );
-    if (openDialog) {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    const focused = document.activeElement;
+    const native =
+      focused?.closest<HTMLDialogElement>("dialog[open]") ??
+      document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (native) {
+      // Synthetic Escape cannot trigger the browser's native dialog action.
+      if (typeof native.requestClose === "function") native.requestClose();
+      else if (native.dispatchEvent(new Event("cancel", { cancelable: true })))
+        native.close();
       return true;
     }
-    return false;
+    const selector =
+      '[role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]';
+    const dialog =
+      focused?.closest(selector) ??
+      Array.from(document.querySelectorAll(selector)).pop();
+    if (!dialog) return false;
+    dialog.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return true;
   });
   void nextTick(() => {
     window.setTimeout(() => notifyNativeAppReady(), 0);

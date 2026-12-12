@@ -10,7 +10,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 
-// Android sends Escape directly to window. Don't let it close the parent form.
+// Keep a hardware Escape from also closing the parent form.
 function escape(event: KeyboardEvent) {
   if (event.key !== "Escape" || event.isComposing) return;
   event.preventDefault();

@@ -49,6 +49,12 @@ const cancelBackdropPress = (e: PointerEvent) => {
   if (e.pointerId === backdropPointerId) backdropPointerId = null;
 };
 const key = (e: KeyboardEvent) => {
+  // Only the focused dialog owns Escape and Tab when panels are stacked.
+  const owner =
+    e.target instanceof Element
+      ? e.target.closest('dialog[open], [aria-modal="true"]')
+      : null;
+  if (owner && owner !== panel.value?.parentElement) return;
   if (e.key === "Escape" && p.closable && p.closeOnEscape) {
     emit("close");
     return;
