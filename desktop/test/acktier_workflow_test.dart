@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:acktier_app/acktier.dart' as tier;
 import 'package:ackwrap_desktop/acktier_api.dart';
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/desktop_app.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_files.dart';
 import 'package:ackwrap_desktop/ui/acktier/acktier_page.dart';
@@ -355,6 +356,38 @@ void main() {
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'advanced tools opens the connected mesh workbench from the sidebar',
+    (tester) async {
+      _language(const Locale('zh'));
+      _size(tester, const Size(1160, 760));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..meshState = 'running';
+      try {
+        await tester.pumpWidget(
+          AckwrapDesktopApp(
+            initialEndpoint: fixture.endpoint.toString(),
+            initialToken: _Fixture.token,
+            probe: (_) async =>
+                (address: null, milliseconds: null, details: null),
+          ),
+        );
+        await _tap(tester, find.byKey(const ValueKey('desktop-nav-advanced')));
+        final entry = find.byKey(const ValueKey('desktop-nav-ackTier'));
+        await _tap(tester, entry);
+        await _wait(tester, find.byType(tier.LocalNodePeersTab));
+        final item = tester.widget<AckwrapNavigationItem>(entry);
+        expect(item.label, '异地组网');
+        expect(item.selected, isTrue);
+        expect(find.text('fixture-peer'), findsWidgets);
+        _expectNoExit();
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(fixture.close);
       }
     },

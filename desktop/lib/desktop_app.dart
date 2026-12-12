@@ -258,7 +258,11 @@ const _sidebarPages = [
   DesktopPage.settings,
 ];
 
-const _advancedPages = [DesktopPage.nodeEntries, DesktopPage.sshHosts];
+const _advancedPages = [
+  DesktopPage.nodeEntries,
+  DesktopPage.sshHosts,
+  DesktopPage.ackTier,
+];
 
 extension _Destination on DesktopPage {
   String get label => switch (this) {
