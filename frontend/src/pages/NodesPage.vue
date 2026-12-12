@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { displayLocale, translate } from "@/services/i18n";
 import { mobilePickerLabel } from "@/components/ui/mobilePickers";
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   ChevronDown,
@@ -73,6 +80,7 @@ const total = ref(0),
   page = ref(1),
   pageSize = ref(50),
   loading = ref(false),
+  loadError = ref(""),
   message = ref(""),
   keyword = ref(""),
   subscriptionID = ref(String(route.query.subscription_id || "")),
@@ -104,16 +112,17 @@ const detail = ref<NodeItem | null>(null),
   findText = ref(""),
   replaceText = ref(""),
   deleteOpen = ref(false);
-const toastType = computed(() =>
-    /失败|错误/.test(message.value) ? "error" : "success",
-  ),
+const toastType = ref<"success" | "error">("success"),
   selectedNodes = computed(() =>
     nodes.value.filter((n) => selected.value.has(n.uid)),
   ),
   totalPages = computed(() =>
     Math.max(1, Math.ceil(total.value / pageSize.value)),
   );
-const show = (s: string) => (message.value = s);
+function show(s: string, type: "success" | "error" = "success") {
+  toastType.value = type;
+  message.value = s;
+}
 async function loadFacets() {
   try {
     const r = await api.getNodeFacets();
@@ -121,11 +130,38 @@ async function loadFacets() {
     typeFacets.value = r.types;
     subscriptionFacets.value = r.subscriptions;
   } catch (e: any) {
-    show(translate("筛选统计加载失败: {0}", e.message));
+    show(translate("筛选统计加载失败: {0}", e.message), "error");
+  }
+}
+let loadVersion = 0;
+let toggleVersion = 0;
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+  ++loadVersion;
+});
+async function loadFlags(items: NodeItem[], version: number) {
+  try {
+    const result = await api.inferNodeFlags(
+      items.map(({ uid, name, server }) => ({ key: uid, name, server })),
+    );
+    if (version !== loadVersion) return;
+    flags.value = Object.fromEntries(result.items.map((i) => [i.key, i.flag]));
+  } catch (e: any) {
+    if (version === loadVersion)
+      show(translate("节点旗帜加载失败: {0}", e.message), "error");
   }
 }
 async function loadNodes() {
+  if (disposed) return;
+  const version = ++loadVersion;
+  const toggles = toggleVersion;
   loading.value = true;
+  loadError.value = "";
+  // Never leave actions targeting rows from the previous filter.
+  nodes.value = [];
+  selected.value = new Set();
+  flags.value = {};
   try {
     const r = await api.getNodes({
       subscription_id: subscriptionID.value
@@ -143,33 +179,35 @@ async function loadNodes() {
       limit: pageSize.value,
       offset: (page.value - 1) * pageSize.value,
     });
+    if (version !== loadVersion) return;
+    // A write completed while this page was in flight. Its response may
+    // have been computed before the change, including the filtered count.
+    if (toggles !== toggleVersion) {
+      void loadNodes();
+      return;
+    }
     nodes.value = r.items;
     total.value = r.total;
-    selected.value = new Set();
-    flags.value = r.items.length
-      ? Object.fromEntries(
-          (
-            await api.inferNodeFlags(
-              r.items.map((n) => ({
-                key: n.uid,
-                name: n.name,
-                server: n.server,
-              })),
-            )
-          ).items.map((i) => [i.key, i.flag]),
-        )
-      : {};
-    await router.replace({
-      hash: route.hash,
-      query: {
-        ...route.query,
-        subscription_id: subscriptionID.value || undefined,
-      },
-    });
+    if (page.value > totalPages.value) {
+      page.value = totalPages.value;
+      return;
+    }
+    if (r.items.length) void loadFlags(r.items, version);
+    if (String(subscriptionID.value) !== (route.query.subscription_id || "")) {
+      await router.replace({
+        hash: route.hash,
+        query: {
+          ...route.query,
+          subscription_id: subscriptionID.value || undefined,
+        },
+      });
+    }
   } catch (e: any) {
-    show(translate("节点加载失败: {0}", e.message));
+    if (version !== loadVersion) return;
+    total.value = 0;
+    loadError.value = translate("节点加载失败: {0}", e.message);
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false;
   }
 }
 function filter(target: "type" | "subscription", v: string) {
@@ -188,48 +226,54 @@ function toggleAll() {
       ? new Set()
       : new Set(nodes.value.map((n) => n.uid));
 }
-async function enabled(n: NodeItem, v = !n.enabled) {
+type NodeToggle = "enabled" | "preferred";
+async function updateNode(uid: string, field: NodeToggle, value: boolean) {
+  if (field === "enabled") await api.setNodeEnabled(uid, value);
+  else await api.setNodePreferred(uid, value);
+  ++toggleVersion;
+  const current = nodes.value.find((n) => n.uid === uid);
+  if (current) current[field] = value;
+}
+async function enabled(n: NodeItem) {
   try {
-    await api.setNodeEnabled(n.uid, v);
-    n.enabled = v;
+    await updateNode(n.uid, "enabled", !n.enabled);
   } catch (e: any) {
-    show(translate("更新启用状态失败: {0}", e.message));
+    show(translate("更新启用状态失败: {0}", e.message), "error");
   }
 }
-async function preferred(n: NodeItem, v = !n.preferred) {
+async function preferred(n: NodeItem) {
   try {
-    await api.setNodePreferred(n.uid, v);
-    n.preferred = v;
+    await updateNode(n.uid, "preferred", !n.preferred);
   } catch (e: any) {
-    show(translate("更新首选状态失败: {0}", e.message));
+    show(translate("更新首选状态失败: {0}", e.message), "error");
   }
 }
-async function batchEnabled(v: boolean) {
-  try {
-    await Promise.all(
-      selectedNodes.value.map((n) => api.setNodeEnabled(n.uid, v)),
+async function batchToggle(field: NodeToggle, value: boolean) {
+  const targets = selectedNodes.value.map((n) => n.uid);
+  const results = await Promise.allSettled(
+    targets.map((uid) => updateNode(uid, field, value)),
+  );
+  const failures = results.filter((result) => result.status === "rejected");
+  if (failures.length) {
+    show(
+      translate(
+        "批量更新节点失败（成功 {0}，失败 {1}）: {2}",
+        targets.length - failures.length,
+        failures.length,
+        failures[0].reason.message,
+      ),
+      "error",
     );
-    selectedNodes.value.forEach((n) => (n.enabled = v));
+  } else if (field === "preferred") {
+    show(translate("已将 {0} 个节点标记为首选", targets.length));
+  } else {
     show(
       translate(
         "已{0} {1} 个节点",
-        v ? "启用" : "禁用",
-        selectedNodes.value.length,
+        value ? translate("启用") : translate("禁用"),
+        targets.length,
       ),
     );
-  } catch (e: any) {
-    show(translate("批量更新失败: {0}", e.message));
-  }
-}
-async function batchPreferred() {
-  try {
-    await Promise.all(
-      selectedNodes.value.map((n) => api.setNodePreferred(n.uid, true)),
-    );
-    selectedNodes.value.forEach((n) => (n.preferred = true));
-    show(translate("已将 {0} 个节点标记为首选", selectedNodes.value.length));
-  } catch (e: any) {
-    show(translate("批量首选失败: {0}", e.message));
   }
 }
 async function ping(
@@ -258,7 +302,7 @@ async function ping(
       ),
     );
   } catch (e: any) {
-    show(translate("TCPing 失败: {0}", e.message));
+    show(translate("TCPing 失败: {0}", e.message), "error");
   } finally {
     tcpingLoading.value = false;
     uids.forEach((x) => tcping.value.delete(x));
@@ -274,10 +318,11 @@ async function emoji() {
         r.success,
         r.failed,
       ),
+      r.failed ? "error" : "success",
     );
     await loadNodes();
   } catch (e: any) {
-    show(translate("添加 emoji 失败: {0}", e.message));
+    show(translate("添加 emoji 失败: {0}", e.message), "error");
   }
 }
 function openRename() {
@@ -300,21 +345,27 @@ async function saveRename() {
       payload.replace = replaceText.value;
     } else payload[renameMode.value] = renameText.value;
     const r = await api.batchRenameNodes(payload);
-    show(translate("修改名称完成：成功 {0}，失败 {1}", r.success, r.failed));
+    show(
+      translate("修改名称完成：成功 {0}，失败 {1}", r.success, r.failed),
+      r.failed ? "error" : "success",
+    );
     renameOpen.value = false;
     await loadNodes();
   } catch (e: any) {
-    show(translate("修改名称失败: {0}", e.message));
+    show(translate("修改名称失败: {0}", e.message), "error");
   }
 }
 async function remove() {
   try {
     const r = await api.batchDeleteNodes(selectedNodes.value.map((n) => n.uid));
-    show(translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed));
+    show(
+      translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
+      r.failed ? "error" : "success",
+    );
     deleteOpen.value = false;
     await Promise.all([loadNodes(), loadFacets()]);
   } catch (e: any) {
-    show(translate("删除失败: {0}", e.message));
+    show(translate("删除失败: {0}", e.message), "error");
   }
 }
 const address = (n: NodeItem) => `${n.server}:${n.server_port}`,
@@ -339,7 +390,7 @@ async function shareNode(node: NodeItem) {
     await writeClipboardText(result.uri);
     show(translate("{0} 节点分享链接已复制", node.type.toUpperCase()));
   } catch (e: any) {
-    show(translate("节点分享失败: {0}", e.message));
+    show(translate("节点分享失败: {0}", e.message), "error");
   } finally {
     sharingNode.value = null;
   }
@@ -363,16 +414,14 @@ watch(
   ],
   loadNodes,
 );
-watch(totalPages, (v) => {
-  if (page.value > v) page.value = v;
-});
 onMounted(async () => {
+  void loadFacets();
+  void loadNodes();
   try {
     subscriptions.value = await api.getSubscriptions();
   } catch (e: any) {
-    show(translate("订阅加载失败: {0}", e.message));
+    show(translate("订阅加载失败: {0}", e.message), "error");
   }
-  await Promise.all([loadFacets(), loadNodes()]);
 });
 </script>
 <template>
@@ -507,13 +556,13 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
-            @click="batchPreferred"
+            @click="batchToggle('preferred', true)"
           >
             <Tags :size="14" />{{ translate("管理首选") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
-            @click="batchEnabled(false)"
+            @click="batchToggle('enabled', false)"
           >
             <PowerOff :size="14" />{{ translate("批量禁用") }}</button
           ><button
@@ -525,7 +574,7 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-success"
             :disabled="!selectedNodes.length"
-            @click="batchEnabled(true)"
+            @click="batchToggle('enabled', true)"
           >
             <Power :size="14" />{{ translate("批量启用") }}
           </button>
@@ -651,7 +700,7 @@ onMounted(async () => {
         </div>
       </div>
       <label
-        v-if="!isNativeMobile"
+        v-if="!isNativeMobile && !loadError"
         class="mb-3 flex items-center gap-2 text-xs sm:hidden"
       >
         <input
@@ -660,8 +709,20 @@ onMounted(async () => {
           @change="toggleAll"
         />{{ translate("选择当前页") }}
       </label>
+      <div
+        v-if="loadError"
+        role="alert"
+        class="flex flex-wrap items-center justify-center gap-2 py-8 text-sm"
+      >
+        <span class="text-[var(--color-error)] [overflow-wrap:anywhere]">{{
+          loadError
+        }}</span>
+        <button class="aw-action-button aw-action-neutral" @click="loadNodes">
+          {{ translate("重试") }}
+        </button>
+      </div>
       <MobileNodeTable
-        v-if="isNativeMobile"
+        v-else-if="isNativeMobile"
         v-slot="{ node }"
         :nodes="nodes"
         :flags="flags"
@@ -886,6 +947,7 @@ onMounted(async () => {
         </table>
       </div>
       <Pagination
+        v-if="!loadError"
         :total="total"
         :page="page"
         :page-size="pageSize"

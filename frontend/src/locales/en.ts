@@ -909,7 +909,7 @@ const english: Record<string, string> = {
   展开后查询: "Query after Expand",
   展开节点操作: "Expand Node Operations",
   工作台: "Workbench",
-  "已{0} {1} 个节点": "Already {0} {1} Nodes",
+  "已{0} {1} 个节点": "{0} {1} nodes",
   "已{0} {1} 项，进入目标目录后粘贴":
     "Already {0} {1}  Item, paste after entering the target directory",
   "已{0}核心自动启动": "Already {0} Core Autostart",
@@ -940,7 +940,7 @@ const english: Record<string, string> = {
   "已导入 {0} 台 SSH 主机，请测试连接并核验 Host Key":
     "Imported {0} SSH host, please test connection and verify Host Key",
   "已导出待签 policy.json": "Exported to sign",
-  "已将 {0} 个节点标记为首选": "Already. {0}  Mark Nodes as First",
+  "已将 {0} 个节点标记为首选": "Marked {0} nodes as preferred",
   已开启: "Enabled",
   "已手动选择节点时优先使用，下面的动态筛选条件不参与匹配":
     "Node is selected manually and priority is given, and the following dynamic filter conditions are not matched",
@@ -1082,9 +1082,9 @@ const english: Record<string, string> = {
   批量删除: "Batch Remove",
   批量删除节点: "Batch Remove Node",
   批量启用: "Batch Enable",
-  "批量更新失败: {0}": "Batch update failed: {0}",
+  "批量更新节点失败（成功 {0}，失败 {1}）: {2}":
+    "Batch update failed ({0} succeeded, {1} failed): {2}",
   批量禁用: "Bulk Disable",
-  "批量首选失败: {0}": "Batch preference failed: {0}",
   拒绝: "Reject",
   "拖动调整 SFTP 面板宽度": "Drag to adjust SFTP panel width",
   "持久化完整 DNS 缓存": "Lasting complete DNS cache",
@@ -1283,7 +1283,7 @@ const english: Record<string, string> = {
   更新时间: "Update Time",
   更新设置: "Update Settings",
   更新面板: "Update Panel",
-  "更新首选状态失败: {0}": "Could not close temporary folder: {0}",
+  "更新首选状态失败: {0}": "Failed to update node preference: {0}",
   替换为: "Replace with",
   最后同步: "Last Sync",
   最后在线: "Last online",
@@ -1871,7 +1871,8 @@ const english: Record<string, string> = {
   节点分组: "Node Groups",
   节点列表: "Node List",
   "节点列表 (": "Node List (%1)",
-  "节点加载失败: {0}": "Cannot initialise Evolution's mail component. {0}",
+  "节点加载失败: {0}": "Failed to load nodes: {0}",
+  "节点旗帜加载失败: {0}": "Failed to load node flags: {0}",
   节点协议握手失败: "Node protocol handshake failed",
   节点名称: "Node Name",
   节点地址解析: "Node Address Parsing",
@@ -1964,7 +1965,7 @@ const english: Record<string, string> = {
   "订阅 {0}": "Subscriptions {0}",
   "订阅上报总额度（{0} / {1} 个订阅）":
     "Total Subscriptions (%2){0} / {1} Subscriptions)",
-  "订阅加载失败: {0}": 'Synchronising "" {0}',
+  "订阅加载失败: {0}": "Failed to load subscriptions: {0}",
   订阅名称: "Subscription name",
   订阅已删除: "Subscription deleted",
   订阅已更新: "Subscription updated",
