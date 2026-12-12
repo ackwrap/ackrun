@@ -157,6 +157,12 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 				t.Fatalf("expected PUT for selector switch, got %s", r.Method)
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case "/api/v1/nodes/fixture/enabled", "/api/v1/nodes/fixture/preferred":
+			body, _ := io.ReadAll(r.Body)
+			if r.Method != http.MethodPut || (string(body) != `{"value":false}` && string(body) != `{"value":true}`) {
+				t.Error("invalid node toggle request")
+			}
+			_, _ = w.Write(body)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND","message":"missing"}}`)
@@ -289,6 +295,26 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		t.Fatalf("expected HTTP 204 status in select_proxy response: %s", switchJSON)
 	}
 	assertSubscriptionsRedacted(controlCompact, "ackrun_nodes", map[string]any{"section": "subscriptions"})
+	for _, action := range []string{"set_node_enabled", "set_node_preferred"} {
+		args := map[string]any{"action": action, "uid": "fixture"}
+		call := &mcp.CallToolParams{Name: "ackrun_proxy_control", Arguments: args}
+		result, err := controlCompact.CallTool(context.Background(), call)
+		if err != nil || !result.IsError {
+			t.Errorf("%s accepted a missing value: %v", action, err)
+		}
+		for _, value := range []bool{false, true} {
+			args["value"] = value
+			result, err := controlCompact.CallTool(context.Background(), call)
+			if err != nil || result.IsError {
+				t.Fatalf("%s failed for explicit %t: %v", action, value, err)
+			}
+			content, _ := result.StructuredContent.(map[string]any)
+			data, _ := content["data"].(map[string]any)
+			if data["value"] != value {
+				t.Errorf("%s did not preserve explicit %t", action, value)
+			}
+		}
+	}
 
 	roFullPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileFull}
 	readOnlyFull := connectPolicy(&roFullPolicy)

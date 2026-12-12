@@ -149,7 +149,7 @@ type compactProxyControlInput struct {
 	UIDs   []string `json:"uids,omitempty" jsonschema:"Node UIDs for test_nodes"`
 	ID     int64    `json:"id,omitempty" jsonschema:"Strategy ID for test_strategy or subscription ID for sync_subscription"`
 	UID    string   `json:"uid,omitempty" jsonschema:"Node UID for set_node_enabled or set_node_preferred"`
-	Value  bool     `json:"value,omitempty" jsonschema:"Boolean value for set_node_enabled or set_node_preferred"`
+	Value  *bool    `json:"value,omitempty" jsonschema:"Required boolean for set_node_enabled or set_node_preferred"`
 }
 
 type compactRuleManageInput struct {
@@ -400,13 +400,16 @@ func registerCompactTools(server *mcp.Server, api *apiExecutor) {
 			if !validMCPNodeUID(uid) {
 				return nil, true, errors.New("Invalid Node UID")
 			}
+			if input.Value == nil {
+				return nil, true, errors.New("value is required for node toggles")
+			}
 			field := "enabled"
 			if strings.TrimSpace(input.Action) == "set_node_preferred" {
 				field = "preferred"
 			}
 			return api.call(ctx, http.MethodPut, apiCall{
 				path: "/nodes/" + uid + "/" + field,
-				body: model.NodeToggleRequest{Value: input.Value},
+				body: model.NodeToggleRequest{Value: *input.Value},
 			})
 		default:
 			return nil, true, errors.New("Unsupported proxy_control action")
