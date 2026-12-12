@@ -2471,7 +2471,7 @@
   "mcpPromptDiagnoseText": "调用 ackrun_diagnose 检查当前核心运行、TUN/DNS 防漏状态与最近报错，并给出排查结论。",
   "mcpPromptSwitchLabel": "优选低延迟节点",
   "mcpPromptSwitchText": "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。",
-  "aiWorkbenchPage": "AI 工具台",
+  "aiWorkbenchPage": "AI 工作台",
   "aiTabUsage": "本地用量账本",
   "aiTabProfiles": "API Profile 切换",
   "aiWindowToday": "今日",

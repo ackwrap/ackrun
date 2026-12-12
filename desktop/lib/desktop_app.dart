@@ -257,13 +257,13 @@ const _sidebarPages = [
   DesktopPage.configuration,
   DesktopPage.logs,
   DesktopPage.settings,
+  DesktopPage.aiWorkbench,
 ];
 
 const _advancedPages = [
   DesktopPage.nodeEntries,
   DesktopPage.sshHosts,
   DesktopPage.ackTier,
-  DesktopPage.aiWorkbench,
 ];
 
 extension _Destination on DesktopPage {
