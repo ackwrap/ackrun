@@ -29,6 +29,7 @@ const (
 	appUpdateMaxSize         = 128 << 20
 	appUpdateLogMaxSize      = 64 << 10
 	appUpdateDownloadTimeout = 10 * time.Minute
+	appUpdateLockMaxAge      = 30 * time.Minute
 )
 
 var (
@@ -38,7 +39,7 @@ var (
 )
 
 type appUpdateCore interface {
-	ProtectForAppUpdate() error
+	withAppUpdateProtection(launch func() error) error
 }
 
 type appReleaseAsset struct {
@@ -211,7 +212,7 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	if err != nil {
 		return nil, err
 	}
-	if err := svc.launchProtectedInstaller(scriptPath); err != nil {
+	if err := svc.launchProtectedInstaller(func() error { return svc.launchInstaller(scriptPath) }); err != nil {
 		os.Remove(scriptPath)
 		return nil, fmt.Errorf("Starting OpenWrt update installation failed: %w", err)
 	}
@@ -235,13 +236,11 @@ func (svc *AppUpdateService) recordUpdateFailure(err error) {
 	svc.broadcast("failed", 0, err.Error())
 }
 
-func (svc *AppUpdateService) launchProtectedInstaller(scriptPath string) error {
-	if svc.core != nil {
-		if err := svc.core.ProtectForAppUpdate(); err != nil {
-			return err
-		}
+func (svc *AppUpdateService) launchProtectedInstaller(launch func() error) error {
+	if svc.core == nil {
+		return launch()
 	}
-	return svc.launchInstaller(scriptPath)
+	return svc.core.withAppUpdateProtection(launch)
 }
 
 func (svc *AppUpdateService) beginUpdate() error {
@@ -277,7 +276,7 @@ func (svc *AppUpdateService) installInProgress() bool {
 	if err != nil {
 		return false
 	}
-	if time.Since(info.ModTime()) <= 30*time.Minute {
+	if time.Since(info.ModTime()) <= appUpdateLockMaxAge {
 		return true
 	}
 	logging.Info("app_update.install", "removing stale update lock")

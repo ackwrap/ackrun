@@ -16,15 +16,28 @@ type coreTransitionGuard interface {
 	Disable() error
 }
 
-// Check/install protection before launching the detached OpenWrt installer,
-// rather than discovering an unsupported firewall during service shutdown.
-func (svc *SingboxService) ProtectForAppUpdate() error {
+// Serialize the handoff through the launcher's exec. Otherwise a concurrent
+// reload could replace a checked TUN with an inheritable one before the fork.
+func (svc *SingboxService) withAppUpdateProtection(launch func() error) error {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	if !svc.IsRunning() {
-		return nil
+	if svc.closing.Load() {
+		return errors.New("Ackwrap is closing")
 	}
-	return svc.protectCoreTransition(activeTUNState{})
+	svc.mu.Lock()
+	run := svc.embeddedRun
+	svc.mu.Unlock()
+	if run != nil {
+		if run.tun {
+			if err := protectUpdateTUNDescriptors(); err != nil {
+				return fmt.Errorf("Cannot isolate the update installer from the running TUN: %w", err)
+			}
+		}
+		if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
+			return err
+		}
+	}
+	return launch()
 }
 
 func (svc *SingboxService) protectCoreTransition(candidate activeTUNState) error {

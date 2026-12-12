@@ -147,29 +147,38 @@ type appUpdateCoreStub struct {
 	protect func() error
 }
 
-func (core *appUpdateCoreStub) ProtectForAppUpdate() error {
+func (core *appUpdateCoreStub) withAppUpdateProtection(launch func() error) error {
 	if core.protect != nil {
-		return core.protect()
+		if err := core.protect(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return launch()
 }
 
 func TestAppUpdateProtectsNetworkBeforeDetachedInstaller(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprint(fail), func(t *testing.T) {
 			var calls []string
-			core := &appUpdateCoreStub{protect: func() error {
-				calls = append(calls, "protect")
-				if fail {
-					return errors.New("firewall unavailable")
+			core := &SingboxService{
+				embeddedRun: &embeddedRun{}, runningTUN: true,
+				transitionGuard: transitionGuardStub{block: func() error {
+					calls = append(calls, "protect")
+					if fail {
+						return errors.New("firewall unavailable")
+					}
+					return nil
+				}},
+			}
+			svc := &AppUpdateService{core: core}
+			err := svc.launchProtectedInstaller(func() error {
+				if core.lifecycleMu.TryLock() {
+					core.lifecycleMu.Unlock()
+					t.Fatal("core can be replaced during installer handoff")
 				}
-				return nil
-			}}
-			svc := &AppUpdateService{core: core, launchInstaller: func(string) error {
 				calls = append(calls, "launch")
 				return nil
-			}}
-			err := svc.launchProtectedInstaller("synthetic-installer.sh")
+			})
 			want := "protect,launch"
 			if fail {
 				want = "protect"
