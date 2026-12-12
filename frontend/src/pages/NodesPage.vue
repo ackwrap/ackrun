@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { displayLocale, translate } from "@/services/i18n";
 import { mobilePickerLabel } from "@/components/ui/mobilePickers";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   ChevronDown,
@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Route as RouteIcon,
   Share2,
+  SlidersHorizontal,
   Smile,
   Star,
   Tags,
@@ -36,9 +37,15 @@ import NodeBatchShareModal from "@/pages/nodes/NodeBatchShareModal.vue";
 import NodeTracerouteModal from "@/pages/nodes/NodeTracerouteModal.vue";
 import NodeExitIPModal from "@/pages/nodes/NodeExitIPModal.vue";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { NodeFacetItem, NodeItem, Subscription } from "@/services/types";
 import { writeClipboardText } from "@/utils/clipboard";
 
+const isNativeMobile = hasNativeMobileShell();
+const MobileNodeTable = defineAsyncComponent(
+  () => import("./nodes/MobileNodeTable.vue"),
+);
+const filtersOpen = ref(false);
 const { activeTab, selectTab } = useHashTab(
   ["nodes", "node-groups"] as const,
   "nodes",
@@ -73,6 +80,16 @@ const total = ref(0),
   statusFilter = ref(""),
   enabledFilter = ref(""),
   preferredFilter = ref("");
+const filterCount = computed(
+  () =>
+    [
+      subscriptionID.value,
+      typeFilter.value,
+      statusFilter.value,
+      enabledFilter.value,
+      preferredFilter.value,
+    ].filter(Boolean).length,
+);
 const detail = ref<NodeItem | null>(null),
   shareTargets = ref<Pick<NodeItem, "id" | "name">[]>([]),
   traceNode = ref<NodeItem | null>(null),
@@ -398,7 +415,8 @@ onMounted(async () => {
       id="nodes-panel-nodes"
       role="tabpanel"
       aria-labelledby="nodes-tab-nodes"
-      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      :class="isNativeMobile ? 'p-3' : 'p-5'"
     >
       <div
         ref="headerRow"
@@ -512,7 +530,28 @@ onMounted(async () => {
           </button>
         </div>
       </div>
+      <div v-if="isNativeMobile" class="mb-3 flex items-center gap-2">
+        <input
+          v-model="keyword"
+          :placeholder="translate('搜索名称 / 地址 / UID')"
+          :aria-label="translate('搜索名称 / 地址 / UID')"
+          class="aw-input min-w-0 flex-1"
+        />
+        <button
+          class="aw-action-button h-10"
+          :class="{ 'text-[var(--color-primary)]': filtersOpen || filterCount }"
+          aria-controls="node-facets node-filters"
+          :aria-expanded="filtersOpen"
+          :aria-label="translate('节点筛选')"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <SlidersHorizontal :size="16" />
+          <span v-if="filterCount">{{ filterCount }}</span>
+        </button>
+      </div>
       <div
+        id="node-facets"
+        v-show="!isNativeMobile || filtersOpen"
         class="mb-4 space-y-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <div
@@ -552,8 +591,13 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+      <div
+        id="node-filters"
+        v-show="!isNativeMobile || filtersOpen"
+        class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6"
+      >
         <input
+          v-if="!isNativeMobile"
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
           class="aw-input xl:col-span-2"
@@ -605,14 +649,74 @@ onMounted(async () => {
           </select>
         </div>
       </div>
-      <label class="mb-3 flex items-center gap-2 text-xs sm:hidden">
+      <label
+        v-if="!isNativeMobile"
+        class="mb-3 flex items-center gap-2 text-xs sm:hidden"
+      >
         <input
           type="checkbox"
           :checked="nodes.length > 0 && selected.size === nodes.length"
           @change="toggleAll"
         />{{ translate("选择当前页") }}
       </label>
-      <div class="aw-data-table-wrap aw-mobile-table-wrap">
+      <MobileNodeTable
+        v-if="isNativeMobile"
+        v-slot="{ node }"
+        :nodes="nodes"
+        :flags="flags"
+        :loading="loading"
+        :selected="selected"
+        :tcping="tcping"
+        @toggle="toggle"
+        @toggle-all="toggleAll"
+        @ping="ping([$event])"
+        @preferred="preferred"
+      >
+        <div class="space-y-1 px-2 py-3 [overflow-wrap:anywhere]">
+          <div class="font-semibold text-[var(--text-primary)]">
+            {{ node.name }}
+          </div>
+          <div>{{ node.type }} · {{ address(node) }} · {{ node.status }}</div>
+          <div>
+            {{ translate("订阅：")
+            }}{{ node.subscription_name || node.subscription_id }}
+          </div>
+          <div>UID：{{ node.uid }}</div>
+          <div>
+            {{ translate("更新时间") }} · {{ formatUpdatedAt(node.updated_at) }}
+          </div>
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button
+              class="aw-action-button aw-action-neutral"
+              :aria-pressed="node.enabled"
+              @click="enabled(node)"
+            >
+              <Power :size="14" />{{
+                node.enabled ? translate("启用") : translate("禁用")
+              }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="traceNode = node"
+            >
+              <RouteIcon :size="14" />{{ translate("路由追踪") }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="exitIPNode = node"
+            >
+              <Globe2 :size="14" />{{ translate("出口 IP") }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="detail = node"
+            >
+              <Eye :size="14" />{{ translate("详情") }}
+            </button>
+          </div>
+        </div>
+      </MobileNodeTable>
+      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap">
         <table class="aw-data-table aw-mobile-table min-w-[1384px] table-fixed">
           <colgroup>
             <col class="w-10" />

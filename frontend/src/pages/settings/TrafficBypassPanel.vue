@@ -5,6 +5,7 @@ import { Plus, ShieldOff, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type {
   TrafficBypassRule,
   TrafficBypassRuleType,
@@ -13,6 +14,7 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
+const isNativeMobile = hasNativeMobileShell();
 const rules = ref<TrafficBypassRule[]>([]);
 const loading = ref(true);
 const loadError = ref("");
@@ -193,6 +195,7 @@ onMounted(load);
       class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-default)]"
     >
       <div
+        v-if="!isNativeMobile"
         class="hidden grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] gap-3 border-b border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:grid"
       >
         <span>{{ translate("排除类型") }}</span
@@ -216,26 +219,56 @@ onMounted(load);
         v-for="(rule, index) in rules"
         v-else
         :key="index"
-        class="grid gap-2 border-b border-[var(--border-default)] p-3 last:border-b-0 sm:grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] sm:gap-3"
+        class="border-b border-[var(--border-default)] last:border-b-0"
+        :class="
+          isNativeMobile
+            ? 'flex items-center gap-2 py-1 pl-3 pr-2'
+            : 'grid gap-2 p-3 sm:grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] sm:gap-3'
+        "
       >
-        <span class="self-center text-xs text-[var(--text-secondary)]">
-          {{ typeLabel(rule.type) }}
-        </span>
-        <span
-          class="min-w-0 self-center truncate font-mono text-xs"
-          :title="rule.value"
+        <div
+          v-if="isNativeMobile"
+          class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-[13px] leading-5 [overflow-wrap:anywhere]"
         >
-          {{ rule.value }}
-        </span>
-        <span
-          class="min-w-0 self-center truncate text-xs text-[var(--text-secondary)]"
-          :title="rule.remark || ''"
-        >
-          {{ rule.remark || "--" }}
-        </span>
+          <span
+            class="min-w-20 text-[var(--text-secondary)] [&:lang(en)]:min-w-28"
+          >
+            {{ typeLabel(rule.type) }}
+          </span>
+          <span class="font-mono font-medium">{{ rule.value }}</span>
+          <span
+            v-if="rule.remark?.trim()"
+            class="w-full text-[var(--text-secondary)]"
+          >
+            {{ rule.remark }}
+          </span>
+        </div>
+        <template v-else>
+          <span class="self-center text-xs text-[var(--text-secondary)]">
+            {{ typeLabel(rule.type) }}
+          </span>
+          <span
+            class="min-w-0 self-center truncate font-mono text-xs"
+            :title="rule.value"
+          >
+            {{ rule.value }}
+          </span>
+          <span
+            class="min-w-0 self-center truncate text-xs text-[var(--text-secondary)]"
+            :title="rule.remark || ''"
+          >
+            {{ rule.remark || "--" }}
+          </span>
+        </template>
         <button
           type="button"
           class="aw-action-button aw-action-danger justify-self-end"
+          :class="{ 'size-10': isNativeMobile }"
+          :aria-label="
+            isNativeMobile
+              ? `${translate('删除排除项')} ${rule.value}`
+              : undefined
+          "
           :title="translate('删除排除项')"
           :disabled="!canEdit"
           @click="removeRule(index)"
