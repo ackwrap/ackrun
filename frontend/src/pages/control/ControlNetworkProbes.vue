@@ -11,6 +11,7 @@ import {
   Wifi,
 } from "lucide-vue-next";
 import { writeClipboardText } from "@/utils/clipboard";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
@@ -244,8 +245,9 @@ async function copyIP(item: { label: string; value: string }) {
   }
 }
 onMounted(() => {
-  ipTimer = window.setTimeout(refreshIPs, 1200);
-  accessTimer = window.setTimeout(refreshAccess, 1200);
+  const initialDelay = hasNativeMobileShell() ? 2600 : 1200;
+  ipTimer = window.setTimeout(refreshIPs, initialDelay);
+  accessTimer = window.setTimeout(refreshAccess, initialDelay);
 });
 onBeforeUnmount(() => {
   cancelled = true;
