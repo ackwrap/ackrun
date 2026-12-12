@@ -277,6 +277,7 @@ type failedRuleRollback struct {
 	embeddedInstanceFixture
 	live       []byte
 	fail       bool
+	failDNS    bool
 	calls      int
 	route, dns bool
 }
@@ -288,6 +289,9 @@ func (r *failedRuleRollback) hotReloadRules(_, next []byte, route, dns bool) err
 		return errors.New("injected rollback failure")
 	}
 	r.live = next
+	if r.failDNS && route && dns {
+		return errors.Join(errors.New("injected DNS failure"), errRouteRollback)
+	}
 	return nil
 }
 
@@ -295,6 +299,31 @@ const (
 	rollbackOld  = `{"route":{"rules":[{"domain":"old.invalid","action":"reject"}]},"dns":{"rules":[]}}`
 	rollbackNext = `{"route":{"rules":[{"domain":"new.invalid","action":"reject"}]},"dns":{"rules":[{"domain":"new.invalid","action":"reject"}]}}`
 )
+
+func TestRuleReloadInterruptedFallbackRepairsPreviousRevision(t *testing.T) {
+	instance := &failedRuleRollback{live: []byte(rollbackOld), failDNS: true}
+	svc := newEmbeddedServiceFixture(t, rollbackOld, embeddedCoreFixture{
+		newInstance: func([]byte) (EmbeddedCoreInstance, error) { return instance, nil },
+	})
+	if _, err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = svc.Shutdown() })
+	run := svc.embeddedRun
+	// Simulate a restart preflight failure: the failed swap requested a
+	// full restart, but the old instance has not been stopped.
+	svc.lifecycleMu.Lock()
+	swapped, err := svc.tryHotReloadRules(&coreLaunchConfig{runtimeData: []byte(rollbackNext)})
+	svc.lifecycleMu.Unlock()
+	if err != nil || swapped || instance.calls != 1 {
+		t.Fatalf("expected restart fallback, got swapped=%t, calls=%d, err=%v", swapped, instance.calls, err)
+	}
+	instance.failDNS = false
+	reloadTestRules(t, svc, rollbackOld)
+	if svc.embeddedRun != run || string(instance.live) != rollbackOld || instance.calls != 2 {
+		t.Fatal("reload of the previous revision skipped repair after an interrupted fallback")
+	}
+}
 
 func doubleFailureFixture(t *testing.T) (*SingboxService, *failedRuleRollback) {
 	t.Helper()

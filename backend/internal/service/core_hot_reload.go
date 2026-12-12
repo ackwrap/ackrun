@@ -20,6 +20,8 @@ type embeddedRuleHotReloader interface {
 
 var _ embeddedRuleHotReloader = (*embeddedLibraryInstance)(nil)
 
+var errRouteRollback = errors.New("failed to restore route rules after DNS replacement failed")
+
 type ruleTables struct {
 	route, dns bool
 }
@@ -175,6 +177,11 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 			if pending.any() {
 				return false, run.markUnconfirmedRules(tables, err)
 			}
+			// Restart preflight can fail before stopping this instance. Never
+			// let the no-op check skip a route table that failed to roll back.
+			if errors.Is(err, errRouteRollback) {
+				run.unconfirmedRules.route = true
+			}
 			logging.Info("core.hot_reload", "Rule hot-reload fell back to full core reload: %v", err)
 			return false, nil
 		}
@@ -272,7 +279,9 @@ func (core *embeddedLibraryInstance) hotReloadRules(prevData, nextData []byte, r
 	if dnsChanged {
 		if err := dnsMgr.ReplaceRules(nextDNSRules); err != nil {
 			if routeChanged {
-				return errors.Join(err, routeMgr.ReplaceRules(prevRouteRules))
+				if rollbackErr := routeMgr.ReplaceRules(prevRouteRules); rollbackErr != nil {
+					return errors.Join(err, errRouteRollback, rollbackErr)
+				}
 			}
 			return err
 		}
