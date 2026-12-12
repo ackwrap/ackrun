@@ -340,14 +340,7 @@ class AiProfileManager {
       final settingsText = _readRegularOrNull(settingsFile);
       final exists = settingsText != null;
       final baseline = _hasBaselineForFile(settingsFile);
-      var hasOAuth = false;
-      final oauthText = _readRegularOrNull(oauthFile);
-      if (oauthText != null) {
-        try {
-          final raw = jsonDecode(oauthText);
-          hasOAuth = raw is Map && raw['oauthAccount'] != null;
-        } catch (_) {}
-      }
+      final hasOAuth = _hasClaudeOAuth(oauthFile);
       var baseUrl = '';
       var maskedKey = '';
       var model = '';
@@ -671,7 +664,7 @@ class AiProfileManager {
     if (profile.cli == AiProfileTargetCli.claudeCode) {
       final settingsFile = File('${home.path}$sep.claude${sep}settings.json');
       final oauthFile = File('${home.path}$sep.claude.json');
-      final hasOAuth = oauthFile.existsSync();
+      final hasOAuth = _hasClaudeOAuth(oauthFile);
       final existing = _readOptional(settingsFile);
       final beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
       final afterMap = Map<String, Object?>.from(beforeMap);
@@ -954,6 +947,17 @@ class AiProfileManager {
       }
 
       return unmanaged(original) == unmanaged(current);
+    } on FormatException {
+      return false;
+    }
+  }
+
+  static bool _hasClaudeOAuth(File file) {
+    final text = _readRegularOrNull(file);
+    if (text == null) return false;
+    try {
+      final raw = jsonDecode(text);
+      return raw is Map && raw['oauthAccount'] != null;
     } on FormatException {
       return false;
     }

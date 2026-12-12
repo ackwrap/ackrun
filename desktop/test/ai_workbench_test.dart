@@ -123,6 +123,23 @@ void main() {
     );
   });
 
+  test('Claude preview and inspection agree when no account is configured', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_claude_');
+    addTearDown(() => home.delete(recursive: true));
+    final manager = AiProfileManager(homeDirectoryOverride: home);
+    const profile = AiApiProfile(
+      id: 'official',
+      name: 'Official',
+      cli: AiProfileTargetCli.claudeCode,
+      mode: AiProfileMode.officialAccount,
+    );
+    for (final text in ['{}', '{"oauthAccount":null}', '{']) {
+      await File('${home.path}/.claude.json').writeAsString(text);
+      expect((await manager.inspectCli(profile.cli)).hasOfficialOAuthLogin, isFalse);
+      expect((await manager.planApply(profile)).preservesOfficialOAuth, isFalse);
+    }
+  });
+
   test('profile manager redacts diff, preserves OAuth, applies atomically, and restores baseline', () async {
     final home = await Directory.systemTemp.createTemp('ackwrap_ai_profile_');
     addTearDown(() async {
@@ -559,6 +576,24 @@ void main() {
       final removed = await config.readAsString();
       expect(removed, isNot(contains('# inside managed section')));
       expect(removed, endsWith('# other\n[other]\nx = 1\n'));
+    });
+
+    test('preserves commented-out sections after the last managed table', () async {
+      const tail = '\r\n# [projects.demo]\r\n# trust_level = "trusted"';
+      await config.writeAsString(
+        '[model_providers.ackwrap_profile]\r\nname = "previous"\r\n$tail',
+      );
+      await manager.applyProfile(profile);
+      expect(await config.readAsString(), endsWith(tail));
+      await manager.applyProfile(
+        const AiApiProfile(
+          id: 'official',
+          name: 'Official',
+          cli: cli,
+          mode: AiProfileMode.officialAccount,
+        ),
+      );
+      expect(await config.readAsString(), endsWith(tail));
     });
 
     test('verify both backups before restoring either file', () async {

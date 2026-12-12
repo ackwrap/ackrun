@@ -112,6 +112,8 @@ class CodexToml {
       }
     }
 
+    // A commented-out section at EOF has no following header to flush it.
+    kept.write(pendingTrivia);
     if (transformMember != null) return kept.toString();
     final body = kept.toString();
     final next = StringBuffer();
