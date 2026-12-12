@@ -12,12 +12,12 @@ class AckwrapChoice extends StatelessWidget {
     required this.onPressed,
     this.tab = false,
     this.icon,
-    this.minimumWidth = 0,
+    double? minimumWidth,
     this.minimumHeight,
     this.focusNode,
     this.textStyle,
     this.selectionSurface,
-  });
+  }) : minimumWidth = minimumWidth ?? (tab && icon != null ? 96 : 0);
 
   final String label;
   final bool selected, tab;
@@ -32,6 +32,7 @@ class AckwrapChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final iconTab = tab && icon != null;
     final lightTab = tab && !t.dark;
     final (fill, ink) = selected
         ? lightTab
@@ -49,8 +50,11 @@ class AckwrapChoice extends StatelessWidget {
       child: TextButton(
         focusNode: focusNode,
         onPressed: onPressed,
-        style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
-            .copyWith(
+        style:
+            ackwrapButtonStyle(
+              context,
+              size: iconTab ? AckwrapButtonSize.table : AckwrapButtonSize.small,
+            ).copyWith(
               textStyle: textStyle == null
                   ? null
                   : WidgetStatePropertyAll(textStyle),
@@ -59,8 +63,8 @@ class AckwrapChoice extends StatelessWidget {
                   minimumWidth,
                   t.controlHeight(
                     minimumHeight ??
-                        (tab && icon != null
-                            ? 38
+                        (iconTab
+                            ? 32
                             : icon == null
                             ? 28
                             : 36),
@@ -69,13 +73,13 @@ class AckwrapChoice extends StatelessWidget {
               ),
               padding: WidgetStatePropertyAll(
                 EdgeInsets.symmetric(
-                  horizontal: icon == null ? 10 : 16,
+                  horizontal: icon == null ? 10 : (iconTab ? 12 : 16),
                   vertical: 4,
                 ),
               ),
               shape: const WidgetStatePropertyAll(StadiumBorder()),
               foregroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.disabled)
+                (states) => states.contains(WidgetState.disabled) && !selected
                     ? t.disabled
                     : states.contains(WidgetState.hovered) && !selected
                     ? t.accent
@@ -100,9 +104,9 @@ class AckwrapChoice extends StatelessWidget {
             ? Text(label)
             : Row(
                 mainAxisSize: MainAxisSize.min,
-                spacing: 8,
+                spacing: iconTab ? 6 : 8,
                 children: [
-                  Icon(icon, size: 16),
+                  Icon(icon, size: iconTab ? 14 : 16),
                   Flexible(child: Text(label)),
                 ],
               ),
@@ -317,6 +321,7 @@ class AckwrapModeGroup extends StatelessWidget {
                   (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
                       .copyWith(
                         fontSize: 12,
+                        letterSpacing: 0,
                         height: 4 / 3,
                         fontWeight: selected && (outlinedPill || !t.dark)
                             ? FontWeight.w700

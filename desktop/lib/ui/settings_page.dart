@@ -170,7 +170,6 @@ class _SettingsPageState extends State<SettingsPage> {
                             icon: category.icon,
                             tab: true,
                             selected: category == _category,
-                            minimumWidth: 108,
                             onPressed: () => _select(category),
                           ),
                       ],

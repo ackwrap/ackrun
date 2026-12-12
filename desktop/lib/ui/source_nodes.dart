@@ -483,7 +483,6 @@ class _SourceNodesState extends State<SourceNodes> {
                       label: strings.nodeList,
                       selected: !groups,
                       tab: true,
-                      minimumWidth: 108,
                       icon: Icons.list,
                       focusNode: groups ? null : _listTabFocus,
                       onPressed: widget.active
@@ -494,7 +493,6 @@ class _SourceNodesState extends State<SourceNodes> {
                       label: strings.groupNodes,
                       selected: groups,
                       tab: true,
-                      minimumWidth: 108,
                       icon: Icons.layers_outlined,
                       focusNode: groups ? _groupsTabFocus : null,
                       onPressed: widget.active && widget.optionsApi != null

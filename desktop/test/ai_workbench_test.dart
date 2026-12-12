@@ -876,7 +876,7 @@ void main() {
     final profiles = find.byKey(const ValueKey('ai-tab-profiles'));
     tester.view.physicalSize = const Size(420, 840);
     await tester.pumpAndSettle();
-    expect(tester.getSize(profiles).height, 38);
+    expect(tester.getSize(profiles).height, 32);
     await tester.tap(profiles);
     await tester.pumpAndSettle();
     expect(tester.widget<AckwrapChoice>(profiles).selected, isTrue);

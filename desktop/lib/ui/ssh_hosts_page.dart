@@ -640,24 +640,29 @@ class _SshHostsPageState extends State<SshHostsPage> {
                 spacing: 8,
                 overflowSpacing: 8,
                 alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final tab in _SshTab.values)
-                        AckwrapChoice(
-                          key: ValueKey('ssh-tab-${tab.name}'),
-                          label: tab.label,
-                          icon: tab.icon,
-                          tab: true,
-                          minimumWidth: 108,
-                          selected: tab == _tab,
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _tab = tab),
-                        ),
-                    ],
+                  Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    label: strings.sshHosts,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tab in _SshTab.values)
+                          AckwrapChoice(
+                            key: ValueKey('ssh-tab-${tab.name}'),
+                            label: tab.label,
+                            icon: tab.icon,
+                            tab: true,
+                            selected: tab == _tab,
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() => _tab = tab),
+                          ),
+                      ],
+                    ),
                   ),
                   _toolbar(data, selected, loaded: loaded),
                 ],

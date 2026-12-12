@@ -586,7 +586,7 @@ void main() {
       expect(tableWidget.minimumWidth, 1384);
       expect(
         tester.getRect(find.byKey(const ValueKey('node-list-card'))).topLeft,
-        const Offset(252, 144),
+        const Offset(252, 138),
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('node-facets'))).height,
@@ -687,7 +687,7 @@ void main() {
       expect(find.byType(AckwrapTableCard), findsNWidgets(2));
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('node-list-card'))),
-        const Offset(16, 140),
+        const Offset(16, 134),
       );
       expect(tester.getSize(search), const Size(548, 34));
       expect(

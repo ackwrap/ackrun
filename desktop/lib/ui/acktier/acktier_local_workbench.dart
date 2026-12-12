@@ -374,22 +374,26 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
             children: [
               tier.CockpitToolbar(
                 key: const ValueKey('acktier-toolbar'),
-                leading: Wrap(
-                  key: const ValueKey('acktier-tabs'),
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tab in _MeshTab.values)
-                      AckwrapChoice(
-                        key: ValueKey('acktier-tab-${tab.name}'),
-                        label: tab.label,
-                        icon: tab.icon,
-                        tab: true,
-                        minimumWidth: 108,
-                        selected: tab == _tab,
-                        onPressed: () => _switchTab(tab),
-                      ),
-                  ],
+                leading: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  label: strings.ackTierPage,
+                  child: Wrap(
+                    key: const ValueKey('acktier-tabs'),
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tab in _MeshTab.values)
+                        AckwrapChoice(
+                          key: ValueKey('acktier-tab-${tab.name}'),
+                          label: tab.label,
+                          icon: tab.icon,
+                          tab: true,
+                          selected: tab == _tab,
+                          onPressed: () => _switchTab(tab),
+                        ),
+                    ],
+                  ),
                 ),
                 trailing: [
                   tier.CockpitStatusPill(
