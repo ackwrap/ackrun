@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ackwrap</string>
+    <string name="splash_starting">正在启动本地服务…</string>
+    <string name="splash_loading">正在加载管理界面…</string>
+    <string name="splash_retry">重试</string>
+    <string name="vpn_connected">VPN 已连接</string>
+    <string name="vpn_connecting">正在连接 VPN…</string>
+    <string name="vpn_disconnected">VPN 未连接</string>
+    <string name="vpn_permission_denied">未授予系统 VPN 权限</string>
+    <string name="vpn_permission_check_failed">无法检查系统 VPN 权限</string>
+    <string name="vpn_service_disconnected">本地服务连接已断开</string>
+    <string name="vpn_notification_title">Ackwrap VPN</string>
+    <string name="vpn_notification_disconnect">断开</string>
+    <string name="back_press_again">再滑一次返回退至后台</string>
+</resources>

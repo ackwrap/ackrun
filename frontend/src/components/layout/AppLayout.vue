@@ -10,6 +10,7 @@ import {
   Moon,
   MoreHorizontal,
   Network,
+  Power,
   Settings,
   Sun,
 } from "lucide-vue-next";
@@ -20,6 +21,12 @@ import ErrorBoundary from "./ErrorBoundary.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
+import {
+  notifyNativeAppReady,
+  registerNativeBackHandler,
+  syncNativeShellTheme,
+  useNativeMobileVpn,
+} from "@/services/mobileBridge";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 
 type Theme = "dark" | "light";
@@ -45,6 +52,10 @@ const moreTabActive = computed(
   () => !mobileTabs.some((tab) => tab.path === activePath.value),
 );
 const reconcileError = ref("");
+const nativeVpn = useNativeMobileVpn((message) => {
+  reconcileError.value = message;
+});
+let unregisterNativeBack: (() => void) | null = null;
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
 const coreUptimeSeconds = ref<number | null>(null);
@@ -113,6 +124,7 @@ watch(
       'meta[name="theme-color"]',
     );
     if (meta) meta.content = value === "light" ? "#F7F1E4" : "#101113";
+    syncNativeShellTheme(value);
   },
   { immediate: true },
 );
@@ -145,11 +157,28 @@ onMounted(() => {
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
+  unregisterNativeBack = registerNativeBackHandler(() => {
+    if (mobileOpen.value) {
+      closeNavigation();
+      return true;
+    }
+    const openDialog = document.querySelector<HTMLElement>(
+      'dialog[open], [role="dialog"][aria-modal="true"]',
+    );
+    if (openDialog) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      return true;
+    }
+    return false;
+  });
+  requestAnimationFrame(() => notifyNativeAppReady());
 });
 
 onBeforeUnmount(() => {
   wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
+  unregisterNativeBack?.();
+  unregisterNativeBack = null;
 });
 </script>
 <template>
@@ -244,7 +273,41 @@ onBeforeUnmount(() => {
             }}</span>
           </button>
           <div id="control-header-actions" class="aw-header-actions" />
+          <button
+            v-if="nativeVpn.isNative"
+            type="button"
+            class="aw-header-connection aw-mobile-vpn-toggle focus-ring inline-flex items-center gap-1.5"
+            :data-connected="nativeVpn.state.connected"
+            :data-connecting="nativeVpn.state.connecting"
+            :disabled="!nativeVpn.state.ready || nativeVpn.state.connecting"
+            :aria-pressed="nativeVpn.state.connected"
+            :title="
+              nativeVpn.state.connected
+                ? translate('点击断开 VPN')
+                : translate('点击连接 VPN')
+            "
+            @click="nativeVpn.toggle()"
+          >
+            <span
+              v-if="nativeVpn.state.connected || nativeVpn.state.connecting"
+              class="h-2 w-2 rounded-full"
+              :class="
+                nativeVpn.state.connected
+                  ? 'bg-emerald-400 animate-status-pulse'
+                  : 'bg-amber-400 animate-pulse'
+              "
+            />
+            <Power v-else :size="13" aria-hidden="true" />
+            {{
+              nativeVpn.state.connecting
+                ? translate("连接中")
+                : nativeVpn.state.connected
+                  ? translate("VPN 已连接")
+                  : translate("连接 VPN")
+            }}
+          </button>
           <span
+            v-else
             class="aw-header-connection inline-flex items-center gap-2"
             :data-connected="connected"
             ><span
