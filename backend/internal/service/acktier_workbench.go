@@ -183,6 +183,9 @@ func (svc *SingboxService) deleteAckTierEnrollment(resetSigner func(string) erro
 	if svc.closing.Load() {
 		return ErrAckTierShuttingDown
 	}
+	if svc.ackTier.Status().P2P != nil {
+		return acktier.ErrP2PConflict
+	}
 	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return err

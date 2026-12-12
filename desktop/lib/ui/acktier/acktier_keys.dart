@@ -21,6 +21,10 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
     super.dispose();
   }
 
+  void _refresh() => setState(() {
+    _keys = widget.api.keys();
+  });
+
   Future<void> _create() async {
     final created = await _dialogs.show<AckTierGeneratedKey>(
       context,
@@ -99,9 +103,7 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
               AckwrapActionButton(
                 label: strings.refresh,
                 icon: Icons.refresh_rounded,
-                onPressed: loading
-                    ? null
-                    : () => setState(() => _keys = widget.api.keys()),
+                onPressed: loading ? null : _refresh,
               ),
             ],
           ),

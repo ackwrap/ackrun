@@ -21,7 +21,7 @@ func (m *Manager) Overview() Overview {
 	}
 	node := m.session.node
 	status := node.Status()
-	if !status.NetworkAuthorized || status.NetworkError != "" {
+	if !status.NetworkAuthorized || status.NetworkError != "" || !m.session.cardReady() {
 		return Overview{DaemonRunning: true, SelfHostname: m.session.hostname, Status: &client.StatusResponse{
 			State: "WaitingForControl", TUNName: status.TUNName,
 			ControlMapPath: status.ControlMapPath, ControlViaRelay: status.ControlViaRelay,
@@ -30,6 +30,10 @@ func (m *Manager) Overview() Overview {
 	// The cockpit needs mesh telemetry, not underlay endpoints or the SDK's
 	// unfiltered operating-system error strings.
 	status.ServerURL, status.NetworkWarning = "", ""
+	if status.Decentralized != nil {
+		status.Decentralized.PendingJoins = nil
+		status.Decentralized.Relays = nil
+	}
 	status.MaxRelayMbps = max(0, status.MaxRelayMbps)
 	for i := range status.Peers {
 		status.Peers[i].DirectAddr = ""
@@ -66,7 +70,7 @@ func (m *Manager) authorizedNode() (*client.Node, error) {
 	if m.session != nil {
 		node := m.session.node
 		status := node.Status()
-		if status.NetworkAuthorized && status.NetworkError == "" {
+		if status.NetworkAuthorized && status.NetworkError == "" && m.session.cardReady() {
 			return node, nil
 		}
 	}

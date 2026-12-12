@@ -161,6 +161,8 @@ func (h *CoreHandler) RestartAckTier(c *gin.Context) {
 		writeAckTierError(c, http.StatusConflict, "ACKTIER_CORE_CONFLICT", err.Error())
 	case errors.Is(err, acktier.ErrAwaitingAuthorization):
 		writeAckTierError(c, http.StatusConflict, "ACKTIER_AWAITING_OWNER", err.Error())
+	case errors.Is(err, acktier.ErrP2PStart):
+		writeAckTierP2PError(c, err)
 	default:
 		writeAckTierError(c, http.StatusInternalServerError, "ACKTIER_START_FAILED", err.Error())
 	}

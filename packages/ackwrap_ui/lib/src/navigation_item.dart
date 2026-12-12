@@ -14,9 +14,11 @@ class AckwrapNavigationItem extends StatefulWidget {
     this.paintSelection = true,
     this.height = 44,
     this.disclosureExpanded,
+    this.badge,
   });
 
   final String label;
+  final String? badge;
   final IconData icon;
   final bool selected, showLabel;
 
@@ -94,9 +96,15 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                           child: AckwrapNavigationHighlight(),
                         ),
                       Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: showLabel ? 16 : 0,
-                          vertical: 8,
+                        padding: EdgeInsetsDirectional.only(
+                          start: showLabel ? 16 : 0,
+                          end: !showLabel
+                              ? 0
+                              : widget.badge == null
+                              ? 16
+                              : 6,
+                          top: 8,
+                          bottom: 8,
                         ),
                         child: Row(
                           mainAxisAlignment: showLabel
@@ -125,6 +133,10 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                                   ),
                                 ),
                               ),
+                              if (widget.badge case final badge?) ...[
+                                const SizedBox(width: 4),
+                                _NavigationBadge(badge),
+                              ],
                               if (widget.disclosureExpanded
                                   case final open?) ...[
                                 const SizedBox(width: 4),
@@ -145,6 +157,38 @@ class _AckwrapNavigationItemState extends State<AckwrapNavigationItem> {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavigationBadge extends StatelessWidget {
+  const _NavigationBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Transform.translate(
+      offset: const Offset(0, -5),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: t.amber.withValues(alpha: .16),
+          border: Border.all(color: t.accentBorder),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: t.warning,
+            fontSize: 10,
+            height: 1.1,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

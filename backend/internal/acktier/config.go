@@ -52,13 +52,15 @@ func ValidPeerRelay(peer, relay string, hops []types.PeerRelayHopSpec) bool {
 }
 
 type Status struct {
-	Status                string `json:"status"`
-	Mode                  string `json:"mode,omitempty"`
-	InterfaceName         string `json:"interface_name,omitempty"`
-	IPv4                  string `json:"ipv4,omitempty"`
-	IPv6                  string `json:"ipv6,omitempty"`
-	AwaitingAuthorization bool   `json:"awaiting_authorization,omitempty"`
-	Error                 string `json:"error,omitempty"`
+	Status                string     `json:"status"`
+	Mode                  string     `json:"mode,omitempty"`
+	InterfaceName         string     `json:"interface_name,omitempty"`
+	IPv4                  string     `json:"ipv4,omitempty"`
+	IPv6                  string     `json:"ipv6,omitempty"`
+	AwaitingAuthorization bool       `json:"awaiting_authorization,omitempty"`
+	P2P                   *P2PStatus `json:"decentralized,omitempty"`
+	P2PSaved              bool       `json:"p2p_saved,omitempty"`
+	Error                 string     `json:"error,omitempty"`
 }
 
 type Config struct {
@@ -75,6 +77,7 @@ type Config struct {
 	RelayMode          types.RelayMode            `json:"relay_mode,omitempty"`
 	RelayMaxMbps       float64                    `json:"relay_max_mbps,omitempty"`
 	TransportListeners *client.TransportListeners `json:"-"`
+	P2P                *P2PStart                  `json:"-"`
 }
 
 type Preferences struct {

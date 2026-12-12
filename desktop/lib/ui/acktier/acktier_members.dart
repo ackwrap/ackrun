@@ -3,26 +3,18 @@ part of 'acktier_page.dart';
 class _AckTierMembers extends StatelessWidget {
   const _AckTierMembers({
     required this.members,
-    required this.request,
     required this.busy,
     required this.onAdd,
     required this.onRemove,
-    required this.onClearRequest,
   });
 
   final List<AckTierMember> members;
-  final AckTierJoinRequest? request;
   final bool busy;
-  final ValueChanged<AckTierJoinRequest?> onAdd;
+  final VoidCallback onAdd;
   final ValueChanged<AckTierMember> onRemove;
-  final VoidCallback onClearRequest;
 
   @override
   Widget build(BuildContext context) {
-    final pending = request;
-    final included =
-        pending != null &&
-        members.any((member) => member.key == pending.nodeKey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
@@ -33,31 +25,10 @@ class _AckTierMembers extends StatelessWidget {
             AckwrapActionButton(
               label: strings.ackTierAddMember,
               icon: Icons.person_add_alt_1_outlined,
-              onPressed: busy ? null : () => onAdd(null),
+              onPressed: busy ? null : onAdd,
             ),
           ],
         ),
-        if (pending != null)
-          _AckTierItem(
-            title: _ackTierName(pending.hostname, strings.ackTierRequestDevice),
-            lines: [
-              included
-                  ? strings.ackTierRequestIncluded
-                  : strings.ackTierRequestWaiting,
-            ],
-            actions: [
-              if (!included)
-                AckwrapActionButton(
-                  label: strings.ackTierUseRequest,
-                  variant: AckwrapButtonVariant.primary,
-                  onPressed: busy ? null : () => onAdd(pending),
-                ),
-              AckwrapActionButton(
-                label: strings.ackTierCancelRequest,
-                onPressed: busy ? null : onClearRequest,
-              ),
-            ],
-          ),
         if (members.isEmpty) Text(strings.ackTierNoMembers),
         for (final member in members)
           _AckTierItem(

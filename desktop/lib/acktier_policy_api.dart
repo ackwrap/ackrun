@@ -14,10 +14,12 @@ class AckTierSignedAuthorization {
     final invalid = ApiException(strings.ackTierInvalidAuthorization);
     if (utf8.encode(text).length > ackTierAuthorizationFileLimit) throw invalid;
     final data = _parseSource(text, invalid);
-    if (data case {
-      'payload': final String payload,
-      'signature': final String signature,
-    } when data.length == 2 && payload.isNotEmpty && signature.isNotEmpty) {
+    if (data
+        case {
+          'payload': final String payload,
+          'signature': final String signature,
+        }
+        when data.length == 2 && payload.isNotEmpty && signature.isNotEmpty) {
       return ManagementJsonSource(text);
     }
     throw invalid;
@@ -99,14 +101,19 @@ class AckTierPolicyApi {
     required String ipv6,
     required List<String> tags,
     required List<String> routes,
-  }) => _mutate(ManagementRoute.postAckTierPolicyMember, original, {
-    'nodeKey': nodeKey,
-    'name': name,
-    'ipv4': ipv4,
-    'ipv6': ipv6,
-    'tags': tags,
-    'routes': routes,
-  });
+  }) async {
+    if (routes.any(_isDefaultRoute)) {
+      throw ApiException(strings.ackTierSubnetOnly);
+    }
+    return _mutate(ManagementRoute.postAckTierPolicyMember, original, {
+      'nodeKey': nodeKey,
+      'name': name,
+      'ipv4': ipv4,
+      'ipv6': ipv6,
+      'tags': tags,
+      'routes': routes,
+    });
+  }
 
   Future<AckTierDraft> removeMember(
     AckTierDraftInfo original,
@@ -224,6 +231,9 @@ class AckTierPolicyApi {
         data['acl'] is! Map<String, Object?> ||
         data.keys.any((key) => !allowed.contains(key))) {
       throw invalid;
+    }
+    if (AckTierPolicySource._(data).hasHiddenSettings) {
+      throw ApiException(strings.ackTierSubnetOnly);
     }
     // Inspect the shape, but never re-encode the policy. A member uint64 can
     // exceed even the native Dart int range and decode as a rounded double.

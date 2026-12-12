@@ -202,7 +202,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     title: 'Ackwrap',
     locale: desktopLocale,
     supportedLocales: supportedDesktopLocales,
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: desktopLocalizationDelegates,
     debugShowCheckedModeBanner: false,
     themeMode: _mode,
     theme: _lightTheme,
@@ -258,7 +258,11 @@ const _sidebarPages = [
   DesktopPage.settings,
 ];
 
-const _advancedPages = [DesktopPage.nodeEntries, DesktopPage.sshHosts];
+const _advancedPages = [
+  DesktopPage.nodeEntries,
+  DesktopPage.sshHosts,
+  DesktopPage.ackTier,
+];
 
 extension _Destination on DesktopPage {
   String get label => switch (this) {
@@ -497,6 +501,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
       final api? => AckTierPage(
         key: ValueKey(session.connectionIdentity),
         api: api,
+        visible: session.windowVisible && session.isOnline,
+        refreshRevision: _refreshRevision,
       ),
       null => AckwrapEmptyState(
         message: strings.ackTierConnectBackend,
@@ -714,7 +720,10 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
         key: _rows[page],
         child: AckwrapNavigationItem(
           key: ValueKey('desktop-nav-${page.name}'),
-          label: page.label,
+          label: page == DesktopPage.ackTier && onToggle != null
+              ? strings.ackTierNav
+              : page.label,
+          badge: page == DesktopPage.ackTier ? 'Beta' : null,
           icon: page.icon,
           height: height,
           showLabel: expanded,

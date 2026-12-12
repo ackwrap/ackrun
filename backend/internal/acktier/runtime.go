@@ -16,6 +16,8 @@ import (
 
 	"github.com/ackwrap/acktier/pkg/client"
 	"github.com/ackwrap/acktier/pkg/types"
+
+	"github.com/ackwrap/ackrun/internal/logging"
 )
 
 const meshMTU = 1280
@@ -124,6 +126,21 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	hostname := deviceHostname(cfg.Hostname)
+	if cfg.P2P != nil {
+		if err := cfg.P2P.start(joinCtx, node, hostname); err != nil {
+			return nil, errors.Join(err, closeNode())
+		}
+		session := &meshSession{node: node, close: closeNode, hostname: hostname, p2p: true}
+		status := node.Status()
+		if status.Decentralized != nil && status.Decentralized.PendingApproval {
+			// The SDK configures the TUN only after it receives a signed map.
+			session.watchApproval()
+		} else if err := configureP2PCard(status); err != nil {
+			return nil, errors.Join(err, closeNode())
+		}
+		return session, nil
+	}
 	relayMode := cfg.RelayMode
 	if relayMode == "" {
 		relayMode = types.RelayModeOff
@@ -136,7 +153,6 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 	}
 	// Keep the host's default routing under Ackwrap. This clears local exit
 	// selection and route advertisements without changing signed route grants.
-	hostname := deviceHostname(cfg.Hostname)
 	nm, err := node.Up(joinCtx, client.UpOptions{
 		ServerURL:         cfg.ServerURL,
 		AuthKey:           cfg.AuthKey,
@@ -171,4 +187,50 @@ func launchSession(ctx context.Context, cfg Config, statePath string, baseDialer
 		return nil, errors.Join(err, closeNode())
 	}
 	return &meshSession{node: node, close: closeNode, hostname: hostname}, nil
+}
+
+func configureP2PCard(status client.StatusResponse) error {
+	if !status.NetworkAuthorized || status.NetworkError != "" {
+		return errors.New("AckTier P2P could not configure the mesh interface")
+	}
+	ipv4, _ := netip.ParseAddr(status.IPv4)
+	ipv6, _ := netip.ParseAddr(status.IPv6)
+	return configureStandaloneCard(status.TUNName, types.PeerNode{IPv4: ipv4, IPv6: ipv6})
+}
+
+// SDK subscriptions report Join, not the later approval. Complete the same
+// platform checks as a synchronous start even when no UI is polling us.
+func (s *meshSession) watchApproval() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	closeNode := s.close
+	s.close = func() error {
+		close(stop)
+		<-done
+		return closeNode()
+	}
+	s.checkingCard.Store(true)
+	go func() {
+		defer close(done)
+		defer s.checkingCard.Store(false)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				status := s.node.Status()
+				if !status.NetworkAuthorized && status.NetworkError == "" {
+					continue
+				}
+				if err := configureP2PCard(status); err != nil {
+					s.cardFailed.Store(true)
+					logging.Error("core.acktier", "Could not configure the P2P interface after approval")
+				} else {
+					logging.Info("core.acktier", "AckTier P2P membership approved and interface ready")
+				}
+				return
+			}
+		}
+	}()
 }

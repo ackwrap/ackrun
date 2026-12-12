@@ -25,7 +25,11 @@ func (svc *SingboxService) AckTierStatus() acktier.Status {
 	if svc.ackTier == nil {
 		return acktier.Status{Status: "unsupported"}
 	}
-	return svc.ackTier.Status()
+	status := svc.ackTier.Status()
+	if status.Status == "stopped" || status.Status == "error" && status.Mode == "" {
+		status.P2PSaved, _, _ = svc.savedAckTierP2P()
+	}
+	return status
 }
 
 func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config) (acktier.Status, error) {
@@ -36,6 +40,9 @@ func (svc *SingboxService) StartAckTier(ctx context.Context, cfg acktier.Config)
 	}
 	if svc.closing.Load() {
 		return svc.AckTierStatus(), ErrAckTierShuttingDown
+	}
+	if svc.ackTier.Status().P2P != nil {
+		return svc.AckTierStatus(), acktier.ErrP2PConflict
 	}
 	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
@@ -76,6 +83,9 @@ func (svc *SingboxService) RestartAckTier(ctx context.Context) (acktier.Status, 
 	}
 	if svc.closing.Load() {
 		return svc.AckTierStatus(), ErrAckTierShuttingDown
+	}
+	if svc.ackTier.Status().P2P != nil {
+		return svc.startAckTierP2PLocked(ctx, acktier.P2PStart{}, "", false, true)
 	}
 	preferences, err := svc.AckTierPreferences()
 	if err != nil {

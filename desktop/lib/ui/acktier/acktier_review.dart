@@ -100,7 +100,7 @@ List<String> _ackTierList(Object? value) =>
     value is List<Object?> ? value.whereType<String>().toList() : const [];
 
 bool _ackTierIsDrop(Object? value) =>
-    _ackTierText(value).trim().toLowerCase() == 'drop';
+    const {'drop', 'deny'}.contains(_ackTierText(value).trim().toLowerCase());
 
 String _ackTierRuleTitle(Map<String, Object?> rule) {
   final action = _ackTierIsDrop(rule['action'])
@@ -109,9 +109,21 @@ String _ackTierRuleTitle(Map<String, Object?> rule) {
   return '$action · ${_ackTierName(_ackTierText(rule['proto']), strings.ackTierAny)}';
 }
 
+// The center renders wildcard prefixes with a localized suffix. Keep the
+// address family visible without presenting them as routes to configure.
+List<String> _ackTierRuleTargets(Object? value) => [
+  for (final token in _ackTierList(value))
+    if (token == '0.0.0.0/0' || token.startsWith('0.0.0.0/0（'))
+      '${strings.ackTierAny} IPv4'
+    else if (token == '::/0' || token.startsWith('::/0（'))
+      '${strings.ackTierAny} IPv6'
+    else
+      token,
+];
+
 List<String> _ackTierRuleLines(Map<String, Object?> rule) {
-  final src = _ackTierList(rule['src']);
-  final dst = _ackTierList(rule['dst']);
+  final src = _ackTierRuleTargets(rule['src']);
+  final dst = _ackTierRuleTargets(rule['dst']);
   final ports = _ackTierText(rule['ports']);
   return [
     '${strings.source}: ${src.isEmpty ? strings.ackTierAny : src.join(', ')}',
@@ -125,9 +137,7 @@ String _ackTierAuthorizationLabel(
   AckTierAuthorization? authorization,
 ) {
   if (authorization == null) return strings.ackTierNotPublished;
-  final expiration =
-      authorization.expired ||
-          authorization.expiresAt?.isBefore(DateTime.now()) == true
+  final expiration = authorization.isExpired
       ? strings.ackTierExpired
       : '${strings.ackTierExpires}: ${_ackTierTime(context, authorization.expiresAt)}';
   return 'v${authorization.version} · $expiration';

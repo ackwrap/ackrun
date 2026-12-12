@@ -1,1022 +1,644 @@
 part of 'acktier_page.dart';
 
-enum _AckTierLocalTab {
+enum _MeshTab {
+  overview,
   peers,
+  policy,
   diagnostics,
   config,
   logs;
 
   String get label => switch (this) {
-    peers => strings.ackTierOverviewTab,
+    overview => strings.ackTierOverviewTab,
+    peers => strings.ackTierPeersTab,
+    policy => strings.ackTierPolicy,
     diagnostics => strings.ackTierDiagnosticsTab,
     config => strings.ackTierConfigTab,
     logs => strings.ackTierLogsTab,
   };
 }
 
+// The toolkit opens path editors and menus on the host navigator. Captured
+// themes follow those popups, even when the originating page is unmounted.
+class _AckTierNodeDialogs extends InheritedTheme {
+  const _AckTierNodeDialogs({required this.scope, required super.child});
+
+  final SourceDialogScope scope;
+
+  @override
+  Widget wrap(BuildContext context, Widget child) {
+    final route = ModalRoute.of(context);
+    if (route is PopupRoute<dynamic>) scope.track(route);
+    return _AckTierNodeDialogs(scope: scope, child: child);
+  }
+
+  @override
+  bool updateShouldNotify(_AckTierNodeDialogs oldWidget) =>
+      oldWidget.scope != scope;
+}
+
 class _AckTierLocalWorkbench extends StatefulWidget {
   const _AckTierLocalWorkbench({
+    super.key,
     required this.api,
     required this.files,
-    required this.tab,
-    required this.onTabChanged,
-    required this.busy,
-    required this.onStatusUpdated,
+    required this.visible,
+    required this.refreshRevision,
   });
 
   final AckTierApi api;
   final AckTierFiles files;
-  final _AckTierLocalTab tab;
-  final ValueChanged<_AckTierLocalTab> onTabChanged;
-  final bool busy;
-  final ValueChanged<AckTierStatus> onStatusUpdated;
+  final bool visible;
+  final int refreshRevision;
 
   @override
   State<_AckTierLocalWorkbench> createState() => _AckTierLocalWorkbenchState();
 }
 
-class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
+class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
+    with SingleTickerProviderStateMixin {
   final _dialogs = SourceDialogScope();
-
-  AckTierOverview? _overview;
-  bool _loadingOverview = false;
-  Object? _workbenchError;
-  bool _peerBusy = false;
-
-  final _pingTarget = TextEditingController();
-  AckTierPingResult? _pingResult;
-  bool _pingBusy = false;
-
-  AckTierNetCheckResult? _netCheck;
-  bool _netCheckBusy = false;
-
-  final _dnsQuery = TextEditingController();
-  AckTierDnsResult? _dnsResult;
-  bool _dnsBusy = false;
-
-  String _logsText = '';
-  bool _loadingLogs = false;
-
-  bool _loadingPrefs = false;
-  bool _dirtyConfig = false;
-  bool _applyingPrefs = false;
-  bool _savingConfig = false;
-  bool _ownerTrustConfigured = false;
-  final _serverUrl = TextEditingController();
-  final _hostname = TextEditingController();
-  final _tlsCaFile = TextEditingController();
-  final _relayMaxMbps = TextEditingController(text: '0');
-  String _relayMode = 'off';
-  bool _allowInsecureHttp = false;
-  bool _enableUpnp = true;
-  bool _enableLanDiscovery = true;
-  final Map<String, bool> _listenerEnabled = {
-    'udp': true,
-    'hy2': false,
-    'anytls': false,
-    'tcp': false,
-  };
-  final Map<String, TextEditingController> _listenerAddr = {
-    'udp': TextEditingController(text: '0.0.0.0:0'),
-    'hy2': TextEditingController(text: '0.0.0.0:0'),
-    'anytls': TextEditingController(text: '0.0.0.0:0'),
-    'tcp': TextEditingController(text: '0.0.0.0:0'),
-  };
+  final _nodeDialogs = SourceDialogScope();
+  late final _tabs = cockpit.TabController(
+    length: _MeshTab.values.length,
+    vsync: this,
+  );
+  late final _node = AckwrapNodeBackend(widget.api, runP2PStart: _runP2PStart);
+  final _telemetry = tier.NodeTelemetryBuffer();
+  final _logWindow = _AckTierLogWindow();
+  final _visited = {_MeshTab.values.first};
+  _MeshTab _tab = _MeshTab.values.first;
+  AckTierStatus? _status;
+  Object? _loadError;
+  Object? _actionError;
+  Timer? _poll;
+  int _generation = 0;
+  int _enrollment = 0;
+  int _policyRefresh = 0;
+  bool _readingLogs = false;
+  Object? _logError;
+  bool _reading = false;
+  bool _readAgain = false;
+  bool _busy = false;
+  String _target = '';
+  String _lastUrl = '';
+  String _lastTrustPath = '';
 
   @override
   void initState() {
     super.initState();
-    for (final c in [_serverUrl, _hostname, _tlsCaFile, _relayMaxMbps]) {
-      c.addListener(_markDirty);
-    }
-    for (final c in _listenerAddr.values) {
-      c.addListener(_markDirty);
-    }
-    unawaited(_loadOverview());
-    unawaited(_loadPreferences());
+    _tabs.addListener(_switchTab);
+    _refresh();
   }
 
-  void _markDirty() {
-    if (!_applyingPrefs) {
-      _dirtyConfig = true;
+  @override
+  void didUpdateWidget(_AckTierLocalWorkbench oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.visible) {
+      if (oldWidget.visible) _invalidate();
+    } else if (!oldWidget.visible ||
+        widget.refreshRevision != oldWidget.refreshRevision) {
+      _refresh();
     }
+  }
+
+  void _switchTab() {
+    final next = _MeshTab.values[_tabs.index];
+    if (next == _tab) return;
+    setState(() {
+      if (_tab == _MeshTab.diagnostics) _target = '';
+      _tab = next;
+      _visited.add(next);
+    });
+    _loadLogs();
   }
 
   @override
   void dispose() {
+    _invalidate();
+    _tabs.dispose();
     _dialogs.dispose();
-    _pingTarget.dispose();
-    _dnsQuery.dispose();
-    _serverUrl.dispose();
-    _hostname.dispose();
-    _tlsCaFile.dispose();
-    _relayMaxMbps.dispose();
-    for (final c in _listenerAddr.values) {
-      c.dispose();
-    }
     super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant _AckTierLocalWorkbench oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.tab != widget.tab) {
-      if (widget.tab == _AckTierLocalTab.logs && _logsText.isEmpty) {
-        unawaited(_loadLogs());
-      } else if (widget.tab == _AckTierLocalTab.config) {
-        unawaited(_loadPreferences());
-      } else if (widget.tab == _AckTierLocalTab.peers) {
-        unawaited(_loadOverview());
+  void _invalidate() {
+    _generation++;
+    _poll?.cancel();
+    _reading = _readAgain = false;
+    _node.clear();
+    _nodeDialogs.dispose();
+    _telemetry.resetTelemetry();
+    _readingLogs = false;
+    _target = '';
+  }
+
+  // Serialize status/overview reads. A write finishing during a poll needs
+  // one more read, even if the outstanding response looks successful.
+  Future<void> _refresh() async {
+    if (!mounted || !widget.visible || _busy) return;
+    if (_reading) {
+      _readAgain = true;
+      return;
+    }
+    _poll?.cancel();
+    _reading = true;
+    final generation = _generation;
+    bool current() => mounted && generation == _generation;
+    try {
+      final status = await widget.api.status();
+      if (!current()) return;
+      _status = status;
+      if (status.state == AckTierState.running &&
+          !status.awaitingAuthorization) {
+        await _node.refresh(current: () => current() && !_readAgain);
+      } else {
+        _node.clear();
+      }
+      if (!current()) return;
+      _loadError = null;
+    } catch (error) {
+      if (!current()) return;
+      _node.clear();
+      _loadError = error;
+    } finally {
+      if (current()) {
+        setState(() {
+          _reading = false;
+          if (_node.nodeStatus == null) {
+            _nodeDialogs.dispose();
+            _target = '';
+            _telemetry.resetTelemetry();
+          } else if (!_readAgain) {
+            _telemetry.recordSample(_node.nodeStatus!);
+          }
+        });
+        if (_readAgain) {
+          _readAgain = false;
+          unawaited(_refresh());
+        } else {
+          unawaited(_loadLogs());
+          _poll = Timer(const Duration(seconds: 4), _refresh);
+        }
       }
     }
   }
 
-  Future<void> _loadOverview() async {
-    if (_loadingOverview) return;
-    setState(() => _loadingOverview = true);
+  bool get _showLogs =>
+      widget.visible &&
+      _tab == _MeshTab.logs &&
+      _status?.state != AckTierState.unsupported &&
+      !_telemetry.paused;
+
+  Future<void> _loadLogs() async {
+    if (!_showLogs || _readingLogs || _busy) return;
+    _readingLogs = true;
+    final generation = _generation;
     try {
-      final result = await widget.api.overview();
-      if (!mounted) return;
+      final logs = await widget.api.logs();
+      if (!mounted || generation != _generation || !_showLogs) return;
       setState(() {
-        _overview = result;
-        _workbenchError = null;
+        _telemetry.ingestDaemonLogs(_logWindow.update(logs));
+        _logError = null;
       });
-    } on ApiException {
-      // Older fixtures or stopped backend may omit overview telemetry.
+    } catch (error) {
+      if (mounted && generation == _generation && _showLogs) {
+        setState(() => _logError = error);
+      }
     } finally {
-      if (mounted) setState(() => _loadingOverview = false);
+      if (generation == _generation) _readingLogs = false;
     }
   }
 
-  Future<void> _loadPreferences() async {
-    if (_loadingPrefs) return;
-    setState(() => _loadingPrefs = true);
-    try {
-      final prefs = await widget.api.preferences();
-      if (!mounted || _dirtyConfig) return;
-      setState(() {
-        _applyingPrefs = true;
-        _serverUrl.text = prefs.serverUrl;
-        _hostname.text = prefs.hostname;
-        _tlsCaFile.text = prefs.tlsCaFile;
-        _relayMode = prefs.relayMode;
-        _relayMaxMbps.text = prefs.relayMaxMbps == prefs.relayMaxMbps.roundToDouble()
-            ? prefs.relayMaxMbps.round().toString()
-            : prefs.relayMaxMbps.toString();
-        _allowInsecureHttp = prefs.allowInsecureHttp;
-        _enableUpnp = prefs.enableUpnp;
-        _enableLanDiscovery = prefs.enableLanDiscovery;
-        _ownerTrustConfigured = prefs.ownerTrustConfigured;
-        _applyListener('udp', prefs.listeners.udp);
-        _applyListener('hy2', prefs.listeners.hy2);
-        _applyListener('anytls', prefs.listeners.anytls);
-        _applyListener('tcp', prefs.listeners.tcp);
-        _applyingPrefs = false;
-      });
-    } on ApiException {
-      // Preserve form inputs if preferences endpoint is unavailable in fixture.
-    } finally {
-      if (mounted) setState(() => _loadingPrefs = false);
-    }
-  }
-
-  void _applyListener(String protocol, String value) {
-    final trimmed = value.trim();
-    _listenerEnabled[protocol] = trimmed.isNotEmpty;
-    _listenerAddr[protocol]!.text = trimmed.isNotEmpty ? trimmed : '0.0.0.0:0';
-  }
-
-  AckTierTransportListeners _collectListeners() => (
-    udp: _listenerEnabled['udp'] == true
-        ? (_listenerAddr['udp']!.text.trim().isEmpty
-              ? '0.0.0.0:0'
-              : _listenerAddr['udp']!.text.trim())
-        : '',
-    hy2: _listenerEnabled['hy2'] == true
-        ? (_listenerAddr['hy2']!.text.trim().isEmpty
-              ? '0.0.0.0:0'
-              : _listenerAddr['hy2']!.text.trim())
-        : '',
-    anytls: _listenerEnabled['anytls'] == true
-        ? (_listenerAddr['anytls']!.text.trim().isEmpty
-              ? '0.0.0.0:0'
-              : _listenerAddr['anytls']!.text.trim())
-        : '',
-    tcp: _listenerEnabled['tcp'] == true
-        ? (_listenerAddr['tcp']!.text.trim().isEmpty
-              ? '0.0.0.0:0'
-              : _listenerAddr['tcp']!.text.trim())
-        : '',
-  );
-
-  Future<void> _saveUnifiedConfig() async {
-    if (_savingConfig || widget.busy) return;
-    final relayMax = double.tryParse(_relayMaxMbps.text.trim()) ?? 0;
+  Future<void> _run(Future<AckTierStatus?> Function() operation) async {
+    if (_busy || !widget.visible) return;
     setState(() {
-      _savingConfig = true;
-      _workbenchError = null;
+      _invalidate();
+      _busy = true;
+      _actionError = null;
     });
     try {
-      await widget.api.saveTransportListeners(_collectListeners());
-      final saved = await widget.api.savePreferences(
-        serverUrl: _serverUrl.text.trim(),
-        hostname: _hostname.text.trim(),
-        tlsCaFile: _tlsCaFile.text.trim(),
-        allowInsecureHttp: _allowInsecureHttp,
-        enableUpnp: _enableUpnp,
-        enableLanDiscovery: _enableLanDiscovery,
-        relayMode: _relayMode,
-        relayMaxMbps: relayMax < 0 ? 0 : relayMax,
-      );
-      if (!mounted) return;
-      setState(() {
-        _dirtyConfig = false;
-        _serverUrl.text = saved.serverUrl;
-        _hostname.text = saved.hostname;
-        _tlsCaFile.text = saved.tlsCaFile;
-        _ownerTrustConfigured = saved.ownerTrustConfigured;
-      });
-      _ackTierSuccess(context, strings.ackTierConfigSaved);
+      final status = await operation();
+      if (mounted && status != null) _status = status;
     } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
+      if (mounted) _actionError = error;
     } finally {
-      if (mounted) setState(() => _savingConfig = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_refresh());
+      }
     }
   }
 
-  Future<void> _importTrust() async {
-    final saved = await _dialogs.show<bool>(
+  Future<tier.Json> _runP2PStart(
+    Future<tier.Json> Function(bool replace) start,
+  ) async {
+    if (!mounted ||
+        _busy ||
+        !widget.visible ||
+        _status == null ||
+        (_status!.mode.isNotEmpty && _status!.p2p == null)) {
+      throw tier.AppFailure('ackwrap', strings.ackTierP2PConflict);
+    }
+    final network = _status!.p2p?['networkId'];
+    final replace = _status!.p2pSaved || network != null;
+    if (replace) {
+      final confirmed = await _dialogs.show<bool>(
+        context,
+        (_) => AdvancedEditDialog<bool>(
+          title: strings.ackTierP2PReplace,
+          label: strings.ackTierP2PReplace,
+          active: () => mounted && widget.visible,
+          variant: AckwrapButtonVariant.danger,
+          content: (_) => Text(strings.ackTierP2PReplaceHint),
+          submit: () async => true,
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          !widget.visible ||
+          _status?.p2p?['networkId'] != network) {
+        throw tier.AppFailure('ackwrap', strings.ackTierP2PKept);
+      }
+    }
+    setState(() {
+      _invalidate();
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      return await start(replace);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_refresh());
+      }
+    }
+  }
+
+  Future<AckTierStatus?> _start([String? url]) async {
+    if (url == null && _status?.p2pSaved == true) return widget.api.resumeP2P();
+    if (url == null && _lastUrl.isEmpty) {
+      try {
+        _lastUrl = (await widget.api.preferences()).serverUrl;
+      } on ApiException {
+        // Manual enrollment is still possible without saved preferences.
+      }
+      if (!mounted || !widget.visible) return null;
+    }
+    return _dialogs.show<AckTierStatus>(
       context,
-      (_) => _AckTierTrustDialog(
+      (_) => _AckTierStartDialog(
         active: () => mounted,
         files: widget.files,
-        onSave: widget.api.saveOwnerTrust,
-      ),
-    );
-    if (mounted && saved == true) {
-      setState(() => _ownerTrustConfigured = true);
-      _ackTierSuccess(context, strings.ackTierTrustSaved);
-    }
-  }
-
-  Future<void> _deleteEnrollment() async {
-    final deleted = await _dialogs.show<bool>(
-      context,
-      (_) => AdvancedEditDialog<bool>(
-        title: strings.ackTierDeleteEnrollment,
-        label: strings.delete,
-        active: () => mounted,
-        variant: AckwrapButtonVariant.danger,
-        content: (_) => Text(strings.ackTierDeleteEnrollmentHint),
-        submit: () async {
-          await widget.api.deleteEnrollment();
-          final status = await widget.api.status();
-          if (mounted) widget.onStatusUpdated(status);
-          return true;
+        initialUrl: url ?? _lastUrl,
+        initialTrustPath: url == null || url == _lastUrl ? _lastTrustPath : '',
+        start: (url, key, path, content) async {
+          _lastUrl = url;
+          _lastTrustPath = path;
+          try {
+            return await widget.api.start(
+              serverUrl: url,
+              authKey: key,
+              trustPath: path,
+              trustContent: content,
+            );
+          } on ApiException catch (error) {
+            if (!mounted ||
+                (error.code != null &&
+                    error.code != 'ACKTIER_AWAITING_OWNER')) {
+              rethrow;
+            }
+            final confirmed = await widget.api.status().onError<ApiException>(
+              (_, _) => throw error,
+            );
+            if (error.code == 'ACKTIER_AWAITING_OWNER' ||
+                confirmed.awaitingAuthorization ||
+                confirmed.state == AckTierState.running &&
+                    !confirmed.awaitingAuthorization) {
+              return confirmed;
+            }
+            rethrow;
+          }
         },
       ),
     );
-    if (!mounted || deleted != true) return;
+  }
+
+  void _enrollmentDeleted() {
     setState(() {
-      _serverUrl.text = '';
-      _hostname.text = '';
-      _ownerTrustConfigured = false;
-      _workbenchError = null;
+      _invalidate();
+      _telemetry.reset();
+      _logWindow.clear();
+      _logError = null;
+      _enrollment++;
+      _lastUrl = _lastTrustPath = '';
+      _status = null;
+      _actionError = _loadError = null;
     });
-    await _loadOverview();
-    if (mounted) _ackTierSuccess(context, strings.ackTierEnrollmentDeleted);
-  }
-
-  Future<void> _updatePeerPath(
-    Future<void> Function() save,
-    String successMessage,
-  ) async {
-    if (_peerBusy) return;
-    setState(() {
-      _peerBusy = true;
-      _workbenchError = null;
-    });
-    try {
-      await save();
-      await _loadOverview();
-      if (mounted) _ackTierSuccess(context, successMessage);
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _peerBusy = false);
-    }
-  }
-
-  Widget _peerRelayPicker(AckTierPeer peer, List<AckTierPeer> peers) {
-    final directLocked = const [
-      'udp',
-      'hy2',
-      'anytls',
-      'tcp',
-    ].contains(peer.peerTransport);
-    final candidates = peers.where(
-      (candidate) =>
-          candidate.nodePublicKey.isNotEmpty &&
-          candidate.nodePublicKey != peer.nodePublicKey &&
-          ((candidate.online && candidate.canRelay) ||
-              candidate.nodePublicKey == peer.peerRelay),
-    );
-    return DropdownButton<String>(
-      key: ValueKey('peer-relay-${peer.name}'),
-      value: peer.peerRelay,
-      hint: Text(strings.ackTierPeerRelay),
-      items: [
-        DropdownMenuItem(value: 'auto', child: Text(strings.automatic)),
-        for (final candidate in candidates)
-          DropdownMenuItem(
-            value: candidate.nodePublicKey,
-            enabled: !directLocked && candidate.online && candidate.canRelay,
-            child: Text(
-              candidate.name.isEmpty ? candidate.ipv4 : candidate.name,
-            ),
-          ),
-        if (peer.peerRelay != 'auto' &&
-            !candidates.any(
-              (candidate) => candidate.nodePublicKey == peer.peerRelay,
-            ))
-          DropdownMenuItem(
-            value: peer.peerRelay,
-            enabled: false,
-            child: Text(strings.ackTierPeerRelayUnavailable),
-          ),
-      ],
-      onChanged: _peerBusy
-          ? null
-          : (relay) {
-              if (relay == null || relay == peer.peerRelay) return;
-              unawaited(
-                _updatePeerPath(
-                  () => widget.api.setPeerRelay(peer.nodePublicKey, relay),
-                  strings.ackTierPeerRelayUpdated,
-                ),
-              );
-            },
-    );
-  }
-
-  Future<void> _runPing([String? target]) async {
-    final value = (target ?? _pingTarget.text).trim();
-    if (value.isEmpty || _pingBusy) return;
-    setState(() {
-      _pingBusy = true;
-      _workbenchError = null;
-    });
-    try {
-      final result = await widget.api.ping(value);
-      if (mounted) setState(() => _pingResult = result);
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _pingBusy = false);
-    }
-  }
-
-  Future<void> _runNetCheck() async {
-    if (_netCheckBusy) return;
-    setState(() {
-      _netCheckBusy = true;
-      _workbenchError = null;
-    });
-    try {
-      final result = await widget.api.netcheck();
-      await _loadOverview();
-      if (mounted) setState(() => _netCheck = result);
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _netCheckBusy = false);
-    }
-  }
-
-  Future<void> _notifyNetworkChange() async {
-    if (_netCheckBusy) return;
-    setState(() {
-      _netCheckBusy = true;
-      _workbenchError = null;
-    });
-    try {
-      await widget.api.notifyNetworkChange();
-      final result = await widget.api.netcheck();
-      await _loadOverview();
-      if (mounted) setState(() => _netCheck = result);
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _netCheckBusy = false);
-    }
-  }
-
-  Future<void> _lookupDns() async {
-    final query = _dnsQuery.text.trim();
-    if (query.isEmpty || _dnsBusy) return;
-    setState(() {
-      _dnsBusy = true;
-      _workbenchError = null;
-    });
-    try {
-      final result = await widget.api.lookupDns(query);
-      if (mounted) setState(() => _dnsResult = result);
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _dnsBusy = false);
-    }
-  }
-
-  Future<void> _loadLogs() async {
-    if (_loadingLogs) return;
-    setState(() => _loadingLogs = true);
-    try {
-      final text = await widget.api.logs();
-      if (mounted) {
-        setState(() {
-          _logsText = text;
-          _workbenchError = null;
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => _workbenchError = error);
-    } finally {
-      if (mounted) setState(() => _loadingLogs = false);
-    }
+    _refresh();
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
-    children: [
-      if (_workbenchError case final error?) _ackTierError(error),
-      switch (widget.tab) {
-        _AckTierLocalTab.peers => _buildPeersTab(context),
-        _AckTierLocalTab.diagnostics => _buildDiagnosticsTab(context),
-        _AckTierLocalTab.config => _buildConfigTab(context),
-        _AckTierLocalTab.logs => _buildLogsTab(context),
-      },
-    ],
-  );
-
-  Widget? _peerRoles(AckTierPeer peer, AckTierOverview overview) {
-    const defaultRoutes = {'0.0.0.0/0', '::/0'};
-    final subnets = peer.approvedRoutes.where(
-      (route) => !defaultRoutes.contains(route),
-    );
-    final selectedExit =
-        overview.exitNode.isNotEmpty &&
-        [peer.name, peer.ipv4, peer.ipv6, peer.nodePublicKey].contains(
-          overview.exitNode,
-        );
-    final activeExit = overview.exitNodeState == 'reachable';
-    final tags = <Widget>[
-      if (selectedExit)
-        AckwrapStatusPill(
-          label: activeExit
-              ? strings.ackTierTagActiveExit
-              : strings.ackTierTagSelectedExit,
-          highlight: activeExit,
-        )
-      else if (peer.approvedRoutes.any(defaultRoutes.contains))
-        AckwrapStatusPill(label: strings.ackTierTagExitCapable),
-      if (peer.canRelay)
-        AckwrapStatusPill(label: strings.ackTierTagCanRelay, highlight: true),
-      if (subnets.isNotEmpty)
-        Tooltip(
-          message: subnets.join(', '),
-          child: AckwrapStatusPill(label: strings.ackTierTagSubnet),
-        ),
-    ];
-    if (tags.isEmpty) return null;
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      runSpacing: 4,
-      children: [Text('${strings.ackTierTags}:'), ...tags],
-    );
-  }
-
-  Widget _buildPeersTab(BuildContext context) {
-    final overview = _overview;
-    final theme = Theme.of(context);
-    final control = switch (overview?.controlMapPath) {
-      'direct' => strings.ackTierControlDirect,
-      'relay' => [strings.ackTierControlRelay, overview!.controlViaRelay]
-          .where((part) => part.isNotEmpty)
-          .join(' · '),
-      'disconnected' => strings.ackTierControlDisconnected,
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final status = _status;
+    final state = status?.state;
+    final pending = status?.awaitingAuthorization == true;
+    final authorized = _node.nodeStatus != null;
+    final label = switch (state) {
+      _ when pending => strings.ackTierAwaitingApproval,
+      AckTierState.running when authorized => strings.running,
+      AckTierState.running ||
+      AckTierState.reconnecting => strings.ackTierReconnecting,
+      AckTierState.stopped => strings.stopped,
+      AckTierState.error => strings.error,
+      AckTierState.unsupported => strings.ackTierUnsupportedStatus,
+      _ => _reading ? strings.checking : strings.unknown,
+    };
+    final mode = switch (status?.mode) {
+      'standalone' => strings.ackTierStandalone,
+      'shared' => strings.ackTierSharedTun,
       _ => '',
     };
+    final running =
+        state == AckTierState.running || state == AckTierState.reconnecting;
+    final disabled = _busy || !widget.visible;
+    final insets =
+        WorkspacePageInsets.maybeOf(context) ??
+        WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width);
+    final tabRadius = BorderRadius.circular(t.radiusNav);
+    final tabStyle = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(fontSize: 13);
+    final address = _node.nodeStatus?['ipv4'];
     return Column(
+      key: const ValueKey('acktier-page'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
       children: [
-        if (_loadingOverview) const LinearProgressIndicator(),
-        if (control.isNotEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: AckwrapStatusPill(
-              label: control,
-              highlight: overview?.controlMapPath == 'direct',
-            ),
-          ),
-        if (overview != null && overview.networkAuthorized)
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        Padding(
+          padding: insets.copyWith(bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
             children: [
-              if (overview.ipv4.isNotEmpty)
-                SelectableText('${strings.ackTierVirtualIpv4}: ${overview.ipv4}'),
-              if (overview.ipv6.isNotEmpty)
-                SelectableText('${strings.ackTierVirtualIpv6}: ${overview.ipv6}'),
-              for (final proto in const ['udp', 'hy2', 'anytls', 'tcp'])
-                if (overview.activeProtocols[proto] case final addr?)
-                  AckwrapStatusPill(
-                    label: '${proto.toUpperCase()} $addr',
-                    highlight: true,
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
                   ),
-            ],
-          ),
-        if (overview == null || overview.peers.isEmpty)
-          Text(strings.ackTierNoPeers, style: theme.textTheme.bodySmall)
-        else
-          for (final peer in overview.peers)
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(peer.name, style: theme.textTheme.titleSmall),
-                        AckwrapStatusPill(
-                          label: peer.online
-                              ? strings.ackTierOnline
-                              : strings.ackTierOffline,
-                          highlight: peer.online,
-                        ),
-                        if (peer.ipv4.isNotEmpty) SelectableText(peer.ipv4),
+                  child: tier.CockpitToolbar(
+                    leading: cockpit.TabBar(
+                      key: const ValueKey('acktier-tabs'),
+                      controller: _tabs,
+                      isScrollable: true,
+                      tabAlignment: cockpit.TabAlignment.start,
+                      dividerHeight: 0,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      labelColor: t.accent,
+                      unselectedLabelColor: t.secondary,
+                      labelStyle: tabStyle?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      unselectedLabelStyle: tabStyle,
+                      indicatorSize: cockpit.TabBarIndicatorSize.tab,
+                      indicator: BoxDecoration(
+                        color: t.accentWash,
+                        borderRadius: tabRadius,
+                      ),
+                      splashBorderRadius: tabRadius,
+                      tabs: [
+                        for (final tab in _MeshTab.values)
+                          cockpit.Tab(
+                            height: t.controlHeight(32),
+                            text: tab.label,
+                          ),
                       ],
                     ),
-                    if (_peerRoles(peer, overview) case final roles?) roles,
-                    Text(
-                      [
-                        if (peer.activePath.isNotEmpty) peer.activePath,
-                        if (peer.pathHops.isNotEmpty)
-                          [
-                            peer.pathHops.first.from,
-                            for (final hop in peer.pathHops)
-                              if (hop.protocol.isEmpty)
-                                '→ ${hop.to}'
-                              else
-                                '—${hop.protocol.toUpperCase()}→ ${hop.to}',
-                          ].join(' ')
-                        else if (peer.meshHops.isNotEmpty)
-                          peer.meshHops.replaceAll('->', ' → '),
-                        if (peer.online)
-                          if (peer.rttMillis.isFinite && peer.rttMillis > 0)
-                            '${peer.rttMillis.toStringAsFixed(1)} ms'
-                          else
-                            '—',
-                        if (peer.online)
-                          '${(peer.lossRate * 100).toStringAsFixed(1)}%',
-                      ].join(' · '),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (peer.nodePublicKey.isNotEmpty)
-                          DropdownButton<String>(
-                            key: ValueKey('peer-proto-${peer.name}'),
-                            value: const ['auto', 'udp', 'hy2', 'anytls', 'tcp']
-                                    .contains(peer.peerTransport)
-                                ? peer.peerTransport
-                                : null,
-                            hint: Text(strings.ackTierPeerTransport),
-                            items: [
-                              DropdownMenuItem(
-                                value: 'auto',
-                                child: Text(strings.automatic),
-                              ),
-                              const DropdownMenuItem(
-                                value: 'udp',
-                                child: Text('UDP'),
-                              ),
-                              const DropdownMenuItem(
-                                value: 'hy2',
-                                child: Text('HY2'),
-                              ),
-                              const DropdownMenuItem(
-                                value: 'anytls',
-                                child: Text('AnyTLS'),
-                              ),
-                              const DropdownMenuItem(
-                                value: 'tcp',
-                                child: Text('TCP'),
-                              ),
-                            ],
-                            onChanged: _peerBusy
-                                ? null
-                                : (value) {
-                                    if (value != null) {
-                                      unawaited(
-                                        _updatePeerPath(
-                                          () => widget.api.setPeerTransport(
-                                            peer: peer.nodePublicKey,
-                                            protocol: value,
-                                          ),
-                                          strings.ackTierPeerTransportUpdated,
-                                        ),
-                                      );
-                                    }
-                                  },
-                          ),
-                        if (peer.nodePublicKey.isNotEmpty &&
-                            peer.peerRelay.isNotEmpty)
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(strings.ackTierPeerRelay),
-                              _peerRelayPicker(peer, overview.peers),
-                            ],
-                          ),
+                    trailing: [
+                      tier.CockpitStatusPill(
+                        label: label,
+                        dot: true,
+                        compact: true,
+                        tone: authorized
+                            ? tier.PillTone.ok
+                            : tier.PillTone.neutral,
+                      ),
+                      if (mode.isNotEmpty) Text(mode),
+                      if (status != null && status.interfaceName.isNotEmpty)
+                        SelectableText(status.interfaceName),
+                      if (address is String && address.isNotEmpty)
+                        SelectableText(address),
+                      AckwrapActionButton(
+                        label: strings.refresh,
+                        icon: Icons.refresh_rounded,
+                        onPressed: disabled
+                            ? null
+                            : () {
+                                setState(() {
+                                  _actionError = null;
+                                  if (_tab == _MeshTab.policy) _policyRefresh++;
+                                });
+                                _refresh();
+                              },
+                      ),
+                      if (running || state == AckTierState.error)
                         AckwrapActionButton(
-                          label: strings.ackTierPingAction,
-                          icon: Icons.network_ping_rounded,
-                          onPressed: _pingBusy
+                          label: strings.ackTierStop,
+                          icon: Icons.stop_rounded,
+                          onPressed: disabled
                               ? null
-                              : () {
-                                  _pingTarget.text = peer.name;
-                                  widget.onTabChanged(_AckTierLocalTab.diagnostics);
-                                  unawaited(_runPing(peer.name));
-                                },
+                              : () => _run(widget.api.stop),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-      ],
-    );
-  }
-
-  Widget _buildDiagnosticsTab(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            AckwrapActionButton(
-              label: strings.ackTierRunNetCheck,
-              icon: Icons.radar_rounded,
-              variant: AckwrapButtonVariant.primary,
-              onPressed: _netCheckBusy ? null : _runNetCheck,
-            ),
-            AckwrapActionButton(
-              label: strings.ackTierNotifyNetworkChange,
-              icon: Icons.sync_rounded,
-              onPressed: _netCheckBusy ? null : _notifyNetworkChange,
-            ),
-          ],
-        ),
-        if (_netCheckBusy) const LinearProgressIndicator(),
-        if (_netCheck case final check?)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 4,
-            children: [
-              Text(
-                'Relay: ${check.relayConnected ? 'OK' : 'Offline'}',
-                style: theme.textTheme.bodySmall,
-              ),
-              for (final c in check.candidates)
-                SelectableText('${c.protocol.toUpperCase()} ${c.address} (${c.source})'),
-            ],
-          ),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: advancedTextField(
-                strings.ackTierPingTarget,
-                _pingTarget,
-                enabled: !_pingBusy,
-              ),
-            ),
-            AckwrapActionButton(
-              label: strings.ackTierPingAction,
-              icon: Icons.network_ping_rounded,
-              onPressed: _pingBusy ? null : () => _runPing(),
-            ),
-          ],
-        ),
-        if (_pingResult case final ping?)
-          Text(
-            '${ping.targetName} (${ping.targetIp}): ${ping.rttMillis} ms · ${ping.via}',
-            style: theme.textTheme.bodyMedium,
-          ),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: advancedTextField(
-                strings.ackTierDnsQuery,
-                _dnsQuery,
-                enabled: !_dnsBusy,
-              ),
-            ),
-            AckwrapActionButton(
-              label: strings.ackTierDnsLookup,
-              icon: Icons.dns_rounded,
-              onPressed: _dnsBusy ? null : _lookupDns,
-            ),
-          ],
-        ),
-        if (_dnsResult case final dns?)
-          SelectableText(
-            '${dns.fqdn}: ${[if (dns.ipv4.isNotEmpty) dns.ipv4, if (dns.ipv6.isNotEmpty) dns.ipv6].join(' · ')}',
-          ),
-      ],
-    );
-  }
-
-  Widget _buildConfigTab(BuildContext context) {
-    final theme = Theme.of(context);
-    final disabled = _savingConfig || widget.busy;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        if (_loadingPrefs || _savingConfig) const LinearProgressIndicator(),
-        Text(strings.ackTierTransportListeners, style: theme.textTheme.titleSmall),
-        Text(
-          strings.ackTierTransportListenersHint,
-          style: theme.textTheme.bodySmall,
-        ),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final item in const [
-              ('udp', 'UDP'),
-              ('hy2', 'HY2'),
-              ('anytls', 'AnyTLS'),
-              ('tcp', 'TCP'),
-            ])
-              SizedBox(
-                width: 240,
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(item.$2, style: theme.textTheme.titleSmall),
-                            Switch(
-                              key: ValueKey('acktier-listener-switch-${item.$1}'),
-                              value: _listenerEnabled[item.$1] == true,
-                              onChanged: disabled
-                                  ? null
-                                  : (value) => setState(() {
-                                      _dirtyConfig = true;
-                                      _listenerEnabled[item.$1] = value;
-                                    }),
-                            ),
-                          ],
+                      if (state == AckTierState.stopped ||
+                          state == AckTierState.error)
+                        AckwrapActionButton(
+                          label: status?.p2pSaved == true
+                              ? strings.ackTierP2PResume
+                              : strings.ackTierStart,
+                          icon: Icons.play_arrow_rounded,
+                          variant: AckwrapButtonVariant.primary,
+                          onPressed: disabled ? null : () => _run(_start),
                         ),
-                        if (_listenerEnabled[item.$1] == true)
-                          TextField(
-                            key: ValueKey('acktier-listener-addr-${item.$1}'),
-                            controller: _listenerAddr[item.$1],
-                            enabled: !disabled,
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              hintText: '0.0.0.0:0',
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
-          ],
+              if (_busy || (_reading && status == null))
+                const LinearProgressIndicator(),
+              if ((_actionError ?? _loadError) case final error?)
+                _ackTierError(error)
+              else if (pending)
+                AckwrapNotice(
+                  message: status?.p2p != null
+                      ? strings.ackTierP2PWaiting
+                      : strings.ackTierAwaitingOwner,
+                )
+              else if (state == AckTierState.error)
+                AckwrapNotice(
+                  message: strings.ackTierRuntimeError,
+                  isError: true,
+                )
+              else if (state == AckTierState.unsupported)
+                Text(strings.ackTierUnsupported),
+            ],
+          ),
         ),
-        advancedTextField(
-          strings.ackTierServerUrl,
-          _serverUrl,
-          enabled: !disabled,
-          hint: 'https://mesh.example.com',
-        ),
-        advancedTextField(
-          strings.ackTierHostname,
-          _hostname,
-          enabled: !disabled,
-          hint: strings.ackTierHostnameHint,
-        ),
-        advancedTextField(
-          strings.ackTierTlsCaFile,
-          _tlsCaFile,
-          enabled: !disabled,
-        ),
-        DropdownButtonFormField<String>(
-          initialValue: _relayMode,
-          decoration: InputDecoration(labelText: strings.ackTierRelayMode),
-          items: [
-            DropdownMenuItem(value: 'off', child: Text(strings.ackTierRelayOff)),
-            DropdownMenuItem(
-              value: 'auto',
-              child: Text(strings.ackTierRelayAuto),
-            ),
-            DropdownMenuItem(value: 'on', child: Text(strings.ackTierRelayOn)),
-          ],
-          onChanged: disabled
-              ? null
-              : (value) {
-                  if (value != null) setState(() => _relayMode = value);
-                },
-        ),
-        advancedTextField(
-          strings.ackTierRelayMaxMbps,
-          _relayMaxMbps,
-          enabled: !disabled,
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(strings.ackTierEnableUpnp),
-          value: _enableUpnp,
-          onChanged: disabled
-              ? null
-              : (value) => setState(() => _enableUpnp = value),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(strings.ackTierEnableLanDiscovery),
-          value: _enableLanDiscovery,
-          onChanged: disabled
-              ? null
-              : (value) => setState(() => _enableLanDiscovery = value),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(strings.ackTierAllowInsecureHttp),
-          value: _allowInsecureHttp,
-          onChanged: disabled
-              ? null
-              : (value) => setState(() => _allowInsecureHttp = value),
-        ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+        Expanded(
+          child: tier.AckTierWorkbenchLayout(
+            maxWidth: double.infinity,
+            padding: insets,
+            child: IndexedStack(
+              key: ValueKey(_enrollment),
+              sizing: StackFit.expand,
+              index: _tab.index,
               children: [
-                AckwrapActionButton(
-                  label: strings.ackTierSaveConfig,
-                  icon: Icons.save_rounded,
-                  variant: AckwrapButtonVariant.primary,
-                  onPressed: disabled ? null : _saveUnifiedConfig,
-                ),
-                AckwrapActionButton(
-                  label: strings.ackTierImportTrust,
-                  icon: Icons.verified_user_outlined,
-                  onPressed: disabled ? null : _importTrust,
-                ),
-                if (_ownerTrustConfigured)
-                  const AckwrapStatusPill(label: 'owner-trust.json', highlight: true),
+                for (final tab in _MeshTab.values)
+                  if (_visited.contains(tab))
+                    TickerMode(
+                      enabled: _tab == tab && widget.visible,
+                      child: _page(tab),
+                    )
+                  else
+                    const SizedBox.shrink(),
               ],
             ),
-            AckwrapActionButton(
-              label: strings.ackTierDeleteEnrollment,
-              icon: Icons.delete_outline_rounded,
-              onPressed: disabled ? null : _deleteEnrollment,
-            ),
-          ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildLogsTab(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      Align(
-        alignment: Alignment.centerRight,
-        child: AckwrapActionButton(
-          label: strings.refresh,
-          icon: Icons.refresh_rounded,
-          onPressed: _loadingLogs ? null : _loadLogs,
-        ),
-      ),
-      if (_loadingLogs) const LinearProgressIndicator(),
-      if (_logsText.trim().isEmpty && !_loadingLogs)
-        Text(strings.ackTierNoLogs)
-      else
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: AckwrapTokens.of(context).inset,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SelectableText(
-            _logsText,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-    ],
-  );
-}
-
-class _AckTierTrustDialog extends StatefulWidget {
-  const _AckTierTrustDialog({
-    required this.active,
-    required this.files,
-    required this.onSave,
-  });
-
-  final bool Function() active;
-  final AckTierFiles files;
-  final Future<void> Function(String content) onSave;
-
-  @override
-  State<_AckTierTrustDialog> createState() => _AckTierTrustDialogState();
-}
-
-class _AckTierTrustDialogState extends State<_AckTierTrustDialog> {
-  final _content = TextEditingController();
-
-  @override
-  void dispose() {
-    _content.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickFile() async {
-    final text = await widget.files.readOwnerTrust();
-    if (mounted && text != null) {
-      setState(() => _content.text = text);
+  Widget _page(_MeshTab tab) {
+    if (tab == _MeshTab.policy) {
+      return _AckTierCenterPanel(
+        api: widget.api,
+        files: widget.files,
+        status: _node.nodeStatus,
+        refreshRevision: widget.refreshRevision + _policyRefresh,
+      );
     }
+    if (_status?.state == AckTierState.unsupported) {
+      return const SizedBox.shrink();
+    }
+    if (tab == _MeshTab.config) {
+      return _AckTierConfig(
+        api: widget.api,
+        backend: _node,
+        onRefresh: _refresh,
+        onResumeP2P: () => _run(widget.api.resumeP2P),
+        files: widget.files,
+        status: _node.nodeStatus,
+        runtime: _status,
+        busy: _busy || !widget.visible,
+        onJoin: switch (_status?.state) {
+          AckTierState.stopped ||
+          AckTierState.error => (url) => _run(() => _start(url)),
+          _ => null,
+        },
+        onRestart: switch (_status?.state) {
+          AckTierState.running ||
+          AckTierState.reconnecting => () => _run(widget.api.restart),
+          _ => null,
+        },
+        onSaved: (url) {
+          if (url != _lastUrl) _lastTrustPath = '';
+          _lastUrl = url;
+          _refresh();
+        },
+        onDeleted: _enrollmentDeleted,
+      );
+    }
+    if (tab == _MeshTab.logs) {
+      return _withLogError(
+        LayoutBuilder(
+          builder: (context, size) {
+            final compact =
+                size.maxWidth < MediaQuery.textScalerOf(context).scale(580);
+            return tier.LocalNodeLogsTab(
+              entries: compact
+                  ? _telemetry.logs.map(_compactLog).toList()
+                  : _telemetry.logs,
+              paused: _telemetry.paused,
+              onTogglePause: () {
+                setState(() => _telemetry.paused = !_telemetry.paused);
+                _loadLogs();
+              },
+              onClear: () => setState(() {
+                _logWindow.clear();
+                _telemetry.clearLogs();
+              }),
+            );
+          },
+        ),
+      );
+    }
+    final status = _node.nodeStatus;
+    if (status == null) {
+      if (_loadError != null ||
+          _status == null ||
+          _busy ||
+          _status!.awaitingAuthorization ||
+          _status!.state == AckTierState.error) {
+        return const SizedBox.shrink();
+      }
+      return AckwrapEmptyState(
+        message: strings.ackTierNotAuthorized,
+        icon: Icons.hub_outlined,
+      );
+    }
+    return _AckTierNodeDialogs(
+      scope: _nodeDialogs,
+      child: _nodePage(tab, status),
+    );
   }
 
-  @override
-  Widget build(BuildContext context) => AdvancedEditDialog<bool>(
-    title: strings.ackTierImportTrust,
-    label: strings.save,
-    active: widget.active,
-    content: (saving) => Column(
-      spacing: 10,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: AckwrapActionButton(
-            label: strings.ackTierReadPolicy,
-            icon: Icons.folder_open_rounded,
-            onPressed: saving ? null : _pickFile,
-          ),
-        ),
-        TextField(
-          key: const ValueKey('acktier-trust-json-input'),
-          controller: _content,
-          enabled: !saving,
-          minLines: 4,
-          maxLines: 8,
-          decoration: const InputDecoration(
-            hintText: '{"publicKey":"...","minimumVersion":1}',
-          ),
-        ),
-      ],
-    ),
-    submit: () async {
-      await widget.onSave(_content.text);
-      return true;
-    },
+  Widget _nodePage(_MeshTab tab, tier.Json status) {
+    if (tab == _MeshTab.peers) {
+      return tier.LocalNodePeersTab(
+        client: _node,
+        status: status,
+        mesh: _node.meshStatus,
+        showExitInfo: false,
+        capabilities: AckwrapNodeBackend.capabilities,
+        onManageNetwork: () => _tabs.animateTo(_MeshTab.policy.index),
+        onRefresh: _refresh,
+      );
+    }
+    if (tab == _MeshTab.overview) {
+      return tier.LocalNodeOverview(
+        status: status,
+        apiUrl: 'Ackwrap',
+        busy: _busy,
+        showExitInfo: false,
+        onRefresh: _refresh,
+        onPing: _node.ping,
+        onOpenConfig: () => _tabs.animateTo(_MeshTab.config.index),
+        onOpenPolicy: () => _tabs.animateTo(_MeshTab.policy.index),
+        onOpenDiagnostics: (target) {
+          _target = target;
+          _tabs.animateTo(_MeshTab.diagnostics.index);
+        },
+        rxSeries: _telemetry.rxSeries,
+        txSeries: _telemetry.txSeries,
+        showRecentEvents: false,
+        events: const [],
+      );
+    }
+    return tier.LocalNodeDiagnosticsTab(
+      client: _node,
+      status: status,
+      capabilities: AckwrapNodeBackend.capabilities,
+      initialTarget: _target,
+      onRefresh: _refresh,
+    );
+  }
+
+  Widget _withLogError(Widget child) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_logError != null) _ackTierError(_logError),
+      Expanded(child: child),
+    ],
   );
 }

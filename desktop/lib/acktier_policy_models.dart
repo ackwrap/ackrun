@@ -28,26 +28,99 @@ typedef AckTierMember = ({
   List<String> routes,
 });
 
+/// Only the ACL may be round-tripped from this decoded view. Member IDs in
+/// the original policy can exceed the native integer range.
+class AckTierPolicySource {
+  AckTierPolicySource._(this.policy)
+    : acl = _object(policy['acl']),
+      members = _objects(policy['members']);
+
+  final tier.Json policy, acl;
+  final List<tier.Json> members;
+  late final rules = _objects(acl['acls']);
+  late final groups = {
+    for (final entry in _object(
+      acl['groups'] ?? const <String, dynamic>{},
+    ).entries)
+      entry.key: _strings(entry.value),
+  };
+  late final hosts = {
+    for (final entry in _object(
+      acl['hosts'] ?? const <String, dynamic>{},
+    ).entries)
+      entry.key: _requiredString(entry.value),
+  };
+
+  AckTierPolicySource editAcl(void Function(tier.Json) edit) {
+    final next = <String, dynamic>{
+      ...policy,
+      'acl': jsonDecode(jsonEncode(acl)),
+    };
+    edit(next);
+    return AckTierPolicySource._(next);
+  }
+
+  // The embedded editor filters its own selectors. The host also renders
+  // read-only rules, header counts and source previews outside the editor.
+  static final _hiddenSelector = RegExp(
+    r'^(?:autogroup:internet|\[?(?:0\.0\.0\.0|::)/0+\]?)(?::|$)',
+    caseSensitive: false,
+  );
+
+  bool _hidden(String token) {
+    final target = token.trim();
+    return _hiddenSelector.hasMatch(target) ||
+        _isDefaultRoute(hosts[target.split(':').first] ?? '');
+  }
+
+  late final visibleHostCount = hosts.values
+      .where((v) => !_isDefaultRoute(v))
+      .length;
+  late final visibleRules = <(int, tier.Json)>[
+    for (final (index, rule) in rules.indexed)
+      if (_visibleRule(rule) case final visible?) (index, visible),
+  ];
+
+  tier.Json? _visibleRule(tier.Json rule) {
+    var visible = rule;
+    for (final field in ['src', 'dst']) {
+      final values = _strings(rule[field]);
+      final kept = values.where((value) => !_hidden(value)).toList();
+      if (kept.length == values.length) continue;
+      if (kept.isEmpty) return null;
+      visible = {...visible, field: kept};
+    }
+    return visible;
+  }
+
+  late final hasHiddenSettings =
+      visibleHostCount != hosts.length ||
+      groups.values.any((values) => values.any(_hidden)) ||
+      visibleRules.length != rules.length ||
+      visibleRules.any((entry) => !identical(entry.$2, rules[entry.$1])) ||
+      members.any((member) => _strings(member['routes']).any(_isDefaultRoute));
+}
+
 class AckTierDraft {
   factory AckTierDraft._(Map<String, Object?> data) {
     final draft = _object(data['draft']);
-    final policy = _object(draft['policy']);
+    final policy = AckTierPolicySource._(_object(draft['policy']));
     return AckTierDraft._parsed(
       AckTierDraftInfo._(draft),
       _requiredString(data['policyJSON']),
       List.unmodifiable(
-        _objects(policy['members']).map(
+        policy.members.map(
           (member) => (
             key: _requiredString(member['nodeKey']),
             name: _text(member['name']),
             ipv4: _text(member['ipv4']),
             ipv6: _text(member['ipv6']),
             tags: _strings(member['tags']),
-            routes: _strings(member['routes']),
+            routes: _subnets(member['routes']),
           ),
         ),
       ),
-      Map.unmodifiable(_object(policy['acl'])),
+      policy,
       AckTierPolicyAnalysis._(_object(data['analysis'])),
     );
   }
@@ -56,17 +129,20 @@ class AckTierDraft {
     this.info,
     this.source,
     this.members,
-    this.acl,
+    this.view,
     this.analysis,
   );
 
   final AckTierDraftInfo info;
   final String source;
   final List<AckTierMember> members;
-  final Map<String, Object?> acl;
+  final AckTierPolicySource view;
   final AckTierPolicyAnalysis analysis;
 
-  List<Map<String, Object?>> get rules => _objects(acl['acls']);
+  Map<String, Object?> get dnsStun => {
+    for (final key in ['dns', 'stunAddr', 'stunAltAddr'])
+      if (view.policy.containsKey(key)) key: view.policy[key],
+  };
 }
 
 class AckTierAuthorization {
@@ -80,6 +156,7 @@ class AckTierAuthorization {
   final String version;
   final DateTime? expiresAt;
   final bool expired;
+  bool get isExpired => expired || expiresAt?.isBefore(DateTime.now()) == true;
 }
 
 class AckTierPublication {
@@ -128,11 +205,26 @@ class AckTierActivePolicy {
   AckTierActivePolicy._(Map<String, Object?> data)
     : hasActive = data['hasActive'] == true,
       authorization = _authorization(data),
-      review = AckTierPolicyReview._(data);
+      review = AckTierPolicyReview._(data) {
+    if (data case {
+      'hasActive': true,
+      'policySourceAvailable': true,
+      'policy': final Map<String, Object?> policy,
+    }) {
+      source = policy['acl'] == null ? null : AckTierPolicySource._(policy);
+    } else {
+      source = null;
+    }
+  }
 
   final bool hasActive;
   final AckTierAuthorization? authorization;
   final AckTierPolicyReview review;
+  late final AckTierPolicySource? source;
+
+  // Only a matching source has the original selectors and rule order.
+  List<(int, tier.Json)> get rules =>
+      source?.visibleRules ?? review.rules.indexed.toList();
 }
 
 class AckTierPolicyAnalysis {

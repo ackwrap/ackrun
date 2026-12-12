@@ -26,11 +26,11 @@ The collapsible **Advanced** sidebar group provides **Node Inbounds**, **AckTier
 
 > Light theme preview: [Light theme screenshot](../image/web-acktier-light.png)
 
-> Exposed in the **WebUI sidebar**; `sing-box` TUN automatically bypasses AckTier mesh interfaces and pools.
+> Available in the WebUI and desktop app under **Advanced tools > Mesh networking**; `sing-box` TUN automatically bypasses AckTier mesh interfaces and pools.
 
 - **Interface modes**: **Shared TUN** (with sing-box) or **Standalone Interface**.
 - **Enrollment**: Click **Start Mesh**, enter the controller URL and **Auth Key** (or leave blank and upload an owner trust `.json` file up to 64 KiB for a keyless enrollment request).
-- **Center Management**: Authorized owners see Devices, Join Requests, ACL & Policy, Auth Keys, and Signed Publication. See [AckTier Mesh Guide](AckTier.md).
+- **Policy and ACL**: On desktop, use this tab for draft rules, devices, join requests, enrollment keys and signed publication. See [AckTier Mesh Guide](AckTier.md).
 
 ---
 
@@ -87,7 +87,7 @@ Independent `/mcp/ssh` endpoint (disabled by default, separate token, optional *
 | **Config Switching & Backups** | Generate, validate, preview, save | Adds **Config File Switcher** & **Backup / Restore** dialog |
 | **Simplified Motion** | Standard CSS | Extra **Simplified Motion** toggle + background ticker pause |
 | **SSH Workbench Window** | New browser tab (`/ssh-terminal/:id`) | Separate native Desktop window |
-| **AckTier Sidebar Entry** | Visible under **Advanced** | Currently omitted from Desktop sidebar |
+| **AckTier Sidebar Entry** | Visible under **Advanced** | Visible under **Advanced tools** in the sidebar and navigation drawer |
 
 ---
 

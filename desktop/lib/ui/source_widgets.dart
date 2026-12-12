@@ -8,12 +8,19 @@ typedef SourceNotice = ({String message, bool isError});
 String sourceLabel(String value, String fallback) =>
     libraryDisplayLabel(value, fallback);
 
-/// Owns a single modal route so replacement of this connection also removes
+/// Owns modal routes so replacement of this connection also removes
 /// its dialog (including any unsaved secret input).
 class SourceDialogScope {
   final _routes = <Route<dynamic>>[];
 
   bool get isOpen => _routes.isNotEmpty;
+
+  /// Also track popups opened by an embedded widget on the host navigator.
+  void track(PopupRoute<dynamic> route) {
+    if (_routes.contains(route)) return;
+    _routes.add(route);
+    route.popped.then((_) => _routes.remove(route));
+  }
 
   Future<T?> show<T>(
     BuildContext context,

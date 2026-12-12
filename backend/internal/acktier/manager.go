@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ackwrap/acktier/pkg/client"
 
@@ -18,6 +19,9 @@ type meshSession struct {
 	close               func() error
 	hostname            string
 	hostnameSyncPending bool
+	p2p                 bool
+	checkingCard        atomic.Bool
+	cardFailed          atomic.Bool
 }
 
 type Manager struct {
@@ -52,10 +56,15 @@ func (m *Manager) statusLocked() Status {
 	case m.session != nil:
 		node := m.session.node.Status()
 		status := Status{Status: "reconnecting", Mode: "standalone", InterfaceName: node.TUNName}
-		if node.NetworkError != "" {
+		if m.session.p2p {
+			status.P2P = publicP2PStatus(node.Decentralized)
+			status.P2PSaved = true
+			status.AwaitingAuthorization = status.P2P != nil && status.P2P.PendingApproval
+		}
+		if node.NetworkError != "" || m.session.cardFailed.Load() {
 			status.Status = "error"
 			status.Error = "AckTier could not configure the mesh interface or routes"
-		} else if node.NetworkAuthorized {
+		} else if node.NetworkAuthorized && !status.AwaitingAuthorization && m.session.cardReady() {
 			status.Status = "running"
 			status.IPv4, status.IPv6 = node.IPv4, node.IPv6
 		}
@@ -69,13 +78,24 @@ func (m *Manager) statusLocked() Status {
 	}
 }
 
+func (s *meshSession) cardReady() bool {
+	return !s.checkingCard.Load() && !s.cardFailed.Load()
+}
+
 func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.session != nil {
+		if cfg.P2P != nil || m.session.p2p {
+			return m.statusLocked(), ErrP2PConflict
+		}
 		return m.statusLocked(), nil
 	}
-	session, err := launchSession(ctx, cfg, m.statePath, m.dialer)
+	statePath := m.statePath
+	if cfg.P2P != nil {
+		statePath = cfg.P2P.StatePath
+	}
+	session, err := launchSession(ctx, cfg, statePath, m.dialer)
 	if err != nil {
 		m.recordErrorLocked(err)
 		return m.statusLocked(), err
@@ -84,6 +104,19 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	m.lastError = nil
 	logging.Info("core.acktier", "AckTier started on its dedicated interface")
 	return m.statusLocked(), nil
+}
+
+// The service holds lifecycleMu until the admin operation finishes.
+func (m *Manager) P2PAdmin() (*client.Node, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != nil && m.session.p2p {
+		status := m.session.node.DecentralizedStatus()
+		if status.Enabled && status.IsAdmin {
+			return m.session.node, nil
+		}
+	}
+	return nil, ErrP2PAdmin
 }
 
 func (m *Manager) Stop() error {

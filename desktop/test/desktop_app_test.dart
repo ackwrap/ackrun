@@ -2396,13 +2396,16 @@ void main() {
       await tester.ensureVisible(advanced);
       await tester.tap(advanced);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('desktop-nav-ackTier')), findsNothing);
       expect(
         find.byKey(const ValueKey('desktop-nav-nodeEntries')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('desktop-nav-sshHosts')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-nav-ackTier')),
         findsOneWidget,
       );
       final logs = find.descendant(of: drawer, matching: find.byTooltip('日志'));

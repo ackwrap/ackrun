@@ -13,6 +13,7 @@ import (
 )
 
 func (h *CoreHandler) AckTierStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, h.singbox.AckTierStatus())
 }
 
@@ -29,6 +30,8 @@ func (h *CoreHandler) StartAckTier(c *gin.Context) {
 		c.JSON(http.StatusOK, status)
 	case errors.Is(err, service.ErrInvalidAckTierConfig):
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+	case errors.Is(err, acktier.ErrP2PConflict):
+		writeAckTierP2PError(c, err)
 	case errors.Is(err, acktier.ErrUnsupported):
 		writeAckTierError(c, http.StatusNotImplemented, "ACKTIER_UNSUPPORTED", err.Error())
 	case errors.Is(err, service.ErrAckTierShuttingDown):
