@@ -560,6 +560,7 @@ void main() {
     tester,
   ) async {
     await _open(tester, _Fixture()..settings = _on, width: 600);
+    expect(find.textContaining('后端未返回完整策略'), findsOneWidget);
     for (final button in ['mcp-access-read_only', 'mcp-profile-compact']) {
       expect(
         tester.widget<AckwrapActionButton>(_key(button)).variant,
@@ -578,6 +579,7 @@ void main() {
           'tool_profile': 'compact',
         };
       await _open(tester, fixture);
+      expect(find.textContaining('后端未返回完整策略'), findsNothing);
       expect(
         tester.widget<AckwrapActionButton>(_key('mcp-access-read_only')).variant,
         AckwrapButtonVariant.primary,

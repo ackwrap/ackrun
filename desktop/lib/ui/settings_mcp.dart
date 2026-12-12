@@ -522,6 +522,8 @@ class _McpPaneState extends State<McpSettingsPane> {
                       ),
                     ),
                 ],
+                if (!_ssh && !saved.policyReported)
+                  Text(strings.mcpPolicyFallback, style: caption),
                 if (!_ssh)
                   _McpPolicyControls(
                     accessMode: _accessMode,

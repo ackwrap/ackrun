@@ -2075,6 +2075,7 @@ const english: Record<string, string> = {
   "出口与规则": "Outbound & Rule",
   "基于此连接快速添加分流规则": "Quickly add a routing rule from this connection",
   "权限档位": "Access Mode",
+  "后端未返回完整策略。缺失项显示默认值，实际权限和工具范围请以服务端为准。": "The server did not return the full policy. Missing fields show defaults. Check the server for effective permissions and tools.",
   "只读排障": "Read-Only Diagnostics",
   "日常控制": "Routine Control",
   "完整管理": "Full Management",

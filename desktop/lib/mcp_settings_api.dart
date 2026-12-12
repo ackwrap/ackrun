@@ -58,6 +58,7 @@ typedef McpSettings = ({
   bool enabled,
   bool tokenConfigured,
   String endpointPath,
+  bool policyReported,
   McpAccessMode accessMode,
   McpToolProfile toolProfile,
   SshMcpLocal? local,
@@ -128,11 +129,13 @@ extension McpSettingsApi on DesktopSettingsApi {
   }
 
   static McpSettingsWrite _parse(Object? data, McpService service) {
-    if (data case {
-      'enabled': final bool enabled,
-      'token_configured': final bool configured,
-      'endpoint_path': final String path,
-    } when (!enabled || configured) && service.acceptsPath(path)) {
+    if (data
+        case {
+          'enabled': final bool enabled,
+          'token_configured': final bool configured,
+          'endpoint_path': final String path,
+        }
+        when (!enabled || configured) && service.acceptsPath(path)) {
       final accessMode = McpAccessMode.parse(data['access_mode']);
       final toolProfile = McpToolProfile.parse(data['tool_profile']);
       if (accessMode == null || toolProfile == null) {
@@ -140,10 +143,12 @@ extension McpSettingsApi on DesktopSettingsApi {
       }
       SshMcpLocal? local;
       if (service == McpService.ssh) {
-        if (data case {
-          'local_enabled': final bool useLocal,
-          'local_name': final String name,
-        } when normalizeSshMcpLocalName(name) == name) {
+        if (data
+            case {
+              'local_enabled': final bool useLocal,
+              'local_name': final String name,
+            }
+            when normalizeSshMcpLocalName(name) == name) {
           local = (enabled: useLocal, name: name);
         } else {
           throw DesktopSettingsApi._invalid;
@@ -154,6 +159,11 @@ extension McpSettingsApi on DesktopSettingsApi {
         enabled: enabled,
         tokenConfigured: configured,
         endpointPath: path,
+        policyReported:
+            data['access_mode'] != null &&
+            data['access_mode'] != '' &&
+            data['tool_profile'] != null &&
+            data['tool_profile'] != '',
         accessMode: accessMode,
         toolProfile: toolProfile,
         local: local,

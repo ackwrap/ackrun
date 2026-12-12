@@ -237,8 +237,8 @@ async function save(rotate = false) {
       issuedToken.value = result.token;
       visible.value = false;
     }
-    if (result.access_mode) accessMode.value = result.access_mode;
-    if (result.tool_profile) toolProfile.value = result.tool_profile;
+    accessMode.value = result.access_mode || "read_only";
+    toolProfile.value = result.tool_profile || "compact";
     settings.value = { ...result, token: undefined };
     emit("notify", translate("MCP 配置已保存"), "success");
   } catch (error) {
@@ -285,6 +285,16 @@ onMounted(load);
         }}
       </p>
 
+      <p
+        v-if="!settings.access_mode || !settings.tool_profile"
+        class="text-xs text-[var(--text-secondary)]"
+      >
+        {{
+          translate(
+            "后端未返回完整策略。缺失项显示默认值，实际权限和工具范围请以服务端为准。",
+          )
+        }}
+      </p>
       <div class="grid gap-4 md:grid-cols-2">
         <fieldset
           class="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3"

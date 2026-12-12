@@ -3972,6 +3972,7 @@
   "quickRuleEnterName": "Please enter a rule name.",
   "quickRuleEnterValue": "Please enter a match value.",
   "mcpAccessModeLabel": "Access Mode",
+  "mcpPolicyFallback": "The server did not return the full policy. Missing fields show defaults. Check the server for effective permissions and tools.",
   "mcpAccessReadOnly": "Read-Only",
   "mcpAccessControl": "Routine Control",
   "mcpAccessFull": "Full Management",

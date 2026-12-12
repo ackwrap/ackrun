@@ -2439,6 +2439,7 @@
   "quickRuleEnterName": "请输入规则名称。",
   "quickRuleEnterValue": "请输入匹配值。",
   "mcpAccessModeLabel": "权限档位",
+  "mcpPolicyFallback": "后端未返回完整策略。缺失项显示默认值，实际权限和工具范围请以服务端为准。",
   "mcpAccessReadOnly": "只读排障",
   "mcpAccessControl": "日常控制",
   "mcpAccessFull": "完整管理",
