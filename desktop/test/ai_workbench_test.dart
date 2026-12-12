@@ -141,6 +141,34 @@ void main() {
     expect(streamed.totals.outputTokens, 2550);
   });
 
+  test('Codex metadata updates do not bill the previous turn again', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_ledger_codex_');
+    addTearDown(() => home.delete(recursive: true));
+    final file = File('${home.path}/.codex/sessions/turns.jsonl');
+    await file.parent.create(recursive: true);
+    String event(int total, int remaining) => jsonEncode({
+      'type': 'event_msg',
+      'payload': {
+        'type': 'token_count',
+        'info': {
+          'total_token_usage': {'total_tokens': total},
+          'last_token_usage': {'input_tokens': 100, 'output_tokens': 10},
+        },
+        'rate_limits': {'remaining': remaining},
+      },
+    });
+    // Two distinct turns can have identical last_token_usage. The middle
+    // update repeats the cumulative counter while changing only rate limits.
+    await file.writeAsString(
+      [event(110, 80), event(110, 79), event(220, 78)].join('\n'),
+    );
+    final snapshot = await AiUsageLedger(homeDirectoryOverride: home)
+        .summarize();
+    expect(snapshot.totals.turns, 2);
+    expect(snapshot.totals.uncachedInputTokens, 200);
+    expect(snapshot.totals.outputTokens, 20);
+  });
+
   test('usage ledger handles CR, LF, split CRLF and split UTF-8', () async {
     final home = await Directory.systemTemp.createTemp('ackwrap_ledger_lines_');
     addTearDown(() => home.delete(recursive: true));

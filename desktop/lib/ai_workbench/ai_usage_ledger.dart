@@ -570,6 +570,7 @@ class AiUsageLedger {
   ) {
     final sessionId = _basenameWithoutExtension(file.path);
     var currentModel = 'codex';
+    int? previousTotal;
     final turns = <AiTurnRecord>[];
     final lines = _readLinesTolerantSync(file);
     for (final line in lines) {
@@ -593,6 +594,12 @@ class AiUsageLedger {
       if (payloadMap?['type'] == 'token_count') {
         final info = payloadMap?['info'];
         if (info is Map && info['last_token_usage'] is Map) {
+          // Rate-limit updates can repeat the last turn. Equal usage alone
+          // is not proof of a duplicate; require a cumulative counter.
+          final totals = info['total_token_usage'];
+          final total = totals is Map ? _asInt(totals['total_tokens']) : 0;
+          if (total > 0 && total == previousTotal) continue;
+          previousTotal = total;
           usageMap = info['last_token_usage'] as Map;
           inputIncludesCache = true;
         }
