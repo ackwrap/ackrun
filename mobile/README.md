@@ -18,7 +18,7 @@ The APK is under `mobile/android/build/outputs/apk/debug/` and includes
 `arm64-v8a` and `x86_64`. Use `-PackwrapArchitectures=amd64` for an
 x86_64-only emulator build, or `-PackwrapArchitectures=arm64` for an
 ARM64-only device build. `-PackwrapVersion=<version>` sets the APK and backend
-versions. Android 8 or later is required by the app. **Open local management**
+versions. Android 10 (API 29) or later is required by the app. **Open local management**
 opens the on-device management view when you want to configure nodes or rules.
 
 ## iOS

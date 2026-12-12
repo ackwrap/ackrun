@@ -137,6 +137,17 @@
   }
 }
 
+@media (hover: none), (pointer: coarse) {
+  .aw-card-texture::after {
+    display: none !important;
+    transition: none;
+  }
+}
+
+:root.aw-native-mobile .aw-card-texture {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aw-card-texture::after {
     display: none;

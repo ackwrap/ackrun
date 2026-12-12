@@ -1,0 +1,198 @@
+import { onBeforeUnmount, onMounted, reactive } from "vue";
+
+export interface NativeVpnState {
+  connected: boolean;
+  connecting: boolean;
+  ready: boolean;
+  message: string;
+  error: string;
+}
+
+interface AckwrapMobileBridge {
+  getVpnState?: () => string;
+  toggleVpn?: () => void;
+  connectVpn?: () => void;
+  disconnectVpn?: () => void;
+  setTheme?: (theme: "dark" | "light") => void;
+  notifyAppReady?: () => void;
+}
+
+declare global {
+  interface Window {
+    AckwrapMobile?: AckwrapMobileBridge;
+    __ackwrapHandleBack?: () => boolean;
+  }
+}
+
+export function hasNativeMobileShell(): boolean {
+  return typeof window !== "undefined" && Boolean(window.AckwrapMobile);
+}
+
+export function syncNativeShellTheme(theme: "dark" | "light"): void {
+  try {
+    window.AckwrapMobile?.setTheme?.(theme);
+  } catch {
+    // Ignore bridge errors on unsupported hosts.
+  }
+}
+
+export function notifyNativeAppReady(): void {
+  try {
+    window.AckwrapMobile?.notifyAppReady?.();
+  } catch {
+    // Ignore bridge errors on unsupported hosts.
+  }
+}
+
+export function toggleNativeMobileVpn(): void {
+  try {
+    window.AckwrapMobile?.toggleVpn?.();
+  } catch {
+    // Ignore bridge errors on unsupported hosts.
+  }
+}
+
+export function getNativeMobileVpnSnapshot(): Partial<NativeVpnState> | null {
+  if (!hasNativeMobileShell()) return null;
+  try {
+    return parseVpnState(window.AckwrapMobile?.getVpnState?.());
+  } catch {
+    return null;
+  }
+}
+
+function waitForNativeVpnTarget(
+  targetConnected: boolean,
+  trigger: () => void,
+  timeoutMs = 30000,
+): Promise<void> {
+  if (!hasNativeMobileShell()) {
+    return Promise.reject(new Error("Native mobile VPN bridge is unavailable"));
+  }
+  const current = getNativeMobileVpnSnapshot();
+  if (current && !current.connecting && current.connected === targetConnected) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("ackwrap-mobile-vpn", handleEvent);
+    };
+    const handleEvent = (event: Event) => {
+      const detail = parseVpnState((event as CustomEvent).detail);
+      if (!detail || detail.connecting) return;
+      if (detail.connected === targetConnected) {
+        cleanup();
+        resolve();
+      } else {
+        cleanup();
+        reject(
+          new Error(detail.error || detail.message || "VPN action failed"),
+        );
+      }
+    };
+    const timer = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("VPN operation timed out"));
+    }, timeoutMs);
+    window.addEventListener("ackwrap-mobile-vpn", handleEvent);
+    try {
+      trigger();
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+export function connectNativeMobileVpn(): Promise<void> {
+  return waitForNativeVpnTarget(true, () => {
+    const bridge = window.AckwrapMobile;
+    if (bridge?.connectVpn) bridge.connectVpn();
+    else bridge?.toggleVpn?.();
+  });
+}
+
+export function disconnectNativeMobileVpn(): Promise<void> {
+  return waitForNativeVpnTarget(false, () => {
+    const bridge = window.AckwrapMobile;
+    if (bridge?.disconnectVpn) bridge.disconnectVpn();
+    else bridge?.toggleVpn?.();
+  });
+}
+
+function parseVpnState(raw: unknown): Partial<NativeVpnState> | null {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) as Partial<NativeVpnState>;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw === "object") {
+    return raw as Partial<NativeVpnState>;
+  }
+  return null;
+}
+
+export function useNativeMobileVpn(onError?: (message: string) => void) {
+  const isNative = hasNativeMobileShell();
+  const state = reactive<NativeVpnState>({
+    connected: false,
+    connecting: false,
+    ready: false,
+    message: "",
+    error: "",
+  });
+
+  function applyState(raw: unknown) {
+    const parsed = parseVpnState(raw);
+    if (!parsed) return;
+    if (typeof parsed.connected === "boolean")
+      state.connected = parsed.connected;
+    if (typeof parsed.connecting === "boolean")
+      state.connecting = parsed.connecting;
+    if (typeof parsed.ready === "boolean") state.ready = parsed.ready;
+    if (typeof parsed.message === "string") state.message = parsed.message;
+    const nextError = typeof parsed.error === "string" ? parsed.error : "";
+    if (nextError && nextError !== state.error) {
+      onError?.(nextError);
+    }
+    state.error = nextError;
+  }
+
+  function handleEvent(event: Event) {
+    applyState((event as CustomEvent).detail);
+  }
+
+  onMounted(() => {
+    if (!isNative) return;
+    applyState(window.AckwrapMobile?.getVpnState?.());
+    window.addEventListener("ackwrap-mobile-vpn", handleEvent);
+  });
+
+  onBeforeUnmount(() => {
+    if (!isNative) return;
+    window.removeEventListener("ackwrap-mobile-vpn", handleEvent);
+  });
+
+  return {
+    isNative,
+    state,
+    toggle: toggleNativeMobileVpn,
+  };
+}
+
+export function registerNativeBackHandler(handler: () => boolean): () => void {
+  if (!hasNativeMobileShell()) return () => {};
+  window.__ackwrapHandleBack = handler;
+  return () => {
+    if (window.__ackwrapHandleBack === handler) {
+      delete window.__ackwrapHandleBack;
+    }
+  };
+}

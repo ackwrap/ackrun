@@ -36,4 +36,4 @@ def go_environment(target: str, arch: str) -> dict[str, str]:
     if not clang.is_file():
         raise RuntimeError(f"Android NDK clang not found at {clang}")
     cpu = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
-    return {**env, "CC": shlex.join([clang.as_posix(), f"--target={cpu}-linux-android24"])}
+    return {**env, "CC": shlex.join([clang.as_posix(), f"--target={cpu}-linux-android29"])}

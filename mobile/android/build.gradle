@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId 'org.ackwrap.mobile'
-        minSdk 26
+        minSdk 29
         targetSdk 35
         versionCode 1
         versionName version.get()
@@ -24,6 +24,13 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        profile {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
     sourceSets.main.jniLibs.srcDir(jniOutput)
 }

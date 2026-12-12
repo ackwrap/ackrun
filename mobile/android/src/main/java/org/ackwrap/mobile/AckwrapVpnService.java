@@ -105,6 +105,15 @@ public final class AckwrapVpnService extends VpnService {
         publish();
     }
 
+    void retryBackend() {
+        WORK.execute(() -> {
+            if (!backendStarted) {
+                setMessage("Starting local management");
+                ensureBackend();
+            }
+        });
+    }
+
     private void ensureBackend() {
         if (backendStarted) return;
         try {
@@ -216,7 +225,11 @@ public final class AckwrapVpnService extends VpnService {
                 builder.addDisallowedApplication(exclude.getString(i));
             }
             tunnel = builder.establish();
-            return tunnel == null ? -1 : tunnel.getFd();
+            if (tunnel != null) {
+                setMessage("VPN connected");
+                return tunnel.getFd();
+            }
+            return -1;
         } catch (Exception e) {
             Log.e(TAG, "System rejected the VPN settings", e);
             return -1;
@@ -301,12 +314,19 @@ public final class AckwrapVpnService extends VpnService {
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, AckwrapVpnService.class).setAction(DISCONNECT),
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("Ackwrap VPN")
-                .setContentText(text)
+                .setSmallIcon(R.drawable.ic_vpn_notification)
+                .setContentTitle(getString(R.string.vpn_notification_title))
+                .setContentText(localizeNotificationText(text))
                 .setContentIntent(open)
                 .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, "Disconnect", stop).build())
+                .addAction(new Notification.Action.Builder(null, getString(R.string.vpn_notification_disconnect), stop).build())
                 .build();
+    }
+
+    private String localizeNotificationText(String text) {
+        if ("VPN connected".equals(text)) return getString(R.string.vpn_connected);
+        if ("Connecting VPN".equals(text)) return getString(R.string.vpn_connecting);
+        if ("VPN disconnected".equals(text)) return getString(R.string.vpn_disconnected);
+        return text;
     }
 }
