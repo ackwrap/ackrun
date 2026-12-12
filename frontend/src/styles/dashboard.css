@@ -56,10 +56,11 @@
   }
 
   .aw-core-header {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "status actions"
-      "puppy puppy";
+      "status"
+      "actions"
+      "puppy";
   }
 
   .aw-mode-sticker,
@@ -80,10 +81,17 @@
   .aw-core-status > h2 {
     font-size: 1rem;
     font-weight: 750;
+    white-space: nowrap;
   }
 
   .aw-core-status > [role="status"] {
     padding: 2px 7px;
+    white-space: nowrap;
+  }
+
+  .aw-core-status > .aw-button {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .aw-core-status > [data-running="true"] {
@@ -107,7 +115,8 @@
 
   .aw-core-action-cluster {
     grid-area: actions;
-    margin-inline-start: auto;
+    justify-content: flex-start;
+    margin-inline-start: 0;
     max-inline-size: 100%;
   }
 
@@ -588,6 +597,22 @@
   .aw-proxy-initial {
     border: 1px solid var(--border-card);
     border-radius: var(--radius-pill);
+  }
+}
+
+@container dashboard (min-width: 34rem) {
+  :root[data-theme] .aw-dashboard {
+    .aw-core-header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "status actions"
+        "puppy puppy";
+    }
+
+    .aw-core-action-cluster {
+      justify-content: flex-end;
+      margin-inline-start: auto;
+    }
   }
 }
 
