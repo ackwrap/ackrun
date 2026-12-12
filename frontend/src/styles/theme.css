@@ -562,13 +562,10 @@
     }
   }
 
-  :root[data-theme] .aw-page-scroll {
-    scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px));
-    scroll-padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-  }
-
-  :root[data-theme] .aw-page-content {
-    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 1.5rem;
+    padding-inline: max(var(--page-gutter), env(safe-area-inset-left, 0px))
+      max(var(--page-gutter), env(safe-area-inset-right, 0px));
   }
 }
 
@@ -603,10 +600,9 @@
 }
 
 @media (max-width: 639px) {
-  :root[data-theme] .aw-page-content {
-    padding-inline: 12px;
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 12px;
     padding-top: 14px;
-    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
 }
 

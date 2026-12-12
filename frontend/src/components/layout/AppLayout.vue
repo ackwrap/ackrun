@@ -25,7 +25,7 @@ import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 type Theme = "dark" | "light";
 const collapsed = ref(false);
 const mobileOpen = ref(false);
-const navigationTrigger = ref<HTMLButtonElement | null>(null);
+let navigationTrigger: HTMLButtonElement | null = null;
 const pageScroll = ref<HTMLElement | null>(null);
 const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
@@ -54,6 +54,11 @@ const now = ref(performance.now());
 let clockTimer: ReturnType<typeof setInterval> | undefined;
 const wideViewport = window.matchMedia("(min-width: 1024px)");
 
+function openNavigation(event: MouseEvent) {
+  navigationTrigger = event.currentTarget as HTMLButtonElement;
+  mobileOpen.value = true;
+}
+
 function closeNavigation() {
   mobileOpen.value = false;
 }
@@ -69,7 +74,7 @@ watch(
   mobileOpen,
   (open) => {
     if (open) document.getElementById("close-workspace-navigation")?.focus();
-    else navigationTrigger.value?.focus();
+    else navigationTrigger?.focus();
   },
   { flush: "post" },
 );
@@ -178,13 +183,12 @@ onBeforeUnmount(() => {
         class="aw-topbar flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
       >
         <button
-          ref="navigationTrigger"
           type="button"
           class="focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
           :aria-label="translate('打开导航')"
           aria-controls="workspace-navigation"
           :aria-expanded="mobileOpen"
-          @click="mobileOpen = true"
+          @click="openNavigation"
         >
           <Menu :size="18" aria-hidden="true" />
         </button>
@@ -254,8 +258,10 @@ onBeforeUnmount(() => {
           >
         </div>
       </header>
-      <div ref="pageScroll" class="aw-page-scroll flex-1 overflow-auto">
-        <div class="aw-page-content h-full px-4 py-5 sm:px-6 lg:px-7">
+      <div ref="pageScroll" class="min-h-0 flex-1 overflow-auto">
+        <div
+          class="aw-page-content min-h-full px-4 py-5 sm:px-6 lg:h-full lg:px-7"
+        >
           <RouterView v-slot="{ Component }"
             ><ErrorBoundary
               ><Suspense
@@ -265,7 +271,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <nav
-        class="aw-mobile-tabbar fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 lg:hidden"
+        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 lg:hidden"
         :aria-label="translate('主导航')"
       >
         <RouterLink
@@ -285,7 +291,7 @@ onBeforeUnmount(() => {
           :data-active="mobileOpen || moreTabActive"
           aria-controls="workspace-navigation"
           :aria-expanded="mobileOpen"
-          @click="mobileOpen = true"
+          @click="openNavigation"
         >
           <MoreHorizontal :size="18" aria-hidden="true" />
           <span class="max-w-full truncate">{{ translate("更多") }}</span>

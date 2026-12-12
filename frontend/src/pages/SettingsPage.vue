@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api } from "@/services/api";
 import Button from "@/components/ui/Button.vue";
@@ -35,9 +35,21 @@ const settingsLinks = [
 const message = ref(""),
   messageType = ref<"success" | "error" | "info">("success");
 const route = useRoute();
+const settingsNav = ref<HTMLElement | null>(null);
 const activeTab = computed(
   () =>
     settingsLinks.find(({ id }) => route.hash === `#${id}`)?.id ?? "general",
+);
+watch(
+  [settingsNav, activeTab],
+  ([nav]) => {
+    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+    nav.querySelector('[aria-current="location"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  },
+  { flush: "post" },
 );
 const ntpEnabled = ref(true),
   ntpServer = ref("time.apple.com"),
@@ -84,6 +96,7 @@ const input =
   <div class="space-y-4">
     <PageHeader :title="translate('设置')" />
     <nav
+      ref="settingsNav"
       class="aw-scroll-rail -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
       :aria-label="translate('设置分类')"
     >

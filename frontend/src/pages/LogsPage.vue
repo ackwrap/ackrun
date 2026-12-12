@@ -357,7 +357,9 @@ onMounted(() => void loadLogs());
             {{ logSources[tab].label }}
           </button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div
+          class="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2"
+        >
           <div
             class="aw-scroll-rail flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0"
             role="group"

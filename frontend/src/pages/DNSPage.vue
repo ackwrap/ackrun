@@ -538,7 +538,7 @@ onMounted(load);
         >
           <h3 class="font-semibold">{{ translate("DNS 服务器") }}</h3>
           <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <select v-model.number="preset" class="min-w-0 flex-1 sm:flex-none">
+            <select v-model.number="preset" class="w-full min-w-0 sm:w-auto">
               <option v-for="(x, i) in presets" :value="i">
                 {{ x[0] }}
               </option>
@@ -851,7 +851,7 @@ onMounted(load);
                 </td>
               </tr>
               <tr v-if="global.fakeip_enabled">
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
                     >{{ translate("系统") }}</span
@@ -859,15 +859,23 @@ onMounted(load);
                 </td>
                 <td
                   :data-label="translate('匹配条件')"
-                  class="aw-mobile-wide max-w-[520px] truncate"
+                  class="aw-mobile-name max-w-[520px] truncate"
                 >
                   query_type: ["A", "AAAA"]
                 </td>
-                <td :data-label="translate('DNS 服务器')">fakeip</td>
-                <td :data-label="translate('禁用缓存')">
+                <td
+                  :data-label="translate('DNS 服务器')"
+                  class="aw-mobile-inline aw-mobile-meta-a"
+                >
+                  fakeip
+                </td>
+                <td
+                  :data-label="translate('禁用缓存')"
+                  class="aw-mobile-inline aw-mobile-meta-b"
+                >
                   {{ translate("否") }}
                 </td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
                   }}</span>
