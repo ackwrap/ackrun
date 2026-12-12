@@ -9,10 +9,10 @@ installation generates a TUN configuration when first connected.
 
 One Android build produces two independently installable apps:
 
-| App | Application ID | Debug APK (relative to `mobile/`) |
+| App | Application ID | Per-ABI Debug APKs (relative to `mobile/`) |
 | --- | --- | --- |
-| Ackwrap (WebView) | `org.ackwrap.mobile` | `android/build/outputs/apk/debug/Ackwrap-WebView-debug.apk` |
-| Ackwrap Flutter (Dart) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-debug.apk` |
+| Ackwrap (WebView) | `org.ackwrap.mobile` | `android/build/outputs/apk/debug/Ackwrap-WebView-arm64-v8a-debug.apk`<br>`android/build/outputs/apk/debug/Ackwrap-WebView-x86_64-debug.apk` |
+| Ackwrap Flutter (Dart) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-arm64-v8a-debug.apk`<br>`build/app/outputs/apk/debug/Ackwrap-Flutter-x86_64-debug.apk` |
 
 The apps have separate data directories, settings, subscriptions and local
 management sessions. Android allows one active VPN per user/profile. Granting
@@ -47,8 +47,9 @@ gradle assembleDebug
 ```
 
 Use `gradle :assembleDebug` for WebView alone or `gradle :app:assembleDebug`
-for Flutter alone. Both APKs include `arm64-v8a` and `x86_64` by default.
-Use `-PackwrapArchitectures=amd64` for an
+for Flutter alone. Mobile supports only `arm64` (`arm64-v8a`) and `x64`
+(`amd64` / `x86_64`), and always packages separate per-ABI APKs (never a fat
+universal APK). Use `-PackwrapArchitectures=x64` (or `amd64`) for an
 x86_64-only emulator build, or `-PackwrapArchitectures=arm64` for an
 ARM64-only device build. `-PackwrapVersion=<version>` sets the APK and backend
 versions. Both apps require Android 10 (API 29) or later.

@@ -16,8 +16,14 @@ android {
         targetSdk rootProject.android.defaultConfig.targetSdk
         versionCode rootProject.android.defaultConfig.versionCode
         versionName rootProject.ackwrapVersionName
-        ndk.abiFilters.clear()
-        ndk.abiFilters.addAll(rootProject.ackwrapAbis)
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*rootProject.ackwrapAbis)
+            universalApk false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

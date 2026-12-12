@@ -9,22 +9,30 @@ allprojects {
     }
 }
 
-subprojects {
-    layout.buildDirectory.set(rootProject.file("../build/${project.name}"))
+def archAliases = [arm64: 'arm64', amd64: 'amd64', x64: 'amd64']
+def androidABI = [arm64: 'arm64-v8a', amd64: 'x86_64']
+def flutterPlatform = [arm64: 'android-arm64', amd64: 'android-x64']
+def requested = providers.gradleProperty('ackwrapArchitectures').getOrElse('arm64,x64')
+    .split(',', -1).collect { it.trim() }.findAll { !it.isEmpty() }
+if (requested.isEmpty() || requested.any { !archAliases.containsKey(it) }) {
+    throw new GradleException('Mobile builds only support arm64 and x64 (amd64)')
 }
+def selected = requested.collect { archAliases[it] }.unique()
 
 ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.0.0-dev')
 def python = providers.gradleProperty('python').orElse('python')
 def repository = rootDir.parentFile.parentFile
 def nativeOutput = layout.buildDirectory.dir('ackwrap')
 ext.jniOutput = layout.buildDirectory.dir('ackwrap-jni').get().asFile
-def androidABI = [arm64: 'arm64-v8a', amd64: 'x86_64']
-def selected = providers.gradleProperty('ackwrapArchitectures').getOrElse('arm64,amd64').split(',', -1).toList().unique()
-if (selected.any { !androidABI.containsKey(it) }) {
-    throw new GradleException('ackwrapArchitectures must use arm64 and/or amd64')
-}
 ext.ackwrapAbis = selected.collect { androidABI[it] }
+ext.ackwrapFlutterPlatforms = selected.collect { flutterPlatform[it] }.join(',')
 base.archivesName = 'Ackwrap-WebView'
+
+subprojects {
+    layout.buildDirectory.set(rootProject.file("../build/${project.name}"))
+    ext.set('split-per-abi', 'true')
+    ext.set('target-platform', rootProject.ackwrapFlutterPlatforms)
+}
 
 android {
     namespace 'org.ackwrap.mobile'
@@ -46,6 +54,14 @@ android {
             initWith release
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
+        }
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*ackwrapAbis)
+            universalApk false
         }
     }
     sourceSets.main.jniLibs.srcDir(jniOutput)
