@@ -5,10 +5,57 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/store"
 )
+
+func TestSubscriptionUpdateWithNewURLStartsSync(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != "fixture-agent" {
+			t.Error("expected replacement user agent")
+		}
+		_, _ = w.Write([]byte("socks5://127.0.0.1:1080#Synthetic"))
+	}))
+	defer server.Close()
+	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewSubscriptionService(db, nil)
+	if _, err := svc.Create(&model.SubscriptionRequest{Name: "missing URL"}); err == nil {
+		t.Fatal("creation must require a URL")
+	}
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{
+		Name: "before", URL: "https://example.invalid/sub", SyncMode: "daily", SyncTime: "03:30:00",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := "fixture-agent"
+	item, err := svc.Update(sub.ID, &model.SubscriptionUpdateRequest{
+		Name: "after", URL: server.URL, UserAgent: &agent,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.URL != server.URL || item.SyncMode != "off" || item.SyncTime != "" {
+		t.Fatal("explicit URL should still replace the complete configuration")
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		updated, err := db.GetSubscription(sub.ID)
+		if err != nil || updated == nil || updated.SyncStatus == "failed" {
+			t.Fatal("could not sync replacement subscription")
+		}
+		if updated.SyncStatus == "updated" && updated.NodeCount == 1 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("changing URL did not sync the new source")
+}
 
 func TestRunSyncRecoversPersistedSyncingState(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

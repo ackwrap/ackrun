@@ -33,6 +33,20 @@ type SubscriptionRequest struct {
 	SyncTimeoutSecs  int    `json:"sync_timeout_seconds,omitempty"`
 }
 
+// SubscriptionUpdateRequest allows clients with redacted subscription lists
+// to edit metadata without reading or resubmitting the source URL.
+type SubscriptionUpdateRequest struct {
+	Name             string  `json:"name" binding:"required"`
+	URL              string  `json:"url,omitempty"`
+	UserAgent        *string `json:"user_agent,omitempty"`
+	ExpireAt         *int64  `json:"expire_at,omitempty"`
+	SyncIntervalMins *int    `json:"sync_interval_minutes,omitempty"`
+	SyncMode         *string `json:"sync_mode,omitempty"`
+	SyncTime         *string `json:"sync_time,omitempty"`
+	SyncWeekday      *int    `json:"sync_weekday,omitempty"`
+	SyncTimeoutSecs  *int    `json:"sync_timeout_seconds,omitempty"`
+}
+
 type UserAgentOption struct {
 	Label       string `json:"label"`
 	Value       string `json:"value"`

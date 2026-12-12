@@ -101,6 +101,31 @@ func TestApplicationMCPManagesDraftsAndNodes(t *testing.T) {
 		call(name, map[string]any{}, false, nil)
 	}
 	call("set_general_settings", map[string]any{"auto_start_core": false}, false, nil)
+	sub, err := app.store.CreateSubscription(&model.SubscriptionRequest{
+		Name: "before", URL: "https://example.invalid/fixture", UserAgent: "fixture",
+		SyncMode: "daily", SyncTime: "01:30:00", SyncTimeoutSecs: 75, ExpireAt: 123456789,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var subscriptions []model.Subscription
+	call("list_subscriptions", map[string]any{}, false, &subscriptions)
+	if len(subscriptions) != 1 || subscriptions[0].ID != sub.ID || subscriptions[0].URL != "" {
+		t.Fatal("expected a redacted subscription")
+	}
+	call("update_subscription", map[string]any{
+		"id": subscriptions[0].ID, "config": map[string]any{"name": "after", "expire_at": 0},
+	}, false, nil)
+	updated, err := app.store.GetSubscription(sub.ID)
+	if err != nil || updated == nil || updated.Name != "after" || updated.URL != sub.URL ||
+		updated.ExpireAt != 0 || updated.UserAgent != sub.UserAgent || updated.SyncMode != sub.SyncMode ||
+		updated.SyncTime != sub.SyncTime || updated.SyncTimeoutSecs != sub.SyncTimeoutSecs {
+		t.Fatal("metadata edit changed source or schedule, or failed to clear expiry")
+	}
+	call("update_subscription", map[string]any{
+		"id": sub.ID, "config": map[string]any{"name": "invalid", "url": "invalid"},
+	}, true, nil)
+	call("delete_subscription", map[string]any{"id": sub.ID}, false, nil)
 	var preview model.NodeImportPreviewResponse
 	fixture := model.NodeImportRequest{Content: "trojan://synthetic-password@192.0.2.1:443?security=tls&sni=example.invalid#香港测试"}
 	call("preview_node_import", fixture, false, &preview)

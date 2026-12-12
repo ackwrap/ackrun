@@ -51,7 +51,7 @@ func (h *SubscriptionHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var req model.SubscriptionRequest
+	var req model.SubscriptionUpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "SUBSCRIPTION_INVALID", Message: err.Error()}})
 		return

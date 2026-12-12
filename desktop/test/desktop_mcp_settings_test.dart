@@ -540,7 +540,8 @@ void main() {
   testWidgets('changing access mode and tool profile sends policy fields', (
     tester,
   ) async {
-    final fixture = _Fixture()..settings = _on;
+    final fixture = _Fixture()
+      ..settings = {..._on, 'access_mode': 'full', 'tool_profile': 'full'};
     await _open(tester, fixture);
     await _tap(tester, 'mcp-access-read_only');
     await _tap(tester, 'mcp-profile-compact');
@@ -553,6 +554,18 @@ void main() {
         'tool_profile': 'compact',
       },
     ]);
+  });
+
+  testWidgets('older MCP responses without policy use WebUI defaults', (
+    tester,
+  ) async {
+    await _open(tester, _Fixture()..settings = _on, width: 600);
+    for (final button in ['mcp-access-read_only', 'mcp-profile-compact']) {
+      expect(
+        tester.widget<AckwrapActionButton>(_key(button)).variant,
+        AckwrapButtonVariant.primary,
+      );
+    }
   });
 
   testWidgets(

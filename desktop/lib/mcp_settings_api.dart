@@ -32,7 +32,7 @@ enum McpAccessMode {
   final String wire;
 
   static McpAccessMode? parse(Object? wire) => switch (wire) {
-    null || '' => full,
+    null || '' => readOnly,
     final String s => values.where((m) => m.wire == s).firstOrNull,
     _ => null,
   };
@@ -46,7 +46,7 @@ enum McpToolProfile {
   final String wire;
 
   static McpToolProfile? parse(Object? wire) => switch (wire) {
-    null || '' => full,
+    null || '' => compact,
     final String s => values.where((p) => p.wire == s).firstOrNull,
     _ => null,
   };

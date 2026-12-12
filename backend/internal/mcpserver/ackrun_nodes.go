@@ -14,7 +14,7 @@ func registerNodeTools(s *mcp.Server, api *apiExecutor) {
 	fixedTool(s, api, "list_subscriptions", "Lists subscriptions, nodes, quantities and synchronised results; subscription links are sensitive data.", http.MethodGet, "/subscriptions")
 	fixedTool(s, api, "list_subscription_user_agents", "List supported subscriptions", http.MethodGet, "/subscriptions/user-agents")
 	bodyTool[model.SubscriptionRequest](s, api, "create_subscription", "Add new subscriptions and step-syncs, and automatically create nodes by geographical location after completion.", http.MethodPost, "/subscriptions")
-	updateTool[model.SubscriptionRequest](s, api, "update_subscription", "Modify Subscriptions, URL changes with a step synchronisation.", "/subscriptions/:id")
+	putConfigTool[model.SubscriptionUpdateRequest](s, api, "update_subscription", "Omit url to preserve the redacted source and unspecified metadata. With url, send the full configuration. A changed URL triggers sync.", "/subscriptions/:id")
 	idTool(s, api, "delete_subscription", "Delete Subscriptions and Associated Nodes.", http.MethodDelete, "/subscriptions/:id")
 	idTool(s, api, "sync_subscription", "Synchronise Subscriptions; returns the Subscriptions are started without synchronizing finished; search results are used with list_subscriptions.", http.MethodPost, "/subscriptions/:id/sync")
 	fixedTool(s, api, "sync_all_subscriptions", "Sync all external subscriptions, skip local manual nodes.", http.MethodPost, "/subscriptions/sync")

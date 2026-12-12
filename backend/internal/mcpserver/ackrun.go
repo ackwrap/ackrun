@@ -343,7 +343,11 @@ func idTool(server *mcp.Server, api *apiExecutor, name, description, method, pat
 }
 
 func updateTool[Body any](server *mcp.Server, api *apiExecutor, name, description, path string) {
-	addAPITool(server, api, name, description+"Complete update, first read the current configuration and keep the remaining fields.", http.MethodPut, false, func(input struct {
+	putConfigTool[Body](server, api, name, description+" Complete update, first read the current configuration and keep the remaining fields.", path)
+}
+
+func putConfigTool[Body any](server *mcp.Server, api *apiExecutor, name, description, path string) {
+	addAPITool(server, api, name, description, http.MethodPut, false, func(input struct {
 		ID     int64 `json:"id"`
 		Config Body  `json:"config"`
 	}) (apiCall, error) {
