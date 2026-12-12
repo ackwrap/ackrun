@@ -451,4 +451,71 @@ void main() {
         .toSet();
     expect(providers, hasLength(1));
   });
+
+  testWidgets(
+    'mobile dialogs auto-focus the first writable field and request IME while compact keeps focusClose',
+    (tester) async {
+      final mobileNode = FocusNode();
+      final desktopNode = FocusNode();
+      addTearDown(mobileNode.dispose);
+      addTearDown(desktopNode.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.mobile),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: OutlinedButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AckwrapDialog(
+                    focusClose: true,
+                    title: const Text('添加订阅'),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(focusNode: mobileNode),
+                        const TextField(),
+                      ],
+                    ),
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(mobileNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.compact),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: OutlinedButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AckwrapDialog(
+                    focusClose: true,
+                    title: const Text('添加订阅'),
+                    content: TextField(focusNode: desktopNode),
+                  ),
+                ),
+                child: const Text('桌面打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('桌面打开'));
+      await tester.pumpAndSettle();
+      expect(desktopNode.hasFocus, isFalse);
+    },
+  );
 }

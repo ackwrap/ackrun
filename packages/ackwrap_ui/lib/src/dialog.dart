@@ -105,7 +105,7 @@ class AckwrapDialog extends StatelessWidget {
                           tooltip: MaterialLocalizations.of(
                             context,
                           ).closeButtonTooltip,
-                          autofocus: focusClose,
+                          autofocus: !t.mobile && focusClose,
                           onPressed: () => Navigator.of(context).maybePop(),
                           style: ButtonStyle(
                             minimumSize: WidgetStatePropertyAll(
@@ -141,13 +141,20 @@ class AckwrapDialog extends StatelessWidget {
               Divider(height: 1, color: t.line),
               Flexible(
                 child: reserveScrollbarSpace
-                    ? _DialogScrollBody(padding: padding, content: content)
+                    ? _DialogScrollBody(
+                        padding: padding,
+                        content: t.mobile
+                            ? _MobileDialogInputFocus(child: content)
+                            : content,
+                      )
                     : SingleChildScrollView(
                         primary: false,
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: padding,
-                        child: content,
+                        child: t.mobile
+                            ? _MobileDialogInputFocus(child: content)
+                            : content,
                       ),
               ),
               if (actions.isNotEmpty) ...[
@@ -224,4 +231,101 @@ class _DialogScrollBodyState extends State<_DialogScrollBody> {
           ),
         ),
       );
+}
+
+class _MobileDialogInputFocus extends StatefulWidget {
+  const _MobileDialogInputFocus({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_MobileDialogInputFocus> createState() =>
+      _MobileDialogInputFocusState();
+}
+
+class _MobileDialogInputFocusState extends State<_MobileDialogInputFocus> {
+  bool _focused = false;
+  bool _userInteracted = false;
+  bool _scheduled = false;
+  Animation<double>? _routeAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleFocus();
+  }
+
+  @override
+  void didUpdateWidget(_MobileDialogInputFocus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focused && !_userInteracted) {
+      _scheduleFocus();
+    }
+  }
+
+  @override
+  void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteStatus);
+    super.dispose();
+  }
+
+  void _scheduleFocus() {
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted || _focused || _userInteracted) return;
+      _focusFirstEditable();
+    });
+  }
+
+  void _onRouteStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _routeAnimation?.removeStatusListener(_onRouteStatus);
+    _routeAnimation = null;
+    if (!mounted || _userInteracted) return;
+    final editable = _findFirstWritableEditable(context);
+    if (editable != null && editable.widget.focusNode.hasFocus) {
+      editable.requestKeyboard();
+    }
+  }
+
+  void _focusFirstEditable() {
+    final editable = _findFirstWritableEditable(context);
+    if (editable == null) return;
+    _focused = true;
+    editable.requestKeyboard();
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation != null && !animation.isCompleted) {
+      _routeAnimation?.removeStatusListener(_onRouteStatus);
+      _routeAnimation = animation..addStatusListener(_onRouteStatus);
+    }
+  }
+
+  EditableTextState? _findFirstWritableEditable(BuildContext root) {
+    EditableTextState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        final state = element.state as EditableTextState;
+        if (state.mounted &&
+            !state.widget.readOnly &&
+            state.widget.focusNode.canRequestFocus) {
+          found = state;
+          return;
+        }
+      }
+      element.visitChildren(visit);
+    }
+
+    (root as Element).visitChildren(visit);
+    return found;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) => _userInteracted = true,
+    child: widget.child,
+  );
 }

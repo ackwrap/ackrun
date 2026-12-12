@@ -578,6 +578,38 @@ class _SourceNodesState extends State<SourceNodes> {
   }
 
   Widget _buildList(List<DesktopNode> items) {
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
+      ),
+      child: Center(
+        child: Text(
+          _loading
+              ? strings.readingNode
+              : _readFailed
+              ? strings.untiedResults
+              : _filters.isNotEmpty || _keyword.isNotEmpty
+              ? strings.noMatchingNodeWasFound
+              : strings.noNodesAvailable,
+        ),
+      ),
+    );
+    if (SystemVpnScope.maybeOf(context) != null) {
+      return _MobileNodeTable(
+        key: ValueKey(('mobile-node-table', _listRevision, _offset)),
+        items: items,
+        selected: _selected,
+        testing: _testing,
+        pageSelection: _pageSelection,
+        onTogglePage: _canSelect ? (_) => _togglePage() : null,
+        onToggleNode: _canChange ? _toggleNode : null,
+        onEnabled: _canChange ? _setEnabled : null,
+        onPreferred: _canChange ? _setPreferred : null,
+        onProbe: _canChange ? (node) => _probe([node]) : null,
+        onDetails: _listActive ? _openNode : null,
+        empty: empty,
+      );
+    }
     _NodeRow row(int index) {
       final node = items[index];
       return _NodeRow(
@@ -634,22 +666,7 @@ class _SourceNodesState extends State<SourceNodes> {
       ],
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
-      empty: Padding(
-        padding: EdgeInsets.symmetric(
-          vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
-        ),
-        child: Center(
-          child: Text(
-            _loading
-                ? strings.readingNode
-                : _readFailed
-                ? strings.untiedResults
-                : _filters.isNotEmpty || _keyword.isNotEmpty
-                ? strings.noMatchingNodeWasFound
-                : strings.noNodesAvailable,
-          ),
-        ),
-      ),
+      empty: empty,
     );
   }
 

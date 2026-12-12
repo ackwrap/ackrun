@@ -82,12 +82,14 @@ class AckwrapFormColumns extends StatelessWidget {
         final int count;
         if (t.mobile) {
           final targetCols = math.min(columns, 2);
+          final effectiveMinWidth =
+              minColumnWidth <= 200 && minViewportWidth <= 640
+              ? math.min(minColumnWidth, 136.0)
+              : minColumnWidth;
           final canSplit =
               columns >= 2 &&
               constraints.maxWidth >=
-                  MediaQuery.textScalerOf(
-                            context,
-                          ).scale(math.min(minColumnWidth, 140.0)) *
+                  MediaQuery.textScalerOf(context).scale(effectiveMinWidth) *
                           targetCols +
                       colGap * (targetCols - 1);
           count = canSplit ? targetCols : 1;

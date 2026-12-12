@@ -325,3 +325,438 @@ class _NodeRowActionState extends State<_NodeRowAction> {
     );
   }
 }
+
+class _MobileNodeTable extends StatefulWidget {
+  const _MobileNodeTable({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.testing,
+    required this.pageSelection,
+    required this.onTogglePage,
+    required this.onToggleNode,
+    required this.onEnabled,
+    required this.onPreferred,
+    required this.onProbe,
+    required this.onDetails,
+    required this.empty,
+  });
+
+  final List<DesktopNode> items;
+  final Set<String> selected;
+  final Set<String> testing;
+  final bool? pageSelection;
+  final ValueChanged<bool?>? onTogglePage;
+  final ValueChanged<DesktopNode>? onToggleNode;
+  final ValueChanged<DesktopNode>? onEnabled;
+  final ValueChanged<DesktopNode>? onPreferred;
+  final ValueChanged<DesktopNode>? onProbe;
+  final void Function(DesktopNode node, _NodeView view)? onDetails;
+  final Widget empty;
+
+  @override
+  State<_MobileNodeTable> createState() => _MobileNodeTableState();
+}
+
+class _MobileNodeTableState extends State<_MobileNodeTable> {
+  static const _checkColWidth = 34.0;
+  static const _delayColWidth = 58.0;
+  static const _actionColWidth = 64.0;
+
+  DesktopNode? _expanded;
+
+  @override
+  void didUpdateWidget(_MobileNodeTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_expanded != null &&
+        !widget.items.any((item) => item.uid == _expanded!.uid)) {
+      _expanded = null;
+    }
+  }
+
+  void _toggleRow(DesktopNode node) {
+    setState(() {
+      _expanded = _expanded?.uid == node.uid ? null : node;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final zh = desktopLocale.languageCode == 'zh';
+    final headStyle = theme.textTheme.labelSmall?.copyWith(
+      color: t.secondary,
+      fontSize: 11.5,
+      fontWeight: FontWeight.w600,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(t.radiusMedium),
+        border: Border.all(color: t.line),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(t.radiusMedium),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ColoredBox(
+              color: t.inset,
+              child: SizedBox(
+                height: 34,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: _checkColWidth,
+                      child: Center(
+                        child: _NodeCheckbox(
+                          caption: strings.selectCurrentPage,
+                          checked: widget.pageSelection,
+                          onChanged: widget.items.isEmpty
+                              ? null
+                              : widget.onTogglePage,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          zh ? '节点' : 'Nodes',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: headStyle,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: _delayColWidth,
+                      child: Text(
+                        strings.delay,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: headStyle,
+                      ),
+                    ),
+                    SizedBox(
+                      width: _actionColWidth,
+                      child: Text(
+                        strings.operation,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: headStyle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Divider(height: 1, color: t.line),
+            if (widget.items.isEmpty)
+              widget.empty
+            else
+              for (final (index, node) in widget.items.indexed) ...[
+                if (index > 0) Divider(height: 1, color: t.line),
+                _buildRow(context, node, zh: zh),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(
+    BuildContext context,
+    DesktopNode node, {
+    required bool zh,
+  }) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final isSelected = widget.selected.contains(node.uid);
+    final isTesting = widget.testing.contains(node.uid);
+    final isExpanded = _expanded?.uid == node.uid;
+    final status = _nodeStatus(node);
+    final unavailable = status == 'unavailable';
+    final name = _nodeName(node);
+    final latencyText = isTesting
+        ? strings.speeding
+        : node.latencyMs != null && node.latencyMs! > 0
+        ? '${node.latencyMs} ms'
+        : unavailable
+        ? (zh ? '失败' : 'Fail')
+        : (zh ? '测速' : 'Ping');
+    final latencyColor = isTesting
+        ? t.secondary
+        : unavailable
+        ? t.error
+        : (node.latencyMs != null &&
+                  node.latencyMs! > 0 &&
+                  node.latencyMs! < 250)
+        ? t.success
+        : t.accent;
+
+    return Column(
+      key: ObjectKey(node),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ColoredBox(
+          color: isSelected
+              ? t.amberSoft.withValues(alpha: t.dark ? .14 : .28)
+              : Colors.transparent,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: _checkColWidth,
+                  child: Center(
+                    child: _NodeCheckbox(
+                      caption: strings.selection2(name),
+                      checked: isSelected,
+                      onChanged: widget.onToggleNode == null
+                          ? null
+                          : (_) => widget.onToggleNode!(node),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _toggleRow(node),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 1.5,
+                        children: [
+                          AckwrapFlagText(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: node.enabled ? t.text : t.tertiary,
+                              height: 1.25,
+                            ),
+                          ),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (!node.enabled)
+                                  TextSpan(
+                                    text: '${strings.disableAction} · ',
+                                    style: TextStyle(color: t.error),
+                                  ),
+                                TextSpan(
+                                  text:
+                                      '${_nodeProtocol(node)} · ${_nodeSource(node)}',
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11,
+                              color: t.secondary,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: _delayColWidth,
+                  child: Semantics(
+                    button: true,
+                    enabled: !isTesting && widget.onProbe != null,
+                    label: '${_SourceNodesState._probeLabel} $name',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: isTesting || widget.onProbe == null
+                          ? null
+                          : () => widget.onProbe!(node),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 2,
+                        ),
+                        child: Text(
+                          latencyText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: latencyColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: _actionColWidth,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Semantics(
+                        button: true,
+                        toggled: node.preferred,
+                        label: node.preferred
+                            ? strings.undoPriority
+                            : strings.setPriority,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onPreferred == null
+                              ? null
+                              : () => widget.onPreferred!(node),
+                          child: SizedBox(
+                            width: 30,
+                            height: 38,
+                            child: Icon(
+                              node.preferred
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              size: 17,
+                              color: node.preferred ? t.accent : t.tertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        expanded: isExpanded,
+                        label: strings.details,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _toggleRow(node),
+                          child: SizedBox(
+                            width: 30,
+                            height: 38,
+                            child: Icon(
+                              isExpanded
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: isExpanded ? t.text : t.secondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (isExpanded) ...[
+          Divider(height: 1, color: t.line),
+          ColoredBox(
+            color: t.inset,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  AckwrapFlagText(
+                    name,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: t.text,
+                    ),
+                  ),
+                  Text(
+                    '${_nodeProtocol(node)} · ${strings.hidden} · $status',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: t.secondary,
+                    ),
+                  ),
+                  Text(
+                    '${strings.subscriptions5}：${_nodeSource(node)} · UID：${_shortUid(node)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: t.secondary,
+                    ),
+                  ),
+                  Text(
+                    '${strings.updateTime} · ${_nodeUpdated(node)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: t.tertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _mobileDetailChip(
+                        context,
+                        icon: Icons.power_settings_new_rounded,
+                        label: node.enabled
+                            ? strings.disableAction
+                            : strings.enable,
+                        onPressed: widget.onEnabled == null
+                            ? null
+                            : () => widget.onEnabled!(node),
+                      ),
+                      for (final (kind, label, icon, _)
+                          in _NodeRow._actionLabels)
+                        _mobileDetailChip(
+                          context,
+                          icon: icon,
+                          label: label,
+                          onPressed: widget.onDetails == null
+                              ? null
+                              : () => widget.onDetails!(node, kind),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _mobileDetailChip(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) => OutlinedButton(
+    onPressed: onPressed,
+    style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table).copyWith(
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      ),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Icon(icon, size: 13),
+        Text(label, style: const TextStyle(fontSize: 11.5)),
+      ],
+    ),
+  );
+}

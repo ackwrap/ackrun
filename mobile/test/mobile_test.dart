@@ -111,7 +111,22 @@ class _Api extends Fake
   @override
   WorkspaceRequest get workspaceRequest =>
       (method, path, {query, body}) async => switch (path.join('/')) {
-        'nodes' => <String, Object?>{'items': <Object?>[], 'total': 0},
+        'nodes' => <String, Object?>{
+          'items': <Object?>[
+            <String, Object?>{
+              'uid': 'node-alpha-000001',
+              'name': 'HK Edge 01',
+              'type': 'vless',
+              'subscription_id': 1,
+              'subscription_name': 'Alpha',
+              'latency_ms': 42,
+              'status': 'available',
+              'enabled': true,
+              'preferred': true,
+            },
+          ],
+          'total': 1,
+        },
         'nodes/facets' => <String, Object?>{
           'total': 0,
           'types': <Object?>[],
@@ -289,6 +304,12 @@ void main() {
       final sources = find.byType(SourcesPage);
       expect(sources, findsOneWidget);
       expect(tester.widget<SourcesPage>(sources).showNodes, isTrue);
+      expect(find.text('HK Edge 01'), findsOneWidget);
+      expect(find.text('42 ms'), findsOneWidget);
+      expect(find.text('vless · Alpha'), findsOneWidget);
+      await tester.tap(find.text('HK Edge 01'));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.routeTracking), findsOneWidget);
 
       await tab(4);
       for (final page in [
@@ -345,8 +366,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<SourcesPage>(sources).showNodes, isFalse);
 
+      await tester.tap(find.byTooltip(strings.addSubscription));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subscription-dialog-panel')),
+        findsOneWidget,
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('subscription-dialog-panel'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
       await tab(0);
       expect(find.byType(OverviewPage), findsOneWidget);
+      await tester.tap(find.byTooltip(strings.moreCoreActions));
+      await tester.pumpAndSettle();
+      for (final item in [
+        strings.startCore,
+        strings.restartCore,
+        strings.reloadConfiguration,
+        strings.rebootOnSchedule,
+        strings.checkForUpdates,
+        strings.mixedAuthentication,
+      ]) {
+        expect(find.text(item), findsOneWidget);
+      }
+      Navigator.of(tester.element(find.byType(OverviewPage))).pop();
+      await tester.pumpAndSettle();
 
       await tab(2);
       expect(find.byType(RoutingPage), findsOneWidget);

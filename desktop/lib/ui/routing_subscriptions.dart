@@ -484,7 +484,7 @@ class _RoutingSubscriptionsSectionState
               ],
             ),
             menuLabel: strings.ruleSubscription2,
-            compactWidth: 310,
+            compactWidth: SystemVpnScope.maybeOf(context) != null ? 540 : 310,
             actions: [
               (strings.newSubscription, Icons.add, _canWrite ? _edit : null),
               (
