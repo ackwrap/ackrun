@@ -2433,5 +2433,144 @@
   "quickRuleSavedApplied": "规则「{name}」已保存并写入配置。",
   "quickRuleSavedDraft": "规则「{name}」已保存为草稿，生成并重载配置后生效。",
   "quickRuleEnterName": "请输入规则名称。",
-  "quickRuleEnterValue": "请输入匹配值。"
+  "quickRuleEnterValue": "请输入匹配值。",
+  "mcpAccessModeLabel": "权限档位",
+  "mcpAccessReadOnly": "只读排障",
+  "mcpAccessControl": "日常控制",
+  "mcpAccessFull": "完整管理",
+  "mcpAccessReadOnlyHint": "仅开放状态查询与 ackrun_diagnose 诊断，拦截所有写操作",
+  "mcpAccessControlHint": "允许开关核心、切节点与草稿规则，屏蔽删订阅与导出密钥",
+  "mcpAccessFullHint": "开放全部 MCP 管理与导出工具",
+  "mcpToolProfileLabel": "工具视图",
+  "mcpProfileCompact": "精简高内聚（推荐）",
+  "mcpProfileFull": "全量明细",
+  "mcpProfileCompactHint": "收敛为 6～10 个聚合工具，节省约 85% 上下文开销",
+  "mcpProfileFullHint": "暴露全部细粒度 REST 映射工具",
+  "mcpFormatGeneric": "通用 JSON",
+  "mcpLocalStatusConfigured": "已写入该客户端配置",
+  "mcpLocalStatusNotConfigured": "配置文件存在，尚未接入",
+  "mcpLocalStatusFileMissing": "尚未创建配置文件（写入时自动创建）",
+  "mcpInstallToClient": "一键写入本地配置",
+  "mcpRemoveFromClient": "从客户端移除",
+  "mcpInstallNeedIssuedToken": "请先生成或更换 Token 后再一键写入，避免写入占位符",
+  "mcpInstallSucceeded": "已写入 {client} 本地配置（原文件已备份）",
+  "@mcpInstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpUninstallSucceeded": "已从 {client} 本地配置移除",
+  "@mcpUninstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpLocalWriteFailed": "读写本地客户端配置文件失败",
+  "mcpQuickPrompts": "常用排障 Prompt",
+  "mcpPromptDiagnoseLabel": "一键全面诊断",
+  "mcpPromptDiagnoseText": "调用 ackrun_diagnose 检查当前核心运行、TUN/DNS 防漏状态与最近报错，并给出排查结论。",
+  "mcpPromptSwitchLabel": "优选低延迟节点",
+  "mcpPromptSwitchText": "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。",
+  "aiWorkbenchPage": "AI 工具台",
+  "aiTabUsage": "本地用量账本",
+  "aiTabProfiles": "API Profile 切换",
+  "aiWindowToday": "今日",
+  "aiWindow7Days": "近 7 天",
+  "aiWindow30Days": "近 30 天",
+  "aiRefreshScan": "刷新扫描",
+  "aiPrivacyNotice": "仅在本地只读统计 Claude Code、Codex 与 Antigravity 日志中的 Token 数字，绝不读取或保存对话正文与密钥。",
+  "aiMetricTurns": "请求轮次",
+  "aiMetricScannedFiles": "扫描 {count} 个会话文件",
+  "@aiMetricScannedFiles": {
+    "placeholders": {
+      "count": {}
+    }
+  },
+  "aiMetricTotalTokens": "总 Token 用量",
+  "aiMetricInputOutput": "输入 {input} · 输出 {output}",
+  "@aiMetricInputOutput": {
+    "placeholders": {
+      "input": {},
+      "output": {}
+    }
+  },
+  "aiMetricCacheHit": "缓存命中率",
+  "aiMetricCacheRead": "缓存读取 {tokens}",
+  "@aiMetricCacheRead": {
+    "placeholders": {
+      "tokens": {}
+    }
+  },
+  "aiMetricOfficialCost": "官方等值估算",
+  "aiMetricOfficialCostHint": "按公开 API 单价折算（仅供参考）",
+  "aiContextAlertsTitle": "长上下文省钱预警",
+  "aiContextAlertsDesc": "标记单轮上下文超过 120k（预警）或 200k（高倍率区间）的会话，提醒及时 /compact 或新开会话。",
+  "aiContextAlertsHealthy": "当前时间窗内未发现单轮超过 120k Token 的长上下文会话。",
+  "aiContextCritical": "超 200k · 建议立即 /compact",
+  "aiContextWarning": "超 120k · 关注上下文膨胀",
+  "aiContextPeakLabel": "峰值上下文 {peak} · {turns} 轮 · 约 {cost}",
+  "@aiContextPeakLabel": {
+    "placeholders": {
+      "peak": {},
+      "turns": {},
+      "cost": {}
+    }
+  },
+  "aiByClientTitle": "按客户端汇总",
+  "aiByClientDesc": "本机各 AI 编码工具的请求轮次、缓存效率与官方等值用量。",
+  "aiByModelTitle": "按模型明细",
+  "aiByModelDesc": "按模型聚合未缓存输入、缓存读取与输出 Token。",
+  "aiNoUsageFound": "当前时间窗内未扫描到本机 AI 编码工具用量记录。",
+  "aiUsageRowSummary": "{turns} 轮 · 输入 {input} · 缓存读 {cache} · 输出 {output} · 命中 {hit}%",
+  "@aiUsageRowSummary": {
+    "placeholders": {
+      "turns": {},
+      "input": {},
+      "cache": {},
+      "output": {},
+      "hit": {}
+    }
+  },
+  "aiCliStatusTitle": "本机 CLI 当前配置观测",
+  "aiCliStatusDesc": "首次切换前自动留存初始基线备份，保留官方 OAuth 登录凭据，随时可一键还原。",
+  "aiCliOfficialDefault": "官方默认 / 账号登录态",
+  "aiCliOAuthPreserved": "已检测到官方登录态（切换时自动保留）",
+  "aiCliRestoreBaseline": "恢复初始基线",
+  "aiCliRestored": "已恢复 {cli} 初始配置基线",
+  "@aiCliRestored": {
+    "placeholders": {
+      "cli": {}
+    }
+  },
+  "aiProfilesTitle": "API Profile 档案库",
+  "aiProfilesDesc": "管理官方账号态、官方 API 与中转站配置，支持连通校验、脱敏 Diff 预览与原子写入。",
+  "aiProfileAdd": "新建 Profile",
+  "aiProfileEdit": "编辑 Profile",
+  "aiProfileEmpty": "暂未创建 API Profile，点击右上角即可添加官方或中转配置。",
+  "aiProfileName": "档案名称",
+  "aiProfileTargetCli": "目标客户端",
+  "aiProfileModeLabel": "配置模式",
+  "aiProfileModeOfficial": "官方账号态（清除 API 覆盖）",
+  "aiProfileModeEndpoint": "API Key / 中转网关",
+  "aiProfileBaseUrl": "Base URL（留空使用官方默认地址）",
+  "aiProfileApiKey": "API Key",
+  "aiProfileDefaultModel": "默认模型（可选）",
+  "aiProfileMultiplier": "价格倍率（例如 1.0 或 0.5）",
+  "aiProfileTest": "测试连通",
+  "aiProfilePreviewApply": "预览并切换",
+  "aiProfileActiveBadge": "当前激活",
+  "aiProfileDiffTitle": "配置变更脱敏预览",
+  "aiProfileDiffBefore": "变更前（已脱敏）",
+  "aiProfileDiffAfter": "变更后（已脱敏）",
+  "aiProfileConfirmApply": "备份并原子写入",
+  "aiProfileApplied": "已切换 {cli} 至档案「{name}」",
+  "@aiProfileApplied": {
+    "placeholders": {
+      "cli": {},
+      "name": {}
+    }
+  },
+  "aiProfileSaved": "Profile 已保存",
+  "aiProfileDeleted": "Profile 已删除",
+  "aiProfileInvalidInput": "请填写档案名称，且 API 模式下必须提供有效密钥与倍率"
 }

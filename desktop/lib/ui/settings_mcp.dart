@@ -6,11 +6,13 @@ class McpSettingsPane extends StatefulWidget {
     required this.api,
     required this.endpoint,
     this.service = McpService.ackrun,
+    this.installer = const McpClientInstaller(),
   });
 
   final DesktopSettingsApi? api;
   final Uri? endpoint;
   final McpService service;
+  final McpClientInstaller installer;
 
   @override
   State<McpSettingsPane> createState() => _McpPaneState();
@@ -26,6 +28,11 @@ class _McpPaneState extends State<McpSettingsPane> {
   McpSettings? _saved;
   String? _error, _addressError, _localNameError;
   var _enabled = false;
+  var _accessMode = McpAccessMode.full;
+  var _toolProfile = McpToolProfile.full;
+  var _clientFormat = McpClientFormat.generic;
+  McpLocalClientStatus? _localClientStatus;
+  var _localWriting = false;
   var _localEnabled = false;
   var _visible = false;
   var _reading = false;
@@ -92,10 +99,13 @@ class _McpPaneState extends State<McpSettingsPane> {
         _error = strings.readMcpSettingsFailed;
       } else {
         _enabled = settings.enabled;
+        _accessMode = settings.accessMode;
+        _toolProfile = settings.toolProfile;
         _readLocal(settings.local);
         _address.text = endpoint
             .replace(path: settings.endpointPath)
             .toString();
+        unawaited(_refreshLocalStatus());
       }
     });
   }
@@ -177,12 +187,20 @@ class _McpPaneState extends State<McpSettingsPane> {
         enabled: enabled,
         generateToken: generate,
         service: widget.service,
+        accessMode: !_ssh && _accessMode != baseline.accessMode
+            ? _accessMode
+            : null,
+        toolProfile: !_ssh && _toolProfile != baseline.toolProfile
+            ? _toolProfile
+            : null,
         local: local,
       );
       if (!mounted) return;
       setState(() {
         _saved = result.settings;
         _enabled = result.settings.enabled;
+        _accessMode = result.settings.accessMode;
+        _toolProfile = result.settings.toolProfile;
         _readLocal(result.settings.local);
         if (result.issuedToken case final token?) {
           _issued.text = token;
@@ -242,10 +260,124 @@ class _McpPaneState extends State<McpSettingsPane> {
                 endpoint.toString(),
                 _issued.text.isEmpty ? _mcpTokenPlaceholder : _issued.text,
                 service: widget.service,
+                format: _clientFormat,
               )
             : endpoint.toString(),
       ),
     );
+  }
+
+  Future<void> _refreshLocalStatus() async {
+    if (!_clientFormat.supportsLocalInstall) {
+      if (mounted && _localClientStatus != null) {
+        setState(() => _localClientStatus = null);
+      }
+      return;
+    }
+    final format = _clientFormat;
+    final status = await widget.installer.inspect(
+      format,
+      widget.service.clientName,
+    );
+    if (!mounted || _clientFormat != format) return;
+    setState(() => _localClientStatus = status);
+  }
+
+  void _selectClientFormat(McpClientFormat format) {
+    if (_clientFormat == format) return;
+    setState(() {
+      _clientFormat = format;
+      _localClientStatus = null;
+    });
+    unawaited(_refreshLocalStatus());
+  }
+
+  Future<void> _installLocalClient() async {
+    final saved = _saved;
+    if (!_canEdit ||
+        _localWriting ||
+        saved == null ||
+        !saved.enabled ||
+        !_clientFormat.supportsLocalInstall) {
+      return;
+    }
+    if (_issued.text.isEmpty) {
+      AckwrapToastHost.show(
+        context,
+        strings.mcpInstallNeedIssuedToken,
+        kind: AckwrapToastKind.error,
+      );
+      return;
+    }
+    final endpoint = _exportAddress;
+    if (endpoint == null) {
+      setState(
+        () => _addressError = strings.enterHttpSAddressForYour(
+          widget.service.path.toString(),
+        ),
+      );
+      return;
+    }
+    final target = _clientFormat;
+    setState(() => _localWriting = true);
+    try {
+      await widget.installer.install(
+        format: target,
+        clientName: widget.service.clientName,
+        address: endpoint.toString(),
+        token: _issued.text,
+      );
+      await _refreshLocalStatus();
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.mcpInstallSucceeded(target.displayLabel),
+          kind: AckwrapToastKind.success,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.mcpLocalWriteFailed,
+          kind: AckwrapToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _localWriting = false);
+    }
+  }
+
+  Future<void> _uninstallLocalClient() async {
+    if (!_canEdit || _localWriting || !_clientFormat.supportsLocalInstall) {
+      return;
+    }
+    final target = _clientFormat;
+    setState(() => _localWriting = true);
+    try {
+      await widget.installer.uninstall(
+        format: target,
+        clientName: widget.service.clientName,
+      );
+      await _refreshLocalStatus();
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.mcpUninstallSucceeded(target.displayLabel),
+          kind: AckwrapToastKind.success,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.mcpLocalWriteFailed,
+          kind: AckwrapToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _localWriting = false);
+    }
   }
 
   @override
@@ -390,6 +522,16 @@ class _McpPaneState extends State<McpSettingsPane> {
                       ),
                     ),
                 ],
+                if (!_ssh)
+                  _McpPolicyControls(
+                    accessMode: _accessMode,
+                    toolProfile: _toolProfile,
+                    enabled: _canEdit,
+                    onAccessChanged: (mode) =>
+                        setState(() => _accessMode = mode),
+                    onProfileChanged: (profile) =>
+                        setState(() => _toolProfile = profile),
+                  ),
                 Wrap(
                   key: const ValueKey('mcp-controls'),
                   spacing: 12,
@@ -511,7 +653,19 @@ class _McpPaneState extends State<McpSettingsPane> {
                     _exportAddress?.toString() ?? '',
                     _mcpTokenPlaceholder,
                     service: widget.service,
+                    format: _clientFormat,
                   ),
+                  format: _clientFormat,
+                  onFormatChanged: _selectClientFormat,
+                  localStatus: _localClientStatus,
+                  serviceEnabled: saved.enabled,
+                  hasIssuedToken: hasIssued,
+                  writingLocal: _localWriting,
+                  canEdit: _canEdit,
+                  onInstallLocal: _installLocalClient,
+                  onUninstallLocal: _uninstallLocalClient,
+                  showPrompts: !_ssh,
+                  onCopyPrompt: _copy,
                 ),
               ],
             ),

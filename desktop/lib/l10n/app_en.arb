@@ -3966,5 +3966,144 @@
     }
   },
   "quickRuleEnterName": "Please enter a rule name.",
-  "quickRuleEnterValue": "Please enter a match value."
+  "quickRuleEnterValue": "Please enter a match value.",
+  "mcpAccessModeLabel": "Access Mode",
+  "mcpAccessReadOnly": "Read-Only",
+  "mcpAccessControl": "Routine Control",
+  "mcpAccessFull": "Full Management",
+  "mcpAccessReadOnlyHint": "Allows status queries and ackrun_diagnose only; blocks all mutations.",
+  "mcpAccessControlHint": "Allows core actions, node switching, and rule drafts; hides deletion and credential export.",
+  "mcpAccessFullHint": "Exposes all MCP management and export tools.",
+  "mcpToolProfileLabel": "Tool Profile",
+  "mcpProfileCompact": "Compact High-Cohesion",
+  "mcpProfileFull": "Full Granular",
+  "mcpProfileCompactHint": "Condenses into 6–10 high-cohesion tools, cutting schema tokens by ~85%.",
+  "mcpProfileFullHint": "Exposes all granular 1:1 REST wrapper tools.",
+  "mcpFormatGeneric": "Generic JSON",
+  "mcpLocalStatusConfigured": "Configured in this client",
+  "mcpLocalStatusNotConfigured": "Config file present, not yet added",
+  "mcpLocalStatusFileMissing": "Config file not yet created (created on write)",
+  "mcpInstallToClient": "Write to Local Client",
+  "mcpRemoveFromClient": "Remove from Client",
+  "mcpInstallNeedIssuedToken": "Issue or rotate a token first so a live token (not a placeholder) is written.",
+  "mcpInstallSucceeded": "Written to {client} local configuration (backup saved)",
+  "@mcpInstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpUninstallSucceeded": "Removed from {client} local configuration",
+  "@mcpUninstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpLocalWriteFailed": "Could not update local client configuration file",
+  "mcpQuickPrompts": "Troubleshooting Prompts",
+  "mcpPromptDiagnoseLabel": "Full Diagnostic Check",
+  "mcpPromptDiagnoseText": "Call ackrun_diagnose to inspect core runtime, TUN/DNS leak protection, and recent errors, then summarize findings.",
+  "mcpPromptSwitchLabel": "Select Lowest-Latency Node",
+  "mcpPromptSwitchText": "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
+  "aiWorkbenchPage": "AI Workbench",
+  "aiTabUsage": "Local Usage Ledger",
+  "aiTabProfiles": "API Profiles",
+  "aiWindowToday": "Today",
+  "aiWindow7Days": "Last 7 Days",
+  "aiWindow30Days": "Last 30 Days",
+  "aiRefreshScan": "Rescan",
+  "aiPrivacyNotice": "Read-only local token accounting across Claude Code, Codex, and Antigravity logs. Prompts, responses, and credentials are never read or stored.",
+  "aiMetricTurns": "Turns",
+  "aiMetricScannedFiles": "Scanned {count} session files",
+  "@aiMetricScannedFiles": {
+    "placeholders": {
+      "count": {}
+    }
+  },
+  "aiMetricTotalTokens": "Total Tokens",
+  "aiMetricInputOutput": "In {input} · Out {output}",
+  "@aiMetricInputOutput": {
+    "placeholders": {
+      "input": {},
+      "output": {}
+    }
+  },
+  "aiMetricCacheHit": "Cache Hit Rate",
+  "aiMetricCacheRead": "Cache read {tokens}",
+  "@aiMetricCacheRead": {
+    "placeholders": {
+      "tokens": {}
+    }
+  },
+  "aiMetricOfficialCost": "Official Equiv. Cost",
+  "aiMetricOfficialCostHint": "Estimated at public list rates",
+  "aiContextAlertsTitle": "Long-Context Cost Alerts",
+  "aiContextAlertsDesc": "Flags sessions whose peak single-turn context exceeds 120k (warning) or 200k (high-cost tier) so you can /compact early.",
+  "aiContextAlertsHealthy": "No session exceeded 120k single-turn context tokens in this window.",
+  "aiContextCritical": "Over 200k · /compact recommended",
+  "aiContextWarning": "Over 120k · Context growing",
+  "aiContextPeakLabel": "Peak {peak} · {turns} turns · ~{cost}",
+  "@aiContextPeakLabel": {
+    "placeholders": {
+      "peak": {},
+      "turns": {},
+      "cost": {}
+    }
+  },
+  "aiByClientTitle": "Usage by Client",
+  "aiByClientDesc": "Turns, cache efficiency, and official-equivalent usage across local AI coding tools.",
+  "aiByModelTitle": "Usage by Model",
+  "aiByModelDesc": "Uncached input, cache read, and output tokens grouped by model.",
+  "aiNoUsageFound": "No local AI coding tool usage records found in this time window.",
+  "aiUsageRowSummary": "{turns} turns · In {input} · Cache {cache} · Out {output} · Hit {hit}%",
+  "@aiUsageRowSummary": {
+    "placeholders": {
+      "turns": {},
+      "input": {},
+      "cache": {},
+      "output": {},
+      "hit": {}
+    }
+  },
+  "aiCliStatusTitle": "Local CLI Configuration Status",
+  "aiCliStatusDesc": "Captures an initial baseline backup before the first switch and preserves official OAuth logins for one-click rollback.",
+  "aiCliOfficialDefault": "Official Default / Account Login",
+  "aiCliOAuthPreserved": "Official OAuth login detected (preserved across switches)",
+  "aiCliRestoreBaseline": "Restore Baseline",
+  "aiCliRestored": "Restored initial baseline for {cli}",
+  "@aiCliRestored": {
+    "placeholders": {
+      "cli": {}
+    }
+  },
+  "aiProfilesTitle": "API Profile Library",
+  "aiProfilesDesc": "Manage official account mode, official API keys, and relay endpoints with connectivity checks, redacted diff preview, and atomic apply.",
+  "aiProfileAdd": "New Profile",
+  "aiProfileEdit": "Edit Profile",
+  "aiProfileEmpty": "No API profiles yet. Click New Profile to add an official or relay configuration.",
+  "aiProfileName": "Profile Name",
+  "aiProfileTargetCli": "Target CLI",
+  "aiProfileModeLabel": "Profile Mode",
+  "aiProfileModeOfficial": "Official Account (clear API overrides)",
+  "aiProfileModeEndpoint": "API Key / Relay Endpoint",
+  "aiProfileBaseUrl": "Base URL (leave empty for official endpoint)",
+  "aiProfileApiKey": "API Key",
+  "aiProfileDefaultModel": "Default Model (optional)",
+  "aiProfileMultiplier": "Price Multiplier (e.g. 1.0 or 0.5)",
+  "aiProfileTest": "Test Endpoint",
+  "aiProfilePreviewApply": "Preview & Apply",
+  "aiProfileActiveBadge": "Active",
+  "aiProfileDiffTitle": "Redacted Configuration Diff Preview",
+  "aiProfileDiffBefore": "Before (redacted)",
+  "aiProfileDiffAfter": "After (redacted)",
+  "aiProfileConfirmApply": "Backup & Apply Atomically",
+  "aiProfileApplied": "Switched {cli} to profile \"{name}\"",
+  "@aiProfileApplied": {
+    "placeholders": {
+      "cli": {},
+      "name": {}
+    }
+  },
+  "aiProfileSaved": "Profile saved",
+  "aiProfileDeleted": "Profile deleted",
+  "aiProfileInvalidInput": "Enter a profile name, and provide a valid API key and multiplier in API mode."
 }

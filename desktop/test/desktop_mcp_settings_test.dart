@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/desktop_settings_api.dart';
+import 'package:ackwrap_desktop/mcp_client_installer.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -327,6 +329,100 @@ void main() {
     expect(find.text('MCP 配置已保存'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  test('local client installer merges, backs up, and removes entries safely', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_mcp_client_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final installer = McpClientInstaller(homeDirectoryOverride: home);
+    const endpoint = 'http://127.0.0.1:8080/mcp';
+    final token = _sampleToken(9);
+
+    // Seed existing Claude and Codex files with unrelated user entries.
+    final claudeFile = installer.resolveConfigFile(McpClientFormat.claudeCode)!;
+    await claudeFile.writeAsString(
+      jsonEncode({
+        'theme': 'dark',
+        'mcpServers': {
+          'other': {'url': 'http://127.0.0.1:9000/mcp'},
+        },
+      }),
+    );
+    final codexFile = installer.resolveConfigFile(McpClientFormat.codex)!;
+    await codexFile.parent.create(recursive: true);
+    await codexFile.writeAsString(
+      'model = "gpt-5"\n\n[mcp_servers.other]\nurl = "http://127.0.0.1:9000/mcp"\n',
+    );
+
+    await expectLater(
+      installer.install(
+        format: McpClientFormat.claudeCode,
+        clientName: 'ackrun',
+        address: endpoint,
+        token: '<MCP_TOKEN>',
+      ),
+      throwsFormatException,
+    );
+
+    for (final format in [
+      McpClientFormat.antigravity,
+      McpClientFormat.claudeCode,
+      McpClientFormat.codex,
+    ]) {
+      await installer.install(
+        format: format,
+        clientName: 'ackrun',
+        address: endpoint,
+        token: token,
+      );
+      final status = await installer.inspect(format, 'ackrun');
+      expect(status?.fileExists, isTrue);
+      expect(status?.entryConfigured, isTrue);
+    }
+
+    final claudeDecoded =
+        jsonDecode(await claudeFile.readAsString()) as Map<String, Object?>;
+    expect(claudeDecoded['theme'], 'dark');
+    final claudeServers = claudeDecoded['mcpServers'] as Map<String, Object?>;
+    expect(claudeServers.containsKey('other'), isTrue);
+    expect((claudeServers['ackrun'] as Map)['url'], endpoint);
+    expect(await File('${claudeFile.path}.ackwrap.bak').exists(), isTrue);
+
+    final codexContent = await codexFile.readAsString();
+    expect(codexContent, contains('model = "gpt-5"'));
+    expect(codexContent, contains('[mcp_servers.other]'));
+    expect(codexContent, contains('[mcp_servers.ackrun]'));
+
+    expect(
+      await installer.uninstall(
+        format: McpClientFormat.codex,
+        clientName: 'ackrun',
+      ),
+      isTrue,
+    );
+    final afterCodex = await codexFile.readAsString();
+    expect(afterCodex, contains('[mcp_servers.other]'));
+    expect(afterCodex, isNot(contains('[mcp_servers.ackrun]')));
+  });
+
+  testWidgets('changing access mode and tool profile sends policy fields', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..settings = _on;
+    await _open(tester, fixture);
+    await _tap(tester, 'mcp-access-read_only');
+    await _tap(tester, 'mcp-profile-compact');
+    await _tap(tester, 'mcp-save');
+    expect(fixture.writes, [
+      {
+        'enabled': true,
+        'generate_token': false,
+        'access_mode': 'read_only',
+        'tool_profile': 'compact',
+      },
+    ]);
+  });
 }
 
 const _origin = 'http://127.0.0.1:18080';
@@ -420,13 +516,23 @@ class _Fixture {
       if (body case {
         'enabled': final bool enabled,
         'generate_token': final bool generate,
-      } when method == 'PUT' && body.length == 2) {
+      } when method == 'PUT' &&
+          body.keys.every(
+            (k) =>
+                k == 'enabled' ||
+                k == 'generate_token' ||
+                k == 'access_mode' ||
+                k == 'tool_profile',
+          )) {
         writes.add(body);
         await beforeWrite?.call();
         settings = {
           ..._off,
           'enabled': enabled,
           'token_configured': generate || settings['token_configured'] == true,
+          if (body['access_mode'] case final String mode) 'access_mode': mode,
+          if (body['tool_profile'] case final String profile)
+            'tool_profile': profile,
         };
         final token = generate ? _sampleToken(++issued) : null;
         if (writeFails) throw const ApiException('fixture-secret');

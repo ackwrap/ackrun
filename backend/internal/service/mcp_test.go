@@ -80,4 +80,25 @@ func TestMCPTokenLifecycleAndSeparateSSHScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAuth(rotated.Token, true, true)
+
+	updatedPolicy, err := svc.UpdateSettings(model.MCPSettingsRequest{
+		Enabled:     true,
+		AccessMode:  model.MCPAccessModeReadOnly,
+		ToolProfile: model.MCPToolProfileCompact,
+	})
+	if err != nil || updatedPolicy.AccessMode != model.MCPAccessModeReadOnly || updatedPolicy.ToolProfile != model.MCPToolProfileCompact {
+		t.Fatalf("update MCP policy failed: %+v err=%v", updatedPolicy, err)
+	}
+	_, authed, sessionPolicy, err := svc.AuthenticateSession(rotated.Token)
+	if err != nil || !authed || sessionPolicy.AccessMode != model.MCPAccessModeReadOnly || sessionPolicy.ToolProfile != model.MCPToolProfileCompact {
+		t.Fatalf("session policy mismatch: %+v err=%v", sessionPolicy, err)
+	}
+	for _, bad := range []model.MCPSettingsRequest{
+		{Enabled: true, AccessMode: "invalid"},
+		{Enabled: true, ToolProfile: "invalid"},
+	} {
+		if _, err := svc.UpdateSettings(bad); err == nil {
+			t.Fatalf("accepted invalid MCP policy: %+v", bad)
+		}
+	}
 }

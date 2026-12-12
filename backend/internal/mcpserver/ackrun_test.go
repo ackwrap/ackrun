@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ackwrap/ackrun/internal/model"
 )
 
 func TestAckrunToolMappingAndErrorResults(t *testing.T) {
@@ -123,5 +125,107 @@ func TestAckrunAPIResponseLimitsAndContext(t *testing.T) {
 	executor := apiExecutor{handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("canceled request dispatched") })}
 	if _, _, err := executor.call(ctx, http.MethodGet, apiCall{path: "/runtime"}); err == nil {
 		t.Fatal("cancellation ignored")
+	}
+}
+
+func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/runtime":
+			_, _ = io.WriteString(w, `{"status":"running","version":"1.14.7","token":"synthetic-secret"}`)
+		case "/api/v1/runtime/network":
+			_, _ = io.WriteString(w, `{"tun":{"status":"verified","message":"ok"}}`)
+		case "/api/v1/settings/local-traffic-protection":
+			_, _ = io.WriteString(w, `{"supported":true,"enabled":false,"status":"disabled"}`)
+		case "/api/v1/config/status":
+			_, _ = io.WriteString(w, `{"exists":true,"valid":true}`)
+		case "/api/v1/logs/core", "/api/v1/logs/tool":
+			_, _ = io.WriteString(w, `{"items":[{"message":"ok"}]}`)
+		case "/api/v1/clash/proxies":
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, `{"proxies":{"PROXY":{"now":"HK-01"}}}`)
+			}
+		case "/api/v1/clash/proxies/PROXY":
+			if r.Method != http.MethodPut {
+				t.Fatalf("expected PUT for selector switch, got %s", r.Method)
+			}
+			_, _ = io.WriteString(w, `{"success":true}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND","message":"missing"}}`)
+		}
+	})
+
+	set := NewAckrunServerSet(api, "synthetic-admin")
+	connectPolicy := func(policy model.MCPPolicy) *mcp.ClientSession {
+		t.Helper()
+		httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r = r.WithContext(WithRequestPolicy(r.Context(), policy))
+			mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server { return set.ForRequest(req) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}).ServeHTTP(w, r)
+		}))
+		t.Cleanup(httpServer.Close)
+		client := mcp.NewClient(&mcp.Implementation{Name: "policy-fixture", Version: "1"}, nil)
+		session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: httpServer.URL, MaxRetries: -1}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		return session
+	}
+
+	readOnlyCompact := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact})
+	roTools, err := readOnlyCompact.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roTools.Tools) != 6 {
+		t.Fatalf("expected 6 compact read-only tools, got %d", len(roTools.Tools))
+	}
+	for _, tool := range roTools.Tools {
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Fatalf("non-readonly tool advertised in read_only mode: %s", tool.Name)
+		}
+	}
+	diagRes, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ackrun_diagnose",
+		Arguments: map[string]any{"log_limit": 10},
+	})
+	if err != nil || diagRes.IsError {
+		t.Fatalf("ackrun_diagnose failed: err=%v isError=%v", err, diagRes)
+	}
+	diagJSON, _ := json.Marshal(diagRes)
+	if strings.Contains(string(diagJSON), "synthetic-secret") || !strings.Contains(string(diagJSON), "HK-01") {
+		t.Fatalf("unexpected diagnose payload: %s", diagJSON)
+	}
+	if _, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ackrun_core_control",
+		Arguments: map[string]any{"action": "stop"},
+	}); err == nil {
+		t.Fatal("read_only session allowed calling write tool")
+	}
+
+	controlCompact := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileCompact})
+	ctrlTools, err := controlCompact.ListTools(context.Background(), nil)
+	if err != nil || len(ctrlTools.Tools) != 10 {
+		t.Fatalf("expected 10 compact control tools, got %d err=%v", len(ctrlTools.Tools), err)
+	}
+	switchRes, err := controlCompact.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ackrun_proxy_control",
+		Arguments: map[string]any{"action": "select_proxy", "group": "PROXY", "proxy": "HK-02"},
+	})
+	if err != nil || switchRes.IsError {
+		t.Fatalf("select_proxy failed: err=%v res=%v", err, switchRes)
+	}
+
+	controlFull := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileFull})
+	fullTools, err := controlFull.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range fullTools.Tools {
+		if tool.Name == "ackrun_share_node" || tool.Name == "ackrun_delete_subscription" || tool.Name == "ackrun_install_app_update" {
+			t.Fatalf("control mode advertised high-risk tool: %s", tool.Name)
+		}
 	}
 }

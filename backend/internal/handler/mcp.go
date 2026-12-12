@@ -22,8 +22,8 @@ type MCPHandler struct {
 }
 
 func NewMCPHandler(settings *service.MCPService, api http.Handler, apiToken string) *MCPHandler {
-	server := mcpserver.NewAckrunServer(api, apiToken)
-	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	servers := mcpserver.NewAckrunServerSet(api, apiToken)
+	transport := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return servers.ForRequest(r) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return &MCPHandler{service: settings, transport: transport, requests: make(chan struct{}, 16)}
 }
 
@@ -80,7 +80,7 @@ func (h *MCPHandler) ServeHTTP(c *gin.Context) {
 	if len(c.Request.Header.Values("Authorization")) == 1 && len(authorization) == 2 && strings.EqualFold(authorization[0], "Bearer") {
 		token = authorization[1]
 	}
-	enabled, authenticated, err := h.service.Authenticate(token)
+	enabled, authenticated, policy, err := h.service.AuthenticateSession(token)
 	if err != nil {
 		writeMCPError(c, http.StatusServiceUnavailable, "MCP_UNAVAILABLE", "MCP configuration not available for the time being")
 		return
@@ -104,6 +104,7 @@ func (h *MCPHandler) ServeHTTP(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Minute)
 	defer cancel()
 	ctx = mcpserver.WithRequestBaseURL(ctx, requestBaseURL(c))
+	ctx = mcpserver.WithRequestPolicy(ctx, policy)
 	c.Request = c.Request.WithContext(ctx)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 	h.transport.ServeHTTP(c.Writer, c.Request)

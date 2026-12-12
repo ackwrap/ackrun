@@ -2069,7 +2069,28 @@ const english: Record<string, string> = {
   "基于此项快速添加分流规则": "Quickly add a routing rule from this item",
   "流量聚合暂不可用": "Traffic insights unavailable",
   "出口与规则": "Outbound & Rule",
-  "基于此连接快速添加分流规则": "Quickly add a routing rule from this connection"
+  "基于此连接快速添加分流规则": "Quickly add a routing rule from this connection",
+  "权限档位": "Access Mode",
+  "只读排障": "Read-Only Diagnostics",
+  "日常控制": "Routine Control",
+  "完整管理": "Full Management",
+  "仅开放状态查询与一键诊断，拦截所有写操作": "Allows status queries and one-call diagnostics only; blocks all mutations.",
+  "允许开关核心、切节点与改草稿规则，屏蔽删订阅与导出密钥": "Allows core actions, node switching, and rule drafts; hides subscription deletion and credential export.",
+  "开放全部 MCP 管理与导出工具": "Exposes all MCP management and export tools.",
+  "工具视图": "Tool Profile",
+  "精简高内聚（推荐）": "Compact High-Cohesion (Recommended)",
+  "全量明细": "Full Granular Tools",
+  "收敛为 6～10 个聚合工具（含 ackrun_diagnose），节省约 85% 上下文开销": "Condenses into 6–10 high-cohesion tools (including ackrun_diagnose), cutting schema tokens by ~85%.",
+  "暴露全部细粒度 REST 映射工具": "Exposes all granular 1:1 REST wrapper tools.",
+  "客户端配置格式": "Client Configuration Format",
+  "通用 JSON": "Generic JSON",
+  "配置文件路径：{0}": "Config file: {0}",
+  "复制当前片段": "Copy Snippet",
+  "常用排障 Prompt": "Troubleshooting Prompts",
+  "一键全面诊断": "Full Diagnostic Check",
+  "优选低延迟节点": "Select Lowest-Latency Node",
+  "调用 ackrun_diagnose 检查当前核心运行、TUN/DNS 防漏状态与最近报错，并给出排查结论。": "Call ackrun_diagnose to inspect core runtime, TUN/DNS leak protection, and recent errors, then summarize findings.",
+  "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。": "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node."
 };
 
 export default english;

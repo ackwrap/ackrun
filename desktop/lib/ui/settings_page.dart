@@ -14,6 +14,7 @@ import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../desktop_settings_api.dart';
 import '../l10n/desktop_language.dart';
 import '../library_label.dart';
+import '../mcp_client_installer.dart';
 import 'desktop_session.dart' show describeEndpoint, ManagedMode;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
