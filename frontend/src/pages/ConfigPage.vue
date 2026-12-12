@@ -14,8 +14,10 @@ import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
 import Toast from "@/components/ui/Toast.vue";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { writeClipboardText } from "@/utils/clipboard";
 import type { ConfigGenerateRequest } from "@/services/types";
+const isNativeMobile = hasNativeMobileShell();
 const request = ref<ConfigGenerateRequest | null>(null);
 const generated = ref<any>(null),
   activeConfigName = ref(""),
@@ -307,7 +309,14 @@ onMounted(async () => {
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
     >
-      <div class="flex items-center justify-between border-b px-5 py-4">
+      <div
+        class="flex justify-between border-b px-5 py-4"
+        :class="
+          isNativeMobile
+            ? 'flex-col gap-3 md:flex-row md:items-center'
+            : 'items-center'
+        "
+      >
         <div>
           <h3 class="text-sm font-semibold">
             {{ translate("模块化配置预览") }}
@@ -320,7 +329,14 @@ onMounted(async () => {
             }}
           </p>
         </div>
-        <div v-if="generated" class="flex gap-2">
+        <div
+          v-if="generated"
+          class="flex gap-2"
+          :class="
+            isNativeMobile &&
+            'flex-wrap items-center justify-between text-sm whitespace-nowrap md:shrink-0'
+          "
+        >
           <span
             :class="generated.valid ? 'text-emerald-300' : 'text-red-300'"
             class="inline-flex items-center gap-1"
@@ -331,7 +347,11 @@ onMounted(async () => {
             }} </span
           ><button
             v-if="generated.valid"
-            class="rounded border px-3 text-xs"
+            :class="
+              isNativeMobile
+                ? 'aw-action-button aw-action-neutral'
+                : 'rounded border px-3 text-xs'
+            "
             @click="showFullPreview = true"
           >
             {{ translate("预览最终配置文件") }}
