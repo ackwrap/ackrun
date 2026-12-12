@@ -36,7 +36,19 @@ func TestApplicationMCPManagesDraftsAndNodes(t *testing.T) {
 	}
 	defer app.Close()
 	settings := service.NewMCPService(app.store)
-	issued, err := settings.UpdateSettings(model.MCPSettingsRequest{Enabled: true, GenerateToken: true})
+	initialSettings, err := settings.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initialSettings.AccessMode != model.MCPAccessModeReadOnly || initialSettings.ToolProfile != model.MCPToolProfileCompact {
+		t.Fatalf("unexpected fresh MCP defaults: %+v", initialSettings)
+	}
+	issued, err := settings.UpdateSettings(model.MCPSettingsRequest{
+		Enabled:       true,
+		GenerateToken: true,
+		AccessMode:    model.MCPAccessModeFull,
+		ToolProfile:   model.MCPToolProfileFull,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

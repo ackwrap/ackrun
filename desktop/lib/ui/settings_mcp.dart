@@ -28,8 +28,8 @@ class _McpPaneState extends State<McpSettingsPane> {
   McpSettings? _saved;
   String? _error, _addressError, _localNameError;
   var _enabled = false;
-  var _accessMode = McpAccessMode.full;
-  var _toolProfile = McpToolProfile.full;
+  var _accessMode = McpAccessMode.readOnly;
+  var _toolProfile = McpToolProfile.compact;
   var _clientFormat = McpClientFormat.generic;
   McpLocalClientStatus? _localClientStatus;
   var _localWriting = false;

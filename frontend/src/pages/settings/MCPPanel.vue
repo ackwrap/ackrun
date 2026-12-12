@@ -201,13 +201,8 @@ async function load() {
   try {
     settings.value = await mcpApi.getSettings();
     enabled.value = settings.value.enabled;
-    const isFresh = !settings.value.enabled && !settings.value.token_configured;
-    accessMode.value = isFresh
-      ? "read_only"
-      : (settings.value.access_mode ?? "full");
-    toolProfile.value = isFresh
-      ? "compact"
-      : (settings.value.tool_profile ?? "full");
+    accessMode.value = settings.value.access_mode ?? "read_only";
+    toolProfile.value = settings.value.tool_profile ?? "compact";
     endpoint.value = new URL(
       settings.value.endpoint_path,
       window.location.origin,

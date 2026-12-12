@@ -404,7 +404,138 @@ void main() {
     final afterCodex = await codexFile.readAsString();
     expect(afterCodex, contains('[mcp_servers.other]'));
     expect(afterCodex, isNot(contains('[mcp_servers.ackrun]')));
+    final codexBackupAfterUninstall = await File(
+      '${codexFile.path}.ackwrap.bak',
+    ).readAsString();
+    expect(codexBackupAfterUninstall, isNot(contains(token)));
   });
+
+  test(
+    'installer handles BOM, commented/quoted Codex headers, and redacts uninstall backups',
+    () async {
+      final home = await Directory.systemTemp.createTemp('ackwrap_mcp_bom_');
+      addTearDown(() async {
+        if (await home.exists()) await home.delete(recursive: true);
+      });
+      final installer = McpClientInstaller(homeDirectoryOverride: home);
+      const endpoint = 'http://127.0.0.1:8080/mcp';
+      final oldToken = _sampleToken(7);
+      final newToken = _sampleToken(8);
+
+      // Seed Codex TOML with UTF-8 BOM, spaced/quoted/commented ackrun headers,
+      // and inline-commented unrelated sections immediately afterwards.
+      final codexFile = installer.resolveConfigFile(McpClientFormat.codex)!;
+      await codexFile.parent.create(recursive: true);
+      await codexFile.writeAsString(
+        '\uFEFFmodel = "gpt-5"\n\n'
+        '[ mcp_servers . "ackrun" ] # managed\n'
+        'url = "http://127.0.0.1:8080/mcp"\n'
+        '[mcp_servers.ackrun.http_headers] # auth\n'
+        'Authorization = "Bearer $oldToken"\n\n'
+        '[mcp_servers.other] # keep me\n'
+        'url = "http://127.0.0.1:9000/mcp"\n\n'
+        '[[mcp_servers.extra]] # keep array table\n'
+        'name = "keep-extra"\n',
+      );
+
+      final codexBefore = await installer.inspect(
+        McpClientFormat.codex,
+        'ackrun',
+      );
+      expect(codexBefore?.entryConfigured, isTrue);
+
+      await installer.install(
+        format: McpClientFormat.codex,
+        clientName: 'ackrun',
+        address: endpoint,
+        token: newToken,
+      );
+      final codexMerged = await codexFile.readAsString();
+      expect(codexMerged.startsWith('\uFEFF'), isFalse);
+      expect(codexMerged, contains('[mcp_servers.other] # keep me'));
+      expect(codexMerged, contains('url = "http://127.0.0.1:9000/mcp"'));
+      expect(codexMerged, contains('[[mcp_servers.extra]] # keep array table'));
+      expect(codexMerged, contains('name = "keep-extra"'));
+      expect(codexMerged, contains(newToken));
+      expect(codexMerged, isNot(contains(oldToken)));
+
+      final codexInstallBackup = await File(
+        '${codexFile.path}.ackwrap.bak',
+      ).readAsString();
+      expect(codexInstallBackup, isNot(contains(oldToken)));
+
+      expect(
+        await installer.uninstall(
+          format: McpClientFormat.codex,
+          clientName: 'ackrun',
+        ),
+        isTrue,
+      );
+      final codexAfter = await codexFile.readAsString();
+      expect(codexAfter, contains('[mcp_servers.other] # keep me'));
+      expect(codexAfter, contains('url = "http://127.0.0.1:9000/mcp"'));
+      expect(codexAfter, contains('[[mcp_servers.extra]] # keep array table'));
+      expect(codexAfter, contains('name = "keep-extra"'));
+      expect(codexAfter, isNot(contains('ackrun')));
+      expect(codexAfter, isNot(contains(newToken)));
+
+      final codexUninstallBackup = await File(
+        '${codexFile.path}.ackwrap.bak',
+      ).readAsString();
+      expect(codexUninstallBackup, isNot(contains(newToken)));
+      expect(codexUninstallBackup, isNot(contains(oldToken)));
+
+      // Seed Claude Code JSON with UTF-8 BOM and verify inspect/install/uninstall + backup redaction.
+      final claudeFile = installer.resolveConfigFile(
+        McpClientFormat.claudeCode,
+      )!;
+      await claudeFile.writeAsString(
+        '\uFEFF${jsonEncode({
+          'theme': 'dark',
+          'mcpServers': {
+            'other': {'url': 'http://127.0.0.1:9000/mcp'},
+          },
+        })}',
+      );
+      final claudeBefore = await installer.inspect(
+        McpClientFormat.claudeCode,
+        'ackrun',
+      );
+      expect(claudeBefore?.fileExists, isTrue);
+      expect(claudeBefore?.entryConfigured, isFalse);
+
+      await installer.install(
+        format: McpClientFormat.claudeCode,
+        clientName: 'ackrun',
+        address: endpoint,
+        token: newToken,
+      );
+      final claudeInstalled = await installer.inspect(
+        McpClientFormat.claudeCode,
+        'ackrun',
+      );
+      expect(claudeInstalled?.entryConfigured, isTrue);
+
+      expect(
+        await installer.uninstall(
+          format: McpClientFormat.claudeCode,
+          clientName: 'ackrun',
+        ),
+        isTrue,
+      );
+      final claudeDecoded =
+          jsonDecode(await claudeFile.readAsString()) as Map<String, Object?>;
+      expect(claudeDecoded['theme'], 'dark');
+      final claudeServers = claudeDecoded['mcpServers'] as Map<String, Object?>;
+      expect(claudeServers.containsKey('other'), isTrue);
+      expect(claudeServers.containsKey('ackrun'), isFalse);
+
+      final claudeUninstallBackup = await File(
+        '${claudeFile.path}.ackwrap.bak',
+      ).readAsString();
+      expect(claudeUninstallBackup, isNot(contains(newToken)));
+    },
+  );
 
   testWidgets('changing access mode and tool profile sends policy fields', (
     tester,
@@ -423,6 +554,47 @@ void main() {
       },
     ]);
   });
+
+  testWidgets(
+    'fresh install loads read_only/compact defaults and saves policy before enabling',
+    (tester) async {
+      final fixture = _Fixture()
+        ..settings = {
+          ..._off,
+          'access_mode': 'read_only',
+          'tool_profile': 'compact',
+        };
+      await _open(tester, fixture);
+      expect(
+        tester.widget<AckwrapActionButton>(_key('mcp-access-read_only')).variant,
+        AckwrapButtonVariant.primary,
+      );
+      expect(
+        tester.widget<AckwrapActionButton>(_key('mcp-profile-compact')).variant,
+        AckwrapButtonVariant.primary,
+      );
+      await _tap(tester, 'mcp-access-control');
+      await _tap(tester, 'mcp-profile-full');
+      await _tap(tester, 'mcp-save');
+      expect(fixture.writes, [
+        {
+          'enabled': false,
+          'generate_token': false,
+          'access_mode': 'control',
+          'tool_profile': 'full',
+        },
+      ]);
+      expect(fixture.settings['access_mode'], 'control');
+      expect(fixture.settings['tool_profile'], 'full');
+
+      // Enabling afterwards preserves the pre-saved policy without clobbering.
+      await _tap(tester, 'mcp-enabled');
+      await _tap(tester, 'mcp-save');
+      expect(fixture.writes.last, {'enabled': true, 'generate_token': true});
+      expect(fixture.settings['access_mode'], 'control');
+      expect(fixture.settings['tool_profile'], 'full');
+    },
+  );
 }
 
 const _origin = 'http://127.0.0.1:18080';
@@ -530,8 +702,13 @@ class _Fixture {
           ..._off,
           'enabled': enabled,
           'token_configured': generate || settings['token_configured'] == true,
-          if (body['access_mode'] case final String mode) 'access_mode': mode,
+          if (body['access_mode'] case final String mode)
+            'access_mode': mode
+          else if (settings['access_mode'] case final String mode)
+            'access_mode': mode,
           if (body['tool_profile'] case final String profile)
+            'tool_profile': profile
+          else if (settings['tool_profile'] case final String profile)
             'tool_profile': profile,
         };
         final token = generate ? _sampleToken(++issued) : null;

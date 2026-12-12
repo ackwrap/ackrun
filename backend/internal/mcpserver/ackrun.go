@@ -68,7 +68,7 @@ func (set *AckrunServerSet) ForPolicy(policy model.MCPPolicy) *mcp.Server {
 	if server, ok := set.servers[normalized]; ok {
 		return server
 	}
-	return set.servers[model.MCPPolicy{AccessMode: model.MCPAccessModeFull, ToolProfile: model.MCPToolProfileFull}]
+	return set.servers[model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact}]
 }
 
 func (set *AckrunServerSet) ForRequest(r *http.Request) *mcp.Server {
@@ -84,12 +84,12 @@ func normalizePolicy(policy model.MCPPolicy) model.MCPPolicy {
 	switch policy.AccessMode {
 	case model.MCPAccessModeReadOnly, model.MCPAccessModeControl, model.MCPAccessModeFull:
 	default:
-		policy.AccessMode = model.MCPAccessModeFull
+		policy.AccessMode = model.MCPAccessModeReadOnly
 	}
 	switch policy.ToolProfile {
 	case model.MCPToolProfileCompact, model.MCPToolProfileFull:
 	default:
-		policy.ToolProfile = model.MCPToolProfileFull
+		policy.ToolProfile = model.MCPToolProfileCompact
 	}
 	return policy
 }
@@ -97,6 +97,7 @@ func normalizePolicy(policy model.MCPPolicy) model.MCPPolicy {
 func isFullOnlyTool(name string) bool {
 	switch name {
 	case "share_node", "share_node_entry",
+		"create_node_entry", "update_node_entry",
 		"delete_subscription", "delete_nodes", "delete_node_group", "delete_node_entry",
 		"delete_rule_subscription", "delete_dns_server",
 		"restore_config", "install_app_update",
@@ -109,12 +110,12 @@ func isFullOnlyTool(name string) bool {
 
 func allowsGranularTool(accessMode, name string, readOnly bool) bool {
 	switch accessMode {
-	case model.MCPAccessModeReadOnly:
-		return readOnly && !isFullOnlyTool(name)
+	case model.MCPAccessModeFull:
+		return true
 	case model.MCPAccessModeControl:
 		return !isFullOnlyTool(name)
 	default:
-		return true
+		return readOnly && !isFullOnlyTool(name)
 	}
 }
 
@@ -219,12 +220,20 @@ func (api *apiExecutor) call(ctx context.Context, method string, call apiCall) (
 		return nil, true, errors.New("Operation response exceeding 4 MiB, please narrow the query range")
 	}
 	var value any
-	decoder := json.NewDecoder(bytes.NewReader(response.body.Bytes()))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return nil, true, errors.New("Operation did not return valid JSON response")
+	trimmedBody := bytes.TrimSpace(response.body.Bytes())
+	if response.status == http.StatusNoContent || (response.status >= http.StatusOK && response.status < http.StatusMultipleChoices && len(trimmedBody) == 0) {
+		value = map[string]any{"success": true}
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(trimmedBody))
+		decoder.UseNumber()
+		if err := decoder.Decode(&value); err != nil {
+			return nil, true, errors.New("Operation did not return valid JSON response")
+		}
 	}
 	redactCredentials(value)
+	if isSubscriptionAPIPath(call.path) {
+		redactSubscriptionURLs(value)
+	}
 	failed := response.status >= http.StatusBadRequest
 	if object, ok := value.(map[string]any); ok {
 		if success, present := object["success"].(bool); present && !success {
@@ -251,6 +260,27 @@ func redactCredentials(value any) {
 	case []any:
 		for _, item := range value {
 			redactCredentials(item)
+		}
+	}
+}
+
+func isSubscriptionAPIPath(path string) bool {
+	return path == "/subscriptions" || strings.HasPrefix(path, "/subscriptions/")
+}
+
+func redactSubscriptionURLs(value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, item := range value {
+			if strings.ToLower(key) == "url" {
+				delete(value, key)
+				continue
+			}
+			redactSubscriptionURLs(item)
+		}
+	case []any:
+		for _, item := range value {
+			redactSubscriptionURLs(item)
 		}
 	}
 }

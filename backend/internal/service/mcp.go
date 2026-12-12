@@ -26,12 +26,12 @@ func NewMCPService(db *store.Store) *MCPService { return &MCPService{store: db} 
 
 func normalizeMCPAccessMode(mode string) (string, error) {
 	switch strings.TrimSpace(mode) {
-	case "", model.MCPAccessModeFull:
-		return model.MCPAccessModeFull, nil
 	case model.MCPAccessModeReadOnly:
 		return model.MCPAccessModeReadOnly, nil
 	case model.MCPAccessModeControl:
 		return model.MCPAccessModeControl, nil
+	case model.MCPAccessModeFull:
+		return model.MCPAccessModeFull, nil
 	default:
 		return "", errors.New("MCP access mode must be read_only, control, or full")
 	}
@@ -39,24 +39,44 @@ func normalizeMCPAccessMode(mode string) (string, error) {
 
 func normalizeMCPToolProfile(profile string) (string, error) {
 	switch strings.TrimSpace(profile) {
-	case "", model.MCPToolProfileFull:
-		return model.MCPToolProfileFull, nil
 	case model.MCPToolProfileCompact:
 		return model.MCPToolProfileCompact, nil
+	case model.MCPToolProfileFull:
+		return model.MCPToolProfileFull, nil
 	default:
 		return "", errors.New("MCP tool profile must be compact or full")
 	}
 }
 
 func storedMCPPolicy(cfg store.MCPConfig) model.MCPPolicy {
-	mode, err := normalizeMCPAccessMode(cfg.AccessMode)
-	if err != nil {
-		mode = model.MCPAccessModeFull
+	legacyConfigured := cfg.Enabled || cfg.TokenHash != ""
+
+	mode := strings.TrimSpace(cfg.AccessMode)
+	if mode == "" {
+		if legacyConfigured {
+			mode = model.MCPAccessModeFull
+		} else {
+			mode = model.MCPAccessModeReadOnly
+		}
+	} else if normalized, err := normalizeMCPAccessMode(mode); err == nil {
+		mode = normalized
+	} else {
+		mode = model.MCPAccessModeReadOnly
 	}
-	profile, err := normalizeMCPToolProfile(cfg.ToolProfile)
-	if err != nil {
-		profile = model.MCPToolProfileFull
+
+	profile := strings.TrimSpace(cfg.ToolProfile)
+	if profile == "" {
+		if legacyConfigured {
+			profile = model.MCPToolProfileFull
+		} else {
+			profile = model.MCPToolProfileCompact
+		}
+	} else if normalized, err := normalizeMCPToolProfile(profile); err == nil {
+		profile = normalized
+	} else {
+		profile = model.MCPToolProfileCompact
 	}
+
 	return model.MCPPolicy{AccessMode: mode, ToolProfile: profile}
 }
 

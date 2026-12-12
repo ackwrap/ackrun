@@ -142,6 +142,10 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 			_, _ = io.WriteString(w, `{"exists":true,"valid":true}`)
 		case "/api/v1/logs/core", "/api/v1/logs/tool":
 			_, _ = io.WriteString(w, `{"items":[{"message":"ok"}]}`)
+		case "/api/v1/subscriptions":
+			_, _ = io.WriteString(w, `[{"id":1,"name":"fixture-sub","url":"https://provider.invalid/sub?token=synthetic-sub-token","node_count":3,"sync_status":"success"}]`)
+		case "/api/v1/rules/subscriptions":
+			_, _ = io.WriteString(w, `[{"id":2,"name":"rule-sub","url":"https://rules.invalid/ruleset.srs"}]`)
 		case "/api/v1/clash/proxies":
 			if r.Method == http.MethodGet {
 				_, _ = io.WriteString(w, `{"proxies":{"PROXY":{"now":"HK-01"}}}`)
@@ -150,7 +154,7 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 			if r.Method != http.MethodPut {
 				t.Fatalf("expected PUT for selector switch, got %s", r.Method)
 			}
-			_, _ = io.WriteString(w, `{"success":true}`)
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND","message":"missing"}}`)
@@ -158,10 +162,12 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 	})
 
 	set := NewAckrunServerSet(api, "synthetic-admin")
-	connectPolicy := func(policy model.MCPPolicy) *mcp.ClientSession {
+	connectPolicy := func(policy *model.MCPPolicy) *mcp.ClientSession {
 		t.Helper()
 		httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r = r.WithContext(WithRequestPolicy(r.Context(), policy))
+			if policy != nil {
+				r = r.WithContext(WithRequestPolicy(r.Context(), *policy))
+			}
 			mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server { return set.ForRequest(req) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}).ServeHTTP(w, r)
 		}))
 		t.Cleanup(httpServer.Close)
@@ -174,7 +180,27 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		return session
 	}
 
-	readOnlyCompact := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact})
+	assertSubscriptionsRedacted := func(session *mcp.ClientSession, toolName string, args map[string]any) {
+		t.Helper()
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      toolName,
+			Arguments: args,
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: err=%v res=%v", toolName, err, res)
+		}
+		encoded, _ := json.Marshal(res)
+		text := string(encoded)
+		if !strings.Contains(text, "fixture-sub") {
+			t.Fatalf("%s missing subscription metadata: %s", toolName, text)
+		}
+		if strings.Contains(text, "provider.invalid") || strings.Contains(text, "synthetic-sub-token") {
+			t.Fatalf("%s exposed plaintext proxy subscription URL: %s", toolName, text)
+		}
+	}
+
+	roCompactPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact}
+	readOnlyCompact := connectPolicy(&roCompactPolicy)
 	roTools, err := readOnlyCompact.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +224,18 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 	if strings.Contains(string(diagJSON), "synthetic-secret") || !strings.Contains(string(diagJSON), "HK-01") {
 		t.Fatalf("unexpected diagnose payload: %s", diagJSON)
 	}
+	assertSubscriptionsRedacted(readOnlyCompact, "ackrun_nodes", map[string]any{"section": "subscriptions"})
+	ruleSubRes, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ackrun_rules",
+		Arguments: map[string]any{"section": "subscriptions"},
+	})
+	if err != nil || ruleSubRes.IsError {
+		t.Fatalf("ackrun_rules subscriptions failed: err=%v res=%v", err, ruleSubRes)
+	}
+	ruleSubJSON, _ := json.Marshal(ruleSubRes)
+	if !strings.Contains(string(ruleSubJSON), "https://rules.invalid/ruleset.srs") {
+		t.Fatalf("rule subscription URL should be preserved: %s", ruleSubJSON)
+	}
 	if _, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "ackrun_core_control",
 		Arguments: map[string]any{"action": "stop"},
@@ -205,7 +243,34 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		t.Fatal("read_only session allowed calling write tool")
 	}
 
-	controlCompact := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileCompact})
+	// Missing or invalid policies must fail closed to read_only + compact.
+	for _, tc := range []struct {
+		name   string
+		policy *model.MCPPolicy
+	}{
+		{"missing_context_policy", nil},
+		{"empty_policy", &model.MCPPolicy{}},
+		{"invalid_policy", &model.MCPPolicy{AccessMode: "invalid", ToolProfile: "invalid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := connectPolicy(tc.policy)
+			tools, err := session.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tools.Tools) != 6 {
+				t.Fatalf("expected fail-closed 6 compact read-only tools, got %d", len(tools.Tools))
+			}
+			for _, tool := range tools.Tools {
+				if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+					t.Fatalf("fail-closed session exposed write tool: %s", tool.Name)
+				}
+			}
+		})
+	}
+
+	ctrlCompactPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileCompact}
+	controlCompact := connectPolicy(&ctrlCompactPolicy)
 	ctrlTools, err := controlCompact.ListTools(context.Background(), nil)
 	if err != nil || len(ctrlTools.Tools) != 10 {
 		t.Fatalf("expected 10 compact control tools, got %d err=%v", len(ctrlTools.Tools), err)
@@ -215,17 +280,51 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		Arguments: map[string]any{"action": "select_proxy", "group": "PROXY", "proxy": "HK-02"},
 	})
 	if err != nil || switchRes.IsError {
-		t.Fatalf("select_proxy failed: err=%v res=%v", err, switchRes)
+		t.Fatalf("select_proxy failed on HTTP 204: err=%v res=%v", err, switchRes)
 	}
+	switchJSON, _ := json.Marshal(switchRes)
+	if !strings.Contains(string(switchJSON), "204") {
+		t.Fatalf("expected HTTP 204 status in select_proxy response: %s", switchJSON)
+	}
+	assertSubscriptionsRedacted(controlCompact, "ackrun_nodes", map[string]any{"section": "subscriptions"})
 
-	controlFull := connectPolicy(model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileFull})
+	roFullPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileFull}
+	readOnlyFull := connectPolicy(&roFullPolicy)
+	assertSubscriptionsRedacted(readOnlyFull, "ackrun_list_subscriptions", map[string]any{})
+
+	ctrlFullPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeControl, ToolProfile: model.MCPToolProfileFull}
+	controlFull := connectPolicy(&ctrlFullPolicy)
 	fullTools, err := controlFull.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range fullTools.Tools {
-		if tool.Name == "ackrun_share_node" || tool.Name == "ackrun_delete_subscription" || tool.Name == "ackrun_install_app_update" {
+		switch tool.Name {
+		case "ackrun_share_node", "ackrun_share_node_entry",
+			"ackrun_create_node_entry", "ackrun_update_node_entry", "ackrun_delete_node_entry",
+			"ackrun_delete_subscription", "ackrun_install_app_update":
 			t.Fatalf("control mode advertised high-risk tool: %s", tool.Name)
 		}
+	}
+	assertSubscriptionsRedacted(controlFull, "ackrun_list_subscriptions", map[string]any{})
+
+	fullFullPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeFull, ToolProfile: model.MCPToolProfileFull}
+	fullSession := connectPolicy(&fullFullPolicy)
+	allTools, err := fullSession.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasCreateNodeEntry := false
+	hasUpdateNodeEntry := false
+	for _, tool := range allTools.Tools {
+		if tool.Name == "ackrun_create_node_entry" {
+			hasCreateNodeEntry = true
+		}
+		if tool.Name == "ackrun_update_node_entry" {
+			hasUpdateNodeEntry = true
+		}
+	}
+	if !hasCreateNodeEntry || !hasUpdateNodeEntry {
+		t.Fatalf("full mode must expose node entry create/update tools: create=%t update=%t", hasCreateNodeEntry, hasUpdateNodeEntry)
 	}
 }
