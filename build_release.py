@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import shutil
 import subprocess
@@ -20,11 +21,8 @@ VERSION_PATTERN = re.compile(
 )
 
 
-def read_version() -> str:
-    if len(sys.argv) > 2:
-        raise SystemExit(f"Usage: {Path(sys.argv[0]).name} [version]")
-    version = sys.argv[1] if len(sys.argv) == 2 else input("Release version: ")
-    version = version.strip()
+def read_version(value: str | None) -> str:
+    version = (value if value is not None else input("Release version: ")).strip()
     if version.startswith("v"):
         version = version[1:]
     if not VERSION_PATTERN.fullmatch(version):
@@ -33,7 +31,11 @@ def read_version() -> str:
 
 
 def main() -> int:
-    version = read_version()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", nargs="?")
+    parser.add_argument("--android", action="store_true", help="Include signed Android APKs")
+    args = parser.parse_args()
+    version = read_version(args.version)
     notes = PROJECT_ROOT / ".github" / "release-notes" / f"{version}.md"
     if not notes.is_file() or not notes.read_text(encoding="utf-8").strip():
         raise SystemExit(f"English release notes are required: {notes}")
@@ -55,6 +57,8 @@ def main() -> int:
         "--raw-field",
         "publish=true",
     ]
+    if args.android:
+        command.extend(["--raw-field", "android=true"])
     print(f"> {subprocess.list2cmdline(command)}", flush=True)
     subprocess.run(command, cwd=PROJECT_ROOT, check=True)
     print(f"Triggered v{version}: https://github.com/{REPOSITORY}/actions")

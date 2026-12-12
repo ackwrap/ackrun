@@ -116,9 +116,9 @@ The IPK includes the web UI, backend, patched sing-box, UCI defaults, procd, LuC
 
 ## Release
 
-The [release workflow](.github/workflows/release.yml) builds OpenWrt binaries and IPKs plus Windows, Linux and macOS installers. Manual dispatch defaults to `publish=false` for build-only runs.
+The [release workflow](.github/workflows/release.yml) builds OpenWrt binaries and IPKs plus Windows, Linux and macOS installers. Manual dispatch defaults to `publish=false` and `android=false`. Select **Include Android APKs** to also build the [four Android APKs](mobile/README.md#android-ci-and-signing).
 
-For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`**. After both build matrices pass, the publication job verifies or creates the `v<version>` tag and publishes the packages. It does not overwrite an existing release.
+For publication, include English release notes in `.github/release-notes/<version>.md` on `main`, using the version without `v`. The [release helper](build_release.py) (`python build_release.py <version>`) dispatches that workflow on `main` with **`publish=true`**. Append `--android` to include signed Android APKs. After both build matrices and any requested Android signing pass, the publication job verifies or creates the `v<version>` tag and publishes the packages. It does not overwrite an existing release.
 
 ## Project layout
 

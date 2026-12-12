@@ -275,7 +275,7 @@ class _AckwrapMobileState extends State<AckwrapMobile>
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Ackwrap Flutter',
+    title: 'Ackwrap',
     debugShowCheckedModeBanner: false,
     theme: _lightTheme,
     darkTheme: _darkTheme,

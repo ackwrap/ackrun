@@ -12,7 +12,7 @@ One Android build produces two independently installable apps:
 | App | Application ID | Per-ABI Debug APKs (relative to `mobile/`) |
 | --- | --- | --- |
 | Ackwrap (WebView) | `org.ackwrap.mobile` | `android/build/outputs/apk/debug/Ackwrap-WebView-arm64-v8a-debug.apk`<br>`android/build/outputs/apk/debug/Ackwrap-WebView-x86_64-debug.apk` |
-| Ackwrap Flutter (Dart) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-arm64-v8a-debug.apk`<br>`build/app/outputs/apk/debug/Ackwrap-Flutter-x86_64-debug.apk` |
+| Ackwrap (Flutter) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-arm64-v8a-debug.apk`<br>`build/app/outputs/apk/debug/Ackwrap-Flutter-x86_64-debug.apk` |
 
 The apps have separate data directories, settings, subscriptions and local
 management sessions. Android allows one active VPN per user/profile. Granting
@@ -58,6 +58,27 @@ Run `flutter analyze --no-pub` and `flutter test --no-pub` from `mobile/`.
 On a test device, install both APKs and check `adb shell pm list packages org.ackwrap.mobile`.
 Launch each icon, verify that the two dashboards are independent, then test
 permission denial, retry, background/resume and disconnect with test data.
+
+### Android CI and signing
+
+Android is off by default in the manual [release workflow](../.github/workflows/release.yml).
+Select **Include Android APKs** to analyze and test the mobile app and build
+`arm64-v8a` and `x86_64` APKs for each shell. Both launcher labels are
+`Ackwrap`; the APK names and application IDs distinguish the shells.
+CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
+
+- Build only: the `android-test-<version>` artifact uses a disposable signing
+  key. These APKs cannot update a production installation.
+- Publish: on `main`, a separate `android-release` environment job signs and
+  verifies all four APKs. Only the signed `ackwrap_<version>_android_<shell>_<abi>.apk`
+  files go into the GitHub Release. Missing keys or APKs block publication.
+
+Restrict the `android-release` GitHub environment to the `main` branch.
+Set its `ANDROID_KEYSTORE_BASE64` secret to the base64-encoded PKCS#12 file
+(alias `ackwrap-release`) and `ANDROID_KEYSTORE_PASSWORD` to the shared
+store and key password. Keep a recoverable backup of both outside Git.
+The [signing script](../packaging/sign-android.sh) uses a temporary keystore;
+the build jobs do not receive the release secrets.
 
 ## iOS
 
