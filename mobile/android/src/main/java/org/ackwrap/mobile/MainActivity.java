@@ -15,7 +15,9 @@ import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -45,6 +47,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 public final class MainActivity extends Activity {
@@ -58,7 +62,19 @@ public final class MainActivity extends Activity {
     private static final int LIGHT_TEXT = 0xFF2B2118;
     private static final int LIGHT_MUTED = 0xFF6F6152;
     private static final int ACCENT_COLOR = 0xFFE8933A;
+    private static final long SPLASH_WATCHDOG_MS = 4000L;
+    private static final Set<String> PROBE_HOSTS = Set.of(
+            "api.ipify.org",
+            "api6.ipify.org",
+            "api.ip.sb",
+            "ident.me",
+            "www.baidu.com",
+            "chatgpt.com",
+            "github.com",
+            "www.youtube.com"
+    );
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private AckwrapVpnService service;
     private boolean bound;
     private boolean active;
@@ -69,8 +85,10 @@ public final class MainActivity extends Activity {
     private String lastError = "";
     private volatile String managementAddress;
     private boolean pageReady;
+    private boolean autoRetried;
     private boolean lightTheme;
     private long lastBackPressMs;
+    private Runnable splashWatchdog;
 
     private FrameLayout root;
     private WebView web;
@@ -128,9 +146,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void notifyAppReady() {
             runOnUiThread(() -> {
                 if (!isDestroyed() && !isFinishing()) {
-                    pageReady = true;
-                    pushVpnStateToWeb();
-                    hideSplash();
+                    markPageReady();
                 }
             });
         }
@@ -199,17 +215,20 @@ public final class MainActivity extends Activity {
             }
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (managementOrigin(request.getUrl())) return null;
+                Uri uri = request.getUrl();
+                if (managementOrigin(uri)) return null;
+                if (!request.isForMainFrame() && isAllowedProbeRequest(request)) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (url == null || !managementOrigin(Uri.parse(url))) return;
+                markPageReady();
             }
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (url == null || !managementOrigin(Uri.parse(url))) return;
-                pageReady = true;
-                pushVpnStateToWeb();
-                view.postDelayed(() -> {
-                    if (!isDestroyed() && !isFinishing()) hideSplash();
-                }, 600);
+                markPageReady();
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -292,6 +311,9 @@ public final class MainActivity extends Activity {
     }
 
     private void retryStartup() {
+        cancelSplashWatchdog();
+        autoRetried = false;
+        pageReady = false;
         splashProgress.setVisibility(View.VISIBLE);
         retryButton.setVisibility(View.GONE);
         splashStatus.setText(R.string.splash_starting);
@@ -306,6 +328,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSplashError(String message) {
+        cancelSplashWatchdog();
         pageReady = false;
         splashOverlay.animate().cancel();
         splashOverlay.setAlpha(1f);
@@ -315,13 +338,60 @@ public final class MainActivity extends Activity {
         splashStatus.setText(message);
     }
 
+    private void markPageReady() {
+        cancelSplashWatchdog();
+        pageReady = true;
+        autoRetried = false;
+        pushVpnStateToWeb();
+        hideSplash();
+    }
+
     private void hideSplash() {
-        if (splashOverlay.getVisibility() != View.VISIBLE) return;
+        if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
+        splashOverlay.animate().cancel();
         splashOverlay.animate()
                 .alpha(0f)
-                .setDuration(200)
+                .setDuration(180)
                 .withEndAction(() -> splashOverlay.setVisibility(View.GONE))
                 .start();
+    }
+
+    private void scheduleSplashWatchdog() {
+        cancelSplashWatchdog();
+        splashWatchdog = () -> {
+            if (isDestroyed() || isFinishing() || pageReady) return;
+            if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
+            if (retryButton != null && retryButton.getVisibility() == View.VISIBLE) return;
+            String currentUrl = web == null ? null : web.getUrl();
+            if (web != null && currentUrl != null && managementOrigin(Uri.parse(currentUrl)) && web.getProgress() >= 80) {
+                markPageReady();
+                return;
+            }
+            if (!autoRetried && web != null && endpoint != null) {
+                autoRetried = true;
+                managementAddress = null;
+                loadManagement();
+                return;
+            }
+            showSplashError(getString(R.string.vpn_service_disconnected));
+        };
+        mainHandler.postDelayed(splashWatchdog, SPLASH_WATCHDOG_MS);
+    }
+
+    private void cancelSplashWatchdog() {
+        if (splashWatchdog != null) {
+            mainHandler.removeCallbacks(splashWatchdog);
+            splashWatchdog = null;
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pageReady) {
+            hideSplash();
+        } else if (endpoint != null && managementAddress == null) {
+            loadManagement();
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -521,9 +591,13 @@ public final class MainActivity extends Activity {
         String address = endpoint;
         if (address == null || address.equals(managementAddress)) return;
         managementAddress = address;
-        CookieManager.getInstance().setCookie(address + "/api/",
-                "ackwrap_api_token=" + token + "; Path=/api; HttpOnly; SameSite=Strict", success -> {
-                    if (success && !isDestroyed() && address.equals(managementAddress) && web != null) {
+        scheduleSplashWatchdog();
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setCookie(address + "/api/",
+                "ackwrap_api_token=" + token + "; Path=/api; HttpOnly; SameSite=Strict", ignored -> {
+                    cookies.flush();
+                    if (!isDestroyed() && !isFinishing() && address.equals(managementAddress) && web != null) {
                         web.loadUrl(address);
                     }
                 });
@@ -550,6 +624,24 @@ public final class MainActivity extends Activity {
                 null);
     }
 
+    private boolean isAllowedProbeRequest(WebResourceRequest request) {
+        if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
+        Uri uri = request.getUrl();
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        String host = uri.getHost();
+        if (host == null) return false;
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        if (PROBE_HOSTS.contains(lowerHost)) return true;
+        if ("cdn.jsdelivr.net".equals(lowerHost)) {
+            String path = uri.getPath();
+            return path != null
+                    && path.startsWith("/gh/twitter/twemoji@14.0.2/assets/svg/")
+                    && path.endsWith(".svg")
+                    && !path.contains("..");
+        }
+        return false;
+    }
+
     private boolean managementOrigin(Uri uri) {
         String current = managementAddress;
         return current != null && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())
@@ -562,6 +654,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        cancelSplashWatchdog();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         }
