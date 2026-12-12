@@ -185,10 +185,9 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
 
   bool get _showLogs =>
       widget.visible &&
+      _tab == _MeshTab.logs &&
       _status?.state != AckTierState.unsupported &&
-      !_telemetry.paused &&
-      (_tab == _MeshTab.logs ||
-          (_tab == _MeshTab.overview && _node.nodeStatus != null));
+      !_telemetry.paused;
 
   Future<void> _loadLogs() async {
     if (!_showLogs || _readingLogs || _busy) return;
@@ -607,25 +606,23 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
       );
     }
     if (tab == _MeshTab.overview) {
-      return _withLogError(
-        tier.LocalNodeOverview(
-          status: status,
-          apiUrl: 'Ackwrap',
-          busy: _busy,
-          showExitInfo: false,
-          onRefresh: _refresh,
-          onPing: _node.ping,
-          onOpenLogs: () => _tabs.animateTo(_MeshTab.logs.index),
-          onOpenConfig: () => _tabs.animateTo(_MeshTab.config.index),
-          onOpenPolicy: () => _tabs.animateTo(_MeshTab.policy.index),
-          onOpenDiagnostics: (target) {
-            _target = target;
-            _tabs.animateTo(_MeshTab.diagnostics.index);
-          },
-          rxSeries: _telemetry.rxSeries,
-          txSeries: _telemetry.txSeries,
-          events: _telemetry.recentOverviewEvents(),
-        ),
+      return tier.LocalNodeOverview(
+        status: status,
+        apiUrl: 'Ackwrap',
+        busy: _busy,
+        showExitInfo: false,
+        onRefresh: _refresh,
+        onPing: _node.ping,
+        onOpenConfig: () => _tabs.animateTo(_MeshTab.config.index),
+        onOpenPolicy: () => _tabs.animateTo(_MeshTab.policy.index),
+        onOpenDiagnostics: (target) {
+          _target = target;
+          _tabs.animateTo(_MeshTab.diagnostics.index);
+        },
+        rxSeries: _telemetry.rxSeries,
+        txSeries: _telemetry.txSeries,
+        showRecentEvents: false,
+        events: const [],
       );
     }
     return tier.LocalNodeDiagnosticsTab(

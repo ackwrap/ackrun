@@ -15,7 +15,7 @@ On desktop, use the paste button beside the enrollment code to fill in an invita
 
 ## Desktop workbench
 
-The workbench opens on **Overview**, with the topology, transfer rates and recent events. Its six tabs are **Overview**, **Peers**, **Policy and ACL**, **Diagnostics**, **Config** and **Logs**.
+The desktop **Mesh** workbench is in beta. It opens on **Overview**, with network statistics and transfer rates directly above the topology. Its six tabs are **Overview**, **Peers**, **Policy and ACL**, **Diagnostics**, **Config** and **Logs**.
 
 **Peers** shows authorized devices. Open **Path settings** on a peer to select a relay, add another hop or choose a protocol per hop. **Automatic** restores automatic path selection. The reported path can lag behind the saved preference. Mesh relays apply to peer traffic only. Ackwrap owns the default route, so the desktop workbench has no exit-node controls or badges.
 
@@ -25,7 +25,7 @@ Without a draft, the rule list shows the current authorization read-only. If the
 
 **Members and requests** includes the device list and join requests. Select advertised subnets explicitly when adding a request to the draft. Use **Enrollment keys**, **DNS and STUN** and **Raw JSON** for the other policy settings.
 
-**Diagnostics** offers Ping, NetCheck, MagicDNS and network refresh. In **Logs**, you can filter or pause the view. Clearing the view does not erase backend logs.
+**Diagnostics** offers Ping, NetCheck, MagicDNS and network refresh. Open **Logs** to fetch recent events, filter them or pause updates. Clearing the view does not erase backend logs.
 
 **Config** groups the center address, hostname, public trust and enrollment under **Control plane & identity**. When stopped, **Join network** opens the center enrollment dialog. Once authorized, you can copy the device public key. **TUN & routing** shows the connected backend's interface and addresses and lets you configure peer relay, UPnP and LAN discovery. Ackwrap manages the interface, MTU and routes.
 

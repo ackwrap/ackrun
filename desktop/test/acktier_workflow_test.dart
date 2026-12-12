@@ -865,16 +865,9 @@ void main() {
         expect(fixture.lastPeerTransport, 'hy2');
 
         await _tab(tester, strings.ackTierOverviewTab);
-        await _wait(
-          tester,
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is tier.LocalNodeOverview &&
-                widget.events.any(
-                  (event) => event.message == 'fixture acktier log line',
-                ),
-          ),
-        );
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
+        expect(find.text('Recent events'), findsNothing);
+        expect(find.text('No recent activity'), findsNothing);
         final overview = tester.widget<tier.LocalNodeOverview>(
           find.byType(tier.LocalNodeOverview),
         );
@@ -1033,9 +1026,9 @@ void main() {
           fixture.calls.where((c) => c.path.endsWith('/logs')).length;
       try {
         await show(true);
-        await _wait(tester, find.textContaining('fixture acktier log line'));
-        expect(find.byType(tier.LocalNodeOverview), findsOneWidget);
-        final initialLogs = logRequests();
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
+        expect(find.text('最近事件'), findsNothing);
+        expect(logRequests(), 0);
         await _tab(tester, strings.ackTierPeersTab);
         await _wait(tester, find.byType(tier.LocalNodePeersTab));
         _expectNoExit();
@@ -1054,13 +1047,14 @@ void main() {
           client.ping('fixture-peer'),
           throwsA(isA<tier.AppFailure>()),
         );
-        expect(logRequests(), initialLogs);
+        expect(logRequests(), 0);
         fixture.authorized = true;
         await _action(tester, strings.refresh);
         await _wait(tester, find.byType(tier.LocalNodePeersTab));
         await _tab(tester, strings.ackTierOverviewTab);
         await _wait(tester, find.byType(tier.LocalNodeOverview));
         _expectNoExit();
+        expect(logRequests(), 0);
         await _tab(tester, strings.ackTierLogsTab);
         await _wait(tester, find.text('fixture acktier log line'));
         await _tap(tester, find.text('暂停'));
@@ -1078,6 +1072,12 @@ void main() {
         await _wait(tester, find.text('new entry'));
         expect(find.text('fixture acktier log line'), findsNothing);
         expect(find.text('while paused'), findsNothing);
+        await _tab(tester, strings.ackTierOverviewTab);
+        final afterLogs = logRequests();
+        await tester.pump(const Duration(seconds: 5));
+        expect(logRequests(), afterLogs);
+        expect(find.text('最近事件'), findsNothing);
+        expect(find.textContaining('new entry'), findsNothing);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         transport.close();
