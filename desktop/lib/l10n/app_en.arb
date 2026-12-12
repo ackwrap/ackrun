@@ -143,6 +143,7 @@
   "ackTierAwaitingApproval": "Awaiting approval",
   "ackTierKeylessTrustHint": "For a request without an enrollment code, import the public trust JSON provided by the owner unless it is already installed.",
   "ackTierPage": "Mesh Networking",
+  "ackTierNav": "Mesh",
   "ackTierPolicy": "Policy and ACL",
   "ackTierPolicyExported": "Exported policy.json for signing.",
   "ackTierPolicyInvalid": "Center validation failed",

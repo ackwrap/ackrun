@@ -140,6 +140,7 @@
   "ackTierAwaitingApproval": "等待审批",
   "ackTierKeylessTrustHint": "无码申请需提供所有者的公开信任 JSON；已导入则无需重复填写。",
   "ackTierPage": "异地组网",
+  "ackTierNav": "异地组网",
   "ackTierPolicy": "策略与 ACL",
   "ackTierPolicyExported": "已导出待签 policy.json。",
   "ackTierPolicyInvalid": "中心校验未通过",
