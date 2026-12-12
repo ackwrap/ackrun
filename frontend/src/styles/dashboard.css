@@ -498,9 +498,6 @@
   }
 
   .aw-activity-tabs {
-    --segments: 2;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(max-content, 1fr));
     inline-size: max-content;
     column-gap: 4px;
     padding: 0;
@@ -519,6 +516,17 @@
 
     > button[aria-selected="true"] {
       background: var(--accent-amber-soft);
+    }
+
+    @container dashboard (max-width: 24rem) {
+      > button {
+        gap: 3px;
+        padding-inline: 4px;
+      }
+
+      .aw-activity-count {
+        padding-inline: 3px;
+      }
     }
   }
 
