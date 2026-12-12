@@ -56,11 +56,10 @@
   }
 
   .aw-core-header {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "status"
-      "actions"
-      "puppy";
+      "status actions"
+      "puppy puppy";
   }
 
   .aw-mode-sticker,
@@ -72,6 +71,7 @@
 
   .aw-core-status {
     grid-area: status;
+    min-block-size: 2rem;
   }
 
   .aw-core-puppy {
@@ -114,10 +114,15 @@
   }
 
   .aw-core-action-cluster {
+    position: relative;
     grid-area: actions;
-    justify-content: flex-start;
-    margin-inline-start: 0;
+    justify-content: flex-end;
+    margin-inline-start: auto;
     max-inline-size: 100%;
+  }
+
+  .aw-core-inline-command {
+    display: none;
   }
 
   .aw-button {
@@ -135,6 +140,7 @@
   }
 
   .aw-core-overflow:not([inert]) {
+    max-inline-size: calc(100cqi - 2rem);
     border-color: var(--border-card);
     box-shadow: var(--shadow-xl);
 
@@ -145,6 +151,10 @@
         background: var(--bg-hover);
       }
     }
+  }
+
+  .aw-core-overflow > [data-primary="true"] {
+    color: var(--color-primary);
   }
 
   .aw-core-overflow > [data-stop="true"] {
@@ -600,18 +610,14 @@
   }
 }
 
-@container dashboard (min-width: 34rem) {
+@container dashboard (min-width: 40rem) {
   :root[data-theme] .aw-dashboard {
-    .aw-core-header {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas:
-        "status actions"
-        "puppy puppy";
+    .aw-core-inline-command {
+      display: inline-flex;
     }
 
-    .aw-core-action-cluster {
-      justify-content: flex-end;
-      margin-inline-start: auto;
+    .aw-core-overflow-primary {
+      display: none;
     }
   }
 }

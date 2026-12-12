@@ -127,6 +127,12 @@ const coreCommands = computed(
       },
     ] as const,
 );
+const primaryCoreCommands = computed(() =>
+  coreCommands.value.filter((item) => item.key !== "stop"),
+);
+const stopCoreCommands = computed(() =>
+  coreCommands.value.filter((item) => item.key === "stop"),
+);
 const modeGroups = [
   {
     key: "proxy",
@@ -329,14 +335,12 @@ onBeforeUnmount(() => {
           <ControlRestartSchedule @notify="notify" />
         </div>
         <div
-          class="aw-core-action-cluster flex flex-wrap items-center justify-end gap-2"
+          class="aw-core-action-cluster relative flex flex-wrap items-center justify-end gap-2"
         >
           <Button
-            v-for="command in coreCommands.filter(
-              (item) => item.key !== 'stop',
-            )"
+            v-for="command in primaryCoreCommands"
             :key="command.key"
-            class="aw-core-command"
+            class="aw-core-command aw-core-inline-command"
             :variant="command.key === 'start' ? 'primary' : 'secondary'"
             :disabled="command.disabled"
             :loading="runtimeAction?.key === command.key"
@@ -361,7 +365,7 @@ onBeforeUnmount(() => {
             class="aw-core-overflow gap-2 [&>button]:shrink-0"
             :class="
               actionsOpen
-                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
+                ? 'absolute right-0 top-full z-20 mt-2 flex w-max flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
                 : 'hidden'
             "
             :inert="!actionsOpen"
@@ -370,9 +374,20 @@ onBeforeUnmount(() => {
             @click="chooseAction"
           >
             <Button
-              v-for="command in coreCommands.filter(
-                (item) => item.key === 'stop',
-              )"
+              v-for="command in primaryCoreCommands"
+              :key="`overflow-${command.key}`"
+              class="aw-core-overflow-primary"
+              :data-primary="command.key === 'start' || undefined"
+              variant="secondary"
+              :disabled="command.disabled"
+              :loading="runtimeAction?.key === command.key"
+              @click="action(command.key, command.run, command.label)"
+              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
+                command.label
+              }}</Button
+            >
+            <Button
+              v-for="command in stopCoreCommands"
               :key="command.key"
               data-stop="true"
               variant="secondary"
