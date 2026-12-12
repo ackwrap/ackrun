@@ -1,6 +1,6 @@
 part of 'overview_page.dart';
 
-enum _ActivityKind { live, recent, insights }
+enum _ActivityKind { live, recent }
 
 enum _FlowColumn { source, target, outbound, download, upload }
 
@@ -13,11 +13,18 @@ class _ActivityPanel extends StatefulWidget {
   State<_ActivityPanel> createState() => _ActivityPanelState();
 }
 
-class _ActivityPanelState extends State<_ActivityPanel> {
-  _ActivityKind _kind = _ActivityKind.live;
-  bool _searching = false;
-  String _query = '';
+class _TrafficInsightsDialog extends StatefulWidget {
+  const _TrafficInsightsDialog({required this.session});
 
+  final DesktopSession session;
+
+  @override
+  State<_TrafficInsightsDialog> createState() => _TrafficInsightsDialogState();
+}
+
+class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
+  late final Object? _connection;
+  String _query = '';
   String _dimension = 'domain';
   String _direction = 'all';
   TrafficInsightsSnapshot? _insights;
@@ -32,18 +39,15 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   @override
   void initState() {
     super.initState();
+    _connection = widget.session.connectionIdentity;
     widget.session.addListener(_onSessionChanged);
+    _syncInsightsPolling();
   }
 
-  @override
-  void didUpdateWidget(covariant _ActivityPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_onSessionChanged);
-      widget.session.addListener(_onSessionChanged);
-      _syncInsightsPolling();
-    }
-  }
+  bool get _running =>
+      identical(_connection, widget.session.connectionIdentity) &&
+      widget.session.runtime?.isRunning == true &&
+      widget.session.workspaceRequest != null;
 
   @override
   void dispose() {
@@ -53,19 +57,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   }
 
   void _onSessionChanged() {
-    final running = widget.session.runtime?.isRunning == true;
-    if (!running &&
-        (_insightsTimer != null ||
-            _insights != null ||
-            _insightsError != null)) {
-      _stopInsightsPolling();
-      setState(() {
-        _insights = null;
-        _insightsError = null;
-      });
-      return;
-    }
-    if (_kind == _ActivityKind.insights && running && _insightsTimer == null) {
+    if (_running != (_insightsTimer != null)) {
       _syncInsightsPolling();
     }
   }
@@ -80,13 +72,17 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     _insightsSeq++;
   }
 
-  void _syncInsightsPolling() {
+  void _syncInsightsPolling({String? dimension, String? direction}) {
     _stopInsightsPolling();
-    _insights = null;
-    _insightsError = null;
-    final running = widget.session.runtime?.isRunning == true;
-    if (_kind != _ActivityKind.insights || !running) return;
-    unawaited(_fetchInsights(silent: false));
+    setState(() {
+      _dimension = dimension ?? _dimension;
+      _direction = direction ?? _direction;
+      _insights = null;
+      _insightsError = null;
+      _insightsLoading = _running;
+    });
+    if (!_running) return;
+    unawaited(_fetchInsights(silent: true));
     _insightsTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!_insightsPending && !_insightsClearing) {
         unawaited(_fetchInsights(silent: true));
@@ -95,18 +91,8 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   }
 
   Future<void> _fetchInsights({required bool silent}) async {
-    if (_kind != _ActivityKind.insights) return;
     final request = widget.session.workspaceRequest;
-    final running = widget.session.runtime?.isRunning == true;
-    if (!running || request == null) {
-      if (mounted && (_insights != null || _insightsError != null)) {
-        setState(() {
-          _insights = null;
-          _insightsError = null;
-        });
-      }
-      return;
-    }
+    if (!_running || request == null) return;
     final seq = ++_insightsSeq;
     _insightsPending = true;
     if (!silent && mounted) {
@@ -144,7 +130,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
 
   Future<void> _clearInsights() async {
     final request = widget.session.workspaceRequest;
-    if (_insightsClearing || request == null) return;
+    if (_insightsClearing || !_running || request == null) return;
     setState(() => _insightsClearing = true);
     try {
       await request('DELETE', const ['runtime', 'traffic-insights']);
@@ -172,6 +158,98 @@ class _ActivityPanelState extends State<_ActivityPanel> {
   }
 
   Future<void> _openQuickRule(_QuickRuleCandidate candidate) async {
+    if (!candidate.hasCandidate || !_running) return;
+    final message = await _showDesktopQuickRuleDialog(
+      context,
+      widget.session,
+      candidate,
+    );
+    if (!mounted || message == null) return;
+    _notify(message);
+    unawaited(_fetchInsights(silent: false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final running = _running;
+    final rows = _insights?.rows ?? const <TrafficInsightRow>[];
+    return AckwrapDialog(
+      panelKey: const ValueKey('traffic-insights-dialog'),
+      size: AckwrapDialogSize.wide,
+      title: Text(strings.trafficInsights),
+      headerActions: [
+        IconButton(
+          tooltip: strings.trafficInsightsRefresh,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          style: _panelIconStyle,
+          onPressed: running && !_insightsLoading && !_insightsClearing
+              ? () => unawaited(_fetchInsights(silent: false))
+              : null,
+        ),
+        IconButton(
+          tooltip: strings.trafficInsightsClear,
+          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+          style: _panelIconStyle,
+          onPressed: running && !_insightsClearing ? _clearInsights : null,
+        ),
+      ],
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          _insightsToolbar(context),
+          TextField(
+            key: const ValueKey('traffic-insights-search'),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded, size: 17),
+              hintText: strings.search,
+            ),
+            onChanged: (value) {
+              _query = value;
+              _searchTimer?.cancel();
+              _searchTimer = Timer(
+                const Duration(milliseconds: 200),
+                () => unawaited(_fetchInsights(silent: true)),
+              );
+            },
+          ),
+          if (_insightsError != null && rows.isNotEmpty)
+            Text(
+              strings.trafficInsightsUnavailable,
+              style: TextStyle(color: AckwrapTokens.of(context).error),
+            ),
+          if (rows.isEmpty)
+            SizedBox(
+              height: 200,
+              child: Center(child: _insightsBody(context, running, rows)),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                primary: false,
+                child: SizedBox(
+                  width: math.max(
+                    constraints.maxWidth,
+                    MediaQuery.textScalerOf(context).scale(520),
+                  ),
+                  child: _insightsBody(context, running, rows),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityPanelState extends State<_ActivityPanel> {
+  _ActivityKind _kind = _ActivityKind.live;
+  bool _searching = false;
+  String _query = '';
+
+  Future<void> _openQuickRule(_QuickRuleCandidate candidate) async {
     if (!candidate.hasCandidate || widget.session.workspaceRequest == null) {
       return;
     }
@@ -181,16 +259,8 @@ class _ActivityPanelState extends State<_ActivityPanel> {
       candidate,
     );
     if (!mounted || message == null) return;
-    _notify(message);
-    if (_kind == _ActivityKind.insights) {
-      unawaited(_fetchInsights(silent: false));
-    }
-  }
-
-  void _selectKind(_ActivityKind kind) {
-    if (_kind == kind) return;
-    setState(() => _kind = kind);
-    _syncInsightsPolling();
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -217,7 +287,6 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               ].any((value) => value.toLowerCase().contains(term)),
         )
         .toList(growable: false);
-    final insightRows = _insights?.rows ?? const <TrafficInsightRow>[];
     final tabs = [
       (
         _ActivityKind.live,
@@ -229,15 +298,33 @@ class _ActivityPanelState extends State<_ActivityPanel> {
         strings.latestRequest,
         '${session.recentFlows.length}',
       ),
-      (
-        _ActivityKind.insights,
-        strings.trafficInsights,
-        _insights == null ? '—' : '${_insights!.rows.length}',
-      ),
     ];
     final buttons = [
       for (final (kind, label, count) in tabs)
         _activityTab(context, kind, label, count),
+      TextButton.icon(
+        key: const ValueKey('open-traffic-insights'),
+        style: ackwrapButtonStyle(context, variant: AckwrapButtonVariant.ghost)
+            .copyWith(
+              shape: const WidgetStatePropertyAll(StadiumBorder()),
+              minimumSize: WidgetStatePropertyAll(
+                Size(0, AckwrapTokens.of(context).controlHeight(26)),
+              ),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              ),
+              backgroundColor: WidgetStatePropertyAll(
+                AckwrapTokens.of(context).inset,
+              ),
+              textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
+            ),
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => _TrafficInsightsDialog(session: session),
+        ),
+        icon: const Icon(Icons.bar_chart_rounded, size: 15),
+        label: Text(strings.trafficInsights),
+      ),
     ];
 
     return Padding(
@@ -265,9 +352,6 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                     _searching = !_searching;
                     if (!_searching) _query = '';
                   });
-                  if (_kind == _ActivityKind.insights && !_searching) {
-                    unawaited(_fetchInsights(silent: true));
-                  }
                 },
               ),
             ],
@@ -275,98 +359,81 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           if (_searching)
             TextField(
               autofocus: true,
-              onChanged: (value) {
-                setState(() => _query = value);
-                if (_kind == _ActivityKind.insights) {
-                  _searchTimer?.cancel();
-                  _searchTimer = Timer(
-                    const Duration(milliseconds: 200),
-                    () => unawaited(_fetchInsights(silent: true)),
-                  );
-                }
-              },
+              onChanged: (value) => setState(() => _query = value),
               decoration: InputDecoration(
                 hintText: strings.searchBySourceTargetOrExport,
               ),
             ),
-          if (_kind == _ActivityKind.insights)
-            _insightsToolbar(context, running),
-          if (_kind == _ActivityKind.insights)
-            _insightsBody(context, running, insightRows, canQuickRule)
-          else
-            DesktopMotionCue(
-              trigger: (
-                _kind,
-                running,
-                session.activityUnavailable,
-                Object.hashAll(rows.map((row) => row.id)),
-              ),
-              builder: DesktopMotion.fade,
-              child: rows.isEmpty
-                  ? _OverviewEmpty(
-                      icon: Icons.swap_horiz_rounded,
-                      sticker: CreamSticker.fish,
-                      swimming: session.coreStopped,
-                      message: !running
-                          ? strings.showConnectionsAfterStartingCore
-                          : session.activityUnavailable
-                          ? strings.connectionNotAvailableRefresh
-                          : source.isNotEmpty
-                          ? strings.noConnectionMatching
-                          : activity == null
-                          ? strings.waitingToReadConnections
-                          : _kind == _ActivityKind.live
-                          ? strings.noActiveConnectionForMoment
-                          : strings.noRecentConnection,
-                    )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final compact =
-                            constraints.maxWidth <
-                            MediaQuery.textScalerOf(context).scale(445);
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FlowRow(
-                              compact: compact,
-                              showAction: canQuickRule,
-                            ),
-                            const Divider(height: 1),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 196),
-                              child: ListView.separated(
-                                primary: false,
-                                shrinkWrap: true,
-                                itemCount: rows.length,
-                                padding: EdgeInsets.zero,
-                                separatorBuilder: (_, _) =>
-                                    const Divider(height: 1),
-                                itemBuilder: (_, index) {
-                                  final flow = rows[index];
-                                  final candidate = _QuickRuleCandidate(
-                                    domain: flow.host,
-                                    ip: flow.destinationIP,
-                                    processName: flow.processName,
-                                    currentRule: flow.rule,
-                                    currentOutbound: flow.outbound,
-                                  );
-                                  return _FlowRow(
-                                    compact: compact,
-                                    flow: flow,
-                                    showAction: canQuickRule,
-                                    onQuickRule:
-                                        canQuickRule && candidate.hasCandidate
-                                        ? () => _openQuickRule(candidate)
-                                        : null,
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+          DesktopMotionCue(
+            trigger: (
+              _kind,
+              running,
+              session.activityUnavailable,
+              Object.hashAll(rows.map((row) => row.id)),
             ),
+            builder: DesktopMotion.fade,
+            child: rows.isEmpty
+                ? _OverviewEmpty(
+                    icon: Icons.swap_horiz_rounded,
+                    sticker: CreamSticker.fish,
+                    swimming: session.coreStopped,
+                    message: !running
+                        ? strings.showConnectionsAfterStartingCore
+                        : session.activityUnavailable
+                        ? strings.connectionNotAvailableRefresh
+                        : source.isNotEmpty
+                        ? strings.noConnectionMatching
+                        : activity == null
+                        ? strings.waitingToReadConnections
+                        : _kind == _ActivityKind.live
+                        ? strings.noActiveConnectionForMoment
+                        : strings.noRecentConnection,
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact =
+                          constraints.maxWidth <
+                          MediaQuery.textScalerOf(context).scale(445);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _FlowRow(compact: compact, showAction: canQuickRule),
+                          const Divider(height: 1),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 196),
+                            child: ListView.separated(
+                              primary: false,
+                              shrinkWrap: true,
+                              itemCount: rows.length,
+                              padding: EdgeInsets.zero,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, index) {
+                                final flow = rows[index];
+                                final candidate = _QuickRuleCandidate(
+                                  domain: flow.host,
+                                  ip: flow.destinationIP,
+                                  processName: flow.processName,
+                                  currentRule: flow.rule,
+                                  currentOutbound: flow.outbound,
+                                );
+                                return _FlowRow(
+                                  compact: compact,
+                                  flow: flow,
+                                  showAction: canQuickRule,
+                                  onQuickRule:
+                                      canQuickRule && candidate.hasCandidate
+                                      ? () => _openQuickRule(candidate)
+                                      : null,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
           if (_kind == _ActivityKind.recent)
             Text(
               strings.onlyMostRecentConnectionsObservedOn(
@@ -379,7 +446,72 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     );
   }
 
-  Widget _insightsToolbar(BuildContext context, bool running) {
+  Widget _activityTab(
+    BuildContext context,
+    _ActivityKind kind,
+    String label,
+    String count,
+  ) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final selected = _kind == kind;
+    final style = ackwrapButtonStyle(
+      context,
+      variant: AckwrapButtonVariant.ghost,
+    );
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: style.copyWith(
+          shape: WidgetStatePropertyAll(const StadiumBorder()),
+          minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(26))),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          ),
+          foregroundColor: WidgetStatePropertyAll(
+            selected ? t.text : t.secondary,
+          ),
+          backgroundColor: WidgetStatePropertyAll(
+            selected ? t.amberSoft : t.inset,
+          ),
+          textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
+        ),
+        onPressed: () => setState(() => _kind = kind),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 6,
+          children: [
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                color: selected && !t.dark
+                    ? const Color(0xfff0bd59)
+                    : t.amberSoft,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                count,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: t.accentHover,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+extension on _TrafficInsightsDialogState {
+  Widget _insightsToolbar(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final dims = [
@@ -398,46 +530,50 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     ];
     final summary = _insights?.summary;
 
-    Widget pill(String label, bool selected, VoidCallback onTap) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: selected ? t.amberSoft : t.inset,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: selected ? t.accent : Colors.transparent),
-          ),
-          child: Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: selected ? t.text : t.secondary,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+    Widget filters(
+      List<(String, String)> options,
+      String selected,
+      ValueChanged<String> change,
+    ) => Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final (key, label) in options)
+          Semantics(
+            selected: key == selected,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: key == selected ? t.amberSoft : t.inset,
+                foregroundColor: key == selected ? t.text : t.secondary,
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: const StadiumBorder(),
+                textStyle: theme.textTheme.labelMedium,
+              ),
+              onPressed: () {
+                if (selected != key) change(key);
+              },
+              child: Text(label),
             ),
           ),
-        ),
-      );
-    }
+      ],
+    );
 
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: 20,
+      runSpacing: 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final (key, label) in dims)
-          pill(label, _dimension == key, () {
-            if (_dimension == key) return;
-            setState(() => _dimension = key);
-            _syncInsightsPolling();
-          }),
-        Text('|', style: theme.textTheme.bodySmall?.copyWith(color: t.line)),
-        for (final (key, label) in dirs)
-          pill(label, _direction == key, () {
-            if (_direction == key) return;
-            setState(() => _direction = key);
-            _syncInsightsPolling();
-          }),
+        filters(
+          dims,
+          _dimension,
+          (key) => _syncInsightsPolling(dimension: key),
+        ),
+        filters(
+          dirs,
+          _direction,
+          (key) => _syncInsightsPolling(direction: key),
+        ),
         if (summary != null && summary.totalConnections > 0)
           Text(
             strings.trafficInsightsSummarySplit(
@@ -449,20 +585,6 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        IconButton(
-          tooltip: strings.trafficInsightsRefresh,
-          icon: const Icon(Icons.refresh_rounded, size: 15),
-          style: _panelIconStyle,
-          onPressed: running && !_insightsLoading
-              ? () => unawaited(_fetchInsights(silent: false))
-              : null,
-        ),
-        IconButton(
-          tooltip: strings.trafficInsightsClear,
-          icon: const Icon(Icons.delete_outline_rounded, size: 15),
-          style: _panelIconStyle,
-          onPressed: running && !_insightsClearing ? _clearInsights : null,
-        ),
       ],
     );
   }
@@ -471,7 +593,6 @@ class _ActivityPanelState extends State<_ActivityPanel> {
     BuildContext context,
     bool running,
     List<TrafficInsightRow> rows,
-    bool canQuickRule,
   ) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
@@ -479,7 +600,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
       return _OverviewEmpty(
         icon: Icons.analytics_outlined,
         sticker: CreamSticker.fish,
-        swimming: widget.session.coreStopped,
+        swimming: true,
         message: strings.showConnectionsAfterStartingCore,
       );
     }
@@ -546,13 +667,15 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                   ),
                 ),
               ),
-              if (canQuickRule) const SizedBox(width: 28),
+              const SizedBox(width: 28),
             ],
           ),
         ),
         const Divider(height: 1),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 184),
+          constraints: BoxConstraints(
+            maxHeight: math.min(MediaQuery.sizeOf(context).height * .55, 560),
+          ),
           child: ListView.separated(
             primary: false,
             shrinkWrap: true,
@@ -697,23 +820,22 @@ class _ActivityPanelState extends State<_ActivityPanel> {
                         ),
                       ),
                     ),
-                    if (canQuickRule)
-                      SizedBox(
-                        width: 28,
-                        child: candidate.hasCandidate
-                            ? IconButton(
-                                key: ValueKey('insight-quick-rule-${row.key}'),
-                                tooltip: strings.quickRuleActionTooltip,
-                                icon: const Icon(Icons.add_rounded, size: 15),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                                onPressed: () => _openQuickRule(candidate),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
+                    SizedBox(
+                      width: 28,
+                      child: candidate.hasCandidate
+                          ? IconButton(
+                              key: ValueKey('insight-quick-rule-${row.key}'),
+                              tooltip: strings.quickRuleActionTooltip,
+                              icon: const Icon(Icons.add_rounded, size: 15),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 24,
+                                minHeight: 24,
+                              ),
+                              onPressed: () => _openQuickRule(candidate),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                   ],
                 ),
               );
@@ -721,69 +843,6 @@ class _ActivityPanelState extends State<_ActivityPanel> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _activityTab(
-    BuildContext context,
-    _ActivityKind kind,
-    String label,
-    String count,
-  ) {
-    final t = AckwrapTokens.of(context);
-    final theme = Theme.of(context);
-    final selected = _kind == kind;
-    final style = ackwrapButtonStyle(
-      context,
-      variant: AckwrapButtonVariant.ghost,
-    );
-    return Semantics(
-      selected: selected,
-      child: TextButton(
-        style: style.copyWith(
-          shape: WidgetStatePropertyAll(const StadiumBorder()),
-          minimumSize: WidgetStatePropertyAll(Size(0, t.controlHeight(26))),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          ),
-          foregroundColor: WidgetStatePropertyAll(
-            selected ? t.text : t.secondary,
-          ),
-          backgroundColor: WidgetStatePropertyAll(
-            selected ? t.amberSoft : t.inset,
-          ),
-          textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
-        ),
-        onPressed: () => _selectKind(kind),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 6,
-          children: [
-            Flexible(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            Container(
-              constraints: const BoxConstraints(minWidth: 18),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                color: selected && !t.dark
-                    ? const Color(0xfff0bd59)
-                    : t.amberSoft,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                count,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: t.accentHover,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

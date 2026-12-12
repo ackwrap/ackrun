@@ -323,6 +323,48 @@ void main() {
   });
 
   testWidgets(
+    'Traffic insights keeps the underlying list and stops polling on close',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        await _until(tester, '最近请求');
+        await _tap(tester, find.text('最近请求'));
+        await _tap(tester, find.byTooltip('搜索连接'));
+        await tester.enterText(find.byType(TextField), 'list-query');
+        expect(fixture.insightQueries, isEmpty);
+
+        fixture.insightsFailed = true;
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, '流量聚合暂不可用');
+        expect(fixture.insightQueries.single, isNot(contains('search')));
+        expect(
+          tester.getSize(_key('traffic-insights-dialog')).width,
+          greaterThan(900),
+        );
+        fixture.insightsFailed = false;
+        await _tap(tester, find.byTooltip('刷新聚合'));
+        await _until(tester, 'api.example.com');
+        await tester.enterText(_key('traffic-insights-search'), 'cdn');
+        await tester.pump(const Duration(milliseconds: 250));
+        await _waitFor(
+          tester,
+          () => fixture.insightQueries.last['search'] == 'cdn',
+          'independent query',
+        );
+        await _tap(tester, find.byTooltip('关闭'));
+        expect(_key('traffic-insights-dialog'), findsNothing);
+        expect(find.text('list-query'), findsOneWidget);
+        expect(find.textContaining('仅记录本页观测到的最近'), findsOneWidget);
+        final reads = fixture.insightQueries.length;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(fixture.insightQueries, hasLength(reads));
+      }, running: true);
+    },
+  );
+
+  testWidgets(
     'Traffic insights shows rule evidence and retries applying without recreating the rule',
     (tester) async {
       await _withDashboard(tester, (fixture) async {
@@ -483,6 +525,8 @@ class _DashboardFixture {
   String? active;
   bool running;
   bool insightsCleared = false;
+  bool insightsFailed = false;
+  final insightQueries = <Map<String, String>>[];
   bool generateFailed = false;
   final createdRules = <Map<String, Object?>>[];
   var ipv4 = '203.0.113.24';
@@ -652,6 +696,13 @@ class _DashboardFixture {
       case 'GET clash/proxies':
         await _json(request, {'proxies': {}});
       case 'GET runtime/traffic-insights':
+        insightQueries.add(request.uri.queryParameters);
+        if (insightsFailed) {
+          await _json(request, {
+            'error': {'message': 'fixture'},
+          }, status: 503);
+          return;
+        }
         await _json(request, {
           'core_running': running,
           'dimension': request.uri.queryParameters['dimension'] ?? 'domain',

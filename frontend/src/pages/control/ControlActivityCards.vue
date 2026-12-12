@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { displayLocale, translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
+import Modal from "@/components/ui/Modal.vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { Plus, RefreshCw, Search, Trash2, X } from "lucide-vue-next";
+import {
+  ChartNoAxesColumn,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-vue-next";
 import { api } from "@/services/api";
 import type {
   ClashConnection,
@@ -40,7 +48,7 @@ const emit = defineEmits<{
   notify: [message: string, type: "success" | "error" | "info"];
 }>();
 
-type ActivityTab = "connections" | "requests" | "insights";
+type ActivityTab = "connections" | "requests";
 const activeTab = ref<ActivityTab>("connections");
 const history = ref<ClashConnection[]>([]);
 const search = ref("");
@@ -48,6 +56,8 @@ const searchOpen = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 const searchToggle = ref<HTMLButtonElement | null>(null);
 
+const insightsOpen = ref(false);
+const insightSearch = ref("");
 const insightDimension = ref<TrafficInsightsDimension>("domain");
 const insightDirection = ref<TrafficInsightsDirection>("all");
 const insights = ref<TrafficInsightsResponse | null>(null);
@@ -125,22 +135,18 @@ const tabs = computed(() => [
     count: history.value.length,
     title: translate("本页最近观测到的连接，保留 200 条"),
   },
-  {
-    id: "insights" as const,
-    label: translate("流量聚合"),
-    count: insights.value ? insights.value.rows.length : "—",
-    title: translate("按域名、来源、IP 与出口聚合内存连接统计"),
-  },
 ]);
+
+const emptyInsightsMessage = computed(() => {
+  if (!props.isRunning) return translate("核心未运行");
+  if (insightsLoading.value && !insights.value) return translate("加载中");
+  return insightSearch.value.trim() || insightDirection.value !== "all"
+    ? translate("没有匹配的聚合记录")
+    : translate("暂无聚合流量记录");
+});
 
 const emptyMessage = computed(() => {
   if (!props.isRunning) return translate("核心未运行");
-  if (activeTab.value === "insights") {
-    if (insightsLoading.value && !insights.value) return translate("加载中");
-    return search.value.trim() || insightDirection.value !== "all"
-      ? translate("没有匹配的聚合记录")
-      : translate("暂无聚合流量记录");
-  }
   return connections.value.length
     ? translate("没有匹配的连接")
     : activeTab.value === "requests"
@@ -170,7 +176,7 @@ function stopInsightsPolling() {
 }
 
 async function fetchInsights(silent = false) {
-  if (!props.isRunning || activeTab.value !== "insights") {
+  if (!props.isRunning || !insightsOpen.value) {
     insights.value = null;
     insightsError.value = "";
     return;
@@ -184,7 +190,7 @@ async function fetchInsights(silent = false) {
       {
         dimension: insightDimension.value,
         direction: insightDirection.value,
-        search: search.value.trim() || undefined,
+        search: insightSearch.value.trim() || undefined,
         limit: 100,
       },
       controller.signal,
@@ -207,7 +213,7 @@ function syncInsightsPolling() {
   stopInsightsPolling();
   insights.value = null;
   insightsError.value = "";
-  if (activeTab.value !== "insights" || !props.isRunning) return;
+  if (!insightsOpen.value || !props.isRunning) return;
   void fetchInsights(false);
   insightsTimer = window.setInterval(() => {
     if (!insightsController && !insightsClearing.value)
@@ -335,19 +341,14 @@ watch(
   () => props.isRunning,
   (running) => {
     if (running) history.value = [];
-    if (!running) {
-      insights.value = null;
-      insightsError.value = "";
-    }
-    syncInsightsPolling();
   },
-  { immediate: true },
 );
-watch([activeTab, insightDimension, insightDirection], () => {
-  syncInsightsPolling();
-});
-watch(search, () => {
-  if (activeTab.value !== "insights" || !props.isRunning) return;
+watch(
+  [insightsOpen, () => props.isRunning, insightDimension, insightDirection],
+  syncInsightsPolling,
+);
+watch(insightSearch, () => {
+  if (!insightsOpen.value || !props.isRunning) return;
   if (searchDebounceTimer !== null) window.clearTimeout(searchDebounceTimer);
   searchDebounceTimer = window.setTimeout(() => {
     void fetchInsights(true);
@@ -365,9 +366,9 @@ onBeforeUnmount(() => {
       :aria-label="translate('连接记录')"
     >
       <div class="flex h-8 shrink-0 items-center gap-2">
-        <div class="min-w-0 flex-1 overflow-x-auto">
+        <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           <div
-            class="aw-activity-tabs aw-segmented flex gap-1"
+            class="aw-activity-tabs aw-segmented flex shrink-0 gap-1"
             role="tablist"
             :aria-label="translate('连接记录')"
           >
@@ -389,6 +390,18 @@ onBeforeUnmount(() => {
               >{{ tab.label }}
             </button>
           </div>
+          <button
+            id="control-tab-insights"
+            type="button"
+            aria-haspopup="dialog"
+            :aria-expanded="insightsOpen"
+            :title="translate('按域名、来源、IP 与出口聚合内存连接统计')"
+            class="focus-ring inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)] sm:px-2"
+            @click="insightsOpen = true"
+          >
+            <ChartNoAxesColumn :size="14" aria-hidden="true" />
+            {{ translate("流量聚合") }}
+          </button>
         </div>
         <input
           v-if="searchOpen"
@@ -420,45 +433,86 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div
-        v-if="activeTab === 'insights'"
-        class="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-1.5 text-[11px]"
+      <Modal
+        :open="insightsOpen"
+        :title="translate('流量聚合')"
+        size="xl"
+        :close-on-escape="!quickRuleOpen"
+        @close="insightsOpen = false"
       >
-        <div class="flex flex-wrap items-center gap-1">
+        <template #actions>
           <button
-            v-for="dim in dimensionOptions"
-            :key="dim.value"
             type="button"
-            class="focus-ring rounded-full px-2 py-0.5 font-medium transition-colors"
-            :class="
-              insightDimension === dim.value
-                ? 'bg-[var(--color-accent)] text-[var(--color-accent-contrast,white)]'
-                : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            "
-            @click="insightDimension = dim.value"
+            class="focus-ring inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)]"
+            :title="translate('刷新聚合')"
+            :aria-label="translate('刷新聚合')"
+            :disabled="!isRunning || insightsLoading || insightsClearing"
+            @click="fetchInsights(false)"
           >
-            {{ dim.label }}
+            <RefreshCw :size="16" :class="insightsLoading && 'animate-spin'" />
           </button>
-          <span class="mx-0.5 text-[var(--border-default)]">|</span>
           <button
-            v-for="dir in directionOptions"
-            :key="dir.value"
             type="button"
-            class="focus-ring rounded-full px-2 py-0.5 font-medium transition-colors"
-            :class="
-              insightDirection === dir.value
-                ? 'bg-[var(--button-secondary-hover)] font-semibold text-[var(--text-primary)]'
-                : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'
-            "
-            @click="insightDirection = dir.value"
+            class="focus-ring inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)] hover:text-[var(--color-error)]"
+            :title="translate('清空聚合记录')"
+            :aria-label="translate('清空聚合记录')"
+            :disabled="!isRunning || insightsLoading || insightsClearing"
+            @click="clearInsights"
           >
-            {{ dir.label }}
+            <Trash2 :size="16" />
           </button>
+        </template>
+        <div
+          class="mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]"
+        >
+          <div class="flex flex-wrap items-center gap-1">
+            <button
+              v-for="dim in dimensionOptions"
+              :key="dim.value"
+              type="button"
+              class="focus-ring rounded-full px-2.5 py-1.5 font-medium transition-colors"
+              :aria-pressed="insightDimension === dim.value"
+              :class="
+                insightDimension === dim.value
+                  ? 'bg-[var(--accent-amber-soft)] font-semibold text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              "
+              @click="insightDimension = dim.value"
+            >
+              {{ dim.label }}
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button
+              v-for="dir in directionOptions"
+              :key="dir.value"
+              type="button"
+              class="focus-ring rounded-full px-2.5 py-1.5 font-medium transition-colors"
+              :aria-pressed="insightDirection === dir.value"
+              :class="
+                insightDirection === dir.value
+                  ? 'bg-[var(--button-secondary-hover)] font-semibold text-[var(--text-primary)]'
+                  : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'
+              "
+              @click="insightDirection = dir.value"
+            >
+              {{ dir.label }}
+            </button>
+          </div>
+          <input
+            v-model="insightSearch"
+            type="search"
+            class="w-full sm:w-52"
+            :placeholder="translate('搜索')"
+            :aria-label="translate('搜索')"
+          />
         </div>
-        <div class="flex items-center gap-1.5">
+        <div
+          v-if="insights && insights.summary.total_connections > 0"
+          class="mb-3"
+        >
           <span
-            v-if="insights && insights.summary.total_connections > 0"
-            class="hidden tabular-nums text-[var(--text-tertiary)] sm:inline"
+            class="text-[13px] tabular-nums text-[var(--text-secondary)]"
             :title="
               insights.summary.evicted
                 ? translate('内存桶已达上限，较早的冷门记录已被自动淘汰')
@@ -470,49 +524,9 @@ onBeforeUnmount(() => {
             {{ translate("直连") }}
             {{ formatBytes(insights.summary.direct_bytes) }}
           </span>
-          <button
-            type="button"
-            class="focus-ring flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)]"
-            :title="translate('刷新聚合')"
-            :aria-label="translate('刷新聚合')"
-            :disabled="!isRunning || insightsLoading"
-            @click="fetchInsights(false)"
-          >
-            <RefreshCw :size="12" :class="insightsLoading && 'animate-spin'" />
-          </button>
-          <button
-            type="button"
-            class="focus-ring flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)]"
-            :title="translate('清空聚合记录')"
-            :aria-label="translate('清空聚合记录')"
-            :disabled="!isRunning || insightsClearing"
-            @click="clearInsights"
-          >
-            <Trash2 :size="12" />
-          </button>
         </div>
-      </div>
-
-      <div
-        :id="`control-activity-${activeTab}`"
-        :aria-labelledby="`control-tab-${activeTab}`"
-        role="tabpanel"
-        tabindex="0"
-        class="aw-activity-scroll mt-1 min-h-0 flex-1 overflow-auto"
-      >
         <div
-          v-if="activeTab !== 'insights' && connectionError"
-          role="alert"
-          class="mb-2 flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-[var(--color-error-bg)] p-2 text-xs text-[var(--color-error)]"
-        >
-          <span>{{ connectionError }}</span
-          ><button class="shrink-0 underline" @click="emit('refresh')">
-            {{ translate("重试") }}
-          </button>
-        </div>
-
-        <div
-          v-if="activeTab === 'insights' && insightsError"
+          v-if="insightsError"
           role="alert"
           class="mb-2 flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-[var(--color-error-bg)] p-2 text-xs text-[var(--color-error)]"
         >
@@ -522,115 +536,137 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <table
-          v-if="activeTab === 'insights'"
-          class="aw-activity-table w-full min-w-[540px] table-fixed text-left text-[11px]"
+        <div class="max-h-[55dvh] min-h-44 overflow-auto overscroll-contain">
+          <table
+            class="aw-activity-table aw-insights-table w-full table-fixed text-left text-[13px]"
+          >
+            <thead>
+              <tr>
+                <th scope="col" class="w-[30%]">{{ translate("分组") }}</th>
+                <th scope="col" class="w-[32%]">
+                  {{ translate("出口与命中规则") }}
+                </th>
+                <th scope="col" class="w-[10%] text-right">
+                  {{ translate("连接") }}
+                </th>
+                <th scope="col" class="w-[16%] text-right">
+                  {{ translate("流量") }}
+                </th>
+                <th scope="col" class="w-[12%] text-right">
+                  {{ translate("规则") }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in insightRows" :key="row.key">
+                <td :title="row.label">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span
+                      class="min-w-0 wrap-anywhere font-medium md:truncate"
+                      >{{ row.label }}</span
+                    >
+                    <span
+                      v-if="row.active_connections > 0"
+                      class="shrink-0 rounded-full bg-[var(--color-success-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--color-success)]"
+                      :title="translate('当前活跃连接数')"
+                    >
+                      {{ row.active_connections }}
+                    </span>
+                  </div>
+                </td>
+                <td :title="formatExitsTooltip(row)">
+                  <div class="flex min-w-0 items-center gap-1">
+                    <span
+                      class="aw-insight-outbound truncate"
+                      :data-direction="
+                        row.latest_match?.direction || row.exits?.[0]?.direction
+                      "
+                    >
+                      {{
+                        row.latest_match?.outbound ||
+                        row.exits?.[0]?.outbound ||
+                        "—"
+                      }}
+                    </span>
+                    <span
+                      v-if="row.exits && row.exits.length > 1"
+                      class="shrink-0 rounded bg-[var(--bg-inset)] px-1 text-[10px] tabular-nums text-[var(--text-tertiary)]"
+                    >
+                      +{{ row.exits.length - 1 }}
+                    </span>
+                  </div>
+                  <div
+                    v-if="row.latest_match?.rule"
+                    class="wrap-anywhere text-xs text-[var(--text-tertiary)] md:truncate"
+                  >
+                    {{ row.latest_match.rule }}
+                  </div>
+                </td>
+                <td class="text-right tabular-nums">
+                  <span class="mr-1 md:hidden">{{ translate("连接") }}</span>
+                  {{ row.connections }}
+                </td>
+                <td
+                  class="text-right tabular-nums"
+                  :title="`${translate('下载')} ${formatBytes(row.download_bytes)} · ${translate('上传')} ${formatBytes(row.upload_bytes)}`"
+                >
+                  <div>
+                    {{ formatBytes(row.download_bytes + row.upload_bytes) }}
+                  </div>
+                  <div class="text-xs text-[var(--text-tertiary)]">
+                    ↓{{ formatBytes(row.download_bytes) }}
+                  </div>
+                </td>
+                <td class="text-right">
+                  <button
+                    v-if="canQuickRuleInsight(row)"
+                    type="button"
+                    class="focus-ring inline-flex items-center gap-1 rounded-full bg-[var(--bg-inset)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)] hover:text-[var(--text-primary)]"
+                    :title="translate('基于此项快速添加分流规则')"
+                    @click="openQuickRuleFromInsight(row)"
+                  >
+                    <Plus :size="10" />{{ translate("规则") }}
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="!insightRows.length">
+                <td
+                  colspan="5"
+                  class="h-40 text-center text-[var(--text-tertiary)]"
+                >
+                  <CreamSticker
+                    kind="fish"
+                    class="mx-auto mb-1.5 block h-7 w-10"
+                  />
+                  {{
+                    insightsError
+                      ? translate("流量聚合暂不可用")
+                      : emptyInsightsMessage
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Modal>
+      <div
+        :id="`control-activity-${activeTab}`"
+        :aria-labelledby="`control-tab-${activeTab}`"
+        role="tabpanel"
+        tabindex="0"
+        class="aw-activity-scroll mt-1 min-h-0 flex-1 overflow-auto"
+      >
+        <div
+          v-if="connectionError"
+          role="alert"
+          class="mb-2 flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-[var(--color-error-bg)] p-2 text-xs text-[var(--color-error)]"
         >
-          <thead>
-            <tr>
-              <th scope="col" class="w-[30%]">{{ translate("分组") }}</th>
-              <th scope="col" class="w-[34%]">
-                {{ translate("出口与命中规则") }}
-              </th>
-              <th scope="col" class="w-[10%] text-right">
-                {{ translate("连接") }}
-              </th>
-              <th scope="col" class="w-[16%] text-right">
-                {{ translate("流量") }}
-              </th>
-              <th scope="col" class="w-[10%] text-right">
-                {{ translate("规则") }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in insightRows" :key="row.key">
-              <td :title="row.label">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span class="truncate font-medium">{{ row.label }}</span>
-                  <span
-                    v-if="row.active_connections > 0"
-                    class="shrink-0 rounded-full bg-[var(--color-success-bg,rgba(16,185,129,0.14))] px-1.5 py-0.2 text-[10px] font-semibold tabular-nums text-[var(--color-success,#10b981)]"
-                    :title="translate('当前活跃连接数')"
-                  >
-                    {{ row.active_connections }}
-                  </span>
-                </div>
-              </td>
-              <td :title="formatExitsTooltip(row)">
-                <div class="flex min-w-0 items-center gap-1">
-                  <span
-                    class="aw-activity-outbound truncate"
-                    :data-present="
-                      !!(row.latest_match?.outbound || row.exits?.[0]?.outbound)
-                    "
-                    :data-direct="
-                      (row.latest_match?.direction ||
-                        row.exits?.[0]?.direction) === 'direct'
-                    "
-                  >
-                    {{
-                      row.latest_match?.outbound ||
-                      row.exits?.[0]?.outbound ||
-                      "—"
-                    }}
-                  </span>
-                  <span
-                    v-if="row.exits && row.exits.length > 1"
-                    class="shrink-0 rounded bg-[var(--bg-inset)] px-1 text-[10px] tabular-nums text-[var(--text-tertiary)]"
-                  >
-                    +{{ row.exits.length - 1 }}
-                  </span>
-                </div>
-                <div
-                  v-if="row.latest_match?.rule"
-                  class="truncate text-[10px] text-[var(--text-tertiary)]"
-                >
-                  {{ row.latest_match.rule }}
-                </div>
-              </td>
-              <td class="text-right tabular-nums">
-                {{ row.connections }}
-              </td>
-              <td
-                class="text-right tabular-nums"
-                :title="`${translate('下载')} ${formatBytes(row.download_bytes)} · ${translate('上传')} ${formatBytes(row.upload_bytes)}`"
-              >
-                <div>
-                  {{ formatBytes(row.download_bytes + row.upload_bytes) }}
-                </div>
-                <div class="text-[10px] text-[var(--text-tertiary)]">
-                  ↓{{ formatBytes(row.download_bytes) }}
-                </div>
-              </td>
-              <td class="text-right">
-                <button
-                  v-if="canQuickRuleInsight(row)"
-                  type="button"
-                  class="focus-ring inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)] hover:text-[var(--text-primary)]"
-                  :title="translate('基于此项快速添加分流规则')"
-                  @click="openQuickRuleFromInsight(row)"
-                >
-                  <Plus :size="10" />{{ translate("规则") }}
-                </button>
-              </td>
-            </tr>
-            <tr v-if="!insightRows.length">
-              <td
-                colspan="5"
-                class="h-40 text-center text-[var(--text-tertiary)]"
-              >
-                <CreamSticker kind="fish" class="aw-empty-fish" />
-                {{
-                  insightsError ? translate("流量聚合暂不可用") : emptyMessage
-                }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
+          <span>{{ connectionError }}</span
+          ><button class="shrink-0 underline" @click="emit('refresh')">
+            {{ translate("重试") }}
+          </button>
+        </div>
         <table
-          v-else
           class="aw-activity-table w-full min-w-[560px] table-fixed text-left text-[11px]"
         >
           <thead>
@@ -759,7 +795,7 @@ onBeforeUnmount(() => {
       @applied="
         () => {
           emit('refresh');
-          if (activeTab === 'insights') void fetchInsights(false);
+          if (insightsOpen) void fetchInsights(false);
         }
       "
       @notify="(message, type) => emit('notify', message, type)"
@@ -791,5 +827,49 @@ onBeforeUnmount(() => {
 .aw-activity-table th:last-child,
 .aw-activity-table td:last-child {
   border-radius: 0 10px 10px 0;
+}
+.aw-insights-table td {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border-light);
+}
+.aw-insight-outbound[data-direction]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--accent-blue);
+  vertical-align: 2px;
+}
+.aw-insight-outbound[data-direction="direct"]::before {
+  background: var(--color-success);
+}
+.aw-insight-outbound[data-direction="block"]::before {
+  background: var(--color-error);
+}
+@media (width < 48rem) {
+  .aw-insights-table thead {
+    display: none;
+  }
+  .aw-insights-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--border-light);
+  }
+  .aw-insights-table td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .aw-insights-table td:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+  .aw-insights-table td:nth-child(3) {
+    text-align: left;
+  }
 }
 </style>
