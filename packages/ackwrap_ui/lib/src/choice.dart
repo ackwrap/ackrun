@@ -314,13 +314,14 @@ class AckwrapModeGroup extends StatelessWidget {
                 variant: AckwrapButtonVariant.ghost,
               ).copyWith(
                 textStyle: WidgetStatePropertyAll(
-                  TextStyle(
-                    fontSize: 12,
-                    height: 4 / 3,
-                    fontWeight: selected && (outlinedPill || !t.dark)
-                        ? FontWeight.w700
-                        : FontWeight.w600,
-                  ),
+                  (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 12,
+                        height: 4 / 3,
+                        fontWeight: selected && (outlinedPill || !t.dark)
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                      ),
                 ),
                 padding: const WidgetStatePropertyAll(
                   EdgeInsets.symmetric(horizontal: 2),

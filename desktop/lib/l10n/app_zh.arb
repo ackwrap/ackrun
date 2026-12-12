@@ -2536,6 +2536,7 @@
   "aiCliOfficialDefault": "官方默认 / 账号登录态",
   "aiCliOAuthPreserved": "已检测到官方登录态（切换时自动保留）",
   "aiCliRestoreBaseline": "恢复初始基线",
+  "aiCliBaselineConflict": "CLI 配置已变更或无法验证初始备份，请先核对配置和备份文件。",
   "aiCliRestored": "已恢复 {cli} 初始配置基线",
   "@aiCliRestored": {
     "placeholders": {

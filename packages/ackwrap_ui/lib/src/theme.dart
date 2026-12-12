@@ -29,13 +29,19 @@ ButtonStyle ackwrapButtonStyle(
   BuildContext context, {
   AckwrapButtonVariant variant = AckwrapButtonVariant.secondary,
   AckwrapButtonSize size = AckwrapButtonSize.regular,
-}) => _buttonStyle(AckwrapTokens.of(context), variant, size);
+}) => _buttonStyle(
+  AckwrapTokens.of(context),
+  variant,
+  size,
+  baseTextStyle: Theme.of(context).textTheme.labelLarge,
+);
 
 ButtonStyle _buttonStyle(
   AckwrapTokens t,
   AckwrapButtonVariant variant,
-  AckwrapButtonSize size,
-) {
+  AckwrapButtonSize size, {
+  TextStyle? baseTextStyle,
+}) {
   final (background, foreground, hovered) = switch (variant) {
     AckwrapButtonVariant.primary => (
       t.buttonPrimary,
@@ -71,7 +77,7 @@ ButtonStyle _buttonStyle(
       EdgeInsets.symmetric(horizontal: size.inset, vertical: 4),
     ),
     textStyle: WidgetStatePropertyAll(
-      TextStyle(
+      (baseTextStyle ?? const TextStyle()).copyWith(
         fontSize: size.fontSize,
         height: size == AckwrapButtonSize.toolbar ? 16 / 13 : 1.38,
         fontWeight: switch (size) {
@@ -252,6 +258,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.primary,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -259,6 +269,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.secondary,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -266,6 +280,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.ghost,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -274,6 +292,10 @@ ThemeData ackwrapTheme(
             t,
             AckwrapButtonVariant.ghost,
             AckwrapButtonSize.regular,
+            baseTextStyle: TextStyle(
+              fontFamily: font,
+              fontFamilyFallback: fontFallback,
+            ),
           ).copyWith(
             minimumSize: WidgetStatePropertyAll(
               Size.square(t.controlHeight(32)),

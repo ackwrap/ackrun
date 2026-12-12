@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:toml/toml.dart';
+
+import '../codex_toml.dart';
 import '../desktop_preferences.dart';
 
 enum AiProfileTargetCli {
@@ -143,12 +147,17 @@ String maskSecretValue(String raw) {
   return '$head****$tail';
 }
 
-typedef AiHttpProbe =
-    Future<({int statusCode, String body})> Function(
-      Uri uri,
-      Map<String, String> headers,
-      Duration timeout,
-    );
+typedef AiHttpProbe = Future<({int statusCode, String body})> Function(
+  Uri uri,
+  Map<String, String> headers,
+  Duration timeout,
+);
+
+class AiProfileRestoreConflict implements Exception {
+  const AiProfileRestoreConflict();
+}
+
+typedef _FileChange = ({File file, String? before, String? after});
 
 class AiProfileManager {
   AiProfileManager({
@@ -387,9 +396,15 @@ class AiProfileManager {
     var model = '';
     if (exists) {
       try {
-        final text = configFile.readAsStringSync();
-        baseUrl = _extractTomlValue(text, 'base_url');
-        model = _extractTomlTopValue(text, 'model');
+        final values = CodexToml.parse(configFile.readAsStringSync()).values;
+        final provider = _str(values['model_provider']);
+        final providers = values['model_providers'];
+        if (provider.isEmpty) {
+          baseUrl = _str(values['base_url']);
+        } else if (providers is Map && providers[provider] is Map) {
+          baseUrl = _str(providers[provider]['base_url']);
+        }
+        model = _str(values['model']);
       } catch (_) {}
     }
     return (
@@ -533,34 +548,50 @@ class AiProfileManager {
   Future<void> applyProfile(AiApiProfile profile) async {
     if (profile.mode == AiProfileMode.apiEndpoint &&
         profile.apiKey.trim().isEmpty) {
-      throw const FormatException('API Key is required for API endpoint profile');
+      throw const FormatException(
+        'API Key is required for API endpoint profile',
+      );
     }
     final prepared = await _prepareWrites(profile);
-    final applied = <(_PlannedFileWrite, File?)>[];
-    try {
-      for (final w in prepared.writes) {
-        final createdBaseline = _writeWithBackupAndBaselineSync(
-          w.file,
-          existing: w.existingContent,
-          nextContent: w.nextContent,
-        );
-        applied.add((w, createdBaseline));
+    final changes = <_FileChange>[];
+    for (final w in prepared.writes) {
+      final file = w.file;
+      final existing = w.existingContent;
+      final fresh = !_hasBaselineForFile(file);
+      final original = fresh ? existing : _readBaseline(file);
+      if (fresh) {
+        changes.add((
+          file: existing == null
+              ? _baselineAbsentFile(file)
+              : _baselineBakFile(file),
+          before: null,
+          after: existing ?? 'absent\n',
+        ));
       }
-    } catch (_) {
-      for (final (w, createdBaseline) in applied.reversed) {
-        try {
-          if (w.existingContent != null) {
-            _atomicReplaceSync(w.file, w.existingContent!);
-          } else if (w.file.existsSync()) {
-            w.file.deleteSync();
-          }
-          if (createdBaseline != null && createdBaseline.existsSync()) {
-            createdBaseline.deleteSync();
-          }
-        } catch (_) {}
+      final stamp = _baselineStampFile(file);
+      final previousStamp = _readOptional(stamp);
+      // Applying again must not silently authorize a later restore over edits
+      // made outside the workbench, including newly installed MCP servers.
+      if (fresh ||
+          original == existing ||
+          previousStamp == _fingerprint(original, existing)) {
+        changes.add((
+          file: stamp,
+          before: previousStamp,
+          after: _fingerprint(original, w.nextContent),
+        ));
       }
-      rethrow;
+      if (existing != null) {
+        final backup = File('${file.path}.ackwrap.bak');
+        changes.add((
+          file: backup,
+          before: _readOptional(backup),
+          after: existing,
+        ));
+      }
+      changes.add((file: file, before: existing, after: w.nextContent));
     }
+    _commitChanges(changes);
   }
 
   Future<bool> restoreBaseline(AiProfileTargetCli cli) async {
@@ -573,29 +604,29 @@ class AiProfileManager {
             File('${home.path}$sep.codex${sep}config.toml'),
             File('${home.path}$sep.codex${sep}auth.json'),
           ];
-    var restoredAny = false;
+    if (!targets.any(_hasBaselineForFile)) return false;
+    final changes = <_FileChange>[];
     for (final file in targets) {
-      final baseline = _baselineBakFile(file);
-      if (baseline.existsSync()) {
-        final content = baseline.readAsStringSync();
-        _atomicReplaceSync(file, content);
-        restoredAny = true;
-        continue;
+      final original = _readBaseline(file);
+      final current = _readOptional(file);
+      final stampFile = _baselineStampFile(file);
+      final stamp = _readOptional(stampFile);
+      if (stamp != _fingerprint(original, current)) {
+        throw const AiProfileRestoreConflict();
       }
-      final absentMarker = _baselineAbsentFile(file);
-      if (absentMarker.existsSync()) {
-        if (file.existsSync()) {
-          file.deleteSync();
-        }
-        restoredAny = true;
-      }
+      changes.add((file: file, before: current, after: original));
+      changes.add((
+        file: stampFile,
+        before: stamp,
+        after: _fingerprint(original, original),
+      ));
     }
-    return restoredAny;
+    _commitChanges(changes);
+    return true;
   }
 
-  Future<({bool preservesOAuth, List<_PlannedFileWrite> writes})> _prepareWrites(
-    AiApiProfile profile,
-  ) async {
+  Future<({bool preservesOAuth, List<_PlannedFileWrite> writes})>
+  _prepareWrites(AiApiProfile profile) async {
     if (profile.mode == AiProfileMode.apiEndpoint) {
       final urlIssue = validateBaseUrl(profile.baseUrl, allowEmpty: true);
       if (urlIssue == AiProfileValidationCode.insecureBaseUrl) {
@@ -690,17 +721,35 @@ class AiProfileManager {
     final authAfter = Map<String, Object?>.from(authBefore);
     final hasOAuth = authBefore['tokens'] != null;
 
-    String cfgNext;
+    final config = CodexToml.parse(cfgExisting);
+    final String cfgNext;
     if (profile.mode == AiProfileMode.officialAccount) {
-      cfgNext = _stripAckwrapCodexProvider(cfgExisting);
+      cfgNext = config.replaceSection(
+        'model_providers',
+        'ackwrap_profile',
+        topLevel: {
+          if (config.values['model_provider'] == 'ackwrap_profile')
+            'model_provider': null,
+        },
+      );
       authAfter.remove('OPENAI_API_KEY');
     } else {
-      cfgNext = _applyAckwrapCodexProvider(
-        cfgExisting,
-        baseUrl: profile.baseUrl.trim().isEmpty
-            ? 'https://api.openai.com/v1'
-            : profile.baseUrl.trim(),
-        model: profile.defaultModel.trim(),
+      final base = profile.baseUrl.trim();
+      final model = profile.defaultModel.trim();
+      cfgNext = config.replaceSection(
+        'model_providers',
+        'ackwrap_profile',
+        topLevel: {
+          'model_provider': '"ackwrap_profile"',
+          if (model.isNotEmpty) 'model': jsonEncode(model),
+        },
+        section: [
+          '[model_providers.ackwrap_profile]',
+          'name = "Ackwrap Profile"',
+          'base_url = ${jsonEncode(base.isEmpty ? 'https://api.openai.com/v1' : base)}',
+          'wire_api = "responses"',
+          'requires_openai_auth = true',
+        ].join('\n'),
       );
       authAfter['OPENAI_API_KEY'] = profile.apiKey.trim();
     }
@@ -713,8 +762,8 @@ class AiProfileManager {
           file: configFile,
           existingContent: cfgExists ? cfgExisting : null,
           nextContent: cfgNext,
-          beforeRedacted: _redactToml(cfgExisting),
-          afterRedacted: _redactToml(cfgNext),
+          beforeRedacted: _redactToml(config),
+          afterRedacted: _redactToml(CodexToml.parse(cfgNext)),
         ),
         _PlannedFileWrite(
           file: authFile,
@@ -805,560 +854,13 @@ class AiProfileManager {
       _redactJsonValue(map, preserveTopLevelOAuthTokens: true)
           as Map<String, Object?>;
 
-  static bool _isSensitiveTomlSection(List<String> segments) {
-    for (final seg in segments) {
-      final lower = seg.toLowerCase();
-      if (lower.contains('header') ||
-          lower.contains('secret') ||
-          lower.contains('credential') ||
-          lower == 'auth') {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static String _redactToml(String raw) {
-    final cleaned = _stripBom(raw);
-    if (cleaned.trim().isEmpty) return '';
-    final lines = const LineSplitter().convert(cleaned);
-    final out = <String>[];
-    var inSensitiveSection = false;
-    for (final line in lines) {
-      final header = _parseTomlTableHeader(line);
-      if (header != null) {
-        inSensitiveSection = _isSensitiveTomlSection(header);
-        out.add(_redactInlineSecrets(line));
-        continue;
-      }
-      final kv = _parseTomlKeyValue(line);
-      if (kv == null) {
-        out.add(_redactInlineSecrets(line));
-        continue;
-      }
-      final keySensitive = inSensitiveSection || _isSensitiveKey(kv.key);
-      final rawVal = kv.rawValue;
-      final strVal = _parseTomlStringValue(rawVal);
-      if (strVal != null) {
-        if (keySensitive || _bearerTokenPattern.hasMatch(strVal)) {
-          out.add('${kv.prefix}"${_escapeToml(maskSecretValue(strVal))}"');
-        } else {
-          final redacted = _redactInlineSecrets(strVal);
-          if (redacted != strVal) {
-            out.add('${kv.prefix}"${_escapeToml(redacted)}"');
-          } else {
-            out.add(_redactInlineSecrets(line));
-          }
-        }
-        continue;
-      }
-      if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
-        final redactedTable = _redactTomlInlineTable(
-          rawVal,
-          forceMaskValues: keySensitive,
-        );
-        out.add('${kv.prefix}$redactedTable');
-        continue;
-      }
-      if (rawVal == 'true' ||
-          rawVal == 'false' ||
-          num.tryParse(rawVal) != null) {
-        out.add(_redactInlineSecrets(line));
-        continue;
-      }
-      if (keySensitive) {
-        out.add(_redactQuotedStringsInLine(line, forceMask: true));
-      } else {
-        out.add(_redactInlineSecrets(line));
-      }
-    }
-    return '${out.join('\n')}\n';
-  }
-
-  static String _redactTomlInlineTable(
-    String table, {
-    required bool forceMaskValues,
-  }) {
-    final inner = table.substring(1, table.length - 1);
-    final entries = _splitTopLevel(inner, ',');
-    final rebuilt = <String>[];
-    for (final entry in entries) {
-      final trimmed = entry.trim();
-      if (trimmed.isEmpty) continue;
-      final eqIdx = _findOutsideQuotes(trimmed, '=');
-      if (eqIdx <= 0) {
-        rebuilt.add(_redactInlineSecrets(trimmed));
-        continue;
-      }
-      final rawKey = trimmed.substring(0, eqIdx).trim();
-      final unquotedKey = _unquoteTomlKey(rawKey) ?? rawKey;
-      final rawVal = trimmed.substring(eqIdx + 1).trim();
-      final strVal = _parseTomlStringValue(rawVal);
-      final sensitive = forceMaskValues || _isSensitiveKey(unquotedKey);
-      if (strVal != null) {
-        final masked = (sensitive || _bearerTokenPattern.hasMatch(strVal))
-            ? maskSecretValue(strVal)
-            : _redactInlineSecrets(strVal);
-        rebuilt.add('$rawKey = "${_escapeToml(masked)}"');
-      } else if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
-        rebuilt.add(
-          '$rawKey = ${_redactTomlInlineTable(rawVal, forceMaskValues: sensitive)}',
-        );
-      } else {
-        rebuilt.add('$rawKey = ${_redactInlineSecrets(rawVal)}');
-      }
-    }
-    return '{ ${rebuilt.join(', ')} }';
-  }
-
-  static String _redactQuotedStringsInLine(
-    String line, {
-    required bool forceMask,
-  }) {
-    final eqIdx = _findOutsideQuotes(line, '=');
-    if (eqIdx < 0) return _redactInlineSecrets(line);
-    final prefix = line.substring(0, eqIdx + 1);
-    final rest = line.substring(eqIdx + 1);
-    final redacted = rest.replaceAllMapped(
-      RegExp(r'"((?:[^"\\]|\\.)*)"|' "'" r"([^']*)'"),
-      (m) {
-        final raw = m.group(1) ?? m.group(2) ?? '';
-        final masked = forceMask
-            ? maskSecretValue(raw)
-            : _redactInlineSecrets(raw);
-        return '"${_escapeToml(masked)}"';
-      },
-    );
-    return '$prefix${_redactInlineSecrets(redacted)}';
-  }
+  static String _redactToml(CodexToml doc) =>
+      TomlDocument.fromMap(_redactJsonValue(doc.values) as Map).toString();
 
   static String _stripBom(String raw) =>
       raw.startsWith('\uFEFF') ? raw.substring(1) : raw;
 
-  static String _stripTomlInlineComment(String line) {
-    var inDouble = false;
-    var inSingle = false;
-    var escaped = false;
-    for (var i = 0; i < line.length; i++) {
-      final ch = line[i];
-      if (inDouble) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inDouble = false;
-        }
-      } else if (inSingle) {
-        if (ch == "'") {
-          inSingle = false;
-        }
-      } else {
-        if (ch == '"') {
-          inDouble = true;
-        } else if (ch == "'") {
-          inSingle = true;
-        } else if (ch == '#') {
-          return line.substring(0, i).trim();
-        }
-      }
-    }
-    return line.trim();
-  }
-
-  static int _findOutsideQuotes(String text, String target) {
-    var inDouble = false;
-    var inSingle = false;
-    var escaped = false;
-    var braceDepth = 0;
-    var bracketDepth = 0;
-    for (var i = 0; i < text.length; i++) {
-      final ch = text[i];
-      if (inDouble) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inDouble = false;
-        }
-      } else if (inSingle) {
-        if (ch == "'") {
-          inSingle = false;
-        }
-      } else {
-        if (ch == '"') {
-          inDouble = true;
-        } else if (ch == "'") {
-          inSingle = true;
-        } else if (ch == '{') {
-          braceDepth++;
-        } else if (ch == '}') {
-          if (braceDepth > 0) braceDepth--;
-        } else if (ch == '[') {
-          bracketDepth++;
-        } else if (ch == ']') {
-          if (bracketDepth > 0) bracketDepth--;
-        } else if (braceDepth == 0 && bracketDepth == 0 && ch == target) {
-          return i;
-        }
-      }
-    }
-    return -1;
-  }
-
-  static List<String> _splitTopLevel(String text, String delimiter) {
-    final parts = <String>[];
-    var start = 0;
-    var inDouble = false;
-    var inSingle = false;
-    var escaped = false;
-    var braceDepth = 0;
-    var bracketDepth = 0;
-    for (var i = 0; i < text.length; i++) {
-      final ch = text[i];
-      if (inDouble) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == r'\') {
-          escaped = true;
-        } else if (ch == '"') {
-          inDouble = false;
-        }
-      } else if (inSingle) {
-        if (ch == "'") {
-          inSingle = false;
-        }
-      } else {
-        if (ch == '"') {
-          inDouble = true;
-        } else if (ch == "'") {
-          inSingle = true;
-        } else if (ch == '{') {
-          braceDepth++;
-        } else if (ch == '}') {
-          if (braceDepth > 0) braceDepth--;
-        } else if (ch == '[') {
-          bracketDepth++;
-        } else if (ch == ']') {
-          if (bracketDepth > 0) bracketDepth--;
-        } else if (braceDepth == 0 && bracketDepth == 0 && ch == delimiter) {
-          parts.add(text.substring(start, i));
-          start = i + 1;
-        }
-      }
-    }
-    parts.add(text.substring(start));
-    return parts;
-  }
-
-  static List<String>? _parseTomlDottedKey(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    final segments = <String>[];
-    var i = 0;
-    final len = trimmed.length;
-    while (i < len) {
-      while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t')) {
-        i++;
-      }
-      if (i >= len) return null;
-      final ch = trimmed[i];
-      if (ch == '"') {
-        i++;
-        final buf = StringBuffer();
-        var closed = false;
-        while (i < len) {
-          final c = trimmed[i++];
-          if (c == r'\') {
-            if (i >= len) return null;
-            final next = trimmed[i++];
-            switch (next) {
-              case '"':
-                buf.write('"');
-              case r'\':
-                buf.write(r'\');
-              case 'n':
-                buf.write('\n');
-              case 'r':
-                buf.write('\r');
-              case 't':
-                buf.write('\t');
-              default:
-                buf.write(next);
-            }
-          } else if (c == '"') {
-            closed = true;
-            break;
-          } else {
-            buf.write(c);
-          }
-        }
-        if (!closed) return null;
-        segments.add(buf.toString());
-      } else if (ch == "'") {
-        i++;
-        final start = i;
-        while (i < len && trimmed[i] != "'") {
-          i++;
-        }
-        if (i >= len) return null;
-        segments.add(trimmed.substring(start, i));
-        i++; // closing single quote
-      } else {
-        final start = i;
-        while (i < len &&
-            RegExp(r'[A-Za-z0-9_-]').hasMatch(trimmed[i])) {
-          i++;
-        }
-        if (i == start) return null;
-        segments.add(trimmed.substring(start, i));
-      }
-      while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t')) {
-        i++;
-      }
-      if (i < len) {
-        if (trimmed[i] != '.') return null;
-        i++;
-        if (i >= len) return null;
-      }
-    }
-    return segments.isEmpty ? null : segments;
-  }
-
-  static List<String>? _parseTomlTableHeader(String line) {
-    final cleaned = _stripTomlInlineComment(_stripBom(line));
-    if (cleaned.length < 2 || !cleaned.startsWith('[')) return null;
-    if (cleaned.startsWith('[[') && cleaned.endsWith(']]') && cleaned.length >= 4) {
-      return _parseTomlDottedKey(cleaned.substring(2, cleaned.length - 2));
-    }
-    if (cleaned.startsWith('[') && cleaned.endsWith(']')) {
-      return _parseTomlDottedKey(cleaned.substring(1, cleaned.length - 1));
-    }
-    return null;
-  }
-
-  static bool _isAckwrapProviderHeader(List<String> segments) =>
-      segments.length >= 2 &&
-      segments[0] == 'model_providers' &&
-      segments[1] == 'ackwrap_profile';
-
-  static String? _unquoteTomlKey(String rawKey) {
-    final parsed = _parseTomlDottedKey(rawKey);
-    if (parsed == null || parsed.length != 1) return null;
-    return parsed.first;
-  }
-
-  static ({String key, String rawValue, String prefix})? _parseTomlKeyValue(
-    String line,
-  ) {
-    final noBom = _stripBom(line);
-    final cleaned = _stripTomlInlineComment(noBom);
-    if (cleaned.isEmpty || cleaned.startsWith('[')) return null;
-    final eqIdx = _findOutsideQuotes(cleaned, '=');
-    if (eqIdx <= 0) return null;
-    final rawKey = cleaned.substring(0, eqIdx).trim();
-    final key = _unquoteTomlKey(rawKey);
-    if (key == null) return null;
-    final rawValue = cleaned.substring(eqIdx + 1).trim();
-    final origEqIdx = _findOutsideQuotes(noBom, '=');
-    final prefix = origEqIdx > 0
-        ? '${noBom.substring(0, origEqIdx).trimRight()} = '
-        : '$rawKey = ';
-    return (key: key, rawValue: rawValue, prefix: prefix);
-  }
-
-  static String? _parseTomlStringValue(String rawValue) {
-    if (rawValue.length >= 2 &&
-        rawValue.startsWith('"') &&
-        rawValue.endsWith('"')) {
-      final buf = StringBuffer();
-      var i = 1;
-      final end = rawValue.length - 1;
-      while (i < end) {
-        final ch = rawValue[i++];
-        if (ch == r'\') {
-          if (i >= end) return null;
-          final next = rawValue[i++];
-          switch (next) {
-            case '"':
-              buf.write('"');
-            case r'\':
-              buf.write(r'\');
-            case 'n':
-              buf.write('\n');
-            case 'r':
-              buf.write('\r');
-            case 't':
-              buf.write('\t');
-            default:
-              buf.write(next);
-          }
-        } else if (ch == '"') {
-          return null;
-        } else {
-          buf.write(ch);
-        }
-      }
-      return buf.toString();
-    }
-    if (rawValue.length >= 2 &&
-        rawValue.startsWith("'") &&
-        rawValue.endsWith("'")) {
-      final inner = rawValue.substring(1, rawValue.length - 1);
-      if (inner.contains("'")) return null;
-      return inner;
-    }
-    return null;
-  }
-
-  static String _stripAckwrapCodexProvider(String raw) {
-    final cleanRaw = _stripBom(raw);
-    if (cleanRaw.trim().isEmpty) return '';
-    final lines = const LineSplitter().convert(cleanRaw);
-    final kept = <String>[];
-    var inTables = false;
-    var inSection = false;
-    for (final line in lines) {
-      final header = _parseTomlTableHeader(line);
-      if (header != null) {
-        inTables = true;
-        if (_isAckwrapProviderHeader(header)) {
-          inSection = true;
-          continue;
-        }
-        inSection = false;
-      }
-      if (inSection) continue;
-      if (!inTables) {
-        final kv = _parseTomlKeyValue(line);
-        if (kv != null &&
-            kv.key == 'model_provider' &&
-            _parseTomlStringValue(kv.rawValue) == 'ackwrap_profile') {
-          continue;
-        }
-      }
-      kept.add(line);
-    }
-    while (kept.isNotEmpty && kept.last.trim().isEmpty) {
-      kept.removeLast();
-    }
-    return kept.isEmpty ? '' : '${kept.join('\n')}\n';
-  }
-
-  static String _applyAckwrapCodexProvider(
-    String raw, {
-    required String baseUrl,
-    required String model,
-  }) {
-    final cleaned = _stripAckwrapCodexProvider(raw);
-    final lines = cleaned.isEmpty
-        ? <String>[]
-        : const LineSplitter().convert(cleaned);
-    final top = <String>[];
-    final tables = <String>[];
-    var inTables = false;
-    for (final line in lines) {
-      if (_parseTomlTableHeader(line) != null) {
-        inTables = true;
-      }
-      if (!inTables) {
-        final kv = _parseTomlKeyValue(line);
-        if (kv != null) {
-          if (kv.key == 'model_provider') continue;
-          if (model.isNotEmpty && kv.key == 'model') continue;
-        }
-        top.add(line);
-      } else {
-        tables.add(line);
-      }
-    }
-    while (top.isNotEmpty && top.last.trim().isEmpty) {
-      top.removeLast();
-    }
-    top.add('model_provider = "ackwrap_profile"');
-    if (model.isNotEmpty) {
-      top.add('model = "${_escapeToml(model)}"');
-    }
-    final section = [
-      '[model_providers.ackwrap_profile]',
-      'name = "Ackwrap Profile"',
-      'base_url = "${_escapeToml(baseUrl)}"',
-      'wire_api = "responses"',
-      'requires_openai_auth = true',
-    ].join('\n');
-    final parts = <String>[
-      top.join('\n'),
-      if (tables.isNotEmpty) tables.join('\n').trimRight(),
-      section,
-    ];
-    return '${parts.join('\n\n')}\n';
-  }
-
-  static String _escapeToml(String v) {
-    final buf = StringBuffer();
-    for (final rune in v.runes) {
-      switch (rune) {
-        case 0x5C:
-          buf.write(r'\\');
-        case 0x22:
-          buf.write(r'\"');
-        case 0x0A:
-          buf.write(r'\n');
-        case 0x0D:
-          buf.write(r'\r');
-        case 0x09:
-          buf.write(r'\t');
-        default:
-          if (rune < 0x20 || rune == 0x7F) {
-            continue;
-          }
-          buf.writeCharCode(rune);
-      }
-    }
-    return buf.toString();
-  }
-
   static String _str(Object? v) => v is String ? v.trim() : '';
-
-  static String _extractTomlTopValue(String text, String key) {
-    final cleanText = _stripBom(text);
-    for (final line in const LineSplitter().convert(cleanText)) {
-      if (_parseTomlTableHeader(line) != null) break;
-      final kv = _parseTomlKeyValue(line);
-      if (kv != null && kv.key == key) {
-        final value = _parseTomlStringValue(kv.rawValue);
-        if (value != null) return value;
-      }
-    }
-    return '';
-  }
-
-  static String _extractTomlValue(String text, String key) {
-    final cleanText = _stripBom(text);
-    final activeProvider = _extractTomlTopValue(cleanText, 'model_provider');
-    if (activeProvider.isEmpty) {
-      return _extractTomlTopValue(cleanText, key);
-    }
-    var inActiveProvider = false;
-    for (final line in const LineSplitter().convert(cleanText)) {
-      final header = _parseTomlTableHeader(line);
-      if (header != null) {
-        inActiveProvider =
-            header.length == 2 &&
-            header[0] == 'model_providers' &&
-            header[1] == activeProvider;
-        continue;
-      }
-      if (!inActiveProvider) continue;
-      final kv = _parseTomlKeyValue(line);
-      if (kv != null && kv.key == key) {
-        final value = _parseTomlStringValue(kv.rawValue);
-        if (value != null) return value;
-      }
-    }
-    return '';
-  }
 
   static File _baselineBakFile(File target) =>
       File('${target.path}.ackwrap.baseline.bak');
@@ -1368,36 +870,73 @@ class AiProfileManager {
 
   static bool _hasBaselineForFile(File target) =>
       _baselineBakFile(target).existsSync() ||
-      _baselineAbsentFile(target).existsSync();
+      _baselineAbsentFile(target).existsSync() ||
+      _baselineStampFile(target).existsSync();
 
-  /// Writes [nextContent] to [target] atomically, recording a one-time baseline
-  /// (either `.ackwrap.baseline.bak` or `.ackwrap.baseline.absent`) and a latest
-  /// `.ackwrap.bak` backup. Returns the newly created baseline file if one was
-  /// created during this call (so a multi-file rollback can remove it).
-  static File? _writeWithBackupAndBaselineSync(
-    File target, {
-    required String? existing,
-    required String nextContent,
-  }) {
-    target.parent.createSync(recursive: true);
-    File? createdBaseline;
-    if (!_hasBaselineForFile(target)) {
-      if (existing != null) {
-        final baseline = _baselineBakFile(target);
-        _atomicReplaceSync(baseline, existing);
-        createdBaseline = baseline;
-      } else {
-        final absent = _baselineAbsentFile(target);
-        _atomicReplaceSync(absent, 'absent\n');
-        createdBaseline = absent;
+  static File _baselineStampFile(File target) =>
+      File('${target.path}.ackwrap.baseline.sha256');
+
+  static String _fingerprint(String? original, String? applied) =>
+      sha256.convert(utf8.encode(jsonEncode([original, applied]))).toString();
+
+  static String? _readOptional(File file) {
+    final kind = FileSystemEntity.typeSync(file.path, followLinks: false);
+    if (kind == FileSystemEntityType.notFound) return null;
+    if (kind != FileSystemEntityType.file) {
+      throw const FileSystemException('Expected a regular configuration file');
+    }
+    return file.readAsStringSync();
+  }
+
+  static String? _readBaseline(File file) {
+    final backup = _readOptional(_baselineBakFile(file));
+    final marker = _readOptional(_baselineAbsentFile(file));
+    if (backup != null && marker == null) return backup;
+    if (backup == null && marker == 'absent\n') return null;
+    throw const AiProfileRestoreConflict();
+  }
+
+  static void _replaceOrDelete(File file, String? content) {
+    if (content == null) {
+      file.deleteSync();
+    } else {
+      _atomicReplaceSync(file, content);
+    }
+  }
+
+  // Backups, absence markers and fingerprints participate in the same rollback
+  // as the live files. Check for concurrent changes again before each write.
+  static void _commitChanges(List<_FileChange> changes) {
+    final applied = <_FileChange>[];
+    try {
+      for (final change in changes) {
+        if (_readOptional(change.file) != change.before) {
+          throw const AiProfileRestoreConflict();
+        }
+        if (change.before == change.after) continue;
+        _replaceOrDelete(change.file, change.after);
+        applied.add(change);
       }
+    } catch (_) {
+      var incomplete = false;
+      for (final change in applied.reversed) {
+        try {
+          if (_readOptional(change.file) != change.after) {
+            incomplete = true;
+            continue;
+          }
+          _replaceOrDelete(change.file, change.before);
+        } catch (_) {
+          incomplete = true;
+        }
+      }
+      if (incomplete) {
+        throw const FileSystemException(
+          'Could not roll back all profile files',
+        );
+      }
+      rethrow;
     }
-    if (existing != null) {
-      final backup = File('${target.path}.ackwrap.bak');
-      _atomicReplaceSync(backup, existing);
-    }
-    _atomicReplaceSync(target, nextContent);
-    return createdBaseline;
   }
 
   static void _atomicReplaceSync(File target, String content) {

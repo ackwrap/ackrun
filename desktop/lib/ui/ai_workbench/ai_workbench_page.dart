@@ -501,6 +501,7 @@ String _formatTokens(int value) {
 String _formatUsd(double usd) => 'US\$${usd.toStringAsFixed(2)}';
 
 String _aiWorkbenchErrorMessage(Object error) => switch (error) {
+  AiProfileRestoreConflict() => strings.aiCliBaselineConflict,
   FormatException(:final message) when message.trim().isNotEmpty =>
     '${strings.checkFailed}: ${message.trim()}',
   FormatException() => strings.aiProfileInvalidInput,

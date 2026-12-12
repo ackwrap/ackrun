@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ackwrap_desktop/ai_workbench/ai_profile_manager.dart';
 import 'package:ackwrap_desktop/ai_workbench/ai_usage_ledger.dart';
+import 'package:ackwrap_desktop/mcp_client_installer.dart';
 import 'package:ackwrap_desktop/ui/ai_workbench/ai_workbench_page.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -344,6 +345,184 @@ void main() {
     );
   });
 
+  group('Codex shared configuration', () {
+    const cli = AiProfileTargetCli.codex;
+    const format = McpClientFormat.codex;
+    const profile = AiApiProfile(
+      id: 'fixture',
+      name: 'Fixture',
+      cli: cli,
+      mode: AiProfileMode.apiEndpoint,
+      apiKey: 'fixture',
+      defaultModel: 'test-model',
+    );
+    late AiProfileManager manager;
+    late McpClientInstaller installer;
+    late File config;
+    late File auth;
+
+    setUp(() async {
+      final home = await Directory.systemTemp.createTemp('ackwrap_codex_');
+      addTearDown(() => home.delete(recursive: true));
+      manager = AiProfileManager(homeDirectoryOverride: home);
+      installer = McpClientInstaller(homeDirectoryOverride: home);
+      config = installer.resolveConfigFile(format)!;
+      await config.parent.create(recursive: true);
+      auth = File('${config.parent.path}/auth.json');
+    });
+
+    Future<void> install() => installer.install(
+      format: format,
+      clientName: 'ackrun',
+      address: 'http://127.0.0.1:8080/mcp',
+      token: 'fixture-new',
+    );
+
+    test('multiline examples are data; dotted keys are editable', () async {
+      const example =
+          'developer_instructions = """\r\n'
+          '[mcp_servers.ackrun] # example\r\n'
+          '[model_providers.ackwrap_profile] # example\r\n'
+          'model = "sample"\r\n"""\r\n';
+      const other = 'mcp_servers.other.url = "keep"  # unrelated\r\n';
+      await config.writeAsString(example);
+      expect(
+        (await installer.inspect(format, 'ackrun'))!.entryConfigured,
+        isFalse,
+      );
+      await config.writeAsString(
+        '$example$other'
+        'model_provider = "ackwrap_profile"\r\n'
+        'model_providers."ackwrap_profile".base_url = "old-provider"\r\n'
+        'mcp_servers.ackrun.url = "old-server"\r\n'
+        'mcp_servers.ackrun.http_headers.Authorization = "Bearer fixture-old"\r\n',
+      );
+      expect(
+        (await installer.inspect(format, 'ackrun'))!.entryConfigured,
+        isTrue,
+      );
+      expect((await manager.inspectCli(cli)).activeBaseUrl, 'old-provider');
+      await install();
+      expect(
+        await File('${config.path}.ackwrap.bak').readAsString(),
+        isNot(contains('fixture-old')),
+      );
+      await manager.applyProfile(profile);
+      final result = await config.readAsString();
+      expect(result, contains('$example$other'));
+      expect(result, isNot(contains('old-server')));
+      expect(result, isNot(contains('old-provider')));
+      expect(result, contains('fixture-new'));
+      expect((await manager.inspectCli(cli)).activeModel, 'test-model');
+      expect(
+        await installer.uninstall(format: format, clientName: 'ackrun'),
+        isTrue,
+      );
+      expect(await config.readAsString(), contains('$example$other'));
+      expect(
+        (await installer.inspect(format, 'ackrun'))!.entryConfigured,
+        isFalse,
+      );
+    });
+
+    test(
+      'invalid TOML never touches the original or creates backups',
+      () async {
+        for (final bad in [
+          'model = """unfinished',
+          'x = { a = 1 }\n[x]\nb = 2\n',
+        ]) {
+          await config.writeAsString(bad);
+          await expectLater(manager.planApply(profile), throwsFormatException);
+          await expectLater(
+            manager.applyProfile(profile),
+            throwsFormatException,
+          );
+          await expectLater(install(), throwsFormatException);
+          expect(config.parent.listSync().single.path, config.path);
+          expect(await config.readAsString(), bad);
+        }
+      },
+    );
+
+    test(
+      'failed second write rolls back live files and backup metadata',
+      () async {
+        const before = 'model = "original"\n';
+        await config.writeAsString(before);
+        final previous = File('${config.path}.ackwrap.bak');
+        await previous.writeAsString('previous');
+        final obstacle = await Directory(auth.path).create();
+        await expectLater(
+          manager.applyProfile(profile),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await config.readAsString(), before);
+        expect(await previous.readAsString(), 'previous');
+        expect(config.parent.listSync(), hasLength(3));
+        await obstacle.delete();
+        await auth.writeAsString('{}');
+        expect(await manager.restoreBaseline(cli), isFalse);
+        expect(await auth.readAsString(), '{}');
+      },
+    );
+
+    test('verify both backups before restoring either file', () async {
+      await config.writeAsString('model = "old"\n');
+      await auth.writeAsString('{}');
+      await manager.applyProfile(profile);
+      final applied = await config.readAsString();
+      final appliedAuth = await auth.readAsString();
+      final backup = File('${auth.path}.ackwrap.baseline.bak');
+      await backup.writeAsBytes([0xff]);
+      await expectLater(
+        manager.restoreBaseline(cli),
+        throwsA(isA<FileSystemException>()),
+      );
+      await backup.writeAsString('{"changed":true}');
+      await expectLater(
+        manager.restoreBaseline(cli),
+        throwsA(isA<AiProfileRestoreConflict>()),
+      );
+      expect(await config.readAsString(), applied);
+      expect(await auth.readAsString(), appliedAuth);
+    });
+
+    test(
+      'restore protects a later MCP install even after reapplying',
+      () async {
+        await manager.applyProfile(profile);
+        await install();
+        await manager.applyProfile(profile);
+        final applied = await config.readAsString();
+        await expectLater(
+          manager.restoreBaseline(cli),
+          throwsA(isA<AiProfileRestoreConflict>()),
+        );
+        expect(await config.readAsString(), applied);
+        expect(
+          (await installer.inspect(format, 'ackrun'))!.entryConfigured,
+          isTrue,
+        );
+        expect(auth.existsSync(), isTrue);
+      },
+    );
+
+    test('a completed restore cannot remove a later replacement', () async {
+      await manager.applyProfile(profile);
+      final applied = await config.readAsString();
+      expect(await manager.restoreBaseline(cli), isTrue);
+      expect(config.existsSync(), isFalse);
+      expect(auth.existsSync(), isFalse);
+      await config.writeAsString(applied);
+      await expectLater(
+        manager.restoreBaseline(cli),
+        throwsA(isA<AiProfileRestoreConflict>()),
+      );
+      expect(await config.readAsString(), applied);
+    });
+  });
+
   test('fresh Codex install records absent baseline and restoreBaseline removes created config.toml', () async {
     final home = await Directory.systemTemp.createTemp('ackwrap_codex_fresh_');
     addTearDown(() async {
@@ -454,7 +633,7 @@ void main() {
       'base_url = "https://alice:proxypass123@proxy.example.invalid/v1"\n'
       'api_key = "sk-toml-secret-1111"\n'
       'http_headers = { "Authorization" = "Bearer sk-inline-secret-2222", "X-Api-Key" = "xkey-inline-3333" }\n\n'
-      '[model_providers.custom.http_headers]\n'
+      '[model_providers.other.http_headers]\n'
       'X-Custom = "table-hdr-secret-4444"\n',
     );
 

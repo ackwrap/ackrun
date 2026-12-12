@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'codex_toml.dart';
+
 enum McpClientFormat {
   generic('generic'),
   antigravity('antigravity'),
@@ -295,16 +297,8 @@ class McpClientInstaller {
     return '${const JsonEncoder.withIndent('  ').convert(root)}\n';
   }
 
-  static bool _hasCodexSection(String raw, String clientName) {
-    final normalized = _stripBom(raw);
-    for (final line in const LineSplitter().convert(normalized)) {
-      final segments = _parseTomlTableHeader(line);
-      if (segments != null && _isCodexTargetHeader(segments, clientName)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  static bool _hasCodexSection(String raw, String clientName) =>
+      CodexToml.parse(raw).contains('mcp_servers', clientName);
 
   static String _mergeCodexToml(
     String raw,
@@ -312,162 +306,21 @@ class McpClientInstaller {
     String address,
     String token,
   ) {
-    final normalized = _stripBom(raw);
-    final stripped = _removeCodexToml(normalized, clientName) ?? normalized;
     final block = formatMcpClientSnippet(
       format: McpClientFormat.codex,
       clientName: clientName,
       address: address,
       token: token,
     );
-    final trimmed = stripped.trimRight();
-    if (trimmed.isEmpty) return '$block\n';
-    return '$trimmed\n\n$block\n';
+    return CodexToml.parse(raw)
+        .replaceSection('mcp_servers', clientName, section: block);
   }
 
   static String? _removeCodexToml(String raw, String clientName) {
-    final normalized = _stripBom(raw);
-    if (normalized.trim().isEmpty) return null;
-    final lines = const LineSplitter().convert(normalized);
-    final kept = <String>[];
-    var skipping = false;
-    var removed = false;
-    for (final line in lines) {
-      final segments = _parseTomlTableHeader(line);
-      if (segments != null) {
-        if (_isCodexTargetHeader(segments, clientName)) {
-          skipping = true;
-          removed = true;
-          continue;
-        }
-        skipping = false;
-      }
-      if (!skipping) kept.add(line);
-    }
-    if (!removed) return null;
-    while (kept.isNotEmpty && kept.last.trim().isEmpty) {
-      kept.removeLast();
-    }
-    return kept.isEmpty ? '' : '${kept.join('\n')}\n';
+    final doc = CodexToml.parse(raw);
+    if (!doc.contains('mcp_servers', clientName)) return null;
+    return doc.replaceSection('mcp_servers', clientName);
   }
-
-  static bool _isCodexTargetHeader(List<String> segments, String clientName) =>
-      segments.length >= 2 &&
-      segments[0] == 'mcp_servers' &&
-      segments[1] == clientName;
-
-  static List<String>? _parseTomlTableHeader(String line) {
-    final s = line.trimLeft();
-    if (!s.startsWith('[')) return null;
-    final isArrayTable = s.startsWith('[[');
-    var i = isArrayTable ? 2 : 1;
-    final segments = <String>[];
-
-    void skipWs() {
-      while (i < s.length && (s[i] == ' ' || s[i] == '\t')) {
-        i++;
-      }
-    }
-
-    while (true) {
-      skipWs();
-      if (i >= s.length) return null;
-      final ch = s[i];
-      if (ch == '"') {
-        i++;
-        final buf = StringBuffer();
-        var closed = false;
-        while (i < s.length) {
-          final c = s[i++];
-          if (c == '"') {
-            closed = true;
-            break;
-          }
-          if (c == r'\') {
-            if (i >= s.length) return null;
-            final esc = s[i++];
-            switch (esc) {
-              case '"':
-                buf.write('"');
-              case r'\':
-                buf.write(r'\');
-              case 'b':
-                buf.write('\b');
-              case 'f':
-                buf.write('\f');
-              case 'n':
-                buf.write('\n');
-              case 'r':
-                buf.write('\r');
-              case 't':
-                buf.write('\t');
-              case 'u':
-                if (i + 4 > s.length) return null;
-                final code = int.tryParse(s.substring(i, i + 4), radix: 16);
-                if (code == null) return null;
-                buf.writeCharCode(code);
-                i += 4;
-              case 'U':
-                if (i + 8 > s.length) return null;
-                final code = int.tryParse(s.substring(i, i + 8), radix: 16);
-                if (code == null) return null;
-                buf.writeCharCode(code);
-                i += 8;
-              default:
-                return null;
-            }
-          } else {
-            buf.write(c);
-          }
-        }
-        if (!closed) return null;
-        segments.add(buf.toString());
-      } else if (ch == "'") {
-        i++;
-        final start = i;
-        while (i < s.length && s[i] != "'") {
-          i++;
-        }
-        if (i >= s.length) return null;
-        segments.add(s.substring(start, i));
-        i++;
-      } else {
-        final start = i;
-        while (i < s.length && _isTomlBareKeyChar(s.codeUnitAt(i))) {
-          i++;
-        }
-        if (i == start) return null;
-        segments.add(s.substring(start, i));
-      }
-
-      skipWs();
-      if (i < s.length && s[i] == '.') {
-        i++;
-        continue;
-      }
-      break;
-    }
-
-    if (segments.isEmpty) return null;
-    if (isArrayTable) {
-      if (i + 1 >= s.length || s[i] != ']' || s[i + 1] != ']') return null;
-      i += 2;
-    } else {
-      if (i >= s.length || s[i] != ']') return null;
-      i++;
-    }
-
-    skipWs();
-    if (i < s.length && s[i] != '#') return null;
-    return segments;
-  }
-
-  static bool _isTomlBareKeyChar(int c) =>
-      (c >= 0x41 && c <= 0x5A) ||
-      (c >= 0x61 && c <= 0x7A) ||
-      (c >= 0x30 && c <= 0x39) ||
-      c == 0x5F ||
-      c == 0x2D;
 
   static String _redactBackupContent(
     McpClientFormat format,
@@ -475,31 +328,16 @@ class McpClientInstaller {
     String clientName,
   ) {
     if (format == McpClientFormat.codex) {
-      final normalized = _stripBom(existing);
-      final lines = const LineSplitter().convert(normalized);
-      final out = <String>[];
-      var inTarget = false;
-      var changed = false;
       final bearerPattern = RegExp(
         r'''Bearer\s+(?:\\.|[^"'\r\n])+''',
         caseSensitive: false,
       );
-      for (final line in lines) {
-        final segments = _parseTomlTableHeader(line);
-        if (segments != null) {
-          inTarget = _isCodexTargetHeader(segments, clientName);
-          out.add(line);
-          continue;
-        }
-        if (inTarget && bearerPattern.hasMatch(line)) {
-          changed = true;
-          out.add(line.replaceAll(bearerPattern, 'Bearer <REDACTED>'));
-        } else {
-          out.add(line);
-        }
-      }
-      if (!changed) return existing;
-      return out.isEmpty ? '' : '${out.join('\n')}\n';
+      return CodexToml.parse(existing).replaceSection(
+        'mcp_servers',
+        clientName,
+        transformMember: (text) =>
+            text.replaceAll(bearerPattern, 'Bearer <REDACTED>'),
+      );
     }
     try {
       final normalized = _stripBom(existing);

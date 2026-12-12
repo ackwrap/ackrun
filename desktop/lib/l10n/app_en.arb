@@ -4069,6 +4069,7 @@
   "aiCliOfficialDefault": "Official Default / Account Login",
   "aiCliOAuthPreserved": "Official OAuth login detected (preserved across switches)",
   "aiCliRestoreBaseline": "Restore Baseline",
+  "aiCliBaselineConflict": "The CLI files changed or the baseline cannot be verified. Check the files and backups before restoring.",
   "aiCliRestored": "Restored initial baseline for {cli}",
   "@aiCliRestored": {
     "placeholders": {
