@@ -200,8 +200,10 @@ onMounted(load);
       </button>
     </header>
 
-    <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-      <table class="aw-data-table aw-mobile-table min-w-[760px]">
+    <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+      <table
+        class="aw-data-table aw-mobile-table aw-mobile-compact-row min-w-[760px]"
+      >
         <thead>
           <tr>
             <th>{{ translate("精确域名") }}</th>
@@ -223,10 +225,13 @@ onMounted(load);
             </td>
           </tr>
           <tr v-for="item in items" v-else :key="item.id">
-            <td class="aw-mobile-title font-medium text-[var(--text-primary)]">
+            <td class="aw-mobile-name font-medium text-[var(--text-primary)]">
               {{ item.domain }}
             </td>
-            <td :data-label="translate('返回地址')" class="aw-mobile-wide">
+            <td
+              :data-label="translate('返回地址')"
+              class="aw-mobile-wide aw-mobile-inline"
+            >
               <div class="flex max-w-[460px] flex-wrap gap-1.5">
                 <code
                   v-for="address in item.addresses"
@@ -238,12 +243,12 @@ onMounted(load);
             </td>
             <td
               :data-label="translate('备注')"
-              class="max-w-[260px] truncate"
+              class="aw-mobile-wide aw-mobile-inline max-w-[260px] truncate"
               :title="item.comment"
             >
               {{ item.comment || "-" }}
             </td>
-            <td :data-label="translate('状态')">
+            <td :data-label="translate('状态')" class="aw-mobile-status">
               <button
                 class="aw-action-button"
                 :class="

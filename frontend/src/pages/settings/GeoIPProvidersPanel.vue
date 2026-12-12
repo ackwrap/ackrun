@@ -184,7 +184,9 @@ onMounted(load);
       }}
     </p>
     <div class="aw-data-table-wrap aw-mobile-table-wrap min-h-[170px] flex-1">
-      <table class="aw-data-table aw-mobile-table h-full min-w-[700px]">
+      <table
+        class="aw-data-table aw-mobile-table aw-mobile-compact-row h-full min-w-[700px]"
+      >
         <thead>
           <tr>
             <th>{{ translate("名称") }}</th>
@@ -201,11 +203,14 @@ onMounted(load);
             </td>
           </tr>
           <tr v-for="provider in providers" v-else :key="provider.id">
-            <td class="aw-mobile-title">{{ provider.name }}</td>
-            <td :data-label="translate('类型')">
+            <td class="aw-mobile-name">{{ provider.name }}</td>
+            <td
+              :data-label="translate('类型')"
+              class="aw-mobile-inline aw-mobile-meta-a"
+            >
               {{ provider.builtin ? translate("内置") : provider.template }}
             </td>
-            <td :data-label="translate('状态')">
+            <td :data-label="translate('状态')" class="aw-mobile-status">
               <button
                 class="aw-action-button aw-action-neutral"
                 @click="toggle(provider)"
@@ -213,7 +218,10 @@ onMounted(load);
                 {{ provider.enabled ? translate("停用") : translate("启用") }}
               </button>
             </td>
-            <td :data-label="translate('默认')">
+            <td
+              :data-label="translate('默认')"
+              class="aw-mobile-nolabel aw-mobile-meta-b"
+            >
               <button
                 class="aw-action-button aw-action-neutral"
                 :disabled="provider.is_default"
