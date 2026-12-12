@@ -54,6 +54,10 @@ x86_64-only emulator build, or `-PackwrapArchitectures=arm64` for an
 ARM64-only device build. `-PackwrapVersion=<version>` sets the APK and backend
 versions. Both apps require Android 10 (API 29) or later.
 
+Release APKs for both apps compress native libraries to reduce direct download size.
+Android extracts them at install time, trading some installed storage for a
+smaller download. Debug and Profile builds keep the default packaging.
+
 Run `flutter analyze --no-pub` and `flutter test --no-pub` from `mobile/`.
 On a test device, install both APKs and check `adb shell pm list packages org.ackwrap.mobile`.
 Launch each icon, verify that the two dashboards are independent, then test

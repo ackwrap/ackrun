@@ -300,10 +300,23 @@ jobs:
               grep -Fq "versionName='$VERSION'" <<< "$badging"
               grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
               grep -Fxq "native-code: '$abi'" <<< "$badging"
+              manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+              grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
               unzip -tq "$apk" "lib/$abi/libackwrap.so"
               cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}.apk"
             done
           done
+      - name: Check native library compression
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          for path in Path("unsigned").glob("*.apk"):
+              with ZipFile(path) as apk:
+                  for entry in apk.infolist():
+                      if entry.filename.endswith(".so") and entry.compress_type != ZIP_DEFLATED:
+                          raise SystemExit(f"{path}: uncompressed {entry.filename}")
       - name: Sign test APKs with a disposable key
         if: ${{ !inputs.publish }}
         run: bash packaging/sign-android.sh test
