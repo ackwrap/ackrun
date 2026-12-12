@@ -1155,8 +1155,12 @@ void main() {
       final sprite = tester.widget<Image>(
         find.descendant(of: racer(target), matching: find.byType(Image)),
       );
+      final provider = switch (sprite.image) {
+        ResizeImage(:final imageProvider) => imageProvider,
+        final other => other,
+      };
       expect(
-        (sprite.image as AssetImage).keyName,
+        (provider as AssetImage).keyName,
         'packages/ackwrap_ui/assets/dashboard/access-race.webp',
       );
       expect(

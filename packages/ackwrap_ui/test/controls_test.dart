@@ -427,4 +427,28 @@ void main() {
     expect(action.hasFocus, isTrue);
     expect(pinnedButton.hitTestable(), findsOneWidget);
   });
+
+  testWidgets('country flags share one cached atlas provider across sizes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ackwrapTheme(Brightness.light),
+        home: const Scaffold(
+          body: Row(
+            children: [
+              AckwrapCountryFlag('US', size: 16),
+              AckwrapCountryFlag('JP', size: 20),
+              AckwrapCountryFlag('SG', size: 24),
+            ],
+          ),
+        ),
+      ),
+    );
+    final providers = tester
+        .widgetList<Image>(find.byType(Image))
+        .map((widget) => widget.image)
+        .toSet();
+    expect(providers, hasLength(1));
+  });
 }

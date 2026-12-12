@@ -121,6 +121,24 @@ void main() {
       snap.highContextSessions.first.level,
       AiContextAlertLevel.critical,
     );
+
+    // Verify chunked streaming across > 64 KiB line and CRLF boundaries.
+    final bigFile = File(
+      '${home.path}$sep.codex${sep}sessions${sep}2026${sep}big.jsonl',
+    );
+    final pad = 'x' * 70000;
+    await bigFile.writeAsString(
+      '{"type":"ignored","pad":"$pad"}\r\n'
+      '{"timestamp":"2026-12-11T12:00:00Z","type":"event_msg","payload":'
+      '{"type":"token_count","info":{"last_token_usage":'
+      '{"input_tokens":500,"cached_input_tokens":100,"output_tokens":50},'
+      '"model_context_window":200000}}}\r\n',
+    );
+    final streamed = await ledger.summarize(window: AiUsageWindow.days7);
+    expect(streamed.totals.turns, 4);
+    expect(streamed.totals.uncachedInputTokens, 22400);
+    expect(streamed.totals.cacheReadTokens, 213100);
+    expect(streamed.totals.outputTokens, 2550);
   });
 
   test('Claude preview and inspection agree when no account is configured', () async {

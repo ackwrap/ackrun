@@ -80,6 +80,8 @@ std::optional<LRESULT> DesktopTray::HandleMessage(UINT message,
   }
   if (message == WM_CLOSE && installed_ && !quitting_) {
     ShowWindow(window_, SW_HIDE);
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
+                             static_cast<SIZE_T>(-1));
     return 0;
   }
   if (message != kTrayCallback || !installed_) {

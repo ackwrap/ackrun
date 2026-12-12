@@ -55,6 +55,7 @@ class _DashboardSectionsState extends State<_DashboardSections> {
             snapshotUnavailable: session.activityUnavailable,
             proxyPort: session.runtime?.proxyPort,
             groupCount: session.groups?.length,
+            visible: session.windowVisible,
           ),
         ),
       );

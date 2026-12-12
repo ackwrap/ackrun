@@ -39,6 +39,7 @@ class TrafficPanel extends StatefulWidget {
     required this.snapshotUnavailable,
     this.proxyPort,
     this.groupCount,
+    this.visible = true,
   });
 
   final DashboardApi? source;
@@ -46,6 +47,7 @@ class TrafficPanel extends StatefulWidget {
   final DashboardConnections? snapshot;
   final bool snapshotUnavailable;
   final int? proxyPort, groupCount;
+  final bool visible;
 
   @override
   State<TrafficPanel> createState() => _TrafficPanelState();
@@ -69,7 +71,8 @@ class _TrafficPanelState extends State<TrafficPanel> {
   void didUpdateWidget(covariant TrafficPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.source, widget.source) ||
-        oldWidget.running != widget.running) {
+        oldWidget.running != widget.running ||
+        oldWidget.visible != widget.visible) {
       _disconnect();
       _samples = const [];
       _interrupted = false;
@@ -79,7 +82,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
 
   void _connect() {
     final source = widget.source;
-    if (source == null || !widget.running) return;
+    if (source == null || !widget.running || !widget.visible) return;
     final generation = ++_generation;
     bool current() => mounted && generation == _generation;
 

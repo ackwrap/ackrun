@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 enum AiClientKind {
   antigravity('antigravity', 'Antigravity'),
@@ -442,10 +443,50 @@ class AiUsageLedger {
     return parsed;
   }
 
-  static Iterable<String> _readLinesTolerantSync(File file) {
-    final bytes = file.readAsBytesSync();
-    final text = utf8.decode(bytes, allowMalformed: true);
-    return LineSplitter.split(text);
+  static Iterable<String> _readLinesTolerantSync(File file) sync* {
+    final raf = file.openSync(mode: FileMode.read);
+    try {
+      const chunkSize = 64 * 1024;
+      final buffer = Uint8List(chunkSize);
+      final pending = BytesBuilder(copy: false);
+      while (true) {
+        final read = raf.readIntoSync(buffer);
+        if (read <= 0) break;
+        var start = 0;
+        for (var i = 0; i < read; i++) {
+          if (buffer[i] == 0x0A) {
+            var end = i;
+            if (end > start && buffer[end - 1] == 0x0D) end--;
+            if (pending.isEmpty) {
+              yield utf8.decode(
+                Uint8List.sublistView(buffer, start, end),
+                allowMalformed: true,
+              );
+            } else {
+              pending.add(Uint8List.sublistView(buffer, start, i));
+              final lineBytes = pending.takeBytes();
+              final trimmed = lineBytes.isNotEmpty && lineBytes.last == 0x0D
+                  ? Uint8List.sublistView(lineBytes, 0, lineBytes.length - 1)
+                  : lineBytes;
+              yield utf8.decode(trimmed, allowMalformed: true);
+            }
+            start = i + 1;
+          }
+        }
+        if (start < read) {
+          pending.add(buffer.sublist(start, read));
+        }
+      }
+      if (pending.isNotEmpty) {
+        final lineBytes = pending.takeBytes();
+        final trimmed = lineBytes.isNotEmpty && lineBytes.last == 0x0D
+            ? Uint8List.sublistView(lineBytes, 0, lineBytes.length - 1)
+            : lineBytes;
+        yield utf8.decode(trimmed, allowMalformed: true);
+      }
+    } finally {
+      raf.closeSync();
+    }
   }
 
   static List<AiTurnRecord> _parseAntigravityFileSync(

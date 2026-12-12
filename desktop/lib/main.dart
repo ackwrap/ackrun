@@ -8,8 +8,15 @@ import 'l10n/desktop_language.dart';
 import 'managed_service_connection.dart';
 import 'ssh_workbench_window.dart';
 
+void _configureImageCache() {
+  final cache = PaintingBinding.instance.imageCache;
+  cache.maximumSize = 128;
+  cache.maximumSizeBytes = 24 << 20;
+}
+
 Future<void> main(List<String> arguments) async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  _configureImageCache();
   final language = DesktopLanguagePreference.local();
   final motion = DesktopMotionPreference.local();
   await Future.wait([language.load(), motion.load()]);
@@ -46,6 +53,7 @@ Future<void> main(List<String> arguments) async {
 @pragma('vm:entry-point')
 void sshWorkbenchMain(List<String> arguments) {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  _configureImageCache();
   initializeDesktopLanguage(
     binding.platformDispatcher.locales,
     preferred: desktopLocaleForTag(arguments.firstOrNull),

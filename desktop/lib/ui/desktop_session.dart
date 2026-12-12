@@ -231,6 +231,7 @@ class DesktopSession extends ChangeNotifier {
         const Duration(milliseconds: 2500),
         (_) {
           if (_current(connection) &&
+              _windowVisible &&
               page == DesktopPage.overview &&
               dashboardApi != null &&
               runtime?.isRunning == true &&
@@ -261,8 +262,18 @@ class DesktopSession extends ChangeNotifier {
         connection.usagePoll?.cancel();
         connection.pending.remove(_Read.usage);
         connection.eventReads.remove(_Read.usage);
-      } else if (_usageVisible && dashboardApi != null) {
-        _request(connection, const [_Read.usage]);
+        connection.pending.remove(_Read.activity);
+        connection.eventReads.remove(_Read.activity);
+      } else {
+        final reads = <_Read>[
+          if (_usageVisible && dashboardApi != null) _Read.usage,
+          if (page == DesktopPage.overview &&
+              dashboardApi != null &&
+              runtime?.isRunning == true &&
+              pendingAction == null)
+            _Read.activity,
+        ];
+        if (reads.isNotEmpty) _request(connection, reads);
       }
     }
     notifyListeners();

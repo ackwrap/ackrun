@@ -163,10 +163,14 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
   void _updateWindowVisibility(AppLifecycleState? state) {
     final foreground = DesktopMotion.isForeground(state);
     if (_foreground != foreground) setState(() => _foreground = foreground);
-    _session.setWindowVisible(switch (state) {
+    final visible = switch (state) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       _ => false,
-    });
+    };
+    _session.setWindowVisible(visible);
+    if (!visible) {
+      PaintingBinding.instance.imageCache.clear();
+    }
   }
 
   Future<void> _setSimplifiedMotion(bool value) async {
@@ -768,6 +772,10 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                       'assets/ackwrap.png',
                       width: 36,
                       height: 36,
+                      cacheWidth: (36 * MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      cacheHeight: (36 * MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       excludeFromSemantics: true,
                     ),
                     if (expanded) ...[
