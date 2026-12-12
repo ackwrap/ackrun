@@ -548,89 +548,94 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <PageHeader :title="translate('SSH 主机')" class="ssh-hosts-header">
+  <div class="space-y-3">
+    <PageHeader :title="translate('SSH 主机')">
       <template #actions>
-        <Button
-          class="shrink-0 max-sm:!w-8 max-sm:!px-0"
-          :disabled="loading || privacySaving"
-          :loading="privacySaving"
-          :aria-pressed="hideHostAddress"
-          :aria-label="
-            hideHostAddress ? translate('IP 已隐藏') : translate('隐藏 IP')
-          "
-          :title="translate('同时隐藏 SSH 页面和 MCP 主机信息中的完整地址')"
-          @click="toggleAddressPrivacy"
+        <div
+          class="aw-inset-focus me-auto flex max-w-full items-center gap-1 overflow-x-auto !pb-0 max-sm:[&:lang(en)_svg]:hidden"
+          role="tablist"
+          :aria-label="translate('SSH 主机')"
         >
-          <template #icon>
-            <EyeOff v-if="hideHostAddress" :size="14" />
-            <Eye v-else :size="14" />
-          </template>
-          <span class="hidden sm:inline">{{
-            hideHostAddress ? translate("IP 已隐藏") : translate("隐藏 IP")
-          }}</span>
-        </Button>
-        <Button
-          v-if="tab === 'hosts'"
-          @click="
-            sharingHosts = [];
-            shareOpen = true;
-          "
+          <button
+            v-for="item in [
+              { id: 'hosts', label: translate('主机'), icon: Laptop },
+              { id: 'credentials', label: translate('凭据'), icon: KeyRound },
+              { id: 'mcp', label: translate('MCP 配置'), icon: Plug },
+            ] as const"
+            :key="item.id"
+            type="button"
+            class="focus-ring inline-flex h-8 items-center gap-1.5 px-2 text-xs font-medium sm:px-3"
+            :class="
+              tab === item.id
+                ? 'text-[var(--color-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            "
+            role="tab"
+            :aria-selected="tab === item.id"
+            @click="tab = item.id"
+          >
+            <component :is="item.icon" :size="14" />{{ item.label }}
+          </button>
+        </div>
+        <div
+          class="flex max-w-full flex-wrap items-center justify-end gap-2 whitespace-nowrap max-sm:[&>button]:!px-2"
         >
-          <template #icon><Upload :size="14" /></template
-          >{{ translate("导入主机") }}
-        </Button>
-        <Button
-          v-if="tab === 'hosts' && selectedHosts.length"
-          @click="openBatchShare"
-        >
-          <template #icon><Share2 :size="14" /></template>
-          {{ translate("分享选中（") }}{{ selectedHosts.length }}）
-        </Button>
-        <Button
-          v-if="tab === 'hosts'"
-          variant="primary"
-          @click="openCreateHost"
-        >
-          <template #icon><Plus :size="14" /></template
-          >{{ translate("新增主机") }}
-        </Button>
-        <Button
-          v-else-if="tab === 'credentials'"
-          variant="primary"
-          @click="openCreateCredential()"
-        >
-          <template #icon><Plus :size="14" /></template
-          >{{ translate("新增凭据") }}
-        </Button>
+          <Button
+            class="shrink-0 max-sm:!w-8 max-sm:!px-0"
+            :disabled="loading || privacySaving"
+            :loading="privacySaving"
+            :aria-pressed="hideHostAddress"
+            :aria-label="
+              hideHostAddress ? translate('IP 已隐藏') : translate('隐藏 IP')
+            "
+            :title="translate('同时隐藏 SSH 页面和 MCP 主机信息中的完整地址')"
+            @click="toggleAddressPrivacy"
+          >
+            <template #icon>
+              <EyeOff v-if="hideHostAddress" :size="14" />
+              <Eye v-else :size="14" />
+            </template>
+            <span class="hidden sm:inline">{{
+              hideHostAddress ? translate("IP 已隐藏") : translate("隐藏 IP")
+            }}</span>
+          </Button>
+          <Button
+            v-if="tab === 'hosts'"
+            @click="
+              sharingHosts = [];
+              shareOpen = true;
+            "
+          >
+            <template #icon><Upload :size="14" /></template
+            >{{ translate("导入主机") }}
+          </Button>
+          <Button
+            v-if="tab === 'hosts' && selectedHosts.length"
+            @click="openBatchShare"
+          >
+            <template #icon><Share2 :size="14" /></template>
+            {{ translate("分享选中（{0}）", selectedHosts.length) }}
+          </Button>
+          <Button
+            v-if="tab === 'hosts'"
+            variant="primary"
+            @click="openCreateHost"
+          >
+            <template #icon><Plus :size="14" /></template
+            >{{ translate("新增主机") }}
+          </Button>
+          <Button
+            v-else-if="tab === 'credentials'"
+            variant="primary"
+            @click="openCreateCredential()"
+          >
+            <template #icon><Plus :size="14" /></template
+            >{{ translate("新增凭据") }}
+          </Button>
+        </div>
       </template>
     </PageHeader>
     <Toast :message="message" :type="messageType" @dismiss="message = ''" />
-
-    <div
-      class="flex gap-1 border-b border-[var(--border-default)]"
-      role="tablist"
-    >
-      <button
-        v-for="item in [
-          { id: 'hosts', label: translate('主机'), icon: Laptop },
-          { id: 'credentials', label: translate('凭据'), icon: KeyRound },
-          { id: 'mcp', label: translate('MCP 配置'), icon: Plug },
-        ] as const"
-        :key="item.id"
-        class="relative inline-flex h-11 items-center gap-2 px-4 text-sm font-medium"
-        :class="
-          tab === item.id
-            ? 'text-[var(--color-primary)]'
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-        "
-        role="tab"
-        :aria-selected="tab === item.id"
-        @click="tab = item.id"
-      >
-        <component :is="item.icon" :size="15" />{{ item.label }}
-      </button>
-    </div>
 
     <SSHHostTable
       v-if="tab === 'hosts'"
@@ -942,11 +947,3 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
-
-<style scoped>
-@media (max-width: 639px) {
-  .ssh-hosts-header :deep(button) {
-    white-space: nowrap;
-  }
-}
-</style>

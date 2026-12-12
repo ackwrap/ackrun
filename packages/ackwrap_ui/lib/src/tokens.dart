@@ -75,6 +75,7 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get latencyGoodIndicator => _color(0xff55d781, 0xff259e4c);
   Color get latencyMidBg => _color(0xff483422, 0xfffbe5ac);
   Color get latencyMidText => warning;
+  Color get latencyMidIndicator => _color(0xfffacc15, 0xffeab308);
   Color get latencyBadBg => _color(0xff482a30, 0xfffae4df);
   Color get latencyBadText => _color(0xffffabaf, 0xffa13431);
   Color get latencyBadIndicator => _color(0xffff5766, 0xffe83245);

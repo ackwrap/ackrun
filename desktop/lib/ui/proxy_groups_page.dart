@@ -912,7 +912,7 @@ class _HealthStrip extends StatelessWidget {
                 final selected = group.selected == member;
                 final color = switch (tier) {
                   _LatencyTier.good => t.latencyGoodIndicator,
-                  _LatencyTier.mid => t.latencyMidText,
+                  _LatencyTier.mid => t.latencyMidIndicator,
                   _LatencyTier.bad => t.latencyBadIndicator,
                   _LatencyTier.none => t.disabled.withValues(alpha: 0.45),
                 };
@@ -954,7 +954,7 @@ class _HealthStrip extends StatelessWidget {
     }
     final segments = [
       (good, t.latencyGoodIndicator),
-      (mid, t.latencyMidText),
+      (mid, t.latencyMidIndicator),
       (bad, t.latencyBadIndicator),
       (none, t.disabled.withValues(alpha: 0.35)),
     ];

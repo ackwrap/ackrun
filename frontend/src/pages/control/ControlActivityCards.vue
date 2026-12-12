@@ -126,12 +126,14 @@ const tabs = computed(() => [
   {
     id: "connections" as const,
     label: translate("实时连接"),
+    shortLabel: translate("实时"),
     count: props.snapshot?.connections.length ?? "—",
     title: translate("当前活动连接"),
   },
   {
     id: "requests" as const,
     label: translate("最近请求"),
+    shortLabel: translate("最近"),
     count: history.value.length,
     title: translate("本页最近观测到的连接，保留 200 条"),
   },
@@ -362,13 +364,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
     <section
-      class="aw-card flex h-[340px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
+      class="aw-card aw-activity-card flex h-[340px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
       :aria-label="translate('连接记录')"
     >
-      <div class="flex h-8 shrink-0 items-center gap-2">
-        <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+      <div
+        class="aw-activity-toolbar flex shrink-0 flex-wrap items-center gap-2"
+      >
+        <div
+          class="aw-inset-focus flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        >
           <div
-            class="aw-activity-tabs aw-segmented flex shrink-0 gap-1"
+            class="aw-activity-tabs flex shrink-0 gap-1"
             role="tablist"
             :aria-label="translate('连接记录')"
           >
@@ -379,6 +385,7 @@ onBeforeUnmount(() => {
               type="button"
               role="tab"
               :aria-selected="activeTab === tab.id"
+              :aria-label="`${tab.label} ${tab.count}`"
               :aria-controls="`control-activity-${tab.id}`"
               :tabindex="activeTab === tab.id ? 0 : -1"
               :title="tab.title"
@@ -386,21 +393,25 @@ onBeforeUnmount(() => {
               @click="activeTab = tab.id"
               @keydown="navigateTabs($event, tab.id)"
             >
-              <span class="aw-activity-count tabular-nums">{{ tab.count }}</span
-              >{{ tab.label }}
+              <span class="aw-activity-label">{{ tab.label }}</span>
+              <span class="aw-activity-short">{{ tab.shortLabel }}</span>
+              <span class="aw-activity-count tabular-nums">{{
+                tab.count
+              }}</span>
             </button>
           </div>
           <button
             id="control-tab-insights"
             type="button"
             aria-haspopup="dialog"
+            :aria-label="translate('流量聚合')"
             :aria-expanded="insightsOpen"
             :title="translate('按域名、来源、IP 与出口聚合内存连接统计')"
-            class="focus-ring inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)] sm:px-2"
+            class="aw-insights-trigger focus-ring inline-flex h-[26px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--bg-subtle)] px-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--button-secondary-hover)] sm:px-2"
             @click="insightsOpen = true"
           >
             <ChartNoAxesColumn :size="14" aria-hidden="true" />
-            {{ translate("流量聚合") }}
+            <span>{{ translate("流量聚合") }}</span>
           </button>
         </div>
         <input
@@ -462,38 +473,26 @@ onBeforeUnmount(() => {
             <Trash2 :size="16" />
           </button>
         </template>
-        <div
-          class="mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]"
-        >
-          <div class="flex flex-wrap items-center gap-1">
+        <div class="mb-3 flex flex-wrap items-center gap-3 text-[13px]">
+          <div class="aw-insight-filters aw-inset-focus">
             <button
               v-for="dim in dimensionOptions"
               :key="dim.value"
               type="button"
-              class="focus-ring rounded-full px-2.5 py-1.5 font-medium transition-colors"
+              class="focus-ring"
               :aria-pressed="insightDimension === dim.value"
-              :class="
-                insightDimension === dim.value
-                  ? 'bg-[var(--accent-amber-soft)] font-semibold text-[var(--text-primary)]'
-                  : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              "
               @click="insightDimension = dim.value"
             >
               {{ dim.label }}
             </button>
           </div>
-          <div class="flex flex-wrap items-center gap-1">
+          <div class="aw-insight-filters aw-inset-focus">
             <button
               v-for="dir in directionOptions"
               :key="dir.value"
               type="button"
-              class="focus-ring rounded-full px-2.5 py-1.5 font-medium transition-colors"
+              class="focus-ring"
               :aria-pressed="insightDirection === dir.value"
-              :class="
-                insightDirection === dir.value
-                  ? 'bg-[var(--button-secondary-hover)] font-semibold text-[var(--text-primary)]'
-                  : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'
-              "
               @click="insightDirection = dir.value"
             >
               {{ dir.label }}
@@ -502,27 +501,27 @@ onBeforeUnmount(() => {
           <input
             v-model="insightSearch"
             type="search"
-            class="w-full sm:w-52"
+            class="ms-auto w-full md:w-52"
             :placeholder="translate('搜索')"
             :aria-label="translate('搜索')"
           />
         </div>
         <div
           v-if="insights && insights.summary.total_connections > 0"
-          class="mb-3"
+          class="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs tabular-nums text-[var(--text-secondary)]"
+          :title="
+            insights.summary.evicted
+              ? translate('内存桶已达上限，较早的冷门记录已被自动淘汰')
+              : ''
+          "
         >
-          <span
-            class="text-[13px] tabular-nums text-[var(--text-secondary)]"
-            :title="
-              insights.summary.evicted
-                ? translate('内存桶已达上限，较早的冷门记录已被自动淘汰')
-                : ''
-            "
-          >
+          <span class="aw-activity-outbound" data-direction="proxy">
             {{ translate("代理") }}
-            {{ formatBytes(insights.summary.proxy_bytes) }} ·
+            <strong>{{ formatBytes(insights.summary.proxy_bytes) }}</strong>
+          </span>
+          <span class="aw-activity-outbound" data-direction="direct">
             {{ translate("直连") }}
-            {{ formatBytes(insights.summary.direct_bytes) }}
+            <strong>{{ formatBytes(insights.summary.direct_bytes) }}</strong>
           </span>
         </div>
         <div
@@ -536,7 +535,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="max-h-[55dvh] min-h-44 overflow-auto overscroll-contain">
+        <div class="aw-activity-frame max-h-[55dvh] overscroll-contain">
           <table
             class="aw-activity-table aw-insights-table w-full table-fixed text-left text-[13px]"
           >
@@ -577,7 +576,7 @@ onBeforeUnmount(() => {
                 <td :title="formatExitsTooltip(row)">
                   <div class="flex min-w-0 items-center gap-1">
                     <span
-                      class="aw-insight-outbound truncate"
+                      class="aw-activity-outbound truncate"
                       :data-direction="
                         row.latest_match?.direction || row.exits?.[0]?.direction
                       "
@@ -621,7 +620,7 @@ onBeforeUnmount(() => {
                   <button
                     v-if="canQuickRuleInsight(row)"
                     type="button"
-                    class="focus-ring inline-flex items-center gap-1 rounded-full bg-[var(--bg-inset)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)] hover:text-[var(--text-primary)]"
+                    class="focus-ring aw-activity-rule text-xs"
                     :title="translate('基于此项快速添加分流规则')"
                     @click="openQuickRuleFromInsight(row)"
                   >
@@ -654,7 +653,7 @@ onBeforeUnmount(() => {
         :aria-labelledby="`control-tab-${activeTab}`"
         role="tabpanel"
         tabindex="0"
-        class="aw-activity-scroll mt-1 min-h-0 flex-1 overflow-auto"
+        class="aw-activity-frame aw-activity-scroll mt-2 min-h-0 flex-1"
       >
         <div
           v-if="connectionError"
@@ -667,20 +666,20 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <table
-          class="aw-activity-table w-full min-w-[560px] table-fixed text-left text-[11px]"
+          class="aw-activity-table w-full table-fixed text-left text-[11px]"
         >
           <thead>
             <tr>
-              <th scope="col" class="w-[19%]">{{ translate("来源") }}</th>
-              <th scope="col" class="w-[27%]">{{ translate("目标") }}</th>
-              <th scope="col" class="w-[24%]">{{ translate("出口与规则") }}</th>
-              <th scope="col" class="w-[10%] text-right">
+              <th scope="col" class="w-[18%]">{{ translate("来源") }}</th>
+              <th scope="col" class="w-[23%]">{{ translate("目标") }}</th>
+              <th scope="col" class="w-[23%]">{{ translate("出口与规则") }}</th>
+              <th scope="col" class="w-[12%] text-right">
                 {{ translate("下载") }}
               </th>
-              <th scope="col" class="w-[10%] text-right">
+              <th scope="col" class="w-[12%] text-right">
                 {{ translate("上传") }}
               </th>
-              <th scope="col" class="w-[10%] text-right">
+              <th scope="col" class="w-[12%] text-right">
                 {{ translate("操作") }}
               </th>
             </tr>
@@ -689,6 +688,7 @@ onBeforeUnmount(() => {
             <tr
               v-for="connection in filteredConnections"
               :key="connection.id"
+              class="aw-connection-row"
               :class="
                 activeTab === 'requests' &&
                 !activeIDs.has(connection.id) &&
@@ -717,10 +717,14 @@ onBeforeUnmount(() => {
                   >
                 </div>
               </td>
-              <td :title="connectionTarget(connection)">
+              <td
+                class="aw-connection-target"
+                :title="connectionTarget(connection)"
+              >
                 <div class="truncate">{{ connectionTarget(connection) }}</div>
               </td>
               <td
+                class="aw-connection-route"
                 :title="
                   [
                     [...(connection.chains || [])].reverse().join(' › '),
@@ -732,9 +736,12 @@ onBeforeUnmount(() => {
               >
                 <div
                   class="aw-activity-outbound truncate"
-                  :data-present="!!connection.chains?.[0]"
-                  :data-direct="
-                    connection.chains?.[0]?.toLowerCase() === 'direct'
+                  :data-direction="
+                    connection.chains?.[0]
+                      ? connection.chains[0].toLowerCase() === 'direct'
+                        ? 'direct'
+                        : 'proxy'
+                      : undefined
                   "
                 >
                   {{ connection.chains?.[0] || "—" }}
@@ -747,16 +754,28 @@ onBeforeUnmount(() => {
                 </div>
               </td>
               <td class="text-right tabular-nums">
+                <span
+                  class="aw-transfer-direction"
+                  role="img"
+                  :aria-label="translate('下载')"
+                  >↓</span
+                >
                 {{ formatBytes(connection.download || 0) }}
               </td>
               <td class="text-right tabular-nums">
+                <span
+                  class="aw-transfer-direction"
+                  role="img"
+                  :aria-label="translate('上传')"
+                  >↑</span
+                >
                 {{ formatBytes(connection.upload || 0) }}
               </td>
               <td class="text-right">
                 <button
                   v-if="canQuickRuleConnection(connection)"
                   type="button"
-                  class="focus-ring inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--button-secondary-hover)] hover:text-[var(--text-primary)]"
+                  class="focus-ring aw-activity-rule text-[11px]"
                   :title="translate('基于此连接快速添加分流规则')"
                   @click="openQuickRuleFromConnection(connection)"
                 >
@@ -804,9 +823,46 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.aw-activity-card {
+  container: activity / inline-size;
+}
+.aw-activity-short,
+.aw-transfer-direction {
+  display: none;
+}
+@container activity (width < 43rem) {
+  .aw-activity-toolbar input {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+@container activity (width < 30rem) {
+  .aw-activity-label {
+    display: none;
+  }
+  .aw-activity-short {
+    display: inline;
+  }
+}
+@container activity (width < 21rem) {
+  .aw-insights-trigger:lang(en) {
+    width: 2rem;
+  }
+  .aw-insights-trigger:lang(en) span {
+    display: none;
+  }
+}
+.aw-activity-frame {
+  overflow: auto;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  scrollbar-width: thin;
+}
 .aw-activity-table {
   border-collapse: separate;
-  border-spacing: 0 3px;
+  border-spacing: 0;
 }
 .aw-activity-table th {
   position: sticky;
@@ -814,25 +870,105 @@ onBeforeUnmount(() => {
   z-index: 1;
   background: var(--bg-inset);
   color: var(--text-secondary);
-  padding: 7px 8px;
+  padding: 8px;
+  font-size: 0.75rem;
   font-weight: 600;
+  border-bottom: 1px solid var(--border-divider);
 }
 .aw-activity-table td {
   padding: 6px 8px;
 }
-.aw-activity-table th:first-child,
-.aw-activity-table td:first-child {
-  border-radius: 10px 0 0 10px;
+.aw-activity-table :where(tr + tr) td {
+  border-top: 1px solid var(--border-divider);
 }
-.aw-activity-table th:last-child,
-.aw-activity-table td:last-child {
-  border-radius: 0 10px 10px 0;
+@container activity (width >= 40rem) {
+  .aw-connection-row td {
+    height: 42px;
+  }
+}
+@container activity (width < 40rem) {
+  .aw-activity-scroll thead {
+    display: none;
+  }
+  .aw-connection-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: repeat(3, auto);
+    align-items: center;
+    gap: 2px 10px;
+    padding: 6px 10px;
+    font-size: 0.75rem;
+  }
+  .aw-connection-row + .aw-connection-row {
+    border-top: 1px solid var(--border-divider);
+  }
+  .aw-connection-row td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .aw-connection-target {
+    grid-area: 1 / 1;
+    font-weight: 600;
+  }
+  .aw-connection-row td:last-child {
+    grid-area: 1 / 2;
+  }
+  .aw-connection-route {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .aw-connection-route .aw-activity-outbound {
+    flex: none;
+    max-width: 60%;
+  }
+  .aw-transfer-direction {
+    display: inline;
+    color: var(--text-tertiary);
+  }
+}
+.aw-insights-table th {
+  padding: 9px 12px;
 }
 .aw-insights-table td {
-  padding-block: 10px;
-  border-bottom: 1px solid var(--border-light);
+  padding: 10px 12px;
 }
-.aw-insight-outbound[data-direction]::before {
+.aw-activity-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: var(--radius-thumb);
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+.aw-activity-rule:hover {
+  background: var(--color-primary-bg);
+}
+.aw-insight-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--bg-inset);
+}
+.aw-insight-filters button {
+  padding: 5px 9px;
+  border-radius: var(--radius-thumb);
+  color: var(--text-secondary);
+}
+.aw-insight-filters button:hover {
+  background: var(--bg-hover);
+}
+.aw-insight-filters button[aria-pressed="true"] {
+  background: var(--accent-amber-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.aw-activity-outbound[data-direction]::before {
   content: "";
   display: inline-block;
   width: 6px;
@@ -842,13 +978,20 @@ onBeforeUnmount(() => {
   background: var(--accent-blue);
   vertical-align: 2px;
 }
-.aw-insight-outbound[data-direction="direct"]::before {
+.aw-activity-outbound[data-direction="direct"]::before {
   background: var(--color-success);
 }
-.aw-insight-outbound[data-direction="block"]::before {
+.aw-activity-outbound[data-direction="block"]::before {
   background: var(--color-error);
 }
 @media (width < 48rem) {
+  .aw-insight-filters {
+    width: 100%;
+  }
+  .aw-insight-filters button {
+    flex: 1 0 auto;
+    padding-inline: 5px;
+  }
   .aw-insights-table thead {
     display: none;
   }
@@ -857,8 +1000,10 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 6px;
-    padding: 12px 8px;
-    border-bottom: 1px solid var(--border-light);
+    padding: 12px;
+  }
+  .aw-insights-table tr + tr {
+    border-top: 1px solid var(--border-divider);
   }
   .aw-insights-table td {
     min-width: 0;

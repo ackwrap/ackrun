@@ -517,11 +517,6 @@
     inline-size: max-content;
     column-gap: 4px;
     padding: 0;
-    background: transparent;
-
-    &::before {
-      display: none;
-    }
 
     > button {
       height: 26px;
@@ -532,9 +527,11 @@
 
     > button[aria-selected="true"] {
       background: var(--accent-amber-soft);
+      color: var(--text-primary);
+      font-weight: 600;
     }
 
-    @container dashboard (max-width: 24rem) {
+    @container activity (width < 30rem) {
       > button {
         gap: 3px;
         padding-inline: 4px;
@@ -547,7 +544,6 @@
   }
 
   .aw-activity-count {
-    order: 1;
     min-inline-size: 2.5ch;
     padding: 0 5px;
     border-radius: var(--radius-pill);
@@ -555,26 +551,6 @@
     color: var(--dashboard-count-text);
     text-align: center;
     font-size: 0.6875rem;
-  }
-
-  .aw-activity-table {
-    border-spacing: 0;
-
-    th {
-      background: var(--bg-surface);
-      border-block-end: 1px solid var(--border-divider);
-      font-size: 0.75rem;
-      color: var(--text-tertiary);
-    }
-
-    td {
-      border-radius: 0;
-      border-block-end: 1px solid var(--border-divider);
-    }
-
-    td:not([colspan]) {
-      height: 42px;
-    }
   }
 
   .aw-activity-source-icon {
@@ -596,27 +572,6 @@
     block-size: 29px;
     margin: 0 auto 6px;
     opacity: 0.8;
-  }
-
-  .aw-activity-outbound[data-present="true"] {
-    padding: 2px 7px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-subtle);
-
-    &::before {
-      display: inline-block;
-      inline-size: 6px;
-      block-size: 6px;
-      margin-inline-end: 5px;
-      border-radius: var(--radius-pill);
-      background: var(--accent-blue);
-      vertical-align: 1px;
-      content: "";
-    }
-
-    &[data-direct="true"]::before {
-      background: var(--color-success);
-    }
   }
 
   .aw-proxy-group {

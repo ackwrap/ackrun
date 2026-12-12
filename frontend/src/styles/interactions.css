@@ -104,10 +104,6 @@
   transition: background-color var(--duration-interaction) ease-out;
 }
 
-:root[data-theme] .aw-activity-table > tbody > tr:nth-child(even) {
-  background-color: var(--bg-inset);
-}
-
 :root[data-theme]
   :is(.aw-data-table, .aw-activity-table, .aw-file-table)
   > tbody
@@ -165,6 +161,11 @@
 :root[data-theme] :where(button, [role="tab"], summary):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Keep the entire keyboard focus ring inside scrollable toolbars. */
+:root[data-theme] .aw-inset-focus button:focus-visible {
+  outline-offset: -2px;
 }
 
 .aw-choice-row:focus-within {
