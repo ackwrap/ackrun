@@ -38,6 +38,9 @@ class CodexToml {
     int? rootEnd;
     var inserted = false;
     var table = const <String>[];
+    final pendingTrivia = StringBuffer();
+    bool isManagedTable(List<String> parts) =>
+        parts.length >= 2 && parts[0] == group && parts[1] == name;
     var offset = 0;
     while (offset < _source.length) {
       // The expression parser stops before the newline, even for a value
@@ -57,9 +60,22 @@ class CodexToml {
       if (ignoreBlankLines && expression == null && source.trim().isEmpty) {
         continue;
       }
+      if (expression == null && transformMember == null && isManagedTable(table)) {
+        // Hold comments/blanks inside the managed table until we see whether
+        // they belong to the next unrelated table or to the managed section.
+        pendingTrivia.write(source);
+        continue;
+      }
       if (expression is TomlTable) {
+        final nextTable = [for (final part in expression.name.parts) part.name];
+        if (pendingTrivia.isNotEmpty) {
+          if (!isManagedTable(nextTable)) {
+            kept.write(pendingTrivia);
+          }
+          pendingTrivia.clear();
+        }
         rootEnd ??= kept.length;
-        table = [for (final part in expression.name.parts) part.name];
+        table = nextTable;
       }
       final path = [
         ...table,
@@ -70,6 +86,7 @@ class CodexToml {
           path.length >= 2 &&
           path[0] == group &&
           path[1] == name) {
+        pendingTrivia.clear();
         if (transformMember != null) {
           kept.write(transformMember(source));
         } else if (section != null && !inserted && expression is TomlTable) {

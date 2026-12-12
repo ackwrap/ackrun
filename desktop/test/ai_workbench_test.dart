@@ -519,6 +519,9 @@ void main() {
       final target = File('${config.path}.other')
         ..writeAsStringSync('model = "other"\n');
       Link(config.path).createSync(target.path);
+      final inspected = await manager.inspectCli(cli);
+      expect(inspected.configExists, isFalse);
+      expect(inspected.activeModel, isEmpty);
       await expectLater(
         manager.planApply(profile),
         throwsA(isA<FileSystemException>()),
@@ -533,17 +536,29 @@ void main() {
     test('keeps the header and replaces a managed table in place', () async {
       await config.writeAsString(
         '# header\nmodel = "old"\n# provider\n[model_providers.ackwrap_profile]\n'
-        'name = "previous"\n# other\n[other]\nx = 1\n',
+        '# inside managed section\nname = "previous"\n# other\n[other]\nx = 1\n',
       );
       await manager.applyProfile(profile);
       final text = await config.readAsString();
       expect(text, startsWith('# header\nmodel = "test-model"\n'));
       expect(text, contains('# provider\n[model_providers.ackwrap_profile]\n'));
+      expect(text, isNot(contains('# inside managed section')));
       expect(
         text.indexOf('name = "Ackwrap Profile"'),
         lessThan(text.indexOf('# other')),
       );
       expect(text, endsWith('# other\n[other]\nx = 1\n'));
+      await manager.applyProfile(
+        const AiApiProfile(
+          id: 'official',
+          name: 'Official',
+          cli: cli,
+          mode: AiProfileMode.officialAccount,
+        ),
+      );
+      final removed = await config.readAsString();
+      expect(removed, isNot(contains('# inside managed section')));
+      expect(removed, endsWith('# other\n[other]\nx = 1\n'));
     });
 
     test('verify both backups before restoring either file', () async {

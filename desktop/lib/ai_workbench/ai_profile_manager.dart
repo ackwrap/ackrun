@@ -337,21 +337,23 @@ class AiProfileManager {
     if (cli == AiProfileTargetCli.claudeCode) {
       final settingsFile = File('${home.path}$sep.claude${sep}settings.json');
       final oauthFile = File('${home.path}$sep.claude.json');
-      final exists = settingsFile.existsSync();
+      final settingsText = _readRegularOrNull(settingsFile);
+      final exists = settingsText != null;
       final baseline = _hasBaselineForFile(settingsFile);
       var hasOAuth = false;
-      if (oauthFile.existsSync()) {
+      final oauthText = _readRegularOrNull(oauthFile);
+      if (oauthText != null) {
         try {
-          final raw = jsonDecode(oauthFile.readAsStringSync());
+          final raw = jsonDecode(oauthText);
           hasOAuth = raw is Map && raw['oauthAccount'] != null;
         } catch (_) {}
       }
       var baseUrl = '';
       var maskedKey = '';
       var model = '';
-      if (exists) {
+      if (settingsText != null) {
         try {
-          final raw = jsonDecode(settingsFile.readAsStringSync());
+          final raw = jsonDecode(settingsText);
           if (raw is Map && raw['env'] is Map) {
             final env = raw['env'] as Map;
             baseUrl = _str(env['ANTHROPIC_BASE_URL']);
@@ -378,14 +380,16 @@ class AiProfileManager {
 
     final configFile = File('${home.path}$sep.codex${sep}config.toml');
     final authFile = File('${home.path}$sep.codex${sep}auth.json');
-    final exists = configFile.existsSync();
+    final configText = _readRegularOrNull(configFile);
+    final exists = configText != null;
     final baseline =
         _hasBaselineForFile(configFile) || _hasBaselineForFile(authFile);
     var hasOAuth = false;
     var maskedKey = '';
-    if (authFile.existsSync()) {
+    final authText = _readRegularOrNull(authFile);
+    if (authText != null) {
       try {
-        final raw = jsonDecode(authFile.readAsStringSync());
+        final raw = jsonDecode(authText);
         if (raw is Map) {
           hasOAuth = raw['tokens'] != null;
           maskedKey = maskSecretValue(_str(raw['OPENAI_API_KEY']));
@@ -394,9 +398,9 @@ class AiProfileManager {
     }
     var baseUrl = '';
     var model = '';
-    if (exists) {
+    if (configText != null) {
       try {
-        final values = CodexToml.parse(configFile.readAsStringSync()).values;
+        final values = CodexToml.parse(configText).values;
         final provider = _str(values['model_provider']);
         final providers = values['model_providers'];
         if (provider.isEmpty) {
@@ -952,6 +956,14 @@ class AiProfileManager {
       return unmanaged(original) == unmanaged(current);
     } on FormatException {
       return false;
+    }
+  }
+
+  static String? _readRegularOrNull(File file) {
+    try {
+      return _readOptional(file);
+    } on FileSystemException {
+      return null;
     }
   }
 

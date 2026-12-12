@@ -93,6 +93,17 @@ export function useAdaptiveActions(
     if (!inside) closeActions();
   }
 
+  function blur(event: FocusEvent) {
+    if (
+      alwaysOverflow &&
+      focused &&
+      event.target === focused &&
+      focused.getClientRects().length > 0
+    ) {
+      focused = null;
+    }
+  }
+
   function escape(event: KeyboardEvent) {
     if (event.key === "Escape" && actionsOpen.value) {
       event.preventDefault();
@@ -114,13 +125,16 @@ export function useAdaptiveActions(
     mounted = true;
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
+    document.addEventListener("focusout", blur);
     document.addEventListener("keydown", escape);
     if (alwaysOverflow) {
       // Inline commands move in and out of the persistent overflow menu at
       // the container breakpoint. Do not leave focus on a hidden command.
       resizeObserver = new ResizeObserver(() => {
-        if (focused?.isConnected && !focused.getClientRects().length)
+        if (focused?.isConnected && !focused.getClientRects().length) {
+          focused = null;
           closeActions(true);
+        }
       });
       if (headerRow.value) resizeObserver.observe(headerRow.value);
       return;
@@ -152,6 +166,7 @@ export function useAdaptiveActions(
     cancelAnimationFrame(frame);
     document.removeEventListener("pointerdown", outside);
     document.removeEventListener("focusin", outside);
+    document.removeEventListener("focusout", blur);
     document.removeEventListener("keydown", escape);
   });
 
