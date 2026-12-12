@@ -7,6 +7,7 @@ class _QuickRuleCandidate {
     this.processName = '',
     this.currentRule = '',
     this.currentOutbound = '',
+    this.currentDirection = '',
     this.preferredType = '',
   });
 
@@ -15,6 +16,7 @@ class _QuickRuleCandidate {
   final String processName;
   final String currentRule;
   final String currentOutbound;
+  final String currentDirection;
   final String preferredType;
 
   bool get hasCandidate =>
@@ -62,6 +64,7 @@ class _DesktopQuickRuleDialog extends StatefulWidget {
 }
 
 class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
+  late final Object? _connection;
   late String _ruleType;
   late String _outbound;
   late final TextEditingController _valueController;
@@ -77,11 +80,13 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
   @override
   void initState() {
     super.initState();
+    _connection = widget.session.connectionIdentity;
     final c = widget.candidate;
     final hasDomain = c.domain.isNotEmpty && !_looksLikeIp(c.domain);
     final hasIp =
         c.ip.isNotEmpty || (c.domain.isNotEmpty && _looksLikeIp(c.domain));
-    final hasProcess = c.processName.isNotEmpty &&
+    final hasProcess =
+        c.processName.isNotEmpty &&
         context.getInheritedWidgetOfExactType<SystemVpnScope>() == null;
 
     if (c.preferredType.isNotEmpty &&
@@ -98,7 +103,10 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
       _ruleType = 'domain_suffix';
     }
 
-    final currentOut = c.currentOutbound.trim().toLowerCase();
+    final currentOut =
+        (c.currentDirection.isEmpty ? c.currentOutbound : c.currentDirection)
+            .trim()
+            .toLowerCase();
     _outbound =
         (currentOut == 'direct' ||
             currentOut == 'bypass' ||
@@ -169,13 +177,31 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     });
   }
 
+  bool get _sameConnection =>
+      mounted && identical(_connection, widget.session.connectionIdentity);
+
+  // A retry and every step of a publish belong to the service that supplied
+  // the original traffic evidence.
+  Future<Object?> _request(
+    String method,
+    List<String> path, {
+    Map<String, String>? query,
+    Map<String, Object?>? body,
+  }) async {
+    if (!_sameConnection) {
+      throw ApiException(strings.connectionChangedTryAgainAfterClosing);
+    }
+    final send = widget.session.workspaceRequest;
+    if (send == null) throw ApiException(strings.localAckwrapApiUnavailable);
+    final result = await send(method, path, query: query, body: body);
+    if (!_sameConnection) {
+      throw ApiException(strings.connectionChangedTryAgainAfterClosing);
+    }
+    return result;
+  }
+
   Future<void> _submit() async {
     if (_saving) return;
-    final request = widget.session.workspaceRequest;
-    if (request == null) {
-      setState(() => _error = strings.localAckwrapApiUnavailable);
-      return;
-    }
     final name = _nameController.text.trim();
     final value = _valueController.text.trim();
     if (name.isEmpty) {
@@ -194,7 +220,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
 
     try {
       if (!_created) {
-        await request(
+        await _request(
           'POST',
           const ['rules'],
           body: {
@@ -215,8 +241,8 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
       if (_needsStrategy) {
         resultMessage = strings.quickRuleProxySaved;
       } else if (_applyNow) {
-        final genReq = await request('GET', const ['config', 'generate']);
-        final status = await request(
+        final genReq = await _request('GET', const ['config', 'generate']);
+        final status = await _request(
           'GET',
           const ['config', 'status'],
           query: const {'validate': 'false'},
@@ -225,7 +251,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
             status is! Map<String, Object?>) {
           throw ApiException(strings.responseDoesNotMatchAckwrapApi);
         }
-        final generated = await request('POST', const [
+        final generated = await _request('POST', const [
           'config',
           'generate',
         ], body: genReq);
@@ -245,13 +271,13 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
                 (status['file_name'] as String).trim().isNotEmpty
             ? (status['file_name'] as String).trim()
             : 'config.json';
-        await request(
+        await _request(
           'POST',
           const ['config', 'apply'],
           body: {'file_name': activeFile},
         );
         if (isRunning) {
-          await request('POST', const ['core', 'reload-config']);
+          await _request('POST', const ['core', 'reload-config']);
           resultMessage = strings.quickRuleSavedReloaded(name);
         } else {
           resultMessage = strings.quickRuleSavedApplied(name);
@@ -265,7 +291,9 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     } catch (err) {
       if (!mounted) return;
       setState(() {
-        _error = _created
+        _error = !_sameConnection
+            ? strings.connectionChangedTryAgainAfterClosing
+            : _created
             ? strings.quickRuleApplyFailed(err.toString())
             : err.toString();
         _saving = false;

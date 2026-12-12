@@ -252,6 +252,10 @@ function canQuickRuleConnection(connection: ClashConnection): boolean {
 
 function openQuickRuleFromConnection(connection: ClashConnection) {
   quickRuleCandidate.value = {
+    preferredType:
+      !connection.metadata.host && !connection.metadata.destinationIP
+        ? "source_ip_cidr"
+        : undefined,
     domain: connection.metadata.host || undefined,
     ip: connection.metadata.destinationIP || undefined,
     sourceIP: connection.metadata.sourceIP || undefined,
@@ -267,8 +271,9 @@ function canQuickRuleInsight(row: TrafficInsightsRow): boolean {
 
 function openQuickRuleFromInsight(row: TrafficInsightsRow) {
   quickRuleCandidate.value = {
+    // Process and inbound buckets only carry an example device address.
     preferredType:
-      row.dimension === "source"
+      row.dimension === "source" && row.key.startsWith("ip:")
         ? "source_ip_cidr"
         : row.dimension === "ip"
           ? "ip_cidr"

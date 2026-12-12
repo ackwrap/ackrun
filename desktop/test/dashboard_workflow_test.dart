@@ -432,6 +432,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Quick rule uses the resolved direction rather than the exit label',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        fixture.matchDirection = 'direct';
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, 'api.example.com');
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _tap(tester, _key('quick-rule-submit'));
+        await _waitFor(tester, () => fixture.createdRules.isNotEmpty, 'rule');
+        expect(fixture.createdRules.single['outbound'], 'proxy');
+        expect(fixture.createdRules.single['enabled'], isFalse);
+        expect(fixture.writes, ['POST rules']);
+      }, running: true);
+    },
+  );
+
+  testWidgets('Quick rule retry stays bound to its original connection', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      final session = tester
+          .widget<AckwrapWorkspace>(find.byType(AckwrapWorkspace))
+          .session;
+      fixture.generateFailed = true;
+      await _tap(tester, _key('open-traffic-insights'));
+      await _until(tester, 'api.example.com');
+      await _tap(tester, _key('insight-quick-rule-api.example.com'));
+      await _tap(tester, _key('quick-rule-submit'));
+      await _until(tester, '重试应用');
+
+      final other = _DashboardFixture('other.json', running: true);
+      final server = (await tester.runAsync(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen(other.handle);
+        return server;
+      }))!;
+      addTearDown(() => server.close(force: true));
+      session.connect(Uri.parse('http://127.0.0.1:${server.port}'), _token);
+      await _waitFor(tester, () => session.isOnline, 'new connection');
+      await _tap(tester, _key('quick-rule-submit'));
+      await _until(tester, '连接已变化，请关闭窗口后重试。');
+      expect(other.writes, isEmpty);
+      expect(fixture.writes, ['POST rules', 'POST config/generate']);
+    }, running: true);
+  });
+
   testWidgets('Narrow traffic insights saves unbound proxy rules disabled', (
     tester,
   ) async {
@@ -544,6 +591,7 @@ class _DashboardFixture {
   bool running;
   bool insightsCleared = false;
   bool insightsFailed = false;
+  String matchDirection = 'proxy';
   final insightQueries = <Map<String, String>>[];
   bool generateFailed = false;
   final createdRules = <Map<String, Object?>>[];
@@ -761,7 +809,7 @@ class _DashboardFixture {
                     'latest_match': {
                       'rule': 'domain_suffix=[example.com] => route(proxy)',
                       'outbound': 'HK-01',
-                      'direction': 'proxy',
+                      'direction': matchDirection,
                       'chain': ['HK-01', 'proxy'],
                       'at': 1700000001000,
                     },

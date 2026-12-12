@@ -135,21 +135,14 @@ function initFromCandidate(candidate: QuickRuleCandidate | null) {
   const hasDomain = !!candidate?.domain && !isIPAddress(candidate.domain);
   const hasIP =
     !!candidate?.ip || (!!candidate?.domain && isIPAddress(candidate.domain));
-  const hasSource = !!candidate?.sourceIP;
-
   if (
     candidate?.preferredType &&
     valueForType(candidate.preferredType, candidate)
   ) {
     ruleType.value = candidate.preferredType;
-  } else if (hasDomain) {
-    ruleType.value = "domain";
-  } else if (hasIP) {
-    ruleType.value = "ip_cidr";
-  } else if (hasSource) {
-    ruleType.value = "source_ip_cidr";
   } else {
-    ruleType.value = "domain";
+    // Only an explicit device candidate should default to a source-wide rule.
+    ruleType.value = !hasDomain && hasIP ? "ip_cidr" : "domain";
   }
 
   const currentOutbound = (

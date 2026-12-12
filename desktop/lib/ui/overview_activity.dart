@@ -699,6 +699,7 @@ extension on _TrafficInsightsDialogState {
                 ip: row.sampleIP,
                 processName: row.sampleProcess,
                 currentRule: ruleText,
+                currentDirection: direction ?? '',
                 currentOutbound:
                     row.latestMatch?.outbound ?? primaryExit?.outbound ?? '',
               );
