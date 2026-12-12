@@ -200,10 +200,16 @@ func linuxSingboxProcessIDsAt(procRoot string) ([]int, error) {
 	return pids, nil
 }
 
+// A process can exit before procfs opens the file (ENOENT) or between
+// opening it and reading its contents (ESRCH).
+func linuxProcEntryGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH)
+}
+
 func linuxSingboxProcessAliveAt(procRoot string, pid int) (bool, error) {
 	dir := filepath.Join(procRoot, strconv.Itoa(pid))
 	name, err := os.ReadFile(filepath.Join(dir, "comm"))
-	if os.IsNotExist(err) {
+	if linuxProcEntryGone(err) {
 		return false, nil
 	}
 	if err != nil {
@@ -213,7 +219,7 @@ func linuxSingboxProcessAliveAt(procRoot string, pid int) (bool, error) {
 		return false, nil
 	}
 	status, err := os.ReadFile(filepath.Join(dir, "status"))
-	if os.IsNotExist(err) {
+	if linuxProcEntryGone(err) {
 		return false, nil
 	}
 	if err != nil {

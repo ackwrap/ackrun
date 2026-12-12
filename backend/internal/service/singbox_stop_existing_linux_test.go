@@ -115,6 +115,25 @@ func TestStopExistingSingboxRejectsNewProcessDuringRecovery(t *testing.T) {
 	}
 }
 
+func TestLinuxProcEntryGone(t *testing.T) {
+	for _, tc := range []struct {
+		op, file string
+		err      syscall.Errno
+		gone     bool
+	}{
+		{"open", "comm", syscall.ENOENT, true},
+		{"read", "comm", syscall.ESRCH, true},
+		{"read", "status", syscall.ESRCH, true},
+		{"open", "comm", syscall.EACCES, false},
+		{"read", "status", syscall.EIO, false},
+	} {
+		err := &os.PathError{Op: tc.op, Path: "/proc/123/" + tc.file, Err: tc.err}
+		if got := linuxProcEntryGone(err); got != tc.gone {
+			t.Errorf("%v: gone = %t, want %t", err, got, tc.gone)
+		}
+	}
+}
+
 func TestStopExistingSingboxRejectsUnreadableProcessState(t *testing.T) {
 	root := t.TempDir()
 	_, comm := recoveryProcess(t, root, "sing-box", "graceful", "")
