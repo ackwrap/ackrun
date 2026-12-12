@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -79,6 +80,8 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
       final snap = await _ledger.summarize(window: window);
       if (!mounted) return;
       setState(() => _snapshot = snap);
+    } catch (error) {
+      if (mounted) _showError(error);
     } finally {
       if (mounted) setState(() => _loadingUsage = false);
     }
@@ -98,9 +101,20 @@ class _AiWorkbenchPageState extends State<AiWorkbenchPage> {
         _activeProfileIds = workspace.activeIds;
         _cliInspections = inspections;
       });
+    } catch (error) {
+      if (mounted) _showError(error);
     } finally {
       if (mounted) setState(() => _loadingProfiles = false);
     }
+  }
+
+  void _showError(Object error) {
+    if (!mounted) return;
+    AckwrapToastHost.show(
+      context,
+      _aiWorkbenchErrorMessage(error),
+      kind: AckwrapToastKind.error,
+    );
   }
 
   void _selectWindow(AiUsageWindow next) {
@@ -485,3 +499,19 @@ String _formatTokens(int value) {
 }
 
 String _formatUsd(double usd) => 'US\$${usd.toStringAsFixed(2)}';
+
+String _aiWorkbenchErrorMessage(Object error) => switch (error) {
+  FormatException(:final message) when message.trim().isNotEmpty =>
+    '${strings.checkFailed}: ${message.trim()}',
+  FormatException() => strings.aiProfileInvalidInput,
+  FileSystemException(:final message, :final osError) => () {
+    final parts = <String>[
+      if (message.trim().isNotEmpty) message.trim(),
+      if (osError?.message.trim() case final m? when m.isNotEmpty) m,
+    ];
+    return parts.isEmpty
+        ? strings.mcpLocalWriteFailed
+        : '${strings.mcpLocalWriteFailed} (${parts.join(': ')})';
+  }(),
+  _ => advancedToolError(error),
+};

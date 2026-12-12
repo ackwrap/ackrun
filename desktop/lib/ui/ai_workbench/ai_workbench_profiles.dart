@@ -127,13 +127,17 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
     final isActive = _activeProfileIds[profile.cli] == profile.id;
     final validation = _validations[profile.id];
     final validating = _validatingIds.contains(profile.id);
+    final isOfficialMode = profile.mode == AiProfileMode.officialAccount;
     final summaryParts = <String>[
       profile.cli.displayName,
-      profile.mode == AiProfileMode.officialAccount
+      isOfficialMode
           ? strings.aiProfileModeOfficial
-          : (profile.baseUrl.isEmpty ? 'Official API' : profile.baseUrl),
-      if (profile.maskedKey.isNotEmpty) profile.maskedKey,
-      if (profile.defaultModel.isNotEmpty) profile.defaultModel,
+          : (profile.baseUrl.isEmpty
+                ? strings.aiCliOfficialDefault
+                : profile.baseUrl),
+      if (!isOfficialMode && profile.maskedKey.isNotEmpty) profile.maskedKey,
+      if (!isOfficialMode && profile.defaultModel.isNotEmpty)
+        profile.defaultModel,
       '${profile.priceMultiplier.toStringAsFixed(2)}x',
     ];
 
@@ -225,7 +229,7 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
             ),
             if (validation != null)
               Text(
-                validation.message,
+                _formatValidationMessage(validation),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: validation.ok ? t.success : t.error,
                   fontSize: 11,
@@ -237,11 +241,31 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
     );
   }
 
+  String _formatValidationMessage(AiProfileValidationResult result) =>
+      switch (result.code) {
+        AiProfileValidationCode.officialAccount =>
+          strings.aiProfileModeOfficial,
+        AiProfileValidationCode.invalidBaseUrl ||
+        AiProfileValidationCode.insecureBaseUrl ||
+        AiProfileValidationCode.emptyApiKey ||
+        AiProfileValidationCode.invalidApiKey => strings.aiProfileInvalidInput,
+        AiProfileValidationCode.httpOk =>
+          'HTTP ${result.statusCode ?? 200} · ${strings.latencyMs(result.latencyMs)}',
+        AiProfileValidationCode.httpRedirect ||
+        AiProfileValidationCode.httpError =>
+          '${strings.checkFailed} (HTTP ${result.statusCode ?? 0}) · ${strings.latencyMs(result.latencyMs)}',
+        AiProfileValidationCode.timeout ||
+        AiProfileValidationCode.networkError =>
+          '${strings.connectionFailed} · ${strings.latencyMs(result.latencyMs)}',
+      };
+
   Future<void> _validateProfile(AiApiProfile profile) async {
     _updateState(() => _validatingIds.add(profile.id));
     try {
       final result = await _profiles.validateProfile(profile);
       _updateState(() => _validations[profile.id] = result);
+    } catch (error) {
+      if (mounted) _showError(error);
     } finally {
       _updateState(() => _validatingIds.remove(profile.id));
     }
@@ -266,30 +290,27 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
         );
       }
     } catch (error) {
-      if (mounted) {
-        AckwrapToastHost.show(
-          context,
-          advancedToolError(error),
-          kind: AckwrapToastKind.error,
-        );
-      }
+      if (mounted) _showError(error);
     }
   }
 
   Future<void> _deleteProfile(AiApiProfile target) async {
-    final next = _savedProfiles.where((p) => p.id != target.id).toList();
-    final nextActive = Map<AiProfileTargetCli, String>.from(_activeProfileIds);
-    if (nextActive[target.cli] == target.id) {
-      nextActive.remove(target.cli);
-    }
-    await _profiles.saveWorkspace(profiles: next, activeIds: nextActive);
-    await _reloadProfiles();
-    if (mounted) {
-      AckwrapToastHost.show(
-        context,
-        strings.aiProfileDeleted,
-        kind: AckwrapToastKind.success,
-      );
+    try {
+      final next = _savedProfiles.where((p) => p.id != target.id).toList();
+      final nextActive = Map<AiProfileTargetCli, String>.from(_activeProfileIds)
+        ..removeWhere((_, id) => id == target.id);
+      await _profiles.saveWorkspace(profiles: next, activeIds: nextActive);
+      _updateState(() => _validations.remove(target.id));
+      await _reloadProfiles();
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.aiProfileDeleted,
+          kind: AckwrapToastKind.success,
+        );
+      }
+    } catch (error) {
+      if (mounted) _showError(error);
     }
   }
 
@@ -300,28 +321,39 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
       dismissible: true,
     );
     if (!mounted || saved == null) return;
-    final next = <AiApiProfile>[];
-    var replaced = false;
-    for (final item in _savedProfiles) {
-      if (item.id == saved.id) {
-        next.add(saved);
-        replaced = true;
-      } else {
-        next.add(item);
+    try {
+      final next = <AiApiProfile>[];
+      var replaced = false;
+      for (final item in _savedProfiles) {
+        if (item.id == saved.id) {
+          next.add(saved);
+          replaced = true;
+        } else {
+          next.add(item);
+        }
       }
-    }
-    if (!replaced) next.add(saved);
-    await _profiles.saveWorkspace(
-      profiles: next,
-      activeIds: _activeProfileIds,
-    );
-    await _reloadProfiles();
-    if (mounted) {
-      AckwrapToastHost.show(
-        context,
-        strings.aiProfileSaved,
-        kind: AckwrapToastKind.success,
+      if (!replaced) next.add(saved);
+      final nextActive = Map<AiProfileTargetCli, String>.from(_activeProfileIds);
+      if (existing != null &&
+          existing.cli != saved.cli &&
+          nextActive[existing.cli] == existing.id) {
+        nextActive.remove(existing.cli);
+      }
+      await _profiles.saveWorkspace(
+        profiles: next,
+        activeIds: nextActive,
       );
+      _updateState(() => _validations.remove(saved.id));
+      await _reloadProfiles();
+      if (mounted) {
+        AckwrapToastHost.show(
+          context,
+          strings.aiProfileSaved,
+          kind: AckwrapToastKind.success,
+        );
+      }
+    } catch (error) {
+      if (mounted) _showError(error);
     }
   }
 
@@ -330,13 +362,7 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
     try {
       plan = await _profiles.planApply(profile);
     } catch (error) {
-      if (mounted) {
-        AckwrapToastHost.show(
-          context,
-          advancedToolError(error),
-          kind: AckwrapToastKind.error,
-        );
-      }
+      if (mounted) _showError(error);
       return;
     }
     if (!mounted) return;
@@ -378,9 +404,10 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Text(
-                          diff.beforeRedacted.trim().isEmpty
-                              ? '{}'
-                              : diff.beforeRedacted.trimRight(),
+                          _diffContentOrPlaceholder(
+                            diff.filePath,
+                            diff.beforeRedacted,
+                          ),
                           style: codeStyle,
                         ),
                       ),
@@ -394,9 +421,10 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Text(
-                          diff.afterRedacted.trim().isEmpty
-                              ? '{}'
-                              : diff.afterRedacted.trimRight(),
+                          _diffContentOrPlaceholder(
+                            diff.filePath,
+                            diff.afterRedacted,
+                          ),
                           key: const ValueKey('ai-profile-diff-after'),
                           style: codeStyle,
                         ),
@@ -441,14 +469,13 @@ extension _AiWorkbenchProfilesView on _AiWorkbenchPageState {
         );
       }
     } catch (error) {
-      if (mounted) {
-        AckwrapToastHost.show(
-          context,
-          advancedToolError(error),
-          kind: AckwrapToastKind.error,
-        );
-      }
+      if (mounted) _showError(error);
     }
+  }
+
+  String _diffContentOrPlaceholder(String filePath, String content) {
+    if (content.trim().isNotEmpty) return content.trimRight();
+    return filePath.toLowerCase().endsWith('.toml') ? '# —' : '{}';
   }
 }
 
@@ -495,11 +522,28 @@ class _AiProfileEditorDialogState extends State<_AiProfileEditorDialog> {
   void _save() {
     final name = _name.text.trim();
     final mult = double.tryParse(_multiplier.text.trim());
-    final needsKey = _mode == AiProfileMode.apiEndpoint;
+    final isApiMode = _mode == AiProfileMode.apiEndpoint;
+    final rawBaseUrl = isApiMode ? _baseUrl.text : '';
+    final rawApiKey = isApiMode ? _apiKey.text : '';
+    final rawModel = isApiMode ? _model.text : '';
+
+    final baseUrlValid =
+        !isApiMode ||
+        AiProfileManager.isValidBaseUrl(rawBaseUrl, allowEmpty: true);
+    final modelValid = !isApiMode || AiProfileManager.isValidModelName(rawModel);
+    final apiKeyValid =
+        !isApiMode ||
+        (rawApiKey.trim().isNotEmpty &&
+            AiProfileManager.isValidApiKey(rawApiKey));
+
     if (name.isEmpty ||
+        AiProfileManager.containsControlChars(name) ||
         mult == null ||
+        !mult.isFinite ||
         mult <= 0 ||
-        (needsKey && _apiKey.text.trim().isEmpty)) {
+        !baseUrlValid ||
+        !modelValid ||
+        !apiKeyValid) {
       setState(() => _error = strings.aiProfileInvalidInput);
       return;
     }
@@ -512,9 +556,9 @@ class _AiProfileEditorDialogState extends State<_AiProfileEditorDialog> {
         name: name,
         cli: _cli,
         mode: _mode,
-        baseUrl: _baseUrl.text.trim(),
-        apiKey: needsKey ? _apiKey.text.trim() : '',
-        defaultModel: _model.text.trim(),
+        baseUrl: isApiMode ? rawBaseUrl.trim() : '',
+        apiKey: isApiMode ? rawApiKey.trim() : '',
+        defaultModel: isApiMode ? rawModel.trim() : '',
         priceMultiplier: mult,
       ),
     );

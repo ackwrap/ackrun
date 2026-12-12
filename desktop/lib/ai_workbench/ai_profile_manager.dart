@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import '../desktop_preferences.dart';
@@ -112,10 +113,24 @@ typedef AiProfileFileDiff = ({
   String afterRedacted,
 });
 
+enum AiProfileValidationCode {
+  officialAccount,
+  invalidBaseUrl,
+  insecureBaseUrl,
+  emptyApiKey,
+  invalidApiKey,
+  httpOk,
+  httpRedirect,
+  httpError,
+  timeout,
+  networkError,
+}
+
 typedef AiProfileValidationResult = ({
   bool ok,
   int? statusCode,
   int latencyMs,
+  AiProfileValidationCode code,
   String message,
 });
 
@@ -145,6 +160,80 @@ class AiProfileManager {
   final Directory? homeDirectoryOverride;
   final File? profilesFileOverride;
   final AiHttpProbe _httpProbe;
+
+  static int _tempSeq = 0;
+
+  static final RegExp _controlCharPattern = RegExp(r'[\x00-\x1F\x7F]');
+  static final RegExp _whitespacePattern = RegExp(r'\s');
+  static final RegExp _urlCredentialsPattern = RegExp(
+    r'([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@"\x27]+):([^/\s@"\x27]+)@',
+  );
+  static final RegExp _bearerTokenPattern = RegExp(
+    r'\b(bearer)\s+([^\s"\x27,}]+)',
+    caseSensitive: false,
+  );
+  static const List<String> _sensitiveKeyFragments = [
+    'token',
+    'key',
+    'secret',
+    'password',
+    'passwd',
+    'auth',
+    'credential',
+    'cookie',
+    'header',
+    'bearer',
+  ];
+
+  static bool containsControlChars(String value) =>
+      _controlCharPattern.hasMatch(value);
+
+  static bool isLoopbackHost(String host) {
+    final normalized = host.trim().toLowerCase();
+    return normalized == 'localhost' ||
+        normalized == '127.0.0.1' ||
+        normalized == '::1' ||
+        normalized == '[::1]';
+  }
+
+  /// Validates a profile Base URL:
+  /// - Rejects control characters / newlines and whitespace.
+  /// - Allows empty string when [allowEmpty] is true.
+  /// - Allows `https://` for any host, or `http://` strictly for loopback hosts.
+  static AiProfileValidationCode? validateBaseUrl(
+    String raw, {
+    bool allowEmpty = true,
+  }) {
+    if (containsControlChars(raw)) {
+      return AiProfileValidationCode.invalidBaseUrl;
+    }
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return allowEmpty ? null : AiProfileValidationCode.invalidBaseUrl;
+    }
+    if (_whitespacePattern.hasMatch(trimmed)) {
+      return AiProfileValidationCode.invalidBaseUrl;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return AiProfileValidationCode.invalidBaseUrl;
+    }
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https') return null;
+    if (scheme == 'http') {
+      return isLoopbackHost(uri.host)
+          ? null
+          : AiProfileValidationCode.insecureBaseUrl;
+    }
+    return AiProfileValidationCode.invalidBaseUrl;
+  }
+
+  static bool isValidBaseUrl(String raw, {bool allowEmpty = true}) =>
+      validateBaseUrl(raw, allowEmpty: allowEmpty) == null;
+
+  static bool isValidModelName(String raw) => !containsControlChars(raw);
+
+  static bool isValidApiKey(String raw) => !containsControlChars(raw);
 
   Directory? resolveHomeDirectory() {
     if (homeDirectoryOverride != null) return homeDirectoryOverride;
@@ -240,7 +329,7 @@ class AiProfileManager {
       final settingsFile = File('${home.path}$sep.claude${sep}settings.json');
       final oauthFile = File('${home.path}$sep.claude.json');
       final exists = settingsFile.existsSync();
-      final baseline = File('${settingsFile.path}.ackwrap.baseline.bak').existsSync();
+      final baseline = _hasBaselineForFile(settingsFile);
       var hasOAuth = false;
       if (oauthFile.existsSync()) {
         try {
@@ -282,8 +371,7 @@ class AiProfileManager {
     final authFile = File('${home.path}$sep.codex${sep}auth.json');
     final exists = configFile.existsSync();
     final baseline =
-        File('${configFile.path}.ackwrap.baseline.bak').existsSync() ||
-        File('${authFile.path}.ackwrap.baseline.bak').existsSync();
+        _hasBaselineForFile(configFile) || _hasBaselineForFile(authFile);
     var hasOAuth = false;
     var maskedKey = '';
     if (authFile.existsSync()) {
@@ -323,46 +411,67 @@ class AiProfileManager {
         ok: true,
         statusCode: null,
         latencyMs: 0,
-        message: 'Official account mode clears API overrides without remote key probe.',
+        code: AiProfileValidationCode.officialAccount,
+        message: 'official_account',
       );
     }
-    final base = profile.baseUrl.trim().isEmpty
+    final urlIssue = validateBaseUrl(profile.baseUrl, allowEmpty: true);
+    if (urlIssue != null) {
+      return (
+        ok: false,
+        statusCode: null,
+        latencyMs: 0,
+        code: urlIssue,
+        message: urlIssue == AiProfileValidationCode.insecureBaseUrl
+            ? 'insecure_base_url'
+            : 'invalid_base_url',
+      );
+    }
+    if (!isValidApiKey(profile.apiKey)) {
+      return (
+        ok: false,
+        statusCode: null,
+        latencyMs: 0,
+        code: AiProfileValidationCode.invalidApiKey,
+        message: 'invalid_api_key',
+      );
+    }
+    final trimmedKey = profile.apiKey.trim();
+    if (trimmedKey.isEmpty) {
+      return (
+        ok: false,
+        statusCode: null,
+        latencyMs: 0,
+        code: AiProfileValidationCode.emptyApiKey,
+        message: 'empty_api_key',
+      );
+    }
+    final trimmedBase = profile.baseUrl.trim();
+    final isOfficialEndpoint = trimmedBase.isEmpty;
+    final base = isOfficialEndpoint
         ? (profile.cli == AiProfileTargetCli.claudeCode
               ? 'https://api.anthropic.com'
               : 'https://api.openai.com/v1')
-        : profile.baseUrl.trim();
-    final parsed = Uri.tryParse(base);
-    if (parsed == null ||
-        (parsed.scheme != 'https' && parsed.scheme != 'http') ||
-        parsed.host.isEmpty) {
-      return (
-        ok: false,
-        statusCode: null,
-        latencyMs: 0,
-        message: 'Invalid Base URL',
-      );
-    }
-    if (profile.apiKey.trim().isEmpty) {
-      return (
-        ok: false,
-        statusCode: null,
-        latencyMs: 0,
-        message: 'API Key is empty',
-      );
-    }
-    final normalizedPath = parsed.path.endsWith('/v1') || parsed.path.contains('/v1/')
+        : trimmedBase;
+    final parsed = Uri.parse(base);
+    final normalizedPath =
+        parsed.path.endsWith('/v1') || parsed.path.contains('/v1/')
         ? '${parsed.path.replaceAll(RegExp(r'/+$'), '')}/models'
         : '${parsed.path.replaceAll(RegExp(r'/+$'), '')}/v1/models';
     final probeUri = parsed.replace(path: normalizedPath);
-    final headers = profile.cli == AiProfileTargetCli.claudeCode
-        ? <String, String>{
-            'x-api-key': profile.apiKey.trim(),
-            'Authorization': 'Bearer ${profile.apiKey.trim()}',
-            'anthropic-version': '2023-06-01',
-          }
-        : <String, String>{
-            'Authorization': 'Bearer ${profile.apiKey.trim()}',
-          };
+    final headers = switch ((profile.cli, isOfficialEndpoint)) {
+      (AiProfileTargetCli.claudeCode, true) => <String, String>{
+        'x-api-key': trimmedKey,
+        'anthropic-version': '2023-06-01',
+      },
+      (AiProfileTargetCli.claudeCode, false) => <String, String>{
+        'Authorization': 'Bearer $trimmedKey',
+        'anthropic-version': '2023-06-01',
+      },
+      (AiProfileTargetCli.codex, _) => <String, String>{
+        'Authorization': 'Bearer $trimmedKey',
+      },
+    };
     final watch = Stopwatch()..start();
     try {
       final res = await _httpProbe(
@@ -372,19 +481,35 @@ class AiProfileManager {
       );
       watch.stop();
       final ok = res.statusCode >= 200 && res.statusCode < 300;
+      final isRedirect = res.statusCode >= 300 && res.statusCode < 400;
       return (
         ok: ok,
         statusCode: res.statusCode,
         latencyMs: watch.elapsedMilliseconds,
+        code: ok
+            ? AiProfileValidationCode.httpOk
+            : isRedirect
+            ? AiProfileValidationCode.httpRedirect
+            : AiProfileValidationCode.httpError,
         message: 'HTTP ${res.statusCode} · ${watch.elapsedMilliseconds} ms',
       );
-    } catch (error) {
+    } on TimeoutException {
       watch.stop();
       return (
         ok: false,
         statusCode: null,
         latencyMs: watch.elapsedMilliseconds,
-        message: error.runtimeType.toString(),
+        code: AiProfileValidationCode.timeout,
+        message: 'timeout',
+      );
+    } catch (_) {
+      watch.stop();
+      return (
+        ok: false,
+        statusCode: null,
+        latencyMs: watch.elapsedMilliseconds,
+        code: AiProfileValidationCode.networkError,
+        message: 'network_error',
       );
     }
   }
@@ -411,12 +536,30 @@ class AiProfileManager {
       throw const FormatException('API Key is required for API endpoint profile');
     }
     final prepared = await _prepareWrites(profile);
-    for (final w in prepared.writes) {
-      _writeWithBackupAndBaselineSync(
-        w.file,
-        existing: w.existingContent,
-        nextContent: w.nextContent,
-      );
+    final applied = <(_PlannedFileWrite, File?)>[];
+    try {
+      for (final w in prepared.writes) {
+        final createdBaseline = _writeWithBackupAndBaselineSync(
+          w.file,
+          existing: w.existingContent,
+          nextContent: w.nextContent,
+        );
+        applied.add((w, createdBaseline));
+      }
+    } catch (_) {
+      for (final (w, createdBaseline) in applied.reversed) {
+        try {
+          if (w.existingContent != null) {
+            _atomicReplaceSync(w.file, w.existingContent!);
+          } else if (w.file.existsSync()) {
+            w.file.deleteSync();
+          }
+          if (createdBaseline != null && createdBaseline.existsSync()) {
+            createdBaseline.deleteSync();
+          }
+        } catch (_) {}
+      }
+      rethrow;
     }
   }
 
@@ -432,11 +575,20 @@ class AiProfileManager {
           ];
     var restoredAny = false;
     for (final file in targets) {
-      final baseline = File('${file.path}.ackwrap.baseline.bak');
-      if (!baseline.existsSync()) continue;
-      final content = baseline.readAsStringSync();
-      _atomicReplaceSync(file, content);
-      restoredAny = true;
+      final baseline = _baselineBakFile(file);
+      if (baseline.existsSync()) {
+        final content = baseline.readAsStringSync();
+        _atomicReplaceSync(file, content);
+        restoredAny = true;
+        continue;
+      }
+      final absentMarker = _baselineAbsentFile(file);
+      if (absentMarker.existsSync()) {
+        if (file.existsSync()) {
+          file.deleteSync();
+        }
+        restoredAny = true;
+      }
     }
     return restoredAny;
   }
@@ -444,6 +596,27 @@ class AiProfileManager {
   Future<({bool preservesOAuth, List<_PlannedFileWrite> writes})> _prepareWrites(
     AiApiProfile profile,
   ) async {
+    if (profile.mode == AiProfileMode.apiEndpoint) {
+      final urlIssue = validateBaseUrl(profile.baseUrl, allowEmpty: true);
+      if (urlIssue == AiProfileValidationCode.insecureBaseUrl) {
+        throw const FormatException(
+          'Plaintext HTTP Base URL is only allowed for loopback hosts',
+        );
+      }
+      if (urlIssue != null) {
+        throw const FormatException('Invalid Base URL');
+      }
+      if (!isValidModelName(profile.defaultModel)) {
+        throw const FormatException(
+          'Default model contains disallowed control characters',
+        );
+      }
+      if (!isValidApiKey(profile.apiKey)) {
+        throw const FormatException(
+          'API Key contains disallowed control characters',
+        );
+      }
+    }
     final home = resolveHomeDirectory();
     if (home == null) {
       throw const FileSystemException('Home directory unavailable');
@@ -468,13 +641,17 @@ class AiProfileManager {
           ..remove('ANTHROPIC_API_KEY')
           ..remove('ANTHROPIC_MODEL');
       } else {
-        if (profile.baseUrl.trim().isNotEmpty) {
-          env['ANTHROPIC_BASE_URL'] = profile.baseUrl.trim();
-        } else {
+        final trimmedBase = profile.baseUrl.trim();
+        final trimmedKey = profile.apiKey.trim();
+        if (trimmedBase.isEmpty) {
           env.remove('ANTHROPIC_BASE_URL');
+          env['ANTHROPIC_API_KEY'] = trimmedKey;
+          env.remove('ANTHROPIC_AUTH_TOKEN');
+        } else {
+          env['ANTHROPIC_BASE_URL'] = trimmedBase;
+          env['ANTHROPIC_AUTH_TOKEN'] = trimmedKey;
+          env.remove('ANTHROPIC_API_KEY');
         }
-        env['ANTHROPIC_AUTH_TOKEN'] = profile.apiKey.trim();
-        env.remove('ANTHROPIC_API_KEY');
         if (profile.defaultModel.trim().isNotEmpty) {
           env['ANTHROPIC_MODEL'] = profile.defaultModel.trim();
         } else {
@@ -516,9 +693,7 @@ class AiProfileManager {
     String cfgNext;
     if (profile.mode == AiProfileMode.officialAccount) {
       cfgNext = _stripAckwrapCodexProvider(cfgExisting);
-      if (hasOAuth) {
-        authAfter.remove('OPENAI_API_KEY');
-      }
+      authAfter.remove('OPENAI_API_KEY');
     } else {
       cfgNext = _applyAckwrapCodexProvider(
         cfgExisting,
@@ -538,8 +713,8 @@ class AiProfileManager {
           file: configFile,
           existingContent: cfgExists ? cfgExisting : null,
           nextContent: cfgNext,
-          beforeRedacted: cfgExisting,
-          afterRedacted: cfgNext,
+          beforeRedacted: _redactToml(cfgExisting),
+          afterRedacted: _redactToml(cfgNext),
         ),
         _PlannedFileWrite(
           file: authFile,
@@ -553,56 +728,515 @@ class AiProfileManager {
   }
 
   static Map<String, Object?> _decodeJsonObjectOrEmpty(String raw) {
-    if (raw.trim().isEmpty) return <String, Object?>{};
-    final decoded = jsonDecode(raw);
+    final cleaned = _stripBom(raw);
+    if (cleaned.trim().isEmpty) return <String, Object?>{};
+    final decoded = jsonDecode(cleaned);
     if (decoded is! Map) {
       throw const FormatException('Configuration file root must be a JSON object');
     }
     return Map<String, Object?>.from(decoded);
   }
 
-  static Map<String, Object?> _redactClaudeMap(Map<String, Object?> map) {
-    final copy = Map<String, Object?>.from(map);
-    if (copy['env'] is Map) {
-      final env = Map<String, Object?>.from(copy['env'] as Map);
-      for (final key in ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
-        if (env[key] is String) {
-          env[key] = maskSecretValue(env[key] as String);
-        }
-      }
-      copy['env'] = env;
+  static bool _isSensitiveKey(String key) {
+    final lower = key.toLowerCase();
+    for (final fragment in _sensitiveKeyFragments) {
+      if (lower.contains(fragment)) return true;
     }
-    return copy;
+    return false;
   }
 
-  static Map<String, Object?> _redactCodexAuth(Map<String, Object?> map) {
-    final copy = Map<String, Object?>.from(map);
-    if (copy['OPENAI_API_KEY'] is String) {
-      copy['OPENAI_API_KEY'] = maskSecretValue(copy['OPENAI_API_KEY'] as String);
+  static String _redactUrlCredentials(String input) => input.replaceAllMapped(
+    _urlCredentialsPattern,
+    (m) => '${m.group(1)}****@',
+  );
+
+  static String _redactInlineSecrets(String input) {
+    final withoutCreds = _redactUrlCredentials(input);
+    return withoutCreds.replaceAllMapped(
+      _bearerTokenPattern,
+      (m) => '${m.group(1)} ****',
+    );
+  }
+
+  static Object? _redactJsonValue(
+    Object? value, {
+    bool forceMask = false,
+    bool preserveTopLevelOAuthTokens = false,
+  }) {
+    if (value is Map) {
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        final k = entry.key.toString();
+        final v = entry.value;
+        if (preserveTopLevelOAuthTokens && k == 'tokens' && v != null) {
+          result[k] = '<preserved-oauth-tokens>';
+          continue;
+        }
+        final sensitive = forceMask || _isSensitiveKey(k);
+        if (sensitive) {
+          if (v is String) {
+            result[k] = maskSecretValue(v);
+          } else if (v is Map || v is List) {
+            result[k] = _redactJsonValue(v, forceMask: true);
+          } else {
+            result[k] = v;
+          }
+        } else {
+          result[k] = _redactJsonValue(v, forceMask: false);
+        }
+      }
+      return result;
     }
-    if (copy['tokens'] != null) {
-      copy['tokens'] = '<preserved-oauth-tokens>';
+    if (value is List) {
+      return [
+        for (final item in value) _redactJsonValue(item, forceMask: forceMask),
+      ];
     }
-    return copy;
+    if (value is String) {
+      return forceMask ? maskSecretValue(value) : _redactInlineSecrets(value);
+    }
+    return value;
+  }
+
+  static Map<String, Object?> _redactClaudeMap(Map<String, Object?> map) =>
+      _redactJsonValue(map) as Map<String, Object?>;
+
+  static Map<String, Object?> _redactCodexAuth(Map<String, Object?> map) =>
+      _redactJsonValue(map, preserveTopLevelOAuthTokens: true)
+          as Map<String, Object?>;
+
+  static bool _isSensitiveTomlSection(List<String> segments) {
+    for (final seg in segments) {
+      final lower = seg.toLowerCase();
+      if (lower.contains('header') ||
+          lower.contains('secret') ||
+          lower.contains('credential') ||
+          lower == 'auth') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String _redactToml(String raw) {
+    final cleaned = _stripBom(raw);
+    if (cleaned.trim().isEmpty) return '';
+    final lines = const LineSplitter().convert(cleaned);
+    final out = <String>[];
+    var inSensitiveSection = false;
+    for (final line in lines) {
+      final header = _parseTomlTableHeader(line);
+      if (header != null) {
+        inSensitiveSection = _isSensitiveTomlSection(header);
+        out.add(_redactInlineSecrets(line));
+        continue;
+      }
+      final kv = _parseTomlKeyValue(line);
+      if (kv == null) {
+        out.add(_redactInlineSecrets(line));
+        continue;
+      }
+      final keySensitive = inSensitiveSection || _isSensitiveKey(kv.key);
+      final rawVal = kv.rawValue;
+      final strVal = _parseTomlStringValue(rawVal);
+      if (strVal != null) {
+        if (keySensitive || _bearerTokenPattern.hasMatch(strVal)) {
+          out.add('${kv.prefix}"${_escapeToml(maskSecretValue(strVal))}"');
+        } else {
+          final redacted = _redactInlineSecrets(strVal);
+          if (redacted != strVal) {
+            out.add('${kv.prefix}"${_escapeToml(redacted)}"');
+          } else {
+            out.add(_redactInlineSecrets(line));
+          }
+        }
+        continue;
+      }
+      if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
+        final redactedTable = _redactTomlInlineTable(
+          rawVal,
+          forceMaskValues: keySensitive,
+        );
+        out.add('${kv.prefix}$redactedTable');
+        continue;
+      }
+      if (rawVal == 'true' ||
+          rawVal == 'false' ||
+          num.tryParse(rawVal) != null) {
+        out.add(_redactInlineSecrets(line));
+        continue;
+      }
+      if (keySensitive) {
+        out.add(_redactQuotedStringsInLine(line, forceMask: true));
+      } else {
+        out.add(_redactInlineSecrets(line));
+      }
+    }
+    return '${out.join('\n')}\n';
+  }
+
+  static String _redactTomlInlineTable(
+    String table, {
+    required bool forceMaskValues,
+  }) {
+    final inner = table.substring(1, table.length - 1);
+    final entries = _splitTopLevel(inner, ',');
+    final rebuilt = <String>[];
+    for (final entry in entries) {
+      final trimmed = entry.trim();
+      if (trimmed.isEmpty) continue;
+      final eqIdx = _findOutsideQuotes(trimmed, '=');
+      if (eqIdx <= 0) {
+        rebuilt.add(_redactInlineSecrets(trimmed));
+        continue;
+      }
+      final rawKey = trimmed.substring(0, eqIdx).trim();
+      final unquotedKey = _unquoteTomlKey(rawKey) ?? rawKey;
+      final rawVal = trimmed.substring(eqIdx + 1).trim();
+      final strVal = _parseTomlStringValue(rawVal);
+      final sensitive = forceMaskValues || _isSensitiveKey(unquotedKey);
+      if (strVal != null) {
+        final masked = (sensitive || _bearerTokenPattern.hasMatch(strVal))
+            ? maskSecretValue(strVal)
+            : _redactInlineSecrets(strVal);
+        rebuilt.add('$rawKey = "${_escapeToml(masked)}"');
+      } else if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
+        rebuilt.add(
+          '$rawKey = ${_redactTomlInlineTable(rawVal, forceMaskValues: sensitive)}',
+        );
+      } else {
+        rebuilt.add('$rawKey = ${_redactInlineSecrets(rawVal)}');
+      }
+    }
+    return '{ ${rebuilt.join(', ')} }';
+  }
+
+  static String _redactQuotedStringsInLine(
+    String line, {
+    required bool forceMask,
+  }) {
+    final eqIdx = _findOutsideQuotes(line, '=');
+    if (eqIdx < 0) return _redactInlineSecrets(line);
+    final prefix = line.substring(0, eqIdx + 1);
+    final rest = line.substring(eqIdx + 1);
+    final redacted = rest.replaceAllMapped(
+      RegExp(r'"((?:[^"\\]|\\.)*)"|' "'" r"([^']*)'"),
+      (m) {
+        final raw = m.group(1) ?? m.group(2) ?? '';
+        final masked = forceMask
+            ? maskSecretValue(raw)
+            : _redactInlineSecrets(raw);
+        return '"${_escapeToml(masked)}"';
+      },
+    );
+    return '$prefix${_redactInlineSecrets(redacted)}';
+  }
+
+  static String _stripBom(String raw) =>
+      raw.startsWith('\uFEFF') ? raw.substring(1) : raw;
+
+  static String _stripTomlInlineComment(String line) {
+    var inDouble = false;
+    var inSingle = false;
+    var escaped = false;
+    for (var i = 0; i < line.length; i++) {
+      final ch = line[i];
+      if (inDouble) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        if (ch == "'") {
+          inSingle = false;
+        }
+      } else {
+        if (ch == '"') {
+          inDouble = true;
+        } else if (ch == "'") {
+          inSingle = true;
+        } else if (ch == '#') {
+          return line.substring(0, i).trim();
+        }
+      }
+    }
+    return line.trim();
+  }
+
+  static int _findOutsideQuotes(String text, String target) {
+    var inDouble = false;
+    var inSingle = false;
+    var escaped = false;
+    var braceDepth = 0;
+    var bracketDepth = 0;
+    for (var i = 0; i < text.length; i++) {
+      final ch = text[i];
+      if (inDouble) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        if (ch == "'") {
+          inSingle = false;
+        }
+      } else {
+        if (ch == '"') {
+          inDouble = true;
+        } else if (ch == "'") {
+          inSingle = true;
+        } else if (ch == '{') {
+          braceDepth++;
+        } else if (ch == '}') {
+          if (braceDepth > 0) braceDepth--;
+        } else if (ch == '[') {
+          bracketDepth++;
+        } else if (ch == ']') {
+          if (bracketDepth > 0) bracketDepth--;
+        } else if (braceDepth == 0 && bracketDepth == 0 && ch == target) {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+
+  static List<String> _splitTopLevel(String text, String delimiter) {
+    final parts = <String>[];
+    var start = 0;
+    var inDouble = false;
+    var inSingle = false;
+    var escaped = false;
+    var braceDepth = 0;
+    var bracketDepth = 0;
+    for (var i = 0; i < text.length; i++) {
+      final ch = text[i];
+      if (inDouble) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        if (ch == "'") {
+          inSingle = false;
+        }
+      } else {
+        if (ch == '"') {
+          inDouble = true;
+        } else if (ch == "'") {
+          inSingle = true;
+        } else if (ch == '{') {
+          braceDepth++;
+        } else if (ch == '}') {
+          if (braceDepth > 0) braceDepth--;
+        } else if (ch == '[') {
+          bracketDepth++;
+        } else if (ch == ']') {
+          if (bracketDepth > 0) bracketDepth--;
+        } else if (braceDepth == 0 && bracketDepth == 0 && ch == delimiter) {
+          parts.add(text.substring(start, i));
+          start = i + 1;
+        }
+      }
+    }
+    parts.add(text.substring(start));
+    return parts;
+  }
+
+  static List<String>? _parseTomlDottedKey(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final segments = <String>[];
+    var i = 0;
+    final len = trimmed.length;
+    while (i < len) {
+      while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t')) {
+        i++;
+      }
+      if (i >= len) return null;
+      final ch = trimmed[i];
+      if (ch == '"') {
+        i++;
+        final buf = StringBuffer();
+        var closed = false;
+        while (i < len) {
+          final c = trimmed[i++];
+          if (c == r'\') {
+            if (i >= len) return null;
+            final next = trimmed[i++];
+            switch (next) {
+              case '"':
+                buf.write('"');
+              case r'\':
+                buf.write(r'\');
+              case 'n':
+                buf.write('\n');
+              case 'r':
+                buf.write('\r');
+              case 't':
+                buf.write('\t');
+              default:
+                buf.write(next);
+            }
+          } else if (c == '"') {
+            closed = true;
+            break;
+          } else {
+            buf.write(c);
+          }
+        }
+        if (!closed) return null;
+        segments.add(buf.toString());
+      } else if (ch == "'") {
+        i++;
+        final start = i;
+        while (i < len && trimmed[i] != "'") {
+          i++;
+        }
+        if (i >= len) return null;
+        segments.add(trimmed.substring(start, i));
+        i++; // closing single quote
+      } else {
+        final start = i;
+        while (i < len &&
+            RegExp(r'[A-Za-z0-9_-]').hasMatch(trimmed[i])) {
+          i++;
+        }
+        if (i == start) return null;
+        segments.add(trimmed.substring(start, i));
+      }
+      while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t')) {
+        i++;
+      }
+      if (i < len) {
+        if (trimmed[i] != '.') return null;
+        i++;
+        if (i >= len) return null;
+      }
+    }
+    return segments.isEmpty ? null : segments;
+  }
+
+  static List<String>? _parseTomlTableHeader(String line) {
+    final cleaned = _stripTomlInlineComment(_stripBom(line));
+    if (cleaned.length < 2 || !cleaned.startsWith('[')) return null;
+    if (cleaned.startsWith('[[') && cleaned.endsWith(']]') && cleaned.length >= 4) {
+      return _parseTomlDottedKey(cleaned.substring(2, cleaned.length - 2));
+    }
+    if (cleaned.startsWith('[') && cleaned.endsWith(']')) {
+      return _parseTomlDottedKey(cleaned.substring(1, cleaned.length - 1));
+    }
+    return null;
+  }
+
+  static bool _isAckwrapProviderHeader(List<String> segments) =>
+      segments.length >= 2 &&
+      segments[0] == 'model_providers' &&
+      segments[1] == 'ackwrap_profile';
+
+  static String? _unquoteTomlKey(String rawKey) {
+    final parsed = _parseTomlDottedKey(rawKey);
+    if (parsed == null || parsed.length != 1) return null;
+    return parsed.first;
+  }
+
+  static ({String key, String rawValue, String prefix})? _parseTomlKeyValue(
+    String line,
+  ) {
+    final noBom = _stripBom(line);
+    final cleaned = _stripTomlInlineComment(noBom);
+    if (cleaned.isEmpty || cleaned.startsWith('[')) return null;
+    final eqIdx = _findOutsideQuotes(cleaned, '=');
+    if (eqIdx <= 0) return null;
+    final rawKey = cleaned.substring(0, eqIdx).trim();
+    final key = _unquoteTomlKey(rawKey);
+    if (key == null) return null;
+    final rawValue = cleaned.substring(eqIdx + 1).trim();
+    final origEqIdx = _findOutsideQuotes(noBom, '=');
+    final prefix = origEqIdx > 0
+        ? '${noBom.substring(0, origEqIdx).trimRight()} = '
+        : '$rawKey = ';
+    return (key: key, rawValue: rawValue, prefix: prefix);
+  }
+
+  static String? _parseTomlStringValue(String rawValue) {
+    if (rawValue.length >= 2 &&
+        rawValue.startsWith('"') &&
+        rawValue.endsWith('"')) {
+      final buf = StringBuffer();
+      var i = 1;
+      final end = rawValue.length - 1;
+      while (i < end) {
+        final ch = rawValue[i++];
+        if (ch == r'\') {
+          if (i >= end) return null;
+          final next = rawValue[i++];
+          switch (next) {
+            case '"':
+              buf.write('"');
+            case r'\':
+              buf.write(r'\');
+            case 'n':
+              buf.write('\n');
+            case 'r':
+              buf.write('\r');
+            case 't':
+              buf.write('\t');
+            default:
+              buf.write(next);
+          }
+        } else if (ch == '"') {
+          return null;
+        } else {
+          buf.write(ch);
+        }
+      }
+      return buf.toString();
+    }
+    if (rawValue.length >= 2 &&
+        rawValue.startsWith("'") &&
+        rawValue.endsWith("'")) {
+      final inner = rawValue.substring(1, rawValue.length - 1);
+      if (inner.contains("'")) return null;
+      return inner;
+    }
+    return null;
   }
 
   static String _stripAckwrapCodexProvider(String raw) {
-    if (raw.trim().isEmpty) return '';
-    final lines = const LineSplitter().convert(raw);
+    final cleanRaw = _stripBom(raw);
+    if (cleanRaw.trim().isEmpty) return '';
+    final lines = const LineSplitter().convert(cleanRaw);
     final kept = <String>[];
+    var inTables = false;
     var inSection = false;
     for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        if (trimmed == '[model_providers.ackwrap_profile]') {
+      final header = _parseTomlTableHeader(line);
+      if (header != null) {
+        inTables = true;
+        if (_isAckwrapProviderHeader(header)) {
           inSection = true;
           continue;
         }
         inSection = false;
       }
       if (inSection) continue;
-      if (RegExp(r'^model_provider\s*=\s*"ackwrap_profile"').hasMatch(trimmed)) {
-        continue;
+      if (!inTables) {
+        final kv = _parseTomlKeyValue(line);
+        if (kv != null &&
+            kv.key == 'model_provider' &&
+            _parseTomlStringValue(kv.rawValue) == 'ackwrap_profile') {
+          continue;
+        }
       }
       kept.add(line);
     }
@@ -625,14 +1259,14 @@ class AiProfileManager {
     final tables = <String>[];
     var inTables = false;
     for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      if (_parseTomlTableHeader(line) != null) {
         inTables = true;
       }
       if (!inTables) {
-        if (RegExp(r'^model_provider\s*=').hasMatch(trimmed)) continue;
-        if (model.isNotEmpty && RegExp(r'^model\s*=').hasMatch(trimmed)) {
-          continue;
+        final kv = _parseTomlKeyValue(line);
+        if (kv != null) {
+          if (kv.key == 'model_provider') continue;
+          if (model.isNotEmpty && kv.key == 'model') continue;
         }
         top.add(line);
       } else {
@@ -651,6 +1285,7 @@ class AiProfileManager {
       'name = "Ackwrap Profile"',
       'base_url = "${_escapeToml(baseUrl)}"',
       'wire_api = "responses"',
+      'requires_openai_auth = true',
     ].join('\n');
     final parts = <String>[
       top.join('\n'),
@@ -660,69 +1295,175 @@ class AiProfileManager {
     return '${parts.join('\n\n')}\n';
   }
 
-  static String _escapeToml(String v) =>
-      v.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+  static String _escapeToml(String v) {
+    final buf = StringBuffer();
+    for (final rune in v.runes) {
+      switch (rune) {
+        case 0x5C:
+          buf.write(r'\\');
+        case 0x22:
+          buf.write(r'\"');
+        case 0x0A:
+          buf.write(r'\n');
+        case 0x0D:
+          buf.write(r'\r');
+        case 0x09:
+          buf.write(r'\t');
+        default:
+          if (rune < 0x20 || rune == 0x7F) {
+            continue;
+          }
+          buf.writeCharCode(rune);
+      }
+    }
+    return buf.toString();
+  }
 
   static String _str(Object? v) => v is String ? v.trim() : '';
 
   static String _extractTomlTopValue(String text, String key) {
-    for (final line in const LineSplitter().convert(text)) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('[')) break;
-      final m = RegExp('^$key\\s*=\\s*"([^"]*)"').firstMatch(trimmed);
-      if (m != null) return m.group(1)!;
+    final cleanText = _stripBom(text);
+    for (final line in const LineSplitter().convert(cleanText)) {
+      if (_parseTomlTableHeader(line) != null) break;
+      final kv = _parseTomlKeyValue(line);
+      if (kv != null && kv.key == key) {
+        final value = _parseTomlStringValue(kv.rawValue);
+        if (value != null) return value;
+      }
     }
     return '';
   }
 
   static String _extractTomlValue(String text, String key) {
-    for (final line in const LineSplitter().convert(text)) {
-      final m = RegExp('^$key\\s*=\\s*"([^"]*)"').firstMatch(line.trim());
-      if (m != null) return m.group(1)!;
+    final cleanText = _stripBom(text);
+    final activeProvider = _extractTomlTopValue(cleanText, 'model_provider');
+    if (activeProvider.isEmpty) {
+      return _extractTomlTopValue(cleanText, key);
+    }
+    var inActiveProvider = false;
+    for (final line in const LineSplitter().convert(cleanText)) {
+      final header = _parseTomlTableHeader(line);
+      if (header != null) {
+        inActiveProvider =
+            header.length == 2 &&
+            header[0] == 'model_providers' &&
+            header[1] == activeProvider;
+        continue;
+      }
+      if (!inActiveProvider) continue;
+      final kv = _parseTomlKeyValue(line);
+      if (kv != null && kv.key == key) {
+        final value = _parseTomlStringValue(kv.rawValue);
+        if (value != null) return value;
+      }
     }
     return '';
   }
 
-  static void _writeWithBackupAndBaselineSync(
+  static File _baselineBakFile(File target) =>
+      File('${target.path}.ackwrap.baseline.bak');
+
+  static File _baselineAbsentFile(File target) =>
+      File('${target.path}.ackwrap.baseline.absent');
+
+  static bool _hasBaselineForFile(File target) =>
+      _baselineBakFile(target).existsSync() ||
+      _baselineAbsentFile(target).existsSync();
+
+  /// Writes [nextContent] to [target] atomically, recording a one-time baseline
+  /// (either `.ackwrap.baseline.bak` or `.ackwrap.baseline.absent`) and a latest
+  /// `.ackwrap.bak` backup. Returns the newly created baseline file if one was
+  /// created during this call (so a multi-file rollback can remove it).
+  static File? _writeWithBackupAndBaselineSync(
     File target, {
     required String? existing,
     required String nextContent,
   }) {
     target.parent.createSync(recursive: true);
-    if (existing != null) {
-      final baseline = File('${target.path}.ackwrap.baseline.bak');
-      if (!baseline.existsSync()) {
-        baseline.writeAsStringSync(existing, flush: true);
-        _restrictPermissionsSync(baseline);
+    File? createdBaseline;
+    if (!_hasBaselineForFile(target)) {
+      if (existing != null) {
+        final baseline = _baselineBakFile(target);
+        _atomicReplaceSync(baseline, existing);
+        createdBaseline = baseline;
+      } else {
+        final absent = _baselineAbsentFile(target);
+        _atomicReplaceSync(absent, 'absent\n');
+        createdBaseline = absent;
       }
+    }
+    if (existing != null) {
       final backup = File('${target.path}.ackwrap.bak');
-      backup.writeAsStringSync(existing, flush: true);
-      _restrictPermissionsSync(backup);
+      _atomicReplaceSync(backup, existing);
     }
     _atomicReplaceSync(target, nextContent);
+    return createdBaseline;
   }
 
   static void _atomicReplaceSync(File target, String content) {
     target.parent.createSync(recursive: true);
-    final temp = File(
-      '${target.path}.ackwrap.${DateTime.now().microsecondsSinceEpoch}.tmp',
-    );
-    temp.writeAsStringSync(content, flush: true);
-    _restrictPermissionsSync(temp);
+    final seq = _tempSeq++;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final temp = File('${target.path}.ackwrap.$stamp.$seq.tmp');
     try {
-      temp.renameSync(target.path);
-    } on FileSystemException {
-      if (target.existsSync()) target.deleteSync();
-      temp.renameSync(target.path);
+      if (!Platform.isWindows) {
+        temp.createSync(exclusive: true);
+        _restrictPermissionsSync(temp);
+        temp.writeAsStringSync(content, mode: FileMode.writeOnly, flush: true);
+      } else {
+        temp.writeAsStringSync(content, flush: true);
+      }
+      try {
+        temp.renameSync(target.path);
+      } on FileSystemException {
+        if (!target.existsSync()) rethrow;
+        final prevPath = '${target.path}.ackwrap.$stamp.$seq.prev';
+        final movedTarget = target.renameSync(prevPath);
+        try {
+          temp.renameSync(target.path);
+        } catch (_) {
+          if (movedTarget.existsSync() && !target.existsSync()) {
+            try {
+              movedTarget.renameSync(target.path);
+            } catch (_) {}
+          }
+          rethrow;
+        }
+        if (movedTarget.existsSync()) {
+          try {
+            movedTarget.deleteSync();
+          } catch (_) {}
+        }
+      }
+      _restrictPermissionsSync(target);
+    } finally {
+      if (temp.existsSync()) {
+        try {
+          temp.deleteSync();
+        } catch (_) {}
+      }
     }
-    _restrictPermissionsSync(target);
   }
 
-  static void _restrictPermissionsSync(File file) {
-    if (Platform.isWindows) return;
+  static bool _restrictPermissionsSync(File file) {
+    if (Platform.isWindows) return true;
     try {
-      Process.runSync('chmod', ['600', file.path]);
-    } catch (_) {}
+      final result = Process.runSync('chmod', ['600', file.path]);
+      if (result.exitCode != 0) {
+        developer.log(
+          'chmod 600 failed for ${file.path} (exit ${result.exitCode})',
+          name: 'AiProfileManager',
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      developer.log(
+        'chmod 600 threw for ${file.path}: $error',
+        name: 'AiProfileManager',
+      );
+      return false;
+    }
   }
 
   static Future<({int statusCode, String body})> _defaultHttpProbe(
@@ -733,6 +1474,7 @@ class AiProfileManager {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final req = await client.getUrl(uri).timeout(timeout);
+      req.followRedirects = false;
       headers.forEach(req.headers.set);
       final res = await req.close().timeout(timeout);
       final body = await res

@@ -142,12 +142,13 @@ void main() {
     );
 
     Uri? probedUri;
+    Map<String, String>? probedHeaders;
     final manager = AiProfileManager(
       homeDirectoryOverride: home,
       profilesFileOverride: storeFile,
       httpProbe: (uri, headers, _) async {
         probedUri = uri;
-        expect(headers['x-api-key'], 'sk-ant-synthetic-secret-123456');
+        probedHeaders = headers;
         return (statusCode: 200, body: '{}');
       },
     );
@@ -165,7 +166,13 @@ void main() {
 
     final check = await manager.validateProfile(profile);
     expect(check.ok, isTrue);
+    expect(check.code, AiProfileValidationCode.httpOk);
     expect(probedUri.toString(), 'https://relay.example.invalid/v1/models');
+    expect(
+      probedHeaders?['Authorization'],
+      'Bearer sk-ant-synthetic-secret-123456',
+    );
+    expect(probedHeaders?.containsKey('x-api-key'), isFalse);
 
     final plan = await manager.planApply(profile);
     expect(plan.preservesOfficialOAuth, isTrue);
@@ -184,19 +191,369 @@ void main() {
       (written['env'] as Map)['ANTHROPIC_AUTH_TOKEN'],
       'sk-ant-synthetic-secret-123456',
     );
+    expect((written['env'] as Map).containsKey('ANTHROPIC_API_KEY'), isFalse);
     // OAuth file untouched.
     expect(await oauthFile.readAsString(), contains('oauthAccount'));
+
+    // Official Anthropic API (empty baseUrl) uses x-api-key and ANTHROPIC_API_KEY.
+    const officialApiProfile = AiApiProfile(
+      id: 'p2',
+      name: 'Official Claude API',
+      cli: AiProfileTargetCli.claudeCode,
+      mode: AiProfileMode.apiEndpoint,
+      baseUrl: '',
+      apiKey: 'sk-ant-official-key-999999',
+    );
+    final officialCheck = await manager.validateProfile(officialApiProfile);
+    expect(officialCheck.ok, isTrue);
+    expect(probedUri.toString(), 'https://api.anthropic.com/v1/models');
+    expect(probedHeaders?['x-api-key'], 'sk-ant-official-key-999999');
+    expect(probedHeaders?.containsKey('Authorization'), isFalse);
+
+    await manager.applyProfile(officialApiProfile);
+    final writtenOfficial =
+        jsonDecode(await settingsFile.readAsString()) as Map<String, Object?>;
+    expect(
+      (writtenOfficial['env'] as Map)['ANTHROPIC_API_KEY'],
+      'sk-ant-official-key-999999',
+    );
+    expect(
+      (writtenOfficial['env'] as Map).containsKey('ANTHROPIC_AUTH_TOKEN'),
+      isFalse,
+    );
+    expect(
+      (writtenOfficial['env'] as Map).containsKey('ANTHROPIC_BASE_URL'),
+      isFalse,
+    );
 
     final inspected = await manager.inspectCli(AiProfileTargetCli.claudeCode);
     expect(inspected.baselineBackupExists, isTrue);
     expect(inspected.hasOfficialOAuthLogin, isTrue);
-    expect(inspected.activeMaskedKey, 'sk-a****3456');
+    expect(inspected.activeMaskedKey, 'sk-a****9999');
 
     expect(await manager.restoreBaseline(AiProfileTargetCli.claudeCode), isTrue);
     final restored =
         jsonDecode(await settingsFile.readAsString()) as Map<String, Object?>;
     expect(restored.containsKey('env'), isFalse);
     expect((restored['permissions'] as Map)['allow'], ['Read']);
+  });
+
+  test('Codex TOML parser preserves commented headers, rejects injection, and reads active provider base_url', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_codex_toml_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final sep = Platform.pathSeparator;
+    final configFile = File('${home.path}$sep.codex${sep}config.toml');
+    await configFile.parent.create(recursive: true);
+    await configFile.writeAsString(
+      '\uFEFFmodel_provider = "ackwrap_profile" # managed\n'
+      'model = "old-model"\n\n'
+      '[model_providers."ackwrap_profile"] # comment on ackwrap header\n'
+      'name = "Ackwrap Profile"\n'
+      'base_url = "https://stale.example.invalid/v1"\n'
+      'wire_api = "responses"\n\n'
+      '[mcp_servers.other] # keep this section\n'
+      'base_url = "https://mcp.example.invalid"\n'
+      'enabled = true\n\n'
+      '[[mcp_servers.tools]] # array table\n'
+      'name = "search"\n\n'
+      '[model_providers.other] # unrelated provider\n'
+      'base_url = \'https://other.example.invalid/v1\'\n',
+    );
+
+    final manager = AiProfileManager(
+      homeDirectoryOverride: home,
+      profilesFileOverride: File('${home.path}${sep}profiles.json'),
+      httpProbe: (_, _, _) async => (statusCode: 200, body: '{}'),
+    );
+
+    // Reject multiline TOML injection and remote plaintext HTTP.
+    const injectedModel = AiApiProfile(
+      id: 'bad-model',
+      name: 'Bad Model',
+      cli: AiProfileTargetCli.codex,
+      mode: AiProfileMode.apiEndpoint,
+      baseUrl: 'https://relay.example.invalid/v1',
+      apiKey: 'sk-synthetic-123456',
+      defaultModel: 'gpt-5\n[evil]\nfoo = "bar"',
+    );
+    await expectLater(
+      manager.planApply(injectedModel),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      manager.applyProfile(injectedModel),
+      throwsA(isA<FormatException>()),
+    );
+
+    const insecureRemote = AiApiProfile(
+      id: 'bad-http',
+      name: 'Insecure HTTP',
+      cli: AiProfileTargetCli.codex,
+      mode: AiProfileMode.apiEndpoint,
+      baseUrl: 'http://relay.example.invalid/v1',
+      apiKey: 'sk-synthetic-123456',
+    );
+    final insecureCheck = await manager.validateProfile(insecureRemote);
+    expect(insecureCheck.ok, isFalse);
+    expect(insecureCheck.code, AiProfileValidationCode.insecureBaseUrl);
+    await expectLater(
+      manager.applyProfile(insecureRemote),
+      throwsA(isA<FormatException>()),
+    );
+
+    // Loopback HTTP is permitted.
+    const loopbackProfile = AiApiProfile(
+      id: 'loopback',
+      name: 'Local Proxy',
+      cli: AiProfileTargetCli.codex,
+      mode: AiProfileMode.apiEndpoint,
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      apiKey: 'sk-loopback-123456',
+      defaultModel: 'gpt-5-codex',
+    );
+    expect((await manager.validateProfile(loopbackProfile)).ok, isTrue);
+
+    await manager.applyProfile(loopbackProfile);
+    final updatedToml = await configFile.readAsString();
+    expect(updatedToml, contains('[mcp_servers.other] # keep this section'));
+    expect(updatedToml, contains('base_url = "https://mcp.example.invalid"'));
+    expect(updatedToml, contains('[[mcp_servers.tools]] # array table'));
+    expect(updatedToml, contains('[model_providers.other] # unrelated provider'));
+    expect(updatedToml, contains('requires_openai_auth = true'));
+    expect(updatedToml, isNot(contains('stale.example.invalid')));
+
+    // inspectCli reads active provider base_url, not [mcp_servers.other].
+    final inspected = await manager.inspectCli(AiProfileTargetCli.codex);
+    expect(inspected.activeBaseUrl, 'http://127.0.0.1:8080/v1');
+    expect(inspected.activeModel, 'gpt-5-codex');
+
+    // Switching active provider to single-quoted section reads that provider's base_url.
+    await configFile.writeAsString(
+      'model_provider = "other"\n\n'
+      '[mcp_servers.other]\n'
+      'base_url = "https://mcp.example.invalid"\n\n'
+      '[model_providers."other"] # active\n'
+      'base_url = \'https://single-quoted.example.invalid/v1\'\n',
+    );
+    final inspectedSingle = await manager.inspectCli(AiProfileTargetCli.codex);
+    expect(
+      inspectedSingle.activeBaseUrl,
+      'https://single-quoted.example.invalid/v1',
+    );
+  });
+
+  test('fresh Codex install records absent baseline and restoreBaseline removes created config.toml', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_codex_fresh_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final sep = Platform.pathSeparator;
+    final configFile = File('${home.path}$sep.codex${sep}config.toml');
+    final authFile = File('${home.path}$sep.codex${sep}auth.json');
+
+    // Seed auth.json with OAuth tokens, but NO config.toml yet (fresh Codex install).
+    await authFile.parent.create(recursive: true);
+    await authFile.writeAsString(
+      jsonEncode({'tokens': {'access_token': 'oauth-tok'}}),
+    );
+
+    final manager = AiProfileManager(
+      homeDirectoryOverride: home,
+      profilesFileOverride: File('${home.path}${sep}profiles.json'),
+    );
+
+    const profile = AiApiProfile(
+      id: 'codex-relay',
+      name: 'Codex Relay',
+      cli: AiProfileTargetCli.codex,
+      mode: AiProfileMode.apiEndpoint,
+      baseUrl: 'https://relay.example.invalid/v1',
+      apiKey: 'sk-proj-fresh-123456',
+    );
+
+    await manager.applyProfile(profile);
+    expect(configFile.existsSync(), isTrue);
+    expect(
+      File('${configFile.path}.ackwrap.baseline.absent').existsSync(),
+      isTrue,
+    );
+    final inspected = await manager.inspectCli(AiProfileTargetCli.codex);
+    expect(inspected.baselineBackupExists, isTrue);
+
+    expect(await manager.restoreBaseline(AiProfileTargetCli.codex), isTrue);
+    expect(configFile.existsSync(), isFalse);
+    final restoredAuth =
+        jsonDecode(await authFile.readAsString()) as Map<String, Object?>;
+    expect(restoredAuth.containsKey('OPENAI_API_KEY'), isFalse);
+    expect(restoredAuth['tokens'], isNotNull);
+  });
+
+  test('Codex officialAccount mode clears OPENAI_API_KEY even without prior OAuth tokens', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_codex_off_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final sep = Platform.pathSeparator;
+    final configFile = File('${home.path}$sep.codex${sep}config.toml');
+    final authFile = File('${home.path}$sep.codex${sep}auth.json');
+    await authFile.parent.create(recursive: true);
+    await authFile.writeAsString(
+      jsonEncode({'OPENAI_API_KEY': 'sk-relay-no-oauth-123456'}),
+    );
+    await configFile.writeAsString(
+      'model_provider = "ackwrap_profile"\n\n'
+      '[model_providers.ackwrap_profile]\n'
+      'base_url = "https://relay.example.invalid/v1"\n',
+    );
+
+    final manager = AiProfileManager(
+      homeDirectoryOverride: home,
+      profilesFileOverride: File('${home.path}${sep}profiles.json'),
+    );
+
+    const officialProfile = AiApiProfile(
+      id: 'codex-official',
+      name: 'Codex Official',
+      cli: AiProfileTargetCli.codex,
+      mode: AiProfileMode.officialAccount,
+    );
+
+    await manager.applyProfile(officialProfile);
+    final updatedAuth =
+        jsonDecode(await authFile.readAsString()) as Map<String, Object?>;
+    expect(updatedAuth.containsKey('OPENAI_API_KEY'), isFalse);
+    expect(await configFile.readAsString(), isEmpty);
+  });
+
+  test('diff preview redacts Codex config.toml secrets and unrelated Claude settings.json secrets', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_redact_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final sep = Platform.pathSeparator;
+
+    final claudeSettings = File('${home.path}$sep.claude${sep}settings.json');
+    await claudeSettings.parent.create(recursive: true);
+    await claudeSettings.writeAsString(
+      jsonEncode({
+        'permissions': {'allow': ['Read']},
+        'env': {
+          'GITHUB_TOKEN': 'ghp_secret_unrelated_token_9999',
+          'CUSTOM_SECRET': 'my-super-secret-value-8888',
+        },
+        'headers': {'Authorization': 'Bearer hdr-secret-7777'},
+      }),
+    );
+
+    final codexConfig = File('${home.path}$sep.codex${sep}config.toml');
+    await codexConfig.parent.create(recursive: true);
+    await codexConfig.writeAsString(
+      '[model_providers.custom]\n'
+      'base_url = "https://alice:proxypass123@proxy.example.invalid/v1"\n'
+      'api_key = "sk-toml-secret-1111"\n'
+      'http_headers = { "Authorization" = "Bearer sk-inline-secret-2222", "X-Api-Key" = "xkey-inline-3333" }\n\n'
+      '[model_providers.custom.http_headers]\n'
+      'X-Custom = "table-hdr-secret-4444"\n',
+    );
+
+    final manager = AiProfileManager(
+      homeDirectoryOverride: home,
+      profilesFileOverride: File('${home.path}${sep}profiles.json'),
+    );
+
+    final claudePlan = await manager.planApply(
+      const AiApiProfile(
+        id: 'c1',
+        name: 'Claude Relay',
+        cli: AiProfileTargetCli.claudeCode,
+        mode: AiProfileMode.apiEndpoint,
+        baseUrl: 'https://relay.example.invalid',
+        apiKey: 'sk-ant-relay-5555',
+      ),
+    );
+    final claudeAfter = claudePlan.diffs.first.afterRedacted;
+    expect(claudeAfter, isNot(contains('ghp_secret_unrelated_token_9999')));
+    expect(claudeAfter, isNot(contains('my-super-secret-value-8888')));
+    expect(claudeAfter, isNot(contains('hdr-secret-7777')));
+    expect(claudeAfter, isNot(contains('sk-ant-relay-5555')));
+    expect(claudeAfter, contains('"Read"'));
+
+    final codexPlan = await manager.planApply(
+      const AiApiProfile(
+        id: 'x1',
+        name: 'Codex Relay',
+        cli: AiProfileTargetCli.codex,
+        mode: AiProfileMode.apiEndpoint,
+        baseUrl: 'https://relay.example.invalid/v1',
+        apiKey: 'sk-proj-codex-6666',
+      ),
+    );
+    final tomlDiff = codexPlan.diffs.first;
+    for (final text in [tomlDiff.beforeRedacted, tomlDiff.afterRedacted]) {
+      expect(text, isNot(contains('proxypass123')));
+      expect(text, isNot(contains('sk-toml-secret-1111')));
+      expect(text, isNot(contains('sk-inline-secret-2222')));
+      expect(text, isNot(contains('xkey-inline-3333')));
+      expect(text, isNot(contains('table-hdr-secret-4444')));
+    }
+    expect(tomlDiff.afterRedacted, contains('requires_openai_auth = true'));
+  });
+
+  test('usage ledger tolerates malformed UTF-8, nanosecond timestamps, negative strings, and evicts stale cache in Isolate.run', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_ledger_hard_');
+    addTearDown(() async {
+      if (await home.exists()) await home.delete(recursive: true);
+    });
+    final sep = Platform.pathSeparator;
+    final now = DateTime.now().toUtc();
+    final nanos = now.microsecondsSinceEpoch * 1000;
+
+    final agFile = File(
+      '${home.path}$sep.gemini${sep}antigravity${sep}brain${sep}sess-hard$sep.system_generated${sep}logs${sep}transcript.jsonl',
+    );
+    await agFile.parent.create(recursive: true);
+    final goodLine1 = jsonEncode({
+      'created_at': nanos,
+      'model': 'gemini-4-pro',
+      'input_tokens': '-500',
+      'cache_read_tokens': '2500',
+      'output_tokens': 300,
+    });
+    final goodLine2 = jsonEncode({
+      'created_at': 1e25, // out-of-range timestamp falls back cleanly to mtime
+      'model': 'gemini-4-pro',
+      'input_tokens': 1000,
+      'output_tokens': 200,
+    });
+    // Mix valid UTF-8 lines with an invalid UTF-8 byte sequence line.
+    final rawBytes = <int>[
+      ...utf8.encode('$goodLine1\n'),
+      0xFF,
+      0xFE,
+      0x80,
+      ...utf8.encode('corrupt-partial-line\n$goodLine2\n'),
+    ];
+    await agFile.writeAsBytes(rawBytes, flush: true);
+
+    final ledger = AiUsageLedger(
+      homeDirectoryOverride: home,
+      clock: () => now.toLocal(),
+    );
+    final snap = await ledger.summarize(window: AiUsageWindow.days7);
+    expect(snap.scannedFiles, 1);
+    expect(snap.totals.turns, 2);
+    // Negative string "-500" clamped to 0 + 1000 = 1000.
+    expect(snap.totals.uncachedInputTokens, 1000);
+    expect(snap.totals.cacheReadTokens, 2500);
+    expect(snap.totals.outputTokens, 500);
+
+    // Delete file and confirm stale cache entry is evicted on next Isolate.run scan.
+    await agFile.delete();
+    final afterDelete = await ledger.summarize(window: AiUsageWindow.days7);
+    expect(afterDelete.scannedFiles, 0);
+    expect(afterDelete.totals.turns, 0);
   });
 
   testWidgets('AI Workbench UI renders usage alerts and applies profile via redacted diff dialog', (
@@ -244,7 +601,16 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // Wait for Isolate.run ledger scan to deliver snapshot to widget state.
+    for (var i = 0; i < 40; i++) {
+      await tester.pumpAndSettle();
+      if (find.textContaining('Antigravity').evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+    }
 
     expect(find.textContaining('Antigravity'), findsWidgets);
 
@@ -288,10 +654,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final codexAuth = File('${home.path}$sep.codex${sep}auth.json');
+    final codexConfig = File('${home.path}$sep.codex${sep}config.toml');
     expect(codexAuth.existsSync(), isTrue);
     expect(
       codexAuth.readAsStringSync(),
       contains('sk-proj-synthetic-secret-987654'),
     );
+    expect(codexConfig.existsSync(), isTrue);
+    expect(codexConfig.readAsStringSync(), contains('requires_openai_auth = true'));
   });
 }

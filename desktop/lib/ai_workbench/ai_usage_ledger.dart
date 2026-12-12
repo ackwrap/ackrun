@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 enum AiClientKind {
@@ -264,81 +265,140 @@ class AiUsageLedger {
     AiUsageWindow window = AiUsageWindow.days7,
   }) async {
     final now = _clock();
+    final home = resolveHomeDirectory();
+    final homePath = home?.path;
+    final priorCache = Map<String, _CachedFileTurns>.from(_cache);
+
+    final result = await Isolate.run(
+      () => _summarizeInIsolate(
+        homePath: homePath,
+        nowMicros: now.microsecondsSinceEpoch,
+        nowIsUtc: now.isUtc,
+        window: window,
+        priorCache: priorCache,
+      ),
+    );
+    _cache
+      ..clear()
+      ..addAll(result.nextCache);
+    return result.snapshot;
+  }
+
+  static ({AiUsageSnapshot snapshot, Map<String, _CachedFileTurns> nextCache})
+  _summarizeInIsolate({
+    required String? homePath,
+    required int nowMicros,
+    required bool nowIsUtc,
+    required AiUsageWindow window,
+    required Map<String, _CachedFileTurns> priorCache,
+  }) {
+    final now = DateTime.fromMicrosecondsSinceEpoch(nowMicros, isUtc: nowIsUtc);
     final cutoff = window == AiUsageWindow.today
-        ? DateTime(now.year, now.month, now.day)
+        ? (nowIsUtc
+              ? DateTime.utc(now.year, now.month, now.day)
+              : DateTime(now.year, now.month, now.day))
         : now.subtract(Duration(days: window.days));
     final earliestFileCutoff = now.subtract(const Duration(days: 35));
 
     final allTurns = <AiTurnRecord>[];
+    final nextCache = <String, _CachedFileTurns>{};
     var scannedFiles = 0;
 
-    final home = resolveHomeDirectory();
-    if (home != null && home.existsSync()) {
-      final sep = Platform.pathSeparator;
-      final sources = <(AiClientKind, Directory, bool Function(String))>[
-        (
-          AiClientKind.antigravity,
-          Directory('${home.path}$sep.gemini${sep}antigravity${sep}brain'),
-          (p) => p.endsWith('${sep}transcript.jsonl'),
-        ),
-        (
-          AiClientKind.claudeCode,
-          Directory('${home.path}$sep.claude${sep}projects'),
-          (p) => p.endsWith('.jsonl'),
-        ),
-        (
-          AiClientKind.codex,
-          Directory('${home.path}$sep.codex${sep}sessions'),
-          (p) => p.endsWith('.jsonl'),
-        ),
-      ];
+    if (homePath != null && homePath.isNotEmpty) {
+      final home = Directory(homePath);
+      if (home.existsSync()) {
+        final sep = Platform.pathSeparator;
+        final sources = <(AiClientKind, Directory, bool Function(String))>[
+          (
+            AiClientKind.antigravity,
+            Directory('${home.path}$sep.gemini${sep}antigravity${sep}brain'),
+            (p) => p.endsWith('${sep}transcript.jsonl'),
+          ),
+          (
+            AiClientKind.claudeCode,
+            Directory('${home.path}$sep.claude${sep}projects'),
+            (p) => p.endsWith('.jsonl'),
+          ),
+          (
+            AiClientKind.codex,
+            Directory('${home.path}$sep.codex${sep}sessions'),
+            (p) => p.endsWith('.jsonl'),
+          ),
+        ];
 
-      for (final (client, root, matcher) in sources) {
-        if (!root.existsSync()) continue;
-        final files = _collectCandidateFilesSync(
-          root,
-          matcher,
-          earliestFileCutoff,
-        );
-        for (final (file, stat) in files) {
-          scannedFiles++;
-          final turns = _readTurnsCachedSync(client, file, stat);
-          for (final turn in turns) {
-            if (!turn.timestamp.isBefore(cutoff)) {
-              allTurns.add(turn);
+        for (final (client, root, matcher) in sources) {
+          if (!root.existsSync()) continue;
+          final files = _collectCandidateFilesSync(
+            root,
+            matcher,
+            earliestFileCutoff,
+          );
+          for (final (file, stat) in files) {
+            scannedFiles++;
+            final turns = _readTurnsCachedSync(
+              client,
+              file,
+              stat,
+              priorCache,
+              nextCache,
+            );
+            for (final turn in turns) {
+              if (!turn.timestamp.isBefore(cutoff)) {
+                allTurns.add(turn);
+              }
             }
           }
         }
       }
     }
 
-    return _buildSnapshot(
-      window: window,
-      scannedFiles: scannedFiles,
-      turns: allTurns,
-      now: now,
+    return (
+      snapshot: _buildSnapshot(
+        window: window,
+        scannedFiles: scannedFiles,
+        turns: allTurns,
+        now: now,
+      ),
+      nextCache: nextCache,
     );
   }
 
-  List<(File, FileStat)> _collectCandidateFilesSync(
+  static List<(File, FileStat)> _collectCandidateFilesSync(
     Directory root,
     bool Function(String path) matcher,
     DateTime modifiedAfter,
   ) {
     final found = <(File, FileStat)>[];
-    try {
-      for (final entity in root.listSync(recursive: true, followLinks: false)) {
+    final pending = <Directory>[root];
+    while (pending.isNotEmpty) {
+      final dir = pending.removeLast();
+      List<FileSystemEntity> entries;
+      try {
+        entries = dir.listSync(recursive: false, followLinks: false);
+      } on FileSystemException {
+        // Ignore unreadable subdirectories and continue scanning siblings.
+        continue;
+      }
+      for (final entity in entries) {
+        if (entity is Directory) {
+          pending.add(entity);
+          continue;
+        }
         if (entity is! File || !matcher(entity.path)) continue;
-        final stat = entity.statSync();
-        if (stat.size <= 0 ||
+        FileStat stat;
+        try {
+          stat = entity.statSync();
+        } on FileSystemException {
+          continue;
+        }
+        if (stat.type != FileSystemEntityType.file ||
+            stat.size <= 0 ||
             stat.size > _maxFileBytes ||
             stat.modified.isBefore(modifiedAfter)) {
           continue;
         }
         found.add((entity, stat));
       }
-    } on FileSystemException {
-      // Ignore unreadable directories and return partial local observations.
     }
     found.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
     if (found.length > _maxFilesPerClient) {
@@ -347,33 +407,45 @@ class AiUsageLedger {
     return found;
   }
 
-  List<AiTurnRecord> _readTurnsCachedSync(
+  static List<AiTurnRecord> _readTurnsCachedSync(
     AiClientKind client,
     File file,
     FileStat stat,
+    Map<String, _CachedFileTurns> priorCache,
+    Map<String, _CachedFileTurns> nextCache,
   ) {
-    final cached = _cache[file.path];
+    final cached = priorCache[file.path];
     if (cached != null &&
         cached.size == stat.size &&
         cached.modified == stat.modified) {
+      nextCache[file.path] = cached;
       return cached.turns;
     }
     List<AiTurnRecord> parsed;
     try {
       parsed = switch (client) {
-        AiClientKind.antigravity => _parseAntigravityFileSync(file, stat.modified),
+        AiClientKind.antigravity => _parseAntigravityFileSync(
+          file,
+          stat.modified,
+        ),
         AiClientKind.claudeCode => _parseClaudeFileSync(file, stat.modified),
         AiClientKind.codex => _parseCodexFileSync(file, stat.modified),
       };
     } catch (_) {
       parsed = const [];
     }
-    _cache[file.path] = _CachedFileTurns(
+    nextCache[file.path] = _CachedFileTurns(
       modified: stat.modified,
       size: stat.size,
       turns: parsed,
     );
     return parsed;
+  }
+
+  static Iterable<String> _readLinesTolerantSync(File file) {
+    final bytes = file.readAsBytesSync();
+    final text = utf8.decode(bytes, allowMalformed: true);
+    return LineSplitter.split(text);
   }
 
   static List<AiTurnRecord> _parseAntigravityFileSync(
@@ -382,7 +454,7 @@ class AiUsageLedger {
   ) {
     final sessionId = _extractAntigravitySessionId(file.path);
     final turns = <AiTurnRecord>[];
-    final lines = file.readAsLinesSync();
+    final lines = _readLinesTolerantSync(file);
     for (final line in lines) {
       if (!line.contains('"input_tokens"') &&
           !line.contains('"output_tokens"')) {
@@ -420,7 +492,7 @@ class AiUsageLedger {
     final fallbackSession = _basenameWithoutExtension(file.path);
     final byMessageId = <String, AiTurnRecord>{};
     final anonymous = <AiTurnRecord>[];
-    final lines = file.readAsLinesSync();
+    final lines = _readLinesTolerantSync(file);
     for (final line in lines) {
       if (!line.contains('"usage"')) continue;
       final obj = _tryDecodeMap(line);
@@ -472,7 +544,7 @@ class AiUsageLedger {
     final sessionId = _basenameWithoutExtension(file.path);
     var currentModel = 'codex';
     final turns = <AiTurnRecord>[];
-    final lines = file.readAsLinesSync();
+    final lines = _readLinesTolerantSync(file);
     for (final line in lines) {
       if (!line.contains('"model"') &&
           !line.contains('"token_count"') &&
@@ -622,8 +694,11 @@ class AiUsageLedger {
 
   static int _asInt(Object? raw) => switch (raw) {
     final int v => v >= 0 ? v : 0,
-    final num v => v >= 0 ? v.toInt() : 0,
-    final String s => int.tryParse(s) ?? 0,
+    final num v => v.isFinite && v >= 0 ? v.toInt() : 0,
+    final String s => switch (int.tryParse(s.trim())) {
+      final int parsed when parsed > 0 => parsed,
+      _ => 0,
+    },
     _ => 0,
   };
 
@@ -635,11 +710,45 @@ class AiUsageLedger {
 
   static DateTime? _parseTime(Object? raw) {
     if (raw is String && raw.isNotEmpty) {
-      return DateTime.tryParse(raw)?.toLocal();
+      try {
+        return DateTime.tryParse(raw)?.toLocal();
+      } catch (_) {
+        return null;
+      }
     }
     if (raw is int && raw > 0) {
-      final ms = raw > 1000000000000 ? raw : raw * 1000;
-      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+      final int ms;
+      if (raw > 100000000000000000) {
+        ms = raw ~/ 1000000;
+      } else if (raw > 100000000000000) {
+        ms = raw ~/ 1000;
+      } else if (raw > 100000000000) {
+        ms = raw;
+      } else {
+        ms = raw * 1000;
+      }
+      try {
+        return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+      } catch (_) {
+        return null;
+      }
+    }
+    if (raw is double && raw.isFinite && raw > 0) {
+      try {
+        final int ms;
+        if (raw > 1e17) {
+          ms = (raw / 1000000).round();
+        } else if (raw > 1e14) {
+          ms = (raw / 1000).round();
+        } else if (raw > 1e11) {
+          ms = raw.round();
+        } else {
+          ms = (raw * 1000).round();
+        }
+        return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+      } catch (_) {
+        return null;
+      }
     }
     return null;
   }
