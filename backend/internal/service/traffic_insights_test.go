@@ -285,6 +285,11 @@ func TestTrafficInsightsEmbeddedIntegration(t *testing.T) {
 		}
 	}
 
+	// A second recorder below exercises a full observer buffer against the
+	// same real manager, independently of the dashboard's queries and resets.
+	instance := svc.embeddedRun.instance.(*embeddedLibraryInstance)
+	burst := newTrafficInsightsRecorder(instance.insightsRecorder.Load().manager)
+
 	// First connection closes; second stays active during query.
 	closedConn, closedReader := openTunnel()
 	const closedPayload = "closed-connection-payload-0123456789\n"
@@ -348,6 +353,23 @@ func TestTrafficInsightsEmbeddedIntegration(t *testing.T) {
 	checkDelta(1)
 	_ = activeConn.Close()
 	checkDelta(0)
+
+	// Drop one close and deliver the other twice. Do not call Query: that
+	// would repair the missing record even without observer reconciliation.
+	history := burst.manager.ClosedConnections()
+	if len(history) != 2 {
+		t.Fatalf("expected two closed tunnels, got %d", len(history))
+	}
+	events := make(chan trafficcontrol.ConnectionEvent, 2)
+	for range cap(events) {
+		events <- trafficcontrol.ConnectionEvent{Type: trafficcontrol.ConnectionEventClosed, Metadata: history[0]}
+	}
+	close(events)
+	burst.run(events, nil)
+	if got := burst.agg.summary; got.TotalConnections != 2 || got.TotalUploadBytes != beforeReset+int64(len(payload)) {
+		t.Fatalf("incomplete or duplicated observer history: %+v", got)
+	}
+
 	if !svc.ResetTrafficInsights() {
 		t.Fatal("expected ResetTrafficInsights() to return true while running")
 	}
@@ -387,7 +409,7 @@ func TestTrafficInsightsRecorderResetDropsBoundaryClosed(t *testing.T) {
 		t.Fatalf("boundary-closed connection leaked past Reset: %+v", resp)
 	}
 
-	// A connection baselined at Reset() that closes later with additional bytes
+	// A connection baselined at Reset() that closes in the same tick with additional bytes
 	// must only record its post-reset delta.
 	upActive := new(atomic.Int64)
 	downActive := new(atomic.Int64)
@@ -400,7 +422,7 @@ func TestTrafficInsightsRecorderResetDropsBoundaryClosed(t *testing.T) {
 		ID:           activeID,
 		Metadata:     adapter.InboundContext{Domain: "delta.example.com"},
 		CreatedAt:    recorder.resetAt.Add(-time.Second),
-		ClosedAt:     recorder.resetAt.Add(time.Millisecond),
+		ClosedAt:     recorder.resetAt,
 		Upload:       upActive,
 		Download:     downActive,
 		Outbound:     "HK-01",

@@ -682,6 +682,8 @@ func (r *trafficInsightsRecorder) Start() error {
 
 func (r *trafficInsightsRecorder) run(sub observable.Subscription[trafficcontrol.ConnectionEvent], done <-chan struct{}) {
 	defer close(r.doneCh)
+	var backlog bool
+	var drained int
 	for {
 		select {
 		case <-r.stopCh:
@@ -692,11 +694,29 @@ func (r *trafficInsightsRecorder) run(sub observable.Subscription[trafficcontrol
 			if !ok {
 				return
 			}
-			if event.Type != trafficcontrol.ConnectionEventClosed || event.Metadata == nil {
+			// The observer drops events when its bounded buffer is full.
+			// Reconcile each burst against the manager's recent history before
+			// it rolls over, even if the dashboard is not being queried.
+			if cap(sub) > 0 && len(sub)+1 >= cap(sub) {
+				backlog = true
+			}
+			reconcile := false
+			if backlog {
+				drained++
+				reconcile = len(sub) == 0 || drained >= cap(sub)
+			}
+			closed := event.Type == trafficcontrol.ConnectionEventClosed && event.Metadata != nil
+			if !closed && !reconcile {
 				continue
 			}
 			r.mu.Lock()
-			r.recordClosedLocked(event.Metadata)
+			if closed {
+				r.recordClosedLocked(event.Metadata)
+			}
+			if reconcile {
+				r.reconcileClosedLocked()
+				backlog, drained = false, 0
+			}
 			r.mu.Unlock()
 		}
 	}
@@ -736,19 +756,22 @@ func (r *trafficInsightsRecorder) Reset() {
 	logging.Info("traffic_insights.reset", "cleared in-memory traffic insights")
 }
 
+func (r *trafficInsightsRecorder) reconcileClosedLocked() {
+	if r.manager != nil {
+		for _, meta := range r.manager.ClosedConnections() {
+			r.recordClosedLocked(meta)
+		}
+	}
+}
+
 func (r *trafficInsightsRecorder) Query(query model.TrafficInsightsQuery) model.TrafficInsightsResponse {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var closedSnapshot []*trafficcontrol.TrackerMetadata
 	var activeSnapshot []*trafficcontrol.TrackerMetadata
 	if r.manager != nil {
 		activeSnapshot = r.manager.Connections()
-		closedSnapshot = r.manager.ClosedConnections()
 	}
-
-	for _, meta := range closedSnapshot {
-		r.recordClosedLocked(meta)
-	}
+	r.reconcileClosedLocked()
 
 	activeRecords := make([]trafficConnectionRecord, 0, len(activeSnapshot))
 	for _, meta := range activeSnapshot {
@@ -786,7 +809,10 @@ func (r *trafficInsightsRecorder) recordClosedLocked(meta *trafficcontrol.Tracke
 	if _, seen := r.seenClosed[meta.ID]; seen {
 		return
 	}
-	if !meta.ClosedAt.IsZero() && !meta.ClosedAt.After(r.resetAt) {
+	// A baselined connection can close within the same clock tick as Reset.
+	// Its counters, unlike the timestamp, can prove a post-reset delta.
+	_, baselined := r.baseline[meta.ID]
+	if !meta.ClosedAt.IsZero() && (meta.ClosedAt.Before(r.resetAt) || (meta.ClosedAt.Equal(r.resetAt) && !baselined)) {
 		delete(r.baseline, meta.ID)
 		r.markSeenLocked(meta.ID)
 		return
