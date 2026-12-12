@@ -45,6 +45,7 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
   }
 
   bool get _running =>
+      widget.session.windowVisible &&
       identical(_connection, widget.session.connectionIdentity) &&
       widget.session.runtime?.isRunning == true &&
       widget.session.workspaceRequest != null;

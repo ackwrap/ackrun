@@ -454,35 +454,21 @@ class AiUsageLedger {
         if (read <= 0) break;
         var start = 0;
         for (var i = 0; i < read; i++) {
-          if (buffer[i] == 0x0A) {
-            var end = i;
-            if (end > start && buffer[end - 1] == 0x0D) end--;
-            if (pending.isEmpty) {
-              yield utf8.decode(
-                Uint8List.sublistView(buffer, start, end),
-                allowMalformed: true,
-              );
-            } else {
-              pending.add(Uint8List.sublistView(buffer, start, i));
-              final lineBytes = pending.takeBytes();
-              final trimmed = lineBytes.isNotEmpty && lineBytes.last == 0x0D
-                  ? Uint8List.sublistView(lineBytes, 0, lineBytes.length - 1)
-                  : lineBytes;
-              yield utf8.decode(trimmed, allowMalformed: true);
-            }
-            start = i + 1;
+          if (buffer[i] != 0x0A && buffer[i] != 0x0D) continue;
+          // Empty JSONL records, including the LF in CRLF, carry no usage.
+          if (start < i) pending.add(Uint8List.sublistView(buffer, start, i));
+          if (pending.isNotEmpty) {
+            yield utf8.decode(pending.takeBytes(), allowMalformed: true);
           }
+          start = i + 1;
         }
         if (start < read) {
+          // Only the unfinished line needs to outlive this buffer.
           pending.add(buffer.sublist(start, read));
         }
       }
       if (pending.isNotEmpty) {
-        final lineBytes = pending.takeBytes();
-        final trimmed = lineBytes.isNotEmpty && lineBytes.last == 0x0D
-            ? Uint8List.sublistView(lineBytes, 0, lineBytes.length - 1)
-            : lineBytes;
-        yield utf8.decode(trimmed, allowMalformed: true);
+        yield utf8.decode(pending.takeBytes(), allowMalformed: true);
       }
     } finally {
       raf.closeSync();

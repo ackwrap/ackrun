@@ -350,6 +350,24 @@ void main() {
           () => fixture.insightQueries.last['search'] == 'cdn',
           'independent query',
         );
+        final beforeHide = fixture.insightQueries.length;
+        final binding = tester.binding;
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await tester.pump(const Duration(seconds: 9));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(fixture.insightQueries, hasLength(beforeHide));
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _waitFor(
+          tester,
+          () => fixture.insightQueries.length > beforeHide,
+          'restore traffic insights',
+        );
+        expect(fixture.insightQueries, hasLength(beforeHide + 1));
+        expect(fixture.insightQueries.last['search'], 'cdn');
         await _tap(tester, find.byTooltip('关闭'));
         expect(_key('traffic-insights-dialog'), findsNothing);
         expect(find.text('list-query'), findsOneWidget);

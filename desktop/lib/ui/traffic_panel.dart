@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 
 import '../management_api.dart';
@@ -39,7 +39,7 @@ class TrafficPanel extends StatefulWidget {
     required this.snapshotUnavailable,
     this.proxyPort,
     this.groupCount,
-    this.visible = true,
+    this.windowVisibility,
   });
 
   final DashboardApi? source;
@@ -47,7 +47,7 @@ class TrafficPanel extends StatefulWidget {
   final DashboardConnections? snapshot;
   final bool snapshotUnavailable;
   final int? proxyPort, groupCount;
-  final bool visible;
+  final ValueListenable<bool>? windowVisibility;
 
   @override
   State<TrafficPanel> createState() => _TrafficPanelState();
@@ -64,25 +64,51 @@ class _TrafficPanelState extends State<TrafficPanel> {
   @override
   void initState() {
     super.initState();
+    // A hidden window may not get another frame until it is restored.
+    widget.windowVisibility?.addListener(_visibilityChanged);
     _connect();
   }
 
   @override
   void didUpdateWidget(covariant TrafficPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.windowVisibility != widget.windowVisibility) {
+      oldWidget.windowVisibility?.removeListener(_visibilityChanged);
+      widget.windowVisibility?.addListener(_visibilityChanged);
+    }
     if (!identical(oldWidget.source, widget.source) ||
         oldWidget.running != widget.running ||
-        oldWidget.visible != widget.visible) {
-      _disconnect();
-      _samples = const [];
-      _interrupted = false;
-      _connect();
+        oldWidget.windowVisibility != widget.windowVisibility) {
+      _resetStream();
     }
+  }
+
+  void _visibilityChanged() {
+    if (!widget.windowVisibility!.value) {
+      setState(_resetStream);
+      return;
+    }
+    // Let the first frame apply any core or endpoint changes made in the tray.
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _generation) _connect();
+    });
+  }
+
+  void _resetStream() {
+    _disconnect();
+    _samples = const [];
+    _interrupted = false;
+    _connect();
   }
 
   void _connect() {
     final source = widget.source;
-    if (source == null || !widget.running || !widget.visible) return;
+    if (source == null ||
+        !widget.running ||
+        widget.windowVisibility?.value == false) {
+      return;
+    }
     final generation = ++_generation;
     bool current() => mounted && generation == _generation;
 
@@ -131,6 +157,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
 
   @override
   void dispose() {
+    widget.windowVisibility?.removeListener(_visibilityChanged);
     _disconnect();
     super.dispose();
   }

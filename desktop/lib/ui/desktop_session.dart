@@ -109,7 +109,7 @@ class DesktopSession extends ChangeNotifier {
   final _workspaceUpdates = StreamController<RealtimeEvent>.broadcast();
   _Connection? _connection;
   String Function()? _setupError;
-  bool _windowVisible = true;
+  final _windowVisible = ValueNotifier(true);
   int _viewRevision = 0;
   int _groupWorkbenchDialogs = 0;
   DesktopPage _page = DesktopPage.overview;
@@ -128,7 +128,8 @@ class DesktopSession extends ChangeNotifier {
   ConnectionStatus get status =>
       _connection?.status ?? ConnectionStatus.offline;
   bool get isOnline => status == ConnectionStatus.online;
-  bool get windowVisible => _windowVisible;
+  bool get windowVisible => _windowVisible.value;
+  ValueListenable<bool> get windowVisibility => _windowVisible;
   DashboardApi? get dashboardApi => _capability<DashboardApi>();
   LibraryApi? get libraryApi => _capability<LibraryApi>();
   DesktopConfigApi? get configApi => _capability<DesktopConfigApi>();
@@ -231,8 +232,7 @@ class DesktopSession extends ChangeNotifier {
         const Duration(milliseconds: 2500),
         (_) {
           if (_current(connection) &&
-              _windowVisible &&
-              page == DesktopPage.overview &&
+              _overviewVisible &&
               dashboardApi != null &&
               runtime?.isRunning == true &&
               pendingAction == null) {
@@ -254,8 +254,8 @@ class DesktopSession extends ChangeNotifier {
   }
 
   void setWindowVisible(bool visible) {
-    if (_windowVisible == visible) return;
-    _windowVisible = visible;
+    if (windowVisible == visible) return;
+    _windowVisible.value = visible;
     final connection = _connection;
     if (connection != null) {
       if (!visible) {
@@ -264,16 +264,12 @@ class DesktopSession extends ChangeNotifier {
         connection.eventReads.remove(_Read.usage);
         connection.pending.remove(_Read.activity);
         connection.eventReads.remove(_Read.activity);
-      } else {
-        final reads = <_Read>[
-          if (_usageVisible && dashboardApi != null) _Read.usage,
-          if (page == DesktopPage.overview &&
-              dashboardApi != null &&
-              runtime?.isRunning == true &&
-              pendingAction == null)
+      } else if (_overviewVisible && dashboardApi != null) {
+        _request(connection, [
+          _Read.usage,
+          if (runtime?.isRunning == true && pendingAction == null)
             _Read.activity,
-        ];
-        if (reads.isNotEmpty) _request(connection, reads);
+        ]);
       }
     }
     notifyListeners();
@@ -337,7 +333,7 @@ class DesktopSession extends ChangeNotifier {
     }
   }
 
-  bool get _usageVisible => _windowVisible && page == DesktopPage.overview;
+  bool get _overviewVisible => windowVisible && page == DesktopPage.overview;
 
   Iterable<_Read> _visibleReads({bool includeUsage = true}) => switch (page) {
     DesktopPage.overview => [
@@ -345,8 +341,8 @@ class DesktopSession extends ChangeNotifier {
       if (dashboardApi != null) ...[
         _Read.modes,
         _Read.groups,
-        if (includeUsage && _usageVisible) _Read.usage,
-        _Read.activity,
+        if (includeUsage && _overviewVisible) _Read.usage,
+        if (_overviewVisible) _Read.activity,
       ],
     ],
     DesktopPage.groups => [_Read.groups],
@@ -831,7 +827,7 @@ class DesktopSession extends ChangeNotifier {
         connection.groupsError = null;
       } else if (coreChanged && _showsGroups) {
         connection.pending.add(_Read.groups);
-        if (page == DesktopPage.overview) {
+        if (_overviewVisible) {
           connection.pending.add(_Read.activity);
         }
       }
@@ -902,13 +898,14 @@ class DesktopSession extends ChangeNotifier {
 
   Future<void> _readUsage(_Connection connection) async {
     final api = dashboardApi;
-    if (api == null || !_usageVisible) return;
+    if (api == null || !_overviewVisible) return;
     connection.usagePoll?.cancel();
     connection.usagePoll = Timer(_usagePollInterval, () {
       _request(connection, const [_Read.usage]);
     });
     final revision = _viewRevision;
-    bool visible() => _current(connection) && revision == _viewRevision;
+    bool visible() =>
+        _current(connection) && _overviewVisible && revision == _viewRevision;
     try {
       final usage = await api.getUsage();
       if (!visible()) return;
@@ -923,13 +920,10 @@ class DesktopSession extends ChangeNotifier {
 
   Future<void> _readActivity(_Connection connection) async {
     final api = dashboardApi;
-    if (api == null ||
-        page != DesktopPage.overview ||
-        runtime?.isRunning != true) {
-      return;
-    }
+    if (api == null || !_overviewVisible || runtime?.isRunning != true) return;
     final revision = _viewRevision;
-    bool visible() => _current(connection) && revision == _viewRevision;
+    bool visible() =>
+        _current(connection) && _overviewVisible && revision == _viewRevision;
     try {
       final activity = await api.getConnections();
       if (!visible()) return;
@@ -1099,7 +1093,7 @@ class DesktopSession extends ChangeNotifier {
       if (_current(connection) && _showsGroups) {
         connection.pending.add(_Read.groups);
       }
-      if (_current(connection) && page == DesktopPage.overview) {
+      if (_current(connection) && _overviewVisible) {
         connection.pending.add(_Read.activity);
       }
     } else if (write is _ModeWrite) {
@@ -1230,7 +1224,7 @@ class DesktopSession extends ChangeNotifier {
           connection.nodeGroupRevision++;
           if (page == DesktopPage.nodes) notifyListeners();
         }
-        if (_usageVisible && dashboardApi != null) {
+        if (_overviewVisible && dashboardApi != null) {
           _debounceReads(connection, [_Read.usage]);
         }
     }
@@ -1300,6 +1294,7 @@ class DesktopSession extends ChangeNotifier {
   void dispose() {
     unawaited(_workspaceUpdates.close());
     _detach();
+    _windowVisible.dispose();
     super.dispose();
   }
 }

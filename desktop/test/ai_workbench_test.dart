@@ -141,6 +141,28 @@ void main() {
     expect(streamed.totals.outputTokens, 2550);
   });
 
+  test('usage ledger handles CR, LF, split CRLF and split UTF-8', () async {
+    final home = await Directory.systemTemp.createTemp('ackwrap_ledger_lines_');
+    addTearDown(() => home.delete(recursive: true));
+    final file = File('${home.path}/.codex/sessions/lines.jsonl');
+    await file.parent.create(recursive: true);
+    const record = '{"usage":{"input_tokens":123}}';
+    const chunk = 64 * 1024;
+    // End the first block with CR and split a multibyte character in the next.
+    const prefix = '{"model":"';
+    await file.writeAsString(
+      '${' ' * (chunk - record.length - 1)}$record\r\n'
+      '${' ' * (chunk - prefix.length - 2)}$prefix'
+      '测试","usage":{"input_tokens":5}}\r'
+      '$record\r$record\n$record',
+    );
+    final ledger = AiUsageLedger(homeDirectoryOverride: home);
+    final snapshot = await ledger.summarize();
+    expect(snapshot.totals.turns, 5);
+    expect(snapshot.totals.uncachedInputTokens, 4 * 123 + 5);
+    expect(snapshot.byModel.map((model) => model.key), contains('测试'));
+  });
+
   test('Claude preview and inspection agree when no account is configured', () async {
     final home = await Directory.systemTemp.createTemp('ackwrap_claude_');
     addTearDown(() => home.delete(recursive: true));
