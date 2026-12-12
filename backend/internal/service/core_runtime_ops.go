@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/store"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
@@ -161,10 +162,63 @@ func (core *embeddedLibraryInstance) selectProxy(tag, member string) error {
 	if !ok {
 		return ErrCoreOutboundNotSelector
 	}
+	previousTag := ""
+	if selected := selector.Selected(N.NetworkTCP); selected != nil {
+		previousTag = selected.Tag()
+	}
 	if !selector.SelectOutbound(member) {
 		return ErrCoreSelectorMember
 	}
+	if previousTag == "" || previousTag == member {
+		return nil
+	}
+	closedCount := closeRetiredSelectorConnections(
+		singservice.PtrFromContext[trafficcontrol.Manager](core.ctx),
+		tag,
+		previousTag,
+	)
+	if router := core.Router(); router != nil {
+		router.ResetNetwork()
+	}
+	dnsCleared := false
+	if dnsRouter := singservice.FromContext[adapter.DNSRouter](core.ctx); dnsRouter != nil {
+		dnsRouter.ClearCache()
+		dnsCleared = true
+	}
+	logging.Info("core.proxy_selection", "Switched policy group: closed_connections=%d dns_cache_cleared=%t", closedCount, dnsCleared)
 	return nil
+}
+
+func closeRetiredSelectorConnections(traffic *trafficcontrol.Manager, groupTag, previousTag string) int {
+	if traffic == nil || groupTag == "" || previousTag == "" {
+		return 0
+	}
+	closed := 0
+	for _, meta := range traffic.Connections() {
+		if meta == nil || !connectionMatchesRetiredSelection(meta.Chain, groupTag, previousTag) {
+			continue
+		}
+		if tracker := traffic.Connection(meta.ID); tracker != nil {
+			_ = tracker.Close()
+			closed++
+		}
+	}
+	return closed
+}
+
+// trafficcontrol stores OutboundChain in reverse order (leaf -> ... -> outer group).
+// A connection routed through groupTag via previousTag has previousTag immediately
+// preceding groupTag in Chain, so sibling selectors sharing previousTag are left alone.
+func connectionMatchesRetiredSelection(chain []string, groupTag, previousTag string) bool {
+	if groupTag == "" || previousTag == "" || len(chain) < 2 {
+		return false
+	}
+	for i := 0; i+1 < len(chain); i++ {
+		if chain[i] == previousTag && chain[i+1] == groupTag {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeCoreProbeParams(testURL string, timeout time.Duration) (string, time.Duration) {
