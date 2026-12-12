@@ -27,7 +27,13 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 	if run == nil || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
 		return false, nil
 	}
-	unchanged := false
+	return svc.canReuseCoreNetwork(run, plan, true)
+}
+
+// Both a no-op and an in-place rule update keep existing network resources.
+// Never bypass an unfinished transition or a needed network repair.
+func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunchConfig, requireSnapshot bool) (bool, error) {
+	ready := false
 	err := svc.withNetworkLifecycleLock(func() error {
 		if runtime.GOOS == "linux" {
 			if intent, err := svc.readCoreRecoveryIntent(); err != nil || intent != recoverRunning {
@@ -63,14 +69,18 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 		if err := svc.verifyCoreProtection(plan); err != nil {
 			return nil
 		}
+		if !requireSnapshot {
+			ready = true
+			return nil
+		}
 		configFileMu.Lock()
 		defer configFileMu.Unlock()
 		persisted, err := readAppliedCoreConfig(svc.paths)
 		// A valid explicit reload can repair a missing or corrupt snapshot.
-		unchanged = err == nil && sameCoreRevision(persisted, plan.snapshot)
+		ready = err == nil && sameCoreRevision(persisted, plan.snapshot)
 		return nil
 	})
-	return unchanged, err
+	return ready, err
 }
 
 // Both configurations must have the managed hijack and the same fixed

@@ -80,6 +80,10 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	if err != nil {
 		return nil, err
 	}
+	data, err = svc.platformRuleConfig(data)
+	if err != nil {
+		return nil, err
+	}
 	return svc.validateCoreLaunch(snapshot, data)
 }
 

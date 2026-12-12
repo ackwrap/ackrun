@@ -147,6 +147,26 @@ func TestConnectionMatchesRetiredSelection(t *testing.T) {
 	}
 }
 
+// An idle, healthy tunnel also returns a read error when the deadline expires.
+// Only EOF or a peer-side connection error proves the tunnel is gone.
+func isTunnelClose(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.As(err, &op) && op.Op == "read" && !op.Timeout() && !errors.Is(err, net.ErrClosed)
+}
+
+func assertTunnelClosed(t *testing.T, conn net.Conn, reader *bufio.Reader) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadByte(); err == nil {
+		t.Fatal("unexpected data on a closed tunnel")
+	} else if !isTunnelClose(err) {
+		t.Fatalf("did not observe a tunnel close: %v", err)
+	}
+}
+
 func TestEmbeddedSelectProxyClosesOnlyRetiredGroupConnections(t *testing.T) {
 	echoAddr := func() (string, int) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -284,13 +304,7 @@ func TestEmbeddedSelectProxyClosesOnlyRetiredGroupConnections(t *testing.T) {
 		t.Fatalf("selectProxy switch failed: %v", err)
 	}
 
-	if err := connProxy.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		t.Fatalf("set closed-conn deadline: %v", err)
-	}
-	var one [1]byte
-	if n, err := readerProxy.Read(one[:]); err == nil || n > 0 {
-		t.Fatalf("retired proxy connection remained open: n=%d err=%v", n, err)
-	}
+	assertTunnelClosed(t, connProxy, readerProxy)
 
 	assertEcho("other-after-switch", connOther, readerOther, "alive2\n")
 	assertEcho("direct-after-switch", connDirect, readerDirect, "alive3\n")

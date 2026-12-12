@@ -16,8 +16,62 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/srs"
 	"github.com/sagernet/sing-box/option"
+	boxjson "github.com/sagernet/sing/common/json"
 )
+
+func TestPlatformSubscriptionProcessCache(t *testing.T) {
+	const source = `{"version":3,"rules":[{"type":"logical","mode":"or","rules":[
+		{"process_name":"desktop-app"},{"domain":"keep.invalid"}]}]}`
+	decoded, err := boxjson.UnmarshalExtended[option.PlainRuleSetCompat]([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var binary bytes.Buffer
+	if err := srs.Write(&binary, decoded.Options, decoded.Version); err != nil {
+		t.Fatal(err)
+	}
+	for format, data := range map[string][]byte{"source": []byte(source), "binary": binary.Bytes()} {
+		t.Run(format, func(t *testing.T) {
+			svc, db := geoSourceTestService(t)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(data)
+			}))
+			defer upstream.Close()
+			sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+				Name: "Fixture", Enabled: true, Tag: "fixture", Format: format, URL: upstream.URL,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := func(url string) []byte {
+				return fmt.Appendf(nil, `{"experimental":{"cache_file":{"enabled":true,"path":%q}},
+					"route":{"rules":[{"rule_set":"fixture","action":"reject"}],
+					"rule_set":[{"tag":"fixture","type":"remote","format":%q,"url":%q}]}}`,
+					filepath.Join(svc.paths.DataDir, "cache.db"), format, url)
+			}
+			desktop := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID)
+			_, options, err := decodeEmbeddedOptions(t.Context(), config(desktop))
+			if err != nil {
+				t.Fatal(err)
+			}
+			configurePlatformSubscriptions(options.Route, false)
+			router := options.Route.RuleSet[0].RemoteOptions.URL
+			for i, url := range []string{desktop, router, desktop} {
+				set, stop := startEmbeddedTestRuleSet(t, svc, config(url), "fixture", nil)
+				if set.Metadata().ContainsProcessRule != (i != 1) || !set.Match(&adapter.InboundContext{Domain: "keep.invalid"}) {
+					t.Fatalf("wrong process or domain policy on load %d", i)
+				}
+				stop()
+			}
+			cached, _, err := svc.SubscriptionContent(t.Context(), sub.ID)
+			if err != nil || !bytes.Equal(cached, data) {
+				t.Fatalf("the shared subscription was modified: %v", err)
+			}
+		})
+	}
+}
 
 func TestEmbeddedRuleSetResolverOnlyHandlesManagedRefs(t *testing.T) {
 	var legacyRoute option.RouteOptions

@@ -13,6 +13,12 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 	core := svc.singbox
 	core.mu.Lock()
 	run := core.readyEmbeddedRunLocked()
+	// A rule reload keeps the instance but publishes a new immutable config.
+	var config []byte
+	var revision *coreConfigSnapshot
+	if run != nil {
+		config, revision = run.config, run.snapshot
+	}
 	core.mu.Unlock()
 	result := func(status, message string) model.RuntimeNetworkStatus {
 		check := model.RuntimeNetworkCheck{Status: status, Message: message}
@@ -32,7 +38,7 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 		} else if run.ownership != nil {
 			status.TUN = verifyCoreTUNOwnership(core.routeTableStatePath(), run.tunInterface)
 		} else {
-			status.TUN = verifyNativeCoreTUN(run.config)
+			status.TUN = verifyNativeCoreTUN(config)
 		}
 	}
 	if run.dnsmasqTakeover {
@@ -51,7 +57,7 @@ func (svc *RuntimeService) NetworkStatus() model.RuntimeNetworkStatus {
 	}
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	if core.readyEmbeddedRunLocked() != run {
+	if core.readyEmbeddedRunLocked() != run || run.snapshot != revision {
 		return result("unknown", "The core instance changed during verification. Check again")
 	}
 	return status

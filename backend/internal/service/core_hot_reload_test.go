@@ -285,9 +285,13 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 	assertEcho("before-hot-reload", existingConn, existingReader, "stay-alive\n")
 
 	// Before hot-reload: switched target is rejected and DNS resolves to .1.
-	if blockedConn, _, err := tryConnect(switchedTargetAddr); err == nil {
-		_ = blockedConn.Close()
-		t.Fatal("switched target unexpectedly succeeded while rejected")
+	// The HTTP inbound acknowledges CONNECT before applying the route. Some
+	// platforms deliver the 200 before the subsequent reset, others only EOF.
+	if blockedConn, reader, err := tryConnect(switchedTargetAddr); err == nil {
+		defer blockedConn.Close()
+		assertTunnelClosed(t, blockedConn, reader)
+	} else if !isTunnelClose(err) {
+		t.Fatalf("did not observe rejection of the switched target: %v", err)
 	}
 
 	liveRun := svc.embeddedRun
@@ -351,8 +355,8 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 	if err != nil {
 		t.Fatalf("live rules were corrupted after rejected ReplaceRules: %v", err)
 	}
+	assertEcho("after-invalid-rule", checkConn, checkReader, "still-routed\n")
 	_ = checkConn.Close()
-	_ = checkReader
 
 	// Structural change (route.final) must fall back to a full restart.
 	stopped := false

@@ -1,12 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
+	"fmt"
 	"reflect"
-	"runtime"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/sagernet/sing-box/adapter"
@@ -25,66 +24,93 @@ var _ embeddedRuleHotReloader = (*embeddedLibraryInstance)(nil)
 // rule_set, dns.servers, route.final, etc.) returns eligible=false so ReloadConfig
 // falls back to a full restart.
 func coreHotReloadEligible(prevData, nextData []byte) (routeChanged, dnsChanged, eligible bool) {
-	var prevMap, nextMap map[string]any
-	if err := json.Unmarshal(prevData, &prevMap); err != nil || prevMap == nil {
+	prevMap, err := decodeRuleDocument(prevData)
+	if err != nil {
 		return false, false, false
 	}
-	if err := json.Unmarshal(nextData, &nextMap); err != nil || nextMap == nil {
+	nextMap, err := decodeRuleDocument(nextData)
+	if err != nil {
 		return false, false, false
 	}
 
-	prevRouteRules, prevHasRouteRules := extractSubfield(prevMap, "route", "rules")
-	nextRouteRules, nextHasRouteRules := extractSubfield(nextMap, "route", "rules")
-	prevDNSRules, prevHasDNSRules := extractSubfield(prevMap, "dns", "rules")
-	nextDNSRules, nextHasDNSRules := extractSubfield(nextMap, "dns", "rules")
+	prevRouteRules, nextRouteRules := takeRuleList(prevMap, "route"), takeRuleList(nextMap, "route")
+	prevDNSRules, nextDNSRules := takeRuleList(prevMap, "dns"), takeRuleList(nextMap, "dns")
 
 	if !reflect.DeepEqual(prevMap, nextMap) {
 		return false, false, false
 	}
 
-	routeChanged = !sameOptionalJSONField(prevRouteRules, prevHasRouteRules, nextRouteRules, nextHasRouteRules)
-	dnsChanged = !sameOptionalJSONField(prevDNSRules, prevHasDNSRules, nextDNSRules, nextHasDNSRules)
+	routeChanged = !reflect.DeepEqual(prevRouteRules, nextRouteRules)
+	dnsChanged = !reflect.DeepEqual(prevDNSRules, nextDNSRules)
 	if !routeChanged && !dnsChanged {
-		return false, false, false
+		// Platform filtering may leave only a difference in JSON formatting.
+		return false, false, !bytes.Equal(prevData, nextData)
+	}
+	// Startup can discard unreferenced rule-set content and skip optional
+	// lookups. Replacing the rule list cannot initialize these resources.
+	before := ruleDependencies(prevRouteRules, prevDNSRules)
+	route, _ := prevMap["route"].(map[string]any)
+	if route["find_process"] == true {
+		before["process"] = true
+	}
+	if route["find_neighbor"] == true {
+		before["neighbor"] = true
+	}
+	for dependency := range ruleDependencies(nextRouteRules, nextDNSRules) {
+		if !before[dependency] {
+			return false, false, false
+		}
 	}
 	return routeChanged, dnsChanged, true
 }
 
-func extractSubfield(root map[string]any, section, field string) (any, bool) {
-	rawSection, ok := root[section]
-	if !ok {
-		return nil, false
+// Route and DNS share rule sets and metadata providers. Count references in
+// both tables, including nested logical rules and scalar rule_set tags.
+func ruleDependencies(tables ...any) map[string]bool {
+	deps := make(map[string]bool)
+	var visit func(any)
+	visit = func(table any) {
+		rules, _ := table.([]any)
+		for _, raw := range rules {
+			rule, _ := raw.(map[string]any)
+			if nested, ok := rule["rules"]; ok {
+				visit(nested)
+			}
+			if hasProcessCondition(rule) || hasRuleCondition(rule, "package_name", "package_name_regex", "user", "user_id") {
+				deps["process"] = true
+			}
+			if hasRuleCondition(rule, "source_mac_address", "source_hostname") {
+				deps["neighbor"] = true
+			}
+			if hasRuleCondition(rule, "wifi_ssid", "wifi_bssid") {
+				deps["wifi"] = true
+			}
+			for _, tag := range dnsRuleStringConditions(rule, "rule_set") {
+				deps["set:"+tag] = true
+			}
+		}
 	}
-	sectionMap, ok := rawSection.(map[string]any)
-	if !ok || sectionMap == nil {
-		return nil, false
+	for _, table := range tables {
+		visit(table)
 	}
-	value, exists := sectionMap[field]
-	if exists {
-		delete(sectionMap, field)
-	}
-	return value, exists
+	return deps
 }
 
-func sameOptionalJSONField(left any, leftPresent bool, right any, rightPresent bool) bool {
-	if !leftPresent && !rightPresent {
-		return true
+// Keep all structural fields in the document for comparison. Absent, null
+// and empty lists represent the same rule table.
+func takeRuleList(root map[string]any, section string) any {
+	block, _ := root[section].(map[string]any)
+	rules := block["rules"]
+	delete(block, "rules")
+	if emptyRuleList(rules) {
+		return nil
 	}
-	if isEmptyJSONSlice(left, leftPresent) && isEmptyJSONSlice(right, rightPresent) {
-		return true
-	}
-	if leftPresent != rightPresent {
-		return false
-	}
-	return reflect.DeepEqual(left, right)
+	return rules
 }
 
-func isEmptyJSONSlice(value any, present bool) bool {
-	if !present || value == nil {
-		return true
-	}
+func emptyRuleList(value any) bool {
 	items, ok := value.([]any)
-	return ok && len(items) == 0
+	return value == nil || ok && len(items) == 0
 }
 
 // Caller holds lifecycleMu and running is true. Returns (true, nil) when live
@@ -96,10 +122,8 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 	}
 	svc.mu.Lock()
 	run := svc.readyEmbeddedRunLocked()
-	var prevConfig []byte
 	var reloader embeddedRuleHotReloader
 	if run != nil {
-		prevConfig = append([]byte(nil), run.config...)
 		reloader, _ = run.instance.(embeddedRuleHotReloader)
 	}
 	svc.mu.Unlock()
@@ -107,78 +131,64 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 		return false, nil
 	}
 
+	// lifecycleMu keeps this instance and its immutable revision stable.
+	prevConfig := run.config
 	routeChanged, dnsChanged, eligible := coreHotReloadEligible(prevConfig, plan.runtimeData)
-	if !eligible {
+	// Desktop-only rules may change the saved revision but not the runtime.
+	snapshotOnly := bytes.Equal(prevConfig, plan.runtimeData) && !sameCoreRevision(run.snapshot, plan.snapshot)
+	if !eligible && !snapshotOnly {
 		return false, nil
 	}
 
-	networkReady := false
-	err := svc.withNetworkLifecycleLock(func() error {
-		if runtime.GOOS == "linux" {
-			if intent, err := svc.readCoreRecoveryIntent(); err != nil || intent != recoverRunning {
-				return nil
-			}
-		}
-		for _, path := range []string{svc.paths.CoreTransitionGuardPath(), svc.paths.CoreTransitionOffloadPath()} {
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				return nil
-			}
-		}
-		takeover, err := svc.shouldActivateDNSMasqTakeover(plan.network)
-		if err != nil {
-			return err
-		}
-		if takeover != run.dnsmasqTakeover {
-			return nil
-		}
-		if takeover {
-			if err := svc.verifyDNSMasqTakeover(); err != nil {
-				return nil
-			}
-		} else if _, err := os.Stat(svc.paths.DNSMasqTakeoverStatePath()); !os.IsNotExist(err) {
-			return nil
-		}
-		if run.ownership != nil && verifyCoreTUNOwnership(svc.routeTableStatePath(), run.tunInterface).Status != "verified" {
-			return nil
-		}
-		if instance, ok := run.instance.(*embeddedLibraryInstance); ok && instance.systemDNS != nil &&
-			instance.systemDNS.status(context.Background()).Status == "error" {
-			return nil
-		}
-		if err := svc.verifyCoreProtection(plan); err != nil {
-			return nil
-		}
-		networkReady = true
-		return nil
-	})
-	if err != nil {
+	networkReady, err := svc.canReuseCoreNetwork(run, plan, false)
+	if err != nil || !networkReady {
 		return false, err
 	}
-	if !networkReady {
-		return false, nil
+
+	changed := routeChanged || dnsChanged
+	if changed {
+		if err := reloader.hotReloadRules(prevConfig, plan.runtimeData, routeChanged, dnsChanged); err != nil {
+			logging.Info("core.hot_reload", "Rule hot-reload fell back to full core reload: %v", err)
+			return false, nil
+		}
 	}
 
-	if err := reloader.hotReloadRules(prevConfig, plan.runtimeData, routeChanged, dnsChanged); err != nil {
-		logging.Info("core.hot_reload", "Rule hot-reload fell back to full core reload: %v", err)
-		return false, nil
+	if err := svc.persistRuleReload(run.snapshot, plan.snapshot); err != nil {
+		logging.Error("core.hot_reload", "Could not publish the new rule snapshot: %v", err)
+		if changed {
+			if rollbackErr := reloader.hotReloadRules(plan.runtimeData, prevConfig, routeChanged, dnsChanged); rollbackErr != nil {
+				logging.Error("core.hot_reload", "Rule rollback failed; restarting with the previous configuration")
+				previous, restoreErr := svc.validateCoreLaunch(run.snapshot, prevConfig)
+				if restoreErr == nil {
+					previous.retainDNSMasq = plan.retainDNSMasq
+					_, restoreErr = svc.restartCoreLaunch(previous, "rule rollback", nil)
+				}
+				return false, errors.Join(err, fmt.Errorf("restore previous rules: %w", rollbackErr), restoreErr)
+			}
+		}
+		return false, err
 	}
-
 	svc.mu.Lock()
-	if svc.readyEmbeddedRunLocked() == run {
-		run.config = append([]byte(nil), plan.runtimeData...)
-		run.snapshot = plan.snapshot
-	}
+	run.config = plan.runtimeData
+	run.snapshot = plan.snapshot
 	svc.mu.Unlock()
-
-	configFileMu.Lock()
-	writeErr := writeAppliedCoreConfig(svc.paths, plan.snapshot)
-	configFileMu.Unlock()
-	if writeErr != nil {
-		return false, writeErr
-	}
 
 	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", routeChanged, dnsChanged)
 	return true, nil
+}
+
+func (svc *SingboxService) persistRuleReload(previous, next *coreConfigSnapshot) error {
+	configFileMu.Lock()
+	defer configFileMu.Unlock()
+	err := writeAppliedCoreConfig(svc.paths, next)
+	if err != nil {
+		// A directory sync error can be reported after the atomic rename.
+		// Undo that publication too, without overwriting an unrelated file.
+		if saved, readErr := readAppliedCoreConfig(svc.paths); readErr == nil && sameCoreRevision(saved, next) {
+			err = errors.Join(err, writeAppliedCoreConfig(svc.paths, previous))
+		}
+	}
+	return err
 }
 
 func (core *embeddedLibraryInstance) hotReloadRules(prevData, nextData []byte, routeChanged, dnsChanged bool) error {
@@ -230,7 +240,7 @@ func (core *embeddedLibraryInstance) hotReloadRules(prevData, nextData []byte, r
 	if dnsChanged {
 		if err := dnsMgr.ReplaceRules(nextDNSRules); err != nil {
 			if routeChanged {
-				_ = routeMgr.ReplaceRules(prevRouteRules)
+				return errors.Join(err, routeMgr.ReplaceRules(prevRouteRules))
 			}
 			return err
 		}
