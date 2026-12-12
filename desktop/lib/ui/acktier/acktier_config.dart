@@ -5,7 +5,10 @@ class _AckTierConfig extends StatefulWidget {
     required this.api,
     required this.files,
     required this.status,
+    required this.runtime,
     required this.busy,
+    required this.onJoin,
+    required this.onRestart,
     required this.onSaved,
     required this.onDeleted,
   });
@@ -13,7 +16,10 @@ class _AckTierConfig extends StatefulWidget {
   final AckTierApi api;
   final AckTierFiles files;
   final tier.Json? status;
+  final AckTierStatus? runtime;
   final bool busy;
+  final ValueChanged<String>? onJoin;
+  final VoidCallback? onRestart;
   final ValueChanged<String> onSaved;
   final VoidCallback onDeleted;
 
@@ -191,96 +197,182 @@ class _AckTierConfigState extends State<_AckTierConfig> {
         ],
       );
     }
+    final publicKey = _ackTierText(widget.status?['selfNodePublicKey']);
+    final interfaceName = _ackTierName(
+      widget.runtime?.interfaceName ?? '',
+      _ackTierText(widget.status?['tunName']),
+    );
+    final mode = switch (widget.runtime?.mode) {
+      'standalone' => strings.ackTierStandalone,
+      'shared' => strings.ackTierSharedTun,
+      _ => '',
+    };
     return AdvancedToolScroll(
       children: [
-        tier.CockpitSectionCard(
-          title: strings.ackTierConfigTab,
-          icon: Icons.settings_outlined,
+        tier.CockpitResponsiveGrid(
+          minItemWidth: 444,
+          maxColumns: 2,
           children: [
-            tier.CockpitField(
-              controller: _url,
-              label: strings.ackTierServerUrl,
-              enabled: !disabled,
-              hint: 'https://mesh.example.com',
-            ),
-            tier.CockpitField(
-              controller: _hostname,
-              label: strings.ackTierHostname,
-              enabled: !disabled,
-              hint: strings.ackTierHostnameHint,
-            ),
-            tier.CockpitField(
-              controller: _ca,
-              label: strings.ackTierTlsCaFile,
-              enabled: !disabled,
-            ),
-            tier.CockpitSelectField<String>(
-              value: _relay,
-              label: strings.ackTierRelayMode,
-              items: [
-                cockpit.DropdownMenuItem(
-                  value: 'off',
-                  child: Text(strings.ackTierRelayOff),
-                ),
-                cockpit.DropdownMenuItem(
-                  value: 'auto',
-                  child: Text(strings.ackTierRelayAuto),
-                ),
-                cockpit.DropdownMenuItem(
-                  value: 'on',
-                  child: Text(strings.ackTierRelayOn),
-                ),
-              ],
-              onChanged: disabled
-                  ? null
-                  : (v) {
-                      if (v != null) setState(() => _relay = v);
-                    },
-            ),
-            tier.CockpitField(
-              controller: _limit,
-              label: strings.ackTierRelayMaxMbps,
-              enabled: !disabled,
-            ),
-            tier.CockpitSwitchTile(
-              title: strings.ackTierEnableUpnp,
-              value: _upnp,
-              onChanged: disabled ? null : (v) => setState(() => _upnp = v),
-            ),
-            tier.CockpitSwitchTile(
-              title: strings.ackTierEnableLanDiscovery,
-              value: _lan,
-              onChanged: disabled ? null : (v) => setState(() => _lan = v),
-            ),
-            tier.CockpitSwitchTile(
-              title: strings.ackTierAllowInsecureHttp,
-              value: _http,
-              onChanged: disabled ? null : (v) => setState(() => _http = v),
-            ),
-            if (_error != null) _ackTierError(_error),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            tier.CockpitSectionCard(
+              title: 'Control plane & identity',
+              icon: Icons.fingerprint_rounded,
               children: [
-                AckwrapActionButton(
-                  label: strings.ackTierSaveConfig,
-                  icon: Icons.save_rounded,
-                  variant: AckwrapButtonVariant.primary,
-                  onPressed: disabled ? null : _save,
+                tier.CockpitResponsiveGrid(
+                  minItemWidth: 204,
+                  maxColumns: 2,
+                  children: [
+                    tier.CockpitField(
+                      controller: _url,
+                      label: strings.ackTierServerUrl,
+                      enabled: !disabled,
+                      hint: 'https://mesh.example.com',
+                    ),
+                    tier.CockpitField(
+                      controller: _hostname,
+                      label: strings.ackTierHostname,
+                      enabled: !disabled,
+                      hint: strings.ackTierHostnameHint,
+                    ),
+                  ],
                 ),
-                AckwrapActionButton(
-                  label: strings.ackTierImportTrust,
-                  icon: Icons.verified_user_outlined,
-                  onPressed: disabled ? null : _importTrust,
+                tier.CockpitField(
+                  controller: _ca,
+                  label: strings.ackTierTlsCaFile,
+                  enabled: !disabled,
                 ),
-                if (_trusted)
-                  const tier.CockpitStatusPill(
-                    label: 'owner-trust.json',
-                    tone: tier.PillTone.ok,
-                  ),
+                tier.CockpitSwitchTile(
+                  title: strings.ackTierAllowInsecureHttp,
+                  value: _http,
+                  onChanged: disabled ? null : (v) => setState(() => _http = v),
+                ),
+                if (publicKey.isNotEmpty)
+                  tier.DevicePublicKeyBanner(nodeKey: publicKey),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (widget.onJoin case final join?)
+                      AckwrapActionButton(
+                        label: strings.ackTierJoin,
+                        icon: Icons.add_link_rounded,
+                        onPressed: disabled
+                            ? null
+                            : () => join(_url.text.trim()),
+                      ),
+                    AckwrapActionButton(
+                      label: strings.ackTierImportTrust,
+                      icon: Icons.verified_user_outlined,
+                      onPressed: disabled ? null : _importTrust,
+                    ),
+                    if (_trusted)
+                      const tier.CockpitStatusPill(
+                        label: 'owner-trust.json',
+                        tone: tier.PillTone.ok,
+                      ),
+                  ],
+                ),
               ],
             ),
+            tier.CockpitSectionCard(
+              title: 'TUN & routing',
+              icon: Icons.router_outlined,
+              children: [
+                if (mode.isNotEmpty || interfaceName.isNotEmpty)
+                  tier.CockpitMetaRow(
+                    label: 'TUN',
+                    value: [
+                      if (mode.isNotEmpty) mode,
+                      if (interfaceName.isNotEmpty) interfaceName,
+                    ].join(' · '),
+                  ),
+                for (final key in ['ipv4', 'ipv6'])
+                  if (widget.status?[key] case final String address
+                      when address.isNotEmpty)
+                    tier.CockpitMetaRow(
+                      label: key == 'ipv4' ? 'IPv4' : 'IPv6',
+                      value: address,
+                    ),
+                Text(
+                  strings.ackTierManagedTun,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                tier.CockpitResponsiveGrid(
+                  minItemWidth: 204,
+                  maxColumns: 2,
+                  children: [
+                    tier.CockpitSelectField<String>(
+                      value: _relay,
+                      label: strings.ackTierRelayMode,
+                      items: [
+                        cockpit.DropdownMenuItem(
+                          value: 'off',
+                          child: Text(strings.ackTierRelayOff),
+                        ),
+                        cockpit.DropdownMenuItem(
+                          value: 'auto',
+                          child: Text(strings.ackTierRelayAuto),
+                        ),
+                        cockpit.DropdownMenuItem(
+                          value: 'on',
+                          child: Text(strings.ackTierRelayOn),
+                        ),
+                      ],
+                      onChanged: disabled
+                          ? null
+                          : (v) {
+                              if (v != null) setState(() => _relay = v);
+                            },
+                    ),
+                    tier.CockpitField(
+                      controller: _limit,
+                      label: strings.ackTierRelayMaxMbps,
+                      enabled: !disabled,
+                    ),
+                  ],
+                ),
+                tier.CockpitResponsiveGrid(
+                  minItemWidth: 210,
+                  maxColumns: 2,
+                  children: [
+                    tier.CockpitSwitchTile(
+                      title: strings.ackTierEnableUpnp,
+                      value: _upnp,
+                      onChanged: disabled
+                          ? null
+                          : (v) => setState(() => _upnp = v),
+                    ),
+                    tier.CockpitSwitchTile(
+                      title: strings.ackTierEnableLanDiscovery,
+                      value: _lan,
+                      onChanged: disabled
+                          ? null
+                          : (v) => setState(() => _lan = v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (_error != null) _ackTierError(_error),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            AckwrapActionButton(
+              label: strings.ackTierSaveConfig,
+              icon: Icons.save_rounded,
+              variant: AckwrapButtonVariant.primary,
+              onPressed: disabled ? null : _save,
+            ),
+            if (widget.onRestart != null)
+              AckwrapActionButton(
+                label: strings.ackTierRestart,
+                icon: Icons.restart_alt_rounded,
+                onPressed: disabled ? null : widget.onRestart,
+              ),
           ],
         ),
         AbsorbPointer(

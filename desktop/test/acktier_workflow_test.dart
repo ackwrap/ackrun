@@ -139,6 +139,8 @@ void main() {
           _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
         await _action(tester, strings.ackTierStart);
+        await _wait(tester, find.byType(tier.LocalNodeEnrollmentCodeField));
+        expect(find.text(strings.ackTierApprovalHint), findsOneWidget);
         final messenger = tester.binding.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(SystemChannels.platform, (
           call,
@@ -186,7 +188,13 @@ void main() {
           find.widgetWithText(AckwrapActionButton, strings.ackTierStart),
         );
         expect(fixture.meshState, 'stopped');
-        await _action(tester, strings.ackTierStart);
+        await _tab(tester, strings.ackTierConfigTab);
+        await _cockpitInput(
+          tester,
+          strings.ackTierServerUrl,
+          'https://mesh.example.test',
+        );
+        await _action(tester, strings.ackTierJoin);
         expect(
           _field(tester, strings.ackTierServerUrl).controller?.text,
           'https://mesh.example.test',
@@ -197,7 +205,12 @@ void main() {
         );
         expect(
           tester
-              .widget<tier.CockpitField>(find.byType(tier.CockpitField))
+              .widget<tier.CockpitField>(
+                find.descendant(
+                  of: find.byType(tier.LocalNodeEnrollmentCodeField),
+                  matching: find.byType(tier.CockpitField),
+                ),
+              )
               .controller
               ?.text,
           isEmpty,
@@ -271,12 +284,10 @@ void main() {
         await tester.pumpWidget(
           _meshWorkspace(AckTierPage(api: AckTierApi(transport), files: files)),
         );
-        await _tab(tester, strings.ackTierCenter);
-        await _tap(
-          tester,
-          find.widgetWithText(ChoiceChip, strings.ackTierRequests),
-        );
-        await _action(tester, strings.ackTierUseRequest);
+        await _tab(tester, strings.ackTierPolicy);
+        await _policyTab(tester, strings.ackTierMembersTab);
+        await _refreshCenterList(tester);
+        expect(_selectedTab(tester), strings.ackTierPolicy);
         await _action(tester, strings.ackTierUseRequest);
         final route = find.widgetWithText(CheckboxListTile, '192.0.2.0/24');
         expect(tester.widget<CheckboxListTile>(route).value, isFalse);
@@ -298,10 +309,8 @@ void main() {
           containsPair('routes', ['192.0.2.0/24']),
         );
 
-        await _tap(
-          tester,
-          find.widgetWithText(ChoiceChip, strings.ackTierKeys),
-        );
+        await _policyTab(tester, strings.ackTierKeys);
+        await _refreshCenterList(tester);
         await _action(tester, strings.ackTierCreateKey);
         await _enter(tester, strings.name, 'Fixture join key');
         await _action(tester, strings.ackTierCreateKey, inDialog: true);
@@ -316,11 +325,8 @@ void main() {
         await _wait(tester, find.text(strings.ackTierKeyRevoked));
         expect(find.text(strings.ackTierKeyCreated), findsNothing);
 
-        await _tap(
-          tester,
-          find.widgetWithText(ChoiceChip, strings.ackTierPolicy),
-        );
         await _action(tester, strings.ackTierOpenPublication);
+        expect(_selectedTab(tester), strings.ackTierPolicy);
         await _action(tester, strings.ackTierSelectAuthorization);
         await _wait(tester, find.text(strings.ackTierInvalidAuthorization));
         expect(fixture.signedCalls, isEmpty);
@@ -362,6 +368,251 @@ void main() {
   );
 
   testWidgets(
+    'ACL opens directly and waits for center delegation before reading drafts',
+    (tester) async {
+      _language(const Locale('zh'));
+      _size(tester, const Size(430, 760));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..configured = false;
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _tab(tester, strings.ackTierPolicy);
+        await _wait(tester, find.text(strings.ackTierCenterUnconfigured));
+        expect(fixture.calls.any((c) => c.path.contains('/policy/')), isFalse);
+
+        fixture.configured = true;
+        await _action(tester, strings.ackTierRefreshCenter);
+        await _wait(
+          tester,
+          find.byKey(const ValueKey('acktier-policy-metrics')),
+        );
+        await _policyTab(tester, strings.ackTierMembersTab);
+        await _wait(tester, find.text('Fixture center device'));
+        expect(
+          fixture.calls.where((c) => c.path.endsWith('/center')),
+          hasLength(2),
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'without a draft, ACL shows read-only compiled rules or the matching source',
+    (tester) async {
+      _size(tester, const Size(940, 760));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..hasDraft = false
+        ..published = true;
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _tab(tester, strings.ackTierPolicy);
+        final table = find.byKey(const ValueKey('acktier-rule-table'));
+        await _wait(tester, table);
+        expect(find.text('${strings.port}: 8443'), findsOneWidget);
+        expect(find.text('${strings.ackTierAny} IPv4'), findsOneWidget);
+        expect(find.text(strings.ackTierActive), findsOneWidget);
+        expect(find.byType(tier.StudioAclTab), findsNothing);
+        expect(find.text(strings.edit), findsNothing);
+        _expectNoExit();
+        fixture.sourceAvailable = true;
+        await _action(tester, strings.refresh);
+        await _wait(tester, find.text('nas:443'));
+        expect(find.text('${strings.port}: 8443'), findsNothing);
+        expect(find.byType(tier.StudioAclTab), findsNothing);
+        expect(fixture.calls.where((c) => c.path.endsWith('/acl')), isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'wide ACL keeps original rule positions and saves only the selected draft ACL',
+    (tester) async {
+      _language(const Locale('zh'));
+      _size(tester, const Size(1920, 960));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..meshState = 'running';
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
+        final toolbar = tester.getRect(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('acktier-tabs')),
+                matching: find.byType(Card),
+              )
+              .first,
+        );
+        expect(toolbar.width, greaterThan(1800));
+        await _tab(tester, strings.ackTierPolicy);
+        final table = find.byKey(const ValueKey('acktier-rule-table'));
+        await _wait(tester, table);
+        final metrics = tester.getRect(
+          find.byKey(const ValueKey('acktier-policy-metrics')),
+        );
+        expect(metrics.left, toolbar.left);
+        expect(metrics.right, toolbar.right);
+        expect(tester.getSize(table).width, greaterThan(1800));
+        expect(find.byType(tier.PolicyTopKpisBar), findsOneWidget);
+        expect(find.text('12,345'), findsOneWidget);
+        expect(find.text('拦截 17'), findsOneWidget);
+        expect(find.text(strings.ackTierUnsigned), findsOneWidget);
+        expect(find.text('命中数'), findsOneWidget);
+        expect(find.text('测试连通性'), findsOneWidget);
+        expect(find.text('快捷场景向导'), findsOneWidget);
+        _expectNoExit();
+        final search = find.descendant(
+          of: find.byType(tier.CockpitSearchField),
+          matching: find.byType(EditableText),
+        );
+        await tester.enterText(search, '5353');
+        await tester.pump();
+        expect(find.text('#2'), findsOneWidget);
+        expect(find.text('#1'), findsNothing);
+        final move = tester.widgetList<cockpit.IconButton>(
+          find.byWidgetPredicate(
+            (w) => w is cockpit.IconButton && w.tooltip == '清空搜索后可调整顺序',
+          ),
+        );
+        expect(move, hasLength(2));
+        expect(move.every((w) => w.onPressed == null), isTrue);
+        await _tap(tester, find.byTooltip('编辑 ACL 规则'));
+        _expectNoExit();
+        await _tap(tester, find.text('运维 SSH/HTTPS'));
+        await _tap(tester, find.byType(cockpit.FilledButton).last);
+        await tester.enterText(search, '');
+        await tester.pump();
+        expect(fixture.savedAcl, isNull);
+        fixture.aclConflict = true;
+        await _action(tester, strings.ackTierSaveAcl);
+        await _wait(tester, find.text(strings.ackTierDraftChanged));
+        expect(find.textContaining('22,443'), findsWidgets);
+        fixture.aclConflict = false;
+        await _action(tester, strings.ackTierSaveAcl);
+        await _wait(tester, find.text(strings.ackTierAclSaved));
+        final saved = fixture.calls.lastWhere((c) => c.path.endsWith('/acl'));
+        expect(saved.revision, _Fixture.revision);
+        final acl = jsonDecode(saved.body) as Map<String, dynamic>;
+        expect(acl.keys, unorderedEquals(['acls', 'hosts', 'groups']));
+        expect(acl['acls'][0]['dst'], ['nas:443']);
+        expect(acl['acls'][1]['dst'], ['*:22,443']);
+        expect(acl['hosts']['dns'], '192.0.2.53');
+        await _tap(tester, find.byTooltip('复制规则').first);
+        await _wait(tester, find.text('${strings.ackTierAclRules} (4)'));
+        expect(fixture.savedAcl, saved.body);
+        await _action(tester, strings.ackTierSaveAcl);
+        await _wait(
+          tester,
+          find.byWidgetPredicate(
+            (w) =>
+                w is AckwrapActionButton &&
+                w.label == strings.ackTierExportPolicy &&
+                w.onPressed != null,
+          ),
+        );
+        expect(
+          fixture.calls.lastWhere((c) => c.path.endsWith('/acl')).revision,
+          _Fixture.updatedRevision,
+        );
+        expect(jsonDecode(fixture.savedAcl!)['acls'], hasLength(4));
+        await _policyTab(tester, strings.ackTierSourceTab);
+        expect(find.textContaining(_Fixture.version), findsOneWidget);
+        tester.view.physicalSize = const Size(430, 760);
+        await tester.pump();
+        await _policyTab(tester, strings.ackTierAclRules);
+        await _wait(tester, find.textContaining('22,443'));
+        await _tap(tester, find.text('快捷场景向导'));
+        await _wait(tester, find.text('全网互联放行'));
+        _expectNoExit();
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'mixed ACL edits retain hidden selectors and discard reloads the draft',
+    (tester) async {
+      _language(const Locale('en'));
+      _size(tester, const Size(1200, 850));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..savedAcl =
+            '{"hosts":{"external":"0.0.0.0/0"},"acls":['
+            '{"action":"accept","src":["*"],"dst":["external:443"]},'
+            '{"action":"drop","src":["*"],"dst":["nas:53","autogroup:internet:443","[::/0]:443"]}]}';
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _tab(tester, strings.ackTierPolicy);
+        await _wait(tester, find.text('#2'));
+        expect(find.text('#1'), findsNothing);
+        expect(find.text('${strings.ackTierAclRules} (1)'), findsOneWidget);
+        _expectNoExit();
+        await _tap(
+          tester,
+          find
+              .descendant(
+                of: find.byType(tier.StudioAclTab),
+                matching: find.byIcon(cockpit.Icons.copy_rounded),
+              )
+              .first,
+        );
+        await _action(tester, strings.ackTierDiscardAcl);
+        await _wait(
+          tester,
+          find.byWidgetPredicate(
+            (w) =>
+                w is AckwrapActionButton &&
+                w.label == strings.ackTierExportPolicy &&
+                w.onPressed != null,
+          ),
+        );
+        expect(find.text('${strings.ackTierAclRules} (1)'), findsOneWidget);
+        expect(fixture.calls.where((c) => c.path.endsWith('/acl')), isEmpty);
+        await _tap(tester, find.byTooltip('Delete'));
+        await _action(tester, strings.ackTierSaveAcl);
+        await _wait(tester, find.text(strings.ackTierAclSaved));
+        final rules = jsonDecode(fixture.savedAcl!)['acls'];
+        expect(rules[0]['dst'], ['external:443']);
+        expect(rules[1]['dst'], ['autogroup:internet:443', '[::/0]:443']);
+        expect(rules[1]['action'], 'drop');
+        await _policyTab(tester, strings.ackTierSourceTab);
+        await _wait(tester, find.text(strings.ackTierRedactedPolicy));
+        _expectNoExit();
+        expect(fixture.signedCalls, isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
     'advanced tools opens the connected mesh workbench from the sidebar',
     (tester) async {
       _language(const Locale('zh'));
@@ -380,10 +631,23 @@ void main() {
         await _tap(tester, find.byKey(const ValueKey('desktop-nav-advanced')));
         final entry = find.byKey(const ValueKey('desktop-nav-ackTier'));
         await _tap(tester, entry);
-        await _wait(tester, find.byType(tier.LocalNodePeersTab));
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
         final item = tester.widget<AckwrapNavigationItem>(entry);
         expect(item.label, '异地组网');
         expect(item.selected, isTrue);
+        final labels = tester.widgetList<cockpit.Tab>(find.byType(cockpit.Tab));
+        expect(labels.map((tab) => tab.text), [
+          '概览',
+          '节点',
+          '策略与 ACL',
+          '诊断',
+          '配置',
+          '日志',
+        ]);
+        expect(_selectedTab(tester), '概览');
+        expect(find.byType(tier.TopologyPreview), findsOneWidget);
+        await _tab(tester, strings.ackTierPeersTab);
+        await _wait(tester, find.byType(tier.LocalNodePeersTab));
         expect(find.text('fixture-peer'), findsWidgets);
         _expectNoExit();
       } finally {
@@ -408,6 +672,7 @@ void main() {
         await tester.pumpWidget(
           _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
+        await _tab(tester, strings.ackTierPeersTab);
         await _wait(tester, find.byType(tier.LocalNodePeersTab));
         final page = tester.widget<tier.LocalNodePeersTab>(
           find.byType(tier.LocalNodePeersTab),
@@ -418,12 +683,13 @@ void main() {
         );
         expect(page.onSetExitNode, isNull);
         expect(page.status!['selfName'], 'host-alias');
-        expect(
-          page.status!.keys.where((key) => key.toLowerCase().contains('exit')),
-          isEmpty,
-        );
-        expect(page.status!['peers'].first['approvedRoutes'], ['192.0.2.0/24']);
-        expect(page.status!['peers'].first['allowedIPs'], ['10.77.0.2/32']);
+        expect(page.showExitInfo, isFalse);
+        expect(page.status!.containsKey('serverUrl'), isFalse);
+        // Exercise the toolkit with real-shaped exit fields in the snapshot.
+        expect(page.status!['peers'].first['approvedRoutes'], [
+          '::/0',
+          '192.0.2.0/24',
+        ]);
         expect(page.mesh!['routes'].first['targetName'], 'fixture-peer');
         expect(
           fixture.calls.where((c) => c.path.endsWith('/overview')),
@@ -508,6 +774,7 @@ void main() {
           find.byType(tier.LocalNodeOverview),
         );
         expect(overview.showExitControls, isFalse);
+        expect(overview.showExitInfo, isFalse);
         expect(overview.exitBackend, isNull);
         expect(find.byType(tier.TopologyPreview), findsOneWidget);
         _expectNoExit();
@@ -531,6 +798,19 @@ void main() {
         await _tap(tester, find.text('Roam refresh'));
 
         await _tab(tester, strings.ackTierConfigTab);
+        await _wait(tester, find.byType(tier.DevicePublicKeyBanner));
+        expect(
+          tester
+              .widget<tier.DevicePublicKeyBanner>(
+                find.byType(tier.DevicePublicKeyBanner),
+              )
+              .nodeKey,
+          'ab' * 32,
+        );
+        expect(find.text('TUN & routing'), findsOneWidget);
+        expect(find.text('Control plane & identity'), findsOneWidget);
+        expect(find.text(strings.ackTierJoin), findsNothing);
+        expect(find.text(strings.ackTierManagedTun), findsOneWidget);
         await _cockpitInput(
           tester,
           strings.ackTierServerUrl,
@@ -592,6 +872,7 @@ void main() {
         await tester.pumpWidget(
           _meshWorkspace(AckTierPage(api: AckTierApi(oldTransport))),
         );
+        await _tab(tester, strings.ackTierPeersTab);
         final peers = find.byType(tier.LocalNodePeersTab);
         await _wait(tester, peers);
         final oldClient = tester.widget<tier.LocalNodePeersTab>(peers).client;
@@ -643,8 +924,14 @@ void main() {
       Future<void> show(bool visible) => tester.pumpWidget(
         _meshWorkspace(AckTierPage(api: api, visible: visible), dark: true),
       );
+      int logRequests() =>
+          fixture.calls.where((c) => c.path.endsWith('/logs')).length;
       try {
         await show(true);
+        await _wait(tester, find.textContaining('fixture acktier log line'));
+        expect(find.byType(tier.LocalNodeOverview), findsOneWidget);
+        final initialLogs = logRequests();
+        await _tab(tester, strings.ackTierPeersTab);
         await _wait(tester, find.byType(tier.LocalNodePeersTab));
         _expectNoExit();
         final client = tester
@@ -662,7 +949,7 @@ void main() {
           client.ping('fixture-peer'),
           throwsA(isA<tier.AppFailure>()),
         );
-        expect(fixture.calls.where((c) => c.path.endsWith('/logs')), isEmpty);
+        expect(logRequests(), initialLogs);
         fixture.authorized = true;
         await _action(tester, strings.refresh);
         await _wait(tester, find.byType(tier.LocalNodePeersTab));
@@ -672,8 +959,6 @@ void main() {
         await _tab(tester, strings.ackTierLogsTab);
         await _wait(tester, find.text('fixture acktier log line'));
         await _tap(tester, find.text('暂停'));
-        int logRequests() =>
-            fixture.calls.where((c) => c.path.endsWith('/logs')).length;
         final beforePause = logRequests();
         fixture.logs += '\n2026-01-02T10:04:00Z [INFO] while paused';
         await tester.pump(const Duration(seconds: 5));
@@ -715,9 +1000,18 @@ class _Fixture {
   static const _policy = '$_center/policy';
   static const version = '18446744073709551615';
   static const revision = '2026-11-27T02:34:56.123456789Z';
+  static const updatedRevision = '2026-11-27T02:35:00.123456789Z';
   static const _expiration = '2099-01-02T03:04:05Z';
+  static const _policyPrefix =
+      '{"members":[{"id":$version,"nodeKey":"fixture-member-key","name":"Fixture device"}],"acl":';
   static const policySource =
-      '{"members":[{"id":$version,"nodeKey":"fixture-member-key","name":"Fixture device"}],"acl":{"acls":[]}}';
+      '$_policyPrefix'
+      '{"hosts":{"nas":"192.0.2.20","dns":"192.0.2.53"},"groups":{"group:ops":["Fixture device"]},"acls":['
+      '{"action":"accept","proto":"tcp","src":["group:ops"],"dst":["nas:443"]},'
+      '{"action":"drop","proto":"udp","src":["*"],"dst":["*:5353"]},'
+      '{"action":"accept","proto":"icmp","src":["*"],"dst":["*:*"]}]}}';
+  String? savedAcl;
+  bool aclConflict = false;
   static const signedSource =
       '{"payload":"Zml4dHVyZS1wYXlsb2Fk", "signature":"Zml4dHVyZS1zaWc="}';
   static const privateError = 'fixture raw diagnostic must be hidden';
@@ -730,6 +1024,8 @@ class _Fixture {
   bool awaitingApproval = false;
   bool joinPending = false;
   bool published = false;
+  bool hasDraft = true;
+  bool sourceAvailable = false;
   String? keyLabel;
   bool keyRevoked = false;
   String meshState = 'stopped';
@@ -821,7 +1117,12 @@ class _Fixture {
             'state': 'Running',
             'networkAuthorized': authorized,
             'selfName': 'desktop-node',
+            'selfNodeKey': 'short-id',
+            'selfNodePublicKey': 'ab' * 32,
             'ipv4': '10.77.0.1',
+            'gatewayProxiedPkts': 12345,
+            'aclDroppedIn': 12,
+            'aclDroppedOut': 5,
             'tunName': 'acktier',
             'exitNode': '10.77.0.3',
             'selfIsExitNode': true,
@@ -965,11 +1266,31 @@ class _Fixture {
       ],
       ('POST', '$_center/keys') => _createKey(body),
       ('DELETE', '$_center/keys/join-key') => {'success': keyRevoked = true},
-      ('GET', '$_policy/active') => {'hasActive': false},
-      ('GET', '$_policy/drafts') => [_draftInfo],
+      ('GET', '$_policy/active') => {
+        'hasActive': published,
+        if (published) ...{
+          'authorization': {'version': version, 'expiresAt': _expiration},
+          'policySourceAvailable': sourceAvailable,
+          'policy': jsonDecode(policySource),
+          'rules': [
+            {
+              'action': 'accept',
+              'proto': 'tcp',
+              'src': ['0.0.0.0/0（全部）'],
+              'dst': ['192.0.2.20/32'],
+              'ports': '8443',
+            },
+          ],
+        },
+      },
+      ('GET', '$_policy/drafts') => [if (hasDraft) _draftInfo],
       ('POST', '$_policy/drafts') ||
       ('GET', '$_policy/drafts/draft') ||
       ('POST', '$_policy/drafts/draft/members') => _draft(),
+      ('POST', '$_policy/drafts/draft/acl') =>
+        aclConflict
+            ? _error(response, HttpStatus.conflict, 'draft_changed')
+            : _saveAcl(body),
       ('PUT', '$_policy/drafts/draft') => _error(
         response,
         HttpStatus.conflict,
@@ -1105,11 +1426,23 @@ class _Fixture {
     'updatedAt': revision,
   };
 
-  Map<String, Object?> _draft() => {
-    'draft': {..._draftInfo, 'policy': jsonDecode(policySource)},
-    'policyJSON': policySource,
-    'analysis': {'valid': true, 'baseStale': false},
-  };
+  Map<String, Object?> _saveAcl(String body) {
+    savedAcl = body;
+    return _draft();
+  }
+
+  Map<String, Object?> _draft() {
+    final source = savedAcl == null ? policySource : '$_policyPrefix$savedAcl}';
+    return {
+      'draft': {
+        ..._draftInfo,
+        if (savedAcl != null) 'updatedAt': updatedRevision,
+        'policy': jsonDecode(source),
+      },
+      'policyJSON': source,
+      'analysis': {'valid': true, 'baseStale': false},
+    };
+  }
 
   Map<String, Object?> _error(HttpResponse response, int status, String code) {
     response.statusCode = status;
@@ -1148,6 +1481,41 @@ void _expectNoExit() {
 
 Future<void> _tab(WidgetTester tester, String label) =>
     _tap(tester, find.widgetWithText(cockpit.Tab, label));
+
+Future<void> _policyTab(WidgetTester tester, String label) => _tap(
+  tester,
+  find.descendant(
+    of: find.byKey(const ValueKey('acktier-policy-tabs')),
+    matching: find.byWidgetPredicate(
+      (w) => w is cockpit.Tab && w.text!.startsWith(label),
+    ),
+  ),
+);
+
+String? _selectedTab(WidgetTester tester) {
+  final bar = tester.widget<cockpit.TabBar>(
+    find.byKey(const ValueKey('acktier-tabs')),
+  );
+  return (bar.tabs[bar.controller!.index] as cockpit.Tab).text;
+}
+
+Future<void> _refreshCenterList(WidgetTester tester) => _tap(
+  tester,
+  find.descendant(
+    of: find
+        .ancestor(
+          of: find.byKey(const ValueKey('acktier-policy-tabs')),
+          matching: find.byType(Card),
+        )
+        .first,
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is AckwrapActionButton &&
+          widget.label == strings.refresh &&
+          widget.onPressed != null,
+    ),
+  ),
+);
 
 Future<void> _cockpitInput(
   WidgetTester tester,

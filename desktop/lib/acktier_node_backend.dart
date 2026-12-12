@@ -28,27 +28,6 @@ class AckwrapNodeBackend extends tier.LocalNodeBackend {
     _mesh = null;
   }
 
-  // The SDK infers badges and actions from default routes even when the exit
-  // capability is absent. Filter only the view, never a signed policy document.
-  static tier.Json _nodeView(tier.Json node) => {
-    for (final entry in node.entries)
-      if (!entry.key.toLowerCase().contains('exit') &&
-          !const {
-            'serverUrl',
-            'allowLanAccess',
-            'blockDirectBypass',
-          }.contains(entry.key))
-        entry.key: switch (entry.key) {
-          'approvedRoutes' ||
-          'allowedIPs' ||
-          'routes' ||
-          'selfRoutes' ||
-          'advertisedRoutes' => _subnets(entry.value),
-          'peers' => _objects(entry.value).map(_nodeView).toList(),
-          _ => entry.value,
-        },
-  };
-
   // The SDK pages must see the same revision of the peer list and mesh.
   Future<void> refresh({required bool Function() current}) async {
     final data = _object(
@@ -66,10 +45,9 @@ class AckwrapNodeBackend extends tier.LocalNodeBackend {
     final mesh = data['mesh'];
     // mesh.routes contains computed paths, not advertised CIDRs.
     _mesh = mesh == null ? null : _object(mesh);
-    _status = {
-      ..._nodeView(raw),
-      if (hostname.isNotEmpty) 'selfName': hostname,
-    };
+    // The embedded pages hide exit information without rewriting peer data.
+    _status = {...raw, if (hostname.isNotEmpty) 'selfName': hostname}
+      ..remove('serverUrl');
   }
 
   @override

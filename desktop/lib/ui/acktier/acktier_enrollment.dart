@@ -25,15 +25,10 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
   final _content = TextEditingController();
   bool _useContent = false;
   String? _pasteError;
-  bool _pasting = false;
-  bool _obscure = true;
 
-  Future<void> _paste() async {
-    setState(() => _pasting = true);
+  Future<void> _paste(String raw) async {
     try {
-      final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-      if (!mounted) return;
-      final input = tier.parseSmartJoinInput(clipboard?.text ?? '');
+      final input = tier.parseSmartJoinInput(raw);
       if (input.isEmpty) {
         _pasteError = strings.ackTierInvalidInvite;
         return;
@@ -63,10 +58,8 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
       }
     } on ApiException catch (error) {
       _pasteError = error.message;
-    } on PlatformException {
-      if (mounted) _pasteError = strings.clipboardUnavailable;
     } finally {
-      if (mounted) setState(() => _pasting = false);
+      setState(() {});
     }
   }
 
@@ -88,7 +81,6 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
           ? strings.ackTierSubmitJoinRequest
           : strings.ackTierStart,
       active: widget.active,
-      canSubmit: !_pasting,
       content: (saving) => Column(
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,45 +91,17 @@ class _AckTierStartDialogState extends State<_AckTierStartDialog> {
             enabled: !saving,
             hint: 'https://mesh.example.com',
           ),
-          // The standalone enrollment widget promises automatic startup after
-          // approval. Ackwrap requires an explicit retry, and supports a path
-          // on a remote backend as well as the public trust document.
           cockpit.Material(
             type: cockpit.MaterialType.transparency,
-            child: tier.CockpitField(
-              label: strings.ackTierOptionalKey,
+            child: tier.LocalNodeEnrollmentCodeField(
               controller: _key,
-              enabled: !saving && !_pasting,
-              obscureText: _obscure,
-              autocorrect: false,
-              enableSuggestions: false,
-              errorText: _pasteError,
-              suffixIcon: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: strings.paste,
-                    onPressed: saving || _pasting ? null : _paste,
-                    icon: const Icon(Icons.content_paste_rounded, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: _obscure
-                        ? strings.showPassword
-                        : strings.hidePassword,
-                    onPressed: saving
-                        ? null
-                        : () => setState(() => _obscure = !_obscure),
-                    icon: Icon(
-                      _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
+              enabled: !saving,
+              helperText: strings.ackTierApprovalHint,
+              onSmartPaste: _paste,
             ),
           ),
+          if (_pasteError case final error?)
+            AckwrapNotice(message: error, isError: true),
           if (value.text.trim().isEmpty) Text(strings.ackTierKeylessTrustHint),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

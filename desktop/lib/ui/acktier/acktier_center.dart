@@ -1,26 +1,17 @@
 part of 'acktier_page.dart';
 
-enum _AckTierCenterView {
-  devices,
-  requests,
-  policy,
-  keys,
-  publication;
-
-  String get label => switch (this) {
-    devices => strings.ackTierDevices,
-    requests => strings.ackTierRequests,
-    policy => strings.ackTierPolicy,
-    keys => strings.ackTierKeys,
-    publication => strings.ackTierPublication,
-  };
-}
-
 class _AckTierCenterPanel extends StatefulWidget {
-  const _AckTierCenterPanel(this.api, this.files);
+  const _AckTierCenterPanel({
+    required this.api,
+    required this.files,
+    required this.status,
+    required this.refreshRevision,
+  });
 
   final AckTierApi api;
   final AckTierFiles files;
+  final tier.Json? status;
+  final int refreshRevision;
 
   @override
   State<_AckTierCenterPanel> createState() => _AckTierCenterPanelState();
@@ -28,17 +19,18 @@ class _AckTierCenterPanel extends StatefulWidget {
 
 class _AckTierCenterPanelState extends State<_AckTierCenterPanel> {
   late Future<List<AckTierDevice>?> _devices = widget.api.devices();
-  _AckTierCenterView _view = _AckTierCenterView.devices;
-  AckTierJoinRequest? _pendingRequest;
 
-  void _refresh() => setState(() => _devices = widget.api.devices());
-
-  void _choose(_AckTierCenterView view) => setState(() => _view = view);
-
-  void _useRequest(AckTierJoinRequest request) => setState(() {
-    _pendingRequest = request;
-    _view = _AckTierCenterView.policy;
+  void _refresh() => setState(() {
+    _devices = widget.api.devices();
   });
+
+  @override
+  void didUpdateWidget(_AckTierCenterPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshRevision != widget.refreshRevision) {
+      _devices = widget.api.devices();
+    }
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<AckTierDevice>?>(
@@ -46,61 +38,34 @@ class _AckTierCenterPanelState extends State<_AckTierCenterPanel> {
     builder: (context, snapshot) {
       final loading = snapshot.connectionState != ConnectionState.done;
       final devices = snapshot.data;
-      return AdvancedToolSection(
-        title: strings.ackTierCenter,
-        description: strings.ackTierCenterDescription,
-        actions: [
-          AckwrapActionButton(
-            label: strings.ackTierRefreshCenter,
-            icon: Icons.refresh_rounded,
-            onPressed: loading ? null : _refresh,
+      if (devices != null) {
+        return _AckTierPolicyPanel(
+          center: widget.api,
+          files: widget.files,
+          devices: devices,
+          status: widget.status,
+          onPublished: _refresh,
+        );
+      }
+      return AdvancedToolScroll(
+        children: [
+          AdvancedToolSection(
+            title: strings.ackTierPolicy,
+            description: strings.ackTierCenterDescription,
+            actions: [
+              AckwrapActionButton(
+                label: strings.ackTierRefreshCenter,
+                icon: Icons.refresh_rounded,
+                onPressed: loading ? null : _refresh,
+              ),
+            ],
+            child: loading
+                ? const LinearProgressIndicator()
+                : snapshot.hasError
+                ? _ackTierError(snapshot.error)
+                : Text(strings.ackTierCenterUnconfigured),
           ),
         ],
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            if (loading) const LinearProgressIndicator(),
-            if (snapshot.hasError)
-              _ackTierError(snapshot.error)
-            else if (devices == null && !loading)
-              Text(strings.ackTierCenterUnconfigured)
-            else if (devices != null) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final view in _AckTierCenterView.values)
-                    ChoiceChip(
-                      label: Text(view.label),
-                      selected: _view == view,
-                      onSelected: (_) => _choose(view),
-                    ),
-                ],
-              ),
-              switch (_view) {
-                _AckTierCenterView.devices => _AckTierDeviceList(devices),
-                _AckTierCenterView.requests => _AckTierRequestsPanel(
-                  widget.api,
-                  onAdd: _useRequest,
-                ),
-                _AckTierCenterView.policy => _AckTierPolicyPanel(
-                  api: widget.api.policy,
-                  files: widget.files,
-                  request: _pendingRequest,
-                  onClearRequest: () => setState(() => _pendingRequest = null),
-                  onPublication: () => _choose(_AckTierCenterView.publication),
-                ),
-                _AckTierCenterView.keys => _AckTierKeysPanel(widget.api),
-                _AckTierCenterView.publication => _AckTierPublicationPanel(
-                  api: widget.api.policy,
-                  files: widget.files,
-                  onPublished: _refresh,
-                ),
-              },
-            ],
-          ],
-        ),
       );
     },
   );
@@ -151,10 +116,15 @@ class _AckTierDeviceList extends StatelessWidget {
 }
 
 class _AckTierRequestsPanel extends StatefulWidget {
-  const _AckTierRequestsPanel(this.api, {required this.onAdd});
+  const _AckTierRequestsPanel(
+    this.api, {
+    required this.onAdd,
+    required this.included,
+  });
 
   final AckTierApi api;
-  final ValueChanged<AckTierJoinRequest> onAdd;
+  final ValueChanged<AckTierJoinRequest>? onAdd;
+  final Set<String> included;
 
   @override
   State<_AckTierRequestsPanel> createState() => _AckTierRequestsPanelState();
@@ -162,6 +132,10 @@ class _AckTierRequestsPanel extends StatefulWidget {
 
 class _AckTierRequestsPanelState extends State<_AckTierRequestsPanel> {
   late Future<List<AckTierJoinRequest>> _requests = widget.api.requests();
+
+  void _refresh() => setState(() {
+    _requests = widget.api.requests();
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<AckTierJoinRequest>>(
@@ -181,9 +155,7 @@ class _AckTierRequestsPanelState extends State<_AckTierRequestsPanel> {
               AckwrapActionButton(
                 label: strings.refresh,
                 icon: Icons.refresh_rounded,
-                onPressed: loading
-                    ? null
-                    : () => setState(() => _requests = widget.api.requests()),
+                onPressed: loading ? null : _refresh,
               ),
             ],
           ),
@@ -206,10 +178,15 @@ class _AckTierRequestsPanelState extends State<_AckTierRequestsPanel> {
                   '${strings.ackTierLastSeen}: ${_ackTierTime(context, request.lastSeen)}',
               ],
               actions: [
-                AckwrapActionButton(
-                  label: strings.ackTierUseRequest,
-                  onPressed: loading ? null : () => widget.onAdd(request),
-                ),
+                if (widget.included.contains(request.nodeKey))
+                  Text(strings.ackTierRequestIncluded)
+                else
+                  AckwrapActionButton(
+                    label: strings.ackTierUseRequest,
+                    onPressed: loading || widget.onAdd == null
+                        ? null
+                        : () => widget.onAdd!(request),
+                  ),
               ],
             ),
         ],

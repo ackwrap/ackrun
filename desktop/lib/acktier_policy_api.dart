@@ -232,14 +232,8 @@ class AckTierPolicyApi {
         data.keys.any((key) => !allowed.contains(key))) {
       throw invalid;
     }
-    if (data['members'] case final List<Object?> members) {
-      for (final member in members) {
-        if (member case {'routes': final List<Object?> routes}) {
-          if (routes.whereType<String>().any(_isDefaultRoute)) {
-            throw ApiException(strings.ackTierSubnetOnly);
-          }
-        }
-      }
+    if (AckTierPolicySource._(data).hasHiddenSettings) {
+      throw ApiException(strings.ackTierSubnetOnly);
     }
     // Inspect the shape, but never re-encode the policy. A member uint64 can
     // exceed even the native Dart int range and decode as a rounded double.

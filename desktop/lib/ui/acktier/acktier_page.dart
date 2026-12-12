@@ -24,6 +24,7 @@ part 'acktier_local_workbench.dart';
 part 'acktier_members.dart';
 part 'acktier_policy.dart';
 part 'acktier_policy_editor.dart';
+part 'acktier_policy_metrics.dart';
 part 'acktier_publication.dart';
 part 'acktier_review.dart';
 part 'acktier_rules.dart';

@@ -1,20 +1,20 @@
 part of 'acktier_page.dart';
 
 enum _MeshTab {
-  peers,
   overview,
+  peers,
+  policy,
   diagnostics,
   config,
-  logs,
-  center;
+  logs;
 
   String get label => switch (this) {
-    peers => strings.ackTierPeersTab,
     overview => strings.ackTierOverviewTab,
+    peers => strings.ackTierPeersTab,
+    policy => strings.ackTierPolicy,
     diagnostics => strings.ackTierDiagnosticsTab,
     config => strings.ackTierConfigTab,
     logs => strings.ackTierLogsTab,
-    center => strings.ackTierCenter,
   };
 }
 
@@ -66,14 +66,15 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
   late final _node = AckwrapNodeBackend(widget.api);
   final _telemetry = tier.NodeTelemetryBuffer();
   final _logWindow = _AckTierLogWindow();
-  final _visited = <_MeshTab>{_MeshTab.peers};
-  _MeshTab _tab = _MeshTab.peers;
+  final _visited = {_MeshTab.values.first};
+  _MeshTab _tab = _MeshTab.values.first;
   AckTierStatus? _status;
   Object? _loadError;
   Object? _actionError;
   Timer? _poll;
   int _generation = 0;
   int _enrollment = 0;
+  int _policyRefresh = 0;
   bool _readingLogs = false;
   Object? _logError;
   bool _reading = false;
@@ -229,8 +230,8 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     }
   }
 
-  Future<AckTierStatus?> _start() async {
-    if (_lastUrl.isEmpty) {
+  Future<AckTierStatus?> _start([String? url]) async {
+    if (url == null && _lastUrl.isEmpty) {
       try {
         _lastUrl = (await widget.api.preferences()).serverUrl;
       } on ApiException {
@@ -243,8 +244,8 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
       (_) => _AckTierStartDialog(
         active: () => mounted,
         files: widget.files,
-        initialUrl: _lastUrl,
-        initialTrustPath: _lastTrustPath,
+        initialUrl: url ?? _lastUrl,
+        initialTrustPath: url == null || url == _lastUrl ? _lastTrustPath : '',
         start: (url, key, path, content) async {
           _lastUrl = url;
           _lastTrustPath = path;
@@ -293,6 +294,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
 
   @override
   Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
     final status = _status;
     final state = status?.state;
     final pending = status?.awaitingAuthorization == true;
@@ -318,6 +320,10 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     final insets =
         WorkspacePageInsets.maybeOf(context) ??
         WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width);
+    final tabRadius = BorderRadius.circular(t.radiusNav);
+    final tabStyle = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(fontSize: 13);
+    final address = _node.nodeStatus?['ipv4'];
     return Column(
       key: const ValueKey('acktier-page'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -328,62 +334,87 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              tier.CockpitToolbar(
-                leading: Wrap(
-                  spacing: 10,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      strings.ackTierLocal,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    tier.CockpitStatusPill(
-                      label: label,
-                      dot: true,
-                      tone: authorized
-                          ? tier.PillTone.ok
-                          : tier.PillTone.neutral,
-                    ),
-                    if (mode.isNotEmpty) Text(mode),
-                    if (status != null && status.interfaceName.isNotEmpty)
-                      SelectableText(status.interfaceName),
-                  ],
-                ),
-                trailing: [
-                  AckwrapActionButton(
-                    label: strings.refresh,
-                    icon: Icons.refresh_rounded,
-                    onPressed: disabled
-                        ? null
-                        : () {
-                            setState(() => _actionError = null);
-                            _refresh();
-                          },
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
                   ),
-                  if (running)
-                    AckwrapActionButton(
-                      label: strings.ackTierRestart,
-                      icon: Icons.restart_alt_rounded,
-                      onPressed: disabled
-                          ? null
-                          : () => _run(widget.api.restart),
+                  child: tier.CockpitToolbar(
+                    leading: cockpit.TabBar(
+                      key: const ValueKey('acktier-tabs'),
+                      controller: _tabs,
+                      isScrollable: true,
+                      tabAlignment: cockpit.TabAlignment.start,
+                      dividerHeight: 0,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      labelColor: t.accent,
+                      unselectedLabelColor: t.secondary,
+                      labelStyle: tabStyle?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      unselectedLabelStyle: tabStyle,
+                      indicatorSize: cockpit.TabBarIndicatorSize.tab,
+                      indicator: BoxDecoration(
+                        color: t.accentWash,
+                        borderRadius: tabRadius,
+                      ),
+                      splashBorderRadius: tabRadius,
+                      tabs: [
+                        for (final tab in _MeshTab.values)
+                          cockpit.Tab(
+                            height: t.controlHeight(32),
+                            text: tab.label,
+                          ),
+                      ],
                     ),
-                  if (running || state == AckTierState.error)
-                    AckwrapActionButton(
-                      label: strings.ackTierStop,
-                      icon: Icons.stop_rounded,
-                      onPressed: disabled ? null : () => _run(widget.api.stop),
-                    ),
-                  if (state == AckTierState.stopped ||
-                      state == AckTierState.error)
-                    AckwrapActionButton(
-                      label: strings.ackTierStart,
-                      icon: Icons.play_arrow_rounded,
-                      variant: AckwrapButtonVariant.primary,
-                      onPressed: disabled ? null : () => _run(_start),
-                    ),
-                ],
+                    trailing: [
+                      tier.CockpitStatusPill(
+                        label: label,
+                        dot: true,
+                        compact: true,
+                        tone: authorized
+                            ? tier.PillTone.ok
+                            : tier.PillTone.neutral,
+                      ),
+                      if (mode.isNotEmpty) Text(mode),
+                      if (status != null && status.interfaceName.isNotEmpty)
+                        SelectableText(status.interfaceName),
+                      if (address is String && address.isNotEmpty)
+                        SelectableText(address),
+                      AckwrapActionButton(
+                        label: strings.refresh,
+                        icon: Icons.refresh_rounded,
+                        onPressed: disabled
+                            ? null
+                            : () {
+                                setState(() {
+                                  _actionError = null;
+                                  if (_tab == _MeshTab.policy) _policyRefresh++;
+                                });
+                                _refresh();
+                              },
+                      ),
+                      if (running || state == AckTierState.error)
+                        AckwrapActionButton(
+                          label: strings.ackTierStop,
+                          icon: Icons.stop_rounded,
+                          onPressed: disabled
+                              ? null
+                              : () => _run(widget.api.stop),
+                        ),
+                      if (state == AckTierState.stopped ||
+                          state == AckTierState.error)
+                        AckwrapActionButton(
+                          label: strings.ackTierStart,
+                          icon: Icons.play_arrow_rounded,
+                          variant: AckwrapButtonVariant.primary,
+                          onPressed: disabled ? null : () => _run(_start),
+                        ),
+                    ],
+                  ),
+                ),
               ),
               if (_busy || (_reading && status == null))
                 const LinearProgressIndicator(),
@@ -398,31 +429,28 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
                 )
               else if (state == AckTierState.unsupported)
                 Text(strings.ackTierUnsupported),
-              tier.CockpitTabStrip(
-                controller: _tabs,
-                tabs: [
-                  for (final tab in _MeshTab.values)
-                    cockpit.Tab(text: tab.label),
-                ],
-              ),
             ],
           ),
         ),
         Expanded(
-          child: IndexedStack(
-            key: ValueKey(_enrollment),
-            sizing: StackFit.expand,
-            index: _tab.index,
-            children: [
-              for (final tab in _MeshTab.values)
-                if (_visited.contains(tab))
-                  TickerMode(
-                    enabled: _tab == tab && widget.visible,
-                    child: _page(tab),
-                  )
-                else
-                  const SizedBox.shrink(),
-            ],
+          child: tier.AckTierWorkbenchLayout(
+            maxWidth: double.infinity,
+            padding: insets,
+            child: IndexedStack(
+              key: ValueKey(_enrollment),
+              sizing: StackFit.expand,
+              index: _tab.index,
+              children: [
+                for (final tab in _MeshTab.values)
+                  if (_visited.contains(tab))
+                    TickerMode(
+                      enabled: _tab == tab && widget.visible,
+                      child: _page(tab),
+                    )
+                  else
+                    const SizedBox.shrink(),
+              ],
+            ),
           ),
         ),
       ],
@@ -430,9 +458,12 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
   }
 
   Widget _page(_MeshTab tab) {
-    if (tab == _MeshTab.center) {
-      return AdvancedToolScroll(
-        children: [_AckTierCenterPanel(widget.api, widget.files)],
+    if (tab == _MeshTab.policy) {
+      return _AckTierCenterPanel(
+        api: widget.api,
+        files: widget.files,
+        status: _node.nodeStatus,
+        refreshRevision: widget.refreshRevision + _policyRefresh,
       );
     }
     if (_status?.state == AckTierState.unsupported) {
@@ -443,8 +474,20 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
         api: widget.api,
         files: widget.files,
         status: _node.nodeStatus,
+        runtime: _status,
         busy: _busy || !widget.visible,
+        onJoin: switch (_status?.state) {
+          AckTierState.stopped ||
+          AckTierState.error => (url) => _run(() => _start(url)),
+          _ => null,
+        },
+        onRestart: switch (_status?.state) {
+          AckTierState.running ||
+          AckTierState.reconnecting => () => _run(widget.api.restart),
+          _ => null,
+        },
         onSaved: (url) {
+          if (url != _lastUrl) _lastTrustPath = '';
           _lastUrl = url;
           _refresh();
         },
@@ -501,7 +544,9 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
         client: _node,
         status: status,
         mesh: _node.meshStatus,
+        showExitInfo: false,
         capabilities: AckwrapNodeBackend.capabilities,
+        onManageNetwork: () => _tabs.animateTo(_MeshTab.policy.index),
         onRefresh: _refresh,
       );
     }
@@ -511,11 +556,12 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
           status: status,
           apiUrl: 'Ackwrap',
           busy: _busy,
-          showExitControls: false,
+          showExitInfo: false,
           onRefresh: _refresh,
           onPing: _node.ping,
           onOpenLogs: () => _tabs.animateTo(_MeshTab.logs.index),
           onOpenConfig: () => _tabs.animateTo(_MeshTab.config.index),
+          onOpenPolicy: () => _tabs.animateTo(_MeshTab.policy.index),
           onOpenDiagnostics: (target) {
             _target = target;
             _tabs.animateTo(_MeshTab.diagnostics.index);
