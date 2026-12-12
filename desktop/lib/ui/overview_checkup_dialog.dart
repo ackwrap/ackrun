@@ -20,8 +20,12 @@ class _NetworkCheckupDialog extends StatefulWidget {
 }
 
 class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
+  static const _hostRequestTimeout = Duration(seconds: 15);
+
   var _loading = false;
   var _runId = 0;
+  Timer? _hostTimeout;
+  Completer<Object?>? _pendingHost;
   String? _hostError;
   Map<String, Object?>? _hostData;
   String? _clientIPv4;
@@ -34,9 +38,38 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     unawaited(_runCheckup());
   }
 
+  void _cancelPendingHost() {
+    _hostTimeout?.cancel();
+    _hostTimeout = null;
+    final pending = _pendingHost;
+    _pendingHost = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(null);
+    }
+  }
+
+  @override
+  void dispose() {
+    ++_runId;
+    _cancelPendingHost();
+    super.dispose();
+  }
+
+  bool _isTimeoutError(Object err) => switch (err) {
+    TimeoutException() => true,
+    ApiException(statusCode: 408 || 504) => true,
+    ApiException(:final message) =>
+      message == strings.ackwrapApiRequestsTimeout ||
+          message.toLowerCase().contains('timed out') ||
+          message.toLowerCase().contains('timeout') ||
+          message.contains('超时'),
+    _ => false,
+  };
+
   Future<void> _runCheckup() async {
     final request = widget.session.workspaceRequest;
     if (request == null) return;
+    _cancelPendingHost();
     final runId = ++_runId;
     setState(() {
       _loading = true;
@@ -48,11 +81,30 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     });
 
     final hostFuture = () async {
-      try {
-        final raw = await request(
+      final completer = Completer<Object?>();
+      _pendingHost = completer;
+      _hostTimeout = Timer(_hostRequestTimeout, () {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            TimeoutException('network checkup timed out', _hostRequestTimeout),
+          );
+        }
+      });
+      unawaited(
+        request(
           ManagementRoute.postRuntimeNetworkCheckup.method,
           ManagementRoute.postRuntimeNetworkCheckup.bind(const {}),
-        );
+        ).then(
+          (value) {
+            if (!completer.isCompleted) completer.complete(value);
+          },
+          onError: (Object err, StackTrace st) {
+            if (!completer.isCompleted) completer.completeError(err, st);
+          },
+        ),
+      );
+      try {
+        final raw = await completer.future;
         if (!mounted || runId != _runId) return;
         final data = _asMap(raw);
         if (data['egress'] is! Map || data['core_running'] is! bool) {
@@ -67,10 +119,17 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
             ApiException(statusCode: 401 || 403) =>
               strings.accessDeniedCheckTotokenInConnection,
             ApiException(statusCode: 409) => strings.networkCheckupCoreChanged,
-            TimeoutException() => strings.backendDetectionTimedOutTryAgain,
+            _ when _isTimeoutError(err) =>
+              strings.backendDetectionTimedOutTryAgain,
             _ => strings.networkCheckupRequestFailed,
           };
         });
+      } finally {
+        if (identical(_pendingHost, completer)) {
+          _hostTimeout?.cancel();
+          _hostTimeout = null;
+          _pendingHost = null;
+        }
       }
     }();
 
@@ -117,6 +176,29 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     return value is String ? value : '';
   }
 
+  bool get _ipv4Mismatch {
+    final data = _hostData;
+    if (data == null || data['core_running'] != true) return false;
+    final egress = _asMap(data['egress']);
+    if (egress['available'] != true) return false;
+    final hostV4 = _str(egress, 'ipv4');
+    final clientV4 = _clientIPv4 ?? '';
+    return hostV4.isNotEmpty && clientV4.isNotEmpty && hostV4 != clientV4;
+  }
+
+  bool get _ipv6Mismatch {
+    final data = _hostData;
+    if (data == null || data['core_running'] != true) return false;
+    final egress = _asMap(data['egress']);
+    if (egress['available'] != true) return false;
+    final hostV6 = _str(egress, 'ipv6');
+    final clientV6 = _clientIPv6 ?? '';
+    if (clientV6.isEmpty) return false;
+    if (hostV6.isNotEmpty) return hostV6 != clientV6;
+    // IPv4-only proxy while client exposes a public IPv6 indicates an IPv6 leak.
+    return _str(data, 'probe_path') == 'core_default';
+  }
+
   (Color, IconData, String) _verdict(BuildContext context) {
     final t = AckwrapTokens.of(context);
     if (_loading) {
@@ -153,14 +235,14 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     final directV4 = _str(direct, 'ipv4');
     final egressCountry = _str(egress, 'country').toUpperCase();
 
-    if (hostV4.isNotEmpty && clientV4.isNotEmpty && hostV4 != clientV4) {
+    if (_ipv4Mismatch) {
       return (
         t.error,
         Icons.gpp_bad_outlined,
         strings.networkCheckupVerdictMismatch,
       );
     }
-    if (hostV6.isNotEmpty && clientV6.isNotEmpty && hostV6 != clientV6) {
+    if (_ipv6Mismatch) {
       return (
         t.warning,
         Icons.warning_amber_rounded,
@@ -212,7 +294,7 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     );
   }
 
-  Widget _kvRow(String label, String value) => Padding(
+  Widget _kvRow(String label, String value, {Color? valueColor}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(
       children: [
@@ -231,7 +313,11 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
             value.isEmpty ? strings.networkCheckupNotDetected : value,
             textAlign: TextAlign.end,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+            ),
           ),
         ),
       ],
@@ -507,8 +593,16 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 6),
-          _kvRow('IPv4', _clientIPv4 ?? ''),
-          _kvRow('IPv6', _clientIPv6 ?? ''),
+          _kvRow(
+            'IPv4',
+            _clientIPv4 ?? '',
+            valueColor: _ipv4Mismatch ? t.error : null,
+          ),
+          _kvRow(
+            'IPv6',
+            _clientIPv6 ?? '',
+            valueColor: _ipv6Mismatch ? t.warning : null,
+          ),
           if ((_clientSummary ?? '').isNotEmpty) _kvRow('Geo', _clientSummary!),
         ],
       ),

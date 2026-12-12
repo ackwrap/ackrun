@@ -280,6 +280,28 @@ void main() {
     });
   });
 
+  testWidgets('checkup flags IPv4-only proxy IPv6 leak and timeout errors', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      fixture.hostIPv6 = '';
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      expect(find.text('2001:db8::24'), findsOneWidget);
+
+      fixture.checkupTimedOut = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '后端检测超时，请稍后重试。');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
+
   testWidgets(
     'Traffic insights shows rule evidence and retries applying without recreating the rule',
     (tester) async {
@@ -403,6 +425,7 @@ Future<void> _withDashboard(
     await tester.runAsync(() async {
       await server.close(force: true);
     });
+    await tester.pump(const Duration(seconds: 7));
   }
 }
 
@@ -447,6 +470,7 @@ class _DashboardFixture {
   var hostIPv6 = '2001:db8::24';
   bool dnsFailed = false;
   bool checkupFailed = false;
+  bool checkupTimedOut = false;
   bool geoUnavailable = false;
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
@@ -534,6 +558,12 @@ class _DashboardFixture {
           'architecture': 'amd64',
         });
       case 'POST runtime/network-checkup':
+        if (checkupTimedOut) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 504);
+          return;
+        }
         if (checkupFailed) {
           await _json(request, {
             'error': {'message': _private},

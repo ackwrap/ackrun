@@ -4,14 +4,71 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ackwrap/ackrun/internal/store"
 )
+
+func startLocalConnectProxy(t *testing.T, hits *atomic.Int32) int {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			http.Error(w, "CONNECT required", http.StatusBadRequest)
+			return
+		}
+		if hits != nil {
+			hits.Add(1)
+		}
+		upstream, err := net.DialTimeout("tcp", r.Host, 2*time.Second)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		clientConn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			_ = upstream.Close()
+			return
+		}
+		go func() {
+			defer clientConn.Close()
+			defer upstream.Close()
+			if _, err := rw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+				return
+			}
+			if err := rw.Flush(); err != nil {
+				return
+			}
+			done := make(chan struct{}, 2)
+			go func() {
+				_, _ = io.Copy(upstream, rw.Reader)
+				if tc, ok := upstream.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+				}
+				done <- struct{}{}
+			}()
+			go func() {
+				_, _ = io.Copy(clientConn, upstream)
+				if tc, ok := clientConn.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+				}
+				done <- struct{}{}
+			}()
+			<-done
+			<-done
+		}()
+	}))
+	t.Cleanup(server.Close)
+	return server.Listener.Addr().(*net.TCPAddr).Port
+}
 
 func TestNetworkCheckupDoesNotFallBackDuringShutdown(t *testing.T) {
 	var requests atomic.Int32
@@ -185,14 +242,18 @@ func TestRunNetworkCheckupStagedTargetsDNSLeakAndCoreEgress(t *testing.T) {
 	closedAddr := closedLn.Addr().String()
 	_ = closedLn.Close()
 
-	coreConfig := `{
+	var proxyHits atomic.Int32
+	proxyPort := startLocalConnectProxy(t, &proxyHits)
+
+	coreConfig := fmt.Sprintf(`{
 		"log": {"level": "error"},
 		"outbounds": [
-			{"type": "direct", "tag": "direct-node"},
-			{"type": "selector", "tag": "proxy", "outbounds": ["direct-node"], "default": "direct-node"}
+			{"type": "direct", "tag": "direct"},
+			{"type": "http", "tag": "proxy-node", "server": "127.0.0.1", "server_port": %d},
+			{"type": "selector", "tag": "proxy", "outbounds": ["proxy-node"], "default": "proxy-node"}
 		],
 		"route": {"final": "proxy"}
-	}`
+	}`, proxyPort)
 	sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
 	if _, err := sb.Start(); err != nil {
 		t.Fatalf("start embedded core: %v", err)
@@ -228,8 +289,11 @@ func TestRunNetworkCheckupStagedTargetsDNSLeakAndCoreEgress(t *testing.T) {
 	if !resp.CoreRunning || resp.ProbePath != "core_default" {
 		t.Fatalf("expected running core_default probe path, got running=%v path=%q", resp.CoreRunning, resp.ProbePath)
 	}
-	if !resp.Egress.Available || resp.Egress.IPv4 != "203.0.113.10" || resp.Egress.Country != "JP" || resp.Egress.Colo != "NRT" || resp.Egress.Outbound != "direct-node" {
+	if !resp.Egress.Available || resp.Egress.IPv4 != "203.0.113.10" || resp.Egress.Country != "JP" || resp.Egress.Colo != "NRT" || resp.Egress.Outbound != "proxy-node" {
 		t.Fatalf("unexpected core egress: %+v", resp.Egress)
+	}
+	if proxyHits.Load() == 0 {
+		t.Fatal("expected core checkup traffic to traverse proxy-node")
 	}
 	if resp.DirectEgress == nil || !resp.DirectEgress.Available || resp.DirectEgress.IPv4 != "203.0.113.10" {
 		t.Fatalf("unexpected direct egress: %+v", resp.DirectEgress)
@@ -271,4 +335,156 @@ func TestRunNetworkCheckupStagedTargetsDNSLeakAndCoreEgress(t *testing.T) {
 	if len(tlsResp.Targets) != 1 || tlsResp.Targets[0].State != "failed" || tlsResp.Targets[0].Stage != "tls" {
 		t.Fatalf("expected tls stage failure, got %+v", tlsResp.Targets)
 	}
+}
+
+func TestNetworkCheckupRuleModeSelectsProxyOverGlobalDirectFinal(t *testing.T) {
+	var traceHits atomic.Int32
+	traceServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		traceHits.Add(1)
+		_, _ = w.Write([]byte("ip=203.0.113.20\nloc=US\ncolo=SJC\nwarp=off\n"))
+	}))
+	defer traceServer.Close()
+
+	okServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer okServer.Close()
+
+	var proxyHits atomic.Int32
+	proxyPort := startLocalConnectProxy(t, &proxyHits)
+
+	coreConfig := fmt.Sprintf(`{
+		"log": {"level": "error"},
+		"outbounds": [
+			{"type": "direct", "tag": "direct"},
+			{"type": "http", "tag": "proxy-node", "server": "127.0.0.1", "server_port": %d},
+			{"type": "selector", "tag": "proxy", "outbounds": ["proxy-node"], "default": "proxy-node"},
+			{"type": "selector", "tag": %q, "outbounds": ["direct", "proxy-node"], "default": "direct"}
+		],
+		"route": {"final": %q}
+	}`, proxyPort, SystemGlobalDirectRouteRuleName, SystemGlobalDirectRouteRuleName)
+
+	sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
+	db, err := store.Open(filepath.Join(sb.paths.DataDir, "checkup.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.Start(); err != nil {
+		t.Fatalf("start embedded core: %v", err)
+	}
+	t.Cleanup(func() { _, _ = sb.Shutdown() })
+
+	rt := &RuntimeService{singbox: sb, store: db}
+	resp, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{
+		traceIPv4URL: traceServer.URL,
+		targets:      []checkupTargetSpec{{ID: "ok", Name: "OK", URL: okServer.URL}},
+		tlsConfig:    &tls.Config{InsecureSkipVerify: true},
+	})
+	if err != nil {
+		t.Fatalf("runNetworkCheckup failed: %v", err)
+	}
+	if resp.ProxyMode != "rule" || !resp.CoreRunning || resp.ProbePath != "core_default" {
+		t.Fatalf("expected rule-mode checkup to select core_default proxy, got mode=%q running=%v path=%q", resp.ProxyMode, resp.CoreRunning, resp.ProbePath)
+	}
+	if resp.Egress.Outbound != "proxy-node" || !resp.Egress.Available {
+		t.Fatalf("expected egress via proxy-node, got %+v", resp.Egress)
+	}
+	if resp.DirectEgress == nil || !resp.DirectEgress.Available || resp.DirectEgress.Outbound != "direct" {
+		t.Fatalf("expected direct egress comparison via core direct outbound, got %+v", resp.DirectEgress)
+	}
+	// Primary egress + 1 target traverse proxy-node (2 CONNECTs), while direct
+	// egress hits traceServer directly (traceHits == 2, proxyHits == 2).
+	if proxyHits.Load() != 2 || traceHits.Load() != 2 {
+		t.Fatalf("expected 2 proxy hits (primary egress + target) and 2 trace hits (proxy + direct), got proxy=%d trace=%d", proxyHits.Load(), traceHits.Load())
+	}
+}
+
+func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
+	traceServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ip=198.51.100.7\nloc=CN\ncolo=HKG\nwarp=off\n"))
+	}))
+	defer traceServer.Close()
+
+	t.Run("direct mode ignores proxy selector", func(t *testing.T) {
+		var proxyHits atomic.Int32
+		proxyPort := startLocalConnectProxy(t, &proxyHits)
+		coreConfig := fmt.Sprintf(`{
+			"log": {"level": "error"},
+			"outbounds": [
+				{"type": "direct", "tag": "direct"},
+				{"type": "http", "tag": "proxy-node", "server": "127.0.0.1", "server_port": %d},
+				{"type": "selector", "tag": "proxy", "outbounds": ["proxy-node"], "default": "proxy-node"}
+			],
+			"route": {"final": "direct"}
+		}`, proxyPort)
+		sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
+		db, err := store.Open(filepath.Join(sb.paths.DataDir, "direct.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if err := db.SetProxyMode("direct"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sb.Start(); err != nil {
+			t.Fatalf("start embedded core: %v", err)
+		}
+		t.Cleanup(func() { _, _ = sb.Shutdown() })
+
+		rt := &RuntimeService{singbox: sb, store: db}
+		resp, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{
+			traceIPv4URL: traceServer.URL,
+			tlsConfig:    &tls.Config{InsecureSkipVerify: true},
+		})
+		if err != nil {
+			t.Fatalf("runNetworkCheckup failed: %v", err)
+		}
+		if resp.ProbePath != "direct" || resp.Egress.Outbound != "direct" || resp.DirectEgress != nil {
+			t.Fatalf("direct mode should stay direct without direct_egress comparison: path=%q egress=%+v direct=%+v", resp.ProbePath, resp.Egress, resp.DirectEgress)
+		}
+		if proxyHits.Load() != 0 {
+			t.Fatalf("direct mode must not dial proxy outbound, got %d hits", proxyHits.Load())
+		}
+	})
+
+	t.Run("rule mode without proxy nodes stays direct", func(t *testing.T) {
+		coreConfig := fmt.Sprintf(`{
+			"log": {"level": "error"},
+			"outbounds": [
+				{"type": "direct", "tag": "direct"},
+				{"type": "selector", "tag": "proxy", "outbounds": ["direct"], "default": "direct"},
+				{"type": "selector", "tag": %q, "outbounds": ["direct"], "default": "direct"}
+			],
+			"route": {"final": %q}
+		}`, SystemGlobalDirectRouteRuleName, SystemGlobalDirectRouteRuleName)
+		sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
+		db, err := store.Open(filepath.Join(sb.paths.DataDir, "noproxy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if err := db.SetProxyMode("rule"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sb.Start(); err != nil {
+			t.Fatalf("start embedded core: %v", err)
+		}
+		t.Cleanup(func() { _, _ = sb.Shutdown() })
+
+		rt := &RuntimeService{singbox: sb, store: db}
+		resp, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{
+			traceIPv4URL: traceServer.URL,
+			tlsConfig:    &tls.Config{InsecureSkipVerify: true},
+		})
+		if err != nil {
+			t.Fatalf("runNetworkCheckup failed: %v", err)
+		}
+		if resp.ProbePath != "direct" || resp.Egress.Outbound != "direct" || resp.DirectEgress != nil {
+			t.Fatalf("rule mode with only direct outbounds should report direct path: path=%q egress=%+v direct=%+v", resp.ProbePath, resp.Egress, resp.DirectEgress)
+		}
+	})
 }

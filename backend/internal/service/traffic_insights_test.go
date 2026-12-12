@@ -7,10 +7,14 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/gofrs/uuid/v5"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 )
 
 func TestTrafficInsightsAggregatorDimensionsAndFiltering(t *testing.T) {
@@ -350,5 +354,62 @@ func TestTrafficInsightsEmbeddedIntegration(t *testing.T) {
 	afterReset := svc.TrafficInsights(model.TrafficInsightsQuery{Dimension: model.TrafficDimensionIP})
 	if len(afterReset.Rows) != 0 || afterReset.Summary.TotalConnections != 0 {
 		t.Fatalf("expected empty insights after reset, got %+v", afterReset)
+	}
+}
+
+func TestTrafficInsightsRecorderResetDropsBoundaryClosed(t *testing.T) {
+	recorder := newTrafficInsightsRecorder(nil)
+	recorder.Reset()
+
+	// A connection entering leave() during Reset() before active snapshot has
+	// ClosedAt <= resetAt and is not in baseline; it must be dropped.
+	upBefore := new(atomic.Int64)
+	downBefore := new(atomic.Int64)
+	upBefore.Store(128)
+	downBefore.Store(256)
+	boundaryID, _ := uuid.NewV4()
+	boundaryMeta := &trafficcontrol.TrackerMetadata{
+		ID:           boundaryID,
+		Metadata:     adapter.InboundContext{Domain: "boundary.example.com"},
+		CreatedAt:    recorder.resetAt.Add(-time.Second),
+		ClosedAt:     recorder.resetAt,
+		Upload:       upBefore,
+		Download:     downBefore,
+		Outbound:     "direct",
+		OutboundType: "direct",
+	}
+
+	recorder.mu.Lock()
+	recorder.recordClosedLocked(boundaryMeta)
+	recorder.mu.Unlock()
+
+	if resp := recorder.Query(model.TrafficInsightsQuery{Dimension: model.TrafficDimensionDomain}); resp.Summary.TotalConnections != 0 || len(resp.Rows) != 0 {
+		t.Fatalf("boundary-closed connection leaked past Reset: %+v", resp)
+	}
+
+	// A connection baselined at Reset() that closes later with additional bytes
+	// must only record its post-reset delta.
+	upActive := new(atomic.Int64)
+	downActive := new(atomic.Int64)
+	upActive.Store(150)
+	downActive.Store(340)
+	activeID, _ := uuid.NewV4()
+	recorder.mu.Lock()
+	recorder.baseline[activeID] = trafficBaseline{upload: 100, download: 300}
+	recorder.recordClosedLocked(&trafficcontrol.TrackerMetadata{
+		ID:           activeID,
+		Metadata:     adapter.InboundContext{Domain: "delta.example.com"},
+		CreatedAt:    recorder.resetAt.Add(-time.Second),
+		ClosedAt:     recorder.resetAt.Add(time.Millisecond),
+		Upload:       upActive,
+		Download:     downActive,
+		Outbound:     "HK-01",
+		OutboundType: "vless",
+	})
+	recorder.mu.Unlock()
+
+	got := recorder.Query(model.TrafficInsightsQuery{Dimension: model.TrafficDimensionDomain})
+	if got.Summary.TotalConnections != 1 || got.Summary.TotalUploadBytes != 50 || got.Summary.TotalDownloadBytes != 40 {
+		t.Fatalf("unexpected post-reset delta summary: %+v", got.Summary)
 	}
 }

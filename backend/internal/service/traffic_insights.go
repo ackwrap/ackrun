@@ -715,17 +715,22 @@ func (r *trafficInsightsRecorder) Close() {
 func (r *trafficInsightsRecorder) Reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var active []*trafficcontrol.TrackerMetadata
+	if r.manager != nil {
+		// Snapshot active connections before recording resetAt so any
+		// connection entering leave() concurrently is either captured in
+		// baseline or carries ClosedAt <= resetAt.
+		active = r.manager.Connections()
+	}
 	now := time.Now()
 	r.resetAt = now
 	r.agg.Reset(now)
 	r.seenClosed = make(map[uuid.UUID]struct{})
 	r.seenOrder = r.seenOrder[:0]
-	r.baseline = make(map[uuid.UUID]trafficBaseline)
-	if r.manager != nil {
-		for _, meta := range r.manager.Connections() {
-			if meta != nil && meta.CreatedAt.Before(now) && meta.Upload != nil && meta.Download != nil {
-				r.baseline[meta.ID] = trafficBaseline{meta.Upload.Load(), meta.Download.Load()}
-			}
+	r.baseline = make(map[uuid.UUID]trafficBaseline, len(active))
+	for _, meta := range active {
+		if meta != nil && meta.Upload != nil && meta.Download != nil {
+			r.baseline[meta.ID] = trafficBaseline{meta.Upload.Load(), meta.Download.Load()}
 		}
 	}
 	logging.Info("traffic_insights.reset", "cleared in-memory traffic insights")
@@ -781,7 +786,8 @@ func (r *trafficInsightsRecorder) recordClosedLocked(meta *trafficcontrol.Tracke
 	if _, seen := r.seenClosed[meta.ID]; seen {
 		return
 	}
-	if !meta.ClosedAt.IsZero() && meta.ClosedAt.Before(r.resetAt) {
+	if !meta.ClosedAt.IsZero() && !meta.ClosedAt.After(r.resetAt) {
+		delete(r.baseline, meta.ID)
 		r.markSeenLocked(meta.ID)
 		return
 	}

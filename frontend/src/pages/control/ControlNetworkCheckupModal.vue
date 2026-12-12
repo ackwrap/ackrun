@@ -285,8 +285,11 @@ const rtcMismatches = computed(() => {
   const host = hostResult.value;
   if (!host?.core_running || !host.egress.available) return [];
   return rtcPublicIPs.value.filter((ip) => {
-    const refIP = ip.includes(":") ? host.egress.ipv6 : host.egress.ipv4;
-    return refIP && ip !== refIP;
+    const isV6 = ip.includes(":");
+    const refIP = isV6 ? host.egress.ipv6 : host.egress.ipv4;
+    if (refIP) return ip !== refIP;
+    // IPv4-only proxy with a public IPv6 WebRTC candidate is an IPv6 leak.
+    return isV6 && host.probe_path === "core_default";
   });
 });
 
@@ -297,9 +300,14 @@ const egressMismatch = computed(() => {
 });
 
 const ipv6Mismatch = computed(() => {
-  const hostV6 = hostResult.value?.egress.ipv6 || "";
+  const host = hostResult.value;
+  if (!host?.core_running || !host.egress.available) return false;
+  const hostV6 = host.egress.ipv6 || "";
   const brV6 = browserIPv6.value || "";
-  return Boolean(hostV6 && brV6 && hostV6 !== brV6);
+  if (!brV6) return false;
+  if (hostV6) return hostV6 !== brV6;
+  // IPv4-only proxy while browser exposes a public IPv6 indicates an IPv6 leak.
+  return host.probe_path === "core_default";
 });
 
 const proxyEqualsDirect = computed(() => {

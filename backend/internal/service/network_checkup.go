@@ -131,22 +131,23 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	if core != nil {
 		resp.CoreRunning = true
 		coreDNSRouter = singservice.FromContext[adapter.DNSRouter](core.ctx)
-		outbound := core.Outbound().Default()
 		// Pin the selected member for all samples. Never silently substitute
 		// the host dialer for an unavailable or blocked default outbound.
-		for {
-			selector, ok := outbound.(adapter.OutboundGroup)
-			if !ok {
-				break
-			}
-			resp.ProbePath = "core_default"
-			outbound = selector.Selected(N.NetworkTCP)
-		}
-		if outbound == nil || outbound.Type() == C.TypeBlock || outbound.Type() == C.TypeDNS {
+		outbound, useCoreDefault := selectCheckupOutbound(core.Outbound(), resp.ProxyMode)
+		if outbound == nil {
 			return nil, ErrCoreNotReady
 		}
-		if outbound.Type() != C.TypeDirect {
+		if useCoreDefault {
 			resp.ProbePath = "core_default"
+			// Prefer the core's direct outbound so TUN auto_detect_interface /
+			// routing_mark bypasses tun-in without polluting Traffic Insights.
+			if directOut, ok := core.Outbound().Outbound("direct"); ok {
+				if directLeaf := unwrapOutbound(directOut); directLeaf != nil && directLeaf.Type() == C.TypeDirect {
+					directDial = func(dialCtx context.Context, _ string, addr string) (net.Conn, error) {
+						return directLeaf.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddr(addr))
+					}
+				}
+			}
 		}
 		coreOutboundTag = outbound.Tag()
 		primaryDial = func(dialCtx context.Context, _ string, addr string) (net.Conn, error) {
@@ -241,6 +242,75 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 	logging.Info("runtime.network_checkup", "Completed network checkup: core_running=%t path=%s egress_available=%t resolvers=%d targets=%d",
 		resp.CoreRunning, resp.ProbePath, resp.Egress.Available, len(resp.Resolvers), len(resp.Targets))
 	return resp, nil
+}
+
+const maxCheckupOutboundDepth = 16
+
+func unwrapOutbound(outbound adapter.Outbound) adapter.Outbound {
+	seen := make(map[string]struct{}, 4)
+	for depth := 0; outbound != nil && depth < maxCheckupOutboundDepth; depth++ {
+		group, ok := outbound.(adapter.OutboundGroup)
+		if !ok {
+			return outbound
+		}
+		if tag := outbound.Tag(); tag != "" {
+			if _, dup := seen[tag]; dup {
+				return nil
+			}
+			seen[tag] = struct{}{}
+		}
+		outbound = group.Selected(N.NetworkTCP)
+	}
+	if _, isGroup := outbound.(adapter.OutboundGroup); isGroup {
+		return nil
+	}
+	return outbound
+}
+
+func isCheckupOutboundValid(outbound adapter.Outbound) bool {
+	return outbound != nil && outbound.Type() != C.TypeBlock && outbound.Type() != C.TypeDNS
+}
+
+func isUsableProxyOutbound(outbound adapter.Outbound) bool {
+	return isCheckupOutboundValid(outbound) && outbound.Type() != C.TypeDirect
+}
+
+func selectCheckupOutbound(manager adapter.OutboundManager, proxyMode string) (adapter.Outbound, bool) {
+	if manager == nil {
+		return nil, false
+	}
+	defaultLeaf := unwrapOutbound(manager.Default())
+	if !isCheckupOutboundValid(defaultLeaf) {
+		return nil, false
+	}
+	if proxyMode == "direct" {
+		return defaultLeaf, isUsableProxyOutbound(defaultLeaf)
+	}
+	if isUsableProxyOutbound(defaultLeaf) {
+		return defaultLeaf, true
+	}
+
+	// In rule mode, route.final typically points to "全球直连" -> "direct".
+	// Resolve the primary proxy group so checkup probes the active proxy path.
+	for _, candidateTag := range []string{"proxy", "自动选择"} {
+		if candidate, ok := manager.Outbound(candidateTag); ok {
+			if leaf := unwrapOutbound(candidate); isUsableProxyOutbound(leaf) {
+				return leaf, true
+			}
+		}
+	}
+	for _, candidate := range manager.Outbounds() {
+		if _, isGroup := candidate.(adapter.OutboundGroup); !isGroup {
+			continue
+		}
+		if candidate.Tag() == SystemGlobalDirectRouteRuleName {
+			continue
+		}
+		if leaf := unwrapOutbound(candidate); isUsableProxyOutbound(leaf) {
+			return leaf, true
+		}
+	}
+	return defaultLeaf, false
 }
 
 // Only a fully stopped core permits a host-only check. A restart also has
