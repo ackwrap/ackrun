@@ -144,6 +144,8 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 			_, _ = io.WriteString(w, `{"items":[{"message":"ok"}]}`)
 		case "/api/v1/subscriptions":
 			_, _ = io.WriteString(w, `[{"id":1,"name":"fixture-sub","url":"https://provider.invalid/sub?token=synthetic-sub-token","node_count":3,"sync_status":"success"}]`)
+		case "/api/v1/subscriptions/1":
+			_, _ = io.WriteString(w, `{"id":1,"name":"renamed"}`)
 		case "/api/v1/rules/subscriptions":
 			_, _ = io.WriteString(w, `[{"id":2,"name":"rule-sub","url":"https://rules.invalid/ruleset.srs"}]`)
 		case "/api/v1/clash/proxies":
@@ -307,6 +309,19 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		}
 	}
 	assertSubscriptionsRedacted(controlFull, "ackrun_list_subscriptions", map[string]any{})
+	config := map[string]any{"name": "renamed"}
+	for _, withURL := range []bool{false, true} {
+		if withURL {
+			config["url"] = "https://example.invalid/replacement"
+		}
+		res, err := controlFull.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "ackrun_update_subscription",
+			Arguments: map[string]any{"id": 1, "config": config},
+		})
+		if err != nil || res.IsError != withURL {
+			t.Fatalf("control update withURL=%t returned unexpected result, err=%v", withURL, err)
+		}
+	}
 
 	fullFullPolicy := model.MCPPolicy{AccessMode: model.MCPAccessModeFull, ToolProfile: model.MCPToolProfileFull}
 	fullSession := connectPolicy(&fullFullPolicy)

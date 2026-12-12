@@ -37,7 +37,7 @@ type SubscriptionRequest struct {
 // to edit metadata without reading or resubmitting the source URL.
 type SubscriptionUpdateRequest struct {
 	Name             string  `json:"name" binding:"required"`
-	URL              string  `json:"url,omitempty"`
+	URL              *string `json:"url,omitempty"`
 	UserAgent        *string `json:"user_agent,omitempty"`
 	ExpireAt         *int64  `json:"expire_at,omitempty"`
 	SyncIntervalMins *int    `json:"sync_interval_minutes,omitempty"`

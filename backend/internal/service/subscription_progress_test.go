@@ -35,8 +35,19 @@ func TestSubscriptionUpdateWithNewURLStartsSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := "fixture-agent"
+	empty := ""
+	if _, err := svc.Update(sub.ID, &model.SubscriptionUpdateRequest{Name: "invalid", URL: &empty}); err == nil {
+		t.Fatal("explicitly empty URL must fail")
+	}
+	manual, err := db.EnsureManualSubscription()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(manual.ID, &model.SubscriptionUpdateRequest{Name: "invalid", URL: &server.URL}); err == nil {
+		t.Fatal("manual imports cannot be converted into a remote subscription")
+	}
 	item, err := svc.Update(sub.ID, &model.SubscriptionUpdateRequest{
-		Name: "after", URL: server.URL, UserAgent: &agent,
+		Name: "after", URL: &server.URL, UserAgent: &agent,
 	})
 	if err != nil {
 		t.Fatal(err)
