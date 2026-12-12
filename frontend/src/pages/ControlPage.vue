@@ -14,6 +14,12 @@ import {
 } from "lucide-vue-next";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
+import {
+  connectNativeMobileVpn,
+  disconnectNativeMobileVpn,
+  getNativeMobileVpnSnapshot,
+  hasNativeMobileShell,
+} from "@/services/mobileBridge";
 import type {
   ConfigStatus,
   RuntimeResponse,
@@ -101,6 +107,35 @@ const busy = computed(
 const configReady = computed(
   () => !!runtime.value && configStatus.value?.has_config === true,
 );
+const isNativeMobile = hasNativeMobileShell();
+
+async function startCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    await connectNativeMobileVpn();
+    return;
+  }
+  await api.startCore();
+}
+
+async function stopCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    await disconnectNativeMobileVpn();
+    return;
+  }
+  await api.stopCore();
+}
+
+async function restartCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    const vpn = getNativeMobileVpnSnapshot();
+    if (!vpn?.connected) {
+      await connectNativeMobileVpn();
+      return;
+    }
+  }
+  await api.restartCore();
+}
+
 const coreCommands = computed(
   () =>
     [
@@ -109,21 +144,21 @@ const coreCommands = computed(
             key: "stop" as const,
             label: translate("停止核心"),
             icon: Square,
-            run: api.stopCore,
+            run: stopCoreWithNativeVpn,
             disabled: busy.value,
           }
         : {
             key: "start" as const,
             label: translate("启动核心"),
             icon: Play,
-            run: api.startCore,
-            disabled: busy.value || !configReady.value,
+            run: startCoreWithNativeVpn,
+            disabled: busy.value || (!isNativeMobile && !configReady.value),
           },
       {
         key: "restart",
         label: translate("重启核心"),
         icon: RotateCcw,
-        run: api.restartCore,
+        run: restartCoreWithNativeVpn,
         disabled: busy.value || !isRunning.value,
       },
       {

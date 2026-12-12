@@ -104,6 +104,18 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void connectVpn() {
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing()) requestConnectVPN();
+            });
+        }
+
+        @JavascriptInterface public void disconnectVpn() {
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing()) requestDisconnectVPN();
+            });
+        }
+
         @JavascriptInterface public void setTheme(String theme) {
             final boolean isLight = "light".equals(theme);
             runOnUiThread(() -> {
@@ -400,32 +412,51 @@ public final class MainActivity extends Activity {
 
     private void toggleVPN() {
         if (endpoint == null || connecting) return;
-        lastError = "";
         if (active) {
-            connecting = true;
-            lastMessage = getString(R.string.vpn_disconnected);
-            pushVpnStateToWeb();
-            startService(new Intent(this, AckwrapVpnService.class).setAction(AckwrapVpnService.DISCONNECT));
+            requestDisconnectVPN();
         } else {
-            connecting = true;
-            lastMessage = getString(R.string.vpn_connecting);
-            pushVpnStateToWeb();
-            CompletableFuture.supplyAsync(() -> VpnService.prepare(getApplicationContext()))
-                    .whenComplete((request, failure) -> runOnUiThread(() -> {
-                        if (isDestroyed() || isFinishing()) return;
-                        if (failure != null) {
-                            connecting = false;
-                            lastError = getString(R.string.vpn_permission_check_failed);
-                            lastMessage = lastError;
-                            Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
-                            pushVpnStateToWeb();
-                        } else if (request == null) {
-                            connectVPN();
-                        } else {
-                            startActivityForResult(request, VPN_PERMISSION);
-                        }
-                    }));
+            requestConnectVPN();
         }
+    }
+
+    private void requestConnectVPN() {
+        if (endpoint == null || connecting) return;
+        if (active) {
+            pushVpnStateToWeb();
+            return;
+        }
+        lastError = "";
+        connecting = true;
+        lastMessage = getString(R.string.vpn_connecting);
+        pushVpnStateToWeb();
+        CompletableFuture.supplyAsync(() -> VpnService.prepare(getApplicationContext()))
+                .whenComplete((request, failure) -> runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    if (failure != null) {
+                        connecting = false;
+                        lastError = getString(R.string.vpn_permission_check_failed);
+                        lastMessage = lastError;
+                        if (!pageReady) Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
+                        pushVpnStateToWeb();
+                    } else if (request == null) {
+                        connectVPN();
+                    } else {
+                        startActivityForResult(request, VPN_PERMISSION);
+                    }
+                }));
+    }
+
+    private void requestDisconnectVPN() {
+        if (endpoint == null || connecting) return;
+        if (!active) {
+            pushVpnStateToWeb();
+            return;
+        }
+        lastError = "";
+        connecting = true;
+        lastMessage = getString(R.string.vpn_disconnected);
+        pushVpnStateToWeb();
+        startService(new Intent(this, AckwrapVpnService.class).setAction(AckwrapVpnService.DISCONNECT));
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -437,7 +468,7 @@ public final class MainActivity extends Activity {
             connecting = false;
             lastError = getString(R.string.vpn_permission_denied);
             lastMessage = lastError;
-            Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
+            if (!pageReady) Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
             pushVpnStateToWeb();
         }
     }

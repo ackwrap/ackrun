@@ -225,7 +225,11 @@ public final class AckwrapVpnService extends VpnService {
                 builder.addDisallowedApplication(exclude.getString(i));
             }
             tunnel = builder.establish();
-            return tunnel == null ? -1 : tunnel.getFd();
+            if (tunnel != null) {
+                setMessage("VPN connected");
+                return tunnel.getFd();
+            }
+            return -1;
         } catch (Exception e) {
             Log.e(TAG, "System rejected the VPN settings", e);
             return -1;

@@ -11,6 +11,8 @@ export interface NativeVpnState {
 interface AckwrapMobileBridge {
   getVpnState?: () => string;
   toggleVpn?: () => void;
+  connectVpn?: () => void;
+  disconnectVpn?: () => void;
   setTheme?: (theme: "dark" | "light") => void;
   notifyAppReady?: () => void;
 }
@@ -48,6 +50,78 @@ export function toggleNativeMobileVpn(): void {
   } catch {
     // Ignore bridge errors on unsupported hosts.
   }
+}
+
+export function getNativeMobileVpnSnapshot(): Partial<NativeVpnState> | null {
+  if (!hasNativeMobileShell()) return null;
+  try {
+    return parseVpnState(window.AckwrapMobile?.getVpnState?.());
+  } catch {
+    return null;
+  }
+}
+
+function waitForNativeVpnTarget(
+  targetConnected: boolean,
+  trigger: () => void,
+  timeoutMs = 30000,
+): Promise<void> {
+  if (!hasNativeMobileShell()) {
+    return Promise.reject(new Error("Native mobile VPN bridge is unavailable"));
+  }
+  const current = getNativeMobileVpnSnapshot();
+  if (current && !current.connecting && current.connected === targetConnected) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("ackwrap-mobile-vpn", handleEvent);
+    };
+    const handleEvent = (event: Event) => {
+      const detail = parseVpnState((event as CustomEvent).detail);
+      if (!detail || detail.connecting) return;
+      if (detail.connected === targetConnected) {
+        cleanup();
+        resolve();
+      } else {
+        cleanup();
+        reject(
+          new Error(detail.error || detail.message || "VPN action failed"),
+        );
+      }
+    };
+    const timer = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("VPN operation timed out"));
+    }, timeoutMs);
+    window.addEventListener("ackwrap-mobile-vpn", handleEvent);
+    try {
+      trigger();
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+export function connectNativeMobileVpn(): Promise<void> {
+  return waitForNativeVpnTarget(true, () => {
+    const bridge = window.AckwrapMobile;
+    if (bridge?.connectVpn) bridge.connectVpn();
+    else bridge?.toggleVpn?.();
+  });
+}
+
+export function disconnectNativeMobileVpn(): Promise<void> {
+  return waitForNativeVpnTarget(false, () => {
+    const bridge = window.AckwrapMobile;
+    if (bridge?.disconnectVpn) bridge.disconnectVpn();
+    else bridge?.toggleVpn?.();
+  });
 }
 
 function parseVpnState(raw: unknown): Partial<NativeVpnState> | null {

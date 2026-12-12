@@ -607,6 +607,8 @@
 
     .aw-mobile-vpn-toggle[data-connected="true"] {
       border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+      background: var(--color-success-bg);
+      color: var(--color-success);
     }
 
     .aw-mobile-vpn-toggle[data-connecting="true"] {
