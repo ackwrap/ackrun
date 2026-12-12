@@ -65,6 +65,9 @@ func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunc
 		if !slices.Equal(run.deviceDNSCIDRs, nextDeviceDNSCIDRs) {
 			return nil
 		}
+		if len(nextDeviceDNSCIDRs) > 0 && (svc.deviceDNS == nil || !svc.deviceDNS.Active()) {
+			return nil
+		}
 		if run.ownership != nil && verifyCoreTUNOwnership(svc.routeTableStatePath(), run.tunInterface).Status != "verified" {
 			return nil
 		}

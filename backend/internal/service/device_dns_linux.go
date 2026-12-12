@@ -120,6 +120,15 @@ func (d *nftDeviceDNS) Activate(cidrs []string, excluded ...string) error {
 	return nil
 }
 
+func (d *nftDeviceDNS) Active() bool {
+	marker, err := os.ReadFile(d.statePath)
+	if err != nil || strings.TrimSpace(string(marker)) != deviceDNSOwner {
+		return false
+	}
+	present, err := d.inspect(false)
+	return err == nil && present
+}
+
 func (d *nftDeviceDNS) Restore() error {
 	return d.restore(false)
 }

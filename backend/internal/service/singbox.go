@@ -719,6 +719,10 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 }
 
 func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
+	// NetworkCheck can consult the live rule-set cache. Keep the instance
+	// stable just as start, restart and reload do while preparing their plan.
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
 	plan, err := svc.prepareCoreLaunch(false)
 	if err != nil {
 		return nil, err

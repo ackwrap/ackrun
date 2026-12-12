@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/sagernet/sing-box/adapter"
@@ -62,8 +63,16 @@ func coreHotReloadEligible(prevData, nextData []byte) (routeChanged, dnsChanged,
 	if route["find_neighbor"] == true {
 		before["neighbor"] = true
 	}
-	for dependency := range ruleDependencies(nextRouteRules, nextDNSRules) {
+	after := ruleDependencies(nextRouteRules, nextDNSRules)
+	for dependency := range after {
 		if !before[dependency] {
+			return false, false, false
+		}
+	}
+	// The mode list is built once at startup. A removed mode must disappear
+	// from the selector when its last reference in either table is gone.
+	for dependency := range before {
+		if strings.HasPrefix(dependency, "clash_mode:") && !after[dependency] {
 			return false, false, false
 		}
 	}
@@ -187,6 +196,7 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 	svc.mu.Lock()
 	run.config = plan.runtimeData
 	run.snapshot = plan.snapshot
+	svc.rememberRunningNetwork(plan.network)
 	svc.mu.Unlock()
 
 	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", tables.route, tables.dns)
