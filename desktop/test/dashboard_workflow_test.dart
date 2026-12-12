@@ -229,6 +229,56 @@ void main() {
       }, noConfig: true);
     },
   );
+
+  testWidgets('IP card checkup button opens dialog and shows checkup results', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, '网络防漏体检');
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      expect(find.text('1.1.1.1 · US'), findsOneWidget);
+      expect(find.text('Claude API'), findsOneWidget);
+      expect(fixture.calls, contains('POST runtime/network-checkup'));
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
+
+  testWidgets('narrow checkup handles IPv6 mismatch, missing DNS and retry', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      tester.view.physicalSize = const Size(620, 800);
+      await tester.pump();
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      fixture.hostIPv6 = '2001:db8::99';
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      fixture.hostIPv6 = fixture.ipv6;
+      fixture.dnsFailed = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, 'DNS 检测失败');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      fixture.checkupFailed = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '后端体检请求失败');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      expect(find.textContaining(_private), findsNothing);
+      fixture.checkupFailed = fixture.dnsFailed = false;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
 }
 
 const _token = 'synthetic-dashboard-token';
@@ -306,6 +356,9 @@ class _DashboardFixture {
   String? active;
   var ipv4 = '203.0.113.24';
   var ipv6 = '2001:db8::24';
+  var hostIPv6 = '2001:db8::24';
+  bool dnsFailed = false;
+  bool checkupFailed = false;
   bool geoUnavailable = false;
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
@@ -362,9 +415,9 @@ class _DashboardFixture {
       case 'GET settings/mixed-inbound':
         await _json(request, _auth);
       case 'PUT settings/mixed-inbound':
-        final body =
-            jsonDecode(await utf8.decoder.bind(request).join())
-                as Map<String, Object?>;
+        final body = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, Object?>;
         if (rejectAuth) {
           await _json(request, {
             'error': {'message': _private},
@@ -390,6 +443,50 @@ class _DashboardFixture {
           'can_install': false,
           'platform': 'windows',
           'architecture': 'amd64',
+        });
+      case 'POST runtime/network-checkup':
+        if (checkupFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
+        await _json(request, {
+          'checked_at': 1700000000000,
+          'core_running': true,
+          'proxy_mode': 'rule',
+          'inbound_mode': 'mixed',
+          'probe_path': 'core_default',
+          'egress': {
+            'available': true,
+            'ipv4': ipv4,
+            'ipv6': hostIPv6,
+            'country': 'US',
+            'colo': 'SJC',
+            'outbound': 'synthetic-node',
+          },
+          'direct_egress': {'available': true, 'ipv4': '198.51.100.1'},
+          if (dnsFailed)
+            'dns_error': 'dns_failed'
+          else
+            'resolvers': [
+              {'ip': '1.1.1.1', 'country': 'US', 'organization': 'Cloudflare'},
+            ],
+          'targets': [
+            {
+              'id': 'claude_api',
+              'name': 'Claude API',
+              'host': 'api.anthropic.com',
+              'state': 'ok',
+              'stage': 'response',
+              'http_status': 200,
+              'duration_ms': 42,
+              'observed_ip': ipv4,
+              'country': 'US',
+              'colo': 'SJC',
+              'protocol': 'http/2 · TLSv1.3',
+            },
+          ],
         });
       case 'POST config/default':
         if ((await utf8.decoder.bind(request).join()).isNotEmpty ||

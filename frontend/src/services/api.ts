@@ -3,6 +3,7 @@ import type {
   LanguageSettings,
   RuntimeResponse,
   RuntimeNetworkStatus,
+  NetworkCheckupResponse,
   ControlSummary,
   ConfigStatus,
   ConfigFileItem,
@@ -109,11 +110,9 @@ export async function requestResponse(
     ...options,
   });
   if (!res.ok) {
-    const payload = (await res
-      .json()
-      .catch(() => ({
-        error: { code: "UNKNOWN", message: res.statusText },
-      }))) as ApiError;
+    const payload = (await res.json().catch(() => ({
+      error: { code: "UNKNOWN", message: res.statusText },
+    }))) as ApiError;
     throw new ApiRequestError(
       payload.error?.message || `API Error: ${res.status}`,
       payload.error?.code || "UNKNOWN",
@@ -134,13 +133,20 @@ export const api = {
     }),
   getRuntime: () => request<RuntimeResponse>("/runtime"),
   getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
+  runNetworkCheckup: (signal?: AbortSignal) =>
+    request<NetworkCheckupResponse>("/runtime/network-checkup", {
+      method: "POST",
+      signal,
+    }),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
 
   getConfigStatus: (validate = true) =>
     request<ConfigStatus>(`/config/status${validate ? "" : "?validate=false"}`),
   getConfigFiles: (validate = true) =>
-    request<ConfigFileItem[]>(`/config/files${validate ? "" : "?validate=false"}`),
+    request<ConfigFileItem[]>(
+      `/config/files${validate ? "" : "?validate=false"}`,
+    ),
   getConfigBackups: () => request<ConfigBackup[]>("/config/backups"),
   setActiveConfig: (fileName: string) =>
     request<ConfigStatus>("/config/active", {

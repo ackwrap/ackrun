@@ -24,6 +24,7 @@ import '../l10n/desktop_language.dart';
 
 part 'overview_access_race.dart';
 part 'overview_activity.dart';
+part 'overview_checkup_dialog.dart';
 part 'overview_probes.dart';
 part 'overview_puppy.dart';
 part 'overview_sections.dart';

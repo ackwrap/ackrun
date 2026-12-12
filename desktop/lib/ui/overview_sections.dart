@@ -28,7 +28,14 @@ class _DashboardSectionsState extends State<_DashboardSections> {
       final two = viewport >= 768 && full >= scale.scale(570);
       final listWidth = two ? (full - _gap) / 2 - .01 : full;
       final session = widget.session;
-      final ip = _ProbeCard(key: _ipKey, addresses: true, probe: widget.probe);
+      final ip = _ProbeCard(
+        key: _ipKey,
+        addresses: true,
+        probe: widget.probe,
+        onCheckup: session.workspaceRequest != null
+            ? () => _openNetworkCheckupDialog(context, session, widget.probe)
+            : null,
+      );
       final access = _ProbeCard(
         key: _accessKey,
         addresses: false,
