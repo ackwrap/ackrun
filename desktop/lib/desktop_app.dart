@@ -728,10 +728,16 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
         key: _rows[page],
         child: AckwrapNavigationItem(
           key: ValueKey('desktop-nav-${page.name}'),
-          label: page == DesktopPage.ackTier && onToggle != null
-              ? strings.ackTierNav
-              : page.label,
-          badge: page == DesktopPage.ackTier ? 'Beta' : null,
+          label: switch (page) {
+            DesktopPage.ackTier when onToggle != null => strings.ackTierNav,
+            DesktopPage.aiWorkbench when onToggle != null =>
+              strings.aiWorkbenchNav,
+            _ => page.label,
+          },
+          badge: switch (page) {
+            DesktopPage.ackTier || DesktopPage.aiWorkbench => 'Beta',
+            _ => null,
+          },
           icon: page.icon,
           height: height,
           showLabel: expanded,

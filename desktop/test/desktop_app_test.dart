@@ -68,6 +68,13 @@ void main() {
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Stopped'), findsWidgets);
     expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-nav-aiWorkbench')),
+        matching: find.text('AI Tools'),
+      ),
+      findsOneWidget,
+    );
+    expect(
       windowCalls.first,
       isMethodCall(
         'setDesktopLanguage',
@@ -357,6 +364,10 @@ void main() {
     );
     final overview = find.byKey(const ValueKey('desktop-nav-overview'));
     final settings = find.byKey(const ValueKey('desktop-nav-settings'));
+    final ai = find.byKey(const ValueKey('desktop-nav-aiWorkbench'));
+    final badge = find.descendant(of: ai, matching: find.text('Beta'));
+    expect(badge, findsOneWidget);
+    expect(tester.getRect(ai).contains(tester.getCenter(badge)), isTrue);
     expect(highlight, findsOneWidget);
     expect(rabbit, findsOneWidget);
     final initial = tester.getRect(highlight);
@@ -2404,10 +2415,13 @@ void main() {
         find.byKey(const ValueKey('desktop-nav-sshHosts')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('desktop-nav-ackTier')),
-        findsOneWidget,
-      );
+      for (final name in ['ackTier', 'aiWorkbench']) {
+        final row = find.byKey(ValueKey('desktop-nav-$name'));
+        expect(
+          find.descendant(of: row, matching: find.text('Beta')),
+          findsOneWidget,
+        );
+      }
       final logs = find.descendant(of: drawer, matching: find.byTooltip('日志'));
       await tester.ensureVisible(logs);
       await tester.tap(logs);

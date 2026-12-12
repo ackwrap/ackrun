@@ -4010,6 +4010,7 @@
   "mcpPromptSwitchLabel": "Select Lowest-Latency Node",
   "mcpPromptSwitchText": "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
   "aiWorkbenchPage": "AI Workbench",
+  "aiWorkbenchNav": "AI Tools",
   "aiTabUsage": "Local Usage Ledger",
   "aiTabProfiles": "API Profiles",
   "aiWindowToday": "Today",
