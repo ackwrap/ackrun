@@ -1,10 +1,16 @@
 part of 'overview_page.dart';
 
 class _ProbeCard extends StatefulWidget {
-  const _ProbeCard({super.key, required this.addresses, required this.probe});
+  const _ProbeCard({
+    super.key,
+    required this.addresses,
+    required this.probe,
+    this.onCheckup,
+  });
 
   final bool addresses;
   final DashboardProbe probe;
+  final VoidCallback? onCheckup;
 
   @override
   State<_ProbeCard> createState() => _ProbeCardState();
@@ -222,6 +228,27 @@ class _ProbeCardState extends State<_ProbeCard> {
                         ],
                       ),
                     ),
+                    if (addresses && widget.onCheckup != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('overview-ip-checkup-button'),
+                        onPressed: widget.onCheckup,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 28),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(
+                          Icons.verified_user_outlined,
+                          size: 14,
+                        ),
+                        label: Text(
+                          strings.networkCheckupButton,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
                     DesktopRefreshAction(
                       label: addresses
                           ? strings.refreshIpAddress

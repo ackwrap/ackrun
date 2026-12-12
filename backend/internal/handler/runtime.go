@@ -49,3 +49,14 @@ func (h *RuntimeHandler) GetNetworkStatus(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, status)
 }
+
+func (h *RuntimeHandler) NetworkCheckup(c *gin.Context) {
+	resp, err := h.svc.NetworkCheckup(c.Request.Context())
+	if err != nil {
+		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
+			Error: model.APIError{Code: "NETWORK_CHECKUP_ERROR", Message: "Network checkup failed"},
+		})
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}

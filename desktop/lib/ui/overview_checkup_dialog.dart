@@ -1,0 +1,534 @@
+part of 'overview_page.dart';
+
+Future<void> _openNetworkCheckupDialog(
+  BuildContext context,
+  DesktopSession session,
+  DashboardProbe probe,
+) => showDialog<void>(
+  context: context,
+  builder: (context) =>
+      _NetworkCheckupDialog(session: session, probe: probe),
+);
+
+class _NetworkCheckupDialog extends StatefulWidget {
+  const _NetworkCheckupDialog({required this.session, required this.probe});
+
+  final DesktopSession session;
+  final DashboardProbe probe;
+
+  @override
+  State<_NetworkCheckupDialog> createState() => _NetworkCheckupDialogState();
+}
+
+class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
+  var _loading = false;
+  var _runId = 0;
+  String? _hostError;
+  Map<String, Object?>? _hostData;
+  String? _clientIPv4;
+  String? _clientIPv6;
+  String? _clientSummary;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_runCheckup());
+  }
+
+  Future<void> _runCheckup() async {
+    final request = widget.session.workspaceRequest;
+    if (request == null) return;
+    final runId = ++_runId;
+    setState(() {
+      _loading = true;
+      _hostError = null;
+      _hostData = null;
+      _clientIPv4 = null;
+      _clientIPv6 = null;
+      _clientSummary = null;
+    });
+
+    final hostFuture = () async {
+      try {
+        final raw = await request(
+          ManagementRoute.postRuntimeNetworkCheckup.method,
+          ManagementRoute.postRuntimeNetworkCheckup.bind(const {}),
+        );
+        if (!mounted || runId != _runId) return;
+        if (raw is Map<String, Object?>) {
+          setState(() => _hostData = raw);
+        } else if (raw is Map) {
+          setState(
+            () => _hostData = raw.map(
+              (key, value) => MapEntry(key.toString(), value),
+            ),
+          );
+        }
+      } catch (err) {
+        if (!mounted || runId != _runId) return;
+        setState(() => _hostError = err.toString());
+      }
+    }();
+
+    final clientV4Future = () async {
+      try {
+        final reading = await widget.probe(DashboardProbeTarget.ipv4);
+        if (!mounted || runId != _runId) return;
+        setState(() {
+          _clientIPv4 = reading.address;
+          _clientSummary = reading.details?.summary;
+        });
+      } catch (_) {}
+    }();
+
+    final clientV6Future = () async {
+      try {
+        final reading = await widget.probe(DashboardProbeTarget.ipv6);
+        if (!mounted || runId != _runId) return;
+        setState(() => _clientIPv6 = reading.address);
+      } catch (_) {}
+    }();
+
+    await Future.wait([hostFuture, clientV4Future, clientV6Future]);
+    if (mounted && runId == _runId) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Map<String, Object?> _asMap(Object? value) {
+    if (value is Map<String, Object?>) return value;
+    if (value is Map) {
+      return value.map((k, v) => MapEntry(k.toString(), v));
+    }
+    return const {};
+  }
+
+  List<Map<String, Object?>> _asList(Object? value) {
+    if (value is! List) return const [];
+    return value.map(_asMap).toList(growable: false);
+  }
+
+  String _str(Map<String, Object?> map, String key) {
+    final value = map[key];
+    return value is String ? value : '';
+  }
+
+  (Color, IconData, String) _verdict(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    if (_loading && _hostData == null && _clientIPv4 == null) {
+      return (
+        t.secondary,
+        Icons.hourglass_top_rounded,
+        strings.networkCheckupChecking,
+      );
+    }
+    final data = _hostData;
+    final egress = _asMap(data?['egress']);
+    final direct = _asMap(data?['direct_egress']);
+    final resolvers = _asList(data?['resolvers']);
+    final targets = _asList(data?['targets']);
+    final coreRunning = data?['core_running'] == true;
+    final probePath = _str(data ?? const {}, 'probe_path');
+    final hostV4 = _str(egress, 'ipv4');
+    final directV4 = _str(direct, 'ipv4');
+    final egressCountry = _str(egress, 'country').toUpperCase();
+
+    if (hostV4.isNotEmpty && _clientIPv4 != null && hostV4 != _clientIPv4) {
+      return (
+        t.error,
+        Icons.gpp_bad_outlined,
+        strings.networkCheckupVerdictMismatch,
+      );
+    }
+    if (coreRunning &&
+        probePath == 'core_default' &&
+        egressCountry.isNotEmpty &&
+        egressCountry != 'CN' &&
+        resolvers.any((r) => _str(r, 'country').toUpperCase() == 'CN')) {
+      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictDnsLeak);
+    }
+    if (coreRunning &&
+        probePath == 'core_default' &&
+        hostV4.isNotEmpty &&
+        directV4.isNotEmpty &&
+        hostV4 == directV4) {
+      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictSameAsDirect);
+    }
+    if (data != null && !coreRunning) {
+      return (t.warning, Icons.info_outline_rounded, strings.networkCheckupVerdictCoreStopped);
+    }
+    if (targets.any((item) => _str(item, 'state') != 'ok')) {
+      return (t.warning, Icons.warning_amber_rounded, strings.networkCheckupVerdictTargetsIssue);
+    }
+    if (egress['available'] == true && (_clientIPv4 != null || _clientIPv6 != null)) {
+      return (t.success, Icons.verified_user_outlined, strings.networkCheckupVerdictOk);
+    }
+    return (t.warning, Icons.info_outline_rounded, strings.networkCheckupVerdictIncomplete);
+  }
+
+  Widget _kvRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: AckwrapTokens.of(context).secondary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value.isEmpty ? strings.networkCheckupNotDetected : value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final (verdictColor, verdictIcon, verdictText) = _verdict(context);
+    final data = _hostData;
+    final egress = _asMap(data?['egress']);
+    final direct = _asMap(data?['direct_egress']);
+    final resolvers = _asList(data?['resolvers']);
+    final targets = _asList(data?['targets']);
+    final probePath = _str(data ?? const {}, 'probe_path');
+
+    return AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      title: Row(
+        children: [
+          Icon(Icons.verified_user_outlined, size: 18, color: t.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              strings.networkCheckupTitle,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _loading ? null : _runCheckup,
+            icon: _loading
+                ? const SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 15),
+            label: Text(
+              _loading
+                  ? strings.networkCheckupChecking
+                  : strings.networkCheckupRunAgain,
+            ),
+          ),
+          IconButton(
+            tooltip: strings.close,
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded, size: 18),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 640,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                strings.networkCheckupSubtitle,
+                style: TextStyle(fontSize: 12, color: t.secondary),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: verdictColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: verdictColor.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(verdictIcon, size: 16, color: verdictColor),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        verdictText,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: verdictColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 500;
+                  final hostCard = _buildHostCard(
+                    context,
+                    egress: egress,
+                    direct: direct,
+                    resolvers: resolvers,
+                    probePath: probePath,
+                  );
+                  final clientCard = _buildClientCard(context);
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: hostCard),
+                        const SizedBox(width: 10),
+                        Expanded(child: clientCard),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      hostCard,
+                      const SizedBox(height: 10),
+                      clientCard,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      strings.networkCheckupTargets,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_loading && targets.isEmpty)
+                      Text(
+                        strings.networkCheckupChecking,
+                        style: TextStyle(fontSize: 12, color: t.secondary),
+                      )
+                    else
+                      for (final item in targets) _buildTargetRow(context, item),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHostCard(
+    BuildContext context, {
+    required Map<String, Object?> egress,
+    required Map<String, Object?> direct,
+    required List<Map<String, Object?>> resolvers,
+    required String probePath,
+  }) {
+    final t = AckwrapTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strings.networkCheckupHostCore,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (probePath.isNotEmpty)
+                Text(
+                  probePath == 'core_default'
+                      ? strings.networkCheckupCoreDefault
+                      : strings.networkCheckupDirectPath,
+                  style: TextStyle(fontSize: 11, color: t.secondary),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (_hostError != null)
+            Text(
+              _hostError!,
+              style: TextStyle(fontSize: 12, color: t.error),
+            )
+          else ...[
+            _kvRow('IPv4', _str(egress, 'ipv4')),
+            _kvRow('IPv6', _str(egress, 'ipv6')),
+            if (_str(egress, 'outbound').isNotEmpty)
+              _kvRow(strings.networkCheckupOutbound, _str(egress, 'outbound')),
+            if (_str(direct, 'ipv4').isNotEmpty)
+              _kvRow(strings.networkCheckupDirectIpv4, _str(direct, 'ipv4')),
+            const Divider(height: 14),
+            Text(
+              strings.networkCheckupDnsResolvers,
+              style: TextStyle(fontSize: 11, color: t.secondary),
+            ),
+            const SizedBox(height: 4),
+            if (resolvers.isEmpty)
+              Text(
+                _loading
+                    ? strings.networkCheckupChecking
+                    : strings.networkCheckupNotDetected,
+                style: TextStyle(fontSize: 12, color: t.secondary),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final r in resolvers)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.inset,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        [
+                          _str(r, 'ip'),
+                          if (_str(r, 'country').isNotEmpty)
+                            _str(r, 'country'),
+                        ].join(' · '),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClientCard(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            strings.networkCheckupClientSide,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          _kvRow('IPv4', _clientIPv4 ?? ''),
+          _kvRow('IPv6', _clientIPv6 ?? ''),
+          if ((_clientSummary ?? '').isNotEmpty)
+            _kvRow('Geo', _clientSummary!),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTargetRow(BuildContext context, Map<String, Object?> item) {
+    final t = AckwrapTokens.of(context);
+    final state = _str(item, 'state');
+    final stage = _str(item, 'stage');
+    final status = item['http_status'];
+    final duration = item['duration_ms'];
+    final observed = [
+      _str(item, 'observed_ip'),
+      _str(item, 'country'),
+      _str(item, 'colo'),
+      _str(item, 'protocol'),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    final (color, label) = switch (state) {
+      'ok' => (t.success, strings.networkCheckupReachable),
+      'blocked' => (t.warning, strings.networkCheckupBlocked),
+      _ => (t.error, strings.networkCheckupFailed),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _str(item, 'name'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  observed.isNotEmpty ? observed : _str(item, 'host'),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: t.secondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              status is int && status > 0 ? '$label · $status' : label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$stage · ${duration ?? 0}ms',
+            style: TextStyle(fontSize: 11, color: t.secondary),
+          ),
+        ],
+      ),
+    );
+  }
+}

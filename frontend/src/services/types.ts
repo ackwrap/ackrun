@@ -6,12 +6,7 @@ export interface LanguageSettings {
 }
 
 export type RuntimeStatus =
-  | "no_config"
-  | "stopped"
-  | "starting"
-  | "running"
-  | "stopping"
-  | "error";
+  "no_config" | "stopped" | "starting" | "running" | "stopping" | "error";
 
 export interface RuntimeResponse {
   status: RuntimeStatus;
@@ -31,6 +26,51 @@ export interface RuntimeNetworkCheck {
 export interface RuntimeNetworkStatus {
   tun: RuntimeNetworkCheck;
   dnsmasq: RuntimeNetworkCheck;
+}
+
+export interface NetworkCheckupEgress {
+  available: boolean;
+  ipv4?: string;
+  ipv6?: string;
+  country?: string;
+  colo?: string;
+  warp?: string;
+  outbound?: string;
+  error?: string;
+}
+
+export interface NetworkCheckupDNSResolver {
+  ip: string;
+  country?: string;
+  organization?: string;
+}
+
+export interface NetworkCheckupTarget {
+  id: string;
+  name: string;
+  host: string;
+  state: "ok" | "blocked" | "failed" | string;
+  stage: "dns" | "connection" | "tls" | "response" | string;
+  http_status?: number;
+  duration_ms: number;
+  observed_ip?: string;
+  country?: string;
+  colo?: string;
+  protocol?: string;
+  error?: string;
+}
+
+export interface NetworkCheckupResponse {
+  checked_at: number;
+  core_running: boolean;
+  proxy_mode?: string;
+  inbound_mode?: string;
+  probe_path: "core_default" | "direct" | string;
+  egress: NetworkCheckupEgress;
+  direct_egress?: NetworkCheckupEgress;
+  resolvers?: NetworkCheckupDNSResolver[];
+  dns_error?: string;
+  targets: NetworkCheckupTarget[];
 }
 
 export interface ConfigStatus {

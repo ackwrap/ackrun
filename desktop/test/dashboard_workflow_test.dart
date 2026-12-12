@@ -229,6 +229,25 @@ void main() {
       }, noConfig: true);
     },
   );
+
+  testWidgets('IP card checkup button opens dialog and shows checkup results', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, '网络防漏体检');
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      expect(find.text('1.1.1.1 · US'), findsOneWidget);
+      expect(find.text('Claude API'), findsOneWidget);
+      expect(fixture.calls, contains('POST runtime/network-checkup'));
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
 }
 
 const _token = 'synthetic-dashboard-token';
@@ -390,6 +409,40 @@ class _DashboardFixture {
           'can_install': false,
           'platform': 'windows',
           'architecture': 'amd64',
+        });
+      case 'POST runtime/network-checkup':
+        await _json(request, {
+          'checked_at': 1700000000000,
+          'core_running': true,
+          'proxy_mode': 'rule',
+          'inbound_mode': 'mixed',
+          'probe_path': 'core_default',
+          'egress': {
+            'available': true,
+            'ipv4': ipv4,
+            'country': 'US',
+            'colo': 'SJC',
+            'outbound': 'synthetic-node',
+          },
+          'direct_egress': {'available': true, 'ipv4': '198.51.100.1'},
+          'resolvers': [
+            {'ip': '1.1.1.1', 'country': 'US', 'organization': 'Cloudflare'},
+          ],
+          'targets': [
+            {
+              'id': 'claude_api',
+              'name': 'Claude API',
+              'host': 'api.anthropic.com',
+              'state': 'ok',
+              'stage': 'response',
+              'http_status': 200,
+              'duration_ms': 42,
+              'observed_ip': ipv4,
+              'country': 'US',
+              'colo': 'SJC',
+              'protocol': 'http/2 · TLSv1.3',
+            },
+          ],
         });
       case 'POST config/default':
         if ((await utf8.decoder.bind(request).join()).isNotEmpty ||
