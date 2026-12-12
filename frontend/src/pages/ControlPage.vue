@@ -68,10 +68,14 @@ const labels: Record<RuntimeStatus, string> = {
   no_config: translate("无配置"),
 };
 const isRunning = computed(() => runtime.value?.status === "running");
+const stopping = computed(
+  () =>
+    runtimeAction.value?.key === "stop" || runtime.value?.status === "stopping",
+);
 const chaseProgressLabel = computed(() => {
   const pending = runtimeAction.value;
-  if (pending && pending.key !== "stop" && pending.key !== "generate")
-    return pending.label;
+  if (stopping.value) return labels.stopping;
+  if (pending && pending.key !== "generate") return pending.label;
   if (runtime.value?.status === "starting") return labels.starting;
   return loading.value && !runtime.value ? translate("读取中") : "";
 });
@@ -130,9 +134,10 @@ const coreCommands = computed(
 const primaryCoreCommands = computed(() =>
   coreCommands.value.filter((item) => item.key !== "stop"),
 );
-const stopCoreCommands = computed(() =>
-  coreCommands.value.filter((item) => item.key === "stop"),
-);
+const overflowCoreCommands = computed(() => [
+  ...primaryCoreCommands.value,
+  ...coreCommands.value.filter((item) => item.key === "stop"),
+]);
 const modeGroups = [
   {
     key: "proxy",
@@ -284,8 +289,9 @@ onBeforeUnmount(() => {
         :aria-label="translate('刷新控制面板')"
         :title="translate('刷新控制面板')"
         @click="refresh"
-        ><RefreshCw :size="14" aria-hidden="true"
-      /></Button>
+      >
+        <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
+      </Button>
     </Teleport>
     <div
       v-if="loadError"
@@ -312,19 +318,21 @@ onBeforeUnmount(() => {
           <h2 class="font-semibold">sing-box</h2>
           <span
             role="status"
-            :data-running="isRunning"
+            :data-running="isRunning && !stopping"
             class="text-sm"
             :class="
-              isRunning
+              isRunning && !stopping
                 ? 'text-[var(--color-success)]'
                 : 'text-[var(--text-secondary)]'
             "
             >{{
-              runtime
-                ? labels[runtime.status] || runtime.status
-                : loading
-                  ? translate("读取中")
-                  : translate("状态未知")
+              stopping
+                ? labels.stopping
+                : runtime
+                  ? labels[runtime.status] || runtime.status
+                  : loading
+                    ? translate("读取中")
+                    : translate("状态未知")
             }}</span
           >
           <span
@@ -345,10 +353,12 @@ onBeforeUnmount(() => {
             :disabled="command.disabled"
             :loading="runtimeAction?.key === command.key"
             @click="action(command.key, command.run, command.label)"
-            ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-              command.label
-            }}</Button
           >
+            <template #icon>
+              <component :is="command.icon" :size="14" aria-hidden="true" />
+            </template>
+            {{ command.label }}
+          </Button>
           <Button
             class="aw-core-command w-8 shrink-0 !px-0"
             :aria-expanded="actionsOpen"
@@ -374,30 +384,21 @@ onBeforeUnmount(() => {
             @click="chooseAction"
           >
             <Button
-              v-for="command in primaryCoreCommands"
+              v-for="command in overflowCoreCommands"
               :key="`overflow-${command.key}`"
-              class="aw-core-overflow-primary"
+              :class="{ 'aw-core-overflow-primary': command.key !== 'stop' }"
               :data-primary="command.key === 'start' || undefined"
+              :data-stop="command.key === 'stop' || undefined"
               variant="secondary"
               :disabled="command.disabled"
               :loading="runtimeAction?.key === command.key"
               @click="action(command.key, command.run, command.label)"
-              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-                command.label
-              }}</Button
             >
-            <Button
-              v-for="command in stopCoreCommands"
-              :key="command.key"
-              data-stop="true"
-              variant="secondary"
-              :disabled="command.disabled"
-              :loading="runtimeAction?.key === command.key"
-              @click="action(command.key, command.run, command.label)"
-              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-                command.label
-              }}</Button
-            >
+              <template #icon>
+                <component :is="command.icon" :size="14" aria-hidden="true" />
+              </template>
+              {{ command.label }}
+            </Button>
             <ControlUpdateDialog
               :disabled="busy && !appUpdating"
               @notify="notify"

@@ -607,7 +607,7 @@
   border-color: var(--button-primary-border);
 }
 
-@media (max-width: 639px) {
+@container dashboard (width < 46rem) {
   :root[data-theme] .aw-core-header {
     align-items: flex-start;
   }
@@ -619,7 +619,9 @@
   :root[data-theme] .aw-core-status > .aw-button {
     padding-inline: 8px;
   }
+}
 
+@media (max-width: 639px) {
   :root[data-theme] .aw-page-content {
     padding-top: 16px;
     padding-bottom: 24px;

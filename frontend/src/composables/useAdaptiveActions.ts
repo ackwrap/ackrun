@@ -23,6 +23,7 @@ export function useAdaptiveActions(
   let frame = 0;
   let mounted = false;
   let actionsWidth = 0;
+  let focused: HTMLElement | null = null;
 
   function contentWidth(element: HTMLElement) {
     const children = Array.from(element.children).filter(
@@ -75,13 +76,21 @@ export function useAdaptiveActions(
   }
 
   function outside(event: Event) {
-    if (
-      actionsOpen.value &&
-      event.target instanceof Node &&
-      !headerRow.value?.contains(event.target)
-    ) {
-      closeActions();
+    if (alwaysOverflow && event.type === "focusin") {
+      focused =
+        event.target instanceof HTMLElement &&
+        headerRow.value?.contains(event.target)
+          ? event.target
+          : null;
     }
+    if (!actionsOpen.value || !(event.target instanceof Node)) return;
+    const inside = alwaysOverflow
+      ? actionsRow.value?.contains(event.target) ||
+        headerRow.value
+          ?.querySelector(`[aria-controls='${actionsId}']`)
+          ?.contains(event.target)
+      : headerRow.value?.contains(event.target);
+    if (!inside) closeActions();
   }
 
   function escape(event: KeyboardEvent) {
@@ -106,7 +115,16 @@ export function useAdaptiveActions(
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
     document.addEventListener("keydown", escape);
-    if (alwaysOverflow) return;
+    if (alwaysOverflow) {
+      // Inline commands move in and out of the persistent overflow menu at
+      // the container breakpoint. Do not leave focus on a hidden command.
+      resizeObserver = new ResizeObserver(() => {
+        if (focused?.isConnected && !focused.getClientRects().length)
+          closeActions(true);
+      });
+      if (headerRow.value) resizeObserver.observe(headerRow.value);
+      return;
+    }
     resizeObserver = new ResizeObserver(scheduleMeasure);
     for (const element of [
       headerRow.value,

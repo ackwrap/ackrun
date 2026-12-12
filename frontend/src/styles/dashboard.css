@@ -146,9 +146,18 @@
 
     > button {
       background: transparent;
+      border-color: transparent;
 
       &:hover:not(:disabled) {
         background: var(--bg-hover);
+      }
+
+      &:disabled {
+        /* Override the global disabled button fill on this menu surface. */
+        background-color: transparent !important;
+        border-color: transparent !important;
+        color: var(--text-disabled) !important;
+        opacity: 1 !important;
       }
     }
   }
@@ -610,7 +619,7 @@
   }
 }
 
-@container dashboard (min-width: 40rem) {
+@container dashboard (min-width: 46rem) {
   :root[data-theme] .aw-dashboard {
     .aw-core-inline-command {
       display: inline-flex;
@@ -619,11 +628,7 @@
     .aw-core-overflow-primary {
       display: none;
     }
-  }
-}
 
-@container dashboard (min-width: 46rem) {
-  :root[data-theme] .aw-dashboard {
     .aw-core-controls,
     .aw-dashboard-panels {
       grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr) minmax(0, 1fr);
