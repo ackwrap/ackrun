@@ -37,6 +37,14 @@ void main() {
       final paragraph = _paragraph(tester, value);
       expect(_top(paragraph, 0), _top(paragraph, value.length - 1));
     }
+    for (final icon in [
+      Icons.link_rounded,
+      Icons.memory_rounded,
+      Icons.layers_outlined,
+      Icons.electrical_services_rounded,
+    ]) {
+      expect(find.byIcon(icon), findsOneWidget);
+    }
     expect(tester.takeException(), isNull);
   });
 }

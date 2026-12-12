@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Activity, Gauge } from "lucide-vue-next";
+import { Activity, Cpu, Gauge, Layers, Link2, Plug } from "lucide-vue-next";
 import {
   getClashClient,
   type ConnectionsSnapshot,
@@ -57,17 +57,31 @@ const rates = computed(() => [
 ]);
 const items = computed(() => [
   {
+    key: "connections",
     label: translate("活动连接"),
+    icon: Link2,
     value: totals.value?.connections.length ?? null,
     feedback: true,
   },
   {
+    key: "memory",
     label: translate("内存占用"),
+    icon: Cpu,
     value: totals.value?.memory ?? null,
     format: formatBytes,
   },
-  { label: translate("策略组"), value: proxyGroups.value },
-  { label: translate("代理端口"), value: props.proxyPort || null },
+  {
+    key: "groups",
+    label: translate("策略组"),
+    icon: Layers,
+    value: proxyGroups.value,
+  },
+  {
+    key: "port",
+    label: translate("代理端口"),
+    icon: Plug,
+    value: props.proxyPort || null,
+  },
 ]);
 const status = computed(() =>
   !props.isRunning
@@ -172,18 +186,26 @@ onBeforeUnmount(stop);
         <MetricSparkline :samples="item.trend" />
       </div>
     </dl>
-    <dl class="runtime-counts mt-2 grid grid-cols-2 gap-2">
+    <dl class="runtime-counts mt-2.5 grid grid-cols-2 gap-2">
       <div
         v-for="item in items"
-        :key="item.label"
-        class="aw-runtime-counter flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-1 py-2 text-center"
+        :key="item.key"
+        :data-metric="item.key"
+        class="aw-runtime-counter flex min-h-14 min-w-0 flex-col items-start justify-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-inset)] px-2.5 py-2 text-left"
       >
-        <CreamSticker kind="cat-badge" class="aw-counter-outline" />
-        <dt class="text-[11px] text-[var(--text-tertiary)]">
-          {{ item.label }}
+        <dt
+          class="aw-runtime-counter-label flex w-full min-w-0 items-center gap-1.5 text-[11px] text-[var(--text-secondary)]"
+        >
+          <component
+            :is="item.icon"
+            :size="13"
+            aria-hidden="true"
+            class="aw-runtime-counter-icon shrink-0"
+          />
+          <span class="truncate">{{ item.label }}</span>
         </dt>
         <dd
-          class="max-w-full wrap-break-word text-sm leading-tight font-bold tabular-nums"
+          class="aw-runtime-counter-value max-w-full truncate text-sm leading-tight font-bold tabular-nums"
         >
           <AnimatedMetric
             :value="item.value"
@@ -210,7 +232,7 @@ onBeforeUnmount(stop);
   --rate-color: light-dark(#b65c1a, #ff9c52);
 }
 
-@container (min-width: 13.25rem) {
+@container (min-width: 18rem) {
   .runtime-counts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

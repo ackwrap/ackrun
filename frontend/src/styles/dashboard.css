@@ -468,33 +468,49 @@
   }
 
   .runtime-counts {
-    gap: 5px;
+    gap: 7px;
     background: transparent;
   }
 
   .aw-runtime-counter {
-    position: relative;
-    min-block-size: 46px;
-    background: transparent;
-    padding-block: 8px 4px;
+    --metric-icon: var(--accent-amber);
+    min-block-size: 52px;
+    border-color: var(--border-card);
+    border-radius: 12px;
+    background: linear-gradient(
+      145deg, var(--dashboard-rate-start), var(--dashboard-rate-end) 65%
+    );
+    padding: 8px 9px;
+    transition: border-color var(--duration-fast);
+
+    &:hover {
+      border-color: color-mix(in srgb, var(--metric-icon) 40%, var(--border-card));
+    }
+
+    &[data-metric="memory"] {
+      --metric-icon: var(--color-primary);
+    }
+
+    &[data-metric="groups"] {
+      --metric-icon: var(--color-success);
+    }
+
+    &[data-metric="port"] {
+      --metric-icon: var(--accent-blue);
+    }
   }
 
-  .aw-counter-outline {
-    position: absolute;
-    inset: 0;
-    inline-size: 100%;
-    block-size: 100%;
-    z-index: 0;
-    filter: var(--dashboard-badge-filter);
+  .aw-runtime-counter-label {
+    color: var(--text-secondary);
   }
 
-  .aw-runtime-counter > :is(dt, dd) {
-    position: relative;
+  .aw-runtime-counter-icon {
+    color: var(--metric-icon);
+  }
+
+  .aw-runtime-counter-value {
     color: var(--text-primary);
-  }
-
-  .aw-runtime-counter > dd {
-    font-size: 0.82rem;
+    font-size: clamp(0.76rem, 3.2cqi, 0.9rem);
   }
 
   .aw-activity-tabs {
