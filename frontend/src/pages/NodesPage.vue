@@ -420,7 +420,8 @@ onMounted(async () => {
     >
       <div
         ref="headerRow"
-        class="relative mb-4 flex items-center justify-between gap-3"
+        class="relative flex items-center justify-between gap-3"
+        :class="isNativeMobile ? 'mb-2' : 'mb-4'"
       >
         <div
           ref="summaryGroup"
@@ -530,15 +531,15 @@ onMounted(async () => {
           </button>
         </div>
       </div>
-      <div v-if="isNativeMobile" class="mb-3 flex items-center gap-2">
+      <div v-if="isNativeMobile" class="mb-2 flex items-center gap-1.5">
         <input
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
           :aria-label="translate('搜索名称 / 地址 / UID')"
-          class="aw-input min-w-0 flex-1"
+          class="aw-input !h-[34px] !min-h-0 min-w-0 flex-1 !text-sm"
         />
         <button
-          class="aw-action-button h-10"
+          class="aw-action-button !h-[34px] !min-h-0 min-w-[34px] !px-2"
           :class="{ 'text-[var(--color-primary)]': filtersOpen || filterCount }"
           aria-controls="node-facets node-filters"
           :aria-expanded="filtersOpen"
