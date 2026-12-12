@@ -295,10 +295,18 @@ class _NodeActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final scale = MediaQuery.textScalerOf(context);
     final toolbarWidth = actions.keys.fold<double>(
       0,
       (sum, action) => sum + scale.scale(action.width) + 8,
+    );
+    final title = Semantics(
+      header: true,
+      child: Text(
+        strings.listOfNodes(total.toString()),
+        style: theme.textTheme.titleSmall,
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -308,25 +316,22 @@ class _NodeActionBar extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      strings.listOfNodes(total.toString()),
-                      style: theme.textTheme.titleSmall,
+              child: mobile && status == null
+                  ? title
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        title,
+                        Text(
+                          status ??
+                              strings.managesPostSubscriptionNodesAndControls,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: t.secondary,
+                            height: 4 / 3,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  Text(
-                    status ?? strings.managesPostSubscriptionNodesAndControls,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.secondary,
-                      height: 4 / 3,
-                    ),
-                  ),
-                ],
-              ),
             ),
             if (inline)
               Row(

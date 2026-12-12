@@ -81,7 +81,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     final vpn = SystemVpnScope.maybeOf(context);
     final wide = width >= workspaceWideWidth;
     final titleStyle = theme.textTheme.titleLarge?.copyWith(
-      fontSize: wide ? 24 : 16,
+      fontSize: wide ? 24 : (vpn != null ? 15 : 16),
       fontWeight: FontWeight.w800,
     );
     final showTimes = width >= 768;
@@ -139,11 +139,13 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
             ],
           );
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: wide ? 48 : 62),
+      constraints: BoxConstraints(
+        minHeight: wide ? 48 : (vpn != null ? 48 : 62),
+      ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: wide ? 22 : (vpn != null && width < 640 ? 12 : 20),
-          vertical: wide ? 0 : 6,
+          horizontal: wide ? 22 : (vpn != null && width < 640 ? 10 : 20),
+          vertical: wide ? 0 : (vpn != null ? 4 : 6),
         ),
         child: LayoutBuilder(
           builder: (context, space) {
@@ -163,9 +165,12 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 measuredTitle + (hasBack ? 36 : 0),
               ),
             );
+            final menuButtonSize = vpn != null
+                ? AckwrapButtonSize.regular
+                : AckwrapButtonSize.large;
             final menuWidth = widget.openNavigation == null
                 ? 0.0
-                : t.controlHeight(AckwrapButtonSize.large.height) + 8;
+                : t.controlHeight(menuButtonSize.height) + 8;
             final availableAfterMenu = math.max(
               0.0,
               space.maxWidth - menuWidth - 8,
@@ -245,7 +250,8 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                     label: t.dark
                         ? strings.toggleLightInterface
                         : strings.toggleDarkInterface,
-                    width: 34,
+                    size: AckwrapButtonSize.small,
+                    width: 30,
                     onPressed: () => widget.changeTheme(t.brightness),
                   )
                 else
@@ -275,7 +281,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                     label: label,
                     busy: session.refreshing,
                     variant: AckwrapButtonVariant.secondary,
-                    width: 32,
+                    width: vpn != null ? 30 : 32,
                     onPressed: widget.onRefresh,
                   )
                 else if (vpn == null)
@@ -297,7 +303,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                   AckwrapIconAction(
                     label: strings.expandNavigation,
                     icon: Icons.menu_rounded,
-                    size: AckwrapButtonSize.large,
+                    size: menuButtonSize,
                     onPressed: open,
                   ),
                 if (!wide && vpn != null) ...[
@@ -354,9 +360,9 @@ class _WorkspaceVpnToggle extends StatelessWidget {
         key: const Key('vpn-toggle'),
         style: ackwrapButtonStyle(context).copyWith(
           shape: const WidgetStatePropertyAll(StadiumBorder()),
-          minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 30)),
           padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 11),
+            EdgeInsets.symmetric(horizontal: 10),
           ),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           backgroundColor: WidgetStatePropertyAll(

@@ -21,12 +21,14 @@ class _DashboardSectionsState extends State<_DashboardSections> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final mobile = SystemVpnScope.maybeOf(context) != null;
+      final gap = mobile ? 8.0 : _gap;
       final viewport = MediaQuery.sizeOf(context).width;
       final scale = MediaQuery.textScalerOf(context);
       final full = constraints.maxWidth;
       final three = viewport >= workspaceWideWidth && full >= scale.scale(690);
       final two = viewport >= 768 && full >= scale.scale(570);
-      final listWidth = two ? (full - _gap) / 2 - .01 : full;
+      final listWidth = two ? (full - gap) / 2 - .01 : full;
       final session = widget.session;
       final ip = _ProbeCard(
         key: _ipKey,
@@ -45,8 +47,8 @@ class _DashboardSectionsState extends State<_DashboardSections> {
         key: _trafficKey,
         margin: EdgeInsets.zero,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: _dashboardPanelMinHeight,
+          constraints: BoxConstraints(
+            minHeight: mobile ? 156.0 : _dashboardPanelMinHeight,
           ),
           child: TrafficPanel(
             source: session.dashboardApi,
@@ -61,15 +63,21 @@ class _DashboardSectionsState extends State<_DashboardSections> {
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: _gap,
+        spacing: gap,
         children: [
           if (three)
             Table(
-              columnWidths: const {
-                0: FlexColumnWidth(.95),
-                1: FixedColumnWidth(_gap),
-                3: FixedColumnWidth(_gap),
-              },
+              columnWidths: mobile
+                  ? {
+                      0: const FlexColumnWidth(.95),
+                      1: FixedColumnWidth(gap),
+                      3: FixedColumnWidth(gap),
+                    }
+                  : const {
+                      0: FlexColumnWidth(.95),
+                      1: FixedColumnWidth(_gap),
+                      3: FixedColumnWidth(_gap),
+                    },
               defaultVerticalAlignment:
                   TableCellVerticalAlignment.intrinsicHeight,
               children: [
@@ -87,19 +95,21 @@ class _DashboardSectionsState extends State<_DashboardSections> {
           else
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: _gap,
+              spacing: gap,
               children: [ip, access, traffic],
             ),
           Wrap(
-            spacing: _gap,
-            runSpacing: _gap,
+            spacing: gap,
+            runSpacing: gap,
             children: [
               SizedBox(
                 width: listWidth,
                 child: Card(
                   margin: EdgeInsets.zero,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 320),
+                    constraints: BoxConstraints(
+                      minHeight: mobile ? 180.0 : 320,
+                    ),
                     child: _ActivityPanel(
                       key: ObjectKey(session.connectionIdentity),
                       session: session,
@@ -110,7 +120,9 @@ class _DashboardSectionsState extends State<_DashboardSections> {
               SizedBox(
                 width: listWidth,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 320),
+                  constraints: BoxConstraints(
+                    minHeight: mobile ? 180.0 : 320,
+                  ),
                   child: _PolicyPanel(
                     key: ObjectKey(session.connectionIdentity),
                     session: session,

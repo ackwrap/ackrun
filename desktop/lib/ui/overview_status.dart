@@ -45,7 +45,7 @@ class _CoreControlPanel extends StatelessWidget {
       key: const ValueKey('dashboard-core'),
       margin: EdgeInsets.zero,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 166),
+        constraints: BoxConstraints(minHeight: vpn != null ? 0 : 166),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(t.radiusCard),
           gradient: RadialGradient(
@@ -57,7 +57,9 @@ class _CoreControlPanel extends StatelessWidget {
             ],
           ),
         ),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 7),
+        padding: vpn != null
+            ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+            : const EdgeInsets.fromLTRB(16, 14, 16, 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -80,7 +82,7 @@ class _CoreControlPanel extends StatelessWidget {
               ),
             ],
             if (session.configError case final error?) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: vpn != null ? 8 : 12),
               AckwrapNotice(message: error, isError: true),
             ] else if (vpn == null && session.isOnline &&
                 session.config?.hasConfig == false) ...[
@@ -94,7 +96,7 @@ class _CoreControlPanel extends StatelessWidget {
               ),
             ],
             if (session.modeChangeBlockReason case final reason?) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: vpn != null ? 8 : 12),
               AckwrapNotice(
                 message: reason,
                 isError: true,
@@ -102,9 +104,9 @@ class _CoreControlPanel extends StatelessWidget {
                 onAction: () => session.goTo(DesktopPage.settings),
               ),
             ],
-            const SizedBox(height: 12),
+            SizedBox(height: vpn != null ? 7 : 12),
             const Divider(height: 1),
-            const SizedBox(height: 10),
+            SizedBox(height: vpn != null ? 7 : 10),
             LayoutBuilder(
               builder: (context, constraints) {
                 final children = [
@@ -124,7 +126,7 @@ class _CoreControlPanel extends StatelessWidget {
                   );
                 }
                 return Column(
-                  spacing: 16,
+                  spacing: vpn != null ? 8 : 16,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: children,
                 );
@@ -206,7 +208,7 @@ class _ModeStrip extends StatelessWidget {
         vpn?.pending != true && vpn?.connected != true;
     final group = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
+      spacing: vpn != null ? 2 : 4,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -266,7 +268,7 @@ class _ModeStrip extends StatelessWidget {
               constraints.maxWidth >=
                   MediaQuery.textScalerOf(context).scale(202))
             PositionedDirectional(
-              top: -4,
+              top: vpn != null ? -6 : -4,
               start: mode == ManagedMode.inbound
                   ? (vpn == null
                         ? 53

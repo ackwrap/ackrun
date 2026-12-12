@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'action.dart';
 import 'flag_text.dart';
 import 'scrollbar.dart';
 import 'tokens.dart';
@@ -127,8 +128,8 @@ class AckwrapTable extends StatelessWidget {
                   );
           }
 
-          final separator = compact && shrinkWrap
-              ? const SizedBox(height: 12)
+          final separator = compact && (shrinkWrap || t.mobile)
+              ? SizedBox(height: t.mobile ? 8 : 12)
               : Divider(height: 1, color: t.line);
           final list = switch ((rowCount, empty, shrinkWrap)) {
             (0, final empty?, _) => empty,
@@ -157,7 +158,7 @@ class AckwrapTable extends StatelessWidget {
             children: [
               if (compact && cardHeading != null) ...[
                 cardHeading!,
-                const SizedBox(height: 12),
+                SizedBox(height: t.mobile ? 8 : 12),
               ],
               if (!compact)
                 ClipRRect(
@@ -500,23 +501,38 @@ class AckwrapTableCard extends StatelessWidget {
     final style = Theme.of(
       context,
     ).textTheme.bodySmall!.copyWith(height: 4 / 3, color: t.secondary);
+    final inlineActions =
+        t.mobile &&
+        actions.isNotEmpty &&
+        actions.length <= 3 &&
+        actions.every((w) => w is AckwrapIconAction);
+    final pairFields =
+        t.mobile &&
+        fields.length >= 2 &&
+        fields.every((w) => w is AckwrapTableField);
+    final hasHeader =
+        title != null || leading != null || trailing != null || inlineActions;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: selected ? Color.alphaBlend(t.accentWash, t.inset) : t.inset,
         border: Border.all(color: t.line),
-        borderRadius: BorderRadius.circular(t.radiusLarge),
+        borderRadius: BorderRadius.circular(
+          t.mobile ? t.radiusMedium : t.radiusLarge,
+        ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(17),
+        padding: t.mobile
+            ? const EdgeInsets.symmetric(horizontal: 11, vertical: 9)
+            : const EdgeInsets.all(17),
         child: DefaultTextStyle(
           style: style,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: t.mobile ? 6 : 12,
             children: [
-              if (title != null || leading != null || trailing != null)
+              if (hasHeader)
                 Row(
-                  spacing: 12,
+                  spacing: t.mobile ? (inlineActions ? 4 : 8) : 12,
                   children: [
                     ?leading,
                     Expanded(
@@ -531,17 +547,40 @@ class AckwrapTableCard extends StatelessWidget {
                             ),
                     ),
                     ?trailing,
+                    if (inlineActions) ...actions,
                   ],
                 ),
-              ...fields,
-              if (actions.isNotEmpty)
+              if (pairFields)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final twoColumn = constraints.maxWidth >= 230;
+                    final itemWidth = twoColumn
+                        ? (constraints.maxWidth - 8) / 2 - .01
+                        : constraints.maxWidth;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final field in fields)
+                          SizedBox(width: itemWidth, child: field),
+                      ],
+                    );
+                  },
+                )
+              else
+                ...fields,
+              if (actions.isNotEmpty && !inlineActions)
                 DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border(top: BorderSide(color: t.line)),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 13),
-                    child: Wrap(spacing: 8, runSpacing: 8, children: actions),
+                    padding: EdgeInsets.only(top: t.mobile ? 6 : 13),
+                    child: Wrap(
+                      spacing: t.mobile ? 6 : 8,
+                      runSpacing: t.mobile ? 6 : 8,
+                      children: actions,
+                    ),
                   ),
                 ),
             ],
@@ -559,20 +598,17 @@ class AckwrapTableField extends StatelessWidget {
   final Widget value;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 4,
-    children: [
-      Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          color: AckwrapTokens.of(context).tertiary,
-        ),
-      ),
-      value,
-    ],
-  );
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: t.mobile ? 2 : 4,
+      children: [
+        Text(label, style: TextStyle(fontSize: 10, color: t.tertiary)),
+        value,
+      ],
+    );
+  }
 }
 
 class AckwrapTableText extends StatelessWidget {

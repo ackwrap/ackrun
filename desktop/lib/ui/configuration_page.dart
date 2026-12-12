@@ -529,6 +529,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
     final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
@@ -541,10 +542,17 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
         primary: false,
         padding:
             WorkspacePageInsets.maybeOf(context) ??
-            EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
+            (mobile
+                ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
+                : EdgeInsets.fromLTRB(
+                    inset,
+                    narrow ? 16 : 20,
+                    inset + 15,
+                    24,
+                  )),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
+          spacing: mobile ? 10 : 16,
           children: [
             _GenerationActions(
               generating: _generating,
@@ -607,7 +615,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                     ),
                   ),
                   if (_showLocalTools) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: mobile ? 8 : 12),
                     _LocalConfigHeader(
                       fileName: _selectedFile?.name,
                       loadingFiles: _files == null,
@@ -618,13 +626,13 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
                     ),
                     if (!_awaitingInput && !_generating && _pending != null)
                       LinearProgressIndicator(semanticsLabel: _pending),
-                    const SizedBox(height: 16),
+                    SizedBox(height: mobile ? 10 : 16),
                     AckwrapFormColumns(
                       columns: 2,
                       minViewportWidth: 1024,
                       minColumnWidth: 310,
-                      columnGap: 16,
-                      rowGap: 16,
+                      columnGap: mobile ? 10 : 16,
+                      rowGap: mobile ? 10 : 16,
                       children: [
                         _ModesPanel(
                           coreStopped: widget.coreStopped,
@@ -748,6 +756,7 @@ class _ConfigCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     return Card.outlined(
       color: colors.surface,
       margin: EdgeInsets.zero,
@@ -756,7 +765,7 @@ class _ConfigCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(mobile ? 12 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -787,7 +796,7 @@ class _ConfigCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: mobile ? 10 : 14),
             ...children,
           ],
         ),

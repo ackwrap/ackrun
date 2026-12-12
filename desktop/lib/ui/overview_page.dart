@@ -49,6 +49,7 @@ class OverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     // Let the dashboard fill the workspace as in the WebUI. These sections
     // retain live state when resizing; only their inner lists are lazy.
     return SingleChildScrollView(
@@ -64,7 +65,7 @@ class OverviewPage extends StatelessWidget {
             session: session,
             settings: settings,
           ),
-          const SizedBox(height: _gap),
+          SizedBox(height: mobile ? 8.0 : _gap),
           _DashboardSections(
             session: session,
             probe: probe ?? const DashboardProbeApi().run,
@@ -113,6 +114,7 @@ class _UsageStrip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final usage = session.usage;
     final remaining = usage?.nextExpiry?.difference(DateTime.now());
     final days = remaining == null
@@ -133,14 +135,14 @@ class _UsageStrip extends StatelessWidget {
       height: 4 / 3,
     );
     final number = theme.textTheme.titleLarge?.copyWith(
-      fontSize: 28,
+      fontSize: mobile ? 21 : 28,
       height: 1.12,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final amounts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 3,
+      spacing: mobile ? 2 : 3,
       children: [
         Text(strings.monthlyTrafficUsed, style: caption),
         Wrap(
@@ -155,7 +157,7 @@ class _UsageStrip extends StatelessWidget {
                   '/ ${formatDashboardBytes(quota)}',
                   style: number?.copyWith(
                     color: t.tertiary,
-                    fontSize: 16,
+                    fontSize: mobile ? 13 : 16,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -180,7 +182,7 @@ class _UsageStrip extends StatelessWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
+      spacing: mobile ? 2 : 4,
       children: [
         Wrap(
           spacing: 10,

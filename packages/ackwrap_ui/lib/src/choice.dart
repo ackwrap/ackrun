@@ -33,6 +33,10 @@ class AckwrapChoice extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final iconTab = tab && icon != null;
+    final effectiveMinWidth =
+        t.mobile && tab && icon != null && minimumWidth == 96
+        ? 0.0
+        : minimumWidth;
     final lightTab = tab && !t.dark;
     final (fill, ink) = selected
         ? lightTab
@@ -60,7 +64,7 @@ class AckwrapChoice extends StatelessWidget {
                   : WidgetStatePropertyAll(textStyle),
               minimumSize: WidgetStatePropertyAll(
                 Size(
-                  minimumWidth,
+                  effectiveMinWidth,
                   t.controlHeight(
                     minimumHeight ??
                         (iconTab
@@ -73,8 +77,10 @@ class AckwrapChoice extends StatelessWidget {
               ),
               padding: WidgetStatePropertyAll(
                 EdgeInsets.symmetric(
-                  horizontal: icon == null ? 10 : (iconTab ? 12 : 16),
-                  vertical: 4,
+                  horizontal: t.mobile
+                      ? (icon == null ? 9 : (iconTab ? 10 : 12))
+                      : (icon == null ? 10 : (iconTab ? 12 : 16)),
+                  vertical: t.mobile ? 2 : 4,
                 ),
               ),
               shape: const WidgetStatePropertyAll(StadiumBorder()),
@@ -149,7 +155,7 @@ class AckwrapSegmentedTrack extends StatelessWidget {
         border: outlinedPill ? Border.all(color: t.cardBorder) : null,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(3),
+        padding: EdgeInsets.all(t.mobile ? 2.5 : 3),
         child: Stack(
           children: [
             if (selected >= 0)
@@ -236,7 +242,7 @@ class AckwrapModeGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final useTrack = outlinedPill || !t.dark;
-    final padding = useTrack ? 3.0 : 6.0;
+    final padding = t.mobile ? 2.5 : (useTrack ? 3.0 : 6.0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked =
@@ -317,6 +323,9 @@ class AckwrapModeGroup extends StatelessWidget {
                 context,
                 variant: AckwrapButtonVariant.ghost,
               ).copyWith(
+                minimumSize: t.mobile
+                    ? WidgetStatePropertyAll(Size(0, t.controlHeight(28)))
+                    : null,
                 textStyle: WidgetStatePropertyAll(
                   (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
                       .copyWith(

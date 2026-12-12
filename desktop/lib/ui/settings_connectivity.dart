@@ -112,11 +112,14 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     );
   }
 
-  Widget _toggle(ConnectivityTarget item, bool narrow) {
+  Widget _statusButton(
+    ConnectivityTarget item, {
+    AckwrapButtonSize size = AckwrapButtonSize.row,
+  }) {
     final blocked = item.enabled && _active(item);
     final button = AckwrapActionButton(
       label: item.enabled ? strings.disable : strings.enable,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
+      size: size,
       onPressed: !_canEdit || blocked
           ? null
           : () => _commitInline(
@@ -134,17 +137,22 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
               ),
             ),
     );
-    return Align(
-      alignment: Alignment.centerLeft,
-      widthFactor: 1,
-      child: blocked
-          ? Tooltip(
-              message: strings.addressCurrentlyUsedCannotBeDisabled,
-              child: button,
-            )
-          : button,
-    );
+    return blocked
+        ? Tooltip(
+            message: strings.addressCurrentlyUsedCannotBeDisabled,
+            child: button,
+          )
+        : button;
   }
+
+  Widget _toggle(ConnectivityTarget item, bool narrow) => Align(
+    alignment: Alignment.centerLeft,
+    widthFactor: 1,
+    child: _statusButton(
+      item,
+      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
+    ),
+  );
 
   List<Widget> _rowActions(ConnectivityTarget item, bool narrow) => [
     AckwrapIconAction(
@@ -168,9 +176,46 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
   @override
   Widget build(BuildContext context) {
     final value = _saved;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final narrow = MediaQuery.sizeOf(context).width < 640;
     final t = AckwrapTokens.of(context);
     final targets = value?.targets ?? const [];
+    final currentAddressField = AckwrapField(
+      label: strings.currentAddress,
+      labelStyle: _settingLabel(context, large: !mobile),
+      child: AckwrapSelect<int>(
+        fieldKey: const ValueKey('settings-test-url'),
+        value: _selected,
+        items: [
+          for (final item in targets)
+            if (item.enabled)
+              DropdownMenuItem(
+                value: item.id,
+                child: Text(
+                  '${_targetName(item)} · ${settingsUrlLabel(item.url)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+        ],
+        onChanged: _canEdit ? (id) => setState(() => _selected = id) : null,
+      ),
+    );
+    final intervalField = _SettingsField(
+      key: const ValueKey('settings-test-interval'),
+      label: strings.connectionIntervalSeconds,
+      largeLabel: !mobile,
+      controller: _interval,
+      numeric: true,
+      maxLength: 4,
+      enabled: _canEdit,
+      validator: (raw) {
+        final value = int.tryParse(raw ?? '') ?? 0;
+        return value >= 60 && value <= 3600
+            ? null
+            : strings.enterNumberOfSecondsBetween60;
+      },
+    );
     return _SettingsCard(
       key: const ValueKey('settings-connectivity-card'),
       child: Form(
@@ -178,7 +223,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
+          spacing: mobile ? 10 : 16,
           children: [
             _SettingsHeading(
               title: strings.connectivitySpeed,
@@ -196,44 +241,19 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
             ),
             ?_notice,
             if (value != null) ...[
-              AckwrapField(
-                label: strings.currentAddress,
-                labelStyle: _settingLabel(context, large: true),
-                child: AckwrapSelect<int>(
-                  fieldKey: const ValueKey('settings-test-url'),
-                  value: _selected,
-                  items: [
-                    for (final item in targets)
-                      if (item.enabled)
-                        DropdownMenuItem(
-                          value: item.id,
-                          child: Text(
-                            '${_targetName(item)} · ${settingsUrlLabel(item.url)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+              if (mobile)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Expanded(flex: 3, child: currentAddressField),
+                    Expanded(flex: 2, child: intervalField),
                   ],
-                  onChanged: _canEdit
-                      ? (id) => setState(() => _selected = id)
-                      : null,
-                ),
-              ),
-              _SettingsField(
-                key: const ValueKey('settings-test-interval'),
-                label: strings.connectionIntervalSeconds,
-                largeLabel: true,
-                controller: _interval,
-                numeric: true,
-                maxLength: 4,
-                enabled: _canEdit,
-                validator: (raw) {
-                  final value = int.tryParse(raw ?? '') ?? 0;
-                  return value >= 60 && value <= 3600
-                      ? null
-                      : strings.enterNumberOfSecondsBetween60;
-                },
-              ),
+                )
+              else ...[
+                currentAddressField,
+                intervalField,
+              ],
               _SettingsInfo(strings.harmonizesUseOfNodeGroupsProxy),
               SizedBox(
                 height: narrow ? null : 170,
@@ -282,9 +302,28 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                   },
                   compactRow: (context, i) {
                     final item = targets[i];
+                    final title =
+                        '${_targetName(item)}${item.builtin ? strings.internal : ''}';
+                    if (mobile) {
+                      return AckwrapTableCard(
+                        title: title,
+                        trailing: _statusButton(item),
+                        fields: [
+                          AckwrapTableField(
+                            'URL',
+                            Text(
+                              settingsUrlLabel(item.url),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontFamily: 'Consolas'),
+                            ),
+                          ),
+                        ],
+                        actions: _rowActions(item, true),
+                      );
+                    }
                     return AckwrapTableCard(
-                      title:
-                          '${_targetName(item)}${item.builtin ? strings.internal : ''}',
+                      title: title,
                       fields: [
                         AckwrapTableField(
                           'URL',

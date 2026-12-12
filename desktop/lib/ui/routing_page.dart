@@ -616,7 +616,7 @@ class _RoutingPageState extends State<RoutingPage> {
             refreshRevision: _metadataRevision,
             events: widget.realtimeEvents,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: mobile ? 10 : 16),
           _RoutingSection(
             key: const ValueKey('routing-list-section'),
             child: Column(
@@ -661,7 +661,7 @@ class _RoutingPageState extends State<RoutingPage> {
                   ],
                 ),
                 if (_filtersOpen) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: mobile ? 10 : 12),
                   _RuleFilters(
                     search: _search,
                     status: _statusFilter,
@@ -700,7 +700,7 @@ class _RoutingPageState extends State<RoutingPage> {
                     isError: true,
                   ),
                 ],
-                const SizedBox(height: 16),
+                SizedBox(height: mobile ? 10 : 16),
                 _RoutingTable(
                   rows: visible,
                   message: rules == null
@@ -732,7 +732,7 @@ class _RoutingPageState extends State<RoutingPage> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: mobile ? 10 : 16),
           _RoutingSubscriptionsSection(
             key: ObjectKey(widget.api),
             api: widget.api,

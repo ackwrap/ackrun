@@ -84,11 +84,11 @@ class _AckwrapMobileState extends State<AckwrapMobile>
   final _toast = GlobalKey<AckwrapToastHostState>();
   late final _lightTheme = ackwrapTheme(
     Brightness.light,
-    density: AckwrapDensity.touch,
+    density: AckwrapDensity.mobile,
   );
   late final _darkTheme = ackwrapTheme(
     Brightness.dark,
-    density: AckwrapDensity.touch,
+    density: AckwrapDensity.mobile,
   );
   late final VpnController vpn;
   late DesktopLanguagePreference _languagePreference =

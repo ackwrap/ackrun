@@ -220,7 +220,7 @@ ThemeData ackwrapTheme(
       fontWeight: FontWeight.w500,
     ),
   );
-  final type = t.compact
+  final type = t.compact || t.mobile
       ? compactType
       : compactType.copyWith(
           bodyLarge: const TextStyle(fontSize: 14, height: 1.5),
@@ -325,7 +325,10 @@ ThemeData ackwrapTheme(
       fillColor: t.buttonFill,
       hoverColor: Colors.transparent,
       constraints: BoxConstraints(minHeight: t.fieldHeight),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: t.mobile ? 6 : 8,
+      ),
       prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 20),
       suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 20),
       labelStyle: type.bodySmall?.copyWith(color: t.secondary),

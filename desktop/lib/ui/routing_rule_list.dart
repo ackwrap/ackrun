@@ -8,7 +8,12 @@ class _RoutingSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
-    child: Padding(padding: const EdgeInsets.all(21), child: child),
+    child: Padding(
+      padding: EdgeInsets.all(
+        SystemVpnScope.maybeOf(context) != null ? 12 : 21,
+      ),
+      child: child,
+    ),
   );
 }
 
@@ -253,9 +258,8 @@ class _RuleFilters extends StatelessWidget {
                       visibleCount.toString(),
                       count.toString(),
                     ),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: t.secondary),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: t.secondary),
                   ),
                 ),
               ),

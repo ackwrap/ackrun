@@ -397,7 +397,11 @@ class _SourceNodesState extends State<SourceNodes> {
   @override
   Widget build(BuildContext context) {
     final options = widget.optionsApi;
-    final list = _pageView(context, groups: false, content: _buildListCard());
+    final list = _pageView(
+      context,
+      groups: false,
+      content: _buildListCard(context),
+    );
     if (!_visitedGroups || options == null) return list;
     return IndexedStack(
       index: _showGroups ? 1 : 0,
@@ -450,6 +454,7 @@ class _SourceNodesState extends State<SourceNodes> {
   }) {
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final inset = width >= 1024
         ? 28.0
         : narrow
@@ -517,7 +522,7 @@ class _SourceNodesState extends State<SourceNodes> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: mobile ? 10 : 24),
           content,
         ],
       ),
@@ -525,49 +530,52 @@ class _SourceNodesState extends State<SourceNodes> {
     return AckwrapScrollbar(controller: controller, child: view);
   }
 
-  Widget _buildListCard() => Card(
-    key: const ValueKey('node-list-card'),
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(21),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          _NodeActionBar(
-            total: _page?.total ?? 0,
-            status: _action,
-            actions: _commands,
-          ),
-          if (_facetsFailed)
-            AckwrapNotice(
-              message: strings.readFilterCountsFailed,
-              isError: true,
-              actionLabel: strings.retryStatistics,
-              onAction: _loadFacets,
+  Widget _buildListCard(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    return Card(
+      key: const ValueKey('node-list-card'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: EdgeInsets.all(mobile ? 11 : 21),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: mobile ? 10 : 16,
+          children: [
+            _NodeActionBar(
+              total: _page?.total ?? 0,
+              status: _action,
+              actions: _commands,
             ),
-          if (widget.optionsApi != null)
-            SourceNodeFilters(
-              search: _searchField(),
-              facets: _facets,
-              selected: _filters,
-              onChanged: _canFilter ? _setFilter : null,
-            )
-          else
-            _searchField(),
-          if (_readFailed)
-            AckwrapNotice(
-              message: strings.readNodesFailed,
-              isError: true,
-              actionLabel: strings.tryAgain,
-              onAction: _refresh,
-            ),
-          _buildList(_page?.items ?? const []),
-          _buildPagination(_page?.total ?? 0),
-        ],
+            if (_facetsFailed)
+              AckwrapNotice(
+                message: strings.readFilterCountsFailed,
+                isError: true,
+                actionLabel: strings.retryStatistics,
+                onAction: _loadFacets,
+              ),
+            if (widget.optionsApi != null)
+              SourceNodeFilters(
+                search: _searchField(),
+                facets: _facets,
+                selected: _filters,
+                onChanged: _canFilter ? _setFilter : null,
+              )
+            else
+              _searchField(),
+            if (_readFailed)
+              AckwrapNotice(
+                message: strings.readNodesFailed,
+                isError: true,
+                actionLabel: strings.tryAgain,
+                onAction: _refresh,
+              ),
+            _buildList(_page?.items ?? const []),
+            _buildPagination(_page?.total ?? 0),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildList(List<DesktopNode> items) {
     _NodeRow row(int index) {

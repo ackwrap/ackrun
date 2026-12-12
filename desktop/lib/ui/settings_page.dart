@@ -230,11 +230,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                   ],
                 ),
-              SizedBox(height: mobile && narrow ? 14 : 24),
+              SizedBox(height: mobile && narrow ? 10 : 24),
               if (_category == SettingsCategory.general &&
                   languagePreference != null) ...[
                 _DesktopLanguageSetting(preference: languagePreference),
-                const SizedBox(height: 16),
+                SizedBox(height: mobile ? 10 : 16),
               ],
               if (_category == SettingsCategory.general &&
                   widget.onSimplifiedMotionChanged != null) ...[
@@ -242,7 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: widget.simplifiedMotion,
                   onChanged: widget.onSimplifiedMotionChanged!,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: mobile ? 10 : 16),
               ],
               Visibility(
                 visible: _category == SettingsCategory.general,
@@ -307,6 +307,7 @@ class _GeneralSettingsState extends State<_GeneralSettings> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       // Keep the four states mounted when the paired grid stacks.
+      final mobile = SystemVpnScope.maybeOf(context) != null;
       final twoColumns =
           MediaQuery.sizeOf(context).width >= 1024 &&
           constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(696);
@@ -327,7 +328,7 @@ class _GeneralSettingsState extends State<_GeneralSettings> {
       return Column(
         key: const ValueKey('settings-general-grid'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
+        spacing: mobile ? 10 : 16,
         children: twoColumns
             ? [
                 _SettingsPair(first: connectivity, second: providers),

@@ -61,6 +61,7 @@ class _DnsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     return Card(
       margin: EdgeInsets.zero,
       shape: t.dark
@@ -69,7 +70,7 @@ class _DnsCard extends StatelessWidget {
               side: BorderSide(color: Color.alphaBlend(t.cardBorder, t.card)),
             )
           : null,
-      child: Padding(padding: const EdgeInsets.all(21), child: child),
+      child: Padding(padding: EdgeInsets.all(mobile ? 12 : 21), child: child),
     );
   }
 }
@@ -95,6 +96,7 @@ class _DnsTableSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final text = Theme.of(context).textTheme;
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,7 +122,7 @@ class _DnsTableSection extends StatelessWidget {
     );
     return _DnsCard(
       child: Column(
-        spacing: 16,
+        spacing: mobile ? 10 : 16,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (wrap)
@@ -174,13 +176,15 @@ Widget _dnsTable({
   compactRow: cards,
 );
 
-Widget _dnsPairs(Widget first, Widget second) => AckwrapFormColumns(
-  columns: 2,
-  minViewportWidth: 0,
-  minColumnWidth: 98,
-  columnGap: 16,
-  children: [first, second],
-);
+Widget _dnsPairs(Widget first, Widget second, {bool mobile = false}) =>
+    AckwrapFormColumns(
+      columns: 2,
+      minViewportWidth: 0,
+      minColumnWidth: 98,
+      columnGap: mobile ? 10 : 16,
+      rowGap: mobile ? 8 : 12,
+      children: [first, second],
+    );
 
 Widget _dnsStatus(
   BuildContext context,
@@ -282,6 +286,7 @@ class _ServerListState extends State<_ServerList> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final servers = widget.servers;
     final sort = TableRowReorder(
       snapshot: servers,
@@ -447,6 +452,17 @@ class _ServerListState extends State<_ServerList> {
         cards: (context, index) {
           final (fields, actions) = row(context, index);
           Widget field(int i) => AckwrapTableField(_columns[i].$1, fields[i]);
+          if (mobile) {
+            return AckwrapTableCard(
+              key: rowKey(index),
+              fields: [
+                _dnsPairs(field(0), field(1), mobile: true),
+                _dnsPairs(field(2), field(3), mobile: true),
+                _dnsPairs(field(4), field(5), mobile: true),
+              ],
+              actions: actions,
+            );
+          }
           return AckwrapTableCard(
             key: rowKey(index),
             fields: [
@@ -486,6 +502,7 @@ class _HostList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     Key rowKey(int index) => ValueKey('dns-host-${hosts[index].id}');
 
     (List<Widget>, List<Widget>) row(BuildContext context, int index) {
@@ -571,6 +588,18 @@ class _HostList extends StatelessWidget {
         },
         cards: (context, index) {
           final (fields, actions) = row(context, index);
+          if (mobile) {
+            return AckwrapTableCard(
+              key: rowKey(index),
+              title: hosts[index].domain,
+              trailing: fields[3],
+              fields: [
+                AckwrapTableField(strings.returnToAddress, fields[1]),
+                AckwrapTableField(strings.remarks, fields[2]),
+              ],
+              actions: actions,
+            );
+          }
           return AckwrapTableCard(
             key: rowKey(index),
             title: hosts[index].domain,
@@ -611,6 +640,7 @@ class _RuleList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final columns = [
       (strings.sort, 122),
       (strings.matchingConditions, 462),
@@ -750,6 +780,17 @@ class _RuleList extends StatelessWidget {
         cards: (context, index) {
           final (fields, actions) = row(context, index);
           Widget field(int i) => AckwrapTableField(columns[i].$1, fields[i]);
+          if (mobile) {
+            return AckwrapTableCard(
+              key: rowKey(index),
+              fields: [
+                _dnsPairs(field(0), field(4), mobile: true),
+                field(1),
+                _dnsPairs(field(2), field(3), mobile: true),
+              ],
+              actions: actions,
+            );
+          }
           return AckwrapTableCard(
             key: rowKey(index),
             fields: [

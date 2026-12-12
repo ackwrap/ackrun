@@ -148,7 +148,9 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
     var room = _measure();
     if (room == null) return;
     final anchor = _anchor.currentContext!;
-    if (room.height < AckwrapTokens.of(context).controlHeight(40) + 8 &&
+    final tokens = AckwrapTokens.of(context);
+    final minItemHeight = tokens.mobile ? 36.0 : tokens.controlHeight(40);
+    if (room.height < minItemHeight + 8 &&
         Scrollable.maybeOf(anchor) != null) {
       _opening = true;
       try {
@@ -186,7 +188,7 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
         : select.items.indexWhere((item) => item.enabled);
     final disabledColor = select.disabledForeground ?? t.disabled;
     final style = (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
-      fontSize: t.compact ? 12 : 14,
+      fontSize: t.compact || t.mobile ? 12 : 14,
       color: enabled ? t.text : disabledColor,
     );
     final border = t.dark
@@ -236,7 +238,7 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
               autofocus: index == focusIndex,
               style: ButtonStyle(
                 minimumSize: WidgetStatePropertyAll(
-                  Size(0, t.controlHeight(40)),
+                  Size(0, t.mobile ? 36 : t.controlHeight(40)),
                 ),
                 tapTargetSize: t.tapTargets,
                 padding: const WidgetStatePropertyAll(

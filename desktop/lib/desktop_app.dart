@@ -586,7 +586,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         final expanded =
             _railExpanded ?? constraints.maxWidth >= workspaceWideWidth;
         final insets = mobileHost && constraints.maxWidth < 640
-            ? const EdgeInsets.fromLTRB(12, 12, 12, 18)
+            ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
             : WorkspacePageInsets.forWidth(constraints.maxWidth);
         final inSettings = page == DesktopPage.settings;
         final inOverview = page == DesktopPage.overview;
@@ -695,7 +695,10 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                         ),
                         if (widget.notice case final notice?)
                           Padding(
-                            padding: insets.copyWith(top: 0, bottom: 8),
+                            padding: insets.copyWith(
+                              top: 0,
+                              bottom: mobileHost ? 6 : 8,
+                            ),
                             child: notice,
                           )
                         else if (session.connectionError case final error?)
@@ -805,7 +808,7 @@ class _MobileBottomBar extends StatelessWidget {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 48,
+            height: 44,
             child: Row(
               children: [
                 for (final tab in tabs)
@@ -813,7 +816,7 @@ class _MobileBottomBar extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 3,
-                        vertical: 3,
+                        vertical: 2,
                       ),
                       child: Semantics(
                         key: tab.key,
@@ -839,7 +842,7 @@ class _MobileBottomBar extends StatelessWidget {
                                 children: [
                                   Icon(
                                     tab.icon,
-                                    size: 18,
+                                    size: 17,
                                     color: tab.selected
                                         ? t.accent
                                         : t.sidebarText,
@@ -951,8 +954,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
     final sidebarPages = mobileHost
         ? _sidebarPages.where((page) => page != DesktopPage.aiWorkbench)
         : _sidebarPages;
-    final itemHeight = t.compact ? 35.0 : 40.0;
-    final advancedItemHeight = t.compact ? 32.0 : 36.0;
+    final itemHeight = mobileHost ? 36.0 : (t.compact ? 35.0 : 40.0);
+    final advancedItemHeight = mobileHost ? 32.0 : (t.compact ? 32.0 : 36.0);
+    final itemBottomPadding = mobileHost ? 3.0 : 5.0;
     final expanded = widget.expanded;
     final onToggle = widget.onToggle;
     final highlight = _highlightExpanded == expanded ? _highlight : null;
@@ -962,7 +966,10 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
       double indent = 0,
       double? height,
     }) => Padding(
-      padding: EdgeInsetsDirectional.only(start: indent, bottom: 5),
+      padding: EdgeInsetsDirectional.only(
+        start: indent,
+        bottom: itemBottomPadding,
+      ),
       child: SizeChangedLayoutNotifier(
         key: _rows[page],
         child: AckwrapNavigationItem(
@@ -1018,7 +1025,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
             children: [
               if (mobileHost && onToggle == null)
                 Container(
-                  height: 56,
+                  height: 48,
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 0),
                   decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: t.sidebarDivider)),
@@ -1079,7 +1086,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                                 for (final page in sidebarPages)
                                   destination(page),
                                 Padding(
-                                  padding: const EdgeInsets.only(bottom: 5),
+                                  padding: EdgeInsets.only(
+                                    bottom: itemBottomPadding,
+                                  ),
                                   child: SizeChangedLayoutNotifier(
                                     key: _advanced,
                                     child: AckwrapNavigationItem(

@@ -11,37 +11,52 @@ class _GenerationActions extends StatelessWidget {
   final VoidCallback? onGenerate, onSave;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.end,
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 133),
-        child: AckwrapActionButton(
-          key: const ValueKey('config-generate'),
-          label: generating
-              ? strings.generating
-              : strings.generateFullConfiguration,
-          icon: Icons.play_arrow_outlined,
-          size: AckwrapButtonSize.large,
-          variant: AckwrapButtonVariant.primary,
-          onPressed: onGenerate,
+  Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    final size = mobile ? AckwrapButtonSize.regular : AckwrapButtonSize.large;
+    final generateBtn = AckwrapActionButton(
+      key: const ValueKey('config-generate'),
+      label: generating
+          ? strings.generating
+          : strings.generateFullConfiguration,
+      icon: Icons.play_arrow_outlined,
+      size: size,
+      variant: AckwrapButtonVariant.primary,
+      onPressed: onGenerate,
+    );
+    final saveBtn = AckwrapActionButton(
+      key: const ValueKey('config-save'),
+      label: strings.saveCurrentGeneration,
+      icon: Icons.save_outlined,
+      size: size,
+      variant: AckwrapButtonVariant.primary,
+      onPressed: onSave,
+    );
+    if (mobile) {
+      return Row(
+        spacing: 8,
+        children: [
+          Expanded(child: generateBtn),
+          Expanded(child: saveBtn),
+        ],
+      );
+    }
+    return Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 133),
+          child: generateBtn,
         ),
-      ),
-      ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 159),
-        child: AckwrapActionButton(
-          key: const ValueKey('config-save'),
-          label: strings.saveCurrentGeneration,
-          icon: Icons.save_outlined,
-          size: AckwrapButtonSize.large,
-          variant: AckwrapButtonVariant.primary,
-          onPressed: onSave,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 159),
+          child: saveBtn,
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _GeneratePanel extends StatelessWidget {
@@ -71,8 +86,12 @@ class _GeneratePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final text = Theme.of(context).textTheme;
-    final label = text.bodySmall?.copyWith(height: 1.6, letterSpacing: 0);
+    final label = text.bodySmall?.copyWith(
+      height: mobile ? 1.3 : 1.6,
+      letterSpacing: 0,
+    );
     final previous = defaults?.value;
     final selectedOutbound = outbound ?? previous?.outbound;
     final selectedLevel = level ?? previous?.logLevel;
@@ -85,11 +104,11 @@ class _GeneratePanel extends StatelessWidget {
             header: true,
             child: Text(strings.generateParameters, style: text.titleSmall),
           ),
-          const SizedBox(height: 4),
+          SizedBox(height: mobile ? 2 : 4),
           _ConfigCaption(
             strings.candidateConfigurationGeneratedWithEmbeddedCore,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: mobile ? 8 : 16),
           if (defaults?.error case final error?)
             AckwrapNotice(
               message: error,
@@ -106,8 +125,10 @@ class _GeneratePanel extends StatelessWidget {
                 policy: WidgetOrderTraversalPolicy(),
                 child: AckwrapFormColumns(
                   columns: 2,
-                  minViewportWidth: 640,
-                  minColumnWidth: 192,
+                  minViewportWidth: mobile ? 0 : 640,
+                  minColumnWidth: mobile ? 136 : 192,
+                  columnGap: mobile ? 10 : 12,
+                  rowGap: mobile ? 10 : 12,
                   children: [
                     AckwrapField(
                       label: strings.defaultOutbound,
@@ -207,7 +228,7 @@ class _GeneratePanel extends StatelessWidget {
                         labelStyle: label,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 4,
+                          spacing: mobile ? 3 : 4,
                           children: [
                             TextFormField(
                               key: ValueKey(
@@ -231,7 +252,19 @@ class _GeneratePanel extends StatelessWidget {
                                           .enterCidrOfCorrespondingAddressFamily;
                               },
                             ),
-                            _ConfigCaption(help, small: true),
+                            mobile
+                                ? Text(
+                                    help,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.bodySmall?.copyWith(
+                                      fontSize: 11,
+                                      height: 1.25,
+                                      letterSpacing: 0,
+                                      color: AckwrapTokens.of(context).tertiary,
+                                    ),
+                                  )
+                                : _ConfigCaption(help, small: true),
                           ],
                         ),
                       ),
@@ -276,14 +309,16 @@ class _ConfigCaption extends StatelessWidget {
 }
 
 class _ConfigSurface extends StatelessWidget {
-  const _ConfigSurface({super.key, required this.child, this.padding = 20});
+  const _ConfigSurface({super.key, required this.child, this.padding});
 
   final Widget child;
-  final double padding;
+  final double? padding;
 
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    final resolvedPadding = padding ?? (mobile ? 12 : 20);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.radiusCard),
@@ -299,7 +334,7 @@ class _ConfigSurface extends StatelessWidget {
                 ),
               ],
       ),
-      padding: EdgeInsets.all(padding),
+      padding: EdgeInsets.all(resolvedPadding),
       child: child,
     );
   }

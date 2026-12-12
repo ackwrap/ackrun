@@ -17,6 +17,7 @@ class _FilesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final entries = files?.value;
@@ -36,15 +37,15 @@ class _FilesPanel extends StatelessWidget {
           )
         else
           for (final (index, file) in entries.indexed) ...[
-            if (index != 0) const SizedBox(height: 6),
+            if (index != 0) SizedBox(height: mobile ? 5 : 6),
             _ConfigFileRow(
               file: file,
               onSelect: enabled && !file.active ? () => onSelect(file) : null,
             ),
           ],
-        const SizedBox(height: 12),
+        SizedBox(height: mobile ? 10 : 12),
         Wrap(
-          spacing: 10,
+          spacing: mobile ? 8 : 10,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
@@ -80,6 +81,7 @@ class _ConfigFileRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final action = file.active
@@ -110,7 +112,10 @@ class _ConfigFileRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: mobile ? 10 : 12,
+          vertical: mobile ? 6 : 8,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final inline = constraints.maxWidth >= 400;
@@ -123,7 +128,7 @@ class _ConfigFileRow extends StatelessWidget {
                   Icons.description_outlined,
                   highlight: file.active,
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: mobile ? 8 : 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -139,9 +144,9 @@ class _ConfigFileRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      SizedBox(height: mobile ? 2 : 3),
                       Wrap(
-                        spacing: 10,
+                        spacing: mobile ? 8 : 10,
                         runSpacing: 2,
                         children: [
                           Text(
@@ -158,11 +163,14 @@ class _ConfigFileRow extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (!inline) ...[const SizedBox(height: 6), action],
+                      if (!inline) ...[
+                        SizedBox(height: mobile ? 5 : 6),
+                        action,
+                      ],
                     ],
                   ),
                 ),
-                if (inline) ...[const SizedBox(width: 12), action],
+                if (inline) ...[SizedBox(width: mobile ? 10 : 12), action],
               ],
             );
           },
@@ -391,6 +399,7 @@ class _ConfigHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (fill, foreground) = switch ((isError, highlight)) {
@@ -405,8 +414,8 @@ class _ConfigHint extends StatelessWidget {
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: compact ? 5 : 8,
+          horizontal: mobile ? 8 : 10,
+          vertical: compact ? (mobile ? 4 : 5) : (mobile ? 6 : 8),
         ),
         child: Row(
           mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
