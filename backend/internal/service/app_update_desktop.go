@@ -156,18 +156,12 @@ func (svc *AppUpdateService) launchDesktopInstaller(pkg string) error {
 	}
 	args = append(args, command[2:]...)
 	installer := desktopUpdateProcess(command[0], args)
-	if svc.core != nil {
-		if err := svc.core.ProtectForAppUpdate(); err != nil {
-			os.Remove(path)
-			return err
+	startErr := svc.launchProtectedInstaller(func() error {
+		if svc.goos == "windows" {
+			return startDesktopInstaller(installer)
 		}
-	}
-	var startErr error
-	if svc.goos == "windows" {
-		startErr = startDesktopInstaller(installer)
-	} else {
-		startErr = installer.Run()
-	}
+		return installer.Run()
+	})
 	if startErr != nil {
 		os.Remove(path)
 		return startErr

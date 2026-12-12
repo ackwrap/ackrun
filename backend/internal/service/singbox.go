@@ -128,6 +128,9 @@ func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := svc.waitForUpdateTUN(plan.network); err != nil {
+		return nil, err
+	}
 	return svc.startAndSync(plan)
 }
 
@@ -988,11 +991,13 @@ func parseActiveTUNState(data []byte) (activeTUNState, error) {
 		if inbound.Type != "tun" {
 			continue
 		}
-		state.Enabled = true
 		managesRoutes := inbound.AutoRoute || inbound.AutoRedirect
+		if !state.Enabled || managesRoutes {
+			state.InterfaceName = inbound.InterfaceName
+		}
+		state.Enabled = true
 		if managesRoutes {
 			state.ManagesRoutes = true
-			state.InterfaceName = inbound.InterfaceName
 			state.RouteManagingInbounds++
 			state.AutoRedirect = state.AutoRedirect || inbound.AutoRedirect
 			state.AutoRouteWithoutRedirect = state.AutoRouteWithoutRedirect || inbound.AutoRoute && !inbound.AutoRedirect
