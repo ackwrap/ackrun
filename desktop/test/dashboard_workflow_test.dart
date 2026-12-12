@@ -290,7 +290,16 @@ void main() {
         'IP 卡片体检按钮就绪',
       );
       fixture.hostIPv6 = '';
+      fixture.ipv6Error = 'request_failed';
       await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      expect(find.text('IPv6 出口不一致，请检查 IPv6 路由'), findsNothing);
+      fixture.sameDirectIPv4 = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与系统出口 IPv4 相同，请核对节点与规则');
+      fixture.sameDirectIPv4 = false;
+      fixture.ipv6Error = 'unsupported_address_family';
+      await _tap(tester, find.text('重新体检'));
       await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
       expect(find.text('2001:db8::24'), findsOneWidget);
 
@@ -468,6 +477,8 @@ class _DashboardFixture {
   var ipv4 = '203.0.113.24';
   var ipv6 = '2001:db8::24';
   var hostIPv6 = '2001:db8::24';
+  var ipv6Error = '';
+  bool sameDirectIPv4 = false;
   bool dnsFailed = false;
   bool checkupFailed = false;
   bool checkupTimedOut = false;
@@ -580,11 +591,15 @@ class _DashboardFixture {
             'available': true,
             'ipv4': ipv4,
             'ipv6': hostIPv6,
+            if (ipv6Error.isNotEmpty) 'ipv6_error': ipv6Error,
             'country': 'US',
             'colo': 'SJC',
             'outbound': 'synthetic-node',
           },
-          'direct_egress': {'available': true, 'ipv4': '198.51.100.1'},
+          'direct_egress': {
+            'available': true,
+            'ipv4': sameDirectIPv4 ? ipv4 : '198.51.100.1',
+          },
           if (dnsFailed)
             'dns_error': 'dns_failed'
           else

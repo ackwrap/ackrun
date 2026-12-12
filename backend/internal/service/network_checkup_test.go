@@ -403,6 +403,24 @@ func TestNetworkCheckupRuleModeSelectsProxyOverGlobalDirectFinal(t *testing.T) {
 	}
 }
 
+func TestNetworkCheckupIPv6FailureDoesNotImplyIPv4Only(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v6" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ip=198.51.100.7\n"))
+	}))
+	defer server.Close()
+	result := probeCheckupEgress(t.Context(), server.Client(), server.URL, server.URL+"/v6", "proxy")
+	if !result.Available || result.IPv4 == "" || result.IPv6 != "" || result.IPv6Error != "request_failed" {
+		t.Fatalf("unexpected partial egress: %+v", result)
+	}
+	if summarizeCheckupError(errors.New("dial: address family not supported by protocol")) != "unsupported_address_family" {
+		t.Fatal("missing address family diagnostic")
+	}
+}
+
 func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
 	traceServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ip=198.51.100.7\nloc=CN\ncolo=HKG\nwarp=off\n"))
@@ -450,6 +468,48 @@ func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
 			t.Fatalf("direct mode must not dial proxy outbound, got %d hits", proxyHits.Load())
 		}
 	})
+
+	for _, mode := range []string{"rule", "global"} {
+		t.Run(mode+" respects explicit direct in primary group", func(t *testing.T) {
+			var hits atomic.Int32
+			port := startLocalConnectProxy(t, &hits)
+			final := "proxy"
+			if mode == "rule" {
+				final = SystemGlobalDirectRouteRuleName
+			}
+			cfg := fmt.Sprintf(`{"outbounds":[
+				{"type":"direct","tag":"direct"},
+				{"type":"http","tag":"node","server":"127.0.0.1","server_port":%d},
+				{"type":"selector","tag":"proxy","outbounds":["node","direct"],"default":"direct"},
+				{"type":"selector","tag":"unused","outbounds":["node"]},
+				{"type":"selector","tag":%q,"outbounds":["direct"]}
+			],"route":{"final":%q}}`, port, SystemGlobalDirectRouteRuleName, final)
+			sb := newEmbeddedServiceFixture(t, cfg, NewEmbeddedCore())
+			db, err := store.Open(filepath.Join(sb.paths.DataDir, "choice.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if err := db.SetProxyMode(mode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sb.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = sb.Shutdown() })
+			rt := &RuntimeService{singbox: sb, store: db}
+			resp, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{
+				traceIPv4URL: traceServer.URL,
+				tlsConfig:    &tls.Config{InsecureSkipVerify: true},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !resp.Egress.Available || resp.ProbePath != "direct" || resp.Egress.Outbound != "direct" || hits.Load() != 0 {
+				t.Fatalf("direct selection lost: path=%s outbound=%s proxy hits=%d", resp.ProbePath, resp.Egress.Outbound, hits.Load())
+			}
+		})
+	}
 
 	t.Run("rule mode without proxy nodes stays direct", func(t *testing.T) {
 		coreConfig := fmt.Sprintf(`{

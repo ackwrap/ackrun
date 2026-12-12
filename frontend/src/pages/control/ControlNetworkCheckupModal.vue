@@ -281,6 +281,12 @@ const rtcUnverified = computed(() => {
   );
 });
 
+const proxyLacksIPv6 = computed(
+  () =>
+    hostResult.value?.probe_path === "core_default" &&
+    hostResult.value.egress.ipv6_error === "unsupported_address_family",
+);
+
 const rtcMismatches = computed(() => {
   const host = hostResult.value;
   if (!host?.core_running || !host.egress.available) return [];
@@ -288,8 +294,7 @@ const rtcMismatches = computed(() => {
     const isV6 = ip.includes(":");
     const refIP = isV6 ? host.egress.ipv6 : host.egress.ipv4;
     if (refIP) return ip !== refIP;
-    // IPv4-only proxy with a public IPv6 WebRTC candidate is an IPv6 leak.
-    return isV6 && host.probe_path === "core_default";
+    return isV6 && proxyLacksIPv6.value;
   });
 });
 
@@ -306,8 +311,7 @@ const ipv6Mismatch = computed(() => {
   const brV6 = browserIPv6.value || "";
   if (!brV6) return false;
   if (hostV6) return hostV6 !== brV6;
-  // IPv4-only proxy while browser exposes a public IPv6 indicates an IPv6 leak.
-  return host.probe_path === "core_default";
+  return proxyLacksIPv6.value;
 });
 
 const proxyEqualsDirect = computed(() => {
@@ -395,6 +399,7 @@ const verdict = computed<{
     (!browserIPv4.value && !browserIPv6.value) ||
     (host.egress.ipv4 || "") !== browserIPv4.value ||
     (host.egress.ipv6 || "") !== browserIPv6.value ||
+    (host.egress.ipv6_error && !proxyLacksIPv6.value) ||
     host.dns_error ||
     !host.resolvers?.length ||
     !targets.length ||

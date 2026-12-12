@@ -32,6 +32,7 @@ export interface NetworkCheckupEgress {
   available: boolean;
   ipv4?: string;
   ipv6?: string;
+  ipv6_error?: string;
   country?: string;
   colo?: string;
   warp?: string;

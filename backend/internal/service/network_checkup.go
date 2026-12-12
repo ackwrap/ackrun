@@ -279,38 +279,24 @@ func selectCheckupOutbound(manager adapter.OutboundManager, proxyMode string) (a
 	if manager == nil {
 		return nil, false
 	}
-	defaultLeaf := unwrapOutbound(manager.Default())
+	root := manager.Default()
+	defaultLeaf := unwrapOutbound(root)
 	if !isCheckupOutboundValid(defaultLeaf) {
 		return nil, false
 	}
-	if proxyMode == "direct" {
-		return defaultLeaf, isUsableProxyOutbound(defaultLeaf)
-	}
-	if isUsableProxyOutbound(defaultLeaf) {
-		return defaultLeaf, true
-	}
-
-	// In rule mode, route.final typically points to "全球直连" -> "direct".
-	// Resolve the primary proxy group so checkup probes the active proxy path.
-	for _, candidateTag := range []string{"proxy", "自动选择"} {
-		if candidate, ok := manager.Outbound(candidateTag); ok {
-			if leaf := unwrapOutbound(candidate); isUsableProxyOutbound(leaf) {
-				return leaf, true
+	// Only the generated rule-mode direct catch-all needs a separate primary
+	// selector. A direct selection in "proxy" is intentional, even if other
+	// groups have usable members.
+	if proxyMode == "rule" && root.Tag() == SystemGlobalDirectRouteRuleName && defaultLeaf.Type() == C.TypeDirect {
+		if primary, ok := manager.Outbound("proxy"); ok {
+			leaf := unwrapOutbound(primary)
+			if !isCheckupOutboundValid(leaf) {
+				return nil, false
 			}
+			return leaf, isUsableProxyOutbound(leaf)
 		}
 	}
-	for _, candidate := range manager.Outbounds() {
-		if _, isGroup := candidate.(adapter.OutboundGroup); !isGroup {
-			continue
-		}
-		if candidate.Tag() == SystemGlobalDirectRouteRuleName {
-			continue
-		}
-		if leaf := unwrapOutbound(candidate); isUsableProxyOutbound(leaf) {
-			return leaf, true
-		}
-	}
-	return defaultLeaf, false
+	return defaultLeaf, isUsableProxyOutbound(defaultLeaf)
 }
 
 // Only a fully stopped core permits a host-only check. A restart also has
@@ -542,7 +528,9 @@ func probeCheckupEgress(ctx context.Context, client *http.Client, ipv4URL, ipv6U
 		result.Warp = v4Sample.Warp
 		result.Available = true
 	}
-	if v6Err == nil && v6Sample.IP != "" {
+	if v6Err != nil {
+		result.IPv6Error = summarizeCheckupError(v6Err)
+	} else if v6Sample.IP != "" {
 		result.IPv6 = v6Sample.IP
 		if !result.Available {
 			result.Country = v6Sample.Loc
@@ -775,6 +763,8 @@ func summarizeCheckupError(err error) string {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case strings.Contains(msg, "address family not supported"), strings.Contains(msg, "address family incompatible"), strings.Contains(msg, "ipv6 is not supported"):
+		return "unsupported_address_family"
 	case strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "handshake"):
 		return "tls_handshake"
 	case strings.Contains(msg, "connection refused"):

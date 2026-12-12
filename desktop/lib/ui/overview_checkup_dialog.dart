@@ -195,8 +195,8 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     final clientV6 = _clientIPv6 ?? '';
     if (clientV6.isEmpty) return false;
     if (hostV6.isNotEmpty) return hostV6 != clientV6;
-    // IPv4-only proxy while client exposes a public IPv6 indicates an IPv6 leak.
-    return _str(data, 'probe_path') == 'core_default';
+    return _str(data, 'probe_path') == 'core_default' &&
+        _str(egress, 'ipv6_error') == 'unsupported_address_family';
   }
 
   (Color, IconData, String) _verdict(BuildContext context) {
@@ -276,9 +276,14 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
         strings.networkCheckupVerdictTargetsIssue,
       );
     }
+    final ipv6Error = _str(egress, 'ipv6_error');
+    final proxyLacksIPv6 =
+        probePath == 'core_default' &&
+        ipv6Error == 'unsupported_address_family';
     if ((hostV4.isEmpty && hostV6.isEmpty) ||
         hostV4 != clientV4 ||
         hostV6 != clientV6 ||
+        (ipv6Error.isNotEmpty && !proxyLacksIPv6) ||
         _str(data, 'dns_error').isNotEmpty ||
         resolvers.isEmpty ||
         targets.isEmpty ||

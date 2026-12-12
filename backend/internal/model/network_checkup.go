@@ -6,6 +6,7 @@ type NetworkCheckupEgress struct {
 	Available bool   `json:"available"`
 	IPv4      string `json:"ipv4,omitempty"`
 	IPv6      string `json:"ipv6,omitempty"`
+	IPv6Error string `json:"ipv6_error,omitempty"`
 	Country   string `json:"country,omitempty"`
 	Colo      string `json:"colo,omitempty"`
 	Warp      string `json:"warp,omitempty"`
