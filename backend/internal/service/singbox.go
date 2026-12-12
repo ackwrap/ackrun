@@ -128,9 +128,6 @@ func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := svc.waitForUpdateTUN(plan.network); err != nil {
-		return nil, err
-	}
 	return svc.startAndSync(plan)
 }
 
@@ -151,6 +148,11 @@ func (svc *SingboxService) prepareStartConfig() error {
 }
 
 func (svc *SingboxService) startAndSync(plan *coreLaunchConfig) (*model.ActionResponse, error) {
+	// All launch paths must check before Box.Start takes ownership. Once a
+	// TUN start has failed, we cannot prove that the library released it.
+	if err := svc.waitForUpdateTUN(plan.network); err != nil {
+		return nil, err
+	}
 	started, err := svc.start(plan)
 	if err != nil {
 		return nil, err
@@ -479,8 +481,14 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 	return response, err
 }
 
-func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
+// BeginShutdown interrupts startup before the application waits for its
+// lifecycle lock. Shutdown still serializes teardown with the core lifecycle.
+func (svc *SingboxService) BeginShutdown() {
 	svc.closing.Store(true)
+}
+
+func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
+	svc.BeginShutdown()
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	meshErr := svc.stopAckTier()

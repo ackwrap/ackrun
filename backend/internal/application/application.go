@@ -309,6 +309,9 @@ func (app *Application) DisconnectVPN() error {
 // PrepareShutdown stops background work and the managed core without closing the store.
 // The HTTP server can then drain in-flight requests before Close releases shared resources.
 func (app *Application) PrepareShutdown() {
+	// Automatic recovery holds lifecycleMu while waiting for a legacy
+	// installer. Signal it before waiting on that same lock.
+	app.singbox.BeginShutdown()
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
 	if app.closed {

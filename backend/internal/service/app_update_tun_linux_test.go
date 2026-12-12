@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,9 +44,27 @@ func TestOpenWrtUpdateTUNWaitScope(t *testing.T) {
 	if err := os.Chtimes(p.AppUpdateLockPath(), now, now); err != nil {
 		t.Fatal(err)
 	}
-	core.closing.Store(true)
+	core.BeginShutdown()
 	if err := core.waitForUpdateTUN(state); err == nil {
 		t.Fatal("shutdown did not cancel the update handoff")
+	}
+	if err := os.Remove(p.AppUpdateLockPath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.AppUpdateLogPath(), []byte("Installation complete\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.waitForUpdateTUN(state); err == nil {
+		t.Fatal("missed the gap between lock removal and installer exit")
+	}
+	if err := os.Chtimes(p.AppUpdateLogPath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.waitForUpdateTUN(state); err != nil {
+		t.Fatal("old log blocked ordinary startup", err)
+	}
+	if err := core.writeCoreRecoveryIntent(recoverRunning); err != nil {
+		t.Fatal(err)
 	}
 	core.dnsmasqSupported = func() bool { return false }
 	if err := core.waitForUpdateTUN(state); err != nil {
@@ -85,7 +104,7 @@ func TestOpenWrtInstallerTUNHandoff(t *testing.T) {
 	}
 
 	const config = `{"log":{"disabled":true},"inbounds":[{"type":"tun","tag":"tun-in","interface_name":"tun0","address":["192.0.2.129/30"],"stack":"system","auto_route":false,"dns_mode":"disabled"}]}`
-	for _, mode := range []string{"legacy", "protected"} {
+	for _, mode := range []string{"legacy", "legacy-unlocked", "shutdown", "protected"} {
 		t.Run(mode, func(t *testing.T) {
 			next := newEmbeddedServiceFixture(t, config, NewEmbeddedCore())
 			next.dnsmasqSupported = func() bool { return true }
@@ -120,7 +139,7 @@ func TestOpenWrtInstallerTUNHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer input.Close()
-			if mode == "legacy" {
+			if mode != "protected" {
 				err = installer.Start()
 			} else {
 				err = update.launchProtectedInstaller(installer.Start)
@@ -136,9 +155,25 @@ func TestOpenWrtInstallerTUNHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = net.InterfaceByName("tun0")
-			if mode == "legacy" {
+			if mode != "protected" {
 				if err != nil {
 					t.Fatal("legacy installer did not inherit the device")
+				}
+				if mode == "legacy-unlocked" {
+					if err := os.Remove(next.paths.AppUpdateLockPath()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if mode == "shutdown" {
+					// Keep the installer alive until the canceled startup returns.
+					start := time.Now()
+					timer := time.AfterFunc(150*time.Millisecond, next.BeginShutdown)
+					defer timer.Stop()
+					err := next.StartIfConfigured(false)
+					if err == nil || !strings.Contains(err.Error(), "closing") || next.IsRunning() || time.Since(start) > 2*time.Second {
+						t.Fatalf("shutdown did not interrupt handoff promptly: %v", err)
+					}
+					return
 				}
 				timer := time.AfterFunc(200*time.Millisecond, func() { _ = input.Close() })
 				defer timer.Stop()

@@ -57,24 +57,30 @@ func protectUpdateTUNDescriptors() error {
 	return nil
 }
 
+const updateTUNWait = 15 * time.Second
+
 // Installers through 1.5.7 can keep the old TUN alive for the remainder of
-// their 10s opkg heartbeat, even after the old daemon released its core lease.
-// Wait before Box.Start: once it fails we can't prove its cleanup succeeded.
+// their 10s opkg heartbeat. Their EXIT trap unlinks the lock BEFORE the shell
+// releases its descriptors. The same-boot recovery intent survives that gap;
+// the final install log also covers upgrades without a saved intent.
 func (svc *SingboxService) waitForUpdateTUN(state activeTUNState) error {
 	if !state.Enabled || state.InterfaceName == "" || svc.dnsmasqSupported == nil || !svc.dnsmasqSupported() {
 		return nil
 	}
 	lock, err := os.Stat(svc.paths.AppUpdateLockPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("Check OpenWrt update lock: %w", err)
 	}
-	if time.Since(lock.ModTime()) > appUpdateLockMaxAge {
-		return nil
+	if lock == nil || time.Since(lock.ModTime()) > appUpdateLockMaxAge {
+		intent, _ := svc.readCoreRecoveryIntent()
+		if intent != recoverRunning {
+			log, err := os.Stat(svc.paths.AppUpdateLogPath())
+			if err != nil || time.Since(log.ModTime()) > updateTUNWait {
+				return nil
+			}
+		}
 	}
-	return svc.waitForTUNRelease(state.InterfaceName, 15*time.Second)
+	return svc.waitForTUNRelease(state.InterfaceName, updateTUNWait)
 }
 
 func (svc *SingboxService) waitForTUNRelease(name string, timeout time.Duration) error {
