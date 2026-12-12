@@ -664,6 +664,23 @@
   font-weight: 650;
 }
 
+:root.aw-native-mobile .aw-topbar,
+:root.aw-native-mobile .aw-mobile-tabbar,
+:root.aw-native-mobile [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root.aw-native-mobile .aw-topbar,
+:root.aw-native-mobile .aw-mobile-tabbar {
+  background: var(--bg-surface);
+}
+
+:root.aw-native-mobile[data-theme="dark"] .aw-topbar,
+:root.aw-native-mobile[data-theme="dark"] .aw-mobile-tabbar {
+  background: var(--bg-sidebar);
+}
+
 @media (max-width: 639px) {
   :root[data-theme] .aw-app .aw-page-content {
     --page-gutter: 12px;

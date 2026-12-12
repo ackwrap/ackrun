@@ -383,6 +383,7 @@ export const defaultEmojis = emojiGroups
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { getFlagImageURL } from "@/utils/nodeFlags";
 
 const props = withDefaults(
@@ -391,6 +392,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ change: [string]; "update:value": [string] }>();
+const useNativeEmoji = hasNativeMobileShell();
 const open = ref(false);
 const query = ref("");
 const custom = ref("");
@@ -437,7 +439,7 @@ function apply() {
       @click="open = !open"
     >
       <img
-        v-if="value && isFlag(value)"
+        v-if="value && !useNativeEmoji && isFlag(value)"
         :src="getFlagImageURL(value)"
         :alt="value"
         class="h-5 w-5 object-contain"
@@ -496,7 +498,7 @@ function apply() {
           @click="select(emoji)"
         >
           <img
-            v-if="isFlag(emoji)"
+            v-if="!useNativeEmoji && isFlag(emoji)"
             :src="getFlagImageURL(emoji)"
             :alt="emoji"
             class="h-5 w-5 object-contain"

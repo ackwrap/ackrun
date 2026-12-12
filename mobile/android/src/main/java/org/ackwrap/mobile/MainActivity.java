@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -52,6 +53,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 public final class MainActivity extends Activity {
+    private static final String TAG = "AckwrapShell";
     private static final int VPN_PERMISSION = 1;
     private static final String PREFS = "ackwrap_shell";
     private static final String KEY_THEME = "theme";
@@ -62,7 +64,7 @@ public final class MainActivity extends Activity {
     private static final int LIGHT_TEXT = 0xFF2B2118;
     private static final int LIGHT_MUTED = 0xFF6F6152;
     private static final int ACCENT_COLOR = 0xFFE8933A;
-    private static final long SPLASH_WATCHDOG_MS = 4000L;
+    private static final long SPLASH_WATCHDOG_MS = 12000L;
     private static final Set<String> PROBE_HOSTS = Set.of(
             "api.ipify.org",
             "api6.ipify.org",
@@ -85,11 +87,12 @@ public final class MainActivity extends Activity {
     private String lastError = "";
     private volatile String managementAddress;
     private boolean pageReady;
-    private boolean autoRetried;
+    private boolean visualCallbackPending;
     private boolean lightTheme;
     private long lastBackPressMs;
     private Runnable splashWatchdog;
     private Runnable pageFinishedFallback;
+    private Runnable splashGoneFallback;
 
     private FrameLayout root;
     private WebView web;
@@ -162,6 +165,7 @@ public final class MainActivity extends Activity {
         buildLayout();
         applyShellTheme(lightTheme, false);
         registerBackHandler();
+        scheduleSplashWatchdog();
 
         bound = bindService(new Intent(this, AckwrapVpnService.class), connection, Context.BIND_AUTO_CREATE);
     }
@@ -232,7 +236,7 @@ public final class MainActivity extends Activity {
                             markPageReady();
                         }
                     };
-                    mainHandler.postDelayed(pageFinishedFallback, 2000L);
+                    mainHandler.postDelayed(pageFinishedFallback, 250L);
                 }
             }
 
@@ -318,12 +322,17 @@ public final class MainActivity extends Activity {
     private void retryStartup() {
         cancelSplashWatchdog();
         cancelPageFinishedFallback();
-        autoRetried = false;
+        cancelSplashGoneFallback();
         pageReady = false;
+        visualCallbackPending = false;
+        splashOverlay.animate().cancel();
+        splashOverlay.setAlpha(1f);
+        splashOverlay.setVisibility(View.VISIBLE);
         splashProgress.setVisibility(View.VISIBLE);
         retryButton.setVisibility(View.GONE);
         splashStatus.setText(R.string.splash_starting);
         managementAddress = null;
+        scheduleSplashWatchdog();
         if (endpoint != null) {
             loadManagement();
         } else if (service != null) {
@@ -336,7 +345,9 @@ public final class MainActivity extends Activity {
     private void showSplashError(String message) {
         cancelSplashWatchdog();
         cancelPageFinishedFallback();
+        cancelSplashGoneFallback();
         pageReady = false;
+        visualCallbackPending = false;
         splashOverlay.animate().cancel();
         splashOverlay.setAlpha(1f);
         splashOverlay.setVisibility(View.VISIBLE);
@@ -349,19 +360,39 @@ public final class MainActivity extends Activity {
         cancelSplashWatchdog();
         cancelPageFinishedFallback();
         pageReady = true;
-        autoRetried = false;
         pushVpnStateToWeb();
-        hideSplash();
+        if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
+        if (web == null) {
+            hideSplash();
+            return;
+        }
+        if (visualCallbackPending) return;
+        visualCallbackPending = true;
+        web.postVisualStateCallback(1L, new WebView.VisualStateCallback() {
+            @Override public void onComplete(long requestId) {
+                visualCallbackPending = false;
+                if (!isDestroyed() && !isFinishing()) {
+                    hideSplash();
+                }
+            }
+        });
+        cancelSplashGoneFallback();
+        splashGoneFallback = () -> {
+            visualCallbackPending = false;
+            if (!isDestroyed() && !isFinishing()) {
+                hideSplash();
+            }
+        };
+        mainHandler.postDelayed(splashGoneFallback, 1500L);
     }
 
     private void hideSplash() {
         if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
+        cancelSplashGoneFallback();
+        if (splashProgress != null) splashProgress.setVisibility(View.GONE);
         splashOverlay.animate().cancel();
-        splashOverlay.animate()
-                .alpha(0f)
-                .setDuration(180)
-                .withEndAction(() -> splashOverlay.setVisibility(View.GONE))
-                .start();
+        splashOverlay.setAlpha(1f);
+        splashOverlay.setVisibility(View.GONE);
     }
 
     private void scheduleSplashWatchdog() {
@@ -371,14 +402,8 @@ public final class MainActivity extends Activity {
             if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
             if (retryButton != null && retryButton.getVisibility() == View.VISIBLE) return;
             String currentUrl = web == null ? null : web.getUrl();
-            if (web != null && currentUrl != null && managementOrigin(Uri.parse(currentUrl)) && web.getProgress() >= 80) {
+            if (currentUrl != null && managementOrigin(Uri.parse(currentUrl))) {
                 markPageReady();
-                return;
-            }
-            if (!autoRetried && web != null && endpoint != null) {
-                autoRetried = true;
-                managementAddress = null;
-                loadManagement();
                 return;
             }
             showSplashError(getString(R.string.vpn_service_disconnected));
@@ -397,6 +422,13 @@ public final class MainActivity extends Activity {
         if (pageFinishedFallback != null) {
             mainHandler.removeCallbacks(pageFinishedFallback);
             pageFinishedFallback = null;
+        }
+    }
+
+    private void cancelSplashGoneFallback() {
+        if (splashGoneFallback != null) {
+            mainHandler.removeCallbacks(splashGoneFallback);
+            splashGoneFallback = null;
         }
     }
 
@@ -644,17 +676,7 @@ public final class MainActivity extends Activity {
         Uri uri = request.getUrl();
         if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
         String host = uri.getHost();
-        if (host == null) return false;
-        String lowerHost = host.toLowerCase(Locale.ROOT);
-        if (PROBE_HOSTS.contains(lowerHost)) return true;
-        if ("cdn.jsdelivr.net".equals(lowerHost)) {
-            String path = uri.getPath();
-            return path != null
-                    && path.startsWith("/gh/twitter/twemoji@14.0.2/assets/svg/")
-                    && path.endsWith(".svg")
-                    && !path.contains("..");
-        }
-        return false;
+        return host != null && PROBE_HOSTS.contains(host.toLowerCase(Locale.ROOT));
     }
 
     private boolean managementOrigin(Uri uri) {
@@ -671,6 +693,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         cancelSplashWatchdog();
         cancelPageFinishedFallback();
+        cancelSplashGoneFallback();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         }

@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import {
   Clock3,
   Cpu,
@@ -55,6 +62,9 @@ const reconcileError = ref("");
 const nativeVpn = useNativeMobileVpn((message) => {
   reconcileError.value = message;
 });
+if (nativeVpn.isNative) {
+  document.documentElement.classList.add("aw-native-mobile");
+}
 let unregisterNativeBack: (() => void) | null = null;
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
@@ -171,8 +181,8 @@ onMounted(() => {
     }
     return false;
   });
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => notifyNativeAppReady());
+  void nextTick(() => {
+    window.setTimeout(() => notifyNativeAppReady(), 0);
   });
 });
 
