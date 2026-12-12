@@ -557,30 +557,7 @@ class AiProfileManager {
     for (final w in prepared.writes) {
       final file = w.file;
       final existing = w.existingContent;
-      final fresh = !_hasBaselineForFile(file);
-      final original = fresh ? existing : _readBaseline(file);
-      if (fresh) {
-        changes.add((
-          file: existing == null
-              ? _baselineAbsentFile(file)
-              : _baselineBakFile(file),
-          before: null,
-          after: existing ?? 'absent\n',
-        ));
-      }
-      final stamp = _baselineStampFile(file);
-      final previousStamp = _readOptional(stamp);
-      // Applying again must not silently authorize a later restore over edits
-      // made outside the workbench, including newly installed MCP servers.
-      if (fresh ||
-          original == existing ||
-          previousStamp == _fingerprint(original, existing)) {
-        changes.add((
-          file: stamp,
-          before: previousStamp,
-          after: _fingerprint(original, w.nextContent),
-        ));
-      }
+      _planBaseline(w, changes);
       if (existing != null) {
         final backup = File('${file.path}.ackwrap.bak');
         changes.add((
@@ -592,6 +569,40 @@ class AiProfileManager {
       changes.add((file: file, before: existing, after: w.nextContent));
     }
     _commitChanges(changes);
+  }
+
+  static void _planBaseline(_PlannedFileWrite write, List<_FileChange> changes) {
+    final file = write.file;
+    final existing = write.existingContent;
+    final stamp = _baselineStampFile(file);
+    final previousStamp = _readOptional(stamp);
+    final String? original;
+    if (!_hasBaselineForFile(file)) {
+      original = existing;
+      changes.add((
+        file: existing == null
+            ? _baselineAbsentFile(file)
+            : _baselineBakFile(file),
+        before: null,
+        after: existing ?? 'absent\n',
+      ));
+    } else {
+      try {
+        original = _readBaseline(file);
+      } on AiProfileRestoreConflict {
+        // Ambiguous metadata must not be replaced or prevent profile switches.
+        return;
+      }
+      if (original != existing &&
+          !_matchesBaseline(file, original, existing, previousStamp)) {
+        return;
+      }
+    }
+    changes.add((
+      file: stamp,
+      before: previousStamp,
+      after: _fingerprint(original, write.nextContent),
+    ));
   }
 
   Future<bool> restoreBaseline(AiProfileTargetCli cli) async {
@@ -611,7 +622,7 @@ class AiProfileManager {
       final current = _readOptional(file);
       final stampFile = _baselineStampFile(file);
       final stamp = _readOptional(stampFile);
-      if (stamp != _fingerprint(original, current)) {
+      if (!_matchesBaseline(file, original, current, stamp)) {
         throw const AiProfileRestoreConflict();
       }
       changes.add((file: file, before: current, after: original));
@@ -657,9 +668,8 @@ class AiProfileManager {
       final settingsFile = File('${home.path}$sep.claude${sep}settings.json');
       final oauthFile = File('${home.path}$sep.claude.json');
       final hasOAuth = oauthFile.existsSync();
-      final exists = settingsFile.existsSync();
-      final existing = exists ? settingsFile.readAsStringSync() : '';
-      final beforeMap = _decodeJsonObjectOrEmpty(existing);
+      final existing = _readOptional(settingsFile);
+      final beforeMap = _decodeJsonObjectOrEmpty(existing ?? '');
       final afterMap = Map<String, Object?>.from(beforeMap);
       final env = beforeMap['env'] is Map
           ? Map<String, Object?>.from(beforeMap['env'] as Map)
@@ -701,7 +711,7 @@ class AiProfileManager {
         writes: [
           _PlannedFileWrite(
             file: settingsFile,
-            existingContent: exists ? existing : null,
+            existingContent: existing,
             nextContent: '${encoder.convert(afterMap)}\n',
             beforeRedacted: '${encoder.convert(_redactClaudeMap(beforeMap))}\n',
             afterRedacted: '${encoder.convert(_redactClaudeMap(afterMap))}\n',
@@ -713,15 +723,13 @@ class AiProfileManager {
     // Codex CLI: ~/.codex/config.toml + ~/.codex/auth.json
     final configFile = File('${home.path}$sep.codex${sep}config.toml');
     final authFile = File('${home.path}$sep.codex${sep}auth.json');
-    final cfgExists = configFile.existsSync();
-    final cfgExisting = cfgExists ? configFile.readAsStringSync() : '';
-    final authExists = authFile.existsSync();
-    final authExisting = authExists ? authFile.readAsStringSync() : '';
-    final authBefore = _decodeJsonObjectOrEmpty(authExisting);
+    final cfgExisting = _readOptional(configFile);
+    final authExisting = _readOptional(authFile);
+    final authBefore = _decodeJsonObjectOrEmpty(authExisting ?? '');
     final authAfter = Map<String, Object?>.from(authBefore);
     final hasOAuth = authBefore['tokens'] != null;
 
-    final config = CodexToml.parse(cfgExisting);
+    final config = CodexToml.parse(cfgExisting ?? '');
     final String cfgNext;
     if (profile.mode == AiProfileMode.officialAccount) {
       cfgNext = config.replaceSection(
@@ -760,14 +768,14 @@ class AiProfileManager {
       writes: [
         _PlannedFileWrite(
           file: configFile,
-          existingContent: cfgExists ? cfgExisting : null,
+          existingContent: cfgExisting,
           nextContent: cfgNext,
           beforeRedacted: _redactToml(config),
           afterRedacted: _redactToml(CodexToml.parse(cfgNext)),
         ),
         _PlannedFileWrite(
           file: authFile,
-          existingContent: authExists ? authExisting : null,
+          existingContent: authExisting,
           nextContent: '${encoder.convert(authAfter)}\n',
           beforeRedacted: '${encoder.convert(_redactCodexAuth(authBefore))}\n',
           afterRedacted: '${encoder.convert(_redactCodexAuth(authAfter))}\n',
@@ -879,6 +887,74 @@ class AiProfileManager {
   static String _fingerprint(String? original, String? applied) =>
       sha256.convert(utf8.encode(jsonEncode([original, applied]))).toString();
 
+  // Older releases wrote a baseline but no fingerprint. Only migrate if the
+  // differences are confined to the CLI fields the workbench used to edit.
+  static bool _matchesBaseline(
+    File file,
+    String? original,
+    String? current,
+    String? stamp,
+  ) {
+    if (stamp != null) return stamp == _fingerprint(original, current);
+    if (original == current) return true;
+    if (current == null) return false;
+    try {
+      if (file.path.endsWith('config.toml')) {
+        final before = CodexToml.parse(original ?? '');
+        final after = CodexToml.parse(current);
+        final provider = after.values['model_provider'];
+        if (provider != null &&
+            provider != 'ackwrap_profile' &&
+            provider != before.values['model_provider']) {
+          return false;
+        }
+        final providers = after.values['model_providers'];
+        if (providers is Map && providers.containsKey('ackwrap_profile')) {
+          final managed = providers['ackwrap_profile'];
+          const managedKeys = {
+            'name',
+            'base_url',
+            'wire_api',
+            'requires_openai_auth',
+          };
+          if (managed is! Map ||
+              managed.keys.any((key) => !managedKeys.contains(key))) {
+            return false;
+          }
+        }
+        String unmanaged(CodexToml doc) => doc
+            .replaceSection(
+              'model_providers',
+              'ackwrap_profile',
+              topLevel: const {'model': null, 'model_provider': null},
+              ignoreBlankLines: true,
+            )
+            .replaceAll('\r\n', '\n')
+            .trim();
+        return unmanaged(before) == unmanaged(after);
+      }
+
+      String unmanaged(String? raw) {
+        final map = _decodeJsonObjectOrEmpty(raw ?? '');
+        if (file.path.endsWith('auth.json')) {
+          map.remove('OPENAI_API_KEY');
+        } else if (map['env'] case final Map env) {
+          env
+            ..remove('ANTHROPIC_BASE_URL')
+            ..remove('ANTHROPIC_AUTH_TOKEN')
+            ..remove('ANTHROPIC_API_KEY')
+            ..remove('ANTHROPIC_MODEL');
+          if (env.isEmpty) map.remove('env');
+        }
+        return jsonEncode(map);
+      }
+
+      return unmanaged(original) == unmanaged(current);
+    } on FormatException {
+      return false;
+    }
+  }
+
   static String? _readOptional(File file) {
     final kind = FileSystemEntity.typeSync(file.path, followLinks: false);
     if (kind == FileSystemEntityType.notFound) return null;
@@ -892,7 +968,9 @@ class AiProfileManager {
     final backup = _readOptional(_baselineBakFile(file));
     final marker = _readOptional(_baselineAbsentFile(file));
     if (backup != null && marker == null) return backup;
-    if (backup == null && marker == 'absent\n') return null;
+    if (backup == null && (marker == 'absent\n' || marker == 'absent\r\n')) {
+      return null;
+    }
     throw const AiProfileRestoreConflict();
   }
 

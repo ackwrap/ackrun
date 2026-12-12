@@ -467,6 +467,85 @@ void main() {
       },
     );
 
+    test('migrate legacy backups but protect later MCP changes', () async {
+      const table = '[other]\nnotes = """line 1\n\nline 2"""\n';
+      const before = '# user settings\nmodel = "old"\nkeep = true\n$table';
+      await File('${config.path}.ackwrap.baseline.bak').writeAsString(before);
+      await File('${auth.path}.ackwrap.baseline.absent')
+          .writeAsString('absent\r\n');
+      await config.writeAsString(
+        '# user settings\nkeep = true\nmodel_provider = "ackwrap_profile"\n'
+        'model = "test-model"\n\n$table\n[model_providers.ackwrap_profile]\n'
+        'name = "Ackwrap Profile"\nwire_api = "responses"\n',
+      );
+      await auth.writeAsString('{"OPENAI_API_KEY":"fixture"}');
+      expect(await manager.restoreBaseline(cli), isTrue);
+      expect(await config.readAsString(), before);
+      expect(auth.existsSync(), isFalse);
+      await manager.applyProfile(profile);
+      for (final file in [config, auth]) {
+        await File('${file.path}.ackwrap.baseline.sha256').delete();
+      }
+      await install();
+      await manager.applyProfile(profile);
+      await expectLater(
+        manager.restoreBaseline(cli),
+        throwsA(isA<AiProfileRestoreConflict>()),
+      );
+      expect(
+        (await installer.inspect(format, 'ackrun'))!.entryConfigured,
+        isTrue,
+      );
+    });
+
+    test('ambiguous backups block restore only', () async {
+      final orphan = File('${config.path}.ackwrap.baseline.sha256');
+      final backup = File('${auth.path}.ackwrap.baseline.bak');
+      await orphan.writeAsString('orphan');
+      await backup.writeAsString('{}');
+      await File('${auth.path}.ackwrap.baseline.absent')
+          .writeAsString('absent\n');
+      await manager.applyProfile(profile);
+      expect((await manager.inspectCli(cli)).activeModel, 'test-model');
+      expect(await orphan.readAsString(), 'orphan');
+      expect(await backup.readAsString(), '{}');
+      await expectLater(
+        manager.restoreBaseline(cli),
+        throwsA(isA<AiProfileRestoreConflict>()),
+      );
+    });
+
+    test('preview and apply both reject a linked target', () async {
+      final target = File('${config.path}.other')
+        ..writeAsStringSync('model = "other"\n');
+      Link(config.path).createSync(target.path);
+      await expectLater(
+        manager.planApply(profile),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        manager.applyProfile(profile),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await target.readAsString(), 'model = "other"\n');
+    }, skip: Platform.isWindows);
+
+    test('keeps the header and replaces a managed table in place', () async {
+      await config.writeAsString(
+        '# header\nmodel = "old"\n# provider\n[model_providers.ackwrap_profile]\n'
+        'name = "previous"\n# other\n[other]\nx = 1\n',
+      );
+      await manager.applyProfile(profile);
+      final text = await config.readAsString();
+      expect(text, startsWith('# header\nmodel = "test-model"\n'));
+      expect(text, contains('# provider\n[model_providers.ackwrap_profile]\n'));
+      expect(
+        text.indexOf('name = "Ackwrap Profile"'),
+        lessThan(text.indexOf('# other')),
+      );
+      expect(text, endsWith('# other\n[other]\nx = 1\n'));
+    });
+
     test('verify both backups before restoring either file', () async {
       await config.writeAsString('model = "old"\n');
       await auth.writeAsString('{}');

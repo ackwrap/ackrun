@@ -29,8 +29,14 @@ class CodexToml {
     String? section,
     Map<String, String?> topLevel = const {},
     String Function(String)? transformMember,
+    bool ignoreBlankLines = false,
   }) {
     final kept = StringBuffer();
+    final newline = _source.contains('\r\n') ? '\r\n' : '\n';
+    final missing = Map.of(topLevel)
+      ..removeWhere((key, _) => values.containsKey(key));
+    int? rootEnd;
+    var inserted = false;
     var table = const <String>[];
     var offset = 0;
     while (offset < _source.length) {
@@ -46,7 +52,13 @@ class CodexToml {
       }
       final source = _source.substring(offset, end);
       offset = end;
+      // Legacy profile writes re-spaced root keys and tables. Ignore only
+      // blank expressions during comparison, never lines inside a string.
+      if (ignoreBlankLines && expression == null && source.trim().isEmpty) {
+        continue;
+      }
       if (expression is TomlTable) {
+        rootEnd ??= kept.length;
         table = [for (final part in expression.name.parts) part.name];
       }
       final path = [
@@ -58,33 +70,54 @@ class CodexToml {
           path.length >= 2 &&
           path[0] == group &&
           path[1] == name) {
-        if (transformMember != null) kept.write(transformMember(source));
+        if (transformMember != null) {
+          kept.write(transformMember(source));
+        } else if (section != null && !inserted && expression is TomlTable) {
+          // Keep the table beside its surrounding comments. A dotted key
+          // cannot be replaced here: a header would capture later root keys.
+          kept.write(section.replaceAll('\n', newline));
+          kept.write(newline);
+          inserted = true;
+        }
         continue;
       }
       if (expression is TomlKeyValuePair &&
           path.length == 1 &&
           topLevel.containsKey(path.single)) {
+        final value = topLevel[path.single];
+        if (value != null) kept.write('${path.single} = $value$newline');
+        rootEnd = kept.length;
         continue;
       }
       kept.write(source);
+      if (table.isEmpty && expression is TomlKeyValuePair) {
+        rootEnd = kept.length;
+      }
     }
 
     if (transformMember != null) return kept.toString();
-    final newline = _source.contains('\r\n') ? '\r\n' : '\n';
     final body = kept.toString();
     final next = StringBuffer();
-    for (final entry in topLevel.entries) {
-      if (entry.value != null) {
-        next.write('${entry.key} = ${entry.value}$newline');
+    final insertion = rootEnd ?? body.length;
+    next.write(body.substring(0, insertion));
+    if (missing.values.any((value) => value != null)) {
+      if (insertion > 0 && body[insertion - 1] != '\n') next.write(newline);
+      for (final entry in missing.entries) {
+        if (entry.value != null) {
+          next.write('${entry.key} = ${entry.value}$newline');
+        }
       }
     }
-    if (body.trim().isNotEmpty) next.write(body);
-    if (section != null) {
-      if (body.trim().isNotEmpty && !body.endsWith('\n')) next.write(newline);
+    next.write(body.substring(insertion));
+    if (section != null && !inserted) {
+      if (next.isNotEmpty && !next.toString().endsWith('\n')) {
+        next.write(newline);
+      }
       next.write(section.replaceAll('\n', newline));
       next.write(newline);
     }
     final output = next.toString();
+    if (output.trim().isEmpty) return '';
     final checked = CodexToml.parse(output);
     if (checked.contains(group, name) != (section != null)) {
       throw const FormatException('Cannot edit an inline Codex section');
