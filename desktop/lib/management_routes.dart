@@ -17,6 +17,8 @@ enum ManagementRoute {
   getRuntimeSummary('GET', 'runtime/summary'),
   getRuntimeNetwork('GET', 'runtime/network'),
   postRuntimeNetworkCheckup('POST', 'runtime/network-checkup'),
+  getRuntimeTrafficInsights('GET', 'runtime/traffic-insights'),
+  deleteRuntimeTrafficInsights('DELETE', 'runtime/traffic-insights'),
   getInstallerSingBox('GET', 'installer/sing-box'),
   postInstallerSingBoxInstall('POST', 'installer/sing-box/install'),
   getConfigStatus('GET', 'config/status'),

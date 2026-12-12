@@ -6,6 +6,7 @@ require (
 	github.com/ackwrap/acktier v0.0.0
 	github.com/ebitengine/purego v0.10.0
 	github.com/gin-gonic/gin v1.12.0
+	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/jsonschema-go v0.3.0
 	github.com/gorilla/websocket v1.5.3
@@ -76,7 +77,6 @@ require (
 	github.com/gobwas/pool v0.2.1 // indirect
 	github.com/goccy/go-json v0.10.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
-	github.com/gofrs/uuid/v5 v5.5.1 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/certificate-transparency-go v1.3.2 // indirect

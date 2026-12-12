@@ -27,6 +27,7 @@ part 'overview_activity.dart';
 part 'overview_checkup_dialog.dart';
 part 'overview_probes.dart';
 part 'overview_puppy.dart';
+part 'overview_quick_rule_dialog.dart';
 part 'overview_sections.dart';
 part 'overview_status.dart';
 part 'overview_toolbar.dart';

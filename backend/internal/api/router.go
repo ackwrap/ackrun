@@ -64,6 +64,8 @@ func RegisterRoutes(
 		v1.GET("/runtime/summary", runtimeH.GetSummary)
 		v1.GET("/runtime/network", runtimeH.GetNetworkStatus)
 		v1.POST("/runtime/network-checkup", runtimeH.NetworkCheckup)
+		v1.GET("/runtime/traffic-insights", runtimeH.GetTrafficInsights)
+		v1.DELETE("/runtime/traffic-insights", runtimeH.ResetTrafficInsights)
 
 		v1.GET("/installer/sing-box", installerH.GetStatus)
 		v1.POST("/installer/sing-box/install", installerH.Install)

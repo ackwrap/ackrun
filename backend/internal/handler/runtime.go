@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -66,4 +67,25 @@ func (h *RuntimeHandler) NetworkCheckup(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+func (h *RuntimeHandler) GetTrafficInsights(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	resp := h.svc.GetTrafficInsights(model.TrafficInsightsQuery{
+		Dimension: c.Query("dimension"),
+		Direction: c.Query("direction"),
+		Search:    c.Query("search"),
+		Limit:     limit,
+	})
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *RuntimeHandler) ResetTrafficInsights(c *gin.Context) {
+	if !h.svc.ResetTrafficInsights() {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
+			Error: model.APIError{Code: "CORE_NOT_READY", Message: "Traffic insights are not available"},
+		})
+		return
+	}
+	c.JSON(http.StatusOK, model.ActionResponse{Success: true, Message: "traffic insights cleared"})
 }

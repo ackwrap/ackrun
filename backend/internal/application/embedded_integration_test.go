@@ -113,6 +113,17 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	}
 	request(http.MethodPost, "/core/start", http.StatusOK)
 	assertRunning() // startup still requires the patched node-exposure API to sync
+	const insightsPath = "/runtime/traffic-insights"
+	var insights model.TrafficInsightsResponse
+	bodyInsights := request(http.MethodGet, insightsPath+"?dimension=outbound&direction=direct&limit=1", http.StatusOK)
+	if json.Unmarshal([]byte(bodyInsights), &insights) != nil || !insights.CoreRunning ||
+		insights.Dimension != "outbound" || insights.Direction != "direct" ||
+		len(insights.Rows) != 1 || insights.Rows[0].Key != "direct" || insights.Rows[0].Connections == 0 {
+		t.Fatal("traffic insights did not report the loopback exchange")
+	}
+	if reset := request(http.MethodDelete, insightsPath, http.StatusOK); !strings.Contains(reset, `"success":true`) {
+		t.Fatal("could not clear traffic insights")
+	}
 	var takeover model.RuntimeNetworkStatus
 	if body := request(http.MethodGet, "/runtime/network", http.StatusOK); json.Unmarshal([]byte(body), &takeover) != nil ||
 		takeover.TUN.Status != "inactive" || takeover.DNSMasq.Status != "inactive" {
@@ -162,6 +173,9 @@ func TestEmbeddedApplicationLifecycle(t *testing.T) {
 	request(http.MethodPost, "/core/restart", http.StatusOK)
 	assertRunning()
 	request(http.MethodPost, "/core/stop", http.StatusOK)
+	if reset := request(http.MethodDelete, insightsPath, http.StatusConflict); !strings.Contains(reset, `"code":"CORE_NOT_READY"`) {
+		t.Fatal("resetting a stopped core did not return the readiness error")
+	}
 	assertListenerReleased(t, mixedAddr)
 	assertListenerReleased(t, clashAddr)
 	assertListenerReleased(t, "127.0.0.1:9097")
