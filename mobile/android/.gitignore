@@ -1,3 +1,9 @@
 /.gradle/
 /build/
 /local.properties
+/app/build/
+/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+/gradlew
+/gradlew.bat
+/gradle/wrapper/gradle-wrapper.jar
+/.kotlin/

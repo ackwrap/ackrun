@@ -38,6 +38,30 @@ class _PuppyChaseState extends State<_PuppyChase>
     filterQuality: FilterQuality.medium,
     excludeFromSemantics: true,
   );
+  static const _mobilePuppy = Image(
+    image: AssetImage(
+      'assets/dashboard/running-puppy.webp',
+      package: 'ackwrap_desktop',
+    ),
+    filterQuality: FilterQuality.medium,
+    excludeFromSemantics: true,
+  );
+  static const _mobileRestingPuppy = Image(
+    image: AssetImage(
+      'assets/dashboard/resting-puppy.webp',
+      package: 'ackwrap_desktop',
+    ),
+    filterQuality: FilterQuality.medium,
+    excludeFromSemantics: true,
+  );
+  static const _mobileButterfly = Image(
+    image: AssetImage(
+      'assets/dashboard/fluttering-butterfly.webp',
+      package: 'ackwrap_desktop',
+    ),
+    filterQuality: FilterQuality.medium,
+    excludeFromSemantics: true,
+  );
 
   late final _motion = AnimationController(vsync: this, value: .25);
   late final AppLifecycleListener _lifecycle;
@@ -118,6 +142,7 @@ class _PuppyChaseState extends State<_PuppyChase>
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final distance = _distance;
     final scale = math.min(
       1.0,
@@ -134,6 +159,10 @@ class _PuppyChaseState extends State<_PuppyChase>
     final flaps = (period / 240).round();
     final bobs = (period / 760).round();
     final resting = !_chasing;
+    final puppyStrip = resting
+        ? (mobile ? _mobileRestingPuppy : _restingPuppy)
+        : (mobile ? _mobilePuppy : _puppy);
+    final butterflyStrip = mobile ? _mobileButterfly : _butterfly;
     final progressLabel = widget.progressLabel;
     final ink = AckwrapTokens.of(context).amber;
     final dashWidth = math.min(36.0, widget.trackWidth);
@@ -195,7 +224,7 @@ class _PuppyChaseState extends State<_PuppyChase>
                       puppyX - puppySize.width / 2,
                       _PuppyChase._height - puppySize.height,
                     ),
-                    strip: resting ? _restingPuppy : _puppy,
+                    strip: puppyStrip,
                     frames: resting ? 1 : _ChaseSprite.framesPerStrip,
                     frame: resting
                         ? 0
@@ -209,7 +238,7 @@ class _PuppyChaseState extends State<_PuppyChase>
                       butterflyX - butterflySize.width / 2,
                       butterflyY,
                     ),
-                    strip: _butterfly,
+                    strip: butterflyStrip,
                     frames: _ChaseSprite.framesPerStrip,
                     frame: resting ? 0 : _ChaseSprite.frameAt(phase * flaps),
                     leftward: resting ? puppy.leftward : flight.leftward,

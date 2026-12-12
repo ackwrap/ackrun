@@ -7,19 +7,56 @@ installation generates a TUN configuration when first connected.
 
 ## Android
 
-Install JDK 17 or 21, Gradle 8.14, Android SDK platform 35, and an Android NDK.
-Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. From `mobile/android`:
+One Android build produces two independently installable apps:
+
+| App | Application ID | Debug APK (relative to `mobile/`) |
+| --- | --- | --- |
+| Ackwrap (WebView) | `org.ackwrap.mobile` | `android/build/outputs/apk/debug/Ackwrap-WebView-debug.apk` |
+| Ackwrap Flutter (Dart) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-debug.apk` |
+
+The apps have separate data directories, settings, subscriptions and local
+management sessions. Android allows one active VPN per user/profile. Granting
+permission to the other app can disconnect the first one.
+
+Both shells use the same [VPN service and activity binding](android/src/vpn/java/org/ackwrap/mobile/),
+Android resources and Go library (built once per selected ABI). Keep the Java
+namespace `org.ackwrap.mobile` in both modules for JNI. The Flutter shell uses
+the [Dart API and management pages](../desktop/lib/) with
+[touch controls](../packages/ackwrap_ui/); its home screen and navigation
+live in [lib/](lib/).
+
+Install the [repository build prerequisites](../DEVELOPMENT.md), JDK 17 or 21,
+Gradle 9.3.1, Android SDK platforms 35 and 36, an Android NDK and Flutter 3.50.1
+(Dart 3.14). Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `FLUTTER_ROOT`
+(or `flutter.sdk` in `mobile/android/local.properties` for Flutter).
+With the pinned submodules checked out, prepare dependencies from the repository
+root on first use or after dependency changes:
+
+```sh
+cd desktop
+flutter pub get --enforce-lockfile
+flutter gen-l10n
+cd ../mobile
+flutter pub get --enforce-lockfile
+```
+
+From `mobile/android`, build both apps with one command:
 
 ```sh
 gradle assembleDebug
 ```
 
-The APK is under `mobile/android/build/outputs/apk/debug/` and includes
-`arm64-v8a` and `x86_64`. Use `-PackwrapArchitectures=amd64` for an
+Use `gradle :assembleDebug` for WebView alone or `gradle :app:assembleDebug`
+for Flutter alone. Both APKs include `arm64-v8a` and `x86_64` by default.
+Use `-PackwrapArchitectures=amd64` for an
 x86_64-only emulator build, or `-PackwrapArchitectures=arm64` for an
 ARM64-only device build. `-PackwrapVersion=<version>` sets the APK and backend
-versions. Android 10 (API 29) or later is required by the app. **Open local management**
-opens the on-device management view when you want to configure nodes or rules.
+versions. Both apps require Android 10 (API 29) or later.
+
+Run `flutter analyze --no-pub` and `flutter test --no-pub` from `mobile/`.
+On a test device, install both APKs and check `adb shell pm list packages org.ackwrap.mobile`.
+Launch each icon, verify that the two dashboards are independent, then test
+permission denial, retry, background/resume and disconnect with test data.
 
 ## iOS
 

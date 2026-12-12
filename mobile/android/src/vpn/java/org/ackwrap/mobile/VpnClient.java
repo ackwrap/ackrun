@@ -1,0 +1,157 @@
+package org.ackwrap.mobile;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.net.VpnService;
+import android.os.IBinder;
+import android.util.Log;
+
+import java.util.concurrent.CompletableFuture;
+
+/** One activity's binding to the VPN. Detaching the UI never stops an active tunnel. */
+final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
+    private static final int VPN_PERMISSION = 0x4157;
+    private final Activity host;
+    private final Runnable changed;
+    private AckwrapVpnService service;
+    private boolean bound;
+    private boolean closed;
+    private int generation;
+
+    String endpoint;
+    String token;
+    boolean connected;
+    boolean pending;
+    String message = "";
+    String error = "";
+
+    VpnClient(Activity host, Runnable changed) {
+        this.host = host;
+        this.changed = changed;
+    }
+
+    void bind() {
+        if (closed || bound) return;
+        bound = host.bindService(new Intent(host, AckwrapVpnService.class), this, Context.BIND_AUTO_CREATE);
+        if (!bound) fail(R.string.vpn_service_disconnected);
+    }
+
+    @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+        if (closed) return;
+        service = ((AckwrapVpnService.LocalBinder) binder).service();
+        service.observe(this);
+    }
+
+    @Override public void onServiceDisconnected(ComponentName name) {
+        if (closed) return;
+        generation++;
+        if (service != null) service.removeObserver(this);
+        service = null;
+        endpoint = null;
+        token = null;
+        connected = false;
+        fail(R.string.vpn_service_disconnected);
+    }
+
+    @Override public void onBindingDied(ComponentName name) {
+        onServiceDisconnected(name);
+    }
+
+    @Override public void onNullBinding(ComponentName name) {
+        onServiceDisconnected(name);
+    }
+
+    void retry() {
+        if (closed) return;
+        if (service != null) {
+            service.retryBackend();
+        } else {
+            if (bound) host.unbindService(this);
+            bound = false;
+            bind();
+        }
+    }
+
+    void close() {
+        closed = true;
+        generation++;
+        if (service != null) service.removeObserver(this);
+        if (bound) host.unbindService(this);
+        service = null;
+        bound = false;
+        endpoint = token = null;
+    }
+
+    @Override public void update(String address, String credential, boolean active, String text) {
+        if (closed) return;
+        endpoint = address;
+        token = credential;
+        connected = active;
+        pending = "Connecting VPN".equals(text);
+        error = "";
+        if ("Starting local management".equals(text)) message = host.getString(R.string.splash_starting);
+        else if ("VPN connected".equals(text)) message = host.getString(R.string.vpn_connected);
+        else if ("VPN disconnected".equals(text)) message = host.getString(R.string.vpn_disconnected);
+        else if (pending) message = host.getString(R.string.vpn_connecting);
+        else message = error = text == null ? "" : text;
+        changed.run();
+    }
+
+    void setConnected(boolean target) {
+        if (closed || host.isFinishing() || endpoint == null || pending) return;
+        if (connected == target) {
+            changed.run();
+            return;
+        }
+        pending = true;
+        error = "";
+        message = host.getString(target ? R.string.vpn_connecting : R.string.vpn_disconnected);
+        changed.run();
+        if (!target) {
+            start(false);
+            return;
+        }
+        int current = ++generation;
+        CompletableFuture.supplyAsync(() -> VpnService.prepare(host.getApplicationContext()))
+                .whenComplete((request, failure) -> host.runOnUiThread(() -> {
+                    if (current != generation || host.isFinishing()) return;
+                    if (failure != null) {
+                        fail(R.string.vpn_permission_check_failed);
+                    } else if (request == null) {
+                        start(true);
+                    } else {
+                        try {
+                            host.startActivityForResult(request, VPN_PERMISSION);
+                        } catch (RuntimeException unavailable) {
+                            fail(R.string.vpn_permission_check_failed);
+                        }
+                    }
+                }));
+    }
+
+    void onActivityResult(int request, int result) {
+        if (request != VPN_PERMISSION || closed) return;
+        if (result == Activity.RESULT_OK) start(true);
+        else fail(R.string.vpn_permission_denied);
+    }
+
+    private void start(boolean connect) {
+        Intent intent = new Intent(host, AckwrapVpnService.class);
+        try {
+            if (connect) host.startForegroundService(intent.setAction(AckwrapVpnService.CONNECT));
+            else host.startService(intent.setAction(AckwrapVpnService.DISCONNECT));
+        } catch (RuntimeException unavailable) {
+            fail(R.string.vpn_service_disconnected);
+        }
+    }
+
+    private void fail(int resource) {
+        Log.w("AckwrapVpn", "VPN request failed: " + host.getResources().getResourceEntryName(resource));
+        pending = false;
+        message = error = host.getString(resource);
+        changed.run();
+    }
+}

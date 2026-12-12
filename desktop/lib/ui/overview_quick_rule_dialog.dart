@@ -81,9 +81,11 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     final hasDomain = c.domain.isNotEmpty && !_looksLikeIp(c.domain);
     final hasIp =
         c.ip.isNotEmpty || (c.domain.isNotEmpty && _looksLikeIp(c.domain));
-    final hasProcess = c.processName.isNotEmpty;
+    final hasProcess = c.processName.isNotEmpty &&
+        context.getInheritedWidgetOfExactType<SystemVpnScope>() == null;
 
     if (c.preferredType.isNotEmpty &&
+        (c.preferredType != 'process_name' || hasProcess) &&
         _suggestedValueFor(c.preferredType).isNotEmpty) {
       _ruleType = c.preferredType;
     } else if (hasDomain) {
@@ -281,7 +283,8 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
       ('domain_suffix', strings.quickRuleTypeDomainSuffix),
       ('domain', strings.quickRuleTypeDomain),
       ('ip_cidr', strings.quickRuleTypeIpCidr),
-      ('process_name', strings.quickRuleTypeProcessName),
+      if (SystemVpnScope.maybeOf(context) == null)
+        ('process_name', strings.quickRuleTypeProcessName),
     ];
     final outbounds = [
       ('direct', strings.trafficInsightsDirDirect),

@@ -1,10 +1,7 @@
 package org.ackwrap.mobile;
 
 import android.app.Activity;
-import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
-import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -12,11 +9,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
@@ -50,11 +45,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 
 public final class MainActivity extends Activity {
     private static final String TAG = "AckwrapShell";
-    private static final int VPN_PERMISSION = 1;
     private static final String PREFS = "ackwrap_shell";
     private static final String KEY_THEME = "theme";
     private static final int DARK_BG = 0xFF101113;
@@ -77,14 +70,7 @@ public final class MainActivity extends Activity {
     );
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private AckwrapVpnService service;
-    private boolean bound;
-    private boolean active;
-    private boolean connecting;
-    private String endpoint;
-    private String token;
-    private String lastMessage = "";
-    private String lastError = "";
+    private final VpnClient vpn = new VpnClient(this, this::update);
     private volatile String managementAddress;
     private boolean pageReady;
     private boolean visualCallbackPending;
@@ -103,39 +89,21 @@ public final class MainActivity extends Activity {
     private Button retryButton;
     private OnBackInvokedCallback backCallback;
 
-    private final ServiceConnection connection = new ServiceConnection() {
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            service = ((AckwrapVpnService.LocalBinder) binder).service();
-            service.observe(MainActivity.this::update);
-        }
-
-        @Override public void onServiceDisconnected(ComponentName name) {
-            service = null;
-            update(null, null, false, getString(R.string.vpn_service_disconnected));
-        }
-    };
-
     private final class MobileBridge {
         @JavascriptInterface public String getVpnState() {
             return buildVpnStateJson();
         }
 
         @JavascriptInterface public void toggleVpn() {
-            runOnUiThread(() -> {
-                if (!isDestroyed() && !isFinishing()) toggleVPN();
-            });
+            runOnUiThread(() -> vpn.setConnected(!vpn.connected));
         }
 
         @JavascriptInterface public void connectVpn() {
-            runOnUiThread(() -> {
-                if (!isDestroyed() && !isFinishing()) requestConnectVPN();
-            });
+            runOnUiThread(() -> vpn.setConnected(true));
         }
 
         @JavascriptInterface public void disconnectVpn() {
-            runOnUiThread(() -> {
-                if (!isDestroyed() && !isFinishing()) requestDisconnectVPN();
-            });
+            runOnUiThread(() -> vpn.setConnected(false));
         }
 
         @JavascriptInterface public void setTheme(String theme) {
@@ -167,7 +135,7 @@ public final class MainActivity extends Activity {
         registerBackHandler();
         scheduleSplashWatchdog();
 
-        bound = bindService(new Intent(this, AckwrapVpnService.class), connection, Context.BIND_AUTO_CREATE);
+        vpn.bind();
     }
 
     private void configureEdgeToEdge() {
@@ -333,12 +301,10 @@ public final class MainActivity extends Activity {
         splashStatus.setText(R.string.splash_starting);
         managementAddress = null;
         scheduleSplashWatchdog();
-        if (endpoint != null) {
+        if (vpn.endpoint != null) {
             loadManagement();
-        } else if (service != null) {
-            service.retryBackend();
-        } else if (!bound) {
-            bound = bindService(new Intent(this, AckwrapVpnService.class), connection, Context.BIND_AUTO_CREATE);
+        } else {
+            vpn.retry();
         }
     }
 
@@ -436,7 +402,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         if (pageReady) {
             hideSplash();
-        } else if (endpoint != null && managementAddress == null) {
+        } else if (vpn.endpoint != null && managementAddress == null) {
             loadManagement();
         }
     }
@@ -527,122 +493,33 @@ public final class MainActivity extends Activity {
                 });
     }
 
-    private void toggleVPN() {
-        if (endpoint == null || connecting) return;
-        if (active) {
-            requestDisconnectVPN();
-        } else {
-            requestConnectVPN();
-        }
-    }
-
-    private void requestConnectVPN() {
-        if (endpoint == null || connecting) return;
-        if (active) {
-            pushVpnStateToWeb();
-            return;
-        }
-        lastError = "";
-        connecting = true;
-        lastMessage = getString(R.string.vpn_connecting);
-        pushVpnStateToWeb();
-        CompletableFuture.supplyAsync(() -> VpnService.prepare(getApplicationContext()))
-                .whenComplete((request, failure) -> runOnUiThread(() -> {
-                    if (isDestroyed() || isFinishing()) return;
-                    if (failure != null) {
-                        connecting = false;
-                        lastError = getString(R.string.vpn_permission_check_failed);
-                        lastMessage = lastError;
-                        if (!pageReady) Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
-                        pushVpnStateToWeb();
-                    } else if (request == null) {
-                        connectVPN();
-                    } else {
-                        startActivityForResult(request, VPN_PERMISSION);
-                    }
-                }));
-    }
-
-    private void requestDisconnectVPN() {
-        if (endpoint == null || connecting) return;
-        if (!active) {
-            pushVpnStateToWeb();
-            return;
-        }
-        lastError = "";
-        connecting = true;
-        lastMessage = getString(R.string.vpn_disconnected);
-        pushVpnStateToWeb();
-        startService(new Intent(this, AckwrapVpnService.class).setAction(AckwrapVpnService.DISCONNECT));
-    }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != VPN_PERMISSION) return;
-        if (result == RESULT_OK) {
-            connectVPN();
-        } else {
-            connecting = false;
-            lastError = getString(R.string.vpn_permission_denied);
-            lastMessage = lastError;
-            if (!pageReady) Toast.makeText(this, lastError, Toast.LENGTH_SHORT).show();
-            pushVpnStateToWeb();
-        }
+        vpn.onActivityResult(request, result);
     }
 
-    private void connectVPN() {
-        connecting = true;
-        lastError = "";
-        lastMessage = getString(R.string.vpn_connecting);
-        pushVpnStateToWeb();
-        startForegroundService(new Intent(this, AckwrapVpnService.class).setAction(AckwrapVpnService.CONNECT));
-    }
-
-    private void update(String endpoint, String token, boolean connected, String message) {
-        this.active = connected;
-        this.endpoint = endpoint;
-        this.token = token;
-        boolean isConnecting = "Connecting VPN".equals(message);
-        this.connecting = isConnecting;
-        String localized = localizeServiceMessage(message);
-        this.lastMessage = localized;
-
-        boolean isKnownNormal = "Starting local management".equals(message)
-                || "VPN disconnected".equals(message)
-                || "Connecting VPN".equals(message)
-                || "VPN connected".equals(message);
-        this.lastError = (message != null && !isKnownNormal) ? localized : "";
-
-        if (endpoint != null) {
+    private void update() {
+        if (vpn.endpoint != null) {
             if (!pageReady && splashStatus != null) {
                 splashStatus.setText(R.string.splash_loading);
             }
             loadManagement();
-        } else if (message != null && !"Starting local management".equals(message)) {
-            showSplashError(localized);
+        } else if (!vpn.error.isEmpty()) {
+            showSplashError(vpn.error);
         }
 
         pushVpnStateToWeb();
     }
 
-    private String localizeServiceMessage(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        if ("Starting local management".equals(raw)) return getString(R.string.splash_starting);
-        if ("VPN connected".equals(raw)) return getString(R.string.vpn_connected);
-        if ("Connecting VPN".equals(raw)) return getString(R.string.vpn_connecting);
-        if ("VPN disconnected".equals(raw)) return getString(R.string.vpn_disconnected);
-        return raw;
-    }
-
     private void loadManagement() {
-        String address = endpoint;
+        String address = vpn.endpoint;
         if (address == null || address.equals(managementAddress)) return;
         managementAddress = address;
         scheduleSplashWatchdog();
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setCookie(address + "/api/",
-                "ackwrap_api_token=" + token + "; Path=/api; HttpOnly; SameSite=Strict", ignored -> {
+                "ackwrap_api_token=" + vpn.token + "; Path=/api; HttpOnly; SameSite=Strict", ignored -> {
                     cookies.flush();
                     if (!isDestroyed() && !isFinishing() && address.equals(managementAddress) && web != null) {
                         web.loadUrl(address);
@@ -653,11 +530,11 @@ public final class MainActivity extends Activity {
     private String buildVpnStateJson() {
         JSONObject payload = new JSONObject();
         try {
-            payload.put("connected", active);
-            payload.put("connecting", connecting);
-            payload.put("ready", endpoint != null);
-            payload.put("message", lastMessage == null ? "" : lastMessage);
-            payload.put("error", lastError == null ? "" : lastError);
+            payload.put("connected", vpn.connected);
+            payload.put("connecting", vpn.pending);
+            payload.put("ready", vpn.endpoint != null);
+            payload.put("message", vpn.message);
+            payload.put("error", vpn.error);
         } catch (JSONException ignored) {
         }
         return payload.toString();
@@ -697,8 +574,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         }
-        if (service != null) service.observe(null);
-        if (bound) unbindService(connection);
+        vpn.close();
         if (web != null) {
             web.removeJavascriptInterface("AckwrapMobile");
             web.destroy();

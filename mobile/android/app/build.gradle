@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+
+base.archivesName = 'Ackwrap-Flutter'
+android {
+    // The JNI entry points use the Java namespace, not the install identifier.
+    namespace 'org.ackwrap.mobile'
+    compileSdk flutter.compileSdkVersion
+
+    defaultConfig {
+        applicationId 'org.ackwrap.mobile.flutter'
+        minSdk rootProject.android.defaultConfig.minSdk
+        targetSdk rootProject.android.defaultConfig.targetSdk
+        versionCode rootProject.android.defaultConfig.versionCode
+        versionName rootProject.ackwrapVersionName
+        ndk.abiFilters.clear()
+        ndk.abiFilters.addAll(rootProject.ackwrapAbis)
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        java.srcDir(rootProject.file('src/vpn/java'))
+        res.srcDir(rootProject.file('src/main/res'))
+        jniLibs.srcDir(rootProject.jniOutput)
+    }
+    buildTypes.release.proguardFiles 'proguard-rules.pro'
+}
+
+flutter { source '../..' }
+tasks.named('preBuild').configure { dependsOn rootProject.tasks.named('buildAckwrap') }

@@ -588,6 +588,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                     padding: EdgeInsets.all(2 * scale),
                     child: Image.asset(
                       'assets/access/$asset.png',
+                      package: SystemVpnScope.maybeOf(context) == null ? null : 'ackwrap_desktop',
                       width: 14 * scale,
                       height: 14 * scale,
                       excludeFromSemantics: true,

@@ -15,10 +15,12 @@ class _CoreControlPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final info = session.runtime;
+    final vpn = SystemVpnScope.maybeOf(context);
     final pending = session.pendingAction;
     final checking = session.status == ConnectionStatus.checking;
     final starting = info?.status == 'starting';
     final chase =
+        vpn?.pending == true ||
         checking ||
         starting ||
         switch (session.pendingCoreAction) {
@@ -33,7 +35,7 @@ class _CoreControlPanel extends StatelessWidget {
       'starting' => strings.starting,
       'stopping' => strings.stopping,
       'stopped' => strings.stopped,
-      'no_config' => strings.waitingForConfig,
+      'no_config' => vpn == null ? strings.waitingForConfig : strings.stopped,
       'error' => strings.coreAnomaly,
       'not_installed' => strings.coreNotAvailable,
       _ when checking => strings.reading4,
@@ -80,7 +82,7 @@ class _CoreControlPanel extends StatelessWidget {
             if (session.configError case final error?) ...[
               const SizedBox(height: 12),
               AckwrapNotice(message: error, isError: true),
-            ] else if (session.isOnline &&
+            ] else if (vpn == null && session.isOnline &&
                 session.config?.hasConfig == false) ...[
               const SizedBox(height: 12),
               AckwrapNotice(
@@ -199,7 +201,9 @@ class _ModeStrip extends StatelessWidget {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final current = session.modeValue(mode);
-    final canChange = session.canChangeMode(mode);
+    final vpn = SystemVpnScope.maybeOf(context);
+    final canChange = session.canChangeMode(mode) &&
+        vpn?.pending != true && vpn?.connected != true;
     final group = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
@@ -232,7 +236,15 @@ class _ModeStrip extends StatelessWidget {
         AckwrapModeGroup(
           options: mode.options,
           value: current,
-          onChanged: canChange ? (value) => _change(context, value) : null,
+          onChanged: !canChange ? null : (value) {
+            if (vpn != null && mode == ManagedMode.inbound && value == 'mixed') {
+              AckwrapToastHost.show(context, desktopLocale.languageCode == 'zh'
+                  ? '系统 VPN 需要 TUN 或 TUN + Mixed'
+                  : 'System VPN requires TUN or TUN + Mixed.');
+              return;
+            }
+            _change(context, value);
+          },
           optionKey: (value) => ValueKey((mode, value)),
           outlinedPill: true,
           slideDuration: DesktopMotion.durationOf(
@@ -248,11 +260,18 @@ class _ModeStrip extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           group,
-          if (constraints.maxWidth >=
-              MediaQuery.textScalerOf(context).scale(202))
+          if ((vpn == null ||
+                  mode != ManagedMode.inbound ||
+                  desktopLocale.languageCode == 'zh') &&
+              constraints.maxWidth >=
+                  MediaQuery.textScalerOf(context).scale(202))
             PositionedDirectional(
               top: -4,
-              start: mode == ManagedMode.inbound ? 53 : null,
+              start: mode == ManagedMode.inbound
+                  ? (vpn == null
+                        ? 53
+                        : MediaQuery.textScalerOf(context).scale(53))
+                  : null,
               end: mode == ManagedMode.inbound ? null : 22,
               child: DesktopMotionCue(
                 key: ValueKey(('dashboard-mode-reaction', mode)),

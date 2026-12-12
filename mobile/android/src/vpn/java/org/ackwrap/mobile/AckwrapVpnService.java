@@ -105,6 +105,10 @@ public final class AckwrapVpnService extends VpnService {
         publish();
     }
 
+    void removeObserver(Listener observer) {
+        if (listener == observer) listener = null;
+    }
+
     void retryBackend() {
         WORK.execute(() -> {
             if (!backendStarted) {

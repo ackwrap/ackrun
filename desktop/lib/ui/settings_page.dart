@@ -65,7 +65,7 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.endpoint,
-    required this.onConnection,
+    this.onConnection,
     this.initialCategory = SettingsCategory.general,
     this.refreshRevision = 0,
     this.networkEvents,
@@ -80,7 +80,7 @@ class SettingsPage extends StatefulWidget {
 
   final DesktopSettingsApi? api;
   final Uri? endpoint;
-  final VoidCallback onConnection;
+  final VoidCallback? onConnection;
   final SettingsCategory initialCategory;
   final int refreshRevision;
   final Stream<RealtimeEvent>? networkEvents;
@@ -120,8 +120,65 @@ class _SettingsPageState extends State<SettingsPage> {
     final narrow = screen < 640;
     final inset = screen >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     final endpoint = widget.endpoint;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final languagePreference = widget.languagePreference;
     final bottom = _category == SettingsCategory.general ? 28.0 : 0.0;
+    final categoryTabs = [
+      for (final category in SettingsCategory.values)
+        AckwrapChoice(
+          key: ValueKey('settings-${category.name}'),
+          label: category.label,
+          icon: category.icon,
+          tab: true,
+          selected: category == _category,
+          onPressed: () => _select(category),
+        ),
+    ];
+    final categories = Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: strings.setCategories,
+      child: mobile && narrow
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              primary: false,
+              child: Row(
+                key: const ValueKey('settings-categories'),
+                spacing: 6,
+                children: categoryTabs,
+              ),
+            )
+          : Wrap(
+              key: const ValueKey('settings-categories'),
+              spacing: 6,
+              runSpacing: 6,
+              children: categoryTabs,
+            ),
+    );
+    final trailingActions = [
+      if (_category == SettingsCategory.general && widget.api != null)
+        AckwrapIconAction(
+          label: strings.rereadGeneralSettings,
+          icon: Icons.refresh_rounded,
+          size: AckwrapButtonSize.small,
+          variant: AckwrapButtonVariant.ghost,
+          onPressed: () => setState(() => _refresh++),
+        ),
+      if (widget.onConnection != null)
+        Tooltip(
+          message: endpoint == null
+              ? strings.noManagementAddressSet
+              : describeEndpoint(endpoint),
+          child: AckwrapActionButton(
+            key: const ValueKey('settings-connection'),
+            label: strings.connectionSettings,
+            icon: Icons.settings_ethernet_rounded,
+            size: AckwrapButtonSize.toolbar,
+            variant: AckwrapButtonVariant.ghost,
+            onPressed: widget.onConnection,
+          ),
+        ),
+    ];
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (note) {
         if (note.depth == 0 && note.metrics.axis == Axis.vertical) {
@@ -148,65 +205,32 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              OverflowBar(
-                spacing: 8,
-                alignment: MainAxisAlignment.spaceBetween,
-                overflowSpacing: 8,
-                overflowAlignment: OverflowBarAlignment.end,
-                children: [
-                  Semantics(
-                    container: true,
-                    explicitChildNodes: true,
-                    label: strings.setCategories,
-                    child: Wrap(
-                      key: const ValueKey('settings-categories'),
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final category in SettingsCategory.values)
-                          AckwrapChoice(
-                            key: ValueKey('settings-${category.name}'),
-                            label: category.label,
-                            icon: category.icon,
-                            tab: true,
-                            selected: category == _category,
-                            onPressed: () => _select(category),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (_category == SettingsCategory.general &&
-                          widget.api != null)
-                        AckwrapIconAction(
-                          label: strings.rereadGeneralSettings,
-                          icon: Icons.refresh_rounded,
-                          size: AckwrapButtonSize.small,
-                          variant: AckwrapButtonVariant.ghost,
-                          onPressed: () => setState(() => _refresh++),
-                        ),
-                      Tooltip(
-                        message: endpoint == null
-                            ? strings.noManagementAddressSet
-                            : describeEndpoint(endpoint),
-                        child: AckwrapActionButton(
-                          key: const ValueKey('settings-connection'),
-                          label: strings.connectionSettings,
-                          icon: Icons.settings_ethernet_rounded,
-                          size: AckwrapButtonSize.toolbar,
-                          variant: AckwrapButtonVariant.ghost,
-                          onPressed: widget.onConnection,
-                        ),
+              if (mobile && narrow && widget.onConnection == null)
+                Row(
+                  spacing: 6,
+                  children: [
+                    Expanded(child: categories),
+                    ...trailingActions,
+                  ],
+                )
+              else
+                OverflowBar(
+                  spacing: 8,
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowSpacing: 8,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  children: [
+                    categories,
+                    if (trailingActions.isNotEmpty)
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: trailingActions,
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+                  ],
+                ),
+              SizedBox(height: mobile && narrow ? 14 : 24),
               if (_category == SettingsCategory.general &&
                   languagePreference != null) ...[
                 _DesktopLanguageSetting(preference: languagePreference),

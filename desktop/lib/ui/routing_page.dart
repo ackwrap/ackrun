@@ -163,13 +163,28 @@ class _RoutingPageState extends State<RoutingPage> {
   }) async {
     if (_dialogOpen) return;
     final revision = _connectionRevision;
+    final vpn = context.getInheritedWidgetOfExactType<SystemVpnScope>();
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<T>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       barrierColor: AckwrapTokens.of(context).overlay,
       traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
-      builder: (context) => builder(context, revision),
+      builder: (dialogContext) {
+        final child = builder(dialogContext, revision);
+        if (vpn == null ||
+            dialogContext.getInheritedWidgetOfExactType<SystemVpnScope>() !=
+                null) {
+          return child;
+        }
+        return SystemVpnScope(
+          connected: vpn.connected,
+          pending: vpn.pending,
+          label: vpn.label,
+          toggle: vpn.toggle,
+          child: child,
+        );
+      },
     );
     _dialogRoute = route;
     setState(() => _dialogOpen = true);
@@ -580,11 +595,12 @@ class _RoutingPageState extends State<RoutingPage> {
     final visible =
         rules?.indexed.where((entry) => _matches(entry.$2)).toList() ?? [];
     final error = _loadError;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
     final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     // The deployed page reserves the vertical scroll gutter on these layouts.
-    final end = inset + (width < 1600 ? 15 : 0);
+    final end = inset + (mobile && narrow ? 0 : (width < 1600 ? 15 : 0));
     final view = SingleChildScrollView(
       key: const ValueKey('routing-scroll'),
       controller: _scroll,

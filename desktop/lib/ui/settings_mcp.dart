@@ -40,6 +40,9 @@ class _McpPaneState extends State<McpSettingsPane> {
 
   bool get _canEdit => _saved != null && !_reading && !_saving;
   bool get _ssh => widget.service == McpService.ssh;
+  bool get _mobileHost =>
+      mounted &&
+      context.getInheritedWidgetOfExactType<SystemVpnScope>() != null;
   String get _title => _ssh ? strings.sshMcpService : 'Ackrun MCP';
 
   Uri? get _exportAddress =>
@@ -268,7 +271,7 @@ class _McpPaneState extends State<McpSettingsPane> {
   }
 
   Future<void> _refreshLocalStatus() async {
-    if (!_clientFormat.supportsLocalInstall) {
+    if (_mobileHost || !_clientFormat.supportsLocalInstall) {
       if (mounted && _localClientStatus != null) {
         setState(() => _localClientStatus = null);
       }
@@ -294,7 +297,8 @@ class _McpPaneState extends State<McpSettingsPane> {
 
   Future<void> _installLocalClient() async {
     final saved = _saved;
-    if (!_canEdit ||
+    if (_mobileHost ||
+        !_canEdit ||
         _localWriting ||
         saved == null ||
         !saved.enabled ||
@@ -349,7 +353,10 @@ class _McpPaneState extends State<McpSettingsPane> {
   }
 
   Future<void> _uninstallLocalClient() async {
-    if (!_canEdit || _localWriting || !_clientFormat.supportsLocalInstall) {
+    if (_mobileHost ||
+        !_canEdit ||
+        _localWriting ||
+        !_clientFormat.supportsLocalInstall) {
       return;
     }
     final target = _clientFormat;
@@ -390,6 +397,7 @@ class _McpPaneState extends State<McpSettingsPane> {
     ).copyWith(color: t.secondary);
     final saved = _saved;
     final hasIssued = _issued.text.isNotEmpty;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final enableControl = ConstrainedBox(
       constraints: BoxConstraints(
         minWidth: MediaQuery.textScalerOf(context).scale(82),
@@ -650,29 +658,212 @@ class _McpPaneState extends State<McpSettingsPane> {
                     ),
                   ],
                 ),
-                _McpPreview(
-                  value: _formatMcpConfig(
-                    _exportAddress?.toString() ?? '',
-                    _mcpTokenPlaceholder,
-                    service: widget.service,
+                if (mobile)
+                  _MobileMcpPreview(
+                    value: _formatMcpConfig(
+                      _exportAddress?.toString() ?? '',
+                      _mcpTokenPlaceholder,
+                      service: widget.service,
+                      format: _clientFormat,
+                    ),
                     format: _clientFormat,
+                    onFormatChanged: _selectClientFormat,
+                    canEdit: _canEdit,
+                    showPrompts: !_ssh,
+                    onCopyPrompt: _copy,
+                  )
+                else
+                  _McpPreview(
+                    value: _formatMcpConfig(
+                      _exportAddress?.toString() ?? '',
+                      _mcpTokenPlaceholder,
+                      service: widget.service,
+                      format: _clientFormat,
+                    ),
+                    format: _clientFormat,
+                    onFormatChanged: _selectClientFormat,
+                    localStatus: _localClientStatus,
+                    serviceEnabled: saved.enabled,
+                    hasIssuedToken: hasIssued,
+                    writingLocal: _localWriting,
+                    canEdit: _canEdit,
+                    onInstallLocal: _installLocalClient,
+                    onUninstallLocal: _uninstallLocalClient,
+                    showPrompts: !_ssh,
+                    onCopyPrompt: _copy,
                   ),
-                  format: _clientFormat,
-                  onFormatChanged: _selectClientFormat,
-                  localStatus: _localClientStatus,
-                  serviceEnabled: saved.enabled,
-                  hasIssuedToken: hasIssued,
-                  writingLocal: _localWriting,
-                  canEdit: _canEdit,
-                  onInstallLocal: _installLocalClient,
-                  onUninstallLocal: _uninstallLocalClient,
-                  showPrompts: !_ssh,
-                  onCopyPrompt: _copy,
-                ),
               ],
             ),
         ],
       ),
+    );
+  }
+}
+
+class _MobileMcpPreview extends StatefulWidget {
+  const _MobileMcpPreview({
+    required this.value,
+    required this.format,
+    required this.onFormatChanged,
+    required this.canEdit,
+    required this.showPrompts,
+    required this.onCopyPrompt,
+  });
+
+  final String value;
+  final McpClientFormat format;
+  final ValueChanged<McpClientFormat> onFormatChanged;
+  final bool canEdit;
+  final bool showPrompts;
+  final ValueChanged<String> onCopyPrompt;
+
+  @override
+  State<_MobileMcpPreview> createState() => _MobileMcpPreviewState();
+}
+
+class _MobileMcpPreviewState extends State<_MobileMcpPreview> {
+  final _scroll = ScrollController();
+  var _expanded = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final caption = _settingCaption(context);
+    final codeStyle = _mcpCodeStyle(context, t.secondary);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Semantics(
+          expanded: _expanded,
+          child: OutlinedButton(
+            key: const ValueKey('mcp-details'),
+            onPressed: () => setState(() => _expanded = !_expanded),
+            style:
+                ackwrapButtonStyle(
+                  context,
+                  variant: AckwrapButtonVariant.ghost,
+                ).copyWith(
+                  alignment: AlignmentDirectional.centerStart,
+                  minimumSize: WidgetStatePropertyAll(
+                    Size(0, t.controlHeight(16)),
+                  ),
+                  padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                  backgroundColor: const WidgetStatePropertyAll(
+                    Colors.transparent,
+                  ),
+                  shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+                  textStyle: WidgetStatePropertyAll(caption),
+                ),
+            child: Row(
+              spacing: 2,
+              children: [
+                Icon(
+                  _expanded ? Icons.arrow_drop_down : Icons.arrow_right,
+                  size: 12,
+                ),
+                Flexible(child: Text(strings.clientConfiguration)),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final item in McpClientFormat.values)
+                AckwrapActionButton(
+                  key: ValueKey('mcp-format-${item.id}'),
+                  label: item == McpClientFormat.generic
+                      ? strings.mcpFormatGeneric
+                      : item.displayLabel,
+                  size: AckwrapButtonSize.toolbar,
+                  variant: widget.format == item
+                      ? AckwrapButtonVariant.primary
+                      : AckwrapButtonVariant.secondary,
+                  onPressed: () => widget.onFormatChanged(item),
+                ),
+            ],
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const inset = 12.0;
+              final measurement = TextPainter(
+                text: TextSpan(text: widget.value, style: codeStyle),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout();
+              final overflow =
+                  measurement.width > constraints.maxWidth - 2 * inset;
+              measurement.dispose();
+              final code = SingleChildScrollView(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                primary: false,
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  inset,
+                  inset,
+                  overflow ? inset + 15 : inset,
+                ),
+                child: Text(
+                  widget.value,
+                  key: const ValueKey('mcp-preview'),
+                  style: codeStyle,
+                  softWrap: false,
+                ),
+              );
+              return ClipRRect(
+                key: const ValueKey('mcp-preview-box'),
+                borderRadius: BorderRadius.circular(t.radiusMedium),
+                child: ColoredBox(
+                  color: t.elevated,
+                  child: AckwrapScrollbar(
+                    axis: Axis.horizontal,
+                    controller: _scroll,
+                    thumbColor: t.pageScrollThumb,
+                    child: code,
+                  ),
+                ),
+              );
+            },
+          ),
+          if (widget.showPrompts) ...[
+            Text(strings.mcpQuickPrompts, style: _settingLabel(context)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AckwrapActionButton(
+                  key: const ValueKey('mcp-prompt-diagnose'),
+                  label: strings.mcpPromptDiagnoseLabel,
+                  icon: Icons.copy_outlined,
+                  size: AckwrapButtonSize.toolbar,
+                  onPressed: widget.canEdit
+                      ? () => widget.onCopyPrompt(strings.mcpPromptDiagnoseText)
+                      : null,
+                ),
+                AckwrapActionButton(
+                  key: const ValueKey('mcp-prompt-switch'),
+                  label: strings.mcpPromptSwitchLabel,
+                  icon: Icons.copy_outlined,
+                  size: AckwrapButtonSize.toolbar,
+                  onPressed: widget.canEdit
+                      ? () => widget.onCopyPrompt(strings.mcpPromptSwitchText)
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ],
+      ],
     );
   }
 }

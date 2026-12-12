@@ -482,7 +482,10 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
-            children: [Icon(icon, size: 15), Text(label)],
+            children: [
+              Icon(icon, size: 15),
+              Flexible(child: Text(label, textAlign: TextAlign.center)),
+            ],
           ),
         );
     final actions = Wrap(

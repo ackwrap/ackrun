@@ -78,6 +78,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
     final theme = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final session = widget.session;
+    final vpn = SystemVpnScope.maybeOf(context);
     final wide = width >= workspaceWideWidth;
     final titleStyle = theme.textTheme.titleLarge?.copyWith(
       fontSize: wide ? 24 : 16,
@@ -141,7 +142,7 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
       constraints: BoxConstraints(minHeight: wide ? 48 : 62),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: wide ? 22 : 20,
+          horizontal: wide ? 22 : (vpn != null && width < 640 ? 12 : 20),
           vertical: wide ? 0 : 6,
         ),
         child: LayoutBuilder(
@@ -161,6 +162,45 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                 wide ? 132.0 : 112.0,
                 measuredTitle + (hasBack ? 36 : 0),
               ),
+            );
+            final menuWidth = widget.openNavigation == null
+                ? 0.0
+                : t.controlHeight(AckwrapButtonSize.large.height) + 8;
+            final availableAfterMenu = math.max(
+              0.0,
+              space.maxWidth - menuWidth - 8,
+            );
+            final infoMaxWidth = math.max(
+              0.0,
+              availableAfterMenu - math.min(56.0, availableAfterMenu * .25),
+            );
+            final titleRow = Row(
+              spacing: 4,
+              children: [
+                if (widget.goBack case final back?)
+                  AckwrapIconAction(
+                    label: strings.backToDashboard,
+                    icon: Icons.arrow_back_rounded,
+                    size: AckwrapButtonSize.small,
+                    width: 32,
+                    variant: AckwrapButtonVariant.ghost,
+                    onPressed: back,
+                  ),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: wide ? 12 : 0),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        widget.title,
+                        maxLines: vpn == null ? null : 1,
+                        overflow: vpn == null ? null : TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             );
             final info = Wrap(
               alignment: WrapAlignment.end,
@@ -197,27 +237,39 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                         ),
                       ),
                     ),
-                separated(
-                  show: showTimes,
-                  Tooltip(
-                    message: t.dark
+                if (vpn != null && width < 430)
+                  AckwrapIconAction(
+                    icon: t.dark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    label: t.dark
                         ? strings.toggleLightInterface
                         : strings.toggleDarkInterface,
-                    child: OutlinedButton.icon(
-                      style: style,
-                      onPressed: () => widget.changeTheme(t.brightness),
-                      icon: wide
-                          ? Icon(
-                              t.dark
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                              size: 14,
-                            )
-                          : null,
-                      label: Text(t.dark ? strings.day : strings.night),
+                    width: 34,
+                    onPressed: () => widget.changeTheme(t.brightness),
+                  )
+                else
+                  separated(
+                    show: showTimes,
+                    Tooltip(
+                      message: t.dark
+                          ? strings.toggleLightInterface
+                          : strings.toggleDarkInterface,
+                      child: OutlinedButton.icon(
+                        style: style,
+                        onPressed: () => widget.changeTheme(t.brightness),
+                        icon: wide
+                            ? Icon(
+                                t.dark
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                size: 14,
+                              )
+                            : null,
+                        label: Text(t.dark ? strings.day : strings.night),
+                      ),
                     ),
                   ),
-                ),
                 if (widget.refreshLabel case final label?)
                   DesktopRefreshAction(
                     label: label,
@@ -226,9 +278,16 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                     width: 32,
                     onPressed: widget.onRefresh,
                   )
-                else
+                else if (vpn == null)
                   const SizedBox(width: 32),
-                separated(_WorkspaceConnection(session: session)),
+                if (vpn != null)
+                  _WorkspaceVpnToggle(
+                    vpn: vpn,
+                    session: session,
+                    maxWidth: math.max(96, space.maxWidth * .38),
+                  )
+                else
+                  separated(_WorkspaceConnection(session: session)),
               ],
             );
             return Row(
@@ -241,50 +300,104 @@ class _WorkspaceRuntimeBarState extends State<WorkspaceRuntimeBar> {
                     size: AckwrapButtonSize.large,
                     onPressed: open,
                   ),
-                SizedBox(
-                  width: titleWidth,
-                  child: Row(
-                    spacing: 4,
-                    children: [
-                      if (widget.goBack case final back?)
-                        AckwrapIconAction(
-                          label: strings.backToDashboard,
-                          icon: Icons.arrow_back_rounded,
-                          size: AckwrapButtonSize.small,
-                          width: 32,
-                          variant: AckwrapButtonVariant.ghost,
-                          onPressed: back,
-                        ),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(bottom: wide ? 12 : 0),
-                          child: Semantics(
-                            header: true,
-                            child: Text(widget.title, style: titleStyle),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (wide) ...[
-                  Expanded(
-                    child: _WorkspaceSky(
-                      coreRunning: runtime?.isRunning == true,
-                      coreStopped: session.coreStopped,
-                    ),
-                  ),
+                if (!wide && vpn != null) ...[
+                  Expanded(child: titleRow),
                   ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: space.maxWidth - titleWidth - 16,
-                    ),
+                    constraints: BoxConstraints(maxWidth: infoMaxWidth),
                     child: info,
                   ),
-                ] else
-                  Expanded(child: info),
+                ] else ...[
+                  SizedBox(width: titleWidth, child: titleRow),
+                  if (wide) ...[
+                    Expanded(
+                      child: _WorkspaceSky(
+                        coreRunning: runtime?.isRunning == true,
+                        coreStopped: session.coreStopped,
+                      ),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: space.maxWidth - titleWidth - 16,
+                      ),
+                      child: info,
+                    ),
+                  ] else
+                    Expanded(child: info),
+                ],
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceVpnToggle extends StatelessWidget {
+  const _WorkspaceVpnToggle({
+    required this.vpn,
+    required this.session,
+    required this.maxWidth,
+  });
+
+  final SystemVpnScope vpn;
+  final DesktopSession session;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final color = vpn.connected ? t.success : t.accent;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: OutlinedButton(
+        key: const Key('vpn-toggle'),
+        style: ackwrapButtonStyle(context).copyWith(
+          shape: const WidgetStatePropertyAll(StadiumBorder()),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 11),
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: WidgetStatePropertyAll(
+            color.withValues(alpha: .12),
+          ),
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(
+              color: states.contains(WidgetState.focused)
+                  ? color
+                  : color.withValues(alpha: .55),
+              width: states.contains(WidgetState.focused) ? 1.5 : 1,
+            ),
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled) && !vpn.pending
+                ? color.withValues(alpha: .5)
+                : color,
+          ),
+        ),
+        onPressed: session.pendingAction != null ? null : vpn.toggle,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            if (vpn.pending)
+              SizedBox.square(
+                dimension: 13,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.6,
+                  color: color,
+                ),
+              )
+            else
+              const Icon(Icons.power_settings_new_rounded, size: 14),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(vpn.label, maxLines: 1),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -331,11 +444,15 @@ class _WorkspaceConnection extends StatelessWidget {
               ),
               child: const SizedBox.square(dimension: 8),
             ),
-            Text(
-              label,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: ink),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: ink),
+              ),
             ),
           ],
         ),

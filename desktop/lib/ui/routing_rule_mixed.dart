@@ -47,9 +47,14 @@ class _MixedRuleConditions extends StatelessWidget {
         value: type,
         items: [
           for (final option in ManualRouteType.values)
-            if (option != ManualRouteType.mixed)
+            if (option != ManualRouteType.mixed &&
+                (option != ManualRouteType.processName ||
+                    SystemVpnScope.maybeOf(context) == null ||
+                    type == option))
               DropdownMenuItem(
                 value: option,
+                enabled: option != ManualRouteType.processName ||
+                    SystemVpnScope.maybeOf(context) == null,
                 child: Text(_manualTypeLabel(option)),
               ),
         ],
@@ -64,7 +69,8 @@ class _MixedRuleConditions extends StatelessWidget {
         type: type,
         value: value,
         index: index,
-        enabled: enabled,
+        enabled: enabled && (type != ManualRouteType.processName ||
+            SystemVpnScope.maybeOf(context) == null),
         onChanged: (text) => onChange(row, (type: type, value: text)),
       );
       return Container(

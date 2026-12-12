@@ -37,12 +37,13 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final session = widget.session;
     final settings = widget.settings;
     final runtime = session.runtime;
-    final running = runtime?.isRunning ?? false;
+    final vpn = SystemVpnScope.maybeOf(context);
+    final running = vpn?.connected ?? runtime?.isRunning ?? false;
     final owner = session.connectionIdentity;
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final status = widget.status;
-    final title = MediaQuery.sizeOf(context).width < workspaceWideWidth
+    final title = vpn == null && MediaQuery.sizeOf(context).width < workspaceWideWidth
         ? strings.core
         : 'sing-box';
     final version = runtime?.version ?? '';
@@ -67,7 +68,9 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             }
           : null,
     );
-    final power = running
+    final _CoreCommand power = vpn != null
+        ? (label: vpn.label, icon: Icons.power_settings_new_rounded, run: vpn.toggle)
+        : running
         ? core(CoreAction.stop, strings.stopCore, Icons.stop_rounded)
         : core(CoreAction.start, strings.startCore, Icons.play_arrow_rounded);
     final restart = core(
@@ -81,7 +84,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
       Icons.sync_rounded,
     );
     final secondary = <_CoreCommand>[
-      (
+      if (vpn == null) (
         label: strings.checkForUpdates,
         icon: Icons.system_update_alt_rounded,
         run: ready
@@ -117,8 +120,8 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             : null,
       ),
     ];
-    final actions = [power, restart, reload, ...secondary];
-    final primary = [if (!running) power, restart, reload];
+    final actions = [power, if (vpn == null) restart, reload, ...secondary];
+    final primary = [if (!running) power, if (vpn == null) restart, reload];
     final schedule = (
       label: strings.rebootOnSchedule,
       icon: Icons.schedule_rounded,
@@ -175,7 +178,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
           theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
         ) +
         18 +
-        buttonWidth(schedule) +
+        (vpn == null ? buttonWidth(schedule) : 0) +
         (version.isEmpty
             ? 3 * _gap
             : 4 * _gap + textWidth(version, theme.textTheme.bodySmall));
@@ -208,7 +211,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
-        final fits =
+        final fits = vpn == null &&
             statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
         final overflow = fits ? [if (running) power, ...secondary] : actions;
         final puppyInline =
@@ -247,7 +250,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                   color: theme.colorScheme.outline,
                 ),
               ),
-            button(schedule),
+            if (vpn == null) button(schedule),
           ],
         );
         final toolbar = Row(
