@@ -209,6 +209,7 @@
   "ackTierTrustContent": "使用这台电脑上的所有者信任 JSON",
   "ackTierInvalidRelayLimit": "中继限速须为非负数，单位为 Mbps。",
   "ackTierConfigTab": "配置",
+  "ackTierConfigTitle": "组网配置",
   "ackTierDeleteEnrollment": "删除后端入网配置",
   "ackTierDeleteEnrollmentHint": "此操作会断开组网，清除所连后端保存的中心地址、节点身份、入网凭据和信任设置。若后端为可信签名节点，还会删除配对、签名密钥和本地策略。传输协议与网络特性配置会保留。",
   "ackTierDiagnosticFailed": "AckTier 连通诊断失败。",

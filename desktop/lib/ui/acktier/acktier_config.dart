@@ -215,26 +215,8 @@ class _AckTierConfigState extends State<_AckTierConfig> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final disabled = _saving || widget.busy;
-    if (_preferences == null) {
-      return AdvancedToolScroll(
-        children: [
-          if (_error == null)
-            const LinearProgressIndicator()
-          else ...[
-            _ackTierError(_error),
-            AckwrapActionButton(label: strings.refresh, onPressed: _load),
-          ],
-        ],
-      );
-    }
+  Widget _configurationCard({required bool disabled}) {
     final publicKey = _ackTierText(widget.status?['selfNodePublicKey']);
-    final p2p = widget.runtime?.p2p;
-    final centerActive = p2p == null && widget.runtime?.mode.isNotEmpty == true;
-    final savedP2P =
-        widget.runtime?.p2pSaved == true && p2p == null && !centerActive;
     final interfaceName = _ackTierName(
       widget.runtime?.interfaceName ?? '',
       _ackTierText(widget.status?['tunName']),
@@ -244,16 +226,45 @@ class _AckTierConfigState extends State<_AckTierConfig> {
       'shared' => strings.ackTierSharedTun,
       _ => '',
     };
-    return AdvancedToolScroll(
+    return tier.CockpitSectionCard(
+      title: strings.ackTierConfigTitle,
+      icon: Icons.tune_rounded,
+      padding: const EdgeInsets.all(16),
+      trailing: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (widget.onRestart != null)
+            AckwrapActionButton(
+              label: strings.ackTierRestart,
+              icon: Icons.restart_alt_rounded,
+              onPressed: disabled ? null : widget.onRestart,
+            ),
+          AckwrapActionButton(
+            label: strings.ackTierSaveConfig,
+            icon: Icons.save_rounded,
+            variant: AckwrapButtonVariant.primary,
+            onPressed: disabled ? null : _save,
+          ),
+        ],
+      ),
       children: [
+        const Divider(height: 1),
+        if (_error != null) _ackTierError(_error),
         tier.CockpitResponsiveGrid(
-          minItemWidth: 444,
+          minItemWidth: 420,
           maxColumns: 2,
+          spacing: 24,
           children: [
-            tier.CockpitSectionCard(
-              title: 'Control plane & identity',
-              icon: Icons.fingerprint_rounded,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
+                const tier.CockpitPanelHeader(
+                  title: 'Control plane & identity',
+                  icon: Icons.fingerprint_rounded,
+                ),
                 tier.CockpitResponsiveGrid(
                   minItemWidth: 204,
                   maxColumns: 2,
@@ -311,10 +322,14 @@ class _AckTierConfigState extends State<_AckTierConfig> {
                 ),
               ],
             ),
-            tier.CockpitSectionCard(
-              title: 'TUN & routing',
-              icon: Icons.router_outlined,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
+                const tier.CockpitPanelHeader(
+                  title: 'TUN & routing',
+                  icon: Icons.router_outlined,
+                ),
                 if (mode.isNotEmpty || interfaceName.isNotEmpty)
                   tier.CockpitMetaRow(
                     label: 'TUN',
@@ -392,26 +407,32 @@ class _AckTierConfigState extends State<_AckTierConfig> {
             ),
           ],
         ),
-        if (_error != null) _ackTierError(_error),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            AckwrapActionButton(
-              label: strings.ackTierSaveConfig,
-              icon: Icons.save_rounded,
-              variant: AckwrapButtonVariant.primary,
-              onPressed: disabled ? null : _save,
-            ),
-            if (widget.onRestart != null)
-              AckwrapActionButton(
-                label: strings.ackTierRestart,
-                icon: Icons.restart_alt_rounded,
-                onPressed: disabled ? null : widget.onRestart,
-              ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = _saving || widget.busy;
+    if (_preferences == null) {
+      return AdvancedToolScroll(
+        children: [
+          if (_error == null)
+            const LinearProgressIndicator()
+          else ...[
+            _ackTierError(_error),
+            AckwrapActionButton(label: strings.refresh, onPressed: _load),
           ],
-        ),
+        ],
+      );
+    }
+    final p2p = widget.runtime?.p2p;
+    final centerActive = p2p == null && widget.runtime?.mode.isNotEmpty == true;
+    final savedP2P =
+        widget.runtime?.p2pSaved == true && p2p == null && !centerActive;
+    return AdvancedToolScroll(
+      children: [
+        _configurationCard(disabled: disabled),
         AbsorbPointer(
           absorbing: disabled,
           child: tier.TransportListenersPanel(

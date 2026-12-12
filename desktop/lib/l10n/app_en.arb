@@ -214,6 +214,7 @@
   "ackTierTrustContent": "Owner trust JSON from this computer",
   "ackTierInvalidRelayLimit": "Enter a non-negative relay limit in Mbps.",
   "ackTierConfigTab": "Config",
+  "ackTierConfigTitle": "Mesh settings",
   "ackTierDeleteEnrollment": "Delete backend enrollment",
   "ackTierDeleteEnrollmentHint": "Disconnect the managed node and delete its server address, identity, credentials and owner trust. On a trusted signing node this also removes pairing, signing keys and local policies. Transport listeners and network settings are preserved.",
   "ackTierDiagnosticFailed": "AckTier diagnostic request failed.",
