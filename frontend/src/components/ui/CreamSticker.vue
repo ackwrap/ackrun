@@ -1,5 +1,40 @@
+<script lang="ts">
+import sheetRaw from "@/assets/cream-stickers.svg?raw";
+
+const SPRITE_HOST_ID = "aw-cream-sticker-defs";
+
+function ensureStickerDefsMounted(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(SPRITE_HOST_ID)) return;
+  const target = document.body || document.documentElement;
+  if (!target) return;
+
+  const defsMatch = sheetRaw.match(/<defs>[\s\S]*<\/defs>/);
+  if (!defsMatch) return;
+
+  const namespacedDefs = defsMatch[0]
+    .replace(/\bid="([a-z-]+)"/g, 'id="aw-cs-$1"')
+    .replace(/url\(#([a-z-]+)\)/g, "url(#aw-cs-$1)")
+    .replace(/\bhref="#([a-z-]+)"/g, 'href="#aw-cs-$1"');
+
+  const ns = "http://www.w3.org/2000/svg";
+  const host = document.createElementNS(ns, "svg");
+  host.setAttribute("id", SPRITE_HOST_ID);
+  host.setAttribute("aria-hidden", "true");
+  host.setAttribute("focusable", "false");
+  host.setAttribute("width", "0");
+  host.setAttribute("height", "0");
+  host.setAttribute(
+    "style",
+    "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none",
+  );
+  host.innerHTML = namespacedDefs;
+  target.prepend(host);
+}
+</script>
+
 <script setup lang="ts">
-import sheet from "@/assets/cream-stickers.svg?url";
+import { onBeforeMount } from "vue";
 
 const views = {
   "sleeping-cat": "0 0 192 72",
@@ -21,6 +56,9 @@ const views = {
 };
 
 defineProps<{ kind: keyof typeof views }>();
+
+ensureStickerDefsMounted();
+onBeforeMount(ensureStickerDefsMounted);
 </script>
 
 <template>
@@ -30,6 +68,6 @@ defineProps<{ kind: keyof typeof views }>();
     class="aw-cream-sticker"
     :viewBox="views[kind]"
   >
-    <use :href="`${sheet}#${kind}`" />
+    <use :href="`#aw-cs-${kind}`" />
   </svg>
 </template>
