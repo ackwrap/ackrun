@@ -2,33 +2,173 @@ package service
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
+	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/sagernet/sing-box/common/srs"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/route/rule"
 	boxjson "github.com/sagernet/sing/common/json"
 )
 
-// Only Ackwrap subscriptions pass through this path. Geo assets and native
-// third-party rule sets keep their own loaders.
-func filterSubscriptionProcesses(data []byte, binary bool) ([]byte, error) {
+var errInvertedProcessSubscription = errors.New("inverted subscription contains desktop process rules; reload configuration")
+
+// Include logical ancestors: negating an AND/OR can broaden a match even
+// when the rule_set leaf itself isn't inverted.
+func invertedRuleSets(config map[string]any) map[string]bool {
+	inverted := make(map[string]bool)
+	var visit func(any, bool)
+	visit = func(value any, parent bool) {
+		rules, _ := value.([]any)
+		for _, raw := range rules {
+			item, _ := raw.(map[string]any)
+			negated := parent || item["invert"] == true
+			if negated {
+				for _, tag := range dnsRuleStringConditions(item, "rule_set") {
+					inverted[tag] = true
+				}
+			}
+			visit(item["rules"], negated)
+		}
+	}
+	for _, section := range []string{"route", "dns"} {
+		block, _ := config[section].(map[string]any)
+		visit(block["rules"], false)
+	}
+	return inverted
+}
+
+// Only rewrite the runtime copy, before validation and hot-reload comparison.
+// Different URL hashes keep the core's preloaded cache separate for desktop,
+// filtered and guarded subscriptions. Geo and unmanaged HTTP sets stay native.
+func (svc *SingboxService) configurePlatformSubscriptions(data []byte, config map[string]any, filter platformRuleFilter) (bool, error) {
+	route, _ := config["route"].(map[string]any)
+	sets, _ := route["rule_set"].([]any)
+	if !slices.ContainsFunc(sets, func(item any) bool {
+		set, _ := item.(map[string]any)
+		return set["type"] == C.RuleSetTypeRemote
+	}) {
+		return false, nil
+	}
+	parent := svc.ruleCheckCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, coreStartupReadinessTimeout)
+	defer cancel()
+	// Use the same HTTP options and legacy detection as the resolver.
+	_, options, err := decodeEmbeddedOptions(ctx, data)
+	if err != nil {
+		return false, fmt.Errorf("invalid configuration for platform rule sets: %s", embeddedDiagnostic(err.Error(), config))
+	}
+	if options.Route == nil || len(options.Route.RuleSet) != len(sets) {
+		return false, errors.New("inconsistent platform rule sets")
+	}
+	legacy := hasLegacyManagedRuleSets(options.Route)
+	inverted := invertedRuleSets(config)
+	runtimeSets := make([]any, 0, len(sets))
+	changed := false
+	for i := range options.Route.RuleSet {
+		set := &options.Route.RuleSet[i]
+		if set.Type != C.RuleSetTypeRemote {
+			runtimeSets = append(runtimeSets, sets[i])
+			continue
+		}
+		// The core expands {tag} before resolving the URL. Tags in one
+		// template may refer to different subscriptions and inversions.
+		urls := make(map[string]string)
+		for _, tag := range set.Tag {
+			url := strings.ReplaceAll(set.RemoteOptions.URL, C.RuleSetTagPlaceholder, tag)
+			ref, handled, err := parseEmbeddedRuleSetRef(tag, url, set.RemoteOptions, legacy)
+			if err != nil || !handled || ref.subscriptionID == 0 {
+				continue
+			}
+			policy := processFilter
+			if inverted[tag] {
+				contains, err := svc.subscriptionHasProcesses(ctx, ref.subscriptionID)
+				if err != nil {
+					return false, err
+				}
+				if contains {
+					filter.filteredSets[tag] = false
+					logging.Info("core.config", "Skipping inverted references to subscription %d containing process rules", ref.subscriptionID)
+				} else {
+					policy = processGuard // reject future refreshes that would broaden the inversion
+				}
+			}
+			urls[tag] = routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?process=" + policy
+		}
+		if len(urls) == 0 {
+			runtimeSets = append(runtimeSets, sets[i])
+			continue
+		}
+		raw := sets[i].(map[string]any)
+		for _, tag := range set.Tag {
+			item := maps.Clone(raw)
+			item["tag"] = tag
+			if url, ok := urls[tag]; ok {
+				item["url"] = url
+				delete(item, "initial_path") // unfiltered files bypass the resolver
+			}
+			runtimeSets = append(runtimeSets, item)
+		}
+		changed = true
+	}
+	route["rule_set"] = runtimeSets
+	return changed, nil
+}
+
+func (svc *SingboxService) subscriptionHasProcesses(ctx context.Context, id int64) (bool, error) {
+	lib, ok := svc.embeddedCore.(embeddedLibrary)
+	if !ok || lib.ruleContent == nil {
+		return false, errors.New("embedded ruleset content service not available")
+	}
+	data, contentType, err := lib.ruleContent.SubscriptionContent(ctx, id)
+	if cause := context.Cause(ctx); cause != nil {
+		return false, cause
+	}
+	if err == nil {
+		_, err = filterSubscriptionProcesses(data, contentType == "application/octet-stream", true)
+	}
+	if errors.Is(err, errInvertedProcessSubscription) {
+		return true, nil
+	}
+	if err != nil {
+		// Subscription errors can contain upstream credentials.
+		return false, fmt.Errorf("cannot verify inverted subscription %d", id)
+	}
+	return false, nil
+}
+
+func filterSubscriptionProcesses(data []byte, binary, guard bool) ([]byte, error) {
 	var source option.PlainRuleSetCompat
 	var err error
 	if binary {
 		// Don't expand compressed IP/domain matchers unless a rewrite is needed.
 		source, err = srs.Read(bytes.NewReader(data), false)
-		if err != nil || !rule.HasHeadlessRule(source.Options.Rules, hasHeadlessProcess) {
-			return data, err
-		}
-		source, err = srs.Read(bytes.NewReader(data), true)
 	} else {
 		if !bytes.Contains(data, []byte("process_")) && !bytes.Contains(data, []byte(`\u`)) {
 			return data, nil
 		}
 		source, err = boxjson.UnmarshalExtended[option.PlainRuleSetCompat](data)
 	}
-	if err != nil {
-		return nil, err
+	if err != nil || !rule.HasHeadlessRule(source.Options.Rules, hasHeadlessProcess) {
+		return data, err
+	}
+	if guard {
+		return nil, errInvertedProcessSubscription
+	}
+	if binary {
+		source, err = srs.Read(bytes.NewReader(data), true)
+		if err != nil {
+			return nil, err
+		}
 	}
 	rules, changed := filterSubscriptionRules(source.Options.Rules)
 	if !changed {

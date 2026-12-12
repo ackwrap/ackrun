@@ -41,6 +41,8 @@ type embeddedRun struct {
 	tun             bool
 	tunInterface    string
 	dnsmasqTakeover bool
+
+	retryRuleRollback func() error // lifecycleMu; live tables may differ from config
 }
 
 type embeddedOwnership struct {

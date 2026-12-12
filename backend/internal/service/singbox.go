@@ -42,6 +42,8 @@ type SingboxService struct {
 	deviceProtection     deviceProtectionFirewall
 	dnsmasqSupported     func() bool
 	embeddedCore         EmbeddedCore
+	ruleCheckCtx         context.Context
+	cancelRuleCheck      context.CancelFunc
 	ackTier              *acktier.Manager
 	runtimeAPISecret     string
 	embeddedRun          *embeddedRun                          // mu; retained until library close is confirmed
@@ -87,6 +89,7 @@ func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService
 // SetRuleSetContentService wires the shared content service during application
 // construction, before any requests or core lifecycle actions.
 func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
+	svc.ruleCheckCtx, svc.cancelRuleCheck = context.WithCancel(context.Background())
 	svc.embeddedCore = embeddedLibrary{ruleContent: content, mobileVPN: svc.mobileVPN}
 }
 
@@ -485,6 +488,9 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 // lifecycle lock. Shutdown still serializes teardown with the core lifecycle.
 func (svc *SingboxService) BeginShutdown() {
 	svc.closing.Store(true)
+	if svc.cancelRuleCheck != nil {
+		svc.cancelRuleCheck()
+	}
 }
 
 func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
@@ -731,7 +737,13 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	logging.Info("core.reload_config", "reloading sing-box config")
-	running := svc.IsRunning()
+	svc.mu.Lock()
+	running := svc.isRunning()
+	run := svc.readyEmbeddedRunLocked()
+	svc.mu.Unlock()
+	if err := run.restorePendingRules(); err != nil {
+		return nil, err
+	}
 	if !running {
 		// Approving a stopped configuration can still change nftables.
 		// Do not do so if another daemon owns this data directory's core.

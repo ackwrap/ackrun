@@ -3,11 +3,15 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/sagernet/sing-box/adapter"
 	singservice "github.com/sagernet/sing/service"
 )
@@ -79,7 +83,8 @@ func TestRuleReloadProcessPlatforms(t *testing.T) {
 
 func TestOpenWrtProcessPolicyPreservesOwnBypass(t *testing.T) {
 	const config = `{"route":{"find_process":true,"rules":[
-		{"inbound":["tun-in"],"process_name":["ackwrap","ackwrap.exe","other-app"],"action":"bypass","outbound":"direct"},
+		{"inbound":["tun-in"],"process_name":["ackwrap","ackwrap.exe","local-service"],"action":"bypass","outbound":"direct"},
+		{"inbound":["tun-in"],"process_name":"other-app","action":"bypass","outbound":"direct"},
 		{"process_name":"other-app","domain":"ignored.invalid","action":"reject"},
 		{"type":"logical","mode":"and","rules":[{"process_path":"/bin/other-app"},{"domain":"ignored.invalid"}],"action":"reject"},
 		{"type":"logical","mode":"or","rules":[{"process_path_regex":"other-app"},{"domain":"keep.invalid"}],"action":"reject"}
@@ -90,9 +95,53 @@ func TestOpenWrtProcessPolicyPreservesOwnBypass(t *testing.T) {
 		t.Fatal("a desktop rule survived or became broader")
 	}
 	rules := run.instance.(*embeddedLibraryInstance).Router().Rules()
-	if len(rules) != 2 || !bytes.Contains(run.config, []byte(`"ackwrap"`)) ||
+	if len(rules) != 2 || !bytes.Contains(run.config, []byte(`"ackwrap"`)) || !bytes.Contains(run.config, []byte(`"local-service"`)) ||
 		!rules[1].Match(&adapter.InboundContext{Domain: "keep.invalid"}) {
 		t.Fatal("own bypass or independent non-process rule was lost")
+	}
+}
+
+func TestOpenWrtGeneratedTrafficExclusions(t *testing.T) {
+	content, db := geoSourceTestService(t)
+	generator := NewConfigGeneratorService(db, content.paths)
+	settings, err := db.GetTrafficBypassSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Rules = append(settings.Rules, model.TrafficBypassRule{Type: "process_name", Value: "local-service"})
+	if err := db.SetTrafficBypassSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, auto := range []bool{false, true} {
+		rules, err := generator.defaultBypassRules(auto)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(map[string]any{"route": map[string]any{"rules": rules}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		core := startRuleTestCore(t, string(data), true)
+		_, opts, err := decodeEmbeddedOptions(t.Context(), core.embeddedRun.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, r := range opts.Route.Rules {
+			names := r.DefaultOptions.ProcessName
+			if len(names) == 0 {
+				continue
+			}
+			count++
+			for _, name := range []string{"ackwrap", "easytier-core", "local-service"} {
+				if !slices.Contains(names, name) {
+					t.Fatalf("auto_redirect=%t lost exclusion %q", auto, name)
+				}
+			}
+		}
+		if (!auto && count != 1) || (auto && count != 2) {
+			t.Fatalf("auto_redirect=%t got %d process bypasses", auto, count)
+		}
 	}
 }
 
@@ -187,6 +236,75 @@ func TestRuleReloadSnapshotFailureRestoresLiveRules(t *testing.T) {
 type ruleReloadFixture struct{ embeddedInstanceFixture }
 
 func (ruleReloadFixture) hotReloadRules([]byte, []byte, bool, bool) error { return nil }
+
+type failedRuleRollback struct {
+	embeddedInstanceFixture
+	live []byte
+	fail bool
+}
+
+func (r *failedRuleRollback) hotReloadRules(_, next []byte, _, _ bool) error {
+	if r.fail && bytes.Contains(next, []byte("old.invalid")) {
+		return errors.New("injected rollback failure")
+	}
+	r.live = next
+	return nil
+}
+
+func TestRuleReloadDoubleFailureKeepsCoreAndRetriesRollback(t *testing.T) {
+	const old = `{"route":{"rules":[{"domain":"old.invalid","action":"reject"}]}}`
+	const next = `{"route":{"rules":[{"domain":"new.invalid","action":"reject"}]}}`
+	svc := newEmbeddedServiceFixture(t, old, embeddedCoreFixture{
+		newInstance: func(data []byte) (EmbeddedCoreInstance, error) {
+			return &failedRuleRollback{live: data, fail: true}, nil
+		},
+	})
+	if _, err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Shutdown()
+	run := svc.embeddedRun
+	instance := run.instance.(*failedRuleRollback)
+	path := svc.paths.AppliedCoreConfigPath()
+	if err := os.Rename(path, path+".original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.paths.ConfigPath, []byte(next), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReloadConfig(); err == nil || !strings.Contains(err.Error(), "save applied configuration") ||
+		!strings.Contains(err.Error(), "injected rollback failure") {
+		t.Fatalf("expected both errors, got %v", err)
+	}
+	if !svc.IsRunning() || svc.embeddedRun != run || string(instance.live) != next || string(run.snapshot.Data) != old {
+		t.Fatal("lost the live instance or published the failed revision")
+	}
+	// The old file and disk snapshot now agree, but the live rules do not.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".original", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.paths.ConfigPath, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReloadConfig(); err == nil || svc.embeddedRun != run {
+		t.Fatalf("failed retry returned success or stopped the core: %v", err)
+	}
+	instance.fail = false
+	reloadTestRules(t, svc, old)
+	if svc.embeddedRun != run || string(instance.live) != old {
+		t.Fatal("no-op check skipped recovery of unconfirmed rules")
+	}
+	reloadTestRules(t, svc, next)
+	if svc.embeddedRun != run || string(instance.live) != next || string(run.snapshot.Data) != next {
+		t.Fatal("subsequent hot reload failed")
+	}
+}
 
 func TestRuleReloadConcurrentNetworkStatus(t *testing.T) {
 	config := func(i int) string {

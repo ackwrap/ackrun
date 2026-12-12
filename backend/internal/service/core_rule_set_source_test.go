@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -19,11 +20,11 @@ import (
 	"github.com/sagernet/sing-box/common/srs"
 	"github.com/sagernet/sing-box/option"
 	boxjson "github.com/sagernet/sing/common/json"
+	singservice "github.com/sagernet/sing/service"
 )
 
-func TestPlatformSubscriptionProcessCache(t *testing.T) {
-	const source = `{"version":3,"rules":[{"type":"logical","mode":"or","rules":[
-		{"process_name":"desktop-app"},{"domain":"keep.invalid"}]}]}`
+func subscriptionTestFormats(t *testing.T, source string) map[string][]byte {
+	t.Helper()
 	decoded, err := boxjson.UnmarshalExtended[option.PlainRuleSetCompat]([]byte(source))
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +33,25 @@ func TestPlatformSubscriptionProcessCache(t *testing.T) {
 	if err := srs.Write(&binary, decoded.Options, decoded.Version); err != nil {
 		t.Fatal(err)
 	}
-	for format, data := range map[string][]byte{"source": []byte(source), "binary": binary.Bytes()} {
+	return map[string][]byte{"source": []byte(source), "binary": binary.Bytes()}
+}
+
+func startSubscriptionTestCore(t *testing.T, content *RouteRuleService, data []byte, openWrt bool) *SingboxService {
+	t.Helper()
+	core := newEmbeddedServiceFixture(t, string(data), NewEmbeddedCore())
+	core.SetRuleSetContentService(content)
+	core.dnsmasqSupported = func() bool { return openWrt }
+	t.Cleanup(func() { _, _ = core.Shutdown() })
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return core
+}
+
+func TestPlatformSubscriptionProcessCache(t *testing.T) {
+	const source = `{"version":3,"rules":[{"type":"logical","mode":"or","rules":[
+		{"process_name":"desktop-app"},{"domain":"keep.invalid"}]}]}`
+	for format, data := range subscriptionTestFormats(t, source) {
 		t.Run(format, func(t *testing.T) {
 			svc, db := geoSourceTestService(t)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,25 +70,206 @@ func TestPlatformSubscriptionProcessCache(t *testing.T) {
 					"rule_set":[{"tag":"fixture","type":"remote","format":%q,"url":%q}]}}`,
 					filepath.Join(svc.paths.DataDir, "cache.db"), format, url)
 			}
-			desktop := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID)
-			_, options, err := decodeEmbeddedOptions(t.Context(), config(desktop))
-			if err != nil {
-				t.Fatal(err)
-			}
-			configurePlatformSubscriptions(options.Route, false)
-			router := options.Route.RuleSet[0].RemoteOptions.URL
-			for i, url := range []string{desktop, router, desktop} {
-				set, stop := startEmbeddedTestRuleSet(t, svc, config(url), "fixture", nil)
-				if set.Metadata().ContainsProcessRule != (i != 1) || !set.Match(&adapter.InboundContext{Domain: "keep.invalid"}) {
+			input := config(routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID))
+			for i, openWrt := range []bool{false, true, false} {
+				core := startSubscriptionTestCore(t, svc, input, openWrt)
+				set, ok := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().RuleSet("fixture")
+				if !ok || set.Metadata().ContainsProcessRule == openWrt || !set.Match(&adapter.InboundContext{Domain: "keep.invalid"}) {
 					t.Fatalf("wrong process or domain policy on load %d", i)
 				}
-				stop()
+				if !bytes.Equal(core.embeddedRun.snapshot.Data, input) {
+					t.Fatal("the runtime URL leaked into the portable snapshot")
+				}
+				if _, err := core.Shutdown(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			cached, _, err := svc.SubscriptionContent(t.Context(), sub.ID)
 			if err != nil || !bytes.Equal(cached, data) {
 				t.Fatalf("the shared subscription was modified: %v", err)
 			}
 		})
+	}
+}
+
+func TestPlatformSubscriptionInversion(t *testing.T) {
+	for _, test := range []struct {
+		name, source string
+		keepDomain   bool
+	}{
+		{"process-only", `{"version":3,"rules":[{"process_path":"/bin/desktop-app"}]}`, false},
+		{"mixed", `{"version":3,"rules":[{"type":"logical","mode":"or","rules":[
+			{"process_path_regex":"desktop-app"},{"domain":"keep.invalid"}]}]}`, true},
+	} {
+		for format, data := range subscriptionTestFormats(t, test.source) {
+			t.Run(test.name+"/"+format, func(t *testing.T) {
+				svc, db := geoSourceTestService(t)
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write(data)
+				}))
+				defer server.Close()
+				sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+					Name: "Fixture", Enabled: true, Tag: "fixture", Format: format, URL: server.URL,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				config := fmt.Appendf(nil, `{"route":{"rule_set":[{"tag":"fixture","type":"remote","format":%q,"url":%q}],
+					"rules":[{"rule_set":"fixture","invert":true,"action":"reject"},
+					{"type":"logical","mode":"and","invert":true,"rules":[{"rule_set":["fixture"]}],"action":"reject"},
+					{"rule_set":"fixture","action":"reject"}]},
+					"dns":{"servers":[{"type":"local","tag":"local"}],"rules":[
+					{"rule_set":"fixture","invert":true,"action":"predefined","answer":["test.invalid. 60 IN A 192.0.2.1"]},
+					{"domain":"test.invalid","action":"predefined","answer":["test.invalid. 60 IN A 192.0.2.2"]}]}}`,
+					format, routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID))
+				core := startSubscriptionTestCore(t, svc, config, true)
+				instance := core.embeddedRun.instance.(*embeddedLibraryInstance)
+				rules := instance.Router().Rules()
+				if len(rules) != 1 || rules[0].Match(&adapter.InboundContext{Domain: "other.invalid"}) ||
+					rules[0].Match(&adapter.InboundContext{Domain: "keep.invalid"}) != test.keepDomain {
+					t.Fatal("inversion widened a match or lost the independent positive reference")
+				}
+				dns := singservice.FromContext[adapter.DNSRouter](instance.ctx)
+				answer, err := dns.Lookup(t.Context(), "test.invalid", adapter.DNSQueryOptions{})
+				if err != nil || len(answer) != 1 || answer[0].String() != "192.0.2.2" {
+					t.Fatalf("unexpected answer after filtering: %v %v", answer, err)
+				}
+				if !bytes.Equal(core.embeddedRun.snapshot.Data, config) {
+					t.Fatal("platform filtering changed the portable snapshot")
+				}
+			})
+		}
+	}
+}
+
+func TestPlatformSubscriptionTagTemplate(t *testing.T) {
+	content, db := geoSourceTestService(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mixed" {
+			_, _ = fmt.Fprint(w, `{"version":3,"rules":[{"process_name":"desktop-app"},{"domain":"mixed.invalid"}]}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"version":3,"rules":[{"domain":"clean.invalid"}]}`)
+	}))
+	defer server.Close()
+	create := func(name string) string {
+		t.Helper()
+		sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+			Name: name, Tag: name, Enabled: true, Format: "source", URL: server.URL + "/" + name,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(sub.ID)
+	}
+	mixed, clean := create("mixed"), create("clean")
+	config := fmt.Appendf(nil, `{"route":{"rule_set":[{"type":"remote","format":"source","tag":[%q,%q],
+		"url":"ackwrap://rules/api/v1/rules/subscriptions/{tag}/content"}],"rules":[
+		{"rule_set":%q,"invert":true,"action":"reject"},{"rule_set":%q,"action":"reject"},
+		{"rule_set":%q,"invert":true,"action":"reject"}]}}`, mixed, clean, mixed, mixed, clean)
+	core := startSubscriptionTestCore(t, content, config, true)
+	router := core.embeddedRun.instance.(*embeddedLibraryInstance).Router()
+	rules := router.Rules()
+	if len(rules) != 2 || router.NeedFindProcess() ||
+		!rules[0].Match(&adapter.InboundContext{Domain: "mixed.invalid"}) ||
+		rules[1].Match(&adapter.InboundContext{Domain: "clean.invalid"}) ||
+		!rules[1].Match(&adapter.InboundContext{Domain: "other.invalid"}) {
+		t.Fatal("the expanded subscription tags did not receive independent policies")
+	}
+}
+
+func TestPlatformSubscriptionInvertedRefresh(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	var content atomic.Value
+	content.Store(`{"version":3,"rules":[{"domain":"keep.invalid"}]}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, content.Load().(string))
+	}))
+	defer server.Close()
+	sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+		Name: "Fixture", Enabled: true, Tag: "fixture", Format: "source", URL: server.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := fmt.Appendf(nil, `{"experimental":{"cache_file":{"enabled":true,"path":%q}},
+		"route":{"rule_set":[{"type":"remote","format":"source","tag":"fixture","url":%q,"update_interval":"100ms"}],
+		"rules":[{"type":"logical","mode":"or","invert":true,"rules":[{"rule_set":"fixture"}],"action":"reject"}]}}`,
+		filepath.Join(svc.paths.DataDir, "cache.db"), routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID))
+	core := startSubscriptionTestCore(t, svc, config, true)
+	check := func() {
+		t.Helper()
+		rules := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().Rules()
+		if len(rules) != 1 || rules[0].Match(&adapter.InboundContext{Domain: "keep.invalid"}) ||
+			!rules[0].Match(&adapter.InboundContext{Domain: "other.invalid"}) {
+			t.Fatal("lost the original domain-only inversion")
+		}
+	}
+	check()
+	content.Store(`{"version":3,"rules":[{"process_name":"desktop-app"}]}`)
+	svc.runRuleSubscriptionSync(sub.ID)
+	waitForTestCondition(t, func() bool {
+		for _, entry := range core.coreLogs.List(20) {
+			if strings.Contains(entry.Line, errInvertedProcessSubscription.Error()) {
+				return true
+			}
+		}
+		return false
+	}, "a refresh that would broaden the inverted rule was not rejected")
+	check()
+	reloadTestRules(t, core, string(config))
+	if rules := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().Rules(); len(rules) != 0 {
+		t.Fatal("reload retained the unsafe inversion")
+	}
+	content.Store(`{"version":3,"rules":[{"domain":"keep.invalid"}]}`)
+	svc.runRuleSubscriptionSync(sub.ID)
+	reloadTestRules(t, core, string(config))
+	check()
+}
+
+func TestPlatformSubscriptionCheckCanceledOnShutdown(t *testing.T) {
+	content, db := geoSourceTestService(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{
+		Name: "Fixture", Enabled: true, Tag: "fixture", Format: "source", URL: server.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Legacy managed references must take the same guarded path.
+	config := fmt.Sprintf(`{"route":{"default_http_client":%q,
+		"rule_set":[{"type":"remote","format":"source","tag":"fixture","url":%q}],
+		"rules":[{"rule_set":"fixture","invert":true,"action":"reject"}]}}`,
+		defaultRuleSetHTTPClientTag, routeRuleSubscriptionContentURL("http://127.0.0.1:8080", sub.ID))
+	core := newEmbeddedServiceFixture(t, config, NewEmbeddedCore())
+	core.SetRuleSetContentService(content)
+	core.dnsmasqSupported = func() bool { return true }
+	done := make(chan error, 1)
+	go func() { _, err := core.Start(); done <- err }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("did not check legacy subscription: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no subscription request")
+	}
+	core.BeginShutdown()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) || core.IsRunning() {
+			t.Fatalf("canceled start: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown blocked on subscription preflight")
 	}
 }
 

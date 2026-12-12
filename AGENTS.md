@@ -21,7 +21,7 @@ Ackwrap embeds sing-box in a Go service. The Vue WebUI and native Flutter panel 
 ## Platform and data boundaries
 
 - For WebUI changes, check and synchronize equivalent desktop and mobile interactions, adapting to each layout. Mobile management reuses the WebUI; `mobile/` owns native VPN integration. `gui/` is a Windows WebView shell, separate from `desktop/`. Ask if platform scope is genuinely unclear.
-- Keep device-rule creation (`source_ip_cidr`), MAC/IP/CIDR and direct-domain allowlist editing in the WebUI. User process matching applies on desktop only; preserve Ackwrap's own TUN loop prevention on other platforms.
+- Keep device-rule creation (`source_ip_cidr`), MAC/IP/CIDR and direct-domain allowlist editing in the WebUI. User process-based routing and DNS policies are desktop-only. Preserve Ackwrap's TUN loop prevention and OpenWrt's configured local process exclusions.
 - Use synthetic fixtures. In diagnostics show only node names, protocols and redacted sources. Keep real connection data, sharing links, production databases/configs, subscription credentials, API tokens and SSH keys out of tool output, chat, logs and remote systems.
 - Develop on `ACKWRAP_LISTEN_ADDR=127.0.0.1:8080` by default. Non-loopback listeners require `ACKWRAP_API_TOKEN`. Operations on live services, routers and real nodes require authorization for that target.
 

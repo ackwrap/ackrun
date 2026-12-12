@@ -134,8 +134,9 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 	// lifecycleMu keeps this instance and its immutable revision stable.
 	prevConfig := run.config
 	routeChanged, dnsChanged, eligible := coreHotReloadEligible(prevConfig, plan.runtimeData)
-	// Desktop-only rules may change the saved revision but not the runtime.
-	snapshotOnly := bytes.Equal(prevConfig, plan.runtimeData) && !sameCoreRevision(run.snapshot, plan.snapshot)
+	// An identical runtime may still need a new or repaired disk snapshot.
+	// coreReloadUnchanged already handled the fully consistent case.
+	snapshotOnly := bytes.Equal(prevConfig, plan.runtimeData)
 	if !eligible && !snapshotOnly {
 		return false, nil
 	}
@@ -156,14 +157,13 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 	if err := svc.persistRuleReload(run.snapshot, plan.snapshot); err != nil {
 		logging.Error("core.hot_reload", "Could not publish the new rule snapshot: %v", err)
 		if changed {
-			if rollbackErr := reloader.hotReloadRules(plan.runtimeData, prevConfig, routeChanged, dnsChanged); rollbackErr != nil {
-				logging.Error("core.hot_reload", "Rule rollback failed; restarting with the previous configuration")
-				previous, restoreErr := svc.validateCoreLaunch(run.snapshot, prevConfig)
-				if restoreErr == nil {
-					previous.retainDNSMasq = plan.retainDNSMasq
-					_, restoreErr = svc.restartCoreLaunch(previous, "rule rollback", nil)
-				}
-				return false, errors.Join(err, fmt.Errorf("restore previous rules: %w", rollbackErr), restoreErr)
+			// Restarting also needs a successful snapshot write. Never give
+			// up live listeners, TUN or DNS to retry a failed publication.
+			run.retryRuleRollback = func() error {
+				return reloader.hotReloadRules(plan.runtimeData, prevConfig, routeChanged, dnsChanged)
+			}
+			if rollbackErr := run.restorePendingRules(); rollbackErr != nil {
+				return false, errors.Join(err, rollbackErr)
 			}
 		}
 		return false, err
@@ -175,6 +175,21 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 
 	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", routeChanged, dnsChanged)
 	return true, nil
+}
+
+// Caller holds lifecycleMu. Until both tables are restored it is unsafe to
+// infer what is live from the last published revision, even for a no-op reload.
+func (run *embeddedRun) restorePendingRules() error {
+	if run == nil || run.retryRuleRollback == nil {
+		return nil
+	}
+	if err := run.retryRuleRollback(); err != nil {
+		logging.Error("core.hot_reload", "Rule rollback failed; core left running with unconfirmed rules. Retry configuration reload")
+		return fmt.Errorf("restore previous rules failed; core still running with unconfirmed rules, retry reload: %w", err)
+	}
+	run.retryRuleRollback = nil
+	logging.Info("core.hot_reload", "Restored the previous live rules")
+	return nil
 }
 
 func (svc *SingboxService) persistRuleReload(previous, next *coreConfigSnapshot) error {

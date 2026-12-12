@@ -20,29 +20,16 @@ const (
 	subscriptionContentPath = "/api/v1/rules/subscriptions/"
 	generatedGeoContentPath = "/api/v1/rules/geo/rule-sets/"
 	ruleSetContentSuffix    = "/content"
+	processFilter           = "off"
+	processGuard            = "guard"
 )
 
 type embeddedRuleSetRef struct {
 	subscriptionID  int64
-	skipProcesses   bool
+	processPolicy   string
 	tag             string
 	source, version string
 	format          string
-}
-
-// The core may load its cached bytes before asking the resolver. Give the
-// filtered variant its own URL hash, leaving the subscription cache portable.
-func configurePlatformSubscriptions(route *option.RouteOptions, legacy bool) {
-	for i := range route.RuleSet {
-		set := &route.RuleSet[i]
-		if set.Type != C.RuleSetTypeRemote {
-			continue
-		}
-		ref, handled, err := parseEmbeddedRuleSetRef("", set.RemoteOptions.URL, set.RemoteOptions, legacy)
-		if err == nil && handled && ref.subscriptionID > 0 {
-			set.RemoteOptions.URL = routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?process=off"
-		}
-	}
 }
 
 func hasLegacyManagedRuleSets(route *option.RouteOptions) bool {
@@ -135,8 +122,8 @@ func parseEmbeddedRuleSetRef(tag, rawURL string, options option.RemoteRuleSet, l
 		if key == "access_token" && !internal {
 			continue // No HTTP request or token forwarding for legacy managed URLs.
 		}
-		if internal && ref.subscriptionID > 0 && key == "process" && values[0] == "off" {
-			ref.skipProcesses = true
+		if internal && ref.subscriptionID > 0 && key == "process" && (values[0] == processFilter || values[0] == processGuard) {
+			ref.processPolicy = values[0]
 			continue
 		}
 		if ref.tag == "" || key != "source" && key != "version" && key != "format" {
@@ -154,8 +141,12 @@ func (ref embeddedRuleSetRef) load(ctx context.Context, svc *RouteRuleService) (
 		description = fmt.Sprintf("Rule Subscriptions %d", ref.subscriptionID)
 		var contentType string
 		data, contentType, err = svc.SubscriptionContent(ctx, ref.subscriptionID)
-		if err == nil && ref.skipProcesses {
-			data, err = filterSubscriptionProcesses(data, contentType == "application/octet-stream")
+		if err == nil && ref.processPolicy != "" {
+			data, err = filterSubscriptionProcesses(data, contentType == "application/octet-stream", ref.processPolicy == processGuard)
+			if errors.Is(err, errInvertedProcessSubscription) {
+				logging.Error("core.rule_set_content", "Rejected new content for inverted subscription %d containing process rules; reload configuration", ref.subscriptionID)
+				return nil, err
+			}
 		}
 	} else {
 		description = "Geo Rulebook" + ref.tag

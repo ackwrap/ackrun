@@ -107,9 +107,6 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 	}
 	if options.Route != nil {
 		legacy := hasLegacyManagedRuleSets(options.Route)
-		if mobileOS() || platformSupportsDNSMasqTakeover() {
-			configurePlatformSubscriptions(options.Route, legacy)
-		}
 		ctx = singservice.ContextWith[rule.RemoteRuleSetResolver](ctx,
 			embeddedRuleSetResolver(lib.ruleContent, legacy))
 	}

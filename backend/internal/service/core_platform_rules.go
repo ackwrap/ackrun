@@ -40,9 +40,11 @@ func hasProcessCondition(rule map[string]any) bool {
 }
 
 // Keep the selected file and applied snapshot portable. Only the runtime
-// copy drops desktop process policies; the TUN's own bypass prevents loops.
+// copy drops desktop process policies. OpenWrt also needs the local services
+// in the generated TUN exclusions, even when process-based routing is off.
 func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
-	if !mobileOS() && (svc.dnsmasqSupported == nil || !svc.dnsmasqSupported()) {
+	mobile := mobileOS()
+	if !mobile && (svc.dnsmasqSupported == nil || !svc.dnsmasqSupported()) {
 		return data, nil
 	}
 	config, err := decodeRuleDocument(data)
@@ -52,7 +54,11 @@ func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
 	executable, _ := os.Executable()
 	defaults := defaultBypassProcessNames(executable)
 	route, _ := config["route"].(map[string]any)
-	filter := platformRuleFilter{remaining: make(map[string]int)}
+	filter := platformRuleFilter{filteredSets: make(map[string]bool)}
+	subscriptionsChanged, err := svc.configurePlatformSubscriptions(data, config, filter)
+	if err != nil {
+		return nil, err
+	}
 	changed := filter.inlineSets(route)
 	for _, section := range []string{"route", "dns"} {
 		block, _ := config[section].(map[string]any)
@@ -66,6 +72,12 @@ func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
 			if section == "route" && isPlainProcessBypass(rule) &&
 				(rule["inbound"] == "tun-in" || stringListEquals(rule["inbound"], "tun-in")) {
 				names := dnsRuleStringConditions(rule, "process_name")
+				// The generator combines Traffic Exclusions with our own
+				// names in both auto-redirect and direct bypass rules.
+				if !mobile && rule["action"] == "bypass" && slices.Contains(names, "ackwrap") && slices.Contains(names, "ackwrap.exe") {
+					kept = append(kept, raw)
+					continue
+				}
 				own := names[:0]
 				for _, name := range names {
 					if slices.Contains(defaults, name) {
@@ -89,15 +101,19 @@ func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
 		}
 		block["rules"] = kept
 	}
-	if !changed {
+	if !changed && !subscriptionsChanged {
 		return data, nil
 	}
-	logging.Info("core.config", "Skipped desktop-only process rules for this platform")
+	if changed {
+		logging.Info("core.config", "Skipped desktop-only process rules for this platform")
+	}
 	return json.Marshal(config)
 }
 
 type platformRuleFilter struct {
-	remaining map[string]int // surviving entries in each modified inline set
+	// Presence invalidates negated references. True removes the tag as
+	// well; remote sets stay live for positive matches on future refreshes.
+	filteredSets map[string]bool
 }
 
 // An inline set cannot be empty. Drop process-only sets and their references
@@ -115,7 +131,7 @@ func (f platformRuleFilter) inlineSets(route map[string]any) bool {
 		if rules, filtered := f.rules(children); filtered {
 			changed = true
 			for _, tag := range dnsRuleStringConditions(set, "tag") {
-				f.remaining[tag] = len(rules)
+				f.filteredSets[tag] = len(rules) == 0
 			}
 			if len(rules) == 0 {
 				continue
@@ -148,13 +164,13 @@ func (f platformRuleFilter) rule(rule map[string]any) (keep, changed bool) {
 	if hasProcessCondition(rule) {
 		return false, true
 	}
-	if len(f.remaining) > 0 {
+	if len(f.filteredSets) > 0 {
 		tags := dnsRuleStringConditions(rule, "rule_set")
 		kept := tags[:0]
 		for _, tag := range tags {
-			if count, filtered := f.remaining[tag]; filtered {
+			if removed, filtered := f.filteredSets[tag]; filtered {
 				changed = true
-				if count == 0 {
+				if removed {
 					continue
 				}
 			}
