@@ -27,11 +27,21 @@ Without a draft, the rule list shows the current authorization read-only. If the
 
 **Diagnostics** offers Ping, NetCheck, MagicDNS and network refresh. In **Logs**, you can filter or pause the view. Clearing the view does not erase backend logs.
 
-**Config** groups the center address, hostname, public trust and enrollment under **Control plane & identity**. When stopped, **Join network** opens the enrollment dialog. Once authorized, you can copy the device public key. **TUN & routing** shows the connected backend's interface and addresses and lets you configure peer relay, UPnP and LAN discovery. Ackwrap manages the interface, MTU and routes. This workbench uses center enrollment; it does not create or join a centerless network.
+**Config** groups the center address, hostname, public trust and enrollment under **Control plane & identity**. When stopped, **Join network** opens the center enrollment dialog. Once authorized, you can copy the device public key. **TUN & routing** shows the connected backend's interface and addresses and lets you configure peer relay, UPnP and LAN discovery. Ackwrap manages the interface, MTU and routes.
 
 Save node preferences and transport listeners separately. Use **Restart mesh** to apply listener changes. Deleting enrollment affects the connected backend, including any trusted signing keys and local policies on that backend.
 
 Mesh networking resumes when Ackwrap restarts if it was running. **Stop networking** keeps it stopped across restarts.
+
+## Decentralized P2P on desktop
+
+In **Config**, scroll below the transport listeners to **Decentralized Mesh (Zero-Center)**. The center and P2P modes share a single adapter. Stop the current mesh before switching. No center URL or enrollment code is needed for P2P.
+
+- Choose **Create network** and then **Generate invite** on the administrator device. By default, the administrator must approve new devices.
+- On a second device, choose **Join via invite** and paste the invitation. Pending requests appear on the administrator's card. The joining device connects automatically after approval.
+- Use **Export recovery** to save an encrypted administrator backup. Store it and the passphrase safely offline. **Restore from recovery** imports the encrypted JSON.
+
+**Start saved P2P network** resumes the existing identity. Center enrollment and P2P identity are stored separately on the connected backend. Deleting one does not remove the other. Replacing or deleting the P2P identity can remove the only copy of the local administrator key.
 
 ## Center management
 

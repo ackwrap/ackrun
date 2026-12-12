@@ -226,6 +226,111 @@ void main() {
     },
   );
 
+  testWidgets(
+    'the P2P card enrolls without a center and follows approval and resume',
+    (tester) async {
+      _language(const Locale('en'));
+      _size(tester, const Size(450, 800));
+      final fixture = (await tester.runAsync(_Fixture.open))!;
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _tab(tester, strings.ackTierConfigTab);
+        final card = find.byType(tier.DecentralizedMeshCard);
+        await _wait(tester, card);
+        expect(
+          tester.getTopLeft(card).dy,
+          greaterThanOrEqualTo(
+            tester.getBottomLeft(find.byType(tier.TransportListenersPanel)).dy,
+          ),
+        );
+        await _tap(tester, find.text('Join via invite'));
+        await _cockpitInput(tester, 'Invite URI', 'acktier-p2p://v1/synthetic');
+        await _tap(tester, find.text('Join'));
+        await _wait(tester, find.text(strings.ackTierP2PWaiting));
+        expect(find.text(strings.ackTierAwaitingOwner), findsNothing);
+        expect(find.text('fixture-network'), findsOneWidget);
+        expect(
+          fixture.calls.where((c) => c.path.endsWith('/overview')),
+          isEmpty,
+        );
+        expect(fixture.calls.where((c) => c.path.endsWith('/start')), isEmpty);
+        final join = fixture.calls.singleWhere(
+          (c) => c.path.endsWith('/p2p/join'),
+        );
+        expect(jsonDecode(join.body), containsPair('hostname', 'desktop-node'));
+        expect(jsonDecode(join.body), containsPair('replaceExisting', false));
+        fixture.meshState = 'running';
+        await tester.pump(const Duration(seconds: 5));
+        await _wait(tester, find.byType(tier.DevicePublicKeyBanner));
+        expect(find.text(strings.ackTierP2PWaiting), findsNothing);
+        await _action(tester, strings.ackTierStop);
+        await _wait(tester, find.text(strings.ackTierP2PSaved));
+        expect(find.text('fixture-network'), findsNothing);
+        await _tap(tester, find.text(strings.ackTierP2PResume).first);
+        await _wait(tester, find.text('fixture-network'));
+        expect(
+          fixture.calls.any((c) => c.path.endsWith('/p2p/resume')),
+          isTrue,
+        );
+        expect(fixture.unauthorized, 0);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'P2P admin identity is protected when replacing or changing connection',
+    (tester) async {
+      _language(const Locale('en'));
+      _size(tester, const Size(1220, 880));
+      final fixture = (await tester.runAsync(_Fixture.open))!;
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _tab(tester, strings.ackTierConfigTab);
+        await _tap(tester, find.text('Create network'));
+        await _tap(tester, find.text('Create'));
+        await _wait(tester, find.text('Export recovery'));
+        await _action(tester, strings.ackTierStop);
+        await _wait(tester, find.text(strings.ackTierP2PSaved));
+        await _tap(tester, find.text('Create network'));
+        await _tap(tester, find.text('Create'));
+        await _action(tester, strings.cancel, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierP2PKept));
+        expect(
+          fixture.calls.where((c) => c.path.endsWith('/p2p/init')),
+          hasLength(1),
+        );
+        await _tap(tester, find.text(strings.ackTierP2PResume).first);
+        await _tap(tester, find.text('Export recovery'));
+        await _wait(tester, find.text('Recovery passphrase'));
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Recovery passphrase'), findsNothing);
+        expect(
+          fixture.calls.any((c) => c.path.endsWith('/recovery/export')),
+          isFalse,
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
   testWidgets('keyless join closes the form and shows pending approval', (
     tester,
   ) async {
@@ -1029,6 +1134,8 @@ class _Fixture {
   String? keyLabel;
   bool keyRevoked = false;
   String meshState = 'stopped';
+  bool p2pSaved = false;
+  bool p2pAdmin = false;
   int unauthorized = 0;
   String lastPeerTransport = '';
   String lastPeerRelay = 'auto';
@@ -1100,6 +1207,10 @@ class _Fixture {
       ('POST', '$_mesh/start') => _start(response),
       ('POST', '$_mesh/stop') => _stop(),
       ('POST', '$_mesh/restart') => _status(),
+      ('POST', '$_mesh/p2p/init') => _p2pStart(admin: true),
+      ('POST', '$_mesh/p2p/join') => _p2pStart(admin: false, pending: true),
+      ('POST', '$_mesh/p2p/resume') => _p2pStart(admin: p2pAdmin),
+      ('DELETE', '$_mesh/p2p/enrollment') => _p2pDelete(),
       ('GET', '$_mesh/overview') => {
         'daemonRunning': meshState == 'running',
         'selfHostname': 'host-alias',
@@ -1399,8 +1510,36 @@ class _Fixture {
     return {'ok': true};
   }
 
+  Map<String, Object?> _p2pStart({required bool admin, bool pending = false}) {
+    p2pAdmin = admin;
+    p2pSaved = true;
+    meshState = pending ? 'reconnecting' : 'running';
+    return _p2pInfo();
+  }
+
+  Map<String, Object?> _p2pDelete() {
+    p2pSaved = false;
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _p2pInfo() => {
+    'enabled': true,
+    'networkId': 'fixture-network',
+    'isAdmin': p2pAdmin,
+    'pendingApproval': meshState == 'reconnecting',
+    'policyVersion': 1,
+  };
+
   Map<String, Object?> _status() => {
     'status': meshState,
+    if (p2pSaved) 'p2p_saved': true,
+    if (p2pSaved && meshState != 'stopped') ...{
+      'decentralized': _p2pInfo(),
+      if (meshState == 'reconnecting') ...{
+        'mode': 'standalone',
+        'awaiting_authorization': true,
+      },
+    },
     if (joinPending) 'awaiting_authorization': true,
     if (meshState == 'running') ...{
       'mode': 'standalone',

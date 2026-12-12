@@ -24,6 +24,21 @@ void _requireOk(Object? response) {
 }
 
 extension AckTierApiLocal on AckTierApi {
+  Future<AckTierStatus> resumeP2P() async {
+    final data = _object(
+      await _transport.callManagement(ManagementRoute.postAckTierP2PResume),
+    );
+    if (data['enabled'] != true) throw _invalid;
+    return status();
+  }
+
+  Future<void> deleteP2P() async => _requireOk(
+    await _transport.callManagement(
+      ManagementRoute.deleteAckTierP2PEnrollment,
+      body: {'confirm': true},
+    ),
+  );
+
   Future<AckTierStatus> restart() async => AckTierApi._status(
     await _transport.callManagement(ManagementRoute.postAckTierRestart),
   );

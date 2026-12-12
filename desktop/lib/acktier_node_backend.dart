@@ -1,8 +1,12 @@
 part of 'acktier_api.dart';
 
-/// A view of one authorized Ackwrap mesh session, never a standalone daemon.
+/// One Ackwrap connection. Peer operations require a current authorization;
+/// the P2P enrollment card must also work before any network exists.
 class AckwrapNodeBackend extends tier.LocalNodeBackend {
-  AckwrapNodeBackend(this._api);
+  AckwrapNodeBackend(this._api, {this.runP2PStart});
+
+  final Future<tier.Json> Function(Future<tier.Json> Function(bool replace))?
+  runP2PStart;
 
   static const capabilities = {
     tier.NodeCapability.nodes,
@@ -55,6 +59,59 @@ class AckwrapNodeBackend extends tier.LocalNodeBackend {
 
   @override
   Future<tier.Json> mesh() async => _mesh ?? const {};
+
+  Future<tier.Json> _p2p(ManagementRoute route, [tier.Json? body]) async {
+    try {
+      final result = _object(
+        await _api._transport.callManagement(route, body: body),
+      );
+      if (route == ManagementRoute.getAckTier) {
+        return AckTierApi._status(result).p2p ?? const {'enabled': false};
+      }
+      return result;
+    } on ApiException catch (error) {
+      throw tier.AppFailure('ackwrap', error.message);
+    }
+  }
+
+  Future<tier.Json> _startP2P(ManagementRoute route, tier.Json body) {
+    Future<tier.Json> start(bool replace) =>
+        _p2p(route, {...body, 'replaceExisting': replace});
+    return runP2PStart?.call(start) ?? start(false);
+  }
+
+  @override
+  Future<tier.Json> p2pStatus() => _p2p(ManagementRoute.getAckTier);
+
+  @override
+  Future<tier.Json> p2pInit(tier.Json body) =>
+      _startP2P(ManagementRoute.postAckTierP2PInit, body);
+
+  @override
+  Future<tier.Json> p2pJoin(tier.Json body) =>
+      _startP2P(ManagementRoute.postAckTierP2PJoin, body);
+
+  @override
+  Future<tier.Json> p2pInvite(tier.Json body) =>
+      _p2p(ManagementRoute.postAckTierP2PInvite, body);
+
+  @override
+  Future<tier.Json> p2pApprove(String nodeKey) =>
+      _p2p(ManagementRoute.postAckTierP2PApprove, {'nodeKey': nodeKey});
+
+  @override
+  Future<tier.Json> p2pRevoke(String nodeKey) =>
+      _p2p(ManagementRoute.postAckTierP2PRevoke, {'nodeKey': nodeKey});
+
+  @override
+  Future<tier.Json> p2pRecoveryExport(String passphrase) => _p2p(
+    ManagementRoute.postAckTierP2PRecoveryExport,
+    {'passphrase': passphrase},
+  );
+
+  @override
+  Future<tier.Json> p2pRecoveryImport(tier.Json body) =>
+      _startP2P(ManagementRoute.postAckTierP2PRecoveryImport, body);
 
   Future<tier.Json> _request(
     ManagementRoute route, {

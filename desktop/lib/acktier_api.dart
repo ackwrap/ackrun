@@ -25,6 +25,8 @@ typedef AckTierStatus = ({
   String mode,
   String interfaceName,
   bool awaitingAuthorization,
+  tier.Json? p2p,
+  bool p2pSaved,
 });
 
 typedef AckTierDevice = ({
@@ -195,6 +197,10 @@ class AckTierApi {
       mode: _text(result['mode']),
       interfaceName: _text(result['interface_name']),
       awaitingAuthorization: result['awaiting_authorization'] == true,
+      p2p: result['decentralized'] == null
+          ? null
+          : _object(result['decentralized']),
+      p2pSaved: result['p2p_saved'] == true,
     );
   }
 }

@@ -3,6 +3,9 @@ part of 'acktier_page.dart';
 class _AckTierConfig extends StatefulWidget {
   const _AckTierConfig({
     required this.api,
+    required this.backend,
+    required this.onRefresh,
+    required this.onResumeP2P,
     required this.files,
     required this.status,
     required this.runtime,
@@ -14,6 +17,9 @@ class _AckTierConfig extends StatefulWidget {
   });
 
   final AckTierApi api;
+  final AckwrapNodeBackend backend;
+  final VoidCallback onRefresh;
+  final VoidCallback onResumeP2P;
   final AckTierFiles files;
   final tier.Json? status;
   final AckTierStatus? runtime;
@@ -29,6 +35,7 @@ class _AckTierConfig extends StatefulWidget {
 
 class _AckTierConfigState extends State<_AckTierConfig> {
   final _dialogs = SourceDialogScope();
+  final _p2pDialogs = SourceDialogScope();
   final _url = TextEditingController();
   final _hostname = TextEditingController();
   final _ca = TextEditingController();
@@ -54,7 +61,18 @@ class _AckTierConfigState extends State<_AckTierConfig> {
   }
 
   @override
+  void didUpdateWidget(_AckTierConfig oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.runtime?.p2p?['networkId'] !=
+            widget.runtime?.p2p?['networkId'] ||
+        oldWidget.runtime?.mode != widget.runtime?.mode) {
+      _p2pDialogs.dispose();
+    }
+  }
+
+  @override
   void dispose() {
+    _p2pDialogs.dispose();
     _dialogs.dispose();
     for (final controller in [_url, _hostname, _ca, _limit, _trust]) {
       controller.dispose();
@@ -161,24 +179,39 @@ class _AckTierConfigState extends State<_AckTierConfig> {
     }
   }
 
-  Future<void> _delete() async {
+  Future<void> _delete({bool p2p = false}) async {
     final deleted = await _dialogs.show<bool>(
       context,
       (_) => AdvancedEditDialog<bool>(
-        title: strings.ackTierDeleteEnrollment,
+        title: p2p ? strings.ackTierP2PDelete : strings.ackTierDeleteEnrollment,
         label: strings.delete,
         active: () => mounted,
         variant: AckwrapButtonVariant.danger,
-        content: (_) => Text(strings.ackTierDeleteEnrollmentHint),
+        content: (_) => Text(
+          p2p
+              ? strings.ackTierP2PDeleteHint
+              : strings.ackTierDeleteEnrollmentHint,
+        ),
         submit: () async {
-          await widget.api.deleteEnrollment();
+          if (p2p) {
+            await widget.api.deleteP2P();
+          } else {
+            await widget.api.deleteEnrollment();
+          }
           return true;
         },
       ),
     );
     if (mounted && deleted == true) {
-      _ackTierSuccess(context, strings.ackTierEnrollmentDeleted);
-      widget.onDeleted();
+      _ackTierSuccess(
+        context,
+        p2p ? strings.ackTierP2PDeleted : strings.ackTierEnrollmentDeleted,
+      );
+      if (p2p) {
+        widget.onRefresh();
+      } else {
+        widget.onDeleted();
+      }
     }
   }
 
@@ -198,6 +231,10 @@ class _AckTierConfigState extends State<_AckTierConfig> {
       );
     }
     final publicKey = _ackTierText(widget.status?['selfNodePublicKey']);
+    final p2p = widget.runtime?.p2p;
+    final centerActive = p2p == null && widget.runtime?.mode.isNotEmpty == true;
+    final savedP2P =
+        widget.runtime?.p2pSaved == true && p2p == null && !centerActive;
     final interfaceName = _ackTierName(
       widget.runtime?.interfaceName ?? '',
       _ackTierText(widget.status?['tunName']),
@@ -382,14 +419,44 @@ class _AckTierConfigState extends State<_AckTierConfig> {
             status: widget.status,
           ),
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: AckwrapActionButton(
-            label: strings.ackTierDeleteEnrollment,
-            icon: Icons.delete_outline_rounded,
-            onPressed: disabled ? null : _delete,
+        _AckTierNodeDialogs(
+          scope: _p2pDialogs,
+          child: tier.DecentralizedMeshCard(
+            backend: widget.backend,
+            status: {
+              'decentralized': p2p ?? const {'enabled': false},
+            },
+            initialHostname: _hostname.text.trim(),
+            busy: disabled || centerActive || widget.runtime == null,
+            onStatusChanged: widget.onRefresh,
           ),
         ),
+        if (centerActive) AckwrapNotice(message: strings.ackTierP2PConflict),
+        if (savedP2P) AckwrapNotice(message: strings.ackTierP2PSaved),
+        if (p2p == null)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (savedP2P) ...[
+                AckwrapActionButton(
+                  label: strings.ackTierP2PResume,
+                  icon: Icons.play_arrow_rounded,
+                  onPressed: disabled ? null : widget.onResumeP2P,
+                ),
+                AckwrapActionButton(
+                  label: strings.ackTierP2PDelete,
+                  icon: Icons.delete_outline_rounded,
+                  onPressed: disabled ? null : () => _delete(p2p: true),
+                ),
+              ],
+              AckwrapActionButton(
+                label: strings.ackTierDeleteEnrollment,
+                icon: Icons.delete_outline_rounded,
+                onPressed: disabled ? null : () => _delete(),
+              ),
+            ],
+          ),
       ],
     );
   }

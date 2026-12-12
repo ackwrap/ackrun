@@ -11,10 +11,15 @@ import (
 	"github.com/ackwrap/ackrun/internal/logging"
 )
 
-// Save the active center separately from editable preferences. Manual stop
+const ackTierP2PResume = "p2p"
+
+// Save the active network separately from editable preferences. Manual stop
 // clears the intent; closing the backend leaves it intact.
 func (svc *SingboxService) saveAckTierResume() error {
 	server := svc.ackTier.ActiveServerURL()
+	if svc.ackTier.Status().P2P != nil {
+		server = ackTierP2PResume
+	}
 	if server == "" {
 		return nil
 	}
@@ -63,7 +68,8 @@ func (svc *SingboxService) ResumeAckTier(ctx context.Context) {
 func (svc *SingboxService) resumeAckTierOnce(ctx context.Context) (bool, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
-	if ctx.Err() != nil || svc.closing.Load() || svc.AckTierStatus().Status == "unsupported" || svc.ackTier.ActiveServerURL() != "" {
+	status := svc.AckTierStatus()
+	if ctx.Err() != nil || svc.closing.Load() || status.Status == "unsupported" || status.Mode != "" {
 		return false, nil
 	}
 	raw, err := os.ReadFile(svc.paths.AckTierResumePath())
@@ -72,6 +78,10 @@ func (svc *SingboxService) resumeAckTierOnce(ctx context.Context) (bool, error) 
 	}
 	if err != nil {
 		return false, err
+	}
+	if strings.TrimSpace(string(raw)) == ackTierP2PResume {
+		_, err := svc.startAckTierP2PLocked(ctx, acktier.P2PStart{}, "", false, false)
+		return err == nil, err
 	}
 	if _, err := os.Stat(svc.paths.AckTierStatePath()); err != nil {
 		return false, err

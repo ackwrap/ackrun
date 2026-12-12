@@ -63,7 +63,7 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     length: _MeshTab.values.length,
     vsync: this,
   );
-  late final _node = AckwrapNodeBackend(widget.api);
+  late final _node = AckwrapNodeBackend(widget.api, runP2PStart: _runP2PStart);
   final _telemetry = tier.NodeTelemetryBuffer();
   final _logWindow = _AckTierLogWindow();
   final _visited = {_MeshTab.values.first};
@@ -230,7 +230,54 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     }
   }
 
+  Future<tier.Json> _runP2PStart(
+    Future<tier.Json> Function(bool replace) start,
+  ) async {
+    if (!mounted ||
+        _busy ||
+        !widget.visible ||
+        _status == null ||
+        (_status!.mode.isNotEmpty && _status!.p2p == null)) {
+      throw tier.AppFailure('ackwrap', strings.ackTierP2PConflict);
+    }
+    final network = _status!.p2p?['networkId'];
+    final replace = _status!.p2pSaved || network != null;
+    if (replace) {
+      final confirmed = await _dialogs.show<bool>(
+        context,
+        (_) => AdvancedEditDialog<bool>(
+          title: strings.ackTierP2PReplace,
+          label: strings.ackTierP2PReplace,
+          active: () => mounted && widget.visible,
+          variant: AckwrapButtonVariant.danger,
+          content: (_) => Text(strings.ackTierP2PReplaceHint),
+          submit: () async => true,
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          !widget.visible ||
+          _status?.p2p?['networkId'] != network) {
+        throw tier.AppFailure('ackwrap', strings.ackTierP2PKept);
+      }
+    }
+    setState(() {
+      _invalidate();
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      return await start(replace);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_refresh());
+      }
+    }
+  }
+
   Future<AckTierStatus?> _start([String? url]) async {
+    if (url == null && _status?.p2pSaved == true) return widget.api.resumeP2P();
     if (url == null && _lastUrl.isEmpty) {
       try {
         _lastUrl = (await widget.api.preferences()).serverUrl;
@@ -407,7 +454,9 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
                       if (state == AckTierState.stopped ||
                           state == AckTierState.error)
                         AckwrapActionButton(
-                          label: strings.ackTierStart,
+                          label: status?.p2pSaved == true
+                              ? strings.ackTierP2PResume
+                              : strings.ackTierStart,
                           icon: Icons.play_arrow_rounded,
                           variant: AckwrapButtonVariant.primary,
                           onPressed: disabled ? null : () => _run(_start),
@@ -421,7 +470,11 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
               if ((_actionError ?? _loadError) case final error?)
                 _ackTierError(error)
               else if (pending)
-                AckwrapNotice(message: strings.ackTierAwaitingOwner)
+                AckwrapNotice(
+                  message: status?.p2p != null
+                      ? strings.ackTierP2PWaiting
+                      : strings.ackTierAwaitingOwner,
+                )
               else if (state == AckTierState.error)
                 AckwrapNotice(
                   message: strings.ackTierRuntimeError,
@@ -472,6 +525,9 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench>
     if (tab == _MeshTab.config) {
       return _AckTierConfig(
         api: widget.api,
+        backend: _node,
+        onRefresh: _refresh,
+        onResumeP2P: () => _run(widget.api.resumeP2P),
         files: widget.files,
         status: _node.nodeStatus,
         runtime: _status,
