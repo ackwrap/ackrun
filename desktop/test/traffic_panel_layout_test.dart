@@ -11,13 +11,20 @@ void main() {
   testWidgets('traffic metrics reflow from two to four columns', (
     tester,
   ) async {
-    await tester.pumpWidget(_panel(320, scale: 1.5));
     final memory = find.text('内存占用');
     final groups = find.text('策略组');
+    await tester.pumpWidget(_panel(275));
     expect(
-      tester.getCenter(groups).dy,
-      greaterThan(tester.getCenter(memory).dy),
+      tester.getCenter(find.text('11.28 MB')).dy,
+      closeTo(tester.getCenter(memory).dy, 1),
     );
+    for (final panel in [_panel(346), _panel(320, scale: 1.5)]) {
+      await tester.pumpWidget(panel);
+      expect(
+        tester.getCenter(groups).dy,
+        greaterThan(tester.getCenter(memory).dy),
+      );
+    }
 
     await tester.pumpWidget(_panel(720, scale: 1.5));
     expect(

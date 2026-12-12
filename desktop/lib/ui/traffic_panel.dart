@@ -180,7 +180,14 @@ class _TrafficPanelState extends State<TrafficPanel> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context);
-          final columns = constraints.maxWidth >= scale.scale(240) ? 4 : 2;
+          final chinese = desktopLocale.languageCode == 'zh';
+          final fourColumnWidth = chinese ? 384.0 : 560.0;
+          final columns = constraints.maxWidth >= scale.scale(fourColumnWidth)
+              ? 4
+              : 2;
+          final inline =
+              columns == 2 &&
+              constraints.maxWidth >= scale.scale(chinese ? 240 : 400);
           const countGap = 6.0;
           final tileWidth =
               (constraints.maxWidth - countGap * (columns - 1)) / columns - .01;
@@ -272,6 +279,7 @@ class _TrafficPanelState extends State<TrafficPanel> {
                     SizedBox(
                       width: tileWidth,
                       child: _CountTile(
+                        inline: inline,
                         label: label,
                         value: value,
                         icon: icon,
@@ -422,12 +430,14 @@ class _TrafficNumber extends StatelessWidget {
 
 class _CountTile extends StatefulWidget {
   const _CountTile({
+    required this.inline,
     required this.label,
     required this.value,
     required this.icon,
     required this.color,
   });
 
+  final bool inline;
   final String label, value;
   final IconData icon;
   final Color color;
@@ -447,14 +457,45 @@ class _CountTileState extends State<_CountTile> {
     final borderColor = _hovered
         ? Color.alphaBlend(widget.color.withValues(alpha: .35), t.border)
         : t.border;
+    final label = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Icon(widget.icon, size: 13, color: widget.color),
+          Text(
+            widget.label,
+            style: theme.textTheme.labelSmall?.copyWith(color: t.secondary),
+          ),
+        ],
+      ),
+    );
+    final value = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: _TrafficNumber(
+        value: widget.value,
+        child: Text(
+          widget.value,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: enabled ? DesktopMotion.quick : Duration.zero,
         curve: Curves.easeOutCubic,
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        constraints: BoxConstraints(minHeight: widget.inline ? 30 : 52),
+        padding: widget.inline
+            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 3)
+            : const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(11),
           border: Border.all(color: borderColor),
@@ -469,44 +510,21 @@ class _CountTileState extends State<_CountTile> {
             ],
           ),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 3,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+        child: widget.inline
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 spacing: 4,
                 children: [
-                  Icon(widget.icon, size: 13, color: widget.color),
-                  Text(
-                    widget.label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: t.secondary,
-                    ),
-                  ),
+                  Flexible(child: label),
+                  Flexible(child: value),
                 ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 3,
+                children: [label, value],
               ),
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: _TrafficNumber(
-                value: widget.value,
-                child: Text(
-                  widget.value,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

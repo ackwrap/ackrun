@@ -202,10 +202,10 @@ onBeforeUnmount(stop);
             aria-hidden="true"
             class="aw-runtime-counter-icon shrink-0"
           />
-          <span class="truncate">{{ item.label }}</span>
+          <span class="wrap-anywhere">{{ item.label }}</span>
         </dt>
         <dd
-          class="aw-runtime-counter-value max-w-full truncate text-sm leading-tight font-bold tabular-nums"
+          class="aw-runtime-counter-value max-w-full text-sm leading-tight font-bold tabular-nums"
         >
           <AnimatedMetric
             :value="item.value"
@@ -232,7 +232,13 @@ onBeforeUnmount(stop);
   --rate-color: light-dark(#b65c1a, #ff9c52);
 }
 
-@container (min-width: 18rem) {
+@container (min-width: 24rem) {
+  .runtime-counts:lang(zh) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 35rem) {
   .runtime-counts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
