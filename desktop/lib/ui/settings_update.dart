@@ -56,9 +56,6 @@ class _AppUpdatePaneState extends State<_AppUpdatePane> {
   @override
   Widget build(BuildContext context) {
     final status = _UpdateStatusCard(key: _status, api: widget.api);
-    if (SystemVpnScope.maybeOf(context) != null) {
-      return status;
-    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final preferences = _UpdatePreferences(

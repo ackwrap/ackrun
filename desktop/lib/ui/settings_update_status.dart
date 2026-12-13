@@ -113,6 +113,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     try {
       final value = await api.getAppInstallObservation();
       if (!mounted) return;
+      final mobile = SystemVpnScope.maybeOf(context) != null;
       setState(() {
         if (_observed != null &&
             (_observed!.version != value.version ||
@@ -132,6 +133,8 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
             _finishInstall(installed: true, notice: strings.appUpdateVerified);
           } else if (value.failed) {
             _finishInstall();
+          } else if (mobile) {
+            _finishInstall(notice: strings.appUpdateInstallerLaunched);
           }
         }
       });
@@ -197,11 +200,16 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
     final api = widget.api;
     final release = _release;
     if (!_canInstall || api == null || release == null) return;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final confirmed = await _dialogs.show<bool>(
       context,
       (context) => AckwrapDialog(
         title: Text(strings.appUpdateConfirmTitle),
-        content: Text(strings.appUpdateConfirmBody),
+        content: Text(
+          mobile
+              ? strings.appUpdateConfirmBodyMobile
+              : strings.appUpdateConfirmBody,
+        ),
         size: AckwrapDialogSize.small,
         focusClose: true,
         actions: [
@@ -377,7 +385,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
                   size: AckwrapButtonSize.regular,
                   onPressed: _reading || _checking ? null : _readStatus,
                 ),
-              if (!mobile &&
+              if ((!mobile || release?.canInstall == true) &&
                   !_checkFailed &&
                   !_installing &&
                   release?.available == true)
@@ -414,6 +422,7 @@ class _UpdateHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final (ink, fill) = switch (phase) {
       _UpdatePhase.checkError ||
       _UpdatePhase.installError => (t.error, t.errorWash),
@@ -467,7 +476,9 @@ class _UpdateHeader extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        strings.webuiBackendAndEmbeddedSingBox,
+                        mobile
+                            ? strings.appUpdateSubtitleMobile
+                            : strings.webuiBackendAndEmbeddedSingBox,
                         style: _settingCaption(context),
                       ),
                     ],

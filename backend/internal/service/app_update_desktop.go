@@ -66,7 +66,7 @@ func desktopPackageName(version, goos, goarch, linuxFormat string) string {
 
 func (svc *AppUpdateService) addDesktopPackage(status *model.AppUpdateStatus, release *appRelease) {
 	if svc.isMobileTarget() {
-		status.Message = "Automatic updates are unavailable on mobile; install the latest package from GitHub Releases"
+		svc.addMobilePackage(status, release)
 		return
 	}
 	if !svc.managedService {

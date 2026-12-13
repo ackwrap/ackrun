@@ -92,6 +92,7 @@ var messages = map[string]translation{
 	"The release package metadata could not be verified":                                                 {"无法验证发布包信息", "The release package metadata could not be verified"},
 	"The system package installer is unavailable":                                                        {"系统安装器不可用", "The system package installer is unavailable"},
 	"The system update is being prepared":                                                                {"正在准备系统更新", "The system update is being prepared"},
+	"Automatic updates are unavailable on mobile; install the latest package from GitHub Releases":       {"移动端不支持自动更新，请从 GitHub Releases 安装最新安装包", "Automatic updates are unavailable on mobile; install the latest package from GitHub Releases"},
 	"The core is not ready":                                                                              {"核心未就绪", "The core is not ready"},
 	"The current core instance has no TUN inbound":                                                       {"当前实例没有 TUN 入站", "The current core instance has no TUN inbound"},
 	"The current core instance has not taken over dnsmasq forwarding":                                    {"当前实例未接管 dnsmasq", "The current core instance has not taken over dnsmasq forwarding"},

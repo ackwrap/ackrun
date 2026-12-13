@@ -8,8 +8,10 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.util.concurrent.CompletableFuture;
@@ -18,6 +20,9 @@ import java.util.concurrent.CompletableFuture;
 final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     private static final int VPN_PERMISSION = 0x4157;
     private static final int NOTIFICATION_PERMISSION = 0x4158;
+    private int installPermissionRequest = 0x4159;
+    private Intent pendingInstaller;
+    private CompletableFuture<Boolean> pendingResult;
     private final Activity host;
     private final Runnable changed;
     private AckwrapVpnService service;
@@ -52,6 +57,7 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
 
     @Override public void onServiceDisconnected(ComponentName name) {
         if (closed) return;
+        clearInstaller();
         generation++;
         if (service != null) service.removeObserver(this);
         service = null;
@@ -80,8 +86,59 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         }
     }
 
+    @Override public void requestInstall(Intent installer, CompletableFuture<Boolean> result) {
+        if (closed || host.isFinishing() || host.isDestroyed() || pendingResult != null) {
+            result.complete(false);
+            return;
+        }
+        pendingInstaller = installer;
+        pendingResult = result;
+        result.whenComplete((ok, error) -> host.runOnUiThread(() -> {
+            if (pendingResult == result) clearInstaller();
+        }));
+        if (result.isDone()) return;
+        try {
+            if (host.getPackageManager().canRequestPackageInstalls()) {
+                finishInstallPermission();
+            } else {
+                // A timed-out settings screen must not resolve a later retry.
+                installPermissionRequest = installPermissionRequest == 0x7fff
+                        ? 0x415a : installPermissionRequest + 1;
+                host.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + host.getPackageName())), installPermissionRequest);
+            }
+        } catch (RuntimeException e) {
+            Log.w("AckwrapVpn", "Could not request install permission", e);
+            clearInstaller();
+        }
+    }
+
+    private void finishInstallPermission() {
+        CompletableFuture<Boolean> result = pendingResult;
+        if (result == null || result.isDone()) return;
+        try {
+            if (!closed && !host.isFinishing() && !host.isDestroyed()
+                    && host.getPackageManager().canRequestPackageInstalls()) {
+                host.startActivity(pendingInstaller);
+                result.complete(true);
+            }
+        } catch (RuntimeException e) {
+            Log.w("AckwrapVpn", "Could not launch package installer", e);
+        } finally {
+            clearInstaller();
+        }
+    }
+
+    private void clearInstaller() {
+        CompletableFuture<Boolean> result = pendingResult;
+        pendingInstaller = null;
+        pendingResult = null;
+        if (result != null) result.complete(false);
+    }
+
     void close() {
         closed = true;
+        clearInstaller();
         generation++;
         if (service != null) service.removeObserver(this);
         if (bound) host.unbindService(this);
@@ -138,6 +195,11 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     }
 
     void onActivityResult(int request, int result) {
+        if (pendingResult != null && request == installPermissionRequest) {
+            // Settings does not reliably return RESULT_OK. Recheck the grant.
+            finishInstallPermission();
+            return;
+        }
         if (request != VPN_PERMISSION || closed) return;
         if (result == Activity.RESULT_OK) start(true);
         else fail(R.string.vpn_permission_denied);

@@ -13,6 +13,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.RouteInfo;
+import android.net.Uri;
 import android.net.VpnService;
 import android.os.Binder;
 import android.os.Handler;
@@ -30,9 +31,14 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AckwrapVpnService extends VpnService {
@@ -45,6 +51,7 @@ public final class AckwrapVpnService extends VpnService {
 
     interface Listener {
         void update(String endpoint, String token, boolean active, String message);
+        void requestInstall(Intent intent, CompletableFuture<Boolean> result);
     }
 
     final class LocalBinder extends Binder {
@@ -71,6 +78,7 @@ public final class AckwrapVpnService extends VpnService {
     private boolean underlyingApplied;
     private ConnectivityManager.NetworkCallback defaultNetworkCallback;
     private ConnectivityManager.NetworkCallback physicalNetworkCallback;
+    private CompletableFuture<Boolean> installResult;
 
     private native String startBackend(String path);
     private native String connectVPN();
@@ -110,6 +118,7 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     @Override public void onDestroy() {
+        if (installResult != null) installResult.complete(false);
         listener = null;
         generation.incrementAndGet();
         disconnecting = true;
@@ -230,6 +239,57 @@ public final class AckwrapVpnService extends VpnService {
 
     void removeObserver(Listener observer) {
         if (listener == observer) listener = null;
+    }
+
+    private String appShell() {
+        return getPackageName().endsWith(".flutter") ? "flutter" : "webview";
+    }
+
+    private boolean installApk(String path) {
+        if (path == null || path.isEmpty()) return false;
+        final File target;
+        try {
+            File updates = ApkUpdateProvider.updatesDir(this);
+            target = new File(path).getCanonicalFile();
+            if (!updates.equals(target.getParentFile())
+                    || !target.isFile()
+                    || !target.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                Log.w(TAG, "Rejected APK install outside updates directory");
+                return false;
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Could not resolve staged APK path", e);
+            return false;
+        }
+        // Only the Go worker waits. Opening permission settings is not an install.
+        if (Looper.myLooper() == Looper.getMainLooper()) return false;
+        Uri uri = ApkUpdateProvider.uriForFile(this, target);
+        Intent installIntent = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, ApkUpdateProvider.MIME_TYPE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        if (!main.post(() -> {
+            if (result.isDone() || listener == null || !target.isFile()) {
+                result.complete(false);
+                return;
+            }
+            installResult = result;
+            listener.requestInstall(installIntent, result);
+        })) return false;
+        try {
+            return result.get(60, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException | TimeoutException e) {
+            Log.w(TAG, "Android installation request did not complete", e);
+            return false;
+        } finally {
+            result.complete(false);
+            main.post(() -> {
+                if (installResult == result) installResult = null;
+            });
+        }
     }
 
     void retryBackend() {

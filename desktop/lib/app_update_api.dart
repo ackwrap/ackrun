@@ -87,13 +87,15 @@ extension AppUpdateApi on DesktopSettingsApi {
   /// Explicit release-metadata check through the connected backend.
   Future<AppReleaseCheck> checkAppRelease() async {
     final data = await _request('GET', _check);
-    if (data case {
-      'latest_version': final String latest,
-      'update_available': final bool available,
-      'can_install': final bool canInstall,
-      'platform': final String platform,
-      'architecture': final String architecture,
-    } when _isReleaseVersion(latest)) {
+    if (data
+        case {
+          'latest_version': final String latest,
+          'update_available': final bool available,
+          'can_install': final bool canInstall,
+          'platform': final String platform,
+          'architecture': final String architecture,
+        }
+        when _isReleaseVersion(latest)) {
       final published = data['published_at'];
       return (
         install: _parseInstall(data),
@@ -113,10 +115,9 @@ extension AppUpdateApi on DesktopSettingsApi {
   }
 
   Future<String> installAppUpdate() async {
-    if (await _request('POST', _check) case {
-      'success': true,
-      'version': final String version,
-    } when _isReleaseVersion(version)) {
+    if (await _request('POST', _check)
+        case {'success': true, 'version': final String version}
+        when _isReleaseVersion(version)) {
       return version.replaceFirst(RegExp(r'^v'), '');
     }
     throw DesktopSettingsApi._invalid;
@@ -178,8 +179,8 @@ String? _releaseMessage(Object? message) => switch (message) {
   'Version comparison is unavailable for development builds' ||
   'Development builds cannot compare release versions automatically' =>
     strings.currentlyBuildingBeingDevelopedAndVersion,
-  '当前已是最新版本' || 'You are running the latest version' =>
-    strings.currentVersionLatest,
+  '当前已是最新版本' ||
+  'You are running the latest version' => strings.currentVersionLatest,
   '当前系统或架构暂无自动更新包' ||
   'No update package is available for this platform or architecture' ||
   'No automatic update package is available for this platform or architecture' =>
@@ -201,14 +202,12 @@ String? _releaseMessage(Object? message) => switch (message) {
   '最新整包的大小或下载地址无效，禁止在线安装' ||
   'The update package has an invalid size or download URL' =>
     strings.sizeOrDownloadAddressOfLatest,
-  '发现新版本，可以自动更新' ||
-  'A new version is available for automatic installation' =>
+  '发现新版本，可以自动更新' || 'A new version is available for automatic installation' =>
     strings.newVersionFoundCanBeAutomatically,
   '自动更新需要通过安装包安装 Ackwrap 系统服务' ||
   'Automatic updates require a package-managed Ackwrap system service' =>
     strings.updateRequiresManagedService,
-  '无法验证发布包信息' ||
-  'The release package metadata could not be verified' =>
+  '无法验证发布包信息' || 'The release package metadata could not be verified' =>
     strings.updateInvalidPackage,
   '系统安装器不可用' || 'The system package installer is unavailable' =>
     strings.updateMissingInstaller,
@@ -233,6 +232,8 @@ const _installMilestones = {
   'Start checking for updates',
   'Downloading the system update package',
   'Update package size and SHA-256 verified',
+  'Android system installer opened',
+  '已调起 Android 系统安装器',
   '更新包下载完成，大小、SHA-256 和内嵌核心包标记校验通过',
   'Update package download complete, size, SHA-256 and embedded core package tag check',
   '后台安装进程已启动',

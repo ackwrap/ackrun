@@ -170,6 +170,9 @@ func New(options Options) (*Application, error) {
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
 	coreRestartSvc := service.NewCoreRestartScheduler(db, singboxSvc, configGenSvc, realtimeSvc)
 	appUpdateSvc := service.NewAppUpdateService(db, options.Paths, singboxSvc, realtimeSvc)
+	if updater, ok := options.MobileVPN.(service.MobileAppUpdater); ok {
+		appUpdateSvc.SetMobileUpdater(updater)
+	}
 	nodeGroupSvc := service.NewNodeGroupService(db)
 	if _, err := nodeGroupSvc.AutoGroup(); err != nil {
 		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
@@ -351,6 +354,9 @@ func (app *Application) PrepareShutdown() {
 		return
 	}
 	app.closed = true
+	if app.appUpdate != nil {
+		app.appUpdate.StopMobileUpdates()
+	}
 	if app.ackTierTrustedNode != nil {
 		app.ackTierTrustedNode.Close()
 	}

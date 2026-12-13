@@ -207,6 +207,14 @@ const english: Record<string, string> = {
   "UUID / 访问密码": "UUID/ Access Password",
   "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。":
     "WebUI, backend and embedded sing-box are updated with the same OpenWrt IPK.",
+  "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。":
+    "Client shell, backend and embedded sing-box are updated with the same mobile package.",
+  "版本检查直接访问 GitHub API；下载安装包使用这里配置的代理。启用代理后不会回退直连。":
+    "Version checks query the GitHub API directly; package downloads use the proxy configured here without falling back to direct connections.",
+  "将下载并校验 Ackwrap v{0} 签名安装包，完成后自动调起系统安装器确认更新。":
+    "Ackwrap v{0} will be downloaded and verified, then handed off to the system package installer for confirmation.",
+  "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。":
+    "The update package has been verified and handed off to the system installer. Confirm the system prompt or install permission to finish updating.",
   "Windows 通常包含 .exe，Linux/macOS 填写可执行文件名。":
     "Windows usually contains .exe, Linux/macOS to fill out the executable name.",
   "WireGuard 等 endpoint 类型节点": "WireGuard et al. endpoint type node",

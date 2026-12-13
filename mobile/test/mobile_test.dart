@@ -49,8 +49,13 @@ class _Api extends Fake
   int? customNodesTotal;
   bool populateTables = false;
   String updateMessage =
-      'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases';
+      'A new version is available for automatic installation';
   bool updateAvailable = true;
+  bool updateCanInstall = true;
+  int updateInstallTriggers = 0;
+  String updateInstallLog = '';
+  String updateAcceleration = '';
+  String updateCustomMirror = '';
   final _eventStreams = <StreamController<RealtimeEvent>>[];
   final _trafficStreams = <StreamController<TrafficSample>>[];
 
@@ -291,27 +296,49 @@ class _Api extends Fake
           'cache_file_store_fakeip': false,
           'cache_file_store_dns': false,
         },
-        'settings/update' => <String, Object?>{
-          'acceleration': '',
-          'custom_mirror_url': '',
-        },
+        'settings/update' => () {
+          if (method == 'PUT' && body is Map<String, Object?>) {
+            updateAcceleration = '${body['acceleration'] ?? ''}';
+            updateCustomMirror = '${body['custom_mirror_url'] ?? ''}';
+            return <String, Object?>{'success': true};
+          }
+          return <String, Object?>{
+            'acceleration': updateAcceleration,
+            'custom_mirror_url': updateCustomMirror,
+          };
+        }(),
         'app/update/status' => <String, Object?>{
           'current_version': '1.0.0',
           'updating': false,
+          'install_log': updateInstallLog,
         },
-        'app/update' => <String, Object?>{
-          'current_version': '1.0.0',
-          'latest_version': '1.1.0',
-          'update_available': updateAvailable,
-          'can_install': false,
-          'platform': 'android',
-          'architecture': 'arm64',
-          'release_url':
-              'https://github.com/ackwrap/ackrun/releases/tag/v1.1.0',
-          'published_at': '2026-12-01T10:00:00Z',
-          'message': updateMessage,
-          'updating': false,
-        },
+        'app/update' => () {
+          if (method == 'POST') {
+            updateInstallTriggers++;
+            updateInstallLog =
+                '[2026-12-13T17:30:00+0800] Update package size and SHA-256 verified\n'
+                '[2026-12-13T17:30:01+0800] Android system installer opened';
+            return <String, Object?>{
+              'success': true,
+              'message': 'The system update is being prepared',
+              'version': '1.1.0',
+            };
+          }
+          return <String, Object?>{
+            'current_version': '1.0.0',
+            'latest_version': '1.1.0',
+            'update_available': updateAvailable,
+            'can_install': updateCanInstall,
+            'platform': 'android',
+            'architecture': 'arm64',
+            'release_url':
+                'https://github.com/ackwrap/ackrun/releases/tag/v1.1.0',
+            'published_at': '2026-12-01T10:00:00Z',
+            'message': updateMessage,
+            'updating': false,
+            'install_log': updateInstallLog,
+          };
+        }(),
         'mcp/settings' => <String, Object?>{
           'enabled': false,
           'token_configured': false,
@@ -1109,25 +1136,30 @@ void main() {
       ).pop();
       await tester.pumpAndSettle();
 
-      // Settings -> Update: hides mirror card & install button on mobile, maps mobile status note & keeps release notes action.
+      // Settings -> Update: exposes download acceleration card and Android APK installation handoff on mobile.
       final updateTab = find.byKey(const ValueKey('settings-update'));
       await tester.ensureVisible(updateTab);
       await tester.tap(updateTab);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('update-preferences-card')),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('update-check')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('update-install')), findsOneWidget);
+      expect(find.byKey(const ValueKey('update-copy-notes')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('update-install')));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.appUpdateConfirmBodyMobile), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('update-confirm-install')));
+      await tester.pumpAndSettle();
+      expect(api.updateInstallTriggers, 1);
+      expect(find.text(strings.appUpdateInstallerLaunched), findsOneWidget);
       expect(
-        find.text(
-          'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases.',
-        ),
+        find.textContaining('Android system installer opened'),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('update-install')), findsNothing);
-      expect(find.byKey(const ValueKey('update-copy-notes')), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

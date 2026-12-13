@@ -406,7 +406,11 @@ void main() {
         false,
         strings.currentlyBuildingBeingDevelopedAndVersion,
       ),
-      ('You are running the latest version', false, strings.currentVersionLatest),
+      (
+        'You are running the latest version',
+        false,
+        strings.currentVersionLatest,
+      ),
       (
         'No update package is available for this platform or architecture',
         true,
@@ -445,11 +449,16 @@ void main() {
         ..['message'] = wire
         ..['install_log'] =
             '[2026-11-25T14:30:00+0000] Start checking for updates\n'
+            '[2026-11-25T14:30:03+0000] Android system installer opened\n'
             '[2026-11-25T14:30:05+0000] Installation failed with exit code: 2';
       await _tap(tester, _check);
       expect(find.text(expected), findsOneWidget);
     }
     expect(find.textContaining('Start checking for updates'), findsOneWidget);
+    expect(
+      find.textContaining('Android system installer opened'),
+      findsOneWidget,
+    );
     expect(
       find.textContaining('Installation failed with exit code: 2'),
       findsOneWidget,
