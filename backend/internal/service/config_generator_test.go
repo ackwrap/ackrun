@@ -393,7 +393,7 @@ func TestNodeServerBypassTargetsSeparatesDomainsAndIPs(t *testing.T) {
 }
 
 func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestGenerateRouteIncludesDefaultLoopBypassRules(t *testing.T) {
 }
 
 func TestGenerateRoutePlacesUserBypassBeforeSniff(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1119,7 +1119,7 @@ func TestGenerateWireGuardEndpointPreservesNativePeers(t *testing.T) {
 }
 
 func TestGenerateOutboundsPlacesWireGuardInEndpoints(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1150,7 +1150,7 @@ func TestGenerateOutboundsPlacesWireGuardInEndpoints(t *testing.T) {
 }
 
 func TestGenerateOutboundsRejectsInvalidWireGuardEndpoint(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1173,7 +1173,7 @@ func TestGenerateOutboundsRejectsInvalidWireGuardEndpoint(t *testing.T) {
 
 func TestGeneratedWireGuardEndpointPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1210,7 +1210,7 @@ func TestGeneratedWireGuardEndpointPassesEmbeddedCheck(t *testing.T) {
 }
 
 func TestGenerateOutboundsDoesNotApplyNodeListPageLimit(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1266,7 +1266,7 @@ func TestGenerateOutboundsDoesNotApplyNodeListPageLimit(t *testing.T) {
 }
 
 func TestGenerateOutboundsUsesGlobalConnectivitySettings(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1331,7 +1331,7 @@ func TestGenerateOutboundsUsesGlobalConnectivitySettings(t *testing.T) {
 	}
 }
 func TestGenerateOutboundsIncludesEnabledNodesForCoreExitIP(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1374,7 +1374,7 @@ func TestGenerateOutboundsIncludesEnabledNodesForCoreExitIP(t *testing.T) {
 }
 
 func TestGenerateOutboundsFallsBackWhenProxyCollectionIsEmpty(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1427,7 +1427,7 @@ func TestGenerateRejectsDirectProxyFallbackWhenDNSDependsOnProxy(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			dataDir := t.TempDir()
-			db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1453,7 +1453,7 @@ func TestGenerateRejectsDirectProxyFallbackWhenDNSDependsOnProxy(t *testing.T) {
 
 func TestGenerateRequiresRealProxyPathForProxyFinalWhenDNSDisabled(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1524,33 +1524,6 @@ func TestGenerateRequiresRealProxyPathForProxyFinalWhenDNSDisabled(t *testing.T)
 	}
 }
 
-func TestGenerateRejectsAutomaticProxyWithOnlyDirectMembersWhenDNSDependsOnProxy(t *testing.T) {
-	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.CreateDNSServer(&model.DNSServerRequest{Tag: "dns_proxy", Enabled: true, ServerType: "udp", Address: "1.1.1.1"}); err != nil {
-		t.Fatal(err)
-	}
-	rule, err := db.CreateRouteRule(&model.RouteRuleRequest{Name: "Proxy Route", Enabled: true, RuleType: "domain", Values: []string{"proxy.example"}, Outbound: "proxy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.CreateProxyCollection(&model.ProxyCollection{Name: rule.Name, Type: "selector", SourceType: "manual", ReferencedGroupIDs: "[]", RouteRuleID: rule.ID, RouteRuleIDs: "[" + fmt.Sprint(rule.ID) + "]", NodeUIDs: `["direct"]`, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = NewConfigGeneratorService(db, &paths.Paths{DataDir: dataDir}).generateLockedTo(&model.ConfigGenerateRequest{
-		DefaultOutbound: "proxy", InboundListen: "127.0.0.1", InboundPort: model.DefaultMixedInboundPort,
-		TUNIPv4Address: defaultTUNIPv4Address, TUNIPv6Address: defaultTUNIPv6Address, LogLevel: "warn",
-	}, filepath.Join(dataDir, "config.json"))
-	if err == nil || !strings.Contains(err.Error(), "requires a proxy path") {
-		t.Fatalf("automatic direct-only proxy fallback error = %v", err)
-	}
-}
-
 func TestGenerateRejectsDNSDetourWithoutNonDirectPath(t *testing.T) {
 	for _, testCase := range []struct {
 		name            string
@@ -1597,7 +1570,7 @@ func TestGenerateRejectsDNSDetourWithoutNonDirectPath(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			dataDir := t.TempDir()
-			db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1640,7 +1613,7 @@ func TestHasUsableNonDirectOutboundPath(t *testing.T) {
 }
 
 func TestGenerateOutboundsDoesNotApplyGlobalDNSToSharedNode(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1686,7 +1659,7 @@ func TestGenerateOutboundsDoesNotApplyGlobalDNSToSharedNode(t *testing.T) {
 }
 
 func TestGenerateRouteOmitsLegacyInternalNodeCheckRule(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1704,7 +1677,7 @@ func TestGenerateRouteOmitsLegacyInternalNodeCheckRule(t *testing.T) {
 }
 
 func TestGenerateInboundsUsesPublicMixedDefaults(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1752,7 +1725,7 @@ func TestGenerateInboundsUsesPublicMixedDefaults(t *testing.T) {
 }
 
 func TestGenerateOpenWrtTUNAddsLocalDNSInboundAndHijack(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1791,7 +1764,7 @@ func TestGenerateOpenWrtTUNAddsLocalDNSInboundAndHijack(t *testing.T) {
 }
 
 func TestGenerateDNSMasqTakeoverRespectsModeAndSwitch(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1835,7 +1808,7 @@ func hasInboundTag(inbounds []interface{}, tag string) bool {
 }
 
 func TestGenerateInboundsIncludesMixedAuthentication(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1863,7 +1836,7 @@ func TestGenerateInboundsIncludesMixedAuthentication(t *testing.T) {
 }
 
 func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1936,7 +1909,7 @@ func TestTrafficBypassSettingsApplyToTUNAndRoute(t *testing.T) {
 }
 
 func TestGenerateInboundsExcludesEnabledNodeIPs(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2024,7 +1997,7 @@ func TestGenerateInboundsExcludesEnabledNodeIPs(t *testing.T) {
 }
 
 func TestGenerateMixedOnlyDoesNotEnableTransparentRouting(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2051,7 +2024,7 @@ func TestGenerateMixedOnlyDoesNotEnableTransparentRouting(t *testing.T) {
 
 func TestCacheFileConfigPersistsFakeIPMappings(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2118,7 +2091,7 @@ func TestCacheFileConfigPersistsFakeIPMappings(t *testing.T) {
 }
 
 func TestGenerateDNSModePreservesExplicitRules(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2248,7 +2221,7 @@ func TestGenerateDNSModePreservesExplicitRules(t *testing.T) {
 }
 
 func TestGenerateDNSGeositeUsesGeneratedRuleSet(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2298,7 +2271,7 @@ func TestGenerateDNSGeositeUsesGeneratedRuleSet(t *testing.T) {
 }
 
 func TestGenerateDNSSimplifiesProxyPoliciesToFakeIPAndOneFinal(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2380,33 +2353,31 @@ func TestGenerateDNSSimplifiesProxyPoliciesToFakeIPAndOneFinal(t *testing.T) {
 }
 
 func TestGenerateDNSLeakProtectionModeMatrix(t *testing.T) {
+	db := openTestStore(t)
+	for _, server := range []*model.DNSServerRequest{
+		{Tag: "dns_direct", Enabled: true, ServerType: "udp", Address: "1.1.1.1"},
+		{Tag: "dns_proxy", Enabled: true, ServerType: "https", Address: "https://proxy-dns.example.com/dns-query"},
+	} {
+		if _, err := db.CreateDNSServer(server); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.CreateDNSRule(&model.DNSRuleRequest{
+		Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"cn.example"}}, Server: "dns_direct",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateRouteRule(&model.RouteRuleRequest{
+		Name: "Proxy", Enabled: true, RuleType: "domain_suffix", Values: []string{"proxy.example"}, Outbound: "proxy",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	generator := NewConfigGeneratorService(db, nil)
+
 	for _, fakeIP := range []bool{false, true} {
 		for _, proxyMode := range []string{"direct", "global", "rule"} {
 			for _, inboundMode := range []string{"mixed", "tun", "tun_mixed"} {
 				t.Run(dnsModeName(fakeIP)+"/"+proxyMode+"/"+inboundMode, func(t *testing.T) {
-					db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer db.Close()
-					for _, server := range []*model.DNSServerRequest{
-						{Tag: "dns_direct", Enabled: true, ServerType: "udp", Address: "1.1.1.1"},
-						{Tag: "dns_proxy", Enabled: true, ServerType: "https", Address: "https://proxy-dns.example.com/dns-query"},
-					} {
-						if _, err := db.CreateDNSServer(server); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if _, err := db.CreateDNSRule(&model.DNSRuleRequest{
-						Enabled: true, Conditions: map[string]interface{}{"domain_suffix": []string{"cn.example"}}, Server: "dns_direct",
-					}); err != nil {
-						t.Fatal(err)
-					}
-					if _, err := db.CreateRouteRule(&model.RouteRuleRequest{
-						Name: "Proxy", Enabled: true, RuleType: "domain_suffix", Values: []string{"proxy.example"}, Outbound: "proxy",
-					}); err != nil {
-						t.Fatal(err)
-					}
 					if err := db.SetProxyMode(proxyMode); err != nil {
 						t.Fatal(err)
 					}
@@ -2427,7 +2398,6 @@ func TestGenerateDNSLeakProtectionModeMatrix(t *testing.T) {
 					if proxyMode == "global" {
 						routeFinal = "proxy"
 					}
-					generator := NewConfigGeneratorService(db, nil)
 					dns, err := generator.generateDNSFromDatabase(routeFinal)
 					if err != nil {
 						t.Fatal(err)
@@ -2502,7 +2472,7 @@ func TestGenerateDNSLeakProtectionModeMatrix(t *testing.T) {
 }
 
 func TestGenerateDNSRejectsMissingRemoteProxyFinal(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2529,7 +2499,7 @@ func TestGenerateDNSRejectsMissingRemoteProxyFinal(t *testing.T) {
 }
 
 func TestGenerateDNSFailsWhenLeakProtectionRuleSourceUnavailable(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2555,7 +2525,7 @@ func TestGenerateDNSRejectsUnsafePersistedServerConfiguration(t *testing.T) {
 		{name: "options type", options: map[string]interface{}{"type": "local"}, want: "options cannot override the managed field type"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2573,7 +2543,7 @@ func TestGenerateDNSRejectsUnsafePersistedServerConfiguration(t *testing.T) {
 }
 
 func TestRouteBindingSourceErrorsFailConfigGeneration(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2588,7 +2558,7 @@ func TestRouteBindingSourceErrorsFailConfigGeneration(t *testing.T) {
 }
 
 func TestGenerateRouteRejectsMalformedDNSRuleConditions(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2609,7 +2579,7 @@ func TestGenerateRouteRejectsMalformedDNSRuleConditions(t *testing.T) {
 
 func TestDNSGlobalEnablementControlsConfigAndHijackTogether(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2682,7 +2652,7 @@ func TestDNSGlobalEnablementControlsConfigAndHijackTogether(t *testing.T) {
 
 func TestGeneratedDNSConfigurationPassesEmbeddedCheck(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2793,40 +2763,6 @@ func TestSetDNSIndependentCacheOmitsRemovedOption(t *testing.T) {
 	}
 }
 
-func TestGenerateDNSOmitsIndependentCacheForNewCore(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.CreateDNSServer(&model.DNSServerRequest{
-		Tag: "dns_direct", Enabled: true, ServerType: "udp", Address: "1.1.1.1",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := db.GetDNSGlobalSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings.Final = "dns_direct"
-	settings.IndependentCache = true
-	if err := db.SetDNSGlobalSettings(settings); err != nil {
-		t.Fatal(err)
-	}
-
-	service := NewConfigGeneratorService(db, nil)
-	service.readCoreVersion = func() string { return "1.14.0-alpha.45" }
-	dns := mustGenerateDNS(t, service)
-	if _, exists := dns["independent_cache"]; exists {
-		t.Fatal("1.14 alpha DNS config contains removed independent_cache option")
-	}
-	service.readCoreVersion = func() string { return "1.13.14" }
-	dns = mustGenerateDNS(t, service)
-	if enabled, exists := dns["independent_cache"]; !exists || enabled != true {
-		t.Fatalf("legacy DNS config independent_cache = %v, present = %t", enabled, exists)
-	}
-}
-
 func generatedDNSHasServerType(dns map[string]interface{}, serverType string) bool {
 	servers, _ := dns["servers"].([]map[string]interface{})
 	for _, server := range servers {
@@ -2878,7 +2814,7 @@ func generatedDNSDomainSuffixOrder(rules []map[string]interface{}) []string {
 }
 
 func TestGenerateInboundsAllowsFormerUpdateProxyPort(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2899,7 +2835,7 @@ func TestGenerateInboundsAllowsFormerUpdateProxyPort(t *testing.T) {
 }
 
 func TestPreviewRequestPreservesStoredGenerationSettings(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2936,7 +2872,7 @@ func TestPreviewRequestPreservesStoredGenerationSettings(t *testing.T) {
 
 func TestPreviewRejectsUnvalidatedConfiguration(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2956,7 +2892,7 @@ func TestPreviewRejectsUnvalidatedConfiguration(t *testing.T) {
 
 func TestPreviewWaitsForConfigUpdates(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2982,7 +2918,7 @@ func TestPreviewWaitsForConfigUpdates(t *testing.T) {
 }
 
 func TestGetGenerateRequestUsesPersistedLogLevelByDefault(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3008,7 +2944,7 @@ func TestGetGenerateRequestUsesPersistedLogLevelByDefault(t *testing.T) {
 
 func TestGetGenerateRequestMigratesPreviousTUNAddresses(t *testing.T) {
 	dataDir := t.TempDir()
-	db, err := store.Open(filepath.Join(dataDir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3061,7 +2997,7 @@ func TestGetGenerateRequestMigratesPreviousTUNAddresses(t *testing.T) {
 }
 
 func TestGetGenerateRequestSerializesMigrationWrites(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

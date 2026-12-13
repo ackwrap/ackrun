@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestMaskSSHAddress(t *testing.T) {
@@ -37,7 +35,7 @@ func TestSSHPrivacyPreservesSavedHostsAndConnections(t *testing.T) {
 	server := newTestSSHServer(t, "synthetic-password")
 	defer server.Close()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "test.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

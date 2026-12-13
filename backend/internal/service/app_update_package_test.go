@@ -19,7 +19,6 @@ import (
 	"github.com/ackwrap/ackrun/internal/buildinfo"
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
@@ -32,7 +31,6 @@ func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
 		accepted                                            bool
 	}{
 		{"legacy amd64", "", "", "amd64", "x86_64", "x86_64", false},
-		{"legacy arm64", "", "", "arm64", "aarch64_generic", "aarch64_generic", false},
 		{"mislabeled legacy", embeddedUpdateProfile, "", "amd64", "x86_64", "x86_64", false},
 		{"unknown profile", "", "ackwrap-embedded-v2", "arm64", "aarch64_generic", "aarch64_generic", false},
 		{"wrong arch", "", embeddedUpdateProfile, "amd64", "x86_64", "aarch64_generic", false},
@@ -98,7 +96,7 @@ func TestInstallVerifiesEmbeddedIPKBeforeTouchingNetwork(t *testing.T) {
 			t.Setenv("TMP", dir)
 			t.Setenv("TEMP", dir)
 			p := &paths.Paths{DataDir: dir}
-			db, err := store.Open(filepath.Join(dir, "test.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}

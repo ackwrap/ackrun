@@ -9,7 +9,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestListConfigFilesIgnoresRootBackups(t *testing.T) {
@@ -46,7 +45,7 @@ func TestGenerateDefaultUsesOnlyBackendMixedPort(t *testing.T) {
 		ConfigDir:  configDir,
 		ConfigPath: filepath.Join(configDir, "config.json"),
 	}
-	db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

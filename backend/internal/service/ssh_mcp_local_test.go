@@ -115,6 +115,7 @@ func TestSSHMCPBuiltinLocalRename(t *testing.T) {
 }
 
 func TestSSHMCPBuiltinLocalExecution(t *testing.T) {
+	t.Parallel()
 	svc, _ := newSSHHostShareTestService(t)
 	enableTestMCPLocal(t, svc)
 	command := "printf '本机输出'; printf '本机错误' >&2; exit 7"

@@ -64,7 +64,7 @@ func TestValidateGeneratedGeoRuleSetRejectsExpandedPayload(t *testing.T) {
 }
 
 func TestRouteRuleServicePreview(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestRouteRuleServicePreview(t *testing.T) {
 }
 
 func TestRouteRuleServicePreviewHoistsBypassAction(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestMixedRouteRuleGroupsMultipleConditionTypes(t *testing.T) {
 }
 
 func TestRouteRuleServiceProtectsSystemRule(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestRouteRuleServicePreviewRuleSubscriptions(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestRouteRuleServicePreviewRuleSubscriptions(t *testing.T) {
 }
 
 func TestRouteRuleSubscriptionValidation(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestRouteRuleSubscriptionAutoDetectsClashYAML(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -384,7 +384,7 @@ func TestRouteRuleSubscriptionContentConvertsClashYAML(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -434,7 +434,7 @@ func TestRouteRuleSubscriptionContentRejectsUnsupportedClashRules(t *testing.T) 
 			}))
 			defer server.Close()
 
-			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatalf("open store: %v", err)
 			}
@@ -468,7 +468,7 @@ func TestGeneratedGeoRuleSetContentCachesDownload(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -502,7 +502,7 @@ func TestGeneratedGeoRuleSetContentRefreshesExpiredCache(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -538,7 +538,7 @@ func TestGeneratedGeoRuleSetContentKeepsExpiredCacheOnRefreshFailure(t *testing.
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -575,7 +575,7 @@ func TestGeneratedGeoRuleSetContentRejectsInvalidSuccessfulRefresh(t *testing.T)
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -612,7 +612,7 @@ func TestGeneratedGeoRuleSetContentKeepsCacheWhenCoreRejectsRefresh(t *testing.T
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -661,7 +661,7 @@ func TestGeneratedGeoRuleSetContentReplacesInvalidCache(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -708,7 +708,7 @@ func TestGeneratedGeoRuleSetRefreshDoesNotBlockOtherTags(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -855,7 +855,7 @@ func TestGeneratedGeoRuleSetContentUsesConfiguredMirror(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -885,7 +885,7 @@ func TestGeoAssetSyncUsesConfiguredAcceleration(t *testing.T) {
 	}))
 	defer mirror.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -928,7 +928,7 @@ func TestGeneratedGeoRuleSetContentFallsBackToOfficialURL(t *testing.T) {
 	}))
 	defer official.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -947,7 +947,7 @@ func TestGeneratedGeoRuleSetContentFallsBackToOfficialURL(t *testing.T) {
 }
 
 func TestGeneratedGeoRuleSetContentRejectsInvalidTag(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -965,7 +965,7 @@ func TestGeneratedGeoRuleSetContentAllowsLogicalTags(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -993,7 +993,7 @@ func TestSyncRouteRuleSubscriptionClaimsStateBeforeReturning(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -1028,7 +1028,7 @@ func TestSyncRouteRuleSubscriptionClaimsStateBeforeReturning(t *testing.T) {
 }
 
 func TestRouteRulePreviewSupportsGeolocationNotCN(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -1070,7 +1070,7 @@ func TestRouteRulePreviewSupportsGeolocationNotCN(t *testing.T) {
 }
 
 func TestPreviewUsesGeneratedGeoRuleSetCacheEndpoint(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,14 +16,13 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSSHRealtimeTerminalLifecycle(t *testing.T) {
 	sshServer := newTestSSHServer(t, "correct-password")
 	defer sshServer.Close()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +124,7 @@ func TestSSHCreateSessionEnforcesLimitsAndReleases(t *testing.T) {
 	sshServer := newTestSSHServer(t, "correct-password")
 	defer sshServer.Close()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,12 +3,10 @@ package service
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSubscriptionUpdateWithNewURLStartsSync(t *testing.T) {
@@ -19,7 +17,7 @@ func TestSubscriptionUpdateWithNewURLStartsSync(t *testing.T) {
 		_, _ = w.Write([]byte("socks5://127.0.0.1:1080#Synthetic"))
 	}))
 	defer server.Close()
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +72,7 @@ func TestRunSyncRecoversPersistedSyncingState(t *testing.T) {
 	}))
 	defer server.Close()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +96,7 @@ func TestRunSyncRecoversPersistedSyncingState(t *testing.T) {
 }
 
 func TestResetInterruptedSubscriptionSyncs(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +121,7 @@ func TestResetInterruptedSubscriptionSyncs(t *testing.T) {
 }
 
 func TestResetInterruptedRouteRuleSubscriptionSyncs(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

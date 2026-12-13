@@ -3,7 +3,6 @@ package service
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,7 +11,7 @@ import (
 )
 
 func TestMCPTokenLifecycleAndSeparateSSHScope(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +109,7 @@ func TestMCPTokenLifecycleAndSeparateSSHScope(t *testing.T) {
 }
 
 func TestMCPPolicyDefaultsLegacyUpgradeAndFailClosed(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "policy.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

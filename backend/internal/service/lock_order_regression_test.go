@@ -12,7 +12,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 type noopNodeExposureRuntime struct{}
@@ -26,7 +25,7 @@ func TestConcurrentLifecycleSettingsAndNodeExposureNoDeadlock(t *testing.T) {
 	if err := p.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(p.DBPath)
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

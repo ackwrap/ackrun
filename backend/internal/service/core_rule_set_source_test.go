@@ -49,6 +49,7 @@ func startSubscriptionTestCore(t *testing.T, content *RouteRuleService, data []b
 }
 
 func TestPlatformSubscriptionProcessCache(t *testing.T) {
+	t.Parallel()
 	const source = `{"version":3,"rules":[{"type":"logical","mode":"or","rules":[
 		{"process_name":"desktop-app"},{"domain":"keep.invalid"}]}]}`
 	for format, data := range subscriptionTestFormats(t, source) {
@@ -93,6 +94,7 @@ func TestPlatformSubscriptionProcessCache(t *testing.T) {
 }
 
 func TestPlatformSubscriptionInversion(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source string
 		keepDomain   bool
@@ -179,6 +181,7 @@ func TestPlatformSubscriptionTagTemplate(t *testing.T) {
 }
 
 func TestPlatformSubscriptionInvertedRefresh(t *testing.T) {
+	t.Parallel()
 	svc, db := geoSourceTestService(t)
 	var content atomic.Value
 	content.Store(`{"version":3,"rules":[{"domain":"keep.invalid"}]}`)
@@ -228,6 +231,7 @@ func TestPlatformSubscriptionInvertedRefresh(t *testing.T) {
 }
 
 func TestPlatformSubscriptionGuardedCacheRecovery(t *testing.T) {
+	t.Parallel()
 	for format, data := range subscriptionTestFormats(t, `{"version":3,"rules":[{"domain":"keep.invalid"}]}`) {
 		for _, damage := range []string{"missing", "corrupt"} {
 			t.Run(format+"/"+damage, func(t *testing.T) {
@@ -293,6 +297,7 @@ func TestPlatformSubscriptionGuardedCacheRecovery(t *testing.T) {
 }
 
 func TestPlatformSubscriptionRejectsUnverifiedCache(t *testing.T) {
+	t.Parallel()
 	content, db := geoSourceTestService(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `{"version":3,"rules":[{"domain":"keep.invalid"},{"process_name":"desktop-app"}]}`)
@@ -414,6 +419,7 @@ func TestEmbeddedRuleSetResolverOnlyHandlesManagedRefs(t *testing.T) {
 }
 
 func TestEmbeddedRuleSetRefreshUsesCurrentCacheAndKeepsValidRules(t *testing.T) {
+	t.Parallel()
 	svc, db := geoSourceTestService(t)
 	var content atomic.Value
 	var block atomic.Bool
@@ -524,6 +530,7 @@ func TestEmbeddedRuleSetRefreshUsesCurrentCacheAndKeepsValidRules(t *testing.T) 
 }
 
 func TestEmbeddedRuleSetLoadsRetainedGeoSnapshot(t *testing.T) {
+	t.Parallel()
 	svc, _ := geoSourceTestService(t)
 	var old model.GeoAsset
 	for i := 20; i <= 22; i++ {

@@ -2,13 +2,11 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 type trafficRuntimeFixture struct {
@@ -24,7 +22,7 @@ func (f *trafficRuntimeFixture) trafficTotals() (int64, int64, error) {
 
 func testTrafficRecorder(t *testing.T, instance EmbeddedCoreInstance) *TrafficUsageService {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "traffic.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

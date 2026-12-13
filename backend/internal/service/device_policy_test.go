@@ -43,7 +43,7 @@ func TestDeviceRuleValidation(t *testing.T) {
 func devicePolicyFixture(t *testing.T) (*store.Store, *ConfigGeneratorService, []*model.RouteRule) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "test.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,12 +3,10 @@ package service
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 const clashCompatibilitySubscription = `proxies:
@@ -74,7 +72,7 @@ func TestFetchAndParseClashCompatibility(t *testing.T) {
 }
 
 func TestManualImportAndPreviewClashCompatibility(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

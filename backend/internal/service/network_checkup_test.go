@@ -9,14 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func startLocalConnectProxy(t *testing.T, hits *atomic.Int32) int {
@@ -366,7 +364,7 @@ func TestNetworkCheckupRuleModeSelectsProxyOverGlobalDirectFinal(t *testing.T) {
 	}`, proxyPort, SystemGlobalDirectRouteRuleName, SystemGlobalDirectRouteRuleName)
 
 	sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
-	db, err := store.Open(filepath.Join(sb.paths.DataDir, "checkup.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +458,7 @@ func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
 			"route": {"final": "direct"}
 		}`, proxyPort)
 		sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
-		db, err := store.Open(filepath.Join(sb.paths.DataDir, "direct.db"))
+		db, err := openTestStoreErr(t)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -505,7 +503,7 @@ func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
 				{"type":"selector","tag":%q,"outbounds":["direct"]}
 			],"route":{"final":%q}}`, port, SystemGlobalDirectRouteRuleName, final)
 			sb := newEmbeddedServiceFixture(t, cfg, NewEmbeddedCore())
-			db, err := store.Open(filepath.Join(sb.paths.DataDir, "choice.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -542,7 +540,7 @@ func TestNetworkCheckupDirectModeAndNoProxyStayDirect(t *testing.T) {
 			"route": {"final": %q}
 		}`, SystemGlobalDirectRouteRuleName, SystemGlobalDirectRouteRuleName)
 		sb := newEmbeddedServiceFixture(t, coreConfig, NewEmbeddedCore())
-		db, err := store.Open(filepath.Join(sb.paths.DataDir, "noproxy.db"))
+		db, err := openTestStoreErr(t)
 		if err != nil {
 			t.Fatal(err)
 		}

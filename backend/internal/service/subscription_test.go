@@ -3,11 +3,9 @@ package service
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestParseSubscriptionUserInfo(t *testing.T) {
@@ -104,7 +102,7 @@ func TestFetchAndParseFiltersUnsupportedClashVariants(t *testing.T) {
 }
 
 func TestApplyNodeFilters(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

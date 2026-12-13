@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,7 +40,7 @@ func TestCoreExitIPFailureDetails(t *testing.T) {
 }
 
 func TestExitIPReturnsNodeMetadataAndGeoFallback(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +114,7 @@ func TestExitIPReturnsNodeMetadataAndGeoFallback(t *testing.T) {
 }
 
 func TestExitIPProbeConfigIncludesOnlyRequiredNodesAndDNS(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func reloadDNSMasqConfig(level string) string {
@@ -63,7 +62,7 @@ func reloadDNSMasqFixture(t *testing.T, constructor func([]byte) (EmbeddedCoreIn
 		constructor = func([]byte) (EmbeddedCoreInstance, error) { return embeddedInstanceFixture{}, nil }
 	}
 	core := newEmbeddedServiceFixture(t, reloadDNSMasqConfig("info"), embeddedCoreFixture{newInstance: constructor})
-	db, err := store.Open(filepath.Join(core.paths.DataDir, "test.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

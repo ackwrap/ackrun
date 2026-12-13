@@ -189,6 +189,7 @@ func TestSSHMCPExecLimitsAndCancellation(t *testing.T) {
 }
 
 func TestSSHMCPExecRemoteResults(t *testing.T) {
+	t.Parallel()
 	server := newConfiguredTestSSHServer(t, testSSHServerOptions{password: "test-password", exec: func(channel ssh.Channel, command string) {
 		status := uint32(0)
 		switch command {

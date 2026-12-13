@@ -1,19 +1,17 @@
 package service
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestCollectionDirectOnlySourcesPersistAndRejectAutomaticSelection(t *testing.T) {
 	for _, source := range []string{proxyCollectionSourceNodeGroups, proxyCollectionSourceNodeGroupsAndNodes, proxyCollectionSourceManual} {
 		t.Run(source, func(t *testing.T) {
-			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +66,7 @@ func TestCollectionDirectOnlySourcesPersistAndRejectAutomaticSelection(t *testin
 func TestCollectionDirectChoiceDoesNotAffectProxyDNS(t *testing.T) {
 	for _, source := range []string{proxyCollectionSourceNodeGroups, proxyCollectionSourceNodeGroupsAndNodes, proxyCollectionSourceManual} {
 		t.Run(source, func(t *testing.T) {
-			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}

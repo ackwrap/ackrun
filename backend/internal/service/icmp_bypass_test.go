@@ -23,10 +23,10 @@ func pingBypassRuleIndex(rules []map[string]interface{}) int {
 }
 
 func TestRealIPPingBypassSettingControlsAllProxyModes(t *testing.T) {
+	db, g := nodeBypassFixture(t)
 	for _, inbound := range []string{"tun", "tun_mixed", "mixed"} {
 		for _, proxy := range []string{"rule", "global", "direct"} {
 			t.Run(inbound+"/"+proxy, func(t *testing.T) {
-				db, g := nodeBypassFixture(t)
 				if err := db.SetInboundMode(inbound); err != nil {
 					t.Fatal(err)
 				}
