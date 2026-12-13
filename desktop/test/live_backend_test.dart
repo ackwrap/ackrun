@@ -205,6 +205,52 @@ void main() {
         expect(await api.getProxyMode(), 'direct');
         // Let startup check the empty data directory before adding a fixture.
         // It cannot race the explicit Start request by auto-starting this core.
+        final secret = base64UrlEncode(utf8.encode('aes-128-gcm:fixture'));
+        final input = 'ss://$secret@127.0.0.1:61234#Desktop-Local-Fixture';
+        expect((await api.previewNodeImport(input)).items, [
+          (name: 'Desktop-Local-Fixture', protocol: 'shadowsocks'),
+        ]);
+        final yaml = '''
+proxies:
+  - name: Test YAML
+    type: socks5
+    server: 127.0.0.1
+    port: 61236
+''';
+        final json = jsonEncode({
+          'outbounds': [
+            {
+              'type': 'socks',
+              'tag': 'Test JSON',
+              'server': '127.0.0.1',
+              'server_port': 61236,
+            },
+          ],
+        });
+        expect(
+          (await api.previewNodeImport(yaml)).items.single.name,
+          'Test YAML',
+        );
+        expect(
+          (await api.previewNodeImport(json)).items.single.name,
+          'Test JSON',
+        );
+        expect(await api.listSubscriptions(), isEmpty); // Preview never writes.
+        final firstImport = await api.importNodes(input);
+        expect(firstImport.imported, 1);
+        final localId = firstImport.subscriptionId;
+        // Wait for the actual publication, not just a successful import.
+        // A reconnect also receives the last reconciliation state.
+        await api
+            .events()
+            .firstWhere(
+              (event) =>
+                  event.type == 'config.reconcile' &&
+                  event.reconcile?['status'] == 'succeeded' &&
+                  event.reconcile?['stopped'] == true,
+            )
+            .timeout(const Duration(seconds: 15));
+        expect((await api.getConfig()).fileName, 'config.json');
         await api.generateDefaultConfig();
         expect((await api.getConfig()).fileName, 'config.json');
         expect((await api.getRuntime()).isRunning, isFalse);
@@ -260,6 +306,9 @@ void main() {
             .firstWhere((event) => event.type == 'runtime.status')
             .timeout(const Duration(seconds: 10));
 
+        // Selecting a candidate never replaces the automatic snapshot on boot.
+        await api.runCoreAction(CoreAction.reload);
+        expect((await api.getRuntime()).isRunning, isFalse);
         await api.runCoreAction(CoreAction.start);
         final running = await api.getRuntime();
         expect(running.isRunning, isTrue);
@@ -302,40 +351,6 @@ void main() {
         expect((await api.getRuntime()).status, 'stopped');
         verified = false;
 
-        final secret = base64UrlEncode(utf8.encode('aes-128-gcm:fixture'));
-        final input = 'ss://$secret@127.0.0.1:61234#Desktop-Local-Fixture';
-        expect((await api.previewNodeImport(input)).items, [
-          (name: 'Desktop-Local-Fixture', protocol: 'shadowsocks'),
-        ]);
-        final yaml = '''
-proxies:
-  - name: Test YAML
-    type: socks5
-    server: 127.0.0.1
-    port: 61236
-''';
-        final json = jsonEncode({
-          'outbounds': [
-            {
-              'type': 'socks',
-              'tag': 'Test JSON',
-              'server': '127.0.0.1',
-              'server_port': 61236,
-            },
-          ],
-        });
-        expect(
-          (await api.previewNodeImport(yaml)).items.single.name,
-          'Test YAML',
-        );
-        expect(
-          (await api.previewNodeImport(json)).items.single.name,
-          'Test JSON',
-        );
-        expect(await api.listSubscriptions(), isEmpty); // Preview never writes.
-        final firstImport = await api.importNodes(input);
-        expect(firstImport.imported, 1);
-        final localId = firstImport.subscriptionId;
         final secondImport = await api.importNodes(input);
         expect(secondImport.subscriptionId, localId);
         final library = LibraryOptionsApi(api.workspaceRequest);
@@ -624,6 +639,9 @@ proxies:
           isFalse,
         );
 
+        // The subscription cleanup above deliberately removed every node.
+        // Supply the DNS proxy dependency before validating another preview.
+        expect((await api.importNodes(input)).imported, 1);
         const generated = 'desktop-generated-fixture.json';
         final preview = await api.generateConfiguration(
           mixedPort: mixedPort,

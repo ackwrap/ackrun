@@ -182,14 +182,21 @@ func (h *SettingsHandler) GetGeneralSettings(c *gin.Context) {
 }
 
 func (h *SettingsHandler) SetGeneralSettings(c *gin.Context) {
-	var req model.GeneralSettingsRequest
+	var req struct {
+		model.GeneralSettingsRequest
+		ConfirmDeviceProtection bool `json:"confirm_device_protection"`
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 			Error: model.APIError{Code: "SETTINGS_INVALID", Message: err.Error()},
 		})
 		return
 	}
-	if err := h.svc.SetGeneralSettings(&req); err != nil {
+	if req.DeviceProtectionEnabled != nil && !req.ConfirmDeviceProtection {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "DEVICE_PROTECTION_CONFIRMATION_REQUIRED", Message: "Confirm device protection change first"}})
+		return
+	}
+	if err := h.svc.SetGeneralSettings(&req.GeneralSettingsRequest); err != nil {
 		if errors.Is(err, service.ErrGeoSourceSettingsInvalid) {
 			apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 				Error: model.APIError{Code: "SETTINGS_INVALID", Message: err.Error()},

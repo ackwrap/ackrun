@@ -9,6 +9,7 @@ import 'package:ackwrap_desktop/desktop_preferences.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/workspace_request.dart';
 import 'package:ackwrap_desktop/ui/desktop_refresh_action.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:ackwrap_desktop/ui/proxy_groups_page.dart';
@@ -22,6 +23,42 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'device changes require review and cannot apply after cancellation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _ReviewApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      api.emit(
+        const RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {
+            'status': 'confirmation_required',
+            'revision': 'review-1',
+            'changes': {'exits': 2, 'removed': 1},
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('更换固定出口 2'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, isEmpty);
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, ['review-1']);
+      expect(find.text('查看变更'), findsNothing);
+    },
+  );
+
   testWidgets('glass follows the system without replacing the workspace', (
     tester,
   ) async {
@@ -2843,4 +2880,19 @@ class _DashboardFakeApi extends _FakeApi
     }
     super.close();
   }
+}
+
+class _ReviewApi extends _FakeApi implements WorkspaceTransport {
+  final approvals = <String>[];
+  @override
+  WorkspaceRequest get workspaceRequest => (method, path, {query, body}) async {
+    if (path.join('/') == 'config/reconcile' && method == 'POST') {
+      approvals.add(body!['revision']! as String);
+      return <String, dynamic>{'status': 'succeeded'};
+    }
+    throw UnsupportedError('unexpected request');
+  };
+  @override
+  WorkspaceManagementCall get managementCall =>
+      (route, {body}) async => throw UnsupportedError('unexpected route');
 }

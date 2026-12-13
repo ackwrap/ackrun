@@ -32,6 +32,7 @@ func RegisterRoutes(
 	runtimeH := handler.NewRuntimeHandler(runtimeSvc)
 	installerH := &handler.InstallerHandler{}
 	coreH := handler.NewCoreHandler(singboxSvc)
+	coreH.SetConfigReconciler(reconcileSvc)
 	configH := handler.NewConfigHandler(configSvc)
 	settingsH := handler.NewSettingsHandler(settingsSvc)
 	subscriptionH := handler.NewSubscriptionHandler(subscriptionSvc)
@@ -41,6 +42,7 @@ func RegisterRoutes(
 	proxyCollectionH := handler.NewProxyCollectionHandler(proxyCollectionSvc)
 	configGenH := handler.NewConfigGeneratorHandler(configGenSvc)
 	realtimeH := handler.NewRealtimeHandler(realtimeSvc, runtimeSvc, configSvc)
+	realtimeH.SetConfigReconciler(reconcileSvc)
 	logH := handler.NewLogHandler(coreLogSvc)
 	dnsH := handler.NewDNSHandler(dnsSvc)
 	nodeGroupH := handler.NewNodeGroupHandler(nodeGroupSvc)
@@ -198,6 +200,8 @@ func RegisterRoutes(
 		v1.PUT("/collections/:id/enabled", proxyCollectionH.ToggleEnabled)
 		v1.POST("/collections/:id/test", proxyCollectionH.Test)
 
+		v1.GET("/config/reconcile", coreH.ConfigReconcile)
+		v1.POST("/config/reconcile", coreH.ResolveConfig)
 		v1.GET("/config/generate", configGenH.GetGenerateRequest)
 		v1.POST("/config/generate", configGenH.Generate)
 		v1.GET("/config/preview", configGenH.Preview)

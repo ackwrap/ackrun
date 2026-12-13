@@ -227,7 +227,7 @@ void main() {
             await _tap(tester, _key('routing-order:2'));
             await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           }
-          await _until(tester, () => _text('规则顺序已保存为草稿，尚未生效。'));
+          await _until(tester, () => _text('规则顺序已保存，将自动应用。'));
           expect(fixture.forPath('rules/reorder').single.body, {
             'ids': [1, 3, 2, 4],
           });

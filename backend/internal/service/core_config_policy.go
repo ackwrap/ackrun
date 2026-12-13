@@ -16,9 +16,9 @@ import (
 	"github.com/ackwrap/ackrun/internal/store"
 )
 
-// Policy definitions are published with a generated config. Nodes and the
-// membership of referenced node groups are resolved again at auto-generation.
-// Neither a renamed/deleted rule nor an edited binding is read back from drafts.
+// Each published config records its approved routing policy. Background
+// maintenance uses this snapshot. The mutation worker builds a new policy
+// from the database and reviews device changes before publication.
 type coreRoutingPolicy struct {
 	Rules         []model.RouteRule             `json:"rules"`
 	Collections   []*model.ProxyCollection      `json:"collections"`
@@ -160,31 +160,26 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 		// regenerating it would preserve its exact rules and references.
 		return &model.ConfigGenerateResponse{Valid: true}, nil
 	}
-	tmp, err := os.CreateTemp(s.paths.DataDir, ".ackwrap-reconcile-*.tmp")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Close(); err != nil {
-		return nil, err
-	}
-	req := applied.Manifest.Request
-	req.LogLevel = s.store.GetLogLevel()
-	worker := s.withRoutingPolicy(applied.Manifest.Policy)
-	result, err := worker.generateLockedTo(&req, tmp.Name())
+	result, candidate, err := s.renderManagedConfig(applied.Manifest.Policy, applied.Manifest.Request)
 	if err != nil || !result.Valid {
 		return result, err
 	}
-	data, manifest, err := worker.snapshotGeneratedConfig(tmp.Name(), req)
-	if err != nil {
-		return result, err
-	}
+	data, manifest := candidate.Data, candidate.Manifest
 	settings, err := s.store.GetGeneralSettings()
 	if err != nil {
 		return result, err
 	}
 	if settings.DeviceProtectionEnabled && !slices.Equal(manifest.Sources, applied.Manifest.Sources) {
 		return result, fmt.Errorf("Automatic configuration coordination does not change the leak-proof range of the equipment that has been used")
+	}
+	// Settings and scheduled restarts must not publish a pending change
+	// to a fixed node through the older snapshot refresh path.
+	changes, err := deviceConfigChanges(applied, candidate)
+	if err != nil {
+		return result, err
+	}
+	if changes != (DeviceConfigChanges{}) {
+		return result, fmt.Errorf("device changes require confirmation")
 	}
 	if bytes.Equal(data, applied.Data) {
 		return result, nil
@@ -271,4 +266,28 @@ func (svc *SingboxService) readSelectedCoreConfig() (*coreConfigSnapshot, error)
 		}
 	}
 	return snapshot, nil
+}
+
+// Caller holds the configuration snapshot and generation locks.
+func (s *ConfigGeneratorService) renderManagedConfig(policy *coreRoutingPolicy, req model.ConfigGenerateRequest) (*model.ConfigGenerateResponse, *coreConfigSnapshot, error) {
+	tmp, err := os.CreateTemp(s.paths.DataDir, ".ackwrap-reconcile-*.tmp")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Close(); err != nil {
+		return nil, nil, err
+	}
+
+	req.LogLevel = s.store.GetLogLevel()
+	worker := s.withRoutingPolicy(policy)
+	result, err := worker.generateLockedTo(&req, tmp.Name())
+	if err != nil || !result.Valid {
+		return result, nil, err
+	}
+	data, manifest, err := worker.snapshotGeneratedConfig(tmp.Name(), req)
+	if err != nil {
+		return result, nil, err
+	}
+	return result, &coreConfigSnapshot{Data: data, Manifest: manifest, BaseDigest: manifest.Digest}, nil
 }

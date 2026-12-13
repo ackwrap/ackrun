@@ -56,7 +56,7 @@ No manual interface exclusion is required.
 The General settings page includes optional device traffic leak protection. It
 requires OpenWrt/firewall4, rule-mode TUN routing, enabled device bindings and
 disabled flow offload. Existing installations default to off. Stop the core
-before toggling protection itself; device rule drafts can be edited while it runs.
+before toggling protection itself; device rules can be edited while it runs.
 The independent `ackwrap_device_protection` nftables table blocks protected
 IPv4/IPv6 sources from forwarding outside `tun0` and keeps their DNS redirected
 to the device resolver even when the daemon/core stops. Router-local management
@@ -70,10 +70,9 @@ it on boot/reload without the daemon. Enabling verifies both the live nftables
 table and the fw4 include. Removing firewall rules manually or stopping/flushing
 the system firewall is outside this protection; the UI reports missing rules.
 Routine and forced network repair preserve device protection; explicitly disable
-the switch or use **Force Reset** to release it. Device edits, including disabling
-and deleting rules, only change drafts. Generate and save a configuration, then
-choose **Reload Configuration** to apply it. Saving and ordinary restarts do not
-activate drafts. Ackwrap protects both source sets during a switch and removes
+the switch or use **Force Reset** to release it. Review and confirm changes to device sources, fixed exits and direct
+allowlists in the management panel. Until approval, the previous snapshot and
+guard stay in force even after a restart. Ackwrap protects both source sets during a switch and removes
 obsolete sources only after readiness. An empty device policy cannot be applied
 while protection is enabled.
 

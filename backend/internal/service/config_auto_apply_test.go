@@ -1,0 +1,80 @@
+package service
+
+import (
+	"bytes"
+	"os"
+	"testing"
+
+	"github.com/ackwrap/ackrun/internal/model"
+)
+
+func TestAutomaticPublicationAppliesOnlyValidChanges(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return embeddedInstanceFixture{}, nil }})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(core.paths.ConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	svc.reconcile("first")
+	if !svc.State().Stopped || svc.State().Status != "succeeded" || core.IsRunning() {
+		t.Fatalf("first publication: %+v", svc.State())
+	}
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	if result, err := g.GenerateCurrent(); err != nil || !result.Valid {
+		t.Fatalf("manual preview: %v", err)
+	}
+	routes := NewRouteRuleService(db, core.paths, nil)
+	if _, err := routes.Create(&model.RouteRuleRequest{Name: "Block fixture", Enabled: true, RuleType: "domain_suffix", Values: []string{"auto.example"}, Outbound: "block"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("rules")
+	if svc.State().Status != "succeeded" || !core.IsRunning() || !bytes.Contains(core.embeddedRun.config, []byte("auto.example")) {
+		t.Fatalf("new rule not live: %+v", svc.State())
+	}
+	before, err := os.ReadFile(g.paths.AppliedCoreConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Apply("manual.json"); err != nil {
+		t.Fatalf("lost preview: %v", err)
+	}
+	invalid, err := routes.Create(&model.RouteRuleRequest{Name: "Unbound", Enabled: true, RuleType: "domain_suffix", Values: []string{"unbound.example"}, Outbound: "proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("invalid policy")
+	if svc.State().Status != "failed" {
+		t.Fatal("unbound proxy was published")
+	}
+	if after, _ := os.ReadFile(g.paths.AppliedCoreConfigPath()); !bytes.Equal(after, before) || !core.IsRunning() {
+		t.Fatal("lost known-good state")
+	}
+	if _, err := routes.Delete(invalid.ID); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := svc.Resolve(""); err != nil || state.Status != "succeeded" {
+		t.Fatalf("retry: %+v %v", state, err)
+	}
+}
+
+func (svc *ConfigReconcileService) reconcile(reason string) {
+	svc.runMu.Lock()
+	defer svc.runMu.Unlock()
+	_, _, _ = svc.run(reason, false, "")
+}

@@ -20,7 +20,6 @@ type QuickOutbound = "direct" | "proxy" | "block";
 
 const props = defineProps<{
   open: boolean;
-  isRunning: boolean;
   candidate: QuickRuleCandidate | null;
 }>();
 
@@ -36,10 +35,8 @@ const value = ref("");
 const outbound = ref<QuickOutbound>("direct");
 const name = ref("");
 const nameDirty = ref(false);
-const applyNow = ref(true);
 const saving = ref(false);
-const created = ref(false);
-const locked = computed(() => saving.value || created.value);
+const locked = saving;
 const needsStrategy = computed(() => outbound.value === "proxy");
 const errorMessage = ref("");
 let backdropPointerId: number | null = null;
@@ -129,9 +126,7 @@ const outboundOptions = computed<{ value: QuickOutbound; label: string }[]>(
 
 function initFromCandidate(candidate: QuickRuleCandidate | null) {
   errorMessage.value = "";
-  created.value = false;
   nameDirty.value = false;
-  applyNow.value = true;
   const hasDomain = !!candidate?.domain && !isIPAddress(candidate.domain);
   const hasIP =
     !!candidate?.ip || (!!candidate?.domain && isIPAddress(candidate.domain));
@@ -256,18 +251,15 @@ async function submit() {
   saving.value = true;
   errorMessage.value = "";
   try {
-    if (!created.value) {
-      await api.createRouteRule({
-        name: trimmedName,
-        enabled: !needsStrategy.value,
-        priority: 1,
-        rule_type: ruleType.value,
-        values: [trimmedValue],
-        outbound: outbound.value,
-        invert: false,
-      });
-      created.value = true;
-    }
+    await api.createRouteRule({
+      name: trimmedName,
+      enabled: !needsStrategy.value,
+      priority: 1,
+      rule_type: ruleType.value,
+      values: [trimmedValue],
+      outbound: outbound.value,
+      invert: false,
+    });
 
     if (needsStrategy.value) {
       emit(
@@ -275,42 +267,17 @@ async function submit() {
         translate("已保存代理规则草稿，请到分流规则绑定策略后启用"),
         "info",
       );
-    } else if (applyNow.value) {
-      const [genReq, status] = await Promise.all([
-        api.getConfigGenerateRequest(),
-        api.getConfigStatus(false),
-      ]);
-      const generated = await api.generateConfig(genReq);
-      if (!generated.valid) {
-        throw new Error(generated.error || translate("配置校验失败"));
-      }
-      await api.applyConfig({
-        file_name: status.file_name || "config.json",
-      });
-      if (props.isRunning) {
-        await api.reloadConfig();
-      }
-      emit(
-        "notify",
-        props.isRunning
-          ? translate("规则「{0}」已保存并重载配置", trimmedName)
-          : translate("规则「{0}」已保存并写入配置", trimmedName),
-        "success",
-      );
     } else {
       emit(
         "notify",
-        translate("规则「{0}」已保存，请生成并重载配置生效", trimmedName),
-        "info",
+        translate("规则「{0}」已保存，将自动应用", trimmedName),
+        "success",
       );
     }
     emit("applied");
     emit("close");
   } catch (err: any) {
-    const reason = err?.message || translate("保存规则失败");
-    errorMessage.value = created.value
-      ? translate("规则已保存，应用失败：{0}", reason)
-      : reason;
+    errorMessage.value = err?.message || translate("保存规则失败");
   } finally {
     saving.value = false;
   }
@@ -463,22 +430,6 @@ async function submit() {
             translate("代理规则将保存为停用草稿，请到分流规则绑定策略后启用")
           }}
         </p>
-        <label
-          v-else
-          class="flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-inset)] px-3 py-2 text-xs text-[var(--text-secondary)]"
-        >
-          <input
-            v-model="applyNow"
-            :disabled="locked"
-            type="checkbox"
-            class="h-3.5 w-3.5"
-          />
-          <span>{{
-            isRunning
-              ? translate("保存后立即生成并重载配置")
-              : translate("保存后立即生成并写入配置")
-          }}</span>
-        </label>
 
         <div
           v-if="errorMessage"
@@ -500,11 +451,7 @@ async function submit() {
           </Button>
           <Button type="submit" size="sm" :loading="saving" :disabled="saving">
             {{
-              created
-                ? translate("重试应用")
-                : applyNow && !needsStrategy
-                  ? translate("保存并生效")
-                  : translate("仅保存规则")
+              needsStrategy ? translate("仅保存规则") : translate("保存并生效")
             }}
           </Button>
         </footer>

@@ -789,8 +789,17 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 	if err := svc.prepareStartConfig(); err != nil {
 		return nil, err
 	}
+	return svc.reloadConfig(func() (*coreLaunchConfig, error) { return svc.prepareCoreLaunch(true) })
+}
+
+// The plan is built under the lifecycle lock, before any protection or
+// runtime change. An automatic candidate must never replace a saved preview.
+func (svc *SingboxService) reloadConfig(prepare func() (*coreLaunchConfig, error)) (*model.ActionResponse, error) {
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if svc.closing.Load() {
+		return nil, errors.New("Ackwrap is closing")
+	}
 	logging.Info("core.reload_config", "reloading sing-box config")
 	running := svc.IsRunning()
 	if !running {
@@ -802,7 +811,7 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 		}
 		defer release()
 	}
-	plan, err := svc.prepareCoreLaunch(true)
+	plan, err := prepare()
 	if err != nil {
 		return nil, err
 	}

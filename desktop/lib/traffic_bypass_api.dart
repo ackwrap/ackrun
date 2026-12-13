@@ -45,11 +45,15 @@ extension TrafficBypassSettingsApi on DesktopSettingsApi {
     throw DesktopSettingsApi._invalid;
   }
 
-  Future<void> setTrafficBypassRules(List<TrafficBypassRule> rules) async {
+  Future<void> setTrafficBypassRules(
+    List<TrafficBypassRule> rules, {
+    bool confirmProtection = false,
+  }) async {
     if (await _request(
           'PUT',
           _path,
           body: {
+            if (confirmProtection) 'confirm_device_protection': true,
             'rules': [
               for (final rule in rules)
                 {

@@ -155,7 +155,7 @@ type compactProxyControlInput struct {
 type compactRuleManageInput struct {
 	Action string                  `json:"action" jsonschema:"create, update, or delete"`
 	ID     int64                   `json:"id,omitempty" jsonschema:"Rule ID for update or delete"`
-	Rule   *model.RouteRuleRequest `json:"rule,omitempty" jsonschema:"Draft rule payload for create or update"`
+	Rule   *model.RouteRuleRequest `json:"rule,omitempty" jsonschema:"Rule payload for create or update"`
 }
 
 type compactConfigPublishInput struct {
@@ -421,7 +421,7 @@ func registerCompactTools(server *mcp.Server, api *apiExecutor) {
 		}
 	})
 
-	addCustomTool(server, "rule_manage", "Create, update, or delete routing rule drafts in the database without reloading the active core.", false, func(ctx context.Context, input compactRuleManageInput) (any, bool, error) {
+	addCustomTool(server, "rule_manage", "Create, update, or delete routing rules. Changes apply automatically after validation. Device changes require confirmation in the panel.", false, func(ctx context.Context, input compactRuleManageInput) (any, bool, error) {
 		switch strings.TrimSpace(input.Action) {
 		case "create":
 			if input.Rule == nil {

@@ -383,7 +383,7 @@ void main() {
   );
 
   testWidgets(
-    'Traffic insights shows rule evidence and retries applying without recreating the rule',
+    'Traffic insights saves once and delegates automatic publication to the service',
     (tester) async {
       await _withDashboard(tester, (fixture) async {
         await _until(tester, '流量聚合');
@@ -405,25 +405,14 @@ void main() {
           '直连 api.example.com',
         );
 
-        fixture.generateFailed = true;
         await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '重试应用');
-        expect(find.textContaining('fixture-validation'), findsOneWidget);
-        fixture.generateFailed = false;
-        await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '规则「直连 api.example.com」已保存并重载配置。');
+        await _until(tester, '规则「直连 api.example.com」已保存，将自动应用。');
         expect(fixture.createdRules, hasLength(1));
         expect(fixture.createdRules.single['rule_type'], 'domain');
         expect(fixture.createdRules.single['values'], ['api.example.com']);
         expect(fixture.createdRules.single['outbound'], 'direct');
         expect(fixture.createdRules.single['priority'], 1);
-        expect(fixture.writes, [
-          'POST rules',
-          'POST config/generate',
-          'POST config/generate',
-          'POST config/apply',
-          'POST core/reload-config',
-        ]);
+        expect(fixture.writes, ['POST rules']);
 
         await _tap(tester, find.byTooltip('清空聚合记录'));
         await _until(tester, '暂无聚合流量记录');
@@ -456,12 +445,12 @@ void main() {
       final session = tester
           .widget<AckwrapWorkspace>(find.byType(AckwrapWorkspace))
           .session;
-      fixture.generateFailed = true;
+      fixture.createRuleFailed = true;
       await _tap(tester, _key('open-traffic-insights'));
       await _until(tester, 'api.example.com');
       await _tap(tester, _key('insight-quick-rule-api.example.com'));
       await _tap(tester, _key('quick-rule-submit'));
-      await _until(tester, '重试应用');
+      await _until(tester, '操作未完成，请刷新后重试。');
 
       final other = _DashboardFixture('other.json', running: true);
       final server = (await tester.runAsync(() async {
@@ -475,7 +464,7 @@ void main() {
       await _tap(tester, _key('quick-rule-submit'));
       await _until(tester, '连接已变化，请关闭窗口后重试。');
       expect(other.writes, isEmpty);
-      expect(fixture.writes, ['POST rules', 'POST config/generate']);
+      expect(fixture.writes, ['POST rules']);
     }, running: true);
   });
 
@@ -563,11 +552,9 @@ void main() {
         expect(find.textContaining(_private), findsNothing);
 
         fixture.createRuleFailed = false;
-        fixture.generateFailed = true;
-        fixture.generateError = 'https://user:secret@example.com/leak';
         await _tap(tester, _key('quick-rule-submit'));
-        await _until(tester, '重试应用');
-        expect(find.textContaining('secret@example.com'), findsNothing);
+        await _until(tester, '规则「直连 api.example.com」已保存，将自动应用。');
+        expect(fixture.createdRules, hasLength(1));
       }, running: true);
     },
   );

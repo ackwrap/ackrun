@@ -551,7 +551,7 @@ const expanded = ref(false);
       >
         {{
           translate(
-            "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后需重新生成并应用配置才会生效。",
+            "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后将自动校验并应用。",
           )
         }}
       </p>

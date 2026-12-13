@@ -12,7 +12,7 @@
 
 | 现象 | 原因 | 解决方法 |
 | --- | --- | --- |
-| **1. 修改分流规则或代理策略后，流量路由未发生变化** | 规则与策略变更默认以草稿形式保存在数据库中 | 前往 **[配置生成](ConfigurationAndMonitoring.zh-CN.md) → 保存当前生成结果**，然后回到 **[控制面板](ControlPanel.zh-CN.md) → 重载配置** |
+| **1. 修改分流规则或代理策略后，流量路由未发生变化** | 自动应用失败或正在等待确认 | 查看变更提示，检查节点绑定和 DNS 后重试。若核心已停止，下次启动时使用已确认的配置。 |
 | **2. 代理模式或入站模式按钮不可点击，右侧显示锁定图标** | 核心运行期间禁止直接更改入站或代理模式 | 先点击控制面板 `...` 菜单中的 **停止核心**，修改模式后再点击 **启动核心** |
 | **3. 开启 TUN 模式后，Windows / macOS 上的 Chrome 无法加载网页** | Chrome 的本地网络访问检查拦截了 TUN/FakeIP 请求 | 访问 `chrome://flags/#local-network-access-check`，设为 **Disabled** 并重启 Chrome（参见 [FakeIP 常见问答](qa/fakeip.md)） |
 | **4. OpenWrt 启用 TUN 后，路由器上的 Docker 容器无法通过代理** | 未启用 `dnsmasq` DNS 接管 | 前往 **[设置 → 网络与防火墙](Settings.zh-CN.md#2-网络与防火墙networkopenwrt-透明代理)**，确保已开启 **接管 dnsmasq** |

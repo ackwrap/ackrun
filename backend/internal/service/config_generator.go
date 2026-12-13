@@ -145,6 +145,18 @@ var ErrNoEnabledNodes = errors.New("没有可用节点，请先添加订阅或�
 
 // EnsureInitialConfig uses the full managed profile and preserves an existing selection.
 func (s *ConfigGeneratorService) EnsureInitialConfig() error {
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil && s.store != nil {
+		if applied, err := readAppliedCoreConfig(s.paths); err != nil || applied != nil {
+			return err
+		}
+		devices, err := s.deviceRules()
+		if err != nil {
+			return err
+		}
+		if len(devices) > 0 {
+			return ErrConfigConfirmation
+		}
+	}
 	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
 		return err
 	}
@@ -238,8 +250,8 @@ func (s *ConfigGeneratorService) ReconcileCurrentWithCallback(afterApply func() 
 	return result, nil
 }
 
-// ReconcileCurrentForScheduledRestart regenerates and applies the latest
-// database state before performing exactly one scheduled core restart.
+// Scheduled restarts retain the approved routing policy. They cannot accept
+// changes awaiting review in the management panel.
 func (s *ConfigGeneratorService) ReconcileCurrentForScheduledRestart(observedRestartGeneration uint64) (*model.ConfigGenerateResponse, error) {
 	if core, ok := s.singbox.(*SingboxService); ok && core != nil {
 		result, err := s.reconcileAppliedCoreConfig()

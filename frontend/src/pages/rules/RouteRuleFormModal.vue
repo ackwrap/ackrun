@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
         >
           {{
             translate(
-              "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。修改设备地址或启停规则时无需停止核心，保存仅更新草稿。",
+              "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。涉及设备范围、固定出口或直连白名单的变更需确认后应用。",
             )
           }}
         </p>

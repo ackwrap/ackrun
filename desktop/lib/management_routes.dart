@@ -200,6 +200,8 @@ enum ManagementRoute {
   deleteCollectionsById('DELETE', 'collections/:id'),
   putCollectionsByIdEnabled('PUT', 'collections/:id/enabled'),
   postCollectionsByIdTest('POST', 'collections/:id/test'),
+  getConfigReconcile('GET', 'config/reconcile'),
+  postConfigReconcile('POST', 'config/reconcile'),
   getConfigGenerate('GET', 'config/generate'),
   postConfigGenerate('POST', 'config/generate'),
   getConfigPreview('GET', 'config/preview'),

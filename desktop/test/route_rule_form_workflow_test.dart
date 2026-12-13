@@ -167,7 +167,7 @@ void main() {
         ]);
         await _enter(tester, values, GeoRuleFixture.customTag);
         await _tap(tester, save);
-        await _wait(tester, find.text('规则草稿已更新，尚未生效。'), 'verified GEO edit');
+        await _wait(tester, find.text('规则已更新，将自动应用。'), 'verified GEO edit');
         expect(fixture.rules[100]!['values'], [GeoRuleFixture.customTag]);
         expect(fixture.writes.last['body'], {
           'name': 'GeoSite 规则',
@@ -390,7 +390,7 @@ void main() {
         expect(fixture.rules[100]!['values'], createdValues);
         await _enter(tester, geo, GeoRuleFixture.siteTag);
         await _tap(tester, save);
-        await _wait(tester, find.text('规则草稿已更新，尚未生效。'), 'verified mixed edit');
+        await _wait(tester, find.text('规则已更新，将自动应用。'), 'verified mixed edit');
         await _until(tester, closed, 'mixed editor after update');
         final updatedValues = [
           'domain_suffix:$first',

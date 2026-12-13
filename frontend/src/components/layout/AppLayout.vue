@@ -36,7 +36,12 @@ import {
   registerNativeBackHandler,
   useNativeMobileVpn,
 } from "@/services/mobileBridge";
-import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
+import ConfigReconcileNotice from "./ConfigReconcileNotice.vue";
+import type {
+  ConfigReconcileState,
+  RuntimeResponse,
+  RuntimeStatus,
+} from "@/services/types";
 
 const { theme, currentTheme } = useAppearance();
 const collapsed = ref(false);
@@ -76,6 +81,7 @@ const dockLabels = [
 const moreTabActive = computed(
   () => !mobileTabs.some((tab) => tab.path === activePath.value),
 );
+const reconcileEvent = ref<ConfigReconcileState>();
 const reconcileError = ref("");
 const nativeVpn = useNativeMobileVpn((message) => {
   reconcileError.value = message;
@@ -162,9 +168,7 @@ const { connected } = useRealtimeSocket((event) => {
     return;
   }
   if (event.type !== "config.reconcile") return;
-  const data = event.data as { status?: string; error?: string };
-  if (data.status === "failed")
-    reconcileError.value = data.error || translate("配置自动应用失败");
+  reconcileEvent.value = event.data as ConfigReconcileState;
 });
 
 onMounted(() => {
@@ -415,6 +419,7 @@ onBeforeUnmount(() => {
           >
         </div>
       </header>
+      <ConfigReconcileNotice :connected="connected" :event="reconcileEvent" />
       <div ref="pageScroll" class="aw-page-scroll min-h-0 flex-1 overflow-auto">
         <div
           class="aw-page-content min-h-full px-4 py-5 sm:px-6 lg:h-full lg:px-7"

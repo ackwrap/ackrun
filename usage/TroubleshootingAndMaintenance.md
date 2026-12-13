@@ -10,7 +10,7 @@
 
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
-| **1. Rule or strategy edit did not change traffic** | Rule and strategy edits are saved as drafts | Open **[Config generation](ConfigurationAndMonitoring.md) → Save**, then **[Control Panel](ControlPanel.md) → Reload Configuration** |
+| **1. Routing changes have not taken effect** | Application failed or needs confirmation | Review the change notice, verify node bindings and DNS and retry. A stopped core uses the approved version on its next start. |
 | **2. Mode switches are locked (padlock icon)** | Core is currently running | Click `... → Stop Core`, change mode, then click **Start Core** |
 | **3. Chrome fails to load sites in TUN mode** | Local Network Access check blocks TUN/FakeIP requests | Open `chrome://flags/#local-network-access-check`, set to **Disabled**, and restart Chrome ([FakeIP QA](qa/fakeip.md)) |
 | **4. OpenWrt Docker containers cannot use proxy** | `dnsmasq` takeover disabled | Enable **Take over dnsmasq** in **[Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)** |

@@ -1051,7 +1051,7 @@
   "deleteSubscriptions": "Delete Subscriptions",
   "deleteSubscriptions2": "Delete Subscriptions?",
   "deleteSupportingEvidence": "Delete credential",
-  "deleteThisWillOnlyRemoveRules": "Delete \"{arg0}\"? This will only remove the rules from the draft and the current configuration will not be affected.",
+  "deleteThisWillOnlyRemoveRules": "Delete “{arg0}”? Changes will be validated and applied automatically.",
   "@deleteThisWillOnlyRemoveRules": {
     "placeholders": {
       "arg0": {
@@ -1169,7 +1169,7 @@
   "dnsGlobalSettingsSaved": "DNS global settings are saved.",
   "dnsManagement": "DNS",
   "dnsMode": "DNS Mode",
-  "dnsModeIndependentOfInbound": "DNS mode is independent of the TUN or Mixed inbound. Changing inbounds does not change it. Both modes retain explicit DNS rules, fixed device outbounds, and the proxy DNS final rule. A real IP does not imply a direct connection. After saving, regenerate and apply the configuration.",
+  "dnsModeIndependentOfInbound": "DNS mode is independent of TUN or Mixed inbound. Both modes retain explicit DNS rules, device exits and proxy DNS final. Changes are validated and applied automatically.",
   "dnsModeSaved": "DNS mode saved.",
   "dnsOrderOrFixedEntryHas": "The DNS order or fixed entry has been changed. Please refresh and try again.",
   "dnsOutstationCannotUseBlockOr": "A DNS outbound cannot use block or reject.",
@@ -1225,8 +1225,8 @@
   },
   "downloadingAndValidatingGeoDataWait": "Downloading and validating Geo data, please wait…",
   "downloadingFiles": "Downloading files…",
-  "draftRulesHaveBeenAddedAnd": "The draft rules have been added and have not yet entered into force.",
-  "draftRulesHaveBeenUpdatedAnd": "The draft rules have been updated and have not yet entered into force.",
+  "draftRulesHaveBeenAddedAnd": "Rule added. Changes will apply automatically.",
+  "draftRulesHaveBeenUpdatedAnd": "Rule updated. Changes will apply automatically.",
   "dualInbound": "TUN + Mixed",
   "due": "Expired",
   "due2": "Some expired",
@@ -1778,7 +1778,7 @@
     }
   },
   "importing": "Importing…",
-  "importsUpdateRulesByNameAdd": "Imports update the rules by name, add missing rules, and retain other existing rules. The share code does not contain nodes, groups or rules subscriptions. The import also updates the final policy, saves only as drafts, and does not reload configurations.",
+  "importsUpdateRulesByNameAdd": "Import merges rules by name, keeps other rules and updates the final policy. Share codes exclude nodes, groups and subscriptions. Changes are validated and applied automatically.",
   "inProgress": "In progress: {arg0}",
   "@inProgress": {
     "placeholders": {
@@ -2307,7 +2307,7 @@
   "notYetInspected": "Not yet inspected",
   "ntpServer": "NTP Server",
   "ntpSettingsNotValid": "NTP settings are not valid.",
-  "ntpSettingsSavedAndUsedNext": "The NTP settings are saved and are used next time the configuration is generated.",
+  "ntpSettingsSavedAndUsedNext": "NTP settings saved. Changes will apply automatically.",
   "ntpTimeSync": "NTP Time Sync",
   "numberOfLogsMustBeBetween": "The number of logs must be between 1 and 1,000.",
   "objective": "Destination",
@@ -2368,7 +2368,7 @@
   "operatorOrganization": "Operator / Organization",
   "optional": "Optional",
   "or": " or ",
-  "orderOfRulesHasBeenKept": "The order of the rules has been kept as a draft and has not yet entered into force.",
+  "orderOfRulesHasBeenKept": "Rule order saved. Changes will apply automatically.",
   "orderOfRulesOrFixedEntries": "The order of rules or fixed entries has been changed. Check the list.",
   "organisation": "Contains",
   "originalContents": "Original Contents",
@@ -2521,7 +2521,7 @@
   "proxyPort": "Proxy Port",
   "proxyRouteAndEquipmentRules": "Proxy route and equipment rules",
   "proxyStrategy": "Proxy (Strategy)",
-  "proxyStrategyHasBeenRetainedAs": "The proxy strategy has been retained as a draft and has not yet entered into force.",
+  "proxyStrategyHasBeenRetainedAs": "Proxy strategy saved. Changes will apply automatically.",
   "publicKeyFingerprints": "Public Key Fingerprints",
   "queries": "Searching…",
   "query": "Searching…",
@@ -2537,7 +2537,7 @@
   "quotedByDnsRules": "Quoted by DNS Rules",
   "quotedRulesHaveBeenCreatedAnd": "Quoted rules have been created and have not yet entered into force.",
   "quotingRulesAlreadyExist": "A rule already references this rule set.",
-  "quotingRulesAndProxyStrategiesHave": "Quoting rules and proxy strategies have been kept as drafts and have not yet entered into force.",
+  "quotingRulesAndProxyStrategiesHave": "Referenced rules and proxy strategy saved. Changes will apply automatically.",
   "randomGeneration": "Random Generation",
   "readBackendUpdateStatusFailed": "Could not load backend update status.",
   "readClipboardFailed": "Could not read the clipboard.",
@@ -2755,7 +2755,7 @@
     }
   },
   "ruleDeleteUnconfirmed": "Could not confirm that the rule was deleted. Refresh the list and try again.",
-  "ruleHasBeenDiscontinuedInDraft": "The rule has been discontinued in the draft and has not yet entered into force.",
+  "ruleHasBeenDiscontinuedInDraft": "Rule disabled. Changes will apply automatically.",
   "ruleImportCompletedNewUpdate": "Rule Import Completed: New {arg0}, Update {arg1}",
   "@ruleImportCompletedNewUpdate": {
     "placeholders": {
@@ -2804,10 +2804,10 @@
   "ruleSubscriptions": "Rule Subscriptions",
   "ruleSubscriptionsHaveBeenFullyUpdated": "Rule Subscriptions have been fully updated",
   "ruleSubscriptionsUpdated": "Rule Subscriptions Updated",
-  "rulesAndProxyStrategiesHaveBeen": "Rules and proxy strategies have been kept as drafts and have not yet entered into force.",
-  "rulesHaveBeenActivatedInDrafts": "Rules have been activated in drafts and have not yet entered into force.",
+  "rulesAndProxyStrategiesHaveBeen": "Rules and proxy strategies saved. Changes will apply automatically.",
+  "rulesHaveBeenActivatedInDrafts": "Rule enabled. Changes will apply automatically.",
   "rulesHaveBeenChangedOrCannot": "Rules have been changed or cannot be changed. Closes the dialogue box, if any, and updates the list.",
-  "rulesHaveBeenDeletedFromDraft": "The rules have been deleted from the draft and the current configuration remains unchanged.",
+  "rulesHaveBeenDeletedFromDraft": "Rule removed. Changes will apply automatically.",
   "rulesSharingFailedTryAgain": "Rules sharing failed, please try again.",
   "runEmbeddedCoreOnStartup": "Run embedded core on startup",
   "runTime": "Service uptime",
@@ -2888,7 +2888,7 @@
   "saving3": "Saving…",
   "savingAndChecking": "Saving and checking…",
   "savingDnsSorting": "Saving DNS Sorting",
-  "savingDraftRules": "Saving draft rules",
+  "savingDraftRules": "Saving rule",
   "savingGeneratedConfiguration": "Saving generated configuration…",
   "savingSorting": "Saving Sorting",
   "savingSubscriptions": "Saving subscriptions…",
@@ -3906,8 +3906,18 @@
   "networkCheckupVerdictIncomplete": "Could not complete full checkup; try again",
   "quickRuleProxyDraft": "Proxy rules are saved disabled. Bind a policy in Routing Rules before enabling.",
   "quickRuleProxySaved": "Proxy draft saved. Bind a policy in Routing Rules before enabling.",
-  "quickRuleApplyFailed": "Rule saved, but applying failed: {reason}",
-  "@quickRuleApplyFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "configPending": "Configuration changes awaiting approval",
+  "configAutoFailed": "Could not apply configuration. Check rules, nodes and DNS.",
+  "configReview": "Review",
+  "configReviewTitle": "Apply configuration changes?",
+  "configReplaceUnmanaged": "This will replace a configuration without a verifiable managed record.",
+  "configProtectionPool": "The FakeIP pool covered by leak protection will change.",
+  "configReviewCounts": "Device sources added {added}, removed {removed}, fixed exits changed {exits}, direct allowlists changed {allowLists}.",
+  "@configReviewCounts": {"placeholders": {"added": {"type": "String"}, "removed": {"type": "String"}, "exits": {"type": "String"}, "allowLists": {"type": "String"}}},
+  "configReviewHint": "Removed sources lose their fixed exits and associated protection. Confirm to apply all changes. A stopped core will use them on its next start.",
+  "confirmProtectionInterfaces": "Excluding interfaces changes device leak protection. Confirm before saving.",
+  "quickRuleSavedAuto": "Rule “{name}” saved. Changes will apply automatically.",
+  "@quickRuleSavedAuto": {"placeholders": {"name": {"type": "String"}}},
   "quickRuleRetryApply": "Retry applying",
   "trafficInsights": "Traffic Insights",
   "trafficInsightsDimDomain": "Domain",
@@ -3942,8 +3952,6 @@
   "quickRuleTypeIpCidr": "Target IP / CIDR",
   "quickRuleTypeProcessName": "Process Name",
   "quickRuleTargetAction": "Target Action",
-  "quickRuleApplyNowRunning": "Generate and reload configuration after saving",
-  "quickRuleApplyNowStopped": "Generate and write config immediately",
   "quickRuleSaveAndApply": "Save & Apply",
   "quickRuleSaveOnly": "Save Rule Only",
   "quickRuleCurrentEvidence": "Current: {outbound} · {rule}",
@@ -3951,24 +3959,6 @@
     "placeholders": {
       "outbound": { "type": "String" },
       "rule": { "type": "String" }
-    }
-  },
-  "quickRuleSavedReloaded": "Rule \"{name}\" saved and configuration reloaded.",
-  "@quickRuleSavedReloaded": {
-    "placeholders": {
-      "name": { "type": "String" }
-    }
-  },
-  "quickRuleSavedApplied": "Rule \"{name}\" saved and written to config.",
-  "@quickRuleSavedApplied": {
-    "placeholders": {
-      "name": { "type": "String" }
-    }
-  },
-  "quickRuleSavedDraft": "Rule \"{name}\" saved as draft.",
-  "@quickRuleSavedDraft": {
-    "placeholders": {
-      "name": { "type": "String" }
     }
   },
   "quickRuleEnterName": "Please enter a rule name.",
@@ -3979,7 +3969,7 @@
   "mcpAccessControl": "Routine Control",
   "mcpAccessFull": "Full Management",
   "mcpAccessReadOnlyHint": "Allows status queries and ackrun_diagnose only; blocks all mutations.",
-  "mcpAccessControlHint": "Allows core actions, node switching, and rule drafts; hides deletion and credential export.",
+  "mcpAccessControlHint": "Allow core actions, node switching and automatic rule changes. Hide subscription deletion and credential export.",
   "mcpAccessFullHint": "Exposes all MCP management and export tools.",
   "mcpToolProfileLabel": "Tool Profile",
   "mcpProfileCompact": "Compact High-Cohesion",

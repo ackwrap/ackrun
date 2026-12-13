@@ -590,6 +590,63 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
   VoidCallback _noteModeConflictFor(Object? owner) =>
       () => session.noteModeChangeConflict(owner);
 
+  bool _reviewingConfig = false;
+  Future<void> _reviewConfiguration(Map<String, dynamic> review) async {
+    if (_reviewingConfig) return;
+    final session = widget.session;
+    final identity = session.connectionIdentity;
+    _reviewingConfig = true;
+    try {
+      if (review['status'] == 'confirmation_required') {
+        final diff = review['changes'];
+        if (diff is! Map || review['revision'] is! String) return;
+        final message = [
+          if (diff['unmanaged'] == true) strings.configReplaceUnmanaged,
+          if (diff['protection'] == true) strings.configProtectionPool,
+          strings.configReviewCounts(
+            '${diff['added'] ?? 0}',
+            '${diff['removed'] ?? 0}',
+            '${diff['exits'] ?? 0}',
+            '${diff['allow_lists'] ?? 0}',
+          ),
+          strings.configReviewHint,
+        ].join('\n');
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(strings.configReviewTitle),
+            scrollable: true,
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(strings.apply),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted || !identical(widget.session, session)) {
+          return;
+        }
+      }
+      await session.resolveConfig(review);
+    } catch (_) {
+      if (mounted && identical(identity, widget.session.connectionIdentity)) {
+        AckwrapToastHost.show(
+          context,
+          strings.operationNotCompleteRefreshAndTry,
+          kind: AckwrapToastKind.error,
+        );
+      }
+    } finally {
+      _reviewingConfig = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
@@ -742,6 +799,25 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                               ? () => session.goTo(DesktopPage.overview)
                               : null,
                         ),
+                        if (session.reconcile case final review?
+                            when session.isOnline &&
+                                (review['status'] == 'confirmation_required' ||
+                                    review['status'] == 'failed'))
+                          Padding(
+                            padding: insets.copyWith(top: 0, bottom: 6),
+                            child: AckwrapNotice(
+                              message: review['error'] == 'missing_nodes'
+                                  ? strings.enableNodeFirst
+                                  : review['status'] == 'failed'
+                                  ? strings.configAutoFailed
+                                  : strings.configPending,
+                              isError: review['status'] == 'failed',
+                              actionLabel: review['status'] == 'failed'
+                                  ? strings.quickRuleRetryApply
+                                  : strings.configReview,
+                              onAction: () => _reviewConfiguration(review),
+                            ),
+                          ),
                         if (widget.notice case final notice?)
                           Padding(
                             padding: insets.copyWith(

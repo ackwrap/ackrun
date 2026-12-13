@@ -175,6 +175,7 @@ func New(options Options) (*Application, error) {
 		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
 	}
 	subscriptionSvc.SetConfigReconciler(reconcileSvc)
+	routeRuleSvc.SetConfigReconciler(reconcileSvc)
 
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()

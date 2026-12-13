@@ -163,7 +163,7 @@ flowchart LR
     I --> K[Custom sing-box runtime]
 ```
 
-Parsing, filtering, synchronization, persistence, config generation, validation, and runtime control all happen in the Go service. REST triggers actions; WebSocket events report progress and final state. Rule and strategy changes stay as database drafts until you regenerate, save, and reload a configuration.
+Parsing, filtering, synchronization, persistence, config generation, validation, and runtime control all happen in the Go service. REST triggers actions; WebSocket events report progress and final state. Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, direct allowlists or protection scope require confirmation. A stopped core stays stopped and uses the approved configuration on its next start.
 
 ### Stack
 

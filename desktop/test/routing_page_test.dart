@@ -79,7 +79,7 @@ void main() {
     expect(preview.data, contains('"invert": true'));
     expect(RegExp('192.0.2.0/24').allMatches(preview.data!).length, 1);
     await _tap(tester, find.text('保存规则'));
-    expect(find.text('规则草稿已添加，尚未生效。'), findsOneWidget);
+    expect(find.text('规则已添加，将自动应用。'), findsOneWidget);
     expect(find.text('Sample range'), findsOneWidget);
     expect(backend.writes.single.body, {
       'name': 'Sample range',
@@ -123,7 +123,7 @@ void main() {
     expect(backend.writes.length, 3);
     await _tap(tester, _key('routing-delete:2'));
     await _tap(tester, find.text('确认删除'));
-    expect(find.text('规则已从草稿中删除，当前配置未改变。'), findsOneWidget);
+    expect(find.text('规则已删除，将自动应用。'), findsOneWidget);
     expect(find.text('Renamed range'), findsNothing);
     expect(backend.writes.map((write) => write.method), [
       'POST',
@@ -304,7 +304,7 @@ void main() {
     await _tap(tester, find.text('保存规则'));
     expect(find.text('Kept edit'), findsOneWidget);
     expect(find.text('编辑路由规则'), findsNothing);
-    expect(find.text('规则草稿已更新，尚未生效。'), findsOneWidget);
+    expect(find.text('规则已更新，将自动应用。'), findsOneWidget);
 
     backend.readError = const ApiException(raw);
     await _tap(tester, find.text('刷新'));
@@ -348,7 +348,7 @@ void main() {
     pending.complete();
     await tester.pumpAndSettle();
     expect(backend.reads, 3);
-    expect(find.text('已在草稿中停用规则，尚未生效。'), findsOneWidget);
+    expect(find.text('规则已停用，将自动应用。'), findsOneWidget);
   });
 
   testWidgets('dismisses an open draft when the connection is replaced', (

@@ -289,7 +289,7 @@ async function saveGlobal(section: "global" | "mode") {
     Object.assign(global.value, modeFields(payload));
     if (!payload.fakeip_enabled) global.value.reverse_mapping = true;
     saved.value = payload;
-    show(translate("DNS 设置已保存，重新生成并应用配置后生效"));
+    show(translate("DNS 设置已保存，将自动应用"));
     await load();
   } catch (e: any) {
     show(translate("保存失败: {0}", e.message), "error");

@@ -17,7 +17,8 @@ type TrafficBypassRule struct {
 }
 
 type TrafficBypassSettings struct {
-	Rules []TrafficBypassRule `json:"rules"`
+	ConfirmDeviceProtection bool                `json:"confirm_device_protection,omitempty"`
+	Rules                   []TrafficBypassRule `json:"rules"`
 }
 
 type LogSettings struct {

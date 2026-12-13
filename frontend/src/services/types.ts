@@ -227,6 +227,7 @@ export interface TrafficBypassRule {
 }
 
 export interface TrafficBypassSettings {
+  confirm_device_protection?: boolean;
   rules: TrafficBypassRule[];
 }
 
@@ -349,7 +350,23 @@ export interface GeneralSettings {
   geo_source: GeoSource;
 }
 
-export type GeneralSettingsUpdate = Partial<
+export interface ConfigReconcileState {
+  status: "started" | "idle" | "succeeded" | "failed" | "confirmation_required";
+  revision?: string;
+  stopped?: boolean;
+  error?: string;
+  changes?: {
+    added: number;
+    removed: number;
+    exits: number;
+    allow_lists: number;
+    protection: boolean;
+    unmanaged: boolean;
+  };
+}
+export type GeneralSettingsUpdate = {
+  confirm_device_protection?: boolean;
+} & Partial<
   Pick<
     GeneralSettings,
     | "auto_start_core"

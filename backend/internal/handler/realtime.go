@@ -15,9 +15,10 @@ var upgrader = websocket.Upgrader{
 }
 
 type RealtimeHandler struct {
-	svc     *service.RealtimeService
-	runtime *service.RuntimeService
-	config  *service.ConfigService
+	reconciler *service.ConfigReconcileService
+	svc        *service.RealtimeService
+	runtime    *service.RuntimeService
+	config     *service.ConfigService
 }
 
 func NewRealtimeHandler(
@@ -30,6 +31,10 @@ func NewRealtimeHandler(
 		runtime: rt,
 		config:  cfg,
 	}
+}
+
+func (h *RealtimeHandler) SetConfigReconciler(reconciler *service.ConfigReconcileService) {
+	h.reconciler = reconciler
 }
 
 func (h *RealtimeHandler) HandleWS(c *gin.Context) {
@@ -68,6 +73,9 @@ func (h *RealtimeHandler) initialState() []model.WSEvent {
 		events = append(events, model.WSEvent{
 			Type: "core.status", Time: 0, Data: map[string]any{"status": runtimeStatus, "pid": 0},
 		})
+	}
+	if h.reconciler != nil {
+		events = append(events, model.WSEvent{Type: "config.reconcile", Data: h.reconciler.State()})
 	}
 	return events
 }

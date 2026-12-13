@@ -128,12 +128,38 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
           _fail(strings.stopCoreBeforeSavingInterfaceFor);
           return;
         }
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(strings.configReviewTitle),
+            content: Text(strings.confirmProtectionInterfaces),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(strings.apply),
+              ),
+            ],
+          ),
+        );
+        if (!mounted ||
+            ok != true ||
+            widget.api != api ||
+            !widget.coreStopped) {
+          return;
+        }
       }
 
       var accepted = false;
       try {
         attempted = true;
-        await api.setTrafficBypassRules(intended);
+        await api.setTrafficBypassRules(
+          intended,
+          confirmProtection: changesInterfaces,
+        );
         accepted = true;
       } catch (_) {
         // A backend failure may follow a partial save. Verify, never retry

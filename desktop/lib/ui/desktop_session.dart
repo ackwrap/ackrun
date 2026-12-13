@@ -124,6 +124,42 @@ class DesktopSession extends ChangeNotifier {
   bool get supportsManagedService => createManagedApi != null;
   bool get usesManagedService =>
       supportsManagedService && _connection?.endpoint == null;
+  Map<String, dynamic>? get reconcile => _connection?.reconcile;
+
+  Future<void> resolveConfig(Map<String, dynamic> review) async {
+    final connection = _connection;
+    final send = workspaceRequest;
+    if (connection == null ||
+        send == null ||
+        !identical(connection.reconcile, review)) {
+      return;
+    }
+    const path = ['config', 'reconcile'];
+    try {
+      final reply = await send(
+        'POST',
+        path,
+        body: {'revision': review['revision'] ?? ''},
+      );
+      if (_current(connection) &&
+          identical(connection.reconcile, review) &&
+          reply is Map<String, dynamic>) {
+        connection.reconcile = reply;
+        notifyListeners();
+      }
+    } catch (_) {
+      if (!_current(connection)) return;
+      final current = await send('GET', path);
+      if (_current(connection) &&
+          identical(connection.reconcile, review) &&
+          current is Map<String, dynamic>) {
+        connection.reconcile = current;
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
   Object? get connectionIdentity => _connection;
   ConnectionStatus get status =>
       _connection?.status ?? ConnectionStatus.offline;
@@ -1181,6 +1217,16 @@ class DesktopSession extends ChangeNotifier {
 
     if (event.runtimeStatus != null) _workspaceUpdates.add(event);
     switch (event.type) {
+      case 'config.reconcile':
+        connection.reconcile = event.reconcile;
+        if (event.reconcile?['status'] == 'succeeded') {
+          _debounceReads(connection, [
+            _Read.runtime,
+            _Read.config,
+            if (_showsGroups) _Read.groups,
+          ]);
+        }
+        notifyListeners();
       case 'node.traceroute':
         _workspaceUpdates.add(event);
       case 'route_rule_subscription.sync':
@@ -1419,6 +1465,7 @@ class _Connection {
 
   final Uri? endpoint;
   final DesktopApi api;
+  Map<String, dynamic>? reconcile;
   late final WorkspaceRequest? workspaceRequest = switch (api as Object) {
     WorkspaceTransport(:final workspaceRequest) => workspaceRequest,
     _ => null,

@@ -58,7 +58,7 @@ Click **`+ Custom rules`** (or **`+ GEO Rules`**) to open the editor with a live
 
 1. Prerequisites: **Linux/OpenWrt + TUN/TUN+Mixed + Rule mode + DNS management** (maximum 128 device addresses; MAC binding requires **Persistent Device Anti-Leak** under [Settings → Network & Firewall](Settings.md#2-network--firewall-network-openwrt-transparent-proxy)).
 2. Click **`+ Device Rule`**, enter the MAC or IP/CIDR, optionally add up to 256 domains to the **Direct Domain Allowlist**, and bind **1 fixed manual proxy node** (device DNS automatically follows that node).
-3. Save, generate and save in [Config Generation](ConfigurationAndMonitoring.md), and click **Reload Configuration** on the Dashboard.
+3. Save the rule. Choose **Review changes**, check the affected sources and confirm. The previous configuration stays in use until approval.
 
 ---
 

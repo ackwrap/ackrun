@@ -164,6 +164,10 @@ func (p *Paths) ActiveConfigMarkerPath() string {
 	return filepath.Join(p.ConfigDir, activeConfigMarkerName)
 }
 
+func (p *Paths) ConfigReconcilePath() string {
+	return filepath.Join(p.DataDir, ".config-reconcile")
+}
+
 func (p *Paths) AppliedCoreConfigPath() string {
 	return filepath.Join(p.DataDir, ".applied-core-config")
 }

@@ -19,7 +19,7 @@
 | **[3. Subscriptions & Node List](SubscriptionsAndNodes.md)** | Remote sync, 4 local import formats, 15 supported protocols, Go regex filters, TCPing vs. core latency, traceroute, and exit IP diagnostics | `Subscriptions` + `Nodes` |
 | **[4. Node Groups & Proxy Strategies](StrategyGroups.md)** | Built-in `DIRECT` group, Smart Quick Setup, manual vs. dynamic regex groups, `selector` vs. `urltest`, and rule-bound strategies | `Node Groups` + Strategies |
 | **[5. Routing Rules & DNS](RulesAndDns.md)** | Geo lookups, rule precedence, 10 match types, WebUI-only Device Rules, rule subscriptions, FakeIP vs. Real IP, and 14-suffix presets | `Routing rules` + `DNS` |
-| **[6. Configuration Generation & Logs](ConfigurationAndMonitoring.md)** | Generator parameters, 9 module cards, embedded validation and rollback, Draft → Save → Reload loop, Core & App logs | `Config generation` + `Logs` |
+| **[6. Configuration Generation & Logs](ConfigurationAndMonitoring.md)** | Generator parameters, 9 module cards, embedded validation and rollback, manual file selection and automatic application, Core & App logs | `Config generation` + `Logs` |
 | **[7. Settings (All 6 Tabs)](Settings.md)** | Language, connectivity probes, GeoIP, NTP clock sync, OpenWrt `dnsmasq` takeover and anti-leak, exclusions, Clash API, updates, and MCP | `Settings` |
 | **[8. Advanced Tools & Platform Differences](AdvancedTools.md)** | Dedicated Node Inbounds, AckTier mesh, SSH workbench, 3-step 7-protocol `sing-box` server deployment, and WebUI vs. Desktop matrix | `Advanced` + Comparison |
 | **[9. Troubleshooting & Recovery](TroubleshootingAndMaintenance.md)** | 12 common issue resolutions, `network-repair` commands, daily automated backups, and migration checklist | FAQ & Maintenance |
@@ -47,13 +47,11 @@ flowchart LR
 
 ---
 
-## Core Mechanism: Drafts vs. Automatic Reconciliation
+## Automatic application and review
 
-To prevent incomplete edits from interrupting active network connectivity, Ackwrap handles changes in two categories:
+Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, direct allowlists or protection scope require confirmation. A stopped core stays stopped and uses the approved configuration on its next start.
 
-1. **Routing rules and proxy strategy edits are saved as drafts**: Adding, reordering, or editing rules under **Routing rules** does **not** alter the running core immediately. Open **[Config generation](ConfigurationAndMonitoring.md) → Save the current generation**, then click **[Control Panel](ControlPanel.md) → Reload Configuration** to activate them.
-2. **Settings, node toggles, node groups, and DNS edits trigger automatic reconciliation (~1.2s debounce)**: Ackwrap automatically updates the applied runtime snapshot using your *last published routing policy*, ensuring unpublished rule drafts are never applied prematurely.
-3. **Validation and rollback guard**: Every generated, applied, or reloaded configuration is pre-validated by the embedded `sing-box` core before replacing active files or restarting.
+The service batches edits for about 1.2 seconds. It hot-reloads eligible routing and DNS changes. Structural changes may restart the core and interrupt connections. The previous configuration stays in use during review. A later edit invalidates the earlier approval. If application fails, check node bindings and DNS, then retry. Manual configuration previews and saved files remain available separately.
 
 ---
 

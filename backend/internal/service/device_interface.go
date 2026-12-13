@@ -66,6 +66,15 @@ func (svc *SettingsService) saveTrafficBypassSettings(settings *model.TrafficByp
 		}
 	}
 	if !unchanged {
+		if !settings.ConfirmDeviceProtection {
+			general, err := svc.store.GetGeneralSettings()
+			if err != nil {
+				return err
+			}
+			if general.DeviceProtectionEnabled {
+				return fmt.Errorf("%w: confirm device protection interface changes", ErrTrafficBypassSettingsInvalid)
+			}
+		}
 		if err := core.syncExcludedInterfaceProtection(common); err != nil {
 			return err
 		}

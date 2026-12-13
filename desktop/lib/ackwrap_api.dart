@@ -192,6 +192,7 @@ class RealtimeEvent {
     required this.type,
     this.log,
     this.trace,
+    this.reconcile,
     this.subscriptionStatus,
     this.runtimeStatus,
     this.geoSync,
@@ -201,6 +202,7 @@ class RealtimeEvent {
   final String type;
   final LogEntry? log;
   final NodeTraceEvent? trace;
+  final Map<String, dynamic>? reconcile;
   final String? subscriptionStatus;
   final String? runtimeStatus;
   final ({int id, String status, double progress})? geoSync;
@@ -1845,6 +1847,13 @@ class AckwrapApi
   RealtimeEvent? _parseEvent(Object? data) {
     if (data case {'type': final String type}) {
       return switch (type) {
+        'config.reconcile' => switch (data['data']) {
+          final Map<String, dynamic> state => RealtimeEvent(
+            type: type,
+            reconcile: state,
+          ),
+          _ => null,
+        },
         'runtime.status' || 'core.status' => RealtimeEvent(
           type: type,
           runtimeStatus: switch (data['data']) {

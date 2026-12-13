@@ -3,6 +3,7 @@ import { translate } from "@/services/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import { Plus, ShieldOff, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
+import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
 import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { api } from "@/services/api";
@@ -97,6 +98,7 @@ async function load() {
   loadError.value = "";
   try {
     const result = await api.getTrafficBypassSettings();
+    previousInterfaces = interfaceSet(result.rules);
     rules.value = result.rules.map((rule) => ({ ...rule }));
     return true;
   } catch (error: any) {
@@ -141,11 +143,30 @@ function removeRule(index: number) {
   rules.value.splice(index, 1);
 }
 
-async function save() {
+const confirmInterfaces = ref(false);
+let previousInterfaces = "";
+function interfaceSet(items: TrafficBypassRule[]) {
+  return JSON.stringify(
+    items
+      .filter((item) => item.type === "interface")
+      .map((item) => item.value)
+      .sort(),
+  );
+}
+async function save(confirmed = false) {
+  confirmInterfaces.value = false;
+  if (!confirmed && previousInterfaces !== interfaceSet(rules.value)) {
+    confirmInterfaces.value = true;
+    return;
+  }
+
   if (!canEdit.value) return;
   saving.value = true;
   try {
-    await api.setTrafficBypassSettings({ rules: rules.value });
+    await api.setTrafficBypassSettings({
+      rules: rules.value,
+      confirm_device_protection: confirmed,
+    });
     if (await load()) {
       emit("notify", translate("流量排除设置已保存，配置将自动更新"));
     } else {
@@ -315,9 +336,13 @@ onMounted(() => {
     </div>
 
     <div class="mt-4 flex justify-end">
-      <Button size="sm" :loading="saving" :disabled="!canEdit" @click="save">{{
-        translate("保存流量排除设置")
-      }}</Button>
+      <Button
+        size="sm"
+        :loading="saving"
+        :disabled="!canEdit"
+        @click="save()"
+        >{{ translate("保存流量排除设置") }}</Button
+      >
     </div>
 
     <Modal
@@ -372,4 +397,12 @@ onMounted(() => {
       </template>
     </Modal>
   </section>
+  <ConfirmDialog
+    :open="confirmInterfaces"
+    :title="translate('确认修改排除接口')"
+    :message="translate('排除接口会改变设备防泄漏覆盖范围，请确认后保存。')"
+    danger
+    @cancel="confirmInterfaces = false"
+    @confirm="save(true)"
+  />
 </template>

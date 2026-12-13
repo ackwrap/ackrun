@@ -46,7 +46,7 @@ const accessModes: Array<{
   {
     value: "control",
     label: "日常控制",
-    hint: "允许开关核心、切节点与改草稿规则，屏蔽删订阅与导出密钥",
+    hint: "允许开关核心、切节点与修改规则并自动应用，屏蔽删订阅与导出密钥",
   },
   {
     value: "full",

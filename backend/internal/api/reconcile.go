@@ -39,11 +39,17 @@ func shouldReconcileRequest(method, path string) bool {
 	if method == http.MethodGet || strings.HasPrefix(path, "/api/v1/config/") || strings.HasPrefix(path, "/api/v1/core/") || strings.HasPrefix(path, "/api/v1/runtime/") {
 		return false
 	}
-	// Rule and strategy edits are drafts in the database until explicit config generation.
-	for _, prefix := range []string{"/api/v1/rules", "/api/v1/collections"} {
-		if path == prefix || strings.HasPrefix(path, prefix+"/") {
-			return false
-		}
+	if path == "/api/v1/rules" || strings.HasPrefix(path, "/api/v1/rules/") {
+		return !strings.HasSuffix(path, "/sync")
+	}
+	if path == "/api/v1/collections" || strings.HasPrefix(path, "/api/v1/collections/") {
+		return !strings.HasSuffix(path, "/test")
+	}
+	// These transactions publish their own settings. In particular, changing
+	// the guard alone must never accept outstanding database edits.
+	switch path {
+	case "/api/v1/settings/general", "/api/v1/settings/mixed-inbound", "/api/v1/settings/experimental":
+		return false
 	}
 	if path == "/api/v1/nodes/flag" || path == "/api/v1/nodes/flags" || path == "/api/v1/nodes/import/preview" {
 		return false

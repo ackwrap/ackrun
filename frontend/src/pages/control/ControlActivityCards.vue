@@ -819,7 +819,6 @@ onBeforeUnmount(() => {
     />
     <ControlQuickRuleModal
       :open="quickRuleOpen"
-      :is-running="isRunning"
       :candidate="quickRuleCandidate"
       @close="quickRuleOpen = false"
       @applied="

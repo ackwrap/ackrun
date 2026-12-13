@@ -1,4 +1,51 @@
 const english: Record<string, string> = {
+  "缺少可用节点，请添加或启用节点后重试": "Add or enable a node, then retry",
+  "当前配置没有可核对的受管记录，应用将替换现有配置。":
+    "This configuration has no verifiable managed record. Applying will replace it.",
+  "新增 {0} 个设备来源。": "Adding {0} device sources.",
+  "移除 {0} 个设备来源，这些来源将失去原有的固定出口和对应保护。":
+    "Removing {0} device sources and their fixed exits and associated protection.",
+  "{0} 个设备来源将更换固定出口。":
+    "Changing fixed exits for {0} device sources.",
+  "{0} 个设备来源的直连白名单将改变。":
+    "Changing direct allowlists for {0} device sources.",
+  "防泄漏使用的 FakeIP 地址池将改变。":
+    "Changing the FakeIP pool covered by leak protection.",
+  "确认后应用本次全部变更，核心已停止时将在下次启动生效。":
+    "Confirm to apply all changes. A stopped core will use them on its next start.",
+  "提交未完成，请核对最新配置后重试":
+    "Review the latest configuration and try again",
+  "配置变更待确认，尚未应用": "Changes awaiting approval",
+  "配置未能自动应用，请检查规则、节点和 DNS":
+    "Unable to apply configuration. Check rules, nodes and DNS.",
+  查看变更: "Review changes",
+  确认应用配置变更: "Apply configuration changes?",
+  确认应用: "Confirm and apply",
+  稍后处理: "Later",
+  确认修改排除接口: "Change excluded interfaces?",
+  "排除接口会改变设备防泄漏覆盖范围，请确认后保存。":
+    "Excluding interfaces changes the scope of device leak protection. Confirm before saving.",
+  "规则「{0}」已保存，将自动应用":
+    "Rule “{0}” saved. Changes will apply automatically.",
+  "设备规则已保存，请核对固定出口。变更需确认后应用。":
+    "Device rule saved. Verify the fixed exit and confirm changes to apply.",
+  "规则已更新，将自动应用": "Rule updated. Changes will apply automatically.",
+  "规则已添加，将自动应用": "Rule added. Changes will apply automatically.",
+  "最终策略已更新，将自动应用":
+    "Final strategy updated. Changes will apply automatically.",
+  "规则与代理策略已保存，将自动应用":
+    "Rule and proxy strategy saved. Changes will apply automatically.",
+  "代理策略已保存，将自动应用":
+    "Proxy strategy saved. Changes will apply automatically.",
+  "规则已删除，将自动应用": "Rule removed. Changes will apply automatically.",
+  "DNS 设置已保存，将自动应用":
+    "DNS settings saved. Changes will apply automatically.",
+  "NTP 设置已保存，将自动应用":
+    "NTP settings saved. Changes will apply automatically.",
+  "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后将自动校验并应用。":
+    "DNS mode and inbound mode are independent. Both DNS modes keep DNS rules, fixed exits and the proxy DNS final. Real IP does not imply direct routing. Changes are validated and applied automatically.",
+  "设备规则需要 OpenWrt 的 TUN（或 TUN + Mixed）和 DNS 管理。 MAC 绑定须开启设备常驻防泄漏才能启动核心。涉及设备范围、固定出口或直连白名单的变更需确认后应用。":
+    "Device rules require OpenWrt TUN and managed DNS. MAC bindings require persistent leak protection. Confirm changes to device coverage, fixed exits or direct allowlists before applying.",
   打开策略组面板: "Open Policy Group Panel",
   策略组分类: "Policy group category",
   节点组: "Node Groups",

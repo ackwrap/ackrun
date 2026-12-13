@@ -18,12 +18,15 @@ type fakeConfigGenerator struct {
 	applied       chan struct{}
 }
 
-func (fake *fakeConfigGenerator) ReconcileCurrent() (*model.ConfigGenerateResponse, error) {
+func (fake *fakeConfigGenerator) publishChanges(_ bool, _ string, _ *ConfigReconcileState) (*model.ActionResponse, error) {
 	fake.mu.Lock()
 	fake.generateCalls++
 	if fake.generateErr != nil || fake.result == nil || !fake.result.Valid {
 		defer fake.mu.Unlock()
-		return fake.result, fake.generateErr
+		if fake.generateErr != nil {
+			return nil, fake.generateErr
+		}
+		return nil, errors.New("invalid configuration")
 	}
 	fake.applyCalls++
 	fake.mu.Unlock()
@@ -31,7 +34,7 @@ func (fake *fakeConfigGenerator) ReconcileCurrent() (*model.ConfigGenerateRespon
 	case fake.applied <- struct{}{}:
 	default:
 	}
-	return fake.result, nil
+	return &model.ActionResponse{Success: true}, nil
 }
 
 func TestConfigReconcileDebouncesTriggers(t *testing.T) {

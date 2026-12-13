@@ -82,7 +82,7 @@ async function saveNTP() {
       interval: ntpInterval.value,
       detour: ntpDetour.value,
     });
-    notify(translate("NTP 设置已保存（下次生成配置时生效）"));
+    notify(translate("NTP 设置已保存，将自动应用"));
   } catch (e: any) {
     notify(translate("保存失败: {0}", e.message), "error");
   }

@@ -28,8 +28,19 @@ func (svc *SingboxService) PreserveSelectedCoreConfig() error {
 	configFileMu.Lock()
 	defer configFileMu.Unlock()
 	applied, err := readAppliedCoreConfig(svc.paths)
-	if err != nil || applied != nil {
+	if err != nil {
 		return err
+	}
+	if applied != nil {
+		if applied.Manifest == nil {
+			if err := svc.adoptLegacyProtectedConfig(applied); err != nil {
+				return err
+			}
+			if applied.Manifest != nil {
+				return writeAppliedCoreConfig(svc.paths, applied)
+			}
+		}
+		return nil
 	}
 	if err := svc.recoverySnapshotRequired(); err != nil {
 		return err
@@ -39,6 +50,19 @@ func (svc *SingboxService) PreserveSelectedCoreConfig() error {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	// A managed file saved before its first approval is only a candidate.
+	// A legacy file has no manifest and still goes through exact verification.
+	if selected.Manifest != nil && len(selected.Manifest.Sources) > 0 {
+		return ErrConfigConfirmation
+	}
+	// Capture the verified legacy binding before the first editor write,
+	// including upgrades where the core is intentionally stopped.
+	if err := svc.adoptLegacyProtectedConfig(selected); err != nil {
+		if saveErr := writeAppliedCoreConfig(svc.paths, selected); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
 		return err
 	}
 	return writeAppliedCoreConfig(svc.paths, selected)
@@ -53,6 +77,9 @@ func (svc *SingboxService) prepareCoreLaunch(explicit bool) (*coreLaunchConfig, 
 	if explicit || (err == nil && applied == nil) {
 		var selected *coreConfigSnapshot
 		selected, err = svc.readSelectedCoreConfig()
+		if err == nil && !explicit && selected.Manifest != nil && len(selected.Manifest.Sources) > 0 {
+			err = ErrConfigConfirmation
+		}
 		if err == nil && (applied == nil || applied.BaseDigest != selected.BaseDigest) {
 			applied = selected
 		}
