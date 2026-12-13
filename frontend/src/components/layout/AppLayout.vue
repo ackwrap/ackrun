@@ -353,17 +353,17 @@ onBeforeUnmount(() => {
               id="theme-options"
               role="group"
               :aria-label="translate('主题')"
-              class="absolute right-0 top-full z-20 mt-2 flex max-h-[60dvh] w-36 flex-col gap-1 overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-card)]"
+              class="absolute right-0 top-full z-20 mt-0.5 flex max-h-[60dvh] w-max min-w-28 max-w-48 flex-col overflow-y-auto rounded-[8px] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-card)] lg:min-w-24"
             >
               <button
                 v-for="item in themes"
                 :key="item.id"
                 type="button"
-                class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-sm lg:min-h-9"
+                class="flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-xs! hover:bg-[var(--bg-hover)] lg:min-h-7"
                 :class="
                   theme === item.id
-                    ? 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'
-                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    ? 'text-[var(--color-primary)]'
+                    : 'text-[var(--text-primary)]'
                 "
                 :aria-pressed="theme === item.id"
                 @click="
@@ -371,12 +371,12 @@ onBeforeUnmount(() => {
                   closeThemeMenu();
                 "
               >
-                <component :is="item.icon" :size="16" aria-hidden="true" />
+                <component :is="item.icon" :size="13" aria-hidden="true" />
                 {{ translate(item.label) }}
                 <Check
                   v-if="theme === item.id"
                   class="ml-auto"
-                  :size="16"
+                  :size="13"
                   aria-hidden="true"
                 />
               </button>
