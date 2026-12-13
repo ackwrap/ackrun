@@ -143,13 +143,16 @@ func (vpn nativeVPN) MobileNetworks() ([]service.MobileNetwork, error) {
 }
 
 func (vpn nativeVPN) Open(settings service.MobileTunnelSettings) (int, error) {
-	data, err := json.Marshal(settings)
+	data, err := mobilehost.MarshalTunnelSettings(settings)
 	if err != nil {
 		return -1, err
 	}
 	value := C.CString(string(data))
 	defer C.free(unsafe.Pointer(value))
 	fd := int(C.callOpen(vpn.open, vpn.context, value))
+	if fd == -2 {
+		return -1, errors.New("Too many VPN routes for this Android version; regenerate the configuration or reduce route exclusions")
+	}
 	if fd < 0 {
 		return -1, errors.New("The system could not establish the VPN tunnel")
 	}

@@ -589,7 +589,12 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="aw-dashboard-panels grid items-stretch gap-4 lg:grid-cols-3">
-      <ControlNetworkProbes @message="notify" />
+      <ControlNetworkProbes
+        :is-running="isRunning"
+        :proxy-mode="proxyMode"
+        :vpn-connected="isNativeMobile ? nativeVpn.state.connected : isRunning"
+        @message="notify"
+      />
       <ControlRuntimeStats
         :is-running="isRunning"
         :proxy-port="runtime?.proxy_port || 0"

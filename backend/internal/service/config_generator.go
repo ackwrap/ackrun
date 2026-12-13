@@ -3585,7 +3585,9 @@ func (s *ConfigGeneratorService) generateInbounds(listen string, port int, tunIP
 		// Destination-only TUN exclusions would also exempt protected sources.
 		// With device rules, ordinary clients instead use the pre-match bypass,
 		// which returns their real-IP ICMP to the kernel before TUN interception.
-		if len(devices) == 0 {
+		// Android protects outbound sockets and keeps the node bypass rules.
+		// Splitting default routes around every node can exhaust Binder buffers.
+		if len(devices) == 0 && runtime.GOOS != "android" {
 			excludedCIDRs = appendUniqueStrings(excludedCIDRs, targets.ipCIDRs...)
 		}
 	}

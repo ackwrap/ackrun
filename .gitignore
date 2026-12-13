@@ -47,6 +47,7 @@ __pycache__/
 Thumbs.db
 
 # Data
+/mobile/android/.test-signing/
 *.jks
 *.keystore
 *.p12
