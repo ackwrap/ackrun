@@ -44,13 +44,18 @@ void main() {
       );
       await _waitFor(tester, find.text('暂无订阅'));
       await _tap(tester, find.text('本地订阅导入'));
-      await _tap(tester, find.text('编辑原文'));
       await tester.enterText(_key('input'), _input);
-      await _tap(tester, find.text('隐藏原文'));
       await tester.pump(const Duration(milliseconds: 700));
       await _waitFor(tester, find.text('已识别 1 个节点'));
       expect(fixture.writes, ['POST /api/v1/nodes/import/preview']);
-      expect(find.textContaining(_address), findsNothing);
+      expect(find.text(_input), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('preview'),
+          matching: find.textContaining(_address),
+        ),
+        findsNothing,
+      );
       await _tap(tester, _key('submit'));
       await _waitFor(tester, find.textContaining('无法确认导入结果'));
       expect(find.text('已识别 1 个节点'), findsOneWidget);

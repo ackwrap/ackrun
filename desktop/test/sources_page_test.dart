@@ -918,8 +918,8 @@ void main() {
       await tester.pump();
       expect(api.previews, isEmpty);
       expect(api.imports, isEmpty);
-      expect(find.text('已粘贴内容，原文已隐藏。'), findsOneWidget);
-      expect(_editable(tester, input).controller.text, isEmpty);
+      expect(_editable(tester, input).controller.text, _fakeContent);
+      expect(_editable(tester, input).readOnly, isFalse);
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
       expect(api.previews, [_fakeContent]);
@@ -929,12 +929,12 @@ void main() {
       expect(find.textContaining(_fakeNodeAddress), findsNothing);
       expect(api.imports, isEmpty);
 
-      await _tap(tester, find.text('编辑原文'));
       expect(_editable(tester, input).controller.text, _fakeContent);
-      await _tap(tester, find.text('隐藏原文'));
-      expect(_editable(tester, input).controller.text, isEmpty);
-
+      await tester.enterText(input, 'edited draft');
+      await tester.pump();
+      expect(find.text('Fixture node'), findsNothing);
       await _tap(tester, _importKey('clear'));
+      expect(_editable(tester, input).controller.text, isEmpty);
       expect(find.text('粘贴后自动解析'), findsOneWidget);
       expect(api.imports, isEmpty);
       clipboard = 'fixture replacement content';
@@ -950,7 +950,8 @@ void main() {
       expect(find.textContaining('无法确认导入结果'), findsOneWidget);
       expect(find.textContaining(_fakeUrl), findsNothing);
       expect(find.text('Fixture node'), findsOneWidget);
-      expect(_editable(tester, input).controller.text, isEmpty);
+      expect(_editable(tester, input).controller.text, clipboard);
+      expect(_editable(tester, input).readOnly, isFalse);
       api.importError = null;
       await tester.tap(_importKey('submit'));
       // Repeated taps before the busy state paints must not duplicate writes.
