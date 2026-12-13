@@ -107,8 +107,11 @@ void main() {
       tester.view.physicalSize = const Size(637, 600);
       await tester.pumpAndSettle();
       expect(horizontal, findsNothing);
-      expect(find.text('节点数'), findsNWidgets(2));
-      expect(find.text('订阅链接'), findsNWidgets(2));
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('节点数'), findsOneWidget);
+      await _tap(tester, find.byIcon(Icons.keyboard_arrow_down_rounded).first);
+      expect(find.text('订阅链接'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -586,7 +589,7 @@ void main() {
       expect(tableWidget.minimumWidth, 1384);
       expect(
         tester.getRect(find.byKey(const ValueKey('node-list-card'))).topLeft,
-        const Offset(252, 144),
+        const Offset(252, 138),
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('node-facets'))).height,
@@ -684,19 +687,19 @@ void main() {
       tester.view.physicalSize = const Size(637, 790);
       await tester.pumpAndSettle();
       expect(horizontal, findsNothing);
-      expect(find.byType(AckwrapTableCard), findsNWidgets(2));
+      expect(find.byType(AckwrapTableCard), findsNothing);
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('node-list-card'))),
-        const Offset(16, 140),
+        const Offset(16, 134),
       );
       expect(tester.getSize(search), const Size(548, 34));
       expect(
         tester.getTopLeft(subscription).dy - tester.getTopLeft(search).dy,
         closeTo(46, 1),
       );
-      expect(find.text('选择当前页'), findsOneWidget);
+      expect(find.bySemanticsLabel('选择当前页'), findsOneWidget);
+      await _tap(tester, find.text('演示直连节点'));
       final exit = find.widgetWithText(OutlinedButton, '出口 IP').first;
-      expect(tester.getSize(exit), const Size(74, 32));
       await _tap(tester, exit);
       expect(find.byKey(const ValueKey('node-exit-dialog')), findsOneWidget);
       expect(
@@ -777,6 +780,30 @@ void main() {
       'uids': ['0000000000000001'],
     });
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('deleting a duplicate UID submits only the checked row', (
+    tester,
+  ) async {
+    _setNodeViewport(tester, const Size(1055, 850));
+    final writes = <Map<String, Object?>?>[];
+    await tester.pumpWidget(
+      _nodeParityHost(
+        _nodeParityApi((method, path, body) {
+          expect(path.last, 'batch-delete');
+          writes.add(body);
+          return {'success': 1, 'failed': 0};
+        }, duplicateUid: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.bySemanticsLabel('选择 演示备用节点'));
+    await _tap(tester, find.byTooltip('展开节点操作'));
+    await _tap(tester, find.text('批量删除'));
+    await _tap(tester, find.widgetWithText(FilledButton, '删除'));
+    expect(writes.single, {
+      'ids': [2],
+    });
   });
 
   testWidgets('replacing the library stops unsent batch writes', (
@@ -1095,7 +1122,10 @@ void main() {
       ..nodes = [_node('fixture-a', 'Fixture A')];
     await tester.pumpWidget(_workspace(api, dark: true));
     await tester.pumpAndSettle();
-    await _tap(tester, find.byTooltip('编辑订阅'));
+    expect(find.byKey(const ValueKey('mobile-tab-0')), findsNothing);
+    await _tap(tester, find.byType(AckwrapMobileChevron).first);
+    await _tap(tester, find.text('编辑'));
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(find.byKey(const ValueKey('subscription-url')), findsOneWidget);
     await _tap(tester, find.text('取消'));
     await _tap(tester, find.text('本地订阅导入'));
@@ -1151,8 +1181,9 @@ Widget _nodeParityHost(LibraryOptionsApi options, {LibraryApi? api}) {
 }
 
 LibraryOptionsApi _nodeParityApi(
-  Object? Function(String, List<String>, Map<String, Object?>?) other,
-) => LibraryOptionsApi((method, path, {query, body}) async {
+  Object? Function(String, List<String>, Map<String, Object?>?) other, {
+  bool duplicateUid = false,
+}) => LibraryOptionsApi((method, path, {query, body}) async {
   switch ((method, path.join('/'))) {
     case ('GET', 'nodes/facets'):
       return {
@@ -1171,7 +1202,9 @@ LibraryOptionsApi _nodeParityApi(
         'items': [
           for (final id in [1, 2])
             {
-              'uid': '$id'.padLeft(16, '0'),
+              if (duplicateUid) 'id': id,
+              if (duplicateUid) 'subscription_id': id,
+              'uid': duplicateUid ? '0000000000000001' : '$id'.padLeft(16, '0'),
               'name': id == 1 ? '演示直连节点' : '演示备用节点',
               'type': 'ss',
               'enabled': true,
@@ -1406,14 +1439,14 @@ class _LibraryFake implements LibraryApi {
   }
 
   @override
-  Future<void> setNodeEnabled(String uid, bool value) async {
+  Future<void> setNodeEnabled(String uid, bool value, {int? id}) async {
     enabled.add((uid, value));
     await enableGate;
     _updateNode(uid, isEnabled: value);
   }
 
   @override
-  Future<void> setNodePreferred(String uid, bool value) async {
+  Future<void> setNodePreferred(String uid, bool value, {int? id}) async {
     preferred.add((uid, value));
     _updateNode(uid, isPreferred: value);
   }

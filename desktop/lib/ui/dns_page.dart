@@ -395,6 +395,7 @@ class _DnsPageState extends State<DnsPage> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     final settings = _global,
         servers = _servers,
@@ -409,10 +410,15 @@ class _DnsPageState extends State<DnsPage> {
         primary: false,
         padding:
             WorkspacePageInsets.maybeOf(context) ??
-            EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24),
+            EdgeInsets.fromLTRB(
+              inset,
+              narrow ? 16 : 20,
+              inset + (mobile && narrow ? 0 : 15),
+              24,
+            ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
+          spacing: mobile ? 10 : 16,
           children: [
             if (settings != null && servers != null)
               _DnsSettingsCards(

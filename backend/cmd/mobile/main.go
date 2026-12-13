@@ -11,6 +11,7 @@ typedef int (*AckwrapOpenTunnelFn)(uintptr_t context, const char *settings);
 typedef int (*AckwrapProtectSocketFn)(uintptr_t context, int fd);
 typedef int (*AckwrapCloseTunnelFn)(uintptr_t context);
 typedef char *(*AckwrapNetworksFn)(uintptr_t context);
+typedef int (*AckwrapInstallPackageFn)(uintptr_t context, const char *path);
 
 static inline int callOpen(AckwrapOpenTunnelFn fn, uintptr_t context, const char *settings) {
 	return fn(context, settings);
@@ -23,6 +24,9 @@ static inline int callClose(AckwrapCloseTunnelFn fn, uintptr_t context) {
 }
 static inline char *callNetworks(AckwrapNetworksFn fn, uintptr_t context) {
 	return fn(context);
+}
+static inline int callInstallPackage(AckwrapInstallPackageFn fn, uintptr_t context, const char *path) {
+	return fn(context, path);
 }
 */
 import "C"
@@ -58,10 +62,21 @@ func AckwrapStart(dataDir *C.char) *C.char {
 
 //export AckwrapStartVPNBackend
 func AckwrapStartVPNBackend(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn) *C.char {
+	return AckwrapStartVPNBackendWithUpdater(dataDir, context, open, protect, close, networks, nil, nil)
+}
+
+//export AckwrapStartVPNBackendWithUpdater
+func AckwrapStartVPNBackendWithUpdater(dataDir *C.char, context C.uintptr_t, open C.AckwrapOpenTunnelFn, protect C.AckwrapProtectSocketFn, close C.AckwrapCloseTunnelFn, networks C.AckwrapNetworksFn, shell *C.char, install C.AckwrapInstallPackageFn) *C.char {
 	if open == nil || close == nil {
 		return C.CString(`{"error":"VPN callbacks are required"}`)
 	}
-	return start(dataDir, nativeVPN{context: context, open: open, protect: protect, close: close, networks: networks})
+	base := nativeVPN{context: context, open: open, protect: protect, close: close, networks: networks}
+	if shell != nil && install != nil {
+		if shellName := C.GoString(shell); shellName != "" {
+			return start(dataDir, nativeMobileVPNUpdater{nativeVPN: base, shell: shellName, install: install})
+		}
+	}
+	return start(dataDir, base)
 }
 
 func start(dataDir *C.char, vpn service.MobileVPN) *C.char {
@@ -89,6 +104,28 @@ type nativeVPN struct {
 	protect  C.AckwrapProtectSocketFn
 	close    C.AckwrapCloseTunnelFn
 	networks C.AckwrapNetworksFn
+}
+
+type nativeMobileVPNUpdater struct {
+	nativeVPN
+	shell   string
+	install C.AckwrapInstallPackageFn
+}
+
+func (vpn nativeMobileVPNUpdater) MobileAppShell() string {
+	return vpn.shell
+}
+
+func (vpn nativeMobileVPNUpdater) InstallMobilePackage(path string) error {
+	if vpn.install == nil {
+		return service.ErrAppUpdateUnsupported
+	}
+	value := C.CString(path)
+	defer C.free(unsafe.Pointer(value))
+	if C.callInstallPackage(vpn.install, vpn.context, value) != 0 {
+		return errors.New("The system package installer could not be started")
+	}
+	return nil
 }
 
 func (vpn nativeVPN) MobileNetworks() ([]service.MobileNetwork, error) {

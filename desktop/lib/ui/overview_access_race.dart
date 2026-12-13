@@ -273,36 +273,41 @@ class _AccessRaceSprite extends StatelessWidget {
   static const _atlasHeight = _rows * height;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    height: height,
-    child: ClipRect(
-      child: DesktopMotionLoop(
-        active: true,
-        duration: Duration(milliseconds: tone.gaitMs),
-        child: Image.asset(
-          'assets/dashboard/access-race.webp',
-          package: 'ackwrap_ui',
-          width: _atlasWidth,
-          height: _atlasHeight,
-          filterQuality: FilterQuality.medium,
-          excludeFromSemantics: true,
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ClipRect(
+        child: DesktopMotionLoop(
+          active: true,
+          duration: Duration(milliseconds: tone.gaitMs),
+          child: Image.asset(
+            'assets/dashboard/access-race.webp',
+            package: 'ackwrap_ui',
+            width: _atlasWidth,
+            height: _atlasHeight,
+            cacheWidth: (_atlasWidth * dpr).round(),
+            cacheHeight: (_atlasHeight * dpr).round(),
+            filterQuality: FilterQuality.medium,
+            excludeFromSemantics: true,
+          ),
+          builder: (_, phase, child) {
+            final frame = (phase * _columns).floor() % _columns;
+            return OverflowBox(
+              alignment: Alignment(
+                2 * frame / (_columns - 1) - 1,
+                2 * tone.index / (_rows - 1) - 1,
+              ),
+              minWidth: _atlasWidth,
+              maxWidth: _atlasWidth,
+              minHeight: _atlasHeight,
+              maxHeight: _atlasHeight,
+              child: child,
+            );
+          },
         ),
-        builder: (_, phase, child) {
-          final frame = (phase * _columns).floor() % _columns;
-          return OverflowBox(
-            alignment: Alignment(
-              2 * frame / (_columns - 1) - 1,
-              2 * tone.index / (_rows - 1) - 1,
-            ),
-            minWidth: _atlasWidth,
-            maxWidth: _atlasWidth,
-            minHeight: _atlasHeight,
-            maxHeight: _atlasHeight,
-            child: child,
-          );
-        },
       ),
-    ),
-  );
+    );
+  }
 }

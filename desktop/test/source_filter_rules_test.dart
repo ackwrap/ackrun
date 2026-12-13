@@ -61,7 +61,8 @@ void main() {
     expect(find.text('暂无过滤规则'), findsNothing);
     failList = false;
     await _tap(tester, '重试');
-    expect(find.byType(AckwrapTableCard), findsOneWidget);
+    expect(find.byType(AckwrapMobileTable), findsOneWidget);
+    expect(find.byType(AckwrapTableCard), findsNothing);
     expect(find.text(pattern), findsNothing);
     await _tap(tester, '启用');
     expect(find.text('停用'), findsOneWidget);
@@ -104,7 +105,8 @@ void main() {
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {
-  final label = find.text(text);
+  final byText = find.text(text);
+  final label = byText.evaluate().isNotEmpty ? byText : find.byTooltip(text);
   await tester.ensureVisible(label);
   await tester.tap(label);
   await tester.pumpAndSettle();

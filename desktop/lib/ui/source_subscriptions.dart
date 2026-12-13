@@ -438,6 +438,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     final t = AckwrapTokens.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
     final inset = width >= 1024
         ? 28.0
         : narrow
@@ -482,7 +483,10 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
-            children: [Icon(icon, size: 15), Text(label)],
+            children: [
+              Icon(icon, size: 15),
+              Flexible(child: Text(label, textAlign: TextAlign.center)),
+            ],
           ),
         );
     final actions = Wrap(
@@ -538,10 +542,10 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
             key: const ValueKey('subscription-sources-card'),
             margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(21),
+              padding: EdgeInsets.all(mobile ? 12 : 21),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 16,
+                spacing: mobile ? 10 : 16,
                 children: [
                   LayoutBuilder(
                     builder: (context, constraints) =>
@@ -549,7 +553,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                             MediaQuery.textScalerOf(context).scale(665)
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 12,
+                            spacing: mobile ? 10 : 12,
                             children: [status, actions],
                           )
                         : Row(
@@ -576,13 +580,13 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
                       semanticsLabel: strings.updatingSubscriptions,
                     ),
                   if (items.isNotEmpty || !_readFailed)
-                    _buildList(items, narrow: narrow),
+                    _buildList(items, narrow: narrow, mobile: mobile),
                 ],
               ),
             ),
           ),
           if (widget.optionsApi case final options?) ...[
-            const SizedBox(height: 16),
+            SizedBox(height: mobile ? 10 : 16),
             SourceFilterRules(
               key: ObjectKey(options.nodeFilters),
               api: options.nodeFilters,
@@ -595,7 +599,11 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     );
   }
 
-  Widget _buildList(List<DesktopSubscription> items, {required bool narrow}) {
+  Widget _buildList(
+    List<DesktopSubscription> items, {
+    required bool narrow,
+    bool mobile = false,
+  }) {
     Key key(int index) => ValueKey('subscription-${items[index].id}');
     _SubscriptionRow row(int index) {
       final item = items[index];
@@ -616,6 +624,49 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         onDelete: canManage || _canClearLocal(item)
             ? () => _delete(item)
             : null,
+      );
+    }
+
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(vertical: mobile ? 16 : (narrow ? 24 : 56)),
+      child: Center(
+        child: Text(
+          _loading
+              ? strings.readingSubscriptions
+              : strings.noSubscriptionsAtPresent,
+        ),
+      ),
+    );
+    if (mobile || narrow) {
+      return AckwrapMobileTable(
+        columns: [
+          AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+          AckwrapMobileColumn(
+            strings.nodes2,
+            width: 48,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.status,
+            width: 58,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.operation,
+            width: 60,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+            horizontalPadding: 2,
+          ),
+        ],
+        rowCount: items.length,
+        rowKey: key,
+        empty: empty,
+        cells: (context, index, scope) =>
+            row(index).mobileCells(context, scope),
+        expandedBuilder: (_, index) => row(index).mobileDrawer(),
       );
     }
 
@@ -643,16 +694,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       rowCount: items.length,
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
-      empty: Padding(
-        padding: EdgeInsets.symmetric(vertical: narrow ? 24 : 56),
-        child: Center(
-          child: Text(
-            _loading
-                ? strings.readingSubscriptions
-                : strings.noSubscriptionsAtPresent,
-          ),
-        ),
-      ),
+      empty: empty,
     );
   }
 }

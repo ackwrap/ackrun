@@ -73,6 +73,9 @@ func (m *mobileNetworkMonitor) refresh() {
 		m.logger.Warn("read mobile network: ", err)
 		return
 	}
+	if m.platform != nil && m.platform.session != nil {
+		m.platform.session.storeNetworksDNS(networks)
+	}
 	snapshot := make([]adapter.NetworkInterface, 0, len(networks))
 	for _, network := range networks {
 		kind := C.InterfaceTypeOther
@@ -189,5 +192,5 @@ func (m *mobileNetworkMonitor) MyInterfaces() []string {
 
 func (*mobileNetworkMonitor) OverrideAndroidVPN() bool { return false }
 func (m *mobileNetworkMonitor) AndroidVPNEnabled() bool {
-	return m.platform.active.Load()
+	return m.platform.vpnEnabled()
 }

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -130,7 +129,7 @@ func TestDeviceDirectDomainShareRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	targetDB, err := store.Open(filepath.Join(t.TempDir(), "target.db"))
+	targetDB, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

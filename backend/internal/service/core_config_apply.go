@@ -80,6 +80,10 @@ func (svc *SingboxService) checkCoreLaunch(snapshot *coreConfigSnapshot) (*coreL
 	if err != nil {
 		return nil, err
 	}
+	data, err = svc.platformRuleConfig(data)
+	if err != nil {
+		return nil, err
+	}
 	return svc.validateCoreLaunch(snapshot, data)
 }
 
@@ -91,12 +95,12 @@ func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data
 	if err != nil {
 		return nil, err
 	}
+	if !state.Enabled && svc.mobileVPN != nil {
+		return nil, errors.New("Select a TUN configuration to connect the system VPN")
+	}
 	if mobileOS() {
 		if state.Enabled && svc.mobileVPN == nil {
 			return nil, errNativeMobileVPNRequired
-		}
-		if !state.Enabled && svc.mobileVPN != nil {
-			return nil, errors.New("Select a TUN configuration to connect the system VPN")
 		}
 		// Android/iOS own routes through the authorized VPN, not Linux iproute2.
 		state.ManagesRoutes = false
@@ -114,11 +118,13 @@ func (svc *SingboxService) validateCoreLaunch(snapshot *coreConfigSnapshot, data
 func (svc *SingboxService) withNetworkLifecycleLock(action func() error) error {
 	svc.networkLifecycleMu.Lock()
 	defer svc.networkLifecycleMu.Unlock()
-	release, err := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
-	if err != nil {
-		return err
+	if svc.paths != nil && svc.paths.DataDir != "" {
+		release, err := acquireNetworkLifecycleFileLock(svc.paths.NetworkLifecycleLockPath())
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
-	defer release()
 	return action()
 }
 

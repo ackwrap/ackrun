@@ -9,6 +9,7 @@ import 'source_group_dialogs.dart';
 import 'source_group_members.dart';
 import 'source_group_widgets.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 import '../l10n/desktop_ui_labels.dart';
 
@@ -242,6 +243,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
     final page = _groups.skip(_offset).take(_size).toList(growable: false);
     final currentIds = page.map((group) => group.id).toSet();
     final all = currentIds.isNotEmpty && _selected.containsAll(currentIds);
@@ -352,105 +354,230 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             actionLabel: strings.tryAgain,
             onAction: _loading ? null : _load,
           ),
-        AckwrapTable(
-          key: const ValueKey('node-groups-table'),
-          columns: _columns,
-          rowCount: page.length + 1,
-          minimumWidth: 1120,
-          minimumRowHeight: 34,
-          cardViewportWidth: 640,
-          shrinkWrap: true,
-          cellInset: 12,
-          outlined: true,
-          outlineRadius: BorderRadius.circular(t.radiusMedium),
-          firstHeading: selectPage(),
-          cardHeading: selectPage(caption: true),
-          selected: (index) =>
-              index > 0 && _selected.contains(page[index - 1].id),
-          rowKey: (index) => ValueKey(index == 0 ? 0 : page[index - 1].id),
-          cells: (context, index) {
-            if (index == 0) {
+        if (mobile || MediaQuery.sizeOf(context).width < 640)
+          AckwrapMobileTable(
+            key: const ValueKey('node-groups-table'),
+            columns: [
+              AckwrapMobileColumn(
+                '',
+                width: 34,
+                heading: selectPage(),
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+              ),
+              AckwrapMobileColumn(strings.name),
+              AckwrapMobileColumn(
+                strings.matchNode,
+                width: 54,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+              ),
+              AckwrapMobileColumn(
+                strings.operation,
+                width: 60,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+                horizontalPadding: 2,
+              ),
+            ],
+            rowCount: page.length + 1,
+            selected: (index) =>
+                index > 0 && _selected.contains(page[index - 1].id),
+            rowKey: (index) => ValueKey(index == 0 ? 0 : page[index - 1].id),
+            cells: (context, index, scope) {
+              if (index == 0) {
+                return [
+                  SourceGroupCheck(
+                    label: strings.globalDirectBuiltIn,
+                    value: false,
+                  ),
+                  AckwrapMobileTitleCell(
+                    title: strings.globalDirectLink,
+                    leading: const Icon(Icons.language_outlined, size: 14),
+                    badge: AckwrapMobilePill(strings.internal2),
+                    subtitle: '${strings.direct} · ${strings.enableAlways}',
+                  ),
+                  const Text('—'),
+                  AckwrapMobileChevron(
+                    expanded: scope.expanded,
+                    onTap: scope.toggleExpanded,
+                    label: strings.details,
+                    width: 26,
+                  ),
+                ];
+              }
+              final group = page[index - 1];
+              final data = group.values;
+              final protocolText = data.protocols.isEmpty
+                  ? strings.all
+                  : data.protocols.join(',');
               return [
-                SourceGroupCheck(
-                  label: strings.globalDirectBuiltIn,
-                  value: false,
+                select(group),
+                AckwrapMobileTitleCell(
+                  title: data.name,
+                  dimmed: !data.enabled,
+                  subtitle:
+                      '${data.kind.label} · $protocolText · ${data.enabled ? strings.enable : strings.disable}',
                 ),
-                const _BuiltinGroupTitle(),
-                Text(strings.direct),
-                AckwrapTableSpan(
-                  columns: 4,
-                  child: AckwrapTableText(_directText),
-                ),
-                const Text('—'),
-                Text(strings.enableAlways),
                 Text(
-                  strings.setBuiltInGroup,
-                  style: TextStyle(color: t.tertiary),
+                  strings.text(group.count.toString()),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: data.enabled ? t.text : t.tertiary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (group.editable)
+                      AckwrapMobileIconBtn(
+                        icon: Icons.edit_outlined,
+                        label: strings.edit,
+                        width: 26,
+                        onPressed: canEdit ? () => _edit(group) : null,
+                      ),
+                    AckwrapMobileChevron(
+                      expanded: scope.expanded,
+                      onTap: scope.toggleExpanded,
+                      label: strings.details,
+                      width: 26,
+                    ),
+                  ],
                 ),
               ];
-            }
-            final group = page[index - 1];
-            return [
-              select(group),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 24),
-                child: AckwrapTableText(group.values.name),
-              ),
-              for (final (_, text) in _fields(group)) AckwrapTableText(text),
-              Wrap(spacing: 8, runSpacing: 6, children: rowActions(group)),
-            ];
-          },
-          compactRow: (context, index) {
-            if (index == 0) {
-              return AckwrapTableCard(
-                title: strings.globalDirect,
-                leading: Icon(Icons.language_outlined, size: 16),
-                trailing: SourceGroupCheck(
-                  label: strings.globalDirectBuiltIn,
-                  value: false,
-                  large: true,
+            },
+            expandedBuilder: (context, index) {
+              if (index == 0) {
+                return AckwrapMobileDetailDrawer(
+                  items: [
+                    AckwrapMobileDetailItem(
+                      strings.nodeFilter,
+                      Text(_directText),
+                      fullWidth: true,
+                    ),
+                  ],
+                );
+              }
+              final group = page[index - 1];
+              return AckwrapMobileDetailDrawer(
+                items: [
+                  for (final (label, text) in _fields(group))
+                    AckwrapMobileDetailItem(
+                      label,
+                      AckwrapFlagText(text),
+                      fullWidth: text.length > 20,
+                    ),
+                ],
+                actions: rowActions(group),
+              );
+            },
+          )
+        else
+          AckwrapTable(
+            key: const ValueKey('node-groups-table'),
+            columns: _columns,
+            rowCount: page.length + 1,
+            minimumWidth: 1120,
+            minimumRowHeight: 34,
+            cardViewportWidth: 640,
+            shrinkWrap: true,
+            cellInset: 12,
+            outlined: true,
+            outlineRadius: BorderRadius.circular(t.radiusMedium),
+            firstHeading: selectPage(),
+            cardHeading: selectPage(caption: true),
+            selected: (index) =>
+                index > 0 && _selected.contains(page[index - 1].id),
+            rowKey: (index) => ValueKey(index == 0 ? 0 : page[index - 1].id),
+            cells: (context, index) {
+              if (index == 0) {
+                return [
+                  SourceGroupCheck(
+                    label: strings.globalDirectBuiltIn,
+                    value: false,
+                  ),
+                  const _BuiltinGroupTitle(),
+                  Text(strings.direct),
+                  AckwrapTableSpan(
+                    columns: 4,
+                    child: AckwrapTableText(_directText),
+                  ),
+                  const Text('—'),
+                  Text(strings.enableAlways),
+                  Text(
+                    strings.setBuiltInGroup,
+                    style: TextStyle(color: t.tertiary),
+                  ),
+                ];
+              }
+              final group = page[index - 1];
+              return [
+                select(group),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 24),
+                  child: AckwrapTableText(group.values.name),
                 ),
+                for (final (_, text) in _fields(group)) AckwrapTableText(text),
+                Wrap(spacing: 8, runSpacing: 6, children: rowActions(group)),
+              ];
+            },
+            compactRow: (context, index) {
+              if (index == 0) {
+                return AckwrapTableCard(
+                  title: strings.globalDirect,
+                  leading: Icon(Icons.language_outlined, size: 16),
+                  trailing: SourceGroupCheck(
+                    label: strings.globalDirectBuiltIn,
+                    value: false,
+                    large: true,
+                  ),
+                  fields: [
+                    AckwrapTableField(strings.typeLabel, Text(strings.direct)),
+                    AckwrapTableField(strings.nodeFilter, Text(_directText)),
+                    AckwrapFormColumns(
+                      columns: 2,
+                      minViewportWidth: 0,
+                      minColumnWidth: 80,
+                      children: [
+                        AckwrapTableField(strings.matchNode, Text('—')),
+                        AckwrapTableField(
+                          strings.status,
+                          Text(strings.enableAlways),
+                        ),
+                      ],
+                    ),
+                  ],
+                  actions: [Text(strings.setBuiltInGroup)],
+                );
+              }
+              final group = page[index - 1];
+              return AckwrapTableCard(
+                key: ValueKey(group.id),
+                title: group.values.name,
+                selected: _selected.contains(group.id),
+                trailing: select(group, card: true),
                 fields: [
-                  AckwrapTableField(strings.typeLabel, Text(strings.direct)),
-                  AckwrapTableField(strings.nodeFilter, Text(_directText)),
                   AckwrapFormColumns(
                     columns: 2,
                     minViewportWidth: 0,
-                    minColumnWidth: 80,
+                    minColumnWidth: 85,
+                    columnGap: 16,
                     children: [
-                      AckwrapTableField(strings.matchNode, Text('—')),
-                      AckwrapTableField(
-                        strings.status,
-                        Text(strings.enableAlways),
-                      ),
+                      for (final (label, text) in _fields(group))
+                        AckwrapTableField(label, Text(text)),
                     ],
                   ),
                 ],
-                actions: [Text(strings.setBuiltInGroup)],
+                actions: rowActions(group),
               );
-            }
-            final group = page[index - 1];
-            return AckwrapTableCard(
-              key: ValueKey(group.id),
-              title: group.values.name,
-              selected: _selected.contains(group.id),
-              trailing: select(group, card: true),
-              fields: [
-                AckwrapFormColumns(
-                  columns: 2,
-                  minViewportWidth: 0,
-                  minColumnWidth: 85,
-                  columnGap: 16,
-                  children: [
-                    for (final (label, text) in _fields(group))
-                      AckwrapTableField(label, Text(text)),
-                  ],
-                ),
-              ],
-              actions: rowActions(group),
-            );
-          },
-        ),
+            },
+          ),
         AckwrapPagination(
           labels: desktopPaginationLabels,
           pageSizeKey: const ValueKey('node-groups-page-size'),

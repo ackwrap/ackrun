@@ -307,8 +307,10 @@ onMounted(async () => {
     <section
       class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
     >
-      <div class="flex items-center justify-between border-b px-5 py-4">
-        <div>
+      <div
+        class="flex flex-col justify-between gap-3 border-b px-5 py-4 sm:flex-row sm:items-center"
+      >
+        <div class="min-w-0">
           <h3 class="text-sm font-semibold">
             {{ translate("模块化配置预览") }}
           </h3>
@@ -320,10 +322,13 @@ onMounted(async () => {
             }}
           </p>
         </div>
-        <div v-if="generated" class="flex gap-2">
+        <div
+          v-if="generated"
+          class="flex shrink-0 flex-wrap items-center justify-between gap-2 whitespace-nowrap sm:justify-end"
+        >
           <span
             :class="generated.valid ? 'text-emerald-300' : 'text-red-300'"
-            class="inline-flex items-center gap-1"
+            class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs sm:text-sm"
           >
             <CheckCircle2 v-if="generated.valid" :size="14" />
             <XCircle v-else :size="14" />{{
@@ -331,7 +336,7 @@ onMounted(async () => {
             }} </span
           ><button
             v-if="generated.valid"
-            class="rounded border px-3 text-xs"
+            class="aw-action-button aw-action-neutral shrink-0 whitespace-nowrap"
             @click="showFullPreview = true"
           >
             {{ translate("预览最终配置文件") }}
@@ -427,29 +432,24 @@ onMounted(async () => {
         }}</Button>
       </template>
     </Modal>
-    <div
-      v-if="showFullPreview && config"
-      class="aw-modal-backdrop"
-      @click="showFullPreview = false"
+    <Modal
+      :open="showFullPreview && !!config"
+      :title="translate('最终配置文件')"
+      size="xl"
+      @close="showFullPreview = false"
     >
-      <div class="aw-modal-panel max-h-[90vh] w-full max-w-6xl p-5" @click.stop>
-        <div class="mb-4 flex justify-between">
-          <div>
-            <h3>{{ translate("最终配置文件") }}</h3>
-            <p class="text-xs">
-              {{ translate("这是将写入 sing-box 的完整 JSON 配置。") }}
-            </p>
-          </div>
-          <div>
-            <button class="mr-2" @click="copy(config, translate('完整配置'))">
-              {{ translate("复制") }}</button
-            ><button class="aw-modal-close" @click="showFullPreview = false">
-              ✕
-            </button>
-          </div>
-        </div>
-        <JsonPreview :data="config" max-height="72vh" />
-      </div>
-    </div>
+      <template #actions>
+        <button
+          class="aw-action-button aw-action-neutral"
+          @click="copy(config, translate('完整配置'))"
+        >
+          {{ translate("复制") }}
+        </button>
+      </template>
+      <p class="mb-3 text-xs text-[var(--text-secondary)]">
+        {{ translate("这是将写入 sing-box 的完整 JSON 配置。") }}
+      </p>
+      <JsonPreview v-if="config" :data="config" max-height="72vh" />
+    </Modal>
   </div>
 </template>

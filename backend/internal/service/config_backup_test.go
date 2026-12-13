@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSyncConfigBackupsMovesAndDeduplicatesLegacyFiles(t *testing.T) {
@@ -17,7 +16,7 @@ func TestSyncConfigBackupsMovesAndDeduplicatesLegacyFiles(t *testing.T) {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestEnsureDailyConfigBackupKeepsOneSnapshotPerDay(t *testing.T) {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

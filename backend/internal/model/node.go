@@ -56,7 +56,15 @@ type NodeFacetsResponse struct {
 }
 
 type NodeToggleRequest struct {
-	Value bool `json:"value"`
+	ID    int64 `json:"id,omitempty"`
+	Value bool  `json:"value"`
+}
+
+// NodeWriteRequest accepts exactly one ordered selection. Older clients send
+// UIDs, which are safe only when each one identifies a single database row.
+type NodeWriteRequest struct {
+	IDs  []int64  `json:"ids,omitempty"`
+	UIDs []string `json:"uids,omitempty"`
 }
 
 type NodeUIDsRequest struct {
@@ -92,7 +100,7 @@ type NodeFlagBatchResponse struct {
 }
 
 type NodeBatchRenameRequest struct {
-	UIDs    []string `json:"uids"`
+	NodeWriteRequest
 	Mode    string   `json:"mode"`
 	Names   []string `json:"names,omitempty"`
 	Find    string   `json:"find,omitempty"`

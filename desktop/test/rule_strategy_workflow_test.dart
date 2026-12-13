@@ -377,6 +377,15 @@ Future<void> _withPage(
 
 Future<void> _open(WidgetTester tester, int id, {Finder? ready}) async {
   final button = _key('routing-edit-strategy:$id');
+  if (!_has(button) && _has(_key('routing-rule:$id'))) {
+    final chevron = find.descendant(
+      of: _key('routing-rule:$id'),
+      matching: find.byType(AckwrapMobileChevron),
+    );
+    if (_has(chevron)) {
+      await _tap(tester, chevron);
+    }
+  }
   await _wait(
     tester,
     () =>

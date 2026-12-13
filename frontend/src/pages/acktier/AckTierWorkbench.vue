@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref, useId, watch } from "vue";
+import { computed, onMounted, ref, useId, watch } from "vue";
 import { AckTierClient, messages } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
 import { displayLanguage, translate } from "@/services/i18n";
 import { advancedApi } from "@/services/advancedApi";
+import type {
+  AckTierDecentralizedStatus,
+  AckTierStatus,
+} from "@/services/advancedTypes";
 import { ApiRequestError } from "@/services/api";
 import {
   ackTierCenterApi,
@@ -19,6 +23,7 @@ import {
 } from "@/services/acktierTrustedNode";
 import { errorMessage } from "../advanced/advancedUi";
 import AckTierCenterPanel from "./AckTierCenterPanel.vue";
+import AckTierP2PPolicyPanel from "./AckTierP2PPolicyPanel.vue";
 
 Object.assign(messages.zh, {
   deleteEnrollmentDescription:
@@ -30,6 +35,7 @@ Object.assign(messages.en, {
 });
 
 const props = defineProps<{
+  status?: AckTierStatus;
   deleteEnrollment?: typeof deleteAckTierEnrollment;
   restartEnrollment?: AckTierBridge["restart"];
   onStatusChange?: () => void | Promise<void>;
@@ -38,12 +44,46 @@ const centerNodes = ref<AckTierCenterNode[] | null>(null);
 const trustedRole = ref<
   "unknown" | "unsupported" | "management-required" | "unpaired" | "paired"
 >("unknown");
+const localDecentralized = ref<AckTierDecentralizedStatus | null>(
+  props.status?.decentralized?.enabled ? props.status.decentralized : null,
+);
+const clientInstanceKey = ref(0);
 const clientRoot = ref<HTMLElement | null>(null);
 const configActionsEl = ref<HTMLElement | null>(null);
 const pairingHelpId = useId();
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
 let enrollmentResetCount = 0;
+let centerRequestSeq = 0;
+
+watch(
+  () => props.status,
+  (next) => {
+    if (!next) return;
+    localDecentralized.value = next.decentralized?.enabled
+      ? next.decentralized
+      : null;
+  },
+);
+
+const isP2PAdmin = computed(() =>
+  Boolean(
+    localDecentralized.value?.enabled && localDecentralized.value?.isAdmin,
+  ),
+);
+
+const policyMode = computed<"host" | "trusted-node" | false>(() => {
+  if (isP2PAdmin.value) return "host";
+  if (trustedRole.value === "paired") return "trusted-node";
+  if (centerNodes.value !== null) return "host";
+  return false;
+});
+
+watch(policyMode, (next, prev) => {
+  if (next === "trusted-node" && prev === "host") {
+    clientInstanceKey.value++;
+  }
+});
 
 function bindClientRef(instance: unknown) {
   const root =
@@ -86,15 +126,12 @@ watch(
 
 const capabilities = {
   get policy(): "host" | "trusted-node" | false {
-    // The client checks whether the node is paired before showing this tab.
-    if (trustedRole.value === "unknown" || trustedRole.value === "paired")
-      return "trusted-node";
-    if (trustedRole.value === "unsupported" && centerNodes.value !== null)
-      return "host";
-    return false;
+    return policyMode.value;
   },
   get trustedPair() {
-    return trustedRole.value === "unpaired";
+    return (
+      trustedRole.value === "unpaired" && !localDecentralized.value?.enabled
+    );
   },
   advertiseRoutes: false,
   setExitNode: false,
@@ -108,9 +145,11 @@ const bridge = Object.assign(
       if (!remove) return undefined;
       return async () => {
         const result = await remove();
+        localDecentralized.value = null;
         if (result.trustedNodeReset) {
           enrollmentResetCount++;
           trustedRole.value = "unpaired";
+          void refreshCenterDelegation();
         }
         return result;
       };
@@ -119,10 +158,24 @@ const bridge = Object.assign(
       return props.restartEnrollment;
     },
     onStatusChange: () => props.onStatusChange?.(),
+    onDecentralizedChange: (next) => {
+      localDecentralized.value = next?.enabled ? next : null;
+    },
   }),
   ackTierTrustedNodeBridge(displayLanguage.value, startPairedMesh),
   { trustedStatus: refreshTrustedNode },
 );
+
+async function handleP2PPolicyUpdated(
+  next: AckTierDecentralizedStatus,
+  refreshClient?: () => Promise<void>,
+) {
+  localDecentralized.value = next.enabled ? next : null;
+  await Promise.all([
+    refreshClient?.(),
+    Promise.resolve(props.onStatusChange?.()),
+  ]);
+}
 
 async function startPairedMesh(serverUrl: string): Promise<string> {
   try {
@@ -142,21 +195,40 @@ async function startPairedMesh(serverUrl: string): Promise<string> {
     );
   } finally {
     trustedRole.value = "paired";
+    centerNodes.value = null;
     void props.onStatusChange?.();
   }
 }
 
+const isPairedRole = () => trustedRole.value === "paired";
+
+async function refreshCenterDelegation() {
+  if (isPairedRole()) {
+    centerNodes.value = null;
+    return;
+  }
+  const seq = ++centerRequestSeq;
+  const center = await ackTierCenterApi.status().catch(() => undefined);
+  if (seq !== centerRequestSeq || isPairedRole()) return;
+  centerNodes.value = center?.status === "available" ? center.nodes : null;
+}
+
 async function refreshTrustedNode() {
   const resetCount = enrollmentResetCount;
+  const wasUnknown = trustedRole.value === "unknown";
   try {
     const status = await getAckTierTrustedNodeStatus();
     if (resetCount !== enrollmentResetCount)
       return { supported: true, paired: false };
-    trustedRole.value = !status.supported
+    const nextRole = !status.supported
       ? "unsupported"
       : status.paired
         ? "paired"
         : "unpaired";
+    trustedRole.value = nextRole;
+    if (wasUnknown && nextRole === "paired") {
+      clientInstanceKey.value++;
+    }
     return status;
   } catch (cause) {
     if (resetCount !== enrollmentResetCount)
@@ -172,15 +244,22 @@ async function refreshTrustedNode() {
         cause.details.supported === true
           ? "management-required"
           : "unsupported";
+    } else if (wasUnknown) {
+      trustedRole.value = "unpaired";
     }
     throw cause;
   } finally {
-    if (trustedRole.value === "unsupported") {
-      const center = await ackTierCenterApi.status().catch(() => undefined);
-      if (center?.status === "available") centerNodes.value = center.nodes;
+    if (trustedRole.value !== "paired") {
+      void refreshCenterDelegation();
+    } else {
+      centerNodes.value = null;
     }
   }
 }
+
+onMounted(() => {
+  void refreshTrustedNode().catch(() => undefined);
+});
 </script>
 
 <template>
@@ -192,10 +271,20 @@ async function refreshTrustedNode() {
       <slot name="toolbar" />
       <slot name="banner" />
     </div>
-    <AckTierClient :ref="bindClientRef" :bridge="bridge">
-      <template v-if="capabilities.policy === 'host'" #policy>
+    <AckTierClient
+      :key="clientInstanceKey"
+      :ref="bindClientRef"
+      :bridge="bridge"
+    >
+      <template v-if="policyMode === 'host'" #policy="slotProps">
+        <AckTierP2PPolicyPanel
+          v-if="isP2PAdmin"
+          :decentralized="localDecentralized"
+          :node-status="slotProps.status"
+          @updated="(next) => handleP2PPolicyUpdated(next, slotProps.refresh)"
+        />
         <AckTierCenterPanel
-          v-if="centerNodes !== null"
+          v-else-if="centerNodes !== null"
           :initial-nodes="centerNodes"
           @access-lost="centerNodes = null"
         />
@@ -361,15 +450,24 @@ async function refreshTrustedNode() {
   min-width: 0;
   width: auto;
   flex: 1 1 auto;
+  flex-wrap: nowrap;
   justify-content: flex-start;
   align-items: center;
   gap: 4px;
   overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   padding-block: 0;
   border: 0;
 }
 
+.acktier-workbench .cockpit-root .main-nav[role="tablist"]::-webkit-scrollbar {
+  display: none;
+}
+
 .acktier-workbench .cockpit-root .main-nav .nav-item[role="tab"] {
+  flex: none;
+  white-space: nowrap;
   min-height: 32px;
   padding: 0 12px;
   border: 0;
@@ -508,6 +606,121 @@ async function refreshTrustedNode() {
 .acktier-workbench .cockpit-root .field-input,
 .acktier-workbench .cockpit-root .field-select {
   height: 34px;
+}
+
+@media (max-width: 639px) {
+  .acktier-workbench .cockpit-root .topbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .acktier-workbench .cockpit-root .topbar-inner {
+    gap: 6px 8px;
+  }
+
+  .acktier-workbench .cockpit-root .main-nav[role="tablist"] {
+    flex: 1 1 100%;
+    width: 100%;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-divider);
+  }
+
+  .acktier-workbench .cockpit-root .main-nav .nav-item[role="tab"] {
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+
+  .acktier-workbench .cockpit-root .aw-acktier-toolbar-end {
+    width: 100%;
+    margin-inline-start: 0;
+    justify-content: space-between;
+  }
+
+  .acktier-workbench .cockpit-root .pane-block {
+    padding: 12px;
+  }
+
+  .acktier-workbench .cockpit-root .p2p-panel,
+  .acktier-workbench .cockpit-root .p2p-subcard {
+    padding: 10px 12px;
+  }
+
+  .acktier-workbench .cockpit-root .seg-control {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .acktier-workbench .cockpit-root .seg-control::-webkit-scrollbar {
+    display: none;
+  }
+
+  .acktier-workbench .cockpit-root .seg-option {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .acktier-workbench .cockpit-root .lk-card {
+    padding: 8px 10px;
+  }
+
+  .acktier-workbench .cockpit-root .log-cat-card {
+    min-width: 0;
+    padding: 4px;
+  }
+
+  .acktier-workbench .cockpit-root .log-cat-card .side-head {
+    display: none;
+  }
+
+  .acktier-workbench .cockpit-root .cat-list {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .acktier-workbench .cockpit-root .cat-btn {
+    flex: none;
+    width: auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+
+  .acktier-workbench .cockpit-root .log-main-card .pane-block {
+    padding: 8px 10px;
+  }
+
+  /* Share the two action columns between pause/refresh and export/copy. */
+  .acktier-workbench .cockpit-root .log-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+
+  .acktier-workbench .cockpit-root .log-title-wrap {
+    gap: 2px 6px;
+  }
+
+  .acktier-workbench .cockpit-root .log-tools {
+    display: contents;
+  }
+
+  .acktier-workbench .cockpit-root .log-tools input.log-filter[type="search"] {
+    grid-area: 2 / 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 36px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+
+  .acktier-workbench .cockpit-root .log-tools .btn {
+    height: 36px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
 }
 
 .acktier-workbench .cockpit-root .field-input:focus,

@@ -72,9 +72,10 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
 
   Future<void> _add() async {
     if (!_canEdit || _dialogs.isOpen) return;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final row = await _dialogs.show<TrafficBypassRule>(
       context,
-      (_) => _BypassEditor(existing: _draft),
+      (_) => _BypassEditor(existing: _draft, mobile: mobile),
       dismissible: true,
     );
     if (row == null || !mounted || !_canEdit) return;
@@ -283,10 +284,11 @@ class _BypassHeading extends StatelessWidget {
               strings.specifiesWhichTrafficBypassesTransparencyAgent,
               style: caption,
             ),
-            Text(
-              strings.interfaceExclusionAlsoBypassesIpCidr,
-              style: caption.copyWith(height: 20 / 12),
-            ),
+            if (SystemVpnScope.maybeOf(context) == null)
+              Text(
+                strings.interfaceExclusionAlsoBypassesIpCidr,
+                style: caption.copyWith(height: 20 / 12),
+              ),
             _SettingsLink(
               strings.viewNetworkAndFirewall,
               onPressed: onOpenNetwork,
@@ -309,8 +311,9 @@ class _BypassHeading extends StatelessWidget {
 }
 
 class _BypassEditor extends StatefulWidget {
-  const _BypassEditor({required this.existing});
+  const _BypassEditor({required this.existing, this.mobile = false});
   final List<TrafficBypassRule> existing;
+  final bool mobile;
 
   @override
   State<_BypassEditor> createState() => _BypassEditorState();
@@ -320,7 +323,23 @@ class _BypassEditorState extends State<_BypassEditor> {
   final _form = GlobalKey<FormState>();
   final _value = TextEditingController();
   final _remark = TextEditingController();
-  var _kind = TrafficBypassKind.process;
+  late var _kind = widget.mobile
+      ? TrafficBypassKind.domain
+      : TrafficBypassKind.process;
+  var _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mobile = widget.mobile || SystemVpnScope.maybeOf(context) != null;
+    if ((!_initialized || mobile) &&
+        mobile &&
+        (_kind == TrafficBypassKind.process ||
+            _kind == TrafficBypassKind.networkInterface)) {
+      _kind = TrafficBypassKind.domain;
+    }
+    _initialized = true;
+  }
 
   @override
   void dispose() {
@@ -354,6 +373,7 @@ class _BypassEditorState extends State<_BypassEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = widget.mobile || SystemVpnScope.maybeOf(context) != null;
     final label = _settingCaption(context).copyWith(height: 19.5 / 12);
     return AckwrapDialog(
       panelKey: const ValueKey('traffic-bypass-dialog'),
@@ -375,7 +395,10 @@ class _BypassEditorState extends State<_BypassEditor> {
                 value: _kind,
                 items: [
                   for (final kind in TrafficBypassKind.values)
-                    DropdownMenuItem(value: kind, child: Text(kind.label)),
+                    if (!mobile ||
+                        (kind != TrafficBypassKind.process &&
+                            kind != TrafficBypassKind.networkInterface))
+                      DropdownMenuItem(value: kind, child: Text(kind.label)),
                 ],
                 onChanged: (kind) {
                   if (kind != null) setState(() => _kind = kind);

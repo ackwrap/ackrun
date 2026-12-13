@@ -51,30 +51,135 @@ class _SshHostTable extends StatelessWidget {
     String address(SshHost host) => hidden || host.addressHidden
         ? strings.addressHidden
         : '${host.username}@${host.address}';
-    Widget credential(SshHost host) => Row(
-      spacing: 6,
-      children: [
-        Flexible(child: AckwrapTableText(host.credentialName)),
-        if (host.keyTrusted)
-          Tooltip(
-            message: strings.checkHostSFingerprints,
-            child: AckwrapActionButton(
-              label: strings.fingerprintTrusted,
-              icon: Icons.fingerprint_rounded,
-              size: AckwrapButtonSize.row,
-              variant: AckwrapButtonVariant.ghost,
-              onPressed: onShowKey == null ? null : () => onShowKey!(host),
-            ),
-          )
-        else
-          AckwrapTableText(strings.fingerprintToBeConfirmed),
-      ],
-    );
+    Widget credential(SshHost host, {bool compact = false}) {
+      final fingerprint = host.keyTrusted
+          ? Tooltip(
+              message: strings.checkHostSFingerprints,
+              child: AckwrapActionButton(
+                label: strings.fingerprintTrusted,
+                icon: Icons.fingerprint_rounded,
+                size: AckwrapButtonSize.row,
+                variant: AckwrapButtonVariant.ghost,
+                onPressed: onShowKey == null ? null : () => onShowKey!(host),
+              ),
+            )
+          : AckwrapTableText(strings.fingerprintToBeConfirmed);
+      if (compact) {
+        return Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [AckwrapTableText(host.credentialName), fingerprint],
+        );
+      }
+      return Row(
+        spacing: 6,
+        children: [
+          Flexible(child: AckwrapTableText(host.credentialName)),
+          fingerprint,
+        ],
+      );
+    }
+
     Widget tags(SshHost host) => Wrap(
       spacing: 4,
       runSpacing: 4,
       children: [for (final tag in host.tags) AckwrapStatusPill(label: tag)],
     );
+    final t = AckwrapTokens.of(context);
+    final compactTable =
+        t.mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640;
+    if (compactTable) {
+      return SingleChildScrollView(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.card,
+            borderRadius: BorderRadius.circular(t.radiusMedium),
+          ),
+          child: AckwrapMobileTable(
+            rowCount: hosts.length,
+            rowKey: (index) => ValueKey(hosts[index].id),
+            selected: (index) => selected.contains(hosts[index].id),
+            columns: [
+              AckwrapMobileColumn(
+                '',
+                width: 34,
+                heading: SizedBox(height: 24, child: selectAll),
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+              ),
+              AckwrapMobileColumn(strings.host2),
+              AckwrapMobileColumn(
+                strings.status,
+                width: 82,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+              ),
+              AckwrapMobileColumn(
+                strings.operation,
+                width: 30,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+              ),
+            ],
+            cells: (context, index, scope) {
+              final host = hosts[index];
+              return [
+                selectHost(host),
+                AckwrapMobileTitleCell(
+                  title: host.name,
+                  dimmed: !host.enabled,
+                  subtitle: '${address(host)} · ${host.connectionLabel}',
+                ),
+                _status(host),
+                AckwrapMobileChevron(
+                  expanded: scope.expanded,
+                  onTap: scope.toggleExpanded,
+                  label: strings.operation,
+                ),
+              ];
+            },
+            expandedBuilder: (context, index) {
+              final host = hosts[index];
+              return AckwrapMobileDetailDrawer(
+                items: [
+                  AckwrapMobileDetailItem(
+                    strings.address,
+                    Text(address(host)),
+                    fullWidth: true,
+                  ),
+                  if (host.group.isNotEmpty)
+                    AckwrapMobileDetailItem(strings.group, Text(host.group)),
+                  if (host.tags.isNotEmpty)
+                    AckwrapMobileDetailItem(
+                      strings.dnsTag2,
+                      tags(host),
+                      fullWidth: true,
+                    ),
+                  AckwrapMobileDetailItem(
+                    strings.connectionPath,
+                    Text(host.connectionLabel),
+                  ),
+                  AckwrapMobileDetailItem(
+                    strings.recentInspection,
+                    Text(_sshTimestamp(context, host.checkedAt)),
+                  ),
+                  AckwrapMobileDetailItem(
+                    strings.credentialsAndFingerprint,
+                    credential(host, compact: true),
+                    fullWidth: true,
+                  ),
+                ],
+                actions: actions(host),
+              );
+            },
+          ),
+        ),
+      );
+    }
     final table = AckwrapTable(
       columns: [
         ('', 3),
@@ -147,7 +252,7 @@ class _SshHostTable extends StatelessWidget {
             ),
             AckwrapTableField(
               strings.credentialsAndFingerprint,
-              credential(host),
+              credential(host, compact: true),
             ),
             AckwrapTableField(
               strings.recentInspection,
@@ -219,6 +324,84 @@ class _SshCredentialTable extends StatelessWidget {
         icon: Icons.key_outlined,
       );
     }
+    final t = AckwrapTokens.of(context);
+    final compactTable =
+        t.mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640;
+    if (compactTable) {
+      return SingleChildScrollView(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.card,
+            borderRadius: BorderRadius.circular(t.radiusMedium),
+          ),
+          child: AckwrapMobileTable(
+            rowCount: credentials.length,
+            rowKey: (index) => ValueKey(credentials[index].id),
+            columns: [
+              AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+              AckwrapMobileColumn(
+                strings.authenticationType,
+                width: 96,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+              ),
+              AckwrapMobileColumn(
+                strings.operation,
+                width: 30,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+              ),
+            ],
+            cells: (context, index, scope) {
+              final item = credentials[index];
+              final reveal = _revealButton(item);
+              return [
+                AckwrapMobileTitleCell(
+                  title: item.name,
+                  badge: AckwrapMobilePill(item.authType.label),
+                  subtitle:
+                      item.fingerprint ??
+                      _sshTimestamp(context, item.updatedAt),
+                ),
+                reveal ??
+                    Text(
+                      item.authType.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                AckwrapMobileChevron(
+                  expanded: scope.expanded,
+                  onTap: scope.toggleExpanded,
+                  label: strings.operation,
+                ),
+              ];
+            },
+            expandedBuilder: (context, index) {
+              final item = credentials[index];
+              return AckwrapMobileDetailDrawer(
+                items: [
+                  if (item.fingerprint case final fingerprint?)
+                    AckwrapMobileDetailItem(
+                      strings.publicKeyFingerprints,
+                      Text(fingerprint),
+                      fullWidth: true,
+                    ),
+                  AckwrapMobileDetailItem(
+                    strings.updateTime,
+                    Text(_sshTimestamp(context, item.updatedAt)),
+                  ),
+                ],
+                actions: actions(item),
+              );
+            },
+          ),
+        ),
+      );
+    }
     final table = AckwrapTable(
       columns: [
         (strings.name, 3),
@@ -287,9 +470,8 @@ class _SshTableFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final minimumWidth = MediaQuery.textScalerOf(
-        context,
-      ).scale(table.minimumWidth);
+      final minimumWidth = MediaQuery.textScalerOf(context)
+          .scale(table.minimumWidth);
       return SingleChildScrollView(
         child: constraints.maxWidth < minimumWidth
             ? table

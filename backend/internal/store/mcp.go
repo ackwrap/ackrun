@@ -8,8 +8,10 @@ import (
 )
 
 type MCPConfig struct {
-	Enabled   bool   `json:"enabled"`
-	TokenHash string `json:"token_hash"`
+	Enabled     bool   `json:"enabled"`
+	TokenHash   string `json:"token_hash"`
+	AccessMode  string `json:"access_mode,omitempty"`
+	ToolProfile string `json:"tool_profile,omitempty"`
 }
 
 func (s *Store) GetMCPConfig() (MCPConfig, error) {

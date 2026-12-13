@@ -6,14 +6,13 @@ String _formatMcpConfig(
   String address,
   String token, {
   required McpService service,
-}) => const JsonEncoder.withIndent('  ').convert({
-  'mcpServers': {
-    service.clientName: {
-      'url': address,
-      'headers': {'Authorization': 'Bearer $token'},
-    },
-  },
-});
+  McpClientFormat format = McpClientFormat.generic,
+}) => formatMcpClientSnippet(
+  format: format,
+  clientName: service.clientName,
+  address: address,
+  token: token,
+);
 
 TextStyle _mcpCodeStyle(BuildContext context, Color color) => _settingCaption(
   context,
@@ -109,10 +108,134 @@ class _McpFieldRow extends StatelessWidget {
   );
 }
 
+class _McpPolicyControls extends StatelessWidget {
+  const _McpPolicyControls({
+    required this.accessMode,
+    required this.toolProfile,
+    required this.enabled,
+    required this.onAccessChanged,
+    required this.onProfileChanged,
+  });
+
+  final McpAccessMode accessMode;
+  final McpToolProfile toolProfile;
+  final bool enabled;
+  final ValueChanged<McpAccessMode> onAccessChanged;
+  final ValueChanged<McpToolProfile> onProfileChanged;
+
+  String _accessLabel(McpAccessMode mode) => switch (mode) {
+    McpAccessMode.readOnly => strings.mcpAccessReadOnly,
+    McpAccessMode.control => strings.mcpAccessControl,
+    McpAccessMode.full => strings.mcpAccessFull,
+  };
+
+  String _accessHint(McpAccessMode mode) => switch (mode) {
+    McpAccessMode.readOnly => strings.mcpAccessReadOnlyHint,
+    McpAccessMode.control => strings.mcpAccessControlHint,
+    McpAccessMode.full => strings.mcpAccessFullHint,
+  };
+
+  String _profileLabel(McpToolProfile profile) => switch (profile) {
+    McpToolProfile.compact => strings.mcpProfileCompact,
+    McpToolProfile.full => strings.mcpProfileFull,
+  };
+
+  String _profileHint(McpToolProfile profile) => switch (profile) {
+    McpToolProfile.compact => strings.mcpProfileCompactHint,
+    McpToolProfile.full => strings.mcpProfileFullHint,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = _settingCaption(context);
+    final labelStyle = _settingLabel(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            Text(strings.mcpAccessModeLabel, style: labelStyle),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final mode in McpAccessMode.values)
+                  AckwrapActionButton(
+                    key: ValueKey('mcp-access-${mode.wire}'),
+                    label: _accessLabel(mode),
+                    size: AckwrapButtonSize.toolbar,
+                    variant: accessMode == mode
+                        ? AckwrapButtonVariant.primary
+                        : AckwrapButtonVariant.secondary,
+                    onPressed: enabled ? () => onAccessChanged(mode) : null,
+                  ),
+              ],
+            ),
+            Text(_accessHint(accessMode), style: caption),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            Text(strings.mcpToolProfileLabel, style: labelStyle),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final profile in McpToolProfile.values)
+                  AckwrapActionButton(
+                    key: ValueKey('mcp-profile-${profile.wire}'),
+                    label: _profileLabel(profile),
+                    size: AckwrapButtonSize.toolbar,
+                    variant: toolProfile == profile
+                        ? AckwrapButtonVariant.primary
+                        : AckwrapButtonVariant.secondary,
+                    onPressed: enabled
+                        ? () => onProfileChanged(profile)
+                        : null,
+                  ),
+              ],
+            ),
+            Text(_profileHint(toolProfile), style: caption),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _McpPreview extends StatefulWidget {
-  const _McpPreview({required this.value});
+  const _McpPreview({
+    required this.value,
+    required this.format,
+    required this.onFormatChanged,
+    required this.localStatus,
+    required this.serviceEnabled,
+    required this.hasIssuedToken,
+    required this.writingLocal,
+    required this.canEdit,
+    required this.onInstallLocal,
+    required this.onUninstallLocal,
+    required this.showPrompts,
+    required this.onCopyPrompt,
+  });
 
   final String value;
+  final McpClientFormat format;
+  final ValueChanged<McpClientFormat> onFormatChanged;
+  final McpLocalClientStatus? localStatus;
+  final bool serviceEnabled;
+  final bool hasIssuedToken;
+  final bool writingLocal;
+  final bool canEdit;
+  final VoidCallback onInstallLocal;
+  final VoidCallback onUninstallLocal;
+  final bool showPrompts;
+  final ValueChanged<String> onCopyPrompt;
 
   @override
   State<_McpPreview> createState() => _McpPreviewState();
@@ -170,7 +293,25 @@ class _McpPreviewState extends State<_McpPreview> {
             ),
           ),
         ),
-        if (_expanded)
+        if (_expanded) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final item in McpClientFormat.values)
+                AckwrapActionButton(
+                  key: ValueKey('mcp-format-${item.id}'),
+                  label: item == McpClientFormat.generic
+                      ? strings.mcpFormatGeneric
+                      : item.displayLabel,
+                  size: AckwrapButtonSize.toolbar,
+                  variant: widget.format == item
+                      ? AckwrapButtonVariant.primary
+                      : AckwrapButtonVariant.secondary,
+                  onPressed: () => widget.onFormatChanged(item),
+                ),
+            ],
+          ),
           LayoutBuilder(
             builder: (context, constraints) {
               const inset = 12.0;
@@ -213,6 +354,77 @@ class _McpPreviewState extends State<_McpPreview> {
               );
             },
           ),
+          if (widget.format.supportsLocalInstall) ...[
+            if (widget.localStatus case final status?)
+              Text(
+                '${status.filePath} · ${status.entryConfigured
+                    ? strings.mcpLocalStatusConfigured
+                    : status.fileExists
+                    ? strings.mcpLocalStatusNotConfigured
+                    : strings.mcpLocalStatusFileMissing}',
+                style: caption,
+              ),
+            if (!widget.hasIssuedToken)
+              Text(strings.mcpInstallNeedIssuedToken, style: caption),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AckwrapActionButton(
+                  key: const ValueKey('mcp-install-local'),
+                  label: strings.mcpInstallToClient,
+                  icon: Icons.download_done_rounded,
+                  size: AckwrapButtonSize.toolbar,
+                  variant: AckwrapButtonVariant.primary,
+                  onPressed:
+                      widget.canEdit &&
+                          !widget.writingLocal &&
+                          widget.serviceEnabled &&
+                          widget.hasIssuedToken
+                      ? widget.onInstallLocal
+                      : null,
+                ),
+                if (widget.localStatus?.entryConfigured == true)
+                  AckwrapActionButton(
+                    key: const ValueKey('mcp-uninstall-local'),
+                    label: strings.mcpRemoveFromClient,
+                    icon: Icons.delete_outline_rounded,
+                    size: AckwrapButtonSize.toolbar,
+                    onPressed: widget.canEdit && !widget.writingLocal
+                        ? widget.onUninstallLocal
+                        : null,
+                  ),
+              ],
+            ),
+          ],
+          if (widget.showPrompts) ...[
+            Text(strings.mcpQuickPrompts, style: _settingLabel(context)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AckwrapActionButton(
+                  key: const ValueKey('mcp-prompt-diagnose'),
+                  label: strings.mcpPromptDiagnoseLabel,
+                  icon: Icons.copy_outlined,
+                  size: AckwrapButtonSize.toolbar,
+                  onPressed: widget.canEdit
+                      ? () => widget.onCopyPrompt(strings.mcpPromptDiagnoseText)
+                      : null,
+                ),
+                AckwrapActionButton(
+                  key: const ValueKey('mcp-prompt-switch'),
+                  label: strings.mcpPromptSwitchLabel,
+                  icon: Icons.copy_outlined,
+                  size: AckwrapButtonSize.toolbar,
+                  onPressed: widget.canEdit
+                      ? () => widget.onCopyPrompt(strings.mcpPromptSwitchText)
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ],
       ],
     );
   }

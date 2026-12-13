@@ -2,6 +2,7 @@ package acktier
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"time"
@@ -10,10 +11,11 @@ import (
 )
 
 var (
-	ErrP2PConflict = errors.New("Stop the current mesh before switching networks")
-	ErrP2PAdmin    = errors.New("An active AckTier P2P administrator is required")
-	ErrP2PPending  = errors.New("Only approved members can be revoked")
-	ErrP2PStart    = errors.New("Could not start the AckTier P2P network")
+	ErrP2PConflict       = errors.New("Stop the current mesh before switching networks")
+	ErrP2PAdmin          = errors.New("An active AckTier P2P administrator is required")
+	ErrP2PPending        = errors.New("Only approved members can be revoked")
+	ErrP2PStart          = errors.New("Could not start the AckTier P2P network")
+	ErrP2PPolicyConflict = client.ErrDecentralizedPolicyConflict
 )
 
 // A nil request on a P2P start means resume the existing identity. Never
@@ -62,6 +64,14 @@ type P2PStatus struct {
 	PendingApproval bool          `json:"pendingApproval"`
 	PendingJoins    []pendingJoin `json:"pendingJoins,omitempty"`
 	Relays          []string      `json:"relays,omitempty"`
+}
+
+type P2PPolicySnapshot struct {
+	NetworkID   string          `json:"networkId"`
+	Version     uint64          `json:"version"`
+	VersionText string          `json:"versionText"`
+	ExpiresAt   time.Time       `json:"expiresAt"`
+	Policy      json.RawMessage `json:"policy"`
 }
 
 type pendingJoin struct {

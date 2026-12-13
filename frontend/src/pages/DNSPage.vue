@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
+import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, ref } from "vue";
 import { GripVertical, LockKeyhole, Plus, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { vSpotlight } from "@/directives/spotlight";
 import Toast from "@/components/ui/Toast.vue";
+import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import OrderButtons from "@/components/ui/OrderButtons.vue";
 import { authenticatedFetch } from "@/services/apiAuth";
 import { useTableRowSort } from "@/composables/useTableRowSort";
@@ -61,6 +64,8 @@ const defaults = {
   rules = ref<Rule[]>([]),
   collections = ref<Col[]>([]),
   global = ref({ ...defaults }),
+  mode = ref(modeFields(defaults)),
+  saved = ref<typeof defaults | null>(null),
   loading = ref(true),
   message = ref(""),
   messageType = ref<"success" | "error">("success"),
@@ -69,7 +74,10 @@ const defaults = {
   ruleSaving = ref(false),
   globalSaving = ref(false),
   serverOrderPending = ref(false),
-  ruleOrderPending = ref(false);
+  ruleOrderPending = ref(false),
+  deletingServer = ref<Server | null>(null),
+  deletingRule = ref<Rule | null>(null),
+  deletingBusy = ref(false);
 const {
   tableBody: serverTableBody,
   displayItems: displayServers,
@@ -112,7 +120,12 @@ const types = [
     "clash_mode",
     "rule_set",
   ],
-  strategies = ["prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"],
+  strategies = {
+    prefer_ipv4: mobilePickerLabel("优先 IPv4") ?? "prefer_ipv4",
+    prefer_ipv6: mobilePickerLabel("优先 IPv6") ?? "prefer_ipv6",
+    ipv4_only: mobilePickerLabel("仅 IPv4") ?? "ipv4_only",
+    ipv6_only: mobilePickerLabel("仅 IPv6") ?? "ipv6_only",
+  },
   presets = [
     [
       translate("阿里 DoH"),
@@ -182,6 +195,19 @@ const show = (s: string, t: "success" | "error" = "success") => {
   message.value = s;
   messageType.value = t;
 };
+
+function modeFields(settings: typeof defaults) {
+  const { fakeip_enabled, fakeip_inet4_range, fakeip_inet6_range } = settings;
+  return { fakeip_enabled, fakeip_inet4_range, fakeip_inet6_range };
+}
+
+// A reload after any DNS write must not discard edits on the other card.
+function refreshDraft<T extends object>(draft: T, previous: T, next: T) {
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    if (draft[key] === previous[key]) draft[key] = next[key];
+  }
+}
+
 async function load() {
   const revision = ++loadRevision;
   try {
@@ -195,7 +221,11 @@ async function load() {
     servers.value = Array.isArray(a) ? a : [];
     rules.value = Array.isArray(b) ? b : [];
     collections.value = Array.isArray(d) ? d : [];
-    Object.assign(global.value, c || {});
+    const next = { ...defaults, ...c };
+    const previous = saved.value ?? defaults;
+    refreshDraft(global.value, previous, next);
+    refreshDraft(mode.value, modeFields(previous), modeFields(next));
+    saved.value = next;
   } catch (e: any) {
     if (revision === loadRevision)
       show(translate("加载失败: {0}", e.message), "error");
@@ -241,15 +271,24 @@ function isLegacyFakeIPRule(rule: Rule) {
     )
   );
 }
-async function saveGlobal() {
-  if (globalSaving.value) return;
+async function saveGlobal(section: "global" | "mode") {
+  if (globalSaving.value || !saved.value) return;
+  // The endpoint replaces the whole document, even for a single-card save.
+  const payload =
+    section === "mode"
+      ? { ...saved.value, ...mode.value }
+      : { ...global.value, ...modeFields(saved.value) };
+  if (!payload.fakeip_enabled) payload.reverse_mapping = true;
   globalSaving.value = true;
   try {
     await request("/api/v1/dns/global", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(global.value),
+      body: JSON.stringify(payload),
     });
+    Object.assign(global.value, modeFields(payload));
+    if (!payload.fakeip_enabled) global.value.reverse_mapping = true;
+    saved.value = payload;
     show(translate("DNS 设置已保存，重新生成并应用配置后生效"));
     await load();
   } catch (e: any) {
@@ -310,15 +349,23 @@ async function addPreset() {
     show(translate("加入内置 Server 失败: {0}", e.message), "error");
   }
 }
-async function removeServer(s: Server) {
-  if (confirm(translate('确定删除 DNS 服务器 "{0}" 吗？', s.tag))) {
-    try {
-      await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
-      show(translate("DNS 服务器已删除"));
-      await load();
-    } catch (e: any) {
-      show(translate("删除失败: {0}", e.message), "error");
-    }
+function removeServer(s: Server) {
+  if (deletingBusy.value) return;
+  deletingServer.value = s;
+}
+async function confirmRemoveServer() {
+  const s = deletingServer.value;
+  if (!s || deletingBusy.value) return;
+  deletingBusy.value = true;
+  deletingServer.value = null;
+  try {
+    await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
+    show(translate("DNS 服务器已删除"));
+    await load();
+  } catch (e: any) {
+    show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deletingBusy.value = false;
   }
 }
 async function toggleServer(s: Server) {
@@ -474,15 +521,23 @@ async function saveRule() {
     ruleSaving.value = false;
   }
 }
-async function removeRule(r: Rule) {
-  if (confirm(translate("确定删除此 DNS 规则吗？"))) {
-    try {
-      await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
-      show(translate("DNS 规则已删除"));
-      await load();
-    } catch (e: any) {
-      show(translate("删除失败: {0}", e.message), "error");
-    }
+function removeRule(r: Rule) {
+  if (deletingBusy.value) return;
+  deletingRule.value = r;
+}
+async function confirmRemoveRule() {
+  const r = deletingRule.value;
+  if (!r || deletingBusy.value) return;
+  deletingBusy.value = true;
+  deletingRule.value = null;
+  try {
+    await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
+    show(translate("DNS 规则已删除"));
+    await load();
+  } catch (e: any) {
+    show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deletingBusy.value = false;
   }
 }
 async function toggleRule(r: Rule) {
@@ -516,27 +571,34 @@ onMounted(load);
           v-model="global"
           :servers="servers"
           :strategies="strategies"
-          :busy="globalSaving"
-          @save="saveGlobal"
+          :busy="globalSaving || !saved"
+          @save="saveGlobal('global')"
         />
         <DNSModeCard
-          v-model="global"
+          v-model="mode"
+          :final-server="saved?.final ?? defaults.final"
           :rules="rules"
           :servers="servers"
-          :busy="globalSaving"
-          @save="saveGlobal"
+          :busy="globalSaving || !saved"
+          @save="saveGlobal('mode')"
           @changed="load"
           @notify="show"
         />
       </div>
       <section
         v-spotlight
-        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 sm:p-5"
       >
-        <header class="flex flex-wrap items-center justify-between gap-3">
+        <header
+          class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        >
           <h3 class="font-semibold">{{ translate("DNS 服务器") }}</h3>
-          <div class="flex flex-wrap items-center gap-2">
-            <select v-model.number="preset">
+          <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select
+              v-model.number="preset"
+              :aria-label="mobilePickerLabel('内置 DNS 服务器')"
+              class="w-full min-w-0 sm:w-auto"
+            >
               <option v-for="(x, i) in presets" :value="i">
                 {{ x[0] }}
               </option>
@@ -556,34 +618,37 @@ onMounted(load);
           </div>
         </header>
         <div
-          class="aw-data-table-wrap aw-mobile-table-wrap mt-4"
+          class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4"
           :aria-busy="serverOrderPending"
         >
-          <table class="aw-data-table aw-mobile-table min-w-[760px]">
+          <table
+            class="aw-data-table aw-fold-table aw-with-lead aw-with-metric min-w-[760px]"
+          >
             <thead>
               <tr>
-                <th>{{ translate("排序") }}</th>
-                <th>Tag</th>
-                <th>{{ translate("类型") }}</th>
+                <th class="aw-mobile-sort">{{ translate("排序") }}</th>
+                <th class="aw-mobile-name">Tag</th>
+                <th class="aw-mobile-metric">{{ translate("类型") }}</th>
                 <th>{{ translate("地址") }}</th>
                 <th>Detour</th>
-                <th>{{ translate("状态") }}</th>
+                <th class="aw-mobile-status">{{ translate("状态") }}</th>
                 <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
             <tbody :ref="setServerTableBody">
-              <tr v-if="!servers.length && !global.fakeip_enabled">
+              <tr v-if="!servers.length && !mode.fakeip_enabled">
                 <td colspan="7" class="py-10 text-center">
                   {{ translate("暂无 DNS 服务器") }}
                 </td>
               </tr>
-              <tr
+              <CompactRow
                 v-for="s in displayServers"
                 :key="s.id"
+                :label="s.tag"
                 :data-sort-id="s.id"
                 :class="{ 'aw-sort-placeholder': draggingServerID === s.id }"
               >
-                <td :data-label="translate('排序')">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <button
                     v-if="!isLegacyFakeIPServer(s)"
                     type="button"
@@ -609,7 +674,7 @@ onMounted(load);
                 </td>
                 <td
                   data-label="Tag"
-                  class="font-medium text-[var(--text-primary)]"
+                  class="aw-mobile-name font-medium text-[var(--text-primary)]"
                 >
                   {{ s.tag }}
                   <small
@@ -618,16 +683,20 @@ onMounted(load);
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td :data-label="translate('类型')">{{ s.server_type }}</td>
+                <td :data-label="translate('类型')" class="aw-mobile-metric">
+                  {{ s.server_type }}
+                </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide max-w-[420px] truncate"
+                  class="max-w-[420px] truncate"
                   :title="s.address"
                 >
                   {{ s.address }}
                 </td>
-                <td data-label="Detour">{{ s.detour || "-" }}</td>
-                <td :data-label="translate('状态')">
+                <td data-label="Detour">
+                  {{ s.detour || "-" }}
+                </td>
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span
                     v-if="isLegacyFakeIPServer(s)"
                     class="text-xs text-[var(--color-warning)]"
@@ -660,9 +729,9 @@ onMounted(load);
                     </button>
                   </div>
                 </td>
-              </tr>
-              <tr v-if="global.fakeip_enabled">
-                <td :data-label="translate('排序')">
+              </CompactRow>
+              <CompactRow v-if="mode.fakeip_enabled" label="FakeIP">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     role="img"
                     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-light)] text-[var(--text-tertiary)]"
@@ -674,7 +743,7 @@ onMounted(load);
                 </td>
                 <td
                   data-label="Tag"
-                  class="font-medium text-[var(--text-primary)]"
+                  class="aw-mobile-name font-medium text-[var(--text-primary)]"
                 >
                   fakeip
                   <small
@@ -682,17 +751,19 @@ onMounted(load);
                     >{{ translate("系统") }}</small
                   >
                 </td>
-                <td :data-label="translate('类型')">fakeip</td>
+                <td :data-label="translate('类型')" class="aw-mobile-metric">
+                  fakeip
+                </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide max-w-[420px] truncate"
-                  :title="`${global.fakeip_inet4_range} / ${global.fakeip_inet6_range}`"
+                  class="max-w-[420px] truncate"
+                  :title="`${mode.fakeip_inet4_range} / ${mode.fakeip_inet6_range}`"
                 >
-                  {{ global.fakeip_inet4_range }} /
-                  {{ global.fakeip_inet6_range }}
+                  {{ mode.fakeip_inet4_range }} /
+                  {{ mode.fakeip_inet6_range }}
                 </td>
                 <td data-label="Detour">-</td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
                   }}</span>
@@ -702,7 +773,7 @@ onMounted(load);
                 >
                   {{ translate("只读") }}
                 </td>
-              </tr>
+              </CompactRow>
             </tbody>
           </table>
         </div>
@@ -710,9 +781,11 @@ onMounted(load);
       <DNSHostsCard @notify="show" />
       <section
         v-spotlight
-        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 sm:p-5"
       >
-        <header class="flex items-center justify-between gap-3">
+        <header
+          class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        >
           <div>
             <h3 class="font-semibold">{{ translate("DNS 规则") }}</h3>
             <p class="mt-1 text-xs text-[var(--text-tertiary)]">
@@ -727,26 +800,32 @@ onMounted(load);
             <Plus :size="13" />{{ translate("新增规则") }}
           </button>
         </header>
-        <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-          <table class="aw-data-table aw-mobile-table min-w-[760px]">
+        <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+          <table
+            class="aw-data-table aw-fold-table aw-with-lead aw-rule-order min-w-[760px]"
+          >
             <thead>
               <tr>
-                <th>{{ translate("排序") }}</th>
-                <th>{{ translate("匹配条件") }}</th>
+                <th class="aw-mobile-sort">{{ translate("排序") }}</th>
+                <th class="aw-mobile-name">{{ translate("匹配条件") }}</th>
                 <th>{{ translate("DNS 服务器") }}</th>
                 <th>{{ translate("禁用缓存") }}</th>
-                <th>{{ translate("状态") }}</th>
+                <th class="aw-mobile-status">{{ translate("状态") }}</th>
                 <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!matchingRules.length && !global.fakeip_enabled">
+              <tr v-if="!matchingRules.length && !mode.fakeip_enabled">
                 <td colspan="6" class="py-10 text-center">
                   {{ translate("暂无 DNS 规则") }}
                 </td>
               </tr>
-              <tr v-for="(r, i) in matchingRules" :key="r.id">
-                <td :data-label="translate('排序')">
+              <CompactRow
+                v-for="(r, i) in matchingRules"
+                :key="r.id"
+                :label="conditionText(r)"
+              >
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <OrderButtons
                     :up-disabled="
                       ruleOrderPending ||
@@ -766,21 +845,24 @@ onMounted(load);
                 </td>
                 <td
                   :data-label="translate('匹配条件')"
-                  class="aw-mobile-wide max-w-[520px] truncate"
+                  class="aw-mobile-name max-w-[520px] truncate"
                   :title="conditionText(r)"
                 >
                   {{ conditionText(r) }}
+                  <small class="aw-row-subtitle">{{ r.server }}</small>
                   <small
                     v-if="isLegacyFakeIPRule(r)"
                     class="ml-2 rounded-full bg-[var(--button-secondary-bg)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td :data-label="translate('DNS 服务器')">{{ r.server }}</td>
+                <td :data-label="translate('DNS 服务器')">
+                  {{ r.server }}
+                </td>
                 <td :data-label="translate('禁用缓存')">
                   {{ r.disable_cache ? translate("是") : translate("否") }}
                 </td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span
                     v-if="isLegacyFakeIPRule(r)"
                     class="text-xs text-[var(--color-warning)]"
@@ -813,9 +895,9 @@ onMounted(load);
                     </button>
                   </div>
                 </td>
-              </tr>
-              <tr v-if="global.fakeip_enabled">
-                <td :data-label="translate('排序')">
+              </CompactRow>
+              <CompactRow v-if="mode.fakeip_enabled" label="FakeIP">
+                <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
                     >{{ translate("系统") }}</span
@@ -823,7 +905,7 @@ onMounted(load);
                 </td>
                 <td
                   :data-label="translate('匹配条件')"
-                  class="aw-mobile-wide max-w-[520px] truncate"
+                  class="aw-mobile-name max-w-[520px] truncate"
                 >
                   query_type: ["A", "AAAA"]
                 </td>
@@ -831,7 +913,7 @@ onMounted(load);
                 <td :data-label="translate('禁用缓存')">
                   {{ translate("否") }}
                 </td>
-                <td :data-label="translate('状态')">
+                <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
                   }}</span>
@@ -841,7 +923,7 @@ onMounted(load);
                 >
                   {{ translate("只读") }}
                 </td>
-              </tr>
+              </CompactRow>
             </tbody>
           </table>
         </div>
@@ -868,6 +950,29 @@ onMounted(load);
       :saving="ruleSaving"
       @close="ruleForm = null"
       @save="saveRule"
+    />
+    <ConfirmDialog
+      :open="!!deletingServer"
+      :title="translate('删除 DNS 服务器')"
+      :message="
+        translate(
+          '确定删除 DNS 服务器 &quot;{0}&quot; 吗？',
+          deletingServer?.tag || '',
+        )
+      "
+      :confirm-text="translate('删除')"
+      danger
+      @confirm="confirmRemoveServer"
+      @cancel="deletingServer = null"
+    />
+    <ConfirmDialog
+      :open="!!deletingRule"
+      :title="translate('删除 DNS 规则')"
+      :message="translate('确定删除此 DNS 规则吗？')"
+      :confirm-text="translate('删除')"
+      danger
+      @confirm="confirmRemoveRule"
+      @cancel="deletingRule = null"
     />
   </div>
 </template>

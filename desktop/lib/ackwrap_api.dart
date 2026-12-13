@@ -824,11 +824,11 @@ class AckwrapApi
           : '$address:$port';
       final chains = data['chains'];
       final start = data['start'];
+      final destIP = _shortFlowLabel(metadata['destinationIP']);
+      final srcIP = _shortFlowLabel(metadata['sourceIP']);
       return DesktopFlow(
         id: id,
-        source: process.isNotEmpty
-            ? process
-            : _shortFlowLabel(metadata['sourceIP']),
+        source: process.isNotEmpty ? process : srcIP,
         target: target,
         outbound: _shortFlowLabel(
           chains is List<Object?> ? chains.firstOrNull : null,
@@ -836,6 +836,11 @@ class AckwrapApi
         uploadBytes: upload,
         downloadBytes: download,
         startedAt: start is String ? DateTime.tryParse(start) : null,
+        rule: _shortFlowLabel(data['rule']),
+        host: host,
+        destinationIP: destIP,
+        sourceIP: srcIP,
+        processName: process,
       );
     }
     return null;
@@ -1005,16 +1010,25 @@ class AckwrapApi
   }
 
   @override
-  Future<void> setNodeEnabled(String uid, bool value) =>
-      _setNodeFlag(uid, 'enabled', value);
+  Future<void> setNodeEnabled(String uid, bool value, {int? id}) =>
+      _setNodeFlag(uid, 'enabled', value, id);
 
   @override
-  Future<void> setNodePreferred(String uid, bool value) =>
-      _setNodeFlag(uid, 'preferred', value);
+  Future<void> setNodePreferred(String uid, bool value, {int? id}) =>
+      _setNodeFlag(uid, 'preferred', value, id);
 
-  Future<void> _setNodeFlag(String uid, String flag, bool value) async {
+  Future<void> _setNodeFlag(
+    String uid,
+    String flag,
+    bool value,
+    int? id,
+  ) async {
     _checkNodeUid(uid);
-    await _action('PUT', ['nodes', uid, flag], body: {'value': value});
+    await _action(
+      'PUT',
+      ['nodes', uid, flag],
+      body: {'id': ?id, 'value': value},
+    );
   }
 
   @override
@@ -1649,6 +1663,10 @@ class AckwrapApi
       if (latency == null || (latency is int && latency >= 0)) {
         final milliseconds = latency as int?;
         return DesktopNode(
+          id: switch (data['id']) {
+            final int id when id > 0 => id,
+            _ => null,
+          },
           uid: uid,
           name: _safeNodeName(name, data['server']),
           protocol: _redactText(protocol),

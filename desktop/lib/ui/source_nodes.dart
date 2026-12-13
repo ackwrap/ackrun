@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -229,7 +230,7 @@ class _SourceNodesState extends State<SourceNodes> {
           _page = page;
           _offset = start;
           _loading = false;
-          _selected.retainAll(page.items.map((node) => node.uid));
+          _selected.retainAll(page.items.map(_selectionKey));
         });
         return;
       }
@@ -331,7 +332,7 @@ class _SourceNodesState extends State<SourceNodes> {
     working: strings.updatingState,
     failure: strings.updateNodeEnabledStatusFailed,
     request: (_) async {
-      await widget.api.setNodeEnabled(node.uid, !node.enabled);
+      await widget.api.setNodeEnabled(node.uid, !node.enabled, id: node.id);
       return (
         message: node.enabled ? strings.nodeDisabled : strings.nodeEnabled,
         isError: false,
@@ -344,7 +345,7 @@ class _SourceNodesState extends State<SourceNodes> {
     working: strings.updatingNodePriority,
     failure: strings.updateNodePreferredStatusFailed,
     request: (_) async {
-      await widget.api.setNodePreferred(node.uid, !node.preferred);
+      await widget.api.setNodePreferred(node.uid, !node.preferred, id: node.id);
       return (
         message: node.preferred
             ? strings.nodePriorityRemoved
@@ -362,8 +363,10 @@ class _SourceNodesState extends State<SourceNodes> {
     request: (isCurrent) async {
       var tested = 0;
       var reached = 0;
+      final probed = <String>{};
       for (final node in targets) {
         if (!isCurrent() || !_listActive) break;
+        if (!probed.add(node.uid)) continue;
         tested++;
         try {
           if (await widget.api.testNode(node.uid) != null) reached++;
@@ -397,7 +400,11 @@ class _SourceNodesState extends State<SourceNodes> {
   @override
   Widget build(BuildContext context) {
     final options = widget.optionsApi;
-    final list = _pageView(context, groups: false, content: _buildListCard());
+    final list = _pageView(
+      context,
+      groups: false,
+      content: _buildListCard(context),
+    );
     if (!_visitedGroups || options == null) return list;
     return IndexedStack(
       index: _showGroups ? 1 : 0,
@@ -450,6 +457,7 @@ class _SourceNodesState extends State<SourceNodes> {
   }) {
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final inset = width >= 1024
         ? 28.0
         : narrow
@@ -483,7 +491,6 @@ class _SourceNodesState extends State<SourceNodes> {
                       label: strings.nodeList,
                       selected: !groups,
                       tab: true,
-                      minimumWidth: 108,
                       icon: Icons.list,
                       focusNode: groups ? null : _listTabFocus,
                       onPressed: widget.active
@@ -494,7 +501,6 @@ class _SourceNodesState extends State<SourceNodes> {
                       label: strings.groupNodes,
                       selected: groups,
                       tab: true,
-                      minimumWidth: 108,
                       icon: Icons.layers_outlined,
                       focusNode: groups ? _groupsTabFocus : null,
                       onPressed: widget.active && widget.optionsApi != null
@@ -519,7 +525,7 @@ class _SourceNodesState extends State<SourceNodes> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: mobile ? 10 : 24),
           content,
         ],
       ),
@@ -527,51 +533,89 @@ class _SourceNodesState extends State<SourceNodes> {
     return AckwrapScrollbar(controller: controller, child: view);
   }
 
-  Widget _buildListCard() => Card(
-    key: const ValueKey('node-list-card'),
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(21),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          _NodeActionBar(
-            total: _page?.total ?? 0,
-            status: _action,
-            actions: _commands,
-          ),
-          if (_facetsFailed)
-            AckwrapNotice(
-              message: strings.readFilterCountsFailed,
-              isError: true,
-              actionLabel: strings.retryStatistics,
-              onAction: _loadFacets,
+  Widget _buildListCard(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    return Card(
+      key: const ValueKey('node-list-card'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: EdgeInsets.all(mobile ? 11 : 21),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: mobile ? 10 : 16,
+          children: [
+            _NodeActionBar(
+              total: _page?.total ?? 0,
+              status: _action,
+              actions: _commands,
             ),
-          if (widget.optionsApi != null)
-            SourceNodeFilters(
-              search: _searchField(),
-              facets: _facets,
-              selected: _filters,
-              onChanged: _canFilter ? _setFilter : null,
-            )
-          else
-            _searchField(),
-          if (_readFailed)
-            AckwrapNotice(
-              message: strings.readNodesFailed,
-              isError: true,
-              actionLabel: strings.tryAgain,
-              onAction: _refresh,
-            ),
-          _buildList(_page?.items ?? const []),
-          _buildPagination(_page?.total ?? 0),
-        ],
+            if (_facetsFailed)
+              AckwrapNotice(
+                message: strings.readFilterCountsFailed,
+                isError: true,
+                actionLabel: strings.retryStatistics,
+                onAction: _loadFacets,
+              ),
+            if (widget.optionsApi != null)
+              SourceNodeFilters(
+                search: _searchField(),
+                facets: _facets,
+                selected: _filters,
+                onChanged: _canFilter ? _setFilter : null,
+              )
+            else
+              _searchField(),
+            if (_readFailed)
+              AckwrapNotice(
+                message: strings.readNodesFailed,
+                isError: true,
+                actionLabel: strings.tryAgain,
+                onAction: _refresh,
+              ),
+            _buildList(_page?.items ?? const []),
+            _buildPagination(_page?.total ?? 0),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildList(List<DesktopNode> items) {
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
+      ),
+      child: Center(
+        child: Text(
+          _loading
+              ? strings.readingNode
+              : _readFailed
+              ? strings.untiedResults
+              : _filters.isNotEmpty || _keyword.isNotEmpty
+              ? strings.noMatchingNodeWasFound
+              : strings.noNodesAvailable,
+        ),
+      ),
+    );
+    if (AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640) {
+      return _MobileNodeTable(
+        key: ValueKey(('mobile-node-table', _listRevision)),
+        items: items,
+        offset: _offset,
+        selected: _selected,
+        testing: _testing,
+        pageSelection: _pageSelection,
+        onTogglePage: _canSelect ? (_) => _togglePage() : null,
+        onToggleNode: _canChange ? _toggleNode : null,
+        onEnabled: _canChange ? _setEnabled : null,
+        onPreferred: _canChange ? _setPreferred : null,
+        onProbe: _canChange ? (node) => _probe([node]) : null,
+        onDetails: _listActive ? _openNode : null,
+        empty: empty,
+      );
+    }
     _NodeRow row(int index) {
       final node = items[index];
       return _NodeRow(
@@ -579,7 +623,7 @@ class _SourceNodesState extends State<SourceNodes> {
         // widget diagnostics.
         key: ObjectKey(node),
         node: node,
-        selected: _selected.contains(node.uid),
+        selected: _selected.contains(_selectionKey(node)),
         testing: _testing.contains(node.uid),
         onSelect: _canChange ? (_) => _toggleNode(node) : null,
         onEnabled: _canChange ? () => _setEnabled(node) : null,
@@ -598,7 +642,7 @@ class _SourceNodesState extends State<SourceNodes> {
       minimumWidth: 1384,
       shrinkWrap: true,
       pinLastColumn: true,
-      selected: (index) => _selected.contains(items[index].uid),
+      selected: (index) => _selected.contains(_selectionKey(items[index])),
       firstHeading: _NodeCheckbox(
         caption: strings.selectCurrentPage,
         checked: _pageSelection,
@@ -628,22 +672,7 @@ class _SourceNodesState extends State<SourceNodes> {
       ],
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
-      empty: Padding(
-        padding: EdgeInsets.symmetric(
-          vertical: MediaQuery.sizeOf(context).width < 640 ? 24 : 56,
-        ),
-        child: Center(
-          child: Text(
-            _loading
-                ? strings.readingNode
-                : _readFailed
-                ? strings.untiedResults
-                : _filters.isNotEmpty || _keyword.isNotEmpty
-                ? strings.noMatchingNodeWasFound
-                : strings.noNodesAvailable,
-          ),
-        ),
-      ),
+      empty: empty,
     );
   }
 

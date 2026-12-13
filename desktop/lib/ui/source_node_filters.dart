@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 
 import '../library_options_api.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
 enum SourceNodeFilter { subscription, protocol, status, enabled, preferred }
 
-class SourceNodeFilters extends StatelessWidget {
+class SourceNodeFilters extends StatefulWidget {
   const SourceNodeFilters({
     super.key,
     required this.search,
@@ -22,15 +23,26 @@ class SourceNodeFilters extends StatelessWidget {
   final void Function(SourceNodeFilter, String)? onChanged;
 
   @override
+  State<SourceNodeFilters> createState() => _SourceNodeFiltersState();
+}
+
+class _SourceNodeFiltersState extends State<SourceNodeFilters> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final facets = widget.facets;
     final subscriptions = facets?.subscriptions ?? const <LibraryNodeFacet>[];
     final protocols = facets?.protocols ?? const <LibraryNodeFacet>[];
-    final subscription =
-        _field(SourceNodeFilter.subscription, strings.subscriptionAll, {
-          for (final item in subscriptions)
-            item.value: sourceLabel(item.label, strings.unnamedSubscription),
-        });
+    final subscription = _field(
+      SourceNodeFilter.subscription,
+      strings.subscriptionAll,
+      {
+        for (final item in subscriptions)
+          item.value: sourceLabel(item.label, strings.unnamedSubscription),
+      },
+    );
     final protocol = _field(SourceNodeFilter.protocol, strings.allProtocols, {
       for (final item in protocols)
         item.value: sourceLabel(item.label, strings.unknownProtocol),
@@ -40,23 +52,100 @@ class SourceNodeFilters extends StatelessWidget {
       'available': strings.available2,
       'unavailable': strings.notAvailable5,
     });
+    final enabled = _field(SourceNodeFilter.enabled, strings.enableStatus, {
+      'true': strings.enabled,
+      'false': strings.disabledStatus,
+    });
+    final preferred = _field(
+      SourceNodeFilter.preferred,
+      strings.preferredStatus,
+      {'true': strings.preferred, 'false': strings.nonPreferred},
+    );
     final toggles = Row(
       spacing: 8,
       children: [
-        Expanded(
-          child: _field(SourceNodeFilter.enabled, strings.enableStatus, {
-            'true': strings.enabled,
-            'false': strings.disabledStatus,
-          }),
-        ),
-        Expanded(
-          child: _field(SourceNodeFilter.preferred, strings.preferredStatus, {
-            'true': strings.preferred,
-            'false': strings.nonPreferred,
-          }),
-        ),
+        Expanded(child: enabled),
+        Expanded(child: preferred),
       ],
     );
+    if (SystemVpnScope.maybeOf(context) != null) {
+      final activeCount = widget.selected.values
+          .where((v) => v.isNotEmpty)
+          .length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(child: widget.search),
+              AckwrapChoice(
+                key: const ValueKey('mobile-node-filters-toggle'),
+                icon: Icons.tune_rounded,
+                label:
+                    '${desktopLocale.languageCode == 'zh' ? '筛选' : 'Filter'}${activeCount > 0 ? ' ($activeCount)' : ''}',
+                selected: _expanded || activeCount > 0,
+                onPressed: () => setState(() => _expanded = !_expanded),
+              ),
+            ],
+          ),
+          if (facets != null && protocols.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final (value, label) in [
+                    ('', strings.all2((facets.total).toString())),
+                    for (final item in protocols)
+                      (
+                        item.value,
+                        '${sourceLabel(item.label, strings.unnamed)} (${item.count})',
+                      ),
+                  ])
+                    AckwrapChoice(
+                      label: label,
+                      selected:
+                          (widget.selected[SourceNodeFilter.protocol] ?? '') ==
+                          value,
+                      onPressed: widget.onChanged == null
+                          ? null
+                          : () => widget.onChanged!(
+                              SourceNodeFilter.protocol,
+                              value,
+                            ),
+                    ),
+                ],
+              ),
+            ),
+          if (_expanded)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.base,
+                borderRadius: BorderRadius.circular(t.radiusMedium),
+                border: Border.all(color: t.border),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: AckwrapFormColumns(
+                  columns: 2,
+                  minColumnWidth: 120,
+                  columnGap: 8,
+                  rowGap: 8,
+                  children: [
+                    subscription,
+                    protocol,
+                    status,
+                    enabled,
+                    preferred,
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
@@ -103,7 +192,7 @@ class SourceNodeFilters extends StatelessWidget {
               return Row(
                 spacing: gap,
                 children: [
-                  SizedBox(width: unit * 2 + gap, child: search),
+                  SizedBox(width: unit * 2 + gap, child: widget.search),
                   for (final filter in [
                     subscription,
                     protocol,
@@ -118,7 +207,13 @@ class SourceNodeFilters extends StatelessWidget {
               columns: 2,
               minViewportWidth: 768,
               minColumnWidth: 218,
-              children: [search, subscription, protocol, status, toggles],
+              children: [
+                widget.search,
+                subscription,
+                protocol,
+                status,
+                toggles,
+              ],
             );
           },
         ),
@@ -147,7 +242,7 @@ class SourceNodeFilters extends StatelessWidget {
         runSpacing: 8,
         children: [
           for (final (value, label) in [
-            ('', strings.all2((facets!.total).toString())),
+            ('', strings.all2((widget.facets!.total).toString())),
             for (final item in options)
               (
                 item.value,
@@ -156,10 +251,10 @@ class SourceNodeFilters extends StatelessWidget {
           ])
             AckwrapChoice(
               label: label,
-              selected: (selected[filter] ?? '') == value,
-              onPressed: onChanged == null
+              selected: (widget.selected[filter] ?? '') == value,
+              onPressed: widget.onChanged == null
                   ? null
-                  : () => onChanged!(filter, value),
+                  : () => widget.onChanged!(filter, value),
             ),
         ],
       ),
@@ -171,7 +266,7 @@ class SourceNodeFilters extends StatelessWidget {
     String label,
     Map<String, String> items,
   ) {
-    final value = selected[filter] ?? '';
+    final value = widget.selected[filter] ?? '';
     final choices = [
       for (final item in items.entries)
         DropdownMenuItem(
@@ -218,10 +313,11 @@ class SourceNodeFilters extends StatelessWidget {
             ),
             ...choices,
           ],
-          onChanged: onChanged == null || (items.isEmpty && value.isEmpty)
+          onChanged:
+              widget.onChanged == null || (items.isEmpty && value.isEmpty)
               ? null
               : (next) {
-                  if (next != null) onChanged!(filter, next);
+                  if (next != null) widget.onChanged!(filter, next);
                 },
         );
       },

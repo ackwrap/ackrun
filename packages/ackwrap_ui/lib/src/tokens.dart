@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum AckwrapDensity { compact, touch }
+enum AckwrapDensity { compact, touch, mobile }
 
 /// Native counterpart of frontend/src/styles/{tokens,theme,global}.css.
 /// Numbers here are logical pixels, corresponding to CSS px at browser zoom 100%.
@@ -16,6 +16,7 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   final AckwrapDensity density;
   bool get dark => brightness == Brightness.dark;
   bool get compact => density == AckwrapDensity.compact;
+  bool get mobile => density == AckwrapDensity.mobile;
   Color _color(int night, int day) => Color(dark ? night : day);
 
   @override
@@ -29,11 +30,20 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   AckwrapTokens lerp(AckwrapTokens? other, double t) =>
       t < .5 ? this : other ?? this;
 
-  double controlHeight(double compactHeight) =>
-      compact || compactHeight >= 48 ? compactHeight : 48;
+  double controlHeight(double compactHeight) {
+    if (compact || compactHeight >= 48) return compactHeight;
+    if (!mobile) return 48;
+    if (compactHeight <= 22) return compactHeight;
+    if (compactHeight <= 28) return 30;
+    if (compactHeight <= 32) return 32;
+    if (compactHeight <= 36) return 34;
+    return compactHeight;
+  }
+
   double get fieldHeight => controlHeight(34);
-  MaterialTapTargetSize get tapTargets =>
-      compact ? MaterialTapTargetSize.shrinkWrap : MaterialTapTargetSize.padded;
+  MaterialTapTargetSize get tapTargets => compact || mobile
+      ? MaterialTapTargetSize.shrinkWrap
+      : MaterialTapTargetSize.padded;
 
   static const tableHeaderHeight = 36.0;
   static const dialogInset = 16.0;
@@ -75,6 +85,7 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get latencyGoodIndicator => _color(0xff55d781, 0xff259e4c);
   Color get latencyMidBg => _color(0xff483422, 0xfffbe5ac);
   Color get latencyMidText => warning;
+  Color get latencyMidIndicator => _color(0xfffacc15, 0xffeab308);
   Color get latencyBadBg => _color(0xff482a30, 0xfffae4df);
   Color get latencyBadText => _color(0xffffabaf, 0xffa13431);
   Color get latencyBadIndicator => _color(0xffff5766, 0xffe83245);

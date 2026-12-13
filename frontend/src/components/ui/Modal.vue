@@ -49,6 +49,12 @@ const cancelBackdropPress = (e: PointerEvent) => {
   if (e.pointerId === backdropPointerId) backdropPointerId = null;
 };
 const key = (e: KeyboardEvent) => {
+  // Only the focused dialog owns Escape and Tab when panels are stacked.
+  const owner =
+    e.target instanceof Element
+      ? e.target.closest('dialog[open], [aria-modal="true"]')
+      : null;
+  if (owner && owner !== panel.value?.parentElement) return;
   if (e.key === "Escape" && p.closable && p.closeOnEscape) {
     emit("close");
     return;
@@ -100,10 +106,10 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <Teleport to="body"
-    ><div
+  <Teleport to="body">
+    <div
       v-if="open"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--bg-overlay)] p-4"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center bg-[var(--bg-overlay)] p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       :aria-label="title"
@@ -114,12 +120,16 @@ onBeforeUnmount(() => {
       <div
         ref="panel"
         tabindex="-1"
-        class="aw-dialog relative flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] shadow-[var(--shadow-xl)]"
+        class="aw-dialog relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] rounded-b-none border border-b-0 border-[var(--border-default)] bg-[var(--bg-elevated)] shadow-[var(--shadow-xl)] sm:max-h-[calc(100dvh-2rem)] sm:rounded-[var(--radius-xl)] sm:border-b"
         :style="{ maxWidth: `${maxWidth}px` }"
         @click.stop
       >
+        <div
+          class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-[var(--border-default)] sm:hidden"
+          aria-hidden="true"
+        />
         <header
-          class="flex shrink-0 items-center justify-between border-b border-[var(--border-light)] px-6 py-4"
+          class="flex shrink-0 items-center justify-between border-b border-[var(--border-light)] px-4 py-3 sm:px-6 sm:py-4"
         >
           <h3 class="text-base font-semibold">
             <slot name="title">{{ title }}</slot>
@@ -128,7 +138,7 @@ onBeforeUnmount(() => {
             <slot name="actions" />
             <button
               v-if="closable"
-              class="aw-modal-close inline-flex h-8 w-8 items-center justify-center p-0"
+              class="aw-modal-close inline-flex h-10 w-10 items-center justify-center p-0 sm:h-8 sm:w-8"
               :aria-label="translate('关闭')"
               @click="$emit('close')"
             >
@@ -136,13 +146,22 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </header>
-        <div class="min-h-0 overflow-y-auto px-6 py-4"><slot /></div>
+        <div
+          class="min-h-0 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4"
+          :class="
+            !$slots.footer &&
+            'pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-4'
+          "
+        >
+          <slot />
+        </div>
         <footer
           v-if="$slots.footer"
-          class="flex shrink-0 justify-end gap-2 border-t border-[var(--border-light)] px-6 py-4"
+          class="flex shrink-0 justify-end gap-2 border-t border-[var(--border-light)] px-4 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:py-4"
         >
           <slot name="footer" />
         </footer>
-      </div></div
-  ></Teleport>
+      </div>
+    </div>
+  </Teleport>
 </template>

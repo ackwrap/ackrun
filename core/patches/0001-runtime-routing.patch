@@ -1,5 +1,20 @@
+diff --git a/adapter/dns.go b/adapter/dns.go
+index 2cd726e..c3dd2e1 100644
+--- a/adapter/dns.go
++++ b/adapter/dns.go
+@@ -24,6 +24,10 @@ type DNSRouter interface {
+ 	ResetNetwork()
+ }
+ 
++type RuntimeDNSRuleManager interface {
++	ReplaceRules(rules []option.DNSRule) error
++}
++
+ type DNSClient interface {
+ 	Start()
+ 	Exchange(ctx context.Context, transport DNSTransport, message *dns.Msg, options DNSQueryOptions, responseChecker func(response *dns.Msg) bool) (*dns.Msg, error)
 diff --git a/adapter/inbound.go b/adapter/inbound.go
-index e611ed545c04e2bec86ac24f5336a9afa53c6119..e343fe0450d52e4dfd73453b022e43ff1c45ec0e 100644
+index e611ed5..e343fe0 100644
 --- a/adapter/inbound.go
 +++ b/adapter/inbound.go
 @@ -44,6 +44,14 @@ type InboundManager interface {
@@ -18,7 +33,7 @@ index e611ed545c04e2bec86ac24f5336a9afa53c6119..e343fe0450d52e4dfd73453b022e43ff
  	Inbound     string
  	InboundType string
 diff --git a/adapter/inbound/manager.go b/adapter/inbound/manager.go
-index bafb15d36c3dfc58e912673173c933f0afdf47e9..f73acd13db50249eda73e5288fca93e98bb4d332 100644
+index bafb15d..f73acd1 100644
 --- a/adapter/inbound/manager.go
 +++ b/adapter/inbound/manager.go
 @@ -2,33 +2,44 @@ package inbound
@@ -153,10 +168,18 @@ index bafb15d36c3dfc58e912673173c933f0afdf47e9..f73acd13db50249eda73e5288fca93e9
  	inbound, err := m.registry.Create(ctx, router, logger, tag, outboundType, options)
  	if err != nil {
 diff --git a/adapter/router.go b/adapter/router.go
-index be6267419103562890843c7f792453f5d0a165e8..77a69089e75182830534c8ed8c631c84505a6e19 100644
+index be62674..8cd007e 100644
 --- a/adapter/router.go
 +++ b/adapter/router.go
-@@ -30,6 +30,71 @@ type Router interface {
+@@ -6,6 +6,7 @@ import (
+ 	"net/netip"
+ 	"time"
+ 
++	"github.com/sagernet/sing-box/option"
+ 	"github.com/sagernet/sing-tun"
+ 	"github.com/sagernet/sing-tun/gtcpip/header"
+ 	M "github.com/sagernet/sing/common/metadata"
+@@ -30,6 +31,75 @@ type Router interface {
  	ResetNetwork()
  }
  
@@ -166,6 +189,10 @@ index be6267419103562890843c7f792453f5d0a165e8..77a69089e75182830534c8ed8c631c84
 +	ReplaceRuntimeRouting(config RuntimeRoutingConfig) error
 +	RuntimeRoutingSnapshot() RuntimeRoutingConfig
 +	RuntimeAccessEvents(after uint64, limit int) RuntimeAccessEventList
++}
++
++type RuntimeRuleManager interface {
++	ReplaceRules(rules []option.Rule) error
 +}
 +
 +type RuntimeRoutingConfig struct {
@@ -228,8 +255,328 @@ index be6267419103562890843c7f792453f5d0a165e8..77a69089e75182830534c8ed8c631c84
  type PreMatchAction uint8
  
  const (
+diff --git a/dns/router.go b/dns/router.go
+index 9834ad6..38faf21 100644
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -52,6 +52,7 @@ type Router struct {
+ 	platformInterface     adapter.PlatformInterface
+ 	legacyDNSMode         bool
+ 	rulesAccess           sync.RWMutex
++	ruleLease             *dnsRuleLease
+ 	started               bool
+ 	closing               bool
+ }
+@@ -141,15 +142,7 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 	monitor := taskmonitor.New(r.logger, C.StartTimeout)
+ 	switch stage {
+ 	case adapter.StartStateStart:
+-		scope.Add(func() error {
+-			r.rulesAccess.Lock()
+-			r.closing = true
+-			runtimeRules := r.rules
+-			r.rules = nil
+-			r.rulesAccess.Unlock()
+-			closeRules(runtimeRules)
+-			return nil
+-		})
++		scope.Add(r.closeRuntimeRules)
+ 		monitor.Start("initialize DNS client")
+ 		r.client.Start()
+ 		monitor.Finish()
+@@ -167,6 +160,7 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 			return nil
+ 		}
+ 		r.rules = newRules
++		r.ruleLease = &dnsRuleLease{rules: newRules}
+ 		r.legacyDNSMode = legacyDNSMode
+ 		r.started = true
+ 		r.rulesAccess.Unlock()
+@@ -181,20 +175,24 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ }
+ 
+ func (r *Router) buildRules(startRules bool) ([]adapter.DNSRule, bool, dnsRuleModeFlags, error) {
+-	for i, ruleOptions := range r.rawRules {
++	return r.buildRulesFrom(r.rawRules, startRules)
++}
++
++func (r *Router) buildRulesFrom(rawRules []option.DNSRule, startRules bool) ([]adapter.DNSRule, bool, dnsRuleModeFlags, error) {
++	for i, ruleOptions := range rawRules {
+ 		err := R.ValidateNoNestedDNSRuleActions(ruleOptions)
+ 		if err != nil {
+ 			return nil, false, dnsRuleModeFlags{}, E.Cause(err, "parse dns rule[", i, "]")
+ 		}
+ 	}
+ 	router := service.FromContext[adapter.Router](r.ctx)
+-	legacyDNSMode, modeFlags, err := resolveLegacyDNSMode(router, r.rawRules, nil)
++	legacyDNSMode, modeFlags, err := resolveLegacyDNSMode(router, rawRules, nil)
+ 	if err != nil {
+ 		return nil, false, dnsRuleModeFlags{}, err
+ 	}
+ 	if !legacyDNSMode {
+ 		var validationWarnings []string
+-		validationWarnings, err = validateLegacyDNSModeDisabledRules(router, r.rawRules, nil)
++		validationWarnings, err = validateLegacyDNSModeDisabledRules(router, rawRules, nil)
+ 		if err != nil {
+ 			return nil, false, dnsRuleModeFlags{}, err
+ 		}
+@@ -202,12 +200,12 @@ func (r *Router) buildRules(startRules bool) ([]adapter.DNSRule, bool, dnsRuleMo
+ 			r.logger.Warn(warning)
+ 		}
+ 	}
+-	err = validateRuleActionServers(r.rawRules, r.transport)
++	err = validateRuleActionServers(rawRules, r.transport)
+ 	if err != nil {
+ 		return nil, false, dnsRuleModeFlags{}, err
+ 	}
+-	newRules := make([]adapter.DNSRule, 0, len(r.rawRules))
+-	for i, ruleOptions := range r.rawRules {
++	newRules := make([]adapter.DNSRule, 0, len(rawRules))
++	for i, ruleOptions := range rawRules {
+ 		var dnsRule adapter.DNSRule
+ 		dnsRule, err = R.NewDNSRule(r.ctx, r.logger, ruleOptions, true, legacyDNSMode)
+ 		if err != nil {
+@@ -235,7 +233,13 @@ func closeRules(rules []adapter.DNSRule) {
+ }
+ 
+ func (r *Router) ValidateRuleSetMetadataUpdate(tag string, metadata adapter.RuleSetMetadata) error {
+-	if len(r.rawRules) == 0 {
++	r.rulesAccess.RLock()
++	started := r.started
++	legacyDNSMode := r.legacyDNSMode
++	closing := r.closing
++	rawRules := append([]option.DNSRule(nil), r.rawRules...)
++	r.rulesAccess.RUnlock()
++	if closing || len(rawRules) == 0 {
+ 		return nil
+ 	}
+ 	router := service.FromContext[adapter.Router](r.ctx)
+@@ -245,32 +249,24 @@ func (r *Router) ValidateRuleSetMetadataUpdate(tag string, metadata adapter.Rule
+ 	overrides := map[string]adapter.RuleSetMetadata{
+ 		tag: metadata,
+ 	}
+-	r.rulesAccess.RLock()
+-	started := r.started
+-	legacyDNSMode := r.legacyDNSMode
+-	closing := r.closing
+-	r.rulesAccess.RUnlock()
+-	if closing {
+-		return nil
+-	}
+ 	if !started {
+-		candidateLegacyDNSMode, _, err := resolveLegacyDNSMode(router, r.rawRules, overrides)
++		candidateLegacyDNSMode, _, err := resolveLegacyDNSMode(router, rawRules, overrides)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		if !candidateLegacyDNSMode {
+-			_, err = validateLegacyDNSModeDisabledRules(router, r.rawRules, overrides)
++			_, err = validateLegacyDNSModeDisabledRules(router, rawRules, overrides)
+ 			return err
+ 		}
+ 		return nil
+ 	}
+-	candidateLegacyDNSMode, flags, err := resolveLegacyDNSMode(router, r.rawRules, overrides)
++	candidateLegacyDNSMode, flags, err := resolveLegacyDNSMode(router, rawRules, overrides)
+ 	if err != nil {
+ 		return err
+ 	}
+ 	if legacyDNSMode {
+ 		if !candidateLegacyDNSMode && flags.disabled {
+-			_, err = validateLegacyDNSModeDisabledRules(router, r.rawRules, overrides)
++			_, err = validateLegacyDNSModeDisabledRules(router, rawRules, overrides)
+ 			if err != nil {
+ 				return err
+ 			}
+@@ -281,7 +277,7 @@ func (r *Router) ValidateRuleSetMetadataUpdate(tag string, metadata adapter.Rule
+ 	if candidateLegacyDNSMode {
+ 		return E.New(deprecated.OptionLegacyDNSAddressFilter.MessageWithLink())
+ 	}
+-	_, err = validateLegacyDNSModeDisabledRules(router, r.rawRules, overrides)
++	_, err = validateLegacyDNSModeDisabledRules(router, rawRules, overrides)
+ 	return err
+ }
+ 
+@@ -1056,6 +1052,7 @@ type dnsExchangeContext struct {
+ 	rules         []adapter.DNSRule
+ 	legacyDNSMode bool
+ 	metadata      *adapter.InboundContext
++	release       func()
+ }
+ 
+ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsExchangeContext, *mDNS.Msg, error) {
+@@ -1093,14 +1090,10 @@ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsEx
+ 			Question: message.Question,
+ 		}, nil
+ 	}
+-	r.rulesAccess.RLock()
+-	if r.closing {
+-		r.rulesAccess.RUnlock()
+-		return nil, nil, E.New("dns router closed")
++	rules, legacyDNSMode, release, err := r.acquireRules()
++	if err != nil {
++		return nil, nil, err
+ 	}
+-	rules := r.rules
+-	legacyDNSMode := r.legacyDNSMode
+-	r.rulesAccess.RUnlock()
+ 	r.logger.DebugContext(ctx, "exchange ", FormatQuestion(message.Question[0].String()))
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Destination = M.Socksaddr{}
+@@ -1123,6 +1116,7 @@ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsEx
+ 		rules:         rules,
+ 		legacyDNSMode: legacyDNSMode,
+ 		metadata:      metadata,
++		release:       release,
+ 	}, nil, nil
+ }
+ 
+@@ -1271,6 +1265,7 @@ func (r *Router) Exchange(ctx context.Context, message *mDNS.Msg, options adapte
+ 	if exchangeCtx == nil {
+ 		return earlyResponse, err
+ 	}
++	defer exchangeCtx.release()
+ 	ctx = exchangeCtx.ctx
+ 	var (
+ 		response  *mDNS.Msg
+@@ -1303,6 +1298,11 @@ func (r *Router) ExchangeAsync(ctx context.Context, message *mDNS.Msg, options a
+ 		callback(earlyResponse, err)
+ 		return
+ 	}
++	originalCallback := callback
++	callback = func(response *mDNS.Msg, err error) {
++		exchangeCtx.release()
++		originalCallback(response, err)
++	}
+ 	ctx = exchangeCtx.ctx
+ 	if options.Transport != nil {
+ 		transport := options.Transport
+@@ -1336,14 +1336,11 @@ func (r *Router) finishExchangeAsync(message *mDNS.Msg, options adapter.DNSQuery
+ }
+ 
+ func (r *Router) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
+-	r.rulesAccess.RLock()
+-	if r.closing {
+-		r.rulesAccess.RUnlock()
+-		return nil, E.New("dns router closed")
++	rules, legacyDNSMode, release, acquireErr := r.acquireRules()
++	if acquireErr != nil {
++		return nil, acquireErr
+ 	}
+-	rules := r.rules
+-	legacyDNSMode := r.legacyDNSMode
+-	r.rulesAccess.RUnlock()
++	defer release()
+ 	var (
+ 		responseAddrs []netip.Addr
+ 		err           error
+diff --git a/dns/runtime_rules.go b/dns/runtime_rules.go
+new file mode 100644
+index 0000000..6a24d6b
+--- /dev/null
++++ b/dns/runtime_rules.go
+@@ -0,0 +1,99 @@
++package dns
++
++import (
++	"sync"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++var _ adapter.RuntimeDNSRuleManager = (*Router)(nil)
++
++type dnsRuleLease struct {
++	rules   []adapter.DNSRule
++	readers int
++	retired bool
++}
++
++func (r *Router) acquireRules() ([]adapter.DNSRule, bool, func(), error) {
++	r.rulesAccess.Lock()
++	if r.closing {
++		r.rulesAccess.Unlock()
++		return nil, false, nil, E.New("dns router closed")
++	}
++	if r.ruleLease == nil {
++		r.ruleLease = &dnsRuleLease{rules: r.rules}
++	}
++	lease := r.ruleLease
++	lease.readers++
++	legacyDNSMode := r.legacyDNSMode
++	r.rulesAccess.Unlock()
++
++	var once sync.Once
++	return lease.rules, legacyDNSMode, func() {
++		once.Do(func() {
++			r.rulesAccess.Lock()
++			lease.readers--
++			closeNow := lease.retired && lease.readers == 0
++			r.rulesAccess.Unlock()
++			if closeNow {
++				closeRules(lease.rules)
++			}
++		})
++	}, nil
++}
++
++func (r *Router) closeRuntimeRules() error {
++	r.rulesAccess.Lock()
++	r.closing = true
++	r.started = false
++	lease := r.ruleLease
++	if lease == nil {
++		lease = &dnsRuleLease{rules: r.rules}
++	}
++	lease.retired = true
++	closeNow := lease.readers == 0
++	r.rules = nil
++	r.ruleLease = nil
++	r.rulesAccess.Unlock()
++	if closeNow {
++		closeRules(lease.rules)
++	}
++	return nil
++}
++
++// ReplaceRules builds, validates, starts, and atomically swaps the live DNS
++// rule table while keeping active transports and waiting for in-flight queries
++// to release retired rule references.
++func (r *Router) ReplaceRules(options []option.DNSRule) error {
++	candidateRaw := append([]option.DNSRule(nil), options...)
++	candidateRules, legacyDNSMode, _, err := r.buildRulesFrom(candidateRaw, true)
++	if err != nil {
++		return err
++	}
++
++	r.rulesAccess.Lock()
++	if !r.started || r.closing {
++		r.rulesAccess.Unlock()
++		closeRules(candidateRules)
++		return E.New("dns router is not running")
++	}
++	oldLease := r.ruleLease
++	if oldLease == nil {
++		oldLease = &dnsRuleLease{rules: r.rules}
++	}
++	oldLease.retired = true
++	closeNow := oldLease.readers == 0
++	r.rawRules = candidateRaw
++	r.rules = candidateRules
++	r.legacyDNSMode = legacyDNSMode
++	r.ruleLease = &dnsRuleLease{rules: candidateRules}
++	r.rulesAccess.Unlock()
++
++	if closeNow {
++		closeRules(oldLease.rules)
++	}
++	r.ClearCache()
++	return nil
++}
 diff --git a/route/route.go b/route/route.go
-index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce42798a2e0f4 100644
+index 282543f..09146fb 100644
 --- a/route/route.go
 +++ b/route/route.go
 @@ -103,13 +103,50 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
@@ -361,7 +708,7 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
  		selectedOutbound = r.outbound.Default()
  	}
  	chain, err := resolveOutbound(selectedOutbound, N.NetworkUDP)
-@@ -334,10 +408,66 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+@@ -334,16 +408,74 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
  	return nil
  }
  
@@ -428,7 +775,16 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
  	packetDestination := metadata.Destination
  	err := r.prepareMatchMetadata(ctx, &metadata)
  	if err != nil {
-@@ -601,7 +731,6 @@ func (r *Router) prepareMatchMetadata(ctx context.Context, metadata *adapter.Inb
+ 		return continueResult
+ 	}
+-	for currentRuleIndex, currentRule := range r.rules {
++	rules, releaseRules := r.acquireRules()
++	defer releaseRules()
++	for currentRuleIndex, currentRule := range rules {
+ 		metadata.ResetRuleCache()
+ 		if !currentRule.Match(&metadata) {
+ 			continue
+@@ -601,7 +733,6 @@ func (r *Router) prepareMatchMetadata(ctx context.Context, metadata *adapter.Inb
  	}
  	return nil
  }
@@ -436,7 +792,7 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
  func (r *Router) matchRule(
  	ctx context.Context, metadata *adapter.InboundContext,
  	inputConn net.Conn, inputPacketConn N.PacketConn,
-@@ -613,7 +742,16 @@ func (r *Router) matchRule(
+@@ -613,9 +744,20 @@ func (r *Router) matchRule(
  	if fatalErr != nil {
  		return
  	}
@@ -450,10 +806,15 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
 +	selectedRule adapter.Rule, selectedRuleIndex int,
 +	buffers []*buf.Buffer, packetBuffers []*N.PacketBuffer, fatalErr error,
 +) {
++	rules, releaseRules := r.acquireRules()
++	defer releaseRules()
  match:
- 	for currentRuleIndex, currentRule := range r.rules {
+-	for currentRuleIndex, currentRule := range r.rules {
++	for currentRuleIndex, currentRule := range rules {
  		metadata.ResetRuleCache()
-@@ -638,40 +776,7 @@ match:
+ 		if !currentRule.Match(metadata) {
+ 			continue
+@@ -638,40 +780,7 @@ match:
  			}
  		}
  		if routeOptions != nil {
@@ -495,7 +856,7 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
  		}
  		switch action := currentRule.Action().(type) {
  		case *R.RuleActionSniff:
-@@ -712,6 +817,43 @@ match:
+@@ -712,6 +821,43 @@ match:
  	return
  }
  
@@ -540,10 +901,21 @@ index 282543f7b86b343aac8aa54b74ba3a38edc8c95e..0c1c326872d758f32ecc00a42a6ce427
  	ctx context.Context, metadata *adapter.InboundContext, action *R.RuleActionSniff,
  	inputConn net.Conn, inputPacketConn N.PacketConn, inputBuffers []*buf.Buffer, inputPacketBuffers []*N.PacketBuffer,
 diff --git a/route/router.go b/route/router.go
-index c10f12109df161b72f3d9db37d4287cf6485942e..b6f1af71bd8528f9b598ddd627f097072aba3275 100644
+index c10f121..933b454 100644
 --- a/route/router.go
 +++ b/route/router.go
-@@ -53,6 +53,10 @@ type Router struct {
+@@ -38,6 +38,10 @@ type Router struct {
+ 	network                      adapter.NetworkManager
+ 	httpClientManager            adapter.HTTPClientManager
+ 	rules                        []adapter.Rule
++	rulesAccess                  sync.Mutex
++	ruleLease                    *routeRuleLease
++	rulesStarted                 bool
++	rulesClosing                 bool
+ 	needFindProcess              bool
+ 	ruleSetNeedFindProcess       atomic.Bool
+ 	ruleSetNeedFindProcessAccess sync.Mutex
+@@ -53,6 +57,10 @@ type Router struct {
  	pauseManager                 pause.Manager
  	trackers                     []adapter.ConnectionTracker
  	platformInterface            adapter.PlatformInterface
@@ -554,7 +926,7 @@ index c10f12109df161b72f3d9db37d4287cf6485942e..b6f1af71bd8528f9b598ddd627f09707
  }
  
  func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
-@@ -69,6 +73,7 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
+@@ -69,6 +77,7 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
  		httpClientManager: service.FromContext[adapter.HTTPClientManager](ctx),
  		rules:             make([]adapter.Rule, 0, len(options.Rules)),
  		ruleSetMap:        make(map[string]adapter.RuleSet),
@@ -562,7 +934,7 @@ index c10f12109df161b72f3d9db37d4287cf6485942e..b6f1af71bd8528f9b598ddd627f09707
  		needFindProcess:   hasRule(options.Rules, isProcessRule) || hasDNSRule(dnsOptions.Rules, isProcessDNSRule) || options.FindProcess || C.IsAndroid && platformInterface != nil,
  		needFindNeighbor:  hasRule(options.Rules, isNeighborRule) || hasDNSRule(dnsOptions.Rules, isNeighborDNSRule) || hasLocalNeighborDNSServer(dnsOptions.Servers) || options.FindNeighbor,
  		leaseFiles:        options.DHCPLeaseFiles,
-@@ -77,6 +82,25 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
+@@ -77,6 +86,25 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
  	}
  }
  
@@ -588,9 +960,73 @@ index c10f12109df161b72f3d9db37d4287cf6485942e..b6f1af71bd8528f9b598ddd627f09707
  func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) error {
  	for i, options := range rules {
  		err := R.ValidateNoNestedRuleActions(options)
+@@ -109,28 +137,7 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
+ }
+ 
+ func (r *Router) ValidateRuleActions() error {
+-	for i, rule := range r.rules {
+-		var outboundTag, serverTag string
+-		switch action := rule.Action().(type) {
+-		case *R.RuleActionRoute:
+-			outboundTag = action.Outbound
+-		case *R.RuleActionBypass:
+-			outboundTag = action.Outbound
+-		case *R.RuleActionResolve:
+-			serverTag = action.Server
+-		}
+-		if outboundTag != "" {
+-			if _, loaded := r.outbound.Outbound(outboundTag); !loaded {
+-				return E.New("rule[", i, "]: outbound not found: ", outboundTag)
+-			}
+-		}
+-		if serverTag != "" {
+-			if _, loaded := r.dnsTransport.Transport(serverTag); !loaded {
+-				return E.New("rule[", i, "]: DNS server not found: ", serverTag)
+-			}
+-		}
+-	}
+-	return nil
++	return r.validateRuleList(r.rules)
+ }
+ 
+ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+@@ -234,8 +241,8 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 			processCache.SetLifetime(200 * time.Millisecond)
+ 			r.processCache = processCache
+ 		}
++		scope.Add(r.closeRuntimeRules)
+ 		for i, rule := range r.rules {
+-			scope.Add(rule.Close)
+ 			monitor.Start("initialize rule[", i, "]")
+ 			err := rule.Start()
+ 			monitor.Finish()
+@@ -243,6 +250,12 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 				return E.Cause(err, "initialize rule[", i, "]")
+ 			}
+ 		}
++		r.rulesAccess.Lock()
++		if !r.rulesClosing {
++			r.ruleLease = &routeRuleLease{rules: r.rules}
++			r.rulesStarted = true
++		}
++		r.rulesAccess.Unlock()
+ 	case adapter.StartStatePostStart:
+ 		if r.ruleSetUpdater != nil {
+ 			r.ruleSetUpdater.Start()
+@@ -263,7 +276,9 @@ func (r *Router) RuleSet(tag string) (adapter.RuleSet, bool) {
+ }
+ 
+ func (r *Router) Rules() []adapter.Rule {
+-	return r.rules
++	r.rulesAccess.Lock()
++	defer r.rulesAccess.Unlock()
++	return append([]adapter.Rule(nil), r.rules...)
+ }
+ 
+ func (r *Router) AppendTracker(tracker adapter.ConnectionTracker) {
 diff --git a/route/runtime_routing.go b/route/runtime_routing.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..297ad8ce6b45546666872e0f3f620ef448999a49
+index 0000000..297ad8c
 --- /dev/null
 +++ b/route/runtime_routing.go
 @@ -0,0 +1,656 @@
@@ -1250,9 +1686,169 @@ index 0000000000000000000000000000000000000000..297ad8ce6b45546666872e0f3f620ef4
 +	r.access.Unlock()
 +	return result
 +}
+diff --git a/route/runtime_rules.go b/route/runtime_rules.go
+new file mode 100644
+index 0000000..76813f8
+--- /dev/null
++++ b/route/runtime_rules.go
+@@ -0,0 +1,154 @@
++package route
++
++import (
++	"sync"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/option"
++	R "github.com/sagernet/sing-box/route/rule"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++var _ adapter.RuntimeRuleManager = (*Router)(nil)
++
++type routeRuleLease struct {
++	rules   []adapter.Rule
++	readers int
++	retired bool
++}
++
++func closeRouteRules(rules []adapter.Rule) error {
++	var failures []error
++	for _, rule := range rules {
++		if err := rule.Close(); err != nil {
++			failures = append(failures, err)
++		}
++	}
++	return E.Errors(failures...)
++}
++
++func (r *Router) acquireRules() ([]adapter.Rule, func()) {
++	r.rulesAccess.Lock()
++	if r.rulesClosing {
++		r.rulesAccess.Unlock()
++		return nil, func() {}
++	}
++	if r.ruleLease == nil {
++		r.ruleLease = &routeRuleLease{rules: r.rules}
++	}
++	lease := r.ruleLease
++	lease.readers++
++	r.rulesAccess.Unlock()
++
++	var once sync.Once
++	return lease.rules, func() {
++		once.Do(func() {
++			r.rulesAccess.Lock()
++			lease.readers--
++			closeNow := lease.retired && lease.readers == 0
++			r.rulesAccess.Unlock()
++			if closeNow {
++				_ = closeRouteRules(lease.rules)
++			}
++		})
++	}
++}
++
++func (r *Router) closeRuntimeRules() error {
++	r.rulesAccess.Lock()
++	r.rulesClosing = true
++	r.rulesStarted = false
++	lease := r.ruleLease
++	if lease == nil {
++		lease = &routeRuleLease{rules: r.rules}
++	}
++	lease.retired = true
++	closeNow := lease.readers == 0
++	r.rules = nil
++	r.ruleLease = nil
++	r.rulesAccess.Unlock()
++	if closeNow {
++		return closeRouteRules(lease.rules)
++	}
++	return nil
++}
++
++func (r *Router) validateRuleList(rules []adapter.Rule) error {
++	for i, rule := range rules {
++		var outboundTag, serverTag string
++		switch action := rule.Action().(type) {
++		case *R.RuleActionRoute:
++			outboundTag = action.Outbound
++		case *R.RuleActionBypass:
++			outboundTag = action.Outbound
++		case *R.RuleActionResolve:
++			serverTag = action.Server
++		}
++		if outboundTag != "" {
++			if _, loaded := r.outbound.Outbound(outboundTag); !loaded {
++				return E.New("rule[", i, "]: outbound not found: ", outboundTag)
++			}
++		}
++		if serverTag != "" {
++			if _, loaded := r.dnsTransport.Transport(serverTag); !loaded {
++				return E.New("rule[", i, "]: DNS server not found: ", serverTag)
++			}
++		}
++	}
++	return nil
++}
++
++// ReplaceRules compiles, validates, starts, and atomically swaps the live
++// routing rule table without restarting the router or TUN inbounds.
++func (r *Router) ReplaceRules(options []option.Rule) error {
++	if !r.needFindProcess && hasRule(options, isProcessRule) {
++		return E.New("hot reload requires process searcher initialization")
++	}
++	if !r.needFindNeighbor && hasRule(options, isNeighborRule) {
++		return E.New("hot reload requires neighbor resolver initialization")
++	}
++	candidate := make([]adapter.Rule, 0, len(options))
++	for i, ruleOptions := range options {
++		if err := R.ValidateNoNestedRuleActions(ruleOptions); err != nil {
++			_ = closeRouteRules(candidate)
++			return E.Cause(err, "parse rule[", i, "]")
++		}
++		rule, err := R.NewRule(r.ctx, r.logger, ruleOptions, true)
++		if err != nil {
++			_ = closeRouteRules(candidate)
++			return E.Cause(err, "parse rule[", i, "]")
++		}
++		candidate = append(candidate, rule)
++	}
++	if err := r.validateRuleList(candidate); err != nil {
++		_ = closeRouteRules(candidate)
++		return err
++	}
++	for i, rule := range candidate {
++		if err := rule.Start(); err != nil {
++			_ = closeRouteRules(candidate)
++			return E.Cause(err, "initialize rule[", i, "]")
++		}
++	}
++
++	r.rulesAccess.Lock()
++	if !r.rulesStarted || r.rulesClosing {
++		r.rulesAccess.Unlock()
++		_ = closeRouteRules(candidate)
++		return E.New("router is not running")
++	}
++	oldLease := r.ruleLease
++	if oldLease == nil {
++		oldLease = &routeRuleLease{rules: r.rules}
++	}
++	oldLease.retired = true
++	closeNow := oldLease.readers == 0
++	r.rules = candidate
++	r.ruleLease = &routeRuleLease{rules: candidate}
++	r.rulesAccess.Unlock()
++
++	if closeNow {
++		_ = closeRouteRules(oldLease.rules)
++	}
++	return nil
++}
 diff --git a/service/api/runtime_node_exposure.go b/service/api/runtime_node_exposure.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..bb6b0efd5ecff52ae9b713d4ee5c5630d37a4990
+index 0000000..bb6b0ef
 --- /dev/null
 +++ b/service/api/runtime_node_exposure.go
 @@ -0,0 +1,545 @@
@@ -1803,7 +2399,7 @@ index 0000000000000000000000000000000000000000..bb6b0efd5ecff52ae9b713d4ee5c5630
 +}
 diff --git a/service/api/runtime_routing.go b/service/api/runtime_routing.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..db7dab743e1ca764f59d6dd68632223f74af4730
+index 0000000..db7dab7
 --- /dev/null
 +++ b/service/api/runtime_routing.go
 @@ -0,0 +1,183 @@
@@ -1991,7 +2587,7 @@ index 0000000000000000000000000000000000000000..db7dab743e1ca764f59d6dd68632223f
 +	return a.runtimeRouter.RuntimeAccessEvents(after, limit), nil
 +}
 diff --git a/service/api/server.go b/service/api/server.go
-index 87af96446be47f7e43ab40b33f5c66a65ae5deaf..eae43d29417ea63a902f76935e3db1063b7c4b2d 100644
+index 87af964..eae43d2 100644
 --- a/service/api/server.go
 +++ b/service/api/server.go
 @@ -28,11 +28,12 @@ func RegisterService(registry *boxService.Registry) {
@@ -2052,7 +2648,7 @@ index 87af96446be47f7e43ab40b33f5c66a65ae5deaf..eae43d29417ea63a902f76935e3db106
  		serveErr := httpServer.Serve(tcpListener)
  		if serveErr != nil && ctx.Err() == nil {
 diff --git a/service/api/web_bridge.go b/service/api/web_bridge.go
-index 39c2568743dd8db425e3197182b6caec5ac70c0f..1e81583f617eb2fee4284db7e2690d699b81ccf0 100644
+index 39c2568..1e81583 100644
 --- a/service/api/web_bridge.go
 +++ b/service/api/web_bridge.go
 @@ -26,14 +26,14 @@ const (

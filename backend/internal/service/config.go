@@ -253,7 +253,7 @@ func (svc *ConfigService) GenerateDefault() error {
 
 	var profile any = cfg
 	if svc.vpnDefault {
-		profile = initialVPNConfig(cfg)
+		profile = svc.initialVPNConfig(cfg)
 	}
 	data, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {
@@ -299,12 +299,45 @@ func (svc *ConfigService) GenerateDefault() error {
 	return nil
 }
 
-func initialVPNConfig(base MinimalConfig) map[string]any {
-	return map[string]any{
-		"log": base.Log,
-		"inbounds": []map[string]any{
-			generatedTUNInbound(runtime.GOOS, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil),
-		},
+func (svc *ConfigService) initialVPNConfig(base MinimalConfig) map[string]any {
+	inboundMode := "tun"
+	proxyMode := "rule"
+	if svc.store != nil {
+		if m := svc.store.GetInboundMode(); m == "tun" || m == "tun_mixed" {
+			inboundMode = m
+		}
+		switch m := svc.store.GetProxyMode(); m {
+		case "rule", "global", "direct":
+			proxyMode = m
+		}
+	}
+	inbounds := []map[string]any{
+		generatedTUNInbound(runtime.GOOS, defaultTUNIPv4Address, defaultTUNIPv6Address, nil, nil),
+	}
+	if inboundMode == "tun_mixed" {
+		mixedInbound := map[string]any{
+			"type":        "mixed",
+			"tag":         "mixed-in",
+			"listen":      defaultMixedListenAddress(),
+			"listen_port": model.DefaultMixedInboundPort,
+		}
+		if svc.store != nil {
+			if auth, err := svc.store.GetMixedInboundSettings(); err == nil && auth != nil && auth.Username != "" && auth.Password != "" {
+				mixedInbound["users"] = []map[string]string{{
+					"username": auth.Username,
+					"password": auth.Password,
+				}}
+			}
+		}
+		inbounds = append(inbounds, mixedInbound)
+	}
+	finalOutbound := "proxy"
+	if proxyMode == "direct" {
+		finalOutbound = "direct"
+	}
+	cfg := map[string]any{
+		"log":       base.Log,
+		"inbounds":  inbounds,
 		"outbounds": base.Outbounds,
 		"dns": map[string]any{
 			"servers": []map[string]any{{"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"}},
@@ -316,9 +349,17 @@ func initialVPNConfig(base MinimalConfig) map[string]any {
 			"rules": []map[string]any{
 				{"port": 53, "action": "hijack-dns"},
 			},
-			"final": "proxy",
+			"final": finalOutbound,
 		},
 	}
+	if svc.store != nil {
+		cfg["experimental"] = map[string]any{
+			"clash_api": map[string]any{
+				"default_mode": proxyMode,
+			},
+		}
+	}
+	return cfg
 }
 
 func defaultMixedListenAddress() string {

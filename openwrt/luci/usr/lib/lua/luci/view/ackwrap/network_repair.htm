@@ -1,6 +1,24 @@
 <%+cbi/valueheader%>
-<div style="display:flex;flex-wrap:wrap;gap:.5rem">
+<style>
+	.aw-luci-repair-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: .6rem;
+	}
+	@media (max-width: 640px) {
+		.aw-luci-repair-actions {
+			flex-direction: column;
+			width: 100%;
+		}
+		.aw-luci-repair-actions > button {
+			width: 100%;
+			min-height: 2.75rem;
+			box-sizing: border-box;
+		}
+	}
+</style>
+<div class="aw-luci-repair-actions">
 	<button class="btn cbi-button cbi-button-apply" type="submit"<%= attr("name", cbid) .. attr("id", cbid) %> value="repair"><%=self.inputtitle%></button>
-	<button class="btn cbi-button cbi-button-negative" type="submit"<%= attr("name", cbid) .. attr("id", cbid .. "-reset") %> value="reset"><%=self.resettitle%></button>
+	<button class="btn cbi-button cbi-button-negative" type="submit"<%= attr("name", cbid) .. attr("id", cbid .. "-reset") %> value="reset" onclick="return confirm('<%:强制重置将关闭设备常驻防泄漏并解除外网阻断，确认继续吗？%>')"><%=self.resettitle%></button>
 </div>
 <%+cbi/valuefooter%>

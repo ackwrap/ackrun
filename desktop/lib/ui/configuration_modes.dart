@@ -56,6 +56,7 @@ class _ModesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return _ConfigCard(
@@ -73,21 +74,21 @@ class _ModesPanel extends StatelessWidget {
                 : strings.modeCanBeChangedOnlyAfter,
             highlight: coreStopped,
           ),
-        const SizedBox(height: 12),
+        SizedBox(height: mobile ? 10 : 12),
         _ModeSelector(
           kind: _ModeKind.proxy,
           read: proxy,
           enabled: enabled,
           onChanged: (mode) => onModeChanged(_ModeKind.proxy, mode),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: mobile ? 10 : 12),
         _ModeSelector(
           kind: _ModeKind.inbound,
           read: inbound,
           enabled: enabled,
           onChanged: (mode) => onModeChanged(_ModeKind.inbound, mode),
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: mobile ? 8 : 10),
         Text(
           strings.doubleEntrySitesEnableTunAnd,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -114,6 +115,7 @@ class _ModeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final stored = read?.value;
@@ -132,7 +134,7 @@ class _ModeSelector extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
-          spacing: 10,
+          spacing: mobile ? 8 : 10,
           runSpacing: 2,
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -146,13 +148,26 @@ class _ModeSelector extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 5),
+        SizedBox(height: mobile ? 3 : 5),
         AckwrapModeGroup(
           key: ValueKey('config-mode-${kind.name}'),
           options: kind.options,
           value: current,
           tooltip: kind.tooltip,
-          onChanged: enabled && current != null ? onChanged : null,
+          onChanged: enabled && current != null
+              ? (value) {
+                  if (mobile && kind == _ModeKind.inbound && value == 'mixed') {
+                    AckwrapToastHost.show(
+                      context,
+                      desktopLocale.languageCode == 'zh'
+                          ? '系统 VPN 需要 TUN 或 TUN + Mixed'
+                          : 'System VPN requires TUN or TUN + Mixed.',
+                    );
+                    return;
+                  }
+                  onChanged(value);
+                }
+              : null,
         ),
       ],
     );
@@ -165,19 +180,26 @@ class _ConfirmInboundMode extends StatelessWidget {
   final String mode;
 
   @override
-  Widget build(BuildContext context) => AckwrapDialog(
-    size: AckwrapDialogSize.small,
-    title: Text(strings.switchToForAccess(mode.toString())),
-    content: Text(strings.usingTunsOnWindowsMayRequire),
-    actions: [
-      OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(false),
-        child: Text(strings.cancel),
+  Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    return AckwrapDialog(
+      size: AckwrapDialogSize.small,
+      title: Text(strings.switchToForAccess(mode.toString())),
+      content: Text(
+        mobile
+            ? strings.savesStationAccessOnlyCoreNot
+            : strings.usingTunsOnWindowsMayRequire,
       ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(true),
-        child: Text(strings.confirmSwitch),
-      ),
-    ],
-  );
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(strings.confirmSwitch),
+        ),
+      ],
+    );
+  }
 }

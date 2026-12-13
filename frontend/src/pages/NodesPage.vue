@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { displayLocale, translate } from "@/services/i18n";
-import { computed, onMounted, ref, watch } from "vue";
+import { mobilePickerLabel } from "@/components/ui/mobilePickers";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   ChevronDown,
@@ -15,6 +23,7 @@ import {
   RefreshCw,
   Route as RouteIcon,
   Share2,
+  SlidersHorizontal,
   Smile,
   Star,
   Tags,
@@ -30,14 +39,25 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Pagination from "@/components/ui/Pagination.vue";
 import { useAdaptiveActions } from "@/composables/useAdaptiveActions";
 import { useHashTab } from "@/composables/useHashTab";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import NodeGroupsPanel from "./nodes/NodeGroupsPanel.vue";
 import NodeBatchShareModal from "@/pages/nodes/NodeBatchShareModal.vue";
 import NodeTracerouteModal from "@/pages/nodes/NodeTracerouteModal.vue";
 import NodeExitIPModal from "@/pages/nodes/NodeExitIPModal.vue";
 import { api } from "@/services/api";
-import type { NodeFacetItem, NodeItem, Subscription } from "@/services/types";
+import type {
+  NodeBatchRenameRequest,
+  NodeFacetItem,
+  NodeItem,
+  Subscription,
+} from "@/services/types";
 import { writeClipboardText } from "@/utils/clipboard";
 
+const isNarrowViewport = useNarrowViewport();
+const MobileNodeTable = defineAsyncComponent(
+  () => import("./nodes/MobileNodeTable.vue"),
+);
+const filtersOpen = ref(false);
 const { activeTab, selectTab } = useHashTab(
   ["nodes", "node-groups"] as const,
   "nodes",
@@ -65,6 +85,7 @@ const total = ref(0),
   page = ref(1),
   pageSize = ref(50),
   loading = ref(false),
+  loadError = ref(""),
   message = ref(""),
   keyword = ref(""),
   subscriptionID = ref(String(route.query.subscription_id || "")),
@@ -72,11 +93,21 @@ const total = ref(0),
   statusFilter = ref(""),
   enabledFilter = ref(""),
   preferredFilter = ref("");
+const filterCount = computed(
+  () =>
+    [
+      subscriptionID.value,
+      typeFilter.value,
+      statusFilter.value,
+      enabledFilter.value,
+      preferredFilter.value,
+    ].filter(Boolean).length,
+);
 const detail = ref<NodeItem | null>(null),
   shareTargets = ref<Pick<NodeItem, "id" | "name">[]>([]),
   traceNode = ref<NodeItem | null>(null),
   exitIPNode = ref<NodeItem | null>(null),
-  selected = ref(new Set<string>()),
+  selected = ref(new Set<number>()),
   tcping = ref(new Set<string>()),
   tcpingLoading = ref(false),
   sharingNode = ref<number | null>(null),
@@ -86,16 +117,18 @@ const detail = ref<NodeItem | null>(null),
   findText = ref(""),
   replaceText = ref(""),
   deleteOpen = ref(false);
-const toastType = computed(() =>
-    /失败|错误/.test(message.value) ? "error" : "success",
-  ),
+const toastType = ref<"success" | "error">("success"),
   selectedNodes = computed(() =>
-    nodes.value.filter((n) => selected.value.has(n.uid)),
+    nodes.value.filter((n) => selected.value.has(n.id)),
   ),
+  selectedIDs = computed(() => selectedNodes.value.map((n) => n.id)),
   totalPages = computed(() =>
     Math.max(1, Math.ceil(total.value / pageSize.value)),
   );
-const show = (s: string) => (message.value = s);
+function show(s: string, type: "success" | "error" = "success") {
+  toastType.value = type;
+  message.value = s;
+}
 async function loadFacets() {
   try {
     const r = await api.getNodeFacets();
@@ -103,11 +136,38 @@ async function loadFacets() {
     typeFacets.value = r.types;
     subscriptionFacets.value = r.subscriptions;
   } catch (e: any) {
-    show(translate("筛选统计加载失败: {0}", e.message));
+    show(translate("筛选统计加载失败: {0}", e.message), "error");
+  }
+}
+let loadVersion = 0;
+let toggleVersion = 0;
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+  ++loadVersion;
+});
+async function loadFlags(items: NodeItem[], version: number) {
+  try {
+    const result = await api.inferNodeFlags(
+      items.map(({ id, name, server }) => ({ key: String(id), name, server })),
+    );
+    if (version !== loadVersion) return;
+    flags.value = Object.fromEntries(result.items.map((i) => [i.key, i.flag]));
+  } catch (e: any) {
+    if (version === loadVersion)
+      show(translate("节点旗帜加载失败: {0}", e.message), "error");
   }
 }
 async function loadNodes() {
+  if (disposed) return;
+  const version = ++loadVersion;
+  const toggles = toggleVersion;
   loading.value = true;
+  loadError.value = "";
+  // Never leave actions targeting rows from the previous filter.
+  nodes.value = [];
+  selected.value = new Set();
+  flags.value = {};
   try {
     const r = await api.getNodes({
       subscription_id: subscriptionID.value
@@ -125,33 +185,35 @@ async function loadNodes() {
       limit: pageSize.value,
       offset: (page.value - 1) * pageSize.value,
     });
+    if (version !== loadVersion) return;
+    // A write completed while this page was in flight. Its response may
+    // have been computed before the change, including the filtered count.
+    if (toggles !== toggleVersion) {
+      void loadNodes();
+      return;
+    }
     nodes.value = r.items;
     total.value = r.total;
-    selected.value = new Set();
-    flags.value = r.items.length
-      ? Object.fromEntries(
-          (
-            await api.inferNodeFlags(
-              r.items.map((n) => ({
-                key: n.uid,
-                name: n.name,
-                server: n.server,
-              })),
-            )
-          ).items.map((i) => [i.key, i.flag]),
-        )
-      : {};
-    await router.replace({
-      hash: route.hash,
-      query: {
-        ...route.query,
-        subscription_id: subscriptionID.value || undefined,
-      },
-    });
+    if (page.value > totalPages.value) {
+      page.value = totalPages.value;
+      return;
+    }
+    if (r.items.length) void loadFlags(r.items, version);
+    if (String(subscriptionID.value) !== (route.query.subscription_id || "")) {
+      await router.replace({
+        hash: route.hash,
+        query: {
+          ...route.query,
+          subscription_id: subscriptionID.value || undefined,
+        },
+      });
+    }
   } catch (e: any) {
-    show(translate("节点加载失败: {0}", e.message));
+    if (version !== loadVersion) return;
+    total.value = 0;
+    loadError.value = translate("节点加载失败: {0}", e.message);
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false;
   }
 }
 function filter(target: "type" | "subscription", v: string) {
@@ -159,71 +221,83 @@ function filter(target: "type" | "subscription", v: string) {
   if (target === "type") typeFilter.value = v;
   else subscriptionID.value = v;
 }
-function toggle(uid: string) {
+function toggle(id: number) {
   const n = new Set(selected.value);
-  n.has(uid) ? n.delete(uid) : n.add(uid);
+  n.has(id) ? n.delete(id) : n.add(id);
   selected.value = n;
 }
 function toggleAll() {
   selected.value =
     selected.value.size === nodes.value.length
       ? new Set()
-      : new Set(nodes.value.map((n) => n.uid));
+      : new Set(nodes.value.map((n) => n.id));
 }
-async function enabled(n: NodeItem, v = !n.enabled) {
+type NodeToggle = "enabled" | "preferred";
+async function updateNode(
+  { uid, id }: NodeItem,
+  field: NodeToggle,
+  value: boolean,
+) {
+  if (field === "enabled") await api.setNodeEnabled(uid, id, value);
+  else await api.setNodePreferred(uid, id, value);
+  ++toggleVersion;
+  nodes.value.forEach((n) => {
+    if (n.id === id) n[field] = value;
+  });
+}
+async function enabled(n: NodeItem) {
   try {
-    await api.setNodeEnabled(n.uid, v);
-    n.enabled = v;
+    await updateNode(n, "enabled", !n.enabled);
   } catch (e: any) {
-    show(translate("更新启用状态失败: {0}", e.message));
+    show(translate("更新启用状态失败: {0}", e.message), "error");
   }
 }
-async function preferred(n: NodeItem, v = !n.preferred) {
+async function preferred(n: NodeItem) {
   try {
-    await api.setNodePreferred(n.uid, v);
-    n.preferred = v;
+    await updateNode(n, "preferred", !n.preferred);
   } catch (e: any) {
-    show(translate("更新首选状态失败: {0}", e.message));
+    show(translate("更新首选状态失败: {0}", e.message), "error");
   }
 }
-async function batchEnabled(v: boolean) {
-  try {
-    await Promise.all(
-      selectedNodes.value.map((n) => api.setNodeEnabled(n.uid, v)),
+async function batchToggle(field: NodeToggle, value: boolean) {
+  const targets = selectedNodes.value;
+  const results = await Promise.allSettled(
+    targets.map((node) => updateNode(node, field, value)),
+  );
+  const failures = results.filter((result) => result.status === "rejected");
+  if (failures.length) {
+    show(
+      translate(
+        "批量更新节点失败（成功 {0}，失败 {1}）: {2}",
+        targets.length - failures.length,
+        failures.length,
+        failures[0].reason.message,
+      ),
+      "error",
     );
-    selectedNodes.value.forEach((n) => (n.enabled = v));
+  } else if (field === "preferred") {
+    show(translate("已将 {0} 个节点标记为首选", targets.length));
+  } else {
     show(
       translate(
         "已{0} {1} 个节点",
-        v ? "启用" : "禁用",
-        selectedNodes.value.length,
+        value ? translate("启用") : translate("禁用"),
+        targets.length,
       ),
     );
-  } catch (e: any) {
-    show(translate("批量更新失败: {0}", e.message));
-  }
-}
-async function batchPreferred() {
-  try {
-    await Promise.all(
-      selectedNodes.value.map((n) => api.setNodePreferred(n.uid, true)),
-    );
-    selectedNodes.value.forEach((n) => (n.preferred = true));
-    show(translate("已将 {0} 个节点标记为首选", selectedNodes.value.length));
-  } catch (e: any) {
-    show(translate("批量首选失败: {0}", e.message));
   }
 }
 async function ping(
-  uids = selectedNodes.value.length
-    ? selectedNodes.value.map((n) => n.uid)
-    : nodes.value.map((n) => n.uid),
+  uids = (selectedNodes.value.length ? selectedNodes.value : nodes.value).map(
+    (n) => n.uid,
+  ),
 ) {
-  if (!uids.length) return;
+  const uniqueUIDs = [...new Set(uids)];
+  if (!uniqueUIDs.length) return;
   tcpingLoading.value = true;
-  tcping.value = new Set([...tcping.value, ...uids]);
+  tcping.value = new Set([...tcping.value, ...uniqueUIDs]);
   try {
-    const r = await api.tcpingNodes(uids),
+    const r = await api.tcpingNodes(uniqueUIDs),
       m = new Map(r.map((x) => [x.uid, x]));
     nodes.value.forEach((n) => {
       const x = m.get(n.uid);
@@ -240,26 +314,27 @@ async function ping(
       ),
     );
   } catch (e: any) {
-    show(translate("TCPing 失败: {0}", e.message));
+    show(translate("TCPing 失败: {0}", e.message), "error");
   } finally {
     tcpingLoading.value = false;
-    uids.forEach((x) => tcping.value.delete(x));
+    uniqueUIDs.forEach((x) => tcping.value.delete(x));
     tcping.value = new Set(tcping.value);
   }
 }
 async function emoji() {
   try {
-    const r = await api.addNodeEmoji(selectedNodes.value.map((n) => n.uid));
+    const r = await api.addNodeEmoji(selectedIDs.value);
     show(
       translate(
         "添加 emoji 完成：成功 {0}，失败/跳过 {1}",
         r.success,
         r.failed,
       ),
+      r.failed ? "error" : "success",
     );
     await loadNodes();
   } catch (e: any) {
-    show(translate("添加 emoji 失败: {0}", e.message));
+    show(translate("添加 emoji 失败: {0}", e.message), "error");
   }
 }
 function openRename() {
@@ -273,8 +348,10 @@ function openRename() {
 }
 async function saveRename() {
   try {
-    const uids = selectedNodes.value.map((n) => n.uid);
-    const payload: any = { uids, mode: renameMode.value };
+    const payload: NodeBatchRenameRequest = {
+      ids: selectedIDs.value,
+      mode: renameMode.value,
+    };
     if (renameMode.value === "lines")
       payload.names = renameText.value.split("\n");
     else if (renameMode.value === "replace") {
@@ -282,21 +359,27 @@ async function saveRename() {
       payload.replace = replaceText.value;
     } else payload[renameMode.value] = renameText.value;
     const r = await api.batchRenameNodes(payload);
-    show(translate("修改名称完成：成功 {0}，失败 {1}", r.success, r.failed));
+    show(
+      translate("修改名称完成：成功 {0}，失败 {1}", r.success, r.failed),
+      r.failed ? "error" : "success",
+    );
     renameOpen.value = false;
     await loadNodes();
   } catch (e: any) {
-    show(translate("修改名称失败: {0}", e.message));
+    show(translate("修改名称失败: {0}", e.message), "error");
   }
 }
 async function remove() {
   try {
-    const r = await api.batchDeleteNodes(selectedNodes.value.map((n) => n.uid));
-    show(translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed));
+    const r = await api.batchDeleteNodes(selectedIDs.value);
+    show(
+      translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
+      r.failed ? "error" : "success",
+    );
     deleteOpen.value = false;
     await Promise.all([loadNodes(), loadFacets()]);
   } catch (e: any) {
-    show(translate("删除失败: {0}", e.message));
+    show(translate("删除失败: {0}", e.message), "error");
   }
 }
 const address = (n: NodeItem) => `${n.server}:${n.server_port}`,
@@ -321,7 +404,7 @@ async function shareNode(node: NodeItem) {
     await writeClipboardText(result.uri);
     show(translate("{0} 节点分享链接已复制", node.type.toUpperCase()));
   } catch (e: any) {
-    show(translate("节点分享失败: {0}", e.message));
+    show(translate("节点分享失败: {0}", e.message), "error");
   } finally {
     sharingNode.value = null;
   }
@@ -345,16 +428,14 @@ watch(
   ],
   loadNodes,
 );
-watch(totalPages, (v) => {
-  if (page.value > v) page.value = v;
-});
 onMounted(async () => {
+  void loadFacets();
+  void loadNodes();
   try {
     subscriptions.value = await api.getSubscriptions();
   } catch (e: any) {
-    show(translate("订阅加载失败: {0}", e.message));
+    show(translate("订阅加载失败: {0}", e.message), "error");
   }
-  await Promise.all([loadFacets(), loadNodes()]);
 });
 </script>
 <template>
@@ -397,11 +478,13 @@ onMounted(async () => {
       id="nodes-panel-nodes"
       role="tabpanel"
       aria-labelledby="nodes-tab-nodes"
-      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      :class="isNarrowViewport ? 'p-3' : 'p-5'"
     >
       <div
         ref="headerRow"
-        class="relative mb-4 flex items-center justify-between gap-3"
+        class="relative flex items-center justify-between gap-3"
+        :class="isNarrowViewport ? 'mb-2' : 'mb-4'"
       >
         <div
           ref="summaryGroup"
@@ -487,13 +570,13 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
-            @click="batchPreferred"
+            @click="batchToggle('preferred', true)"
           >
             <Tags :size="14" />{{ translate("管理首选") }}</button
           ><button
             class="aw-action-button aw-action-neutral"
             :disabled="!selectedNodes.length"
-            @click="batchEnabled(false)"
+            @click="batchToggle('enabled', false)"
           >
             <PowerOff :size="14" />{{ translate("批量禁用") }}</button
           ><button
@@ -505,13 +588,34 @@ onMounted(async () => {
           ><button
             class="aw-action-button aw-action-success"
             :disabled="!selectedNodes.length"
-            @click="batchEnabled(true)"
+            @click="batchToggle('enabled', true)"
           >
             <Power :size="14" />{{ translate("批量启用") }}
           </button>
         </div>
       </div>
+      <div v-if="isNarrowViewport" class="mb-2 flex items-center gap-1.5">
+        <input
+          v-model="keyword"
+          :placeholder="translate('搜索名称 / 地址 / UID')"
+          :aria-label="translate('搜索名称 / 地址 / UID')"
+          class="aw-input !h-[34px] !min-h-0 min-w-0 flex-1 !text-sm"
+        />
+        <button
+          class="aw-action-button !h-[34px] !min-h-0 min-w-[34px] !px-2"
+          :class="{ 'text-[var(--color-primary)]': filtersOpen || filterCount }"
+          aria-controls="node-facets node-filters"
+          :aria-expanded="filtersOpen"
+          :aria-label="translate('节点筛选')"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <SlidersHorizontal :size="16" />
+          <span v-if="filterCount">{{ filterCount }}</span>
+        </button>
+      </div>
       <div
+        id="node-facets"
+        v-show="!isNarrowViewport || filtersOpen"
         class="mb-4 space-y-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <div
@@ -551,47 +655,146 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+      <div
+        id="node-filters"
+        v-show="!isNarrowViewport || filtersOpen"
+        class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6"
+      >
         <input
+          v-if="!isNarrowViewport"
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
+          :aria-label="translate('搜索名称 / 地址 / UID')"
           class="aw-input xl:col-span-2"
-        /><select v-model="subscriptionID" class="aw-input">
+        /><select
+          v-model="subscriptionID"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('订阅来源')"
+        >
           <option value="">{{ translate("全部订阅") }}</option>
           <option v-for="s in subscriptions" :key="s.id" :value="s.id">
             {{ s.name }}
           </option></select
-        ><select v-model="typeFilter" class="aw-input">
+        ><select
+          v-model="typeFilter"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('协议类型')"
+        >
           <option value="">{{ translate("全部协议") }}</option>
           <option v-for="x in typeFacets" :key="x.value" :value="x.value">
             {{ x.label }}
           </option></select
-        ><select v-model="statusFilter" class="aw-input">
+        ><select
+          v-model="statusFilter"
+          class="aw-input"
+          :aria-label="mobilePickerLabel('节点状态')"
+        >
           <option value="">{{ translate("全部状态") }}</option>
           <option value="unknown">{{ translate("未知") }}</option>
           <option value="available">{{ translate("可用") }}</option>
           <option value="unavailable">{{ translate("不可用") }}</option>
         </select>
         <div class="grid grid-cols-2 gap-2">
-          <select v-model="enabledFilter" class="aw-input">
+          <select
+            v-model="enabledFilter"
+            class="aw-input"
+            :aria-label="mobilePickerLabel('启用状态')"
+          >
             <option value="">{{ translate("启用状态") }}</option>
             <option value="true">{{ translate("已启用") }}</option>
             <option value="false">{{ translate("已禁用") }}</option></select
-          ><select v-model="preferredFilter" class="aw-input">
+          ><select
+            v-model="preferredFilter"
+            class="aw-input"
+            :aria-label="mobilePickerLabel('首选状态')"
+          >
             <option value="">{{ translate("首选状态") }}</option>
             <option value="true">{{ translate("首选") }}</option>
             <option value="false">{{ translate("非首选") }}</option>
           </select>
         </div>
       </div>
-      <label class="mb-3 flex items-center gap-2 text-xs sm:hidden">
+      <label
+        v-if="!isNarrowViewport && !loadError"
+        class="mb-3 flex items-center gap-2 text-xs sm:hidden"
+      >
         <input
           type="checkbox"
           :checked="nodes.length > 0 && selected.size === nodes.length"
           @change="toggleAll"
         />{{ translate("选择当前页") }}
       </label>
-      <div class="aw-data-table-wrap aw-mobile-table-wrap">
+      <div
+        v-if="loadError"
+        role="alert"
+        class="flex flex-wrap items-center justify-center gap-2 py-8 text-sm"
+      >
+        <span class="text-[var(--color-error)] [overflow-wrap:anywhere]">{{
+          loadError
+        }}</span>
+        <button class="aw-action-button aw-action-neutral" @click="loadNodes">
+          {{ translate("重试") }}
+        </button>
+      </div>
+      <MobileNodeTable
+        v-else-if="isNarrowViewport"
+        v-slot="{ node }"
+        :nodes="nodes"
+        :flags="flags"
+        :loading="loading"
+        :selected="selected"
+        :tcping="tcping"
+        @toggle="toggle"
+        @toggle-all="toggleAll"
+        @ping="ping([$event])"
+        @preferred="preferred"
+      >
+        <div class="space-y-1 px-2 py-3 [overflow-wrap:anywhere]">
+          <div class="font-semibold text-[var(--text-primary)]">
+            {{ node.name }}
+          </div>
+          <div>{{ node.type }} · {{ address(node) }} · {{ node.status }}</div>
+          <div>
+            {{ translate("订阅：")
+            }}{{ node.subscription_name || node.subscription_id }}
+          </div>
+          <div>UID：{{ node.uid }}</div>
+          <div>
+            {{ translate("更新时间") }} · {{ formatUpdatedAt(node.updated_at) }}
+          </div>
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button
+              class="aw-action-button"
+              :class="node.enabled ? 'aw-action-neutral' : 'aw-action-success'"
+              @click="enabled(node)"
+            >
+              <PowerOff v-if="node.enabled" :size="14" /><Power
+                v-else
+                :size="14"
+              />{{ node.enabled ? translate("禁用") : translate("启用") }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="traceNode = node"
+            >
+              <RouteIcon :size="14" />{{ translate("路由追踪") }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="exitIPNode = node"
+            >
+              <Globe2 :size="14" />{{ translate("出口 IP") }}
+            </button>
+            <button
+              class="aw-action-button aw-action-neutral"
+              @click="detail = node"
+            >
+              <Eye :size="14" />{{ translate("详情") }}
+            </button>
+          </div>
+        </div>
+      </MobileNodeTable>
+      <div v-else class="aw-data-table-wrap aw-mobile-table-wrap">
         <table class="aw-data-table aw-mobile-table min-w-[1384px] table-fixed">
           <colgroup>
             <col class="w-10" />
@@ -654,19 +857,19 @@ onMounted(async () => {
             <tr
               v-for="n in nodes"
               v-else
-              :key="n.uid"
-              :data-selected="selected.has(n.uid)"
+              :key="n.id"
+              :data-selected="selected.has(n.id)"
             >
               <td class="aw-mobile-selection">
                 <input
                   type="checkbox"
-                  :checked="selected.has(n.uid)"
+                  :checked="selected.has(n.id)"
                   :aria-label="translate('选择 {0}', n.name)"
-                  @change="toggle(n.uid)"
+                  @change="toggle(n.id)"
                 />
               </td>
               <td class="aw-mobile-title truncate" :title="n.name">
-                <NodeFlagName :name="n.name" :flag="flags[n.uid]" />
+                <NodeFlagName :name="n.name" :flag="flags[n.id]" />
               </td>
               <td
                 :data-label="translate('协议')"
@@ -760,6 +963,7 @@ onMounted(async () => {
         </table>
       </div>
       <Pagination
+        v-if="!loadError"
         :total="total"
         :page="page"
         :page-size="pageSize"
@@ -807,7 +1011,7 @@ onMounted(async () => {
         ><div class="grid gap-3 md:grid-cols-2">
           <div class="md:col-span-2">
             {{ translate("名称：")
-            }}<NodeFlagName :name="detail.name" :flag="flags[detail.uid]" />
+            }}<NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
           </div>
           <div>UID：{{ detail.uid }}</div>
           <div>{{ translate("地址：") }}{{ address(detail) }}</div>
@@ -824,19 +1028,23 @@ onMounted(async () => {
     >
     <NodeTracerouteModal
       :node="traceNode"
-      :flag="traceNode ? flags[traceNode.uid] : ''"
+      :flag="traceNode ? flags[traceNode.id] : ''"
       @close="traceNode = null"
     />
     <NodeExitIPModal
       :node="exitIPNode"
-      :flag="exitIPNode ? flags[exitIPNode.uid] : ''"
+      :flag="exitIPNode ? flags[exitIPNode.id] : ''"
       @close="exitIPNode = null"
     />
     <Modal
       :open="renameOpen"
       :title="translate('批量修改名称 ({0})', selectedNodes.length)"
       @close="renameOpen = false"
-      ><select v-model="renameMode" class="aw-input w-full">
+      ><select
+        v-model="renameMode"
+        class="aw-input w-full"
+        :aria-label="mobilePickerLabel('重命名方式')"
+      >
         <option value="prefix">{{ translate("添加前缀") }}</option>
         <option value="suffix">{{ translate("添加后缀") }}</option>
         <option value="replace">{{ translate("查找替换") }}</option>

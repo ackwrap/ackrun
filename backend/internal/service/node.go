@@ -19,6 +19,7 @@ import (
 )
 
 var ErrNodeNotFound = errors.New("node not found")
+var ErrNodeSelection = store.ErrNodeSelection
 var ErrNodeShareUnsupported = errors.New("node share link unsupported")
 var ErrTracerouteInvalid = errors.New("invalid traceroute request")
 
@@ -237,9 +238,9 @@ func importNodeFilterValue(node model.ParsedNode, target string) string {
 	}
 }
 
-func (svc *NodeService) SetEnabled(uid string, enabled bool) (*model.ActionResponse, error) {
+func (svc *NodeService) SetEnabled(uid string, id int64, enabled bool) (*model.ActionResponse, error) {
 	logging.Info("node.enabled", "setting node %s enabled=%v", uid, enabled)
-	if err := svc.store.SetNodeEnabled(uid, enabled); err != nil {
+	if err := svc.store.SetNodeFlag(uid, id, "enabled", enabled); err != nil {
 		return nil, err
 	}
 	if enabled {
@@ -248,9 +249,9 @@ func (svc *NodeService) SetEnabled(uid string, enabled bool) (*model.ActionRespo
 	return &model.ActionResponse{Success: true, Message: "node enabled updated"}, nil
 }
 
-func (svc *NodeService) SetPreferred(uid string, preferred bool) (*model.ActionResponse, error) {
+func (svc *NodeService) SetPreferred(uid string, id int64, preferred bool) (*model.ActionResponse, error) {
 	logging.Info("node.preferred", "setting node %s preferred=%v", uid, preferred)
-	if err := svc.store.SetNodePreferred(uid, preferred); err != nil {
+	if err := svc.store.SetNodeFlag(uid, id, "preferred", preferred); err != nil {
 		return nil, err
 	}
 	return &model.ActionResponse{Success: true, Message: "node preferred updated"}, nil
@@ -506,8 +507,8 @@ func elapsedLatencyMilliseconds(elapsed time.Duration) int {
 	return latency
 }
 
-func (svc *NodeService) AddEmoji(uids []string) (*model.NodeBatchResult, error) {
-	nodes, err := svc.store.ListNodesByUIDs(uids)
+func (svc *NodeService) AddEmoji(req model.NodeWriteRequest) (*model.NodeBatchResult, error) {
+	nodes, err := svc.store.NodesForWrite(req)
 	if err != nil {
 		return nil, err
 	}
@@ -518,7 +519,7 @@ func (svc *NodeService) AddEmoji(uids []string) (*model.NodeBatchResult, error) 
 			result.Failed++
 			continue
 		}
-		if err := svc.store.UpdateNodeName(node.UID, emoji+" "+node.Name); err != nil {
+		if err := svc.store.RenameNode(node, emoji+" "+node.Name); err != nil {
 			result.Failed++
 			continue
 		}
@@ -551,7 +552,7 @@ func (svc *NodeService) InferFlags(req model.NodeFlagBatchRequest) model.NodeFla
 }
 
 func (svc *NodeService) BatchRename(req model.NodeBatchRenameRequest) (*model.NodeBatchResult, error) {
-	nodes, err := svc.store.ListNodesByUIDs(req.UIDs)
+	nodes, err := svc.store.NodesForWrite(req.NodeWriteRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -562,7 +563,7 @@ func (svc *NodeService) BatchRename(req model.NodeBatchRenameRequest) (*model.No
 			result.Failed++
 			continue
 		}
-		if err := svc.store.UpdateNodeName(node.UID, strings.TrimSpace(name)); err != nil {
+		if err := svc.store.RenameNode(node, strings.TrimSpace(name)); err != nil {
 			result.Failed++
 			continue
 		}
@@ -574,12 +575,16 @@ func (svc *NodeService) BatchRename(req model.NodeBatchRenameRequest) (*model.No
 	return result, nil
 }
 
-func (svc *NodeService) BatchDelete(uids []string) (*model.NodeBatchResult, error) {
-	logging.Info("node.delete", "deleting %d nodes", len(uids))
+func (svc *NodeService) BatchDelete(req model.NodeWriteRequest) (*model.NodeBatchResult, error) {
+	nodes, err := svc.store.NodesForWrite(req)
+	if err != nil {
+		return nil, err
+	}
+	logging.Info("node.delete", "deleting %d nodes", len(nodes))
 	result := &model.NodeBatchResult{}
-	for _, uid := range uids {
-		if err := svc.store.DeleteNode(uid); err != nil {
-			logging.Error("node.delete", "failed to delete node uid=%s: %v", uid, err)
+	for _, node := range nodes {
+		if err := svc.store.DeleteNodeRow(node); err != nil {
+			logging.Error("node.delete", "failed to delete node id=%d: %v", node.ID, err)
 			result.Failed++
 		} else {
 			result.Success++

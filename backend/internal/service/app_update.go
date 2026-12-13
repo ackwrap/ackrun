@@ -73,6 +73,10 @@ type AppUpdateService struct {
 	lookPath           func(string) (string, error)
 	runCommand         func(context.Context, string, ...string) error
 	launchInstaller    func(string) error
+	mobileUpdater      MobileAppUpdater
+	mobileClosing      bool
+	mobileCancel       context.CancelFunc
+	mobileDone         chan struct{}
 }
 
 func NewAppUpdateService(db *store.Store, p *paths.Paths, core appUpdateCore, realtime *RealtimeService) *AppUpdateService {
@@ -123,9 +127,17 @@ func (svc *AppUpdateService) InstallStatus() *model.AppUpdateInstallStatus {
 	return status
 }
 
+func (svc *AppUpdateService) isMobileTarget() bool {
+	return svc.goos == "android" || svc.goos == "ios" || (svc.goos == "" && mobileOS())
+}
+
 func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUpdateInstallResponse, returnErr error) {
+	mobileInstall := svc.canInstallMobile()
+	if svc.isMobileTarget() && !mobileInstall {
+		return nil, fmt.Errorf("%w: %s", ErrAppUpdateUnsupported, mobileManualUpdateGuidance)
+	}
 	openWrt := svc.isOpenWrt()
-	if !openWrt && !svc.managedService {
+	if !mobileInstall && !openWrt && !svc.managedService {
 		return nil, ErrAppUpdateUnsupported
 	}
 	if err := svc.beginUpdate(); err != nil {
@@ -168,6 +180,17 @@ func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUp
 	attempts, err := buildAppUpdateDownloadAttempts(settings, asset.DownloadURL)
 	if err != nil {
 		return nil, err
+	}
+	if mobileInstall {
+		if err := svc.startAndroidUpdate(attempts, *asset, release.Version); err != nil {
+			return nil, err
+		}
+		launched = true
+		return &model.AppUpdateInstallResponse{
+			Success: true,
+			Message: "The system update is being prepared",
+			Version: release.Version,
+		}, nil
 	}
 	if !openWrt {
 		launched = true

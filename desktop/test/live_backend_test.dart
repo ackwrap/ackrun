@@ -408,7 +408,7 @@ proxies:
         expect((await library.listNodes(enabled: true)).total, 0);
         expect(
           await library.nodeActions.rename(
-            [node.uid],
+            NodeSelection.ids([node.id!]),
             NodeRenameMode.prefix,
             text: 'Renamed ',
           ),
@@ -418,7 +418,7 @@ proxies:
           (await library.listNodes()).items.single.name,
           'Renamed Desktop-Local-Fixture',
         );
-        expect(await library.nodeActions.delete([node.uid]), (
+        expect(await library.nodeActions.delete(NodeSelection.ids([node.id!])), (
           success: 1,
           failed: 0,
         ));

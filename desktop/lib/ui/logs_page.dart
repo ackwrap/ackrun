@@ -113,6 +113,7 @@ class _LogsPageState extends State<LogsPage> {
         ? strings.notYet(source.title.toString())
         : strings.readingLogHistory;
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
     final inset = width >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
@@ -152,7 +153,7 @@ class _LogsPageState extends State<LogsPage> {
                       ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 16,
+                    spacing: mobile ? 10 : 16,
                     children: [
                       Container(
                         key: const ValueKey('logs-card'),
@@ -162,7 +163,7 @@ class _LogsPageState extends State<LogsPage> {
                           borderRadius: BorderRadius.circular(t.radiusCard),
                           boxShadow: t.cardShadows,
                         ),
-                        padding: const EdgeInsets.all(20),
+                        padding: EdgeInsets.all(mobile ? 11 : 20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -189,7 +190,7 @@ class _LogsPageState extends State<LogsPage> {
                                   : null,
                             ),
                             if (_searchOpen) ...[
-                              const SizedBox(height: 12),
+                              SizedBox(height: mobile ? 8 : 12),
                               CallbackShortcuts(
                                 bindings: {
                                   const SingleActivator(
@@ -213,13 +214,13 @@ class _LogsPageState extends State<LogsPage> {
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 16),
+                            SizedBox(height: mobile ? 10 : 16),
                             _LogDetails(
                               session: session,
                               cached: logs.length,
                               shown: matching.length,
                             ),
-                            const SizedBox(height: 12),
+                            SizedBox(height: mobile ? 8 : 12),
                             _LogViewport(
                               key: ValueKey(source),
                               label: source.title,
@@ -229,10 +230,9 @@ class _LogsPageState extends State<LogsPage> {
                               onPause: _pause,
                               // The WebUI's list uses viewport height minus 260 px.
                               // This space already excludes the 62 px runtime bar.
-                              maxHeight: (constraints.maxHeight - 198).clamp(
-                                128.0,
-                                double.infinity,
-                              ),
+                              maxHeight:
+                                  (constraints.maxHeight - (mobile ? 156 : 198))
+                                      .clamp(128.0, double.infinity),
                             ),
                           ],
                         ),

@@ -2,15 +2,13 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestImportManualNodes(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -65,7 +63,7 @@ func TestInferNodeEmojiRecognizesDelimitedRegionCode(t *testing.T) {
 }
 
 func TestNodeShareUsesImportedURI(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +114,7 @@ func TestNodeShareUsesImportedURI(t *testing.T) {
 }
 
 func TestManualImportFiltersUnsupportedClashVariants(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

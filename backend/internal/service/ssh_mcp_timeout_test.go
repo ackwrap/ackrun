@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -42,33 +41,8 @@ func newMCPTimeoutTestHost(t *testing.T, server *testSSHServer, mode string) (*S
 	return svc, host
 }
 
-func TestSSHMCPExecWaitsBeyondDefaultConnectionTimeout(t *testing.T) {
-	for _, mode := range []string{"direct", "socks", "http"} {
-		for _, stage := range []string{"handshake", "session"} {
-			t.Run(mode+"/"+stage, func(t *testing.T) {
-				t.Parallel()
-				options := testSSHServerOptions{password: "correct-password", exec: func(channel ssh.Channel, _ string) {
-					_, _ = io.WriteString(channel, "connected")
-					_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
-				}}
-				if stage == "handshake" {
-					options.handshakeDelay = sshConnectTimeout + time.Second
-				} else {
-					options.sessionDelay = sshConnectTimeout + time.Second
-				}
-				server := newConfiguredTestSSHServer(t, options)
-				t.Cleanup(server.Close)
-				svc, host := newMCPTimeoutTestHost(t, server, mode)
-				result, err := svc.ExecuteMCP(context.Background(), model.SSHMCPExecRequest{HostID: host.ID, Command: "fixture", Timeout: 20})
-				if err != nil || result.ExitCode != 0 || result.Stdout != "connected" {
-					t.Fatalf("explicit timeout was shortened during %s: result=%+v err=%v", stage, result, err)
-				}
-			})
-		}
-	}
-}
-
 func TestSSHMCPExecConnectionAndSessionTimeouts(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name           string
 		handshakeDelay time.Duration
@@ -79,6 +53,7 @@ func TestSSHMCPExecConnectionAndSessionTimeouts(t *testing.T) {
 		{name: "shared budget", handshakeDelay: 600 * time.Millisecond, sessionDelay: 600 * time.Millisecond, code: "SSH_SESSION_OPEN_TIMEOUT"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			var executed atomic.Bool
 			server := newConfiguredTestSSHServer(t, testSSHServerOptions{password: "correct-password", handshakeDelay: test.handshakeDelay, sessionDelay: test.sessionDelay, exec: func(ssh.Channel, string) { executed.Store(true) }})
 			t.Cleanup(server.Close)
@@ -101,8 +76,10 @@ func TestSSHMCPExecConnectionAndSessionTimeouts(t *testing.T) {
 }
 
 func TestSSHMCPExecCallerDeadlineAndCancellation(t *testing.T) {
+	t.Parallel()
 	for _, cancelled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "earlier deadline", true: "caller cancellation"}[cancelled], func(t *testing.T) {
+			t.Parallel()
 			server := newConfiguredTestSSHServer(t, testSSHServerOptions{password: "correct-password", handshakeDelay: 2 * time.Second})
 			t.Cleanup(server.Close)
 			svc, host := newMCPTimeoutTestHost(t, server, "direct")

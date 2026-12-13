@@ -26,7 +26,7 @@ var (
 )
 
 // AckTierTrustedNodeService owns the policy signer independently of the mesh
-// session. Only an explicit OpenWrt enrollment reset removes it from use.
+// session. Only an explicit enrollment reset removes it from use.
 type AckTierTrustedNodeService struct {
 	dir         string
 	mesh        *SingboxService
@@ -38,8 +38,7 @@ type AckTierTrustedNodeService struct {
 }
 
 func NewAckTierTrustedNodeService(mesh *SingboxService) *AckTierTrustedNodeService {
-	// The signer configuration is exposed by the OpenWrt WebUI.
-	if _, err := os.Stat("/etc/openwrt_release"); err != nil {
+	if mesh == nil || mesh.paths == nil {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -285,6 +284,20 @@ func (svc *AckTierTrustedNodeService) Requests(ctx context.Context) ([]types.Own
 		return nil, err
 	}
 	items, err := cc.OwnerJoinRequests(ctx)
+	for i := range items {
+		items[i].Endpoints = nil
+	}
+	return items, err
+}
+
+func (svc *AckTierTrustedNodeService) Nodes(ctx context.Context) ([]types.PeerNode, error) {
+	svc.mu.RLock()
+	defer svc.mu.RUnlock()
+	cc, err := svc.controller()
+	if err != nil {
+		return nil, err
+	}
+	items, err := cc.Nodes(ctx)
 	for i := range items {
 		items[i].Endpoints = nil
 	}

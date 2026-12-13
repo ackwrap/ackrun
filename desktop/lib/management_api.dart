@@ -34,11 +34,103 @@ class DesktopFlow {
     required this.uploadBytes,
     required this.downloadBytes,
     this.startedAt,
+    this.rule = '',
+    this.host = '',
+    this.destinationIP = '',
+    this.sourceIP = '',
+    this.processName = '',
   });
 
   final String id, source, target, outbound;
   final int uploadBytes, downloadBytes;
   final DateTime? startedAt;
+  final String rule, host, destinationIP, sourceIP, processName;
+}
+
+class TrafficInsightExit {
+  const TrafficInsightExit({
+    required this.outbound,
+    required this.direction,
+    required this.uploadBytes,
+    required this.downloadBytes,
+    required this.connections,
+  });
+
+  final String outbound, direction;
+  final int uploadBytes, downloadBytes, connections;
+}
+
+class TrafficInsightMatch {
+  const TrafficInsightMatch({
+    required this.rule,
+    required this.outbound,
+    required this.direction,
+    required this.chain,
+    required this.atMs,
+  });
+
+  final String rule, outbound, direction;
+  final List<String> chain;
+  final int atMs;
+}
+
+class TrafficInsightRow {
+  const TrafficInsightRow({
+    required this.key,
+    required this.label,
+    required this.dimension,
+    required this.uploadBytes,
+    required this.downloadBytes,
+    required this.connections,
+    required this.activeConnections,
+    required this.blockedCount,
+    required this.lastSeenAtMs,
+    required this.exits,
+    this.latestMatch,
+    this.sampleDomain = '',
+    this.sampleIP = '',
+    this.sampleProcess = '',
+    this.sampleSourceIP = '',
+  });
+
+  final String key, label, dimension;
+  final int uploadBytes, downloadBytes, connections, activeConnections;
+  final int blockedCount, lastSeenAtMs;
+  final List<TrafficInsightExit> exits;
+  final TrafficInsightMatch? latestMatch;
+  final String sampleDomain, sampleIP, sampleProcess, sampleSourceIP;
+}
+
+class TrafficInsightsSummary {
+  const TrafficInsightsSummary({
+    required this.totalUploadBytes,
+    required this.totalDownloadBytes,
+    required this.totalConnections,
+    required this.activeConnections,
+    required this.blockedConnections,
+    required this.proxyBytes,
+    required this.directBytes,
+    required this.evicted,
+  });
+
+  final int totalUploadBytes, totalDownloadBytes, totalConnections;
+  final int activeConnections, blockedConnections, proxyBytes, directBytes;
+  final bool evicted;
+}
+
+class TrafficInsightsSnapshot {
+  const TrafficInsightsSnapshot({
+    required this.coreRunning,
+    required this.dimension,
+    required this.direction,
+    required this.summary,
+    required this.rows,
+  });
+
+  final bool coreRunning;
+  final String dimension, direction;
+  final TrafficInsightsSummary summary;
+  final List<TrafficInsightRow> rows;
 }
 
 class DashboardConnections {
@@ -81,6 +173,7 @@ class DesktopSubscription {
 
 class DesktopNode {
   const DesktopNode({
+    this.id,
     required this.uid,
     required this.name,
     required this.protocol,
@@ -90,6 +183,7 @@ class DesktopNode {
     this.latencyMs,
   });
 
+  final int? id;
   final String uid;
   final String name;
   final String protocol;
@@ -164,8 +258,8 @@ abstract interface class LibraryApi {
     int offset = 0,
     int limit = 50,
   });
-  Future<void> setNodeEnabled(String uid, bool value);
-  Future<void> setNodePreferred(String uid, bool value);
+  Future<void> setNodeEnabled(String uid, bool value, {int? id});
+  Future<void> setNodePreferred(String uid, bool value, {int? id});
   Future<int?> testNode(String uid);
   Future<NodeImportPreview> previewNodeImport(String content);
   Future<NodeImportResult> importNodes(String content);

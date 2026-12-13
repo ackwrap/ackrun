@@ -9,6 +9,10 @@ import {
   Search,
 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
+import {
+  MobileTimePicker,
+  mobilePickerLabel,
+} from "@/components/ui/mobilePickers";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
 import { api } from "@/services/api";
 import type {
@@ -116,6 +120,20 @@ async function lookupTag(offset = 0) {
     if (tagError.value) tags.value = null;
     lookingUpTag.value = false;
   }
+}
+function saveAssetSchedule() {
+  const current = asset.value;
+  if (!current) return;
+  const draft = drafts.value[current.id];
+  if (!draft) return;
+  emit("update", current, {
+    ...draft,
+    sync_time:
+      draft.sync_mode !== "off"
+        ? draft.sync_time || "03:30:00"
+        : draft.sync_time,
+  });
+  editing.value = null;
 }
 </script>
 <template>
@@ -282,7 +300,7 @@ async function lookupTag(offset = 0) {
                 :placeholder="translate('域名或 IP')"
                 @keydown.enter="lookup"
               />
-              <select v-model="dns">
+              <select v-model="dns" :aria-label="mobilePickerLabel('DNS 解析')">
                 <option
                   v-for="server in [
                     'cloudflare-doh',
@@ -595,15 +613,26 @@ async function lookupTag(offset = 0) {
         </button>
       </template>
     </Modal>
-    <div v-if="asset" class="aw-modal-backdrop">
-      <div class="aw-modal-panel w-full max-w-xl p-5">
-        <h3 class="mb-4 font-semibold">
-          {{ asset.name }} {{ translate("自动更新") }}
-        </h3>
+    <Modal
+      :open="!!asset"
+      :title="
+        asset ? `${asset.name} ${translate('自动更新')}` : translate('自动更新')
+      "
+      size="md"
+      @close="editing = null"
+    >
+      <template v-if="asset && drafts[asset.id]">
         <div class="grid gap-3 sm:grid-cols-3">
           <label class="text-xs"
             >{{ translate("周期") }}
-            <select v-model="drafts[asset.id].sync_mode">
+            <select
+              v-model="drafts[asset.id].sync_mode"
+              @change="
+                drafts[asset.id].sync_mode !== 'off' &&
+                !drafts[asset.id].sync_time &&
+                (drafts[asset.id].sync_time = '03:30:00')
+              "
+            >
               <option
                 v-for="x in ['off', 'daily', 'weekly', 'monthly']"
                 :key="x"
@@ -614,7 +643,22 @@ async function lookupTag(offset = 0) {
           </label>
           <label class="text-xs"
             >{{ translate("时间") }}
-            <input v-model="drafts[asset.id].sync_time" type="time" step="1" />
+            <MobileTimePicker
+              v-if="MobileTimePicker"
+              :model-value="drafts[asset.id].sync_time || '03:30:00'"
+              seconds
+              :disabled="drafts[asset.id].sync_mode === 'off'"
+              @update:model-value="
+                drafts[asset.id].sync_time = $event || '03:30:00'
+              "
+            />
+            <input
+              v-else
+              v-model="drafts[asset.id].sync_time"
+              type="time"
+              step="1"
+              :disabled="drafts[asset.id].sync_mode === 'off'"
+            />
           </label>
           <label class="text-xs"
             >{{ translate("星期/日期") }}
@@ -629,27 +673,22 @@ async function lookupTag(offset = 0) {
             translate("下载走代理")
           }}
         </label>
-        <div class="mt-5 flex justify-end gap-2">
-          <button
-            class="aw-action-button aw-action-neutral"
-            @click="editing = null"
-          >
-            {{ translate("取消") }}
-          </button>
-          <button
-            class="aw-action-button aw-action-success"
-            @click="
-              $emit('update', asset!, {
-                ...drafts[asset!.id],
-              });
-              editing = null;
-            "
-          >
-            {{ translate("保存") }}
-          </button>
-        </div>
-      </div>
-    </div>
+      </template>
+      <template #footer>
+        <button
+          class="aw-action-button aw-action-neutral"
+          @click="editing = null"
+        >
+          {{ translate("取消") }}
+        </button>
+        <button
+          class="aw-action-button aw-action-success"
+          @click="saveAssetSchedule"
+        >
+          {{ translate("保存") }}
+        </button>
+      </template>
+    </Modal>
   </section>
 </template>
 

@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { RefreshCw } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { ApiRequestError } from "@/services/api";
 import { ackTierCenterApi } from "@/services/acktierCenterApi";
@@ -72,8 +73,8 @@ function handleOperationError(cause: unknown) {
 <template>
   <Card class="min-w-0">
     <section aria-labelledby="acktier-center-title">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
           <h2 id="acktier-center-title" class="text-sm font-semibold">
             {{ translate("中心管理") }}
           </h2>
@@ -81,10 +82,11 @@ function handleOperationError(cause: unknown) {
             status="online"
             :label="translate('已授权')"
             :pulse="false"
+            size="sm"
           />
         </div>
-        <Button :loading="checking" @click="refreshCenter">
-          <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
+        <Button size="sm" :loading="checking" @click="refreshCenter">
+          <template #icon><RefreshCw :size="13" aria-hidden="true" /></template>
           {{ translate("刷新中心") }}
         </Button>
       </div>
@@ -100,11 +102,13 @@ function handleOperationError(cause: unknown) {
         <div
           role="group"
           :aria-label="translate('中心管理视图')"
-          class="my-4 flex flex-wrap gap-2 border-b border-[var(--border-light)] pb-3"
+          class="aw-scroll-rail my-3.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--border-light)] pb-2.5"
         >
           <Button
             v-for="[id, label] in views"
             :key="id"
+            size="sm"
+            class="shrink-0"
             :variant="view === id ? 'primary' : 'ghost'"
             :aria-pressed="view === id"
             @click="view = id"
@@ -125,9 +129,11 @@ function handleOperationError(cause: unknown) {
             role="region"
             aria-labelledby="acktier-devices-table"
             tabindex="0"
-            class="aw-data-table-wrap focus-ring"
+            class="aw-data-table-wrap aw-mobile-table-wrap focus-ring"
           >
-            <table class="aw-data-table min-w-[42rem] whitespace-nowrap">
+            <table
+              class="aw-data-table aw-fold-table aw-with-metric min-w-[42rem] whitespace-nowrap"
+            >
               <caption id="acktier-devices-table" class="sr-only">
                 {{
                   translate("中心组网设备")
@@ -135,20 +141,35 @@ function handleOperationError(cause: unknown) {
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">{{ translate("设备") }}</th>
-                  <th scope="col">{{ translate("状态") }}</th>
-                  <th scope="col">{{ translate("虚拟地址") }}</th>
+                  <th scope="col" class="aw-mobile-name">
+                    {{ translate("设备") }}
+                  </th>
+                  <th scope="col" class="aw-mobile-status">
+                    {{ translate("状态") }}
+                  </th>
+                  <th scope="col" class="aw-mobile-metric">
+                    {{ translate("虚拟地址") }}
+                  </th>
                   <th scope="col">{{ translate("已授权网段") }}</th>
                   <th scope="col">{{ translate("最后在线") }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="node in nodes" :key="node.id">
-                  <th
-                    scope="row"
-                    class="min-w-28 whitespace-normal break-words"
+                <CompactRow
+                  v-for="node in nodes"
+                  :key="node.id"
+                  :label="node.name || node.hostname || node.id"
+                >
+                  <td
+                    :data-label="translate('设备')"
+                    class="aw-mobile-name min-w-28 whitespace-normal break-words"
                   >
-                    <div>{{ node.name || node.hostname || node.id }}</div>
+                    <div class="aw-row-title-text">
+                      {{ node.name || node.hostname || node.id }}
+                    </div>
+                    <span v-if="node.ipv4" class="aw-row-subtitle font-mono">
+                      {{ node.ipv4 }}
+                    </span>
                     <div
                       v-if="node.os"
                       class="mt-0.5 text-xs font-normal text-[var(--text-secondary)]"
@@ -164,8 +185,8 @@ function handleOperationError(cause: unknown) {
                         · {{ node.hostname }}
                       </template>
                     </div>
-                  </th>
-                  <td>
+                  </td>
+                  <td :data-label="translate('状态')" class="aw-mobile-status">
                     <StatusBadge
                       :status="
                         node.key_revoked
@@ -185,18 +206,24 @@ function handleOperationError(cause: unknown) {
                       size="sm"
                     />
                   </td>
-                  <td class="font-mono text-xs">
+                  <td
+                    :data-label="translate('虚拟地址')"
+                    class="aw-mobile-metric font-mono text-xs"
+                  >
                     <div v-if="node.ipv4">{{ node.ipv4 }}</div>
                     <div v-if="node.ipv6">{{ node.ipv6 }}</div>
                     <span v-if="!node.ipv4 && !node.ipv6">—</span>
                   </td>
                   <td
+                    :data-label="translate('已授权网段')"
                     class="max-w-56 whitespace-normal break-words font-mono text-xs"
                   >
                     {{ node.routes?.join("、") || "—" }}
                   </td>
-                  <td>{{ formatTime(node.last_seen) }}</td>
-                </tr>
+                  <td :data-label="translate('最后在线')">
+                    {{ formatTime(node.last_seen) }}
+                  </td>
+                </CompactRow>
               </tbody>
             </table>
           </div>

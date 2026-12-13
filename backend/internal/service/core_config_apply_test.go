@@ -4,18 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSavedPolicyRequiresExplicitCoreReload(t *testing.T) {
 	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
 		return embeddedInstanceFixture{}, nil
 	}})
-	db, err := store.Open(filepath.Join(core.paths.DataDir, "test.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

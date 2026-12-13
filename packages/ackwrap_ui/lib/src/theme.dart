@@ -29,13 +29,19 @@ ButtonStyle ackwrapButtonStyle(
   BuildContext context, {
   AckwrapButtonVariant variant = AckwrapButtonVariant.secondary,
   AckwrapButtonSize size = AckwrapButtonSize.regular,
-}) => _buttonStyle(AckwrapTokens.of(context), variant, size);
+}) => _buttonStyle(
+  AckwrapTokens.of(context),
+  variant,
+  size,
+  baseTextStyle: Theme.of(context).textTheme.labelLarge,
+);
 
 ButtonStyle _buttonStyle(
   AckwrapTokens t,
   AckwrapButtonVariant variant,
-  AckwrapButtonSize size,
-) {
+  AckwrapButtonSize size, {
+  TextStyle? baseTextStyle,
+}) {
   final (background, foreground, hovered) = switch (variant) {
     AckwrapButtonVariant.primary => (
       t.buttonPrimary,
@@ -71,8 +77,9 @@ ButtonStyle _buttonStyle(
       EdgeInsets.symmetric(horizontal: size.inset, vertical: 4),
     ),
     textStyle: WidgetStatePropertyAll(
-      TextStyle(
+      (baseTextStyle ?? const TextStyle()).copyWith(
         fontSize: size.fontSize,
+        letterSpacing: 0,
         height: size == AckwrapButtonSize.toolbar ? 16 / 13 : 1.38,
         fontWeight: switch (size) {
           AckwrapButtonSize.action ||
@@ -213,7 +220,7 @@ ThemeData ackwrapTheme(
       fontWeight: FontWeight.w500,
     ),
   );
-  final type = t.compact
+  final type = t.compact || t.mobile
       ? compactType
       : compactType.copyWith(
           bodyLarge: const TextStyle(fontSize: 14, height: 1.5),
@@ -252,6 +259,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.primary,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -259,6 +270,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.secondary,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -266,6 +281,10 @@ ThemeData ackwrapTheme(
         t,
         AckwrapButtonVariant.ghost,
         AckwrapButtonSize.regular,
+        baseTextStyle: TextStyle(
+          fontFamily: font,
+          fontFamilyFallback: fontFallback,
+        ),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -274,6 +293,10 @@ ThemeData ackwrapTheme(
             t,
             AckwrapButtonVariant.ghost,
             AckwrapButtonSize.regular,
+            baseTextStyle: TextStyle(
+              fontFamily: font,
+              fontFamilyFallback: fontFallback,
+            ),
           ).copyWith(
             minimumSize: WidgetStatePropertyAll(
               Size.square(t.controlHeight(32)),
@@ -302,7 +325,10 @@ ThemeData ackwrapTheme(
       fillColor: t.buttonFill,
       hoverColor: Colors.transparent,
       constraints: BoxConstraints(minHeight: t.fieldHeight),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: t.mobile ? 6 : 8,
+      ),
       prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 20),
       suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 20),
       labelStyle: type.bodySmall?.copyWith(color: t.secondary),

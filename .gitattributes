@@ -1,3 +1,6 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
 /openwrt/core/etc/init.d/* text eol=lf
 /openwrt/core/etc/uci-defaults/* text eol=lf
 /openwrt/luci/etc/uci-defaults/* text eol=lf

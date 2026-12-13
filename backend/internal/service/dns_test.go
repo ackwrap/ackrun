@@ -3,7 +3,6 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -11,11 +10,10 @@ import (
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestCreateFirstDNSServerSeedsDefaultLocalRealIPRule(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +69,7 @@ func TestCreateFirstDNSServerSeedsDefaultLocalRealIPRule(t *testing.T) {
 }
 
 func TestDNSServerDefaultRuleCreationIsAtomic(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +100,7 @@ func TestDNSServerDefaultRuleCreationIsAtomic(t *testing.T) {
 }
 
 func TestEnablingFirstDNSServerSeedsDefaultLocalRealIPRule(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +134,7 @@ func TestEnablingFirstDNSServerSeedsDefaultLocalRealIPRule(t *testing.T) {
 }
 
 func TestDNSGlobalSettingsModeIsIndependentOfInbound(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +180,7 @@ func TestDNSGlobalSettingsModeIsIndependentOfInbound(t *testing.T) {
 }
 
 func TestDNSModeRejectsInvalidPoolsWithoutSaving(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +238,7 @@ func TestRedirHostRetainsDeviceDNSAndRoutePolicies(t *testing.T) {
 }
 
 func TestDNSGlobalSettingsOmitsIndependentCacheForNewCore(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +269,7 @@ func TestDNSGlobalSettingsOmitsIndependentCacheForNewCore(t *testing.T) {
 }
 
 func TestDNSGlobalSettingsValidatesAndProtectsProxyFinal(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +339,7 @@ func TestDNSGlobalSettingsValidatesAndProtectsProxyFinal(t *testing.T) {
 }
 
 func TestDNSIndependentCacheMigrationSerializesWithSave(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +398,7 @@ func TestDNSIndependentCacheMigrationSerializesWithSave(t *testing.T) {
 }
 
 func TestDNSServerRejectsControlledOptionsAndInvalidDetours(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +431,7 @@ func TestDNSServerRejectsControlledOptionsAndInvalidDetours(t *testing.T) {
 }
 
 func TestDNSHostsCRUDValidationAndNormalization(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +491,7 @@ func TestDNSHostsCRUDValidationAndNormalization(t *testing.T) {
 }
 
 func TestGenerateDNSHostsBeforeExplicitAndFakeIPRules(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +543,7 @@ func TestGenerateDNSHostsBeforeExplicitAndFakeIPRules(t *testing.T) {
 }
 
 func TestDNSRulesRejectOutboundConditionsAndFakeIPServers(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

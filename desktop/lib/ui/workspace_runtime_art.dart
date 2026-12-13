@@ -44,6 +44,9 @@ class _WorkspaceSky extends StatelessWidget {
                     child: coreRunning
                         ? Image.asset(
                             'assets/dashboard/awake-cat.webp',
+                            package: SystemVpnScope.maybeOf(context) == null
+                                ? null
+                                : 'ackwrap_desktop',
                             key: const ValueKey('workspace-awake-cat'),
                             width: 106,
                             height: 40,

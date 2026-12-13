@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -44,6 +46,34 @@ func TestApplicationLifecycleIsIdempotent(t *testing.T) {
 	}
 	if err := app.Close(); err != nil {
 		t.Fatalf("second Close() error = %v", err)
+	}
+}
+
+func TestPrepareShutdownInterruptsAutomaticCoreStart(t *testing.T) {
+	app := testApplication(t)
+	defer app.Close()
+	if err := os.WriteFile(paths.Default().ConfigPath, []byte(`{"log":{"disabled":true}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	app.singbox.SetStartHooks(func() error {
+		close(entered)
+		<-release
+		return nil
+	}, nil)
+	result := make(chan error, 1)
+	go func() { result <- app.StartCoreIfConfigured() }()
+	select {
+	case err := <-result:
+		t.Fatalf("automatic start skipped the startup hook: %v", err)
+	case <-entered:
+	}
+	// The hook holds both lifecycle locks. When it returns, startup must
+	// already see the shutdown request, before it can bind any listeners.
+	time.AfterFunc(100*time.Millisecond, func() { close(release) })
+	app.PrepareShutdown()
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "closing") {
+		t.Fatalf("automatic start did not observe shutdown: %v", err)
 	}
 }
 

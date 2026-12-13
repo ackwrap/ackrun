@@ -2,8 +2,10 @@
 import { translate } from "@/services/i18n";
 import { computed, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import Modal from "@/components/ui/Modal.vue";
 import OrderButtons from "@/components/ui/OrderButtons.vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
 import type { PolicyACL, PolicyRule } from "@/services/acktierPolicyApi";
 import { errorMessage } from "../advanced/advancedUi";
 
@@ -136,10 +138,15 @@ function remove() {
         {{ translate("ACL 规则") }}
       </h4>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="busy" @click="editAliases">{{
+        <Button size="sm" :disabled="busy" @click="editAliases">{{
           translate("分组和地址别名")
         }}</Button>
-        <Button variant="primary" :disabled="busy" @click="editRule()">
+        <Button
+          size="sm"
+          variant="primary"
+          :disabled="busy"
+          @click="editRule()"
+        >
           {{ translate("新增规则") }}
         </Button>
       </div>
@@ -159,38 +166,83 @@ function remove() {
       role="region"
       aria-labelledby="acktier-acl-rules"
       tabindex="0"
-      class="aw-data-table-wrap focus-ring"
+      class="aw-data-table-wrap aw-mobile-table-wrap focus-ring"
     >
-      <table class="aw-data-table min-w-[42rem]">
+      <table
+        class="aw-data-table aw-fold-table aw-with-lead aw-with-metric min-w-[42rem]"
+      >
         <thead>
           <tr>
-            <th scope="col">{{ translate("顺序") }}</th>
-            <th scope="col">{{ translate("动作") }}</th>
-            <th scope="col">{{ translate("协议") }}</th>
-            <th scope="col">{{ translate("来源") }}</th>
+            <th scope="col" class="aw-mobile-sort">{{ translate("顺序") }}</th>
+            <th scope="col" class="aw-mobile-name">{{ translate("来源") }}</th>
+            <th scope="col" class="aw-mobile-metric">
+              {{ translate("协议") }}
+            </th>
             <th scope="col">{{ translate("目的及端口") }}</th>
+            <th scope="col" class="aw-mobile-status">
+              {{ translate("动作") }}
+            </th>
             <th scope="col">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(rule, index) in rules" :key="index">
-            <th scope="row">{{ index + 1 }}</th>
-            <td class="whitespace-nowrap">
-              {{
-                rule.action.trim().toLowerCase() === "drop"
-                  ? translate("拒绝")
-                  : translate("放行")
-              }}
+          <CompactRow
+            v-for="(rule, index) in rules"
+            :key="index"
+            :label="`${translate('规则')} #${index + 1}`"
+          >
+            <td
+              :data-label="translate('顺序')"
+              class="aw-mobile-sort font-mono"
+            >
+              {{ index + 1 }}
             </td>
-            <td>{{ rule.proto || translate("任意") }}</td>
-            <td class="min-w-24 break-words font-mono text-xs">
-              {{ rule.src?.join("、") || "—" }}
+            <td
+              :data-label="translate('来源')"
+              class="aw-mobile-name min-w-24 break-words font-mono text-xs"
+            >
+              <div class="aw-row-title-text">
+                {{ rule.src?.join("、") || "—" }}
+              </div>
+              <span class="aw-row-subtitle font-mono">
+                → {{ rule.dst?.join("、") || "—" }}
+              </span>
             </td>
-            <td class="min-w-24 break-words font-mono text-xs">
+            <td
+              :data-label="translate('协议')"
+              class="aw-mobile-metric whitespace-nowrap"
+            >
+              {{ rule.proto || translate("任意") }}
+            </td>
+            <td
+              :data-label="translate('目的及端口')"
+              class="min-w-24 break-words font-mono text-xs"
+            >
               {{ rule.dst?.join("、") || "—" }}
             </td>
-            <td>
-              <div class="flex items-center gap-2 whitespace-nowrap">
+            <td
+              :data-label="translate('动作')"
+              class="aw-mobile-status whitespace-nowrap"
+            >
+              <StatusBadge
+                :status="
+                  rule.action.trim().toLowerCase() === 'drop'
+                    ? 'error'
+                    : 'online'
+                "
+                :label="
+                  rule.action.trim().toLowerCase() === 'drop'
+                    ? translate('拒绝')
+                    : translate('放行')
+                "
+                :pulse="false"
+                size="sm"
+              />
+            </td>
+            <td :data-label="translate('操作')" class="aw-mobile-actions">
+              <div
+                class="flex flex-wrap items-center gap-1.5 whitespace-nowrap"
+              >
                 <OrderButtons
                   :up-disabled="busy || index === 0"
                   :down-disabled="busy || index === rules.length - 1"
@@ -209,7 +261,7 @@ function remove() {
                 >
               </div>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

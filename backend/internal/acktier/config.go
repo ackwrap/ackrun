@@ -30,7 +30,10 @@ func ValidPeerTransport(peer string, proto types.TransportProto) bool {
 	return peer != "" && len(peer) <= 253 && (proto == "auto" || proto == "direct" || proto.Valid())
 }
 
-var ErrInvalidPeerRelay = errors.New("Invalid peer relay path")
+var (
+	ErrInvalidPeerTransport = errors.New("Invalid peer or transport protocol")
+	ErrInvalidPeerRelay     = errors.New("Invalid peer relay path")
+)
 
 func ValidPeerRelay(peer, relay string, hops []types.PeerRelayHopSpec) bool {
 	target, err := types.ParsePublicKey(peer)

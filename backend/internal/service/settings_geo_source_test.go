@@ -20,7 +20,7 @@ func (f geoSourcePreparerFunc) PrepareGeoSource(source string) ([]model.GeoAsset
 
 func geoSettingsTestService(t *testing.T) (*SettingsService, *store.Store, *model.GeneralSettings, []model.GeoAsset) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

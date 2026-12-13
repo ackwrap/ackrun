@@ -58,6 +58,7 @@
   --latency-good-indicator: #55D781;
   --latency-mid-bg: #483422;
   --latency-mid-text: var(--color-warning);
+  --latency-mid-indicator: #FACC15;
   --latency-bad-bg: #482A30;
   --latency-bad-text: #FFABAF;
   --latency-bad-indicator: #FF5766;
@@ -143,6 +144,7 @@
   --latency-good-indicator: #259E4C;
   --latency-mid-bg: var(--accent-amber-soft);
   --latency-mid-text: #834515;
+  --latency-mid-indicator: #EAB308;
   --latency-bad-bg: #FAE4DF;
   --latency-bad-text: #A13431;
   --latency-bad-indicator: #E83245;

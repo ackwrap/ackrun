@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { Plus, ShieldOff, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type {
   TrafficBypassRule,
   TrafficBypassRuleType,
@@ -13,6 +15,15 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
+const isNativeMobile = hasNativeMobileShell();
+const isNarrowViewport = useNarrowViewport();
+const runtimePlatform = ref("");
+const isMobilePlatform = computed(
+  () =>
+    isNativeMobile ||
+    runtimePlatform.value === "android" ||
+    runtimePlatform.value === "ios",
+);
 const rules = ref<TrafficBypassRule[]>([]);
 const loading = ref(true);
 const loadError = ref("");
@@ -22,11 +33,11 @@ const canEdit = computed(
 );
 const addOpen = ref(false);
 const draft = ref<TrafficBypassRule>({
-  type: "process_name",
+  type: isNativeMobile ? "ip_cidr" : "process_name",
   value: "",
   remark: "",
 });
-const types: Array<{
+const allTypes: Array<{
   value: TrafficBypassRuleType;
   label: string;
   placeholder: string;
@@ -57,13 +68,28 @@ const types: Array<{
     placeholder: "example.com",
   },
 ];
+const availableTypes = computed(() =>
+  isMobilePlatform.value
+    ? allTypes.filter(
+        (item) => item.value !== "process_name" && item.value !== "interface",
+      )
+    : allTypes,
+);
+const defaultRuleType = computed<TrafficBypassRuleType>(() =>
+  isMobilePlatform.value ? "ip_cidr" : "process_name",
+);
+watch(availableTypes, (items) => {
+  if (!items.some((item) => item.value === draft.value.type)) {
+    draft.value.type = defaultRuleType.value;
+  }
+});
 
 function placeholder(type: TrafficBypassRuleType) {
-  return types.find((item) => item.value === type)?.placeholder || "";
+  return allTypes.find((item) => item.value === type)?.placeholder || "";
 }
 
 function typeLabel(type: TrafficBypassRuleType) {
-  return types.find((item) => item.value === type)?.label || type;
+  return allTypes.find((item) => item.value === type)?.label || type;
 }
 
 async function load() {
@@ -83,7 +109,7 @@ async function load() {
 
 function openAdd() {
   if (!canEdit.value) return;
-  draft.value = { type: "process_name", value: "", remark: "" };
+  draft.value = { type: defaultRuleType.value, value: "", remark: "" };
   addOpen.value = true;
 }
 
@@ -140,7 +166,15 @@ async function save() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  api
+    .getRuntime()
+    .then((status) => {
+      runtimePlatform.value = (status.platform || "").toLowerCase();
+    })
+    .catch(() => {});
+});
 </script>
 
 <template>
@@ -160,7 +194,10 @@ onMounted(load);
             )
           }}
         </p>
-        <p class="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+        <p
+          v-if="!isMobilePlatform"
+          class="mt-1 text-xs leading-5 text-[var(--text-secondary)]"
+        >
           {{
             translate(
               "接口排除也会绕开 IP/CIDR 设备绑定、设备 DNS 接管及常驻阻断； MAC 设备规则不能与接口或来源排除并用。修改接口排除前请停止核心。 设备绑定允许本地网络直连（FakeIP 除外），但不允许外网目标、域名或重叠的来源排除。",
@@ -168,6 +205,7 @@ onMounted(load);
           }}
         </p>
         <RouterLink
+          v-if="!isMobilePlatform"
           to="/settings#network"
           aria-current-value="false"
           class="focus-ring mt-1 inline-block text-xs text-[var(--color-primary)] underline"
@@ -193,6 +231,15 @@ onMounted(load);
       class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-default)]"
     >
       <div
+        v-if="isNarrowViewport"
+        class="grid grid-cols-[minmax(0,1fr)_28%_2.5rem] gap-2 bg-[var(--bg-inset)] py-2 pl-2 pr-1 text-xs font-semibold text-[var(--text-secondary)]"
+      >
+        <span>{{ translate("匹配值") }}</span>
+        <span>{{ translate("备注") }}</span>
+        <span class="text-center">{{ translate("操作") }}</span>
+      </div>
+      <div
+        v-else
         class="hidden grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] gap-3 border-b border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:grid"
       >
         <span>{{ translate("排除类型") }}</span
@@ -216,26 +263,48 @@ onMounted(load);
         v-for="(rule, index) in rules"
         v-else
         :key="index"
-        class="grid gap-2 border-b border-[var(--border-default)] p-3 last:border-b-0 sm:grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] sm:gap-3"
+        class="border-b border-[var(--border-default)] last:border-b-0"
+        :class="
+          isNarrowViewport
+            ? 'grid grid-cols-[minmax(0,1fr)_28%_2.5rem] items-center gap-2 py-1 pl-2 pr-1 [overflow-wrap:anywhere]'
+            : 'grid gap-2 p-3 sm:grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] sm:gap-3'
+        "
       >
-        <span class="self-center text-xs text-[var(--text-secondary)]">
-          {{ typeLabel(rule.type) }}
-        </span>
-        <span
-          class="min-w-0 self-center truncate font-mono text-xs"
-          :title="rule.value"
-        >
-          {{ rule.value }}
-        </span>
-        <span
-          class="min-w-0 self-center truncate text-xs text-[var(--text-secondary)]"
-          :title="rule.remark || ''"
-        >
-          {{ rule.remark || "--" }}
-        </span>
+        <template v-if="isNarrowViewport">
+          <div class="min-w-0 leading-5">
+            <span class="block font-mono text-[13px] font-medium">{{
+              rule.value
+            }}</span>
+            <span class="block text-xs text-[var(--text-secondary)]">{{
+              typeLabel(rule.type)
+            }}</span>
+          </div>
+          <span class="text-xs text-[var(--text-secondary)]">{{
+            rule.remark || "—"
+          }}</span>
+        </template>
+        <template v-else>
+          <span class="self-center text-xs text-[var(--text-secondary)]">
+            {{ typeLabel(rule.type) }}
+          </span>
+          <span
+            class="min-w-0 self-center truncate font-mono text-xs"
+            :title="rule.value"
+          >
+            {{ rule.value }}
+          </span>
+          <span
+            class="min-w-0 self-center truncate text-xs text-[var(--text-secondary)]"
+            :title="rule.remark || ''"
+          >
+            {{ rule.remark || "--" }}
+          </span>
+        </template>
         <button
           type="button"
           class="aw-action-button aw-action-danger justify-self-end"
+          :class="{ 'size-10': isNarrowViewport }"
+          :aria-label="`${translate('删除排除项')} ${rule.value}`"
           :title="translate('删除排除项')"
           :disabled="!canEdit"
           @click="removeRule(index)"
@@ -263,7 +332,11 @@ onMounted(load);
             translate("排除类型")
           }}</span>
           <select v-model="draft.type" class="aw-input w-full">
-            <option v-for="item in types" :key="item.value" :value="item.value">
+            <option
+              v-for="item in availableTypes"
+              :key="item.value"
+              :value="item.value"
+            >
               {{ item.label }}
             </option>
           </select>

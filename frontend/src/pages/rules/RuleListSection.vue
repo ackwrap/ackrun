@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import {
   Edit3,
@@ -176,9 +177,12 @@ function actionLabel(rule: RouteRule) {
     >
       {{ translate("正在保存排序…") }}
     </p>
-    <div class="rule-list-wrap aw-data-table-wrap mt-4" :aria-busy="sorting">
+    <div
+      class="rule-list-wrap aw-data-table-wrap aw-mobile-table-wrap mt-4"
+      :aria-busy="sorting"
+    >
       <table
-        class="rule-list-table aw-data-table sm:min-w-[1040px] sm:table-fixed"
+        class="rule-list-table aw-data-table aw-fold-table aw-with-lead aw-with-metric sm:min-w-[1040px] sm:table-fixed"
       >
         <colgroup class="rule-list-columns">
           <col class="w-24" />
@@ -191,12 +195,17 @@ function actionLabel(rule: RouteRule) {
         </colgroup>
         <thead class="rule-list-head">
           <tr>
-            <th>{{ translate("排序") }}</th>
-            <th>{{ translate("名称") }}</th>
+            <th class="aw-mobile-sort">{{ translate("排序") }}</th>
+            <th class="aw-mobile-name">{{ translate("名称") }}</th>
             <th>{{ translate("类型") }}</th>
             <th>{{ translate("匹配值") }}</th>
-            <th>{{ translate("命中后动作") }}</th>
-            <th>{{ translate("状态") }}</th>
+            <th class="aw-mobile-metric">
+              <span class="sm:hidden">{{ translate("动作") }}</span
+              ><span class="hidden sm:inline">{{
+                translate("命中后动作")
+              }}</span>
+            </th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
             <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
@@ -206,16 +215,17 @@ function actionLabel(rule: RouteRule) {
               {{ translate("暂无路由规则") }}
             </td>
           </tr>
-          <tr
+          <CompactRow
             v-for="(r, i) in displayRules"
             :key="r.id"
+            :label="isFinalStrategy(r) ? translate('最终策略') : r.name"
             :data-sort-id="r.id"
             class="rule-list-row"
             :class="{ 'aw-sort-placeholder': draggingId === r.id }"
           >
-            <td class="rule-sort-cell">
-              <div class="flex items-center gap-1.5">
-                <span class="w-6 text-[var(--text-tertiary)]"
+            <td class="aw-mobile-sort">
+              <div class="flex flex-col items-center sm:flex-row sm:gap-1.5">
+                <span class="text-[var(--text-tertiary)] sm:w-6"
                   >#{{ i + 1 }}</span
                 >
                 <button
@@ -250,10 +260,10 @@ function actionLabel(rule: RouteRule) {
                 </span>
               </div>
             </td>
-            <td class="rule-name-cell">
+            <td class="aw-mobile-name">
               <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <FlagText
-                  class="min-w-0 font-medium text-[var(--text-primary)]"
+                  class="aw-row-title-text min-w-0 font-medium text-[var(--text-primary)]"
                   :text="isFinalStrategy(r) ? translate('最终策略') : r.name"
                 /><small
                   v-if="r.is_system"
@@ -262,23 +272,20 @@ function actionLabel(rule: RouteRule) {
                 >
               </div>
             </td>
-            <td class="rule-type-cell">
+            <td :data-label="translate('类型')">
               <span
                 class="inline-block max-w-full truncate whitespace-nowrap rounded bg-[var(--button-secondary-bg)] px-2 py-1 text-xs"
                 :title="typeLabel(r)"
                 >{{ typeLabel(r) }}</span
               >
             </td>
-            <td class="rule-value-cell" :title="valueLabel(r)">
-              <span class="rule-cell-label">{{ translate("匹配") }}</span>
+            <td :data-label="translate('匹配')" :title="valueLabel(r)">
               <span class="block truncate">{{ valueLabel(r) }}</span>
             </td>
-            <td class="rule-action-cell">
-              <span class="rule-cell-label">{{ translate("动作") }}</span>
+            <td class="aw-mobile-metric">
               <span>{{ actionLabel(r) }}</span>
             </td>
-            <td class="rule-status-cell">
-              <span class="rule-cell-label">{{ translate("状态") }}</span>
+            <td class="aw-mobile-status">
               <button
                 class="aw-action-button"
                 :class="r.enabled ? 'aw-action-success' : 'aw-action-neutral'"
@@ -289,7 +296,7 @@ function actionLabel(rule: RouteRule) {
                 {{ r.enabled ? translate("启用") : translate("停用") }}
               </button>
             </td>
-            <td class="rule-operations-cell">
+            <td class="aw-mobile-actions">
               <div class="flex flex-wrap gap-2 sm:flex-nowrap">
                 <button
                   v-if="!r.is_system || isFinalStrategy(r)"
@@ -330,115 +337,9 @@ function actionLabel(rule: RouteRule) {
                 </button>
               </div>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>
   </section>
 </template>
-
-<style scoped>
-@media (max-width: 639px) {
-  .rule-list-wrap {
-    overflow: visible;
-    background: transparent;
-  }
-  .rule-list-table,
-  .rule-list-body {
-    display: block;
-    width: 100%;
-  }
-  .rule-list-columns,
-  .rule-list-head {
-    display: none;
-  }
-  .rule-list-body {
-    display: grid;
-    gap: 0.75rem;
-  }
-  .rule-list-row {
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr) auto;
-    grid-template-areas:
-      "sort name type"
-      "sort value value"
-      "sort action status"
-      "operations operations operations";
-    gap: 0.55rem 0.75rem;
-    align-items: center;
-    padding: 0.75rem;
-    border: 1px solid var(--border-light);
-    border-radius: var(--radius-lg);
-    background: var(--bg-inset);
-  }
-  .rule-list-row > td {
-    min-width: 0;
-    padding: 0 !important;
-    border-bottom: 0 !important;
-    background: transparent !important;
-  }
-  .rule-sort-cell {
-    grid-area: sort;
-    align-self: start;
-  }
-  .rule-sort-cell > div {
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .rule-sort-cell span {
-    width: auto;
-  }
-  .rule-name-cell {
-    grid-area: name;
-  }
-  .rule-type-cell {
-    grid-area: type;
-    max-width: 8rem;
-    text-align: right;
-  }
-  .rule-value-cell {
-    grid-area: value;
-  }
-  .rule-action-cell {
-    grid-area: action;
-  }
-  .rule-status-cell {
-    grid-area: status;
-    justify-self: end;
-  }
-  .rule-operations-cell {
-    grid-area: operations;
-    padding-top: 0.2rem !important;
-    border-top: 1px solid var(--border-light) !important;
-  }
-  .rule-value-cell,
-  .rule-action-cell,
-  .rule-status-cell {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.45rem;
-  }
-  .rule-cell-label {
-    flex: none;
-    font-size: 10px;
-    color: var(--text-tertiary);
-  }
-  .rule-empty-row {
-    display: block;
-    border: 1px solid var(--border-light);
-    border-radius: var(--radius-lg);
-  }
-  .rule-empty-row > td {
-    display: block;
-  }
-}
-.rule-cell-label {
-  display: none;
-}
-@media (max-width: 639px) {
-  .rule-cell-label {
-    display: inline;
-  }
-}
-</style>

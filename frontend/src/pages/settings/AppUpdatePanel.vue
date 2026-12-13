@@ -9,6 +9,7 @@ import {
   Rocket,
 } from "lucide-vue-next";
 import { api } from "@/services/api";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { AppUpdateInstallStatus, AppUpdateStatus } from "@/services/types";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
@@ -62,6 +63,12 @@ const statusLabel = computed(() => {
     : translate("不可在线安装");
 });
 const busy = computed(() => installing.value || !!status.value?.updating);
+const isMobileTarget = computed(
+  () =>
+    hasNativeMobileShell() ||
+    status.value?.platform === "android" ||
+    status.value?.platform === "ios",
+);
 watch(busy, (value) => emit("busy", value), { immediate: true });
 
 function formatPublishedAt(value?: string) {
@@ -233,6 +240,20 @@ async function waitForInstalledVersion(version: string, generation: number) {
         window.location.reload();
         return;
       }
+      if (!current.updating && isMobileTarget.value) {
+        installing.value = false;
+        const handoffNotice = translate(
+          "安装包已校验并调起系统安装器，请在系统弹窗或安装权限设置中确认完成更新。",
+        );
+        if (status.value) {
+          status.value = {
+            ...status.value,
+            message: handoffNotice,
+          };
+        }
+        emit("notify", handoffNotice, "info");
+        return;
+      }
     } catch {
       // The management API is expected to be briefly unavailable while opkg runs.
     }
@@ -290,9 +311,13 @@ onUnmounted(() => {
               </h2>
               <p class="mt-1 text-xs text-[var(--text-secondary)]">
                 {{
-                  translate(
-                    "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。",
-                  )
+                  isMobileTarget
+                    ? translate(
+                        "客户端、后端和内嵌 sing-box 随同一个移动端安装包更新。",
+                      )
+                    : translate(
+                        "WebUI、后端和内嵌 sing-box 随同一个 OpenWrt IPK 更新。",
+                      )
                 }}
               </p>
             </div>
@@ -433,9 +458,13 @@ onUnmounted(() => {
             <CheckCircle2 :size="15" class="mt-0.5 shrink-0" />
             <span>
               {{
-                translate(
-                  "版本检查直接访问 GitHub API；下载 IPK 使用这里配置的代理。启用代理后不会回退直连。",
-                )
+                isMobileTarget
+                  ? translate(
+                      "版本检查直接访问 GitHub API；下载安装包使用这里配置的代理。启用代理后不会回退直连。",
+                    )
+                  : translate(
+                      "版本检查直接访问 GitHub API；下载 IPK 使用这里配置的代理。启用代理后不会回退直连。",
+                    )
               }}
             </span>
           </div>
@@ -451,10 +480,15 @@ onUnmounted(() => {
     :open="confirmOpen"
     :title="translate('安装 Ackwrap 更新')"
     :message="
-      translate(
-        '将下载并安装 Ackwrap v{0}。管理服务会短暂重启；如果核心当前正在运行，更新后会尝试恢复。',
-        status?.latest_version || '',
-      )
+      isMobileTarget
+        ? translate(
+            '将下载并校验 Ackwrap v{0} 签名安装包，完成后自动调起系统安装器确认更新。',
+            status?.latest_version || '',
+          )
+        : translate(
+            '将下载并安装 Ackwrap v{0}。管理服务会短暂重启；如果核心当前正在运行，更新后会尝试恢复。',
+            status?.latest_version || '',
+          )
     "
     :confirm-text="translate('开始更新')"
     :above-modal="compact"

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
@@ -24,10 +25,16 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 	svc.mu.Lock()
 	run := svc.readyEmbeddedRunLocked()
 	svc.mu.Unlock()
-	if run == nil || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
+	if run == nil || run.unconfirmedRules.any() || plan.switchProtection || !sameCoreRevision(run.snapshot, plan.snapshot) || !bytes.Equal(run.config, plan.runtimeData) {
 		return false, nil
 	}
-	unchanged := false
+	return svc.canReuseCoreNetwork(run, plan, true)
+}
+
+// Both a no-op and an in-place rule update keep existing network resources.
+// Never bypass an unfinished transition or a needed network repair.
+func (svc *SingboxService) canReuseCoreNetwork(run *embeddedRun, plan *coreLaunchConfig, requireSnapshot bool) (bool, error) {
+	ready := false
 	err := svc.withNetworkLifecycleLock(func() error {
 		if runtime.GOOS == "linux" {
 			if intent, err := svc.readCoreRecoveryIntent(); err != nil || intent != recoverRunning {
@@ -53,6 +60,14 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 		} else if _, err := os.Stat(svc.paths.DNSMasqTakeoverStatePath()); !os.IsNotExist(err) {
 			return nil
 		}
+		nextDeviceDNSCIDRs := slices.Clone(plan.network.DeviceDNSCIDRs)
+		slices.Sort(nextDeviceDNSCIDRs)
+		if !slices.Equal(run.deviceDNSCIDRs, nextDeviceDNSCIDRs) {
+			return nil
+		}
+		if len(nextDeviceDNSCIDRs) > 0 && (svc.deviceDNS == nil || !svc.deviceDNS.Active()) {
+			return nil
+		}
 		if run.ownership != nil && verifyCoreTUNOwnership(svc.routeTableStatePath(), run.tunInterface).Status != "verified" {
 			return nil
 		}
@@ -63,14 +78,18 @@ func (svc *SingboxService) coreReloadUnchanged(plan *coreLaunchConfig) (bool, er
 		if err := svc.verifyCoreProtection(plan); err != nil {
 			return nil
 		}
+		if !requireSnapshot {
+			ready = true
+			return nil
+		}
 		configFileMu.Lock()
 		defer configFileMu.Unlock()
 		persisted, err := readAppliedCoreConfig(svc.paths)
 		// A valid explicit reload can repair a missing or corrupt snapshot.
-		unchanged = err == nil && sameCoreRevision(persisted, plan.snapshot)
+		ready = err == nil && sameCoreRevision(persisted, plan.snapshot)
 		return nil
 	})
-	return unchanged, err
+	return ready, err
 }
 
 // Both configurations must have the managed hijack and the same fixed

@@ -16,7 +16,9 @@ class _SettingsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(t.radiusCard),
         boxShadow: t.cardShadows,
       ),
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(
+        SystemVpnScope.maybeOf(context) != null ? 12 : 20,
+      ),
       child: child,
     );
   }

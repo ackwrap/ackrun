@@ -3631,6 +3631,10 @@
   "updateTime": "Update Time",
   "appUpdateConfirmTitle": "Install Ackwrap update?",
   "appUpdateConfirmBody": "The connected OpenWrt backend will install the available update and restart. The management connection will be temporarily unavailable.",
+  "appUpdateConfirmBodyMobile": "Ackwrap will download and verify the signed package, then open the system package installer for confirmation.",
+  "appUpdateInstallerLaunched": "The update package has been verified and handed off to the system installer. Confirm the system prompt or install permission to finish updating.",
+  "appUpdateSubtitleMobile": "Client shell, backend and embedded sing-box are updated with the same mobile package.",
+  "appUpdateProxyNoteMobile": "Version checks query the GitHub API directly; package downloads use the proxy configured here without falling back to direct connections.",
   "appUpdateVerified": "The new version is running.",
   "appUpdateUnconfirmed": "The new version has not been confirmed. Recheck the update status shortly.",
   "updateToV": "Update to v {arg0}",
@@ -3866,5 +3870,300 @@
     }
   },
   "autoSelectNodeHint": "This group selects nodes automatically. Click a latency badge to test a node.",
-  "openProxyGroupPanel": "Open Policy Group Panel"
+  "openProxyGroupPanel": "Open Policy Group Panel",
+  "networkCheckupButton": "Checkup",
+  "networkCheckupTitle": "Network Leak Checkup",
+  "networkCheckupSubtitle": "On-demand probe of core egress, observed DNS resolvers, and staged target reachability.",
+  "networkCheckupRunAgain": "Run Again",
+  "networkCheckupChecking": "Checking…",
+  "networkCheckupHostCore": "Host / Core",
+  "networkCheckupClientSide": "Desktop Panel",
+  "networkCheckupCoreDefault": "Core Default",
+  "networkCheckupDirectPath": "Direct",
+  "networkCheckupOutbound": "Outbound",
+  "networkCheckupDirectIpv4": "System IPv4",
+  "networkCheckupRequestFailed": "Backend checkup failed",
+  "networkCheckupCoreChanged": "Core unavailable or changed. Run the checkup again.",
+  "networkCheckupNoResolvers": "No DNS resolvers observed",
+  "networkCheckupDnsFailed": "DNS check failed",
+  "networkCheckupStageConnection": "Connect",
+  "networkCheckupStageResponse": "Response",
+  "networkCheckupVerdictIpv6": "IPv6 egress differs. Check IPv6 routing.",
+  "networkCheckupIpv6Unsupported": "IPv6 not supported",
+  "networkCheckupIpv6Unreachable": "IPv6 network unreachable",
+  "networkCheckupIpv6ConnectionFailed": "IPv6 connection failed",
+  "networkCheckupIpv6ProbeFailed": "IPv6 probe failed",
+  "networkCheckupDnsResolvers": "Observed DNS Resolvers",
+  "networkCheckupTargets": "Staged Target Diagnostics",
+  "networkCheckupNotDetected": "Not detected",
+  "networkCheckupReachable": "Reachable",
+  "networkCheckupBlocked": "Blocked",
+  "networkCheckupFailed": "Failed",
+  "networkCheckupVerdictOk": "Core and local egress match with no obvious leak",
+  "networkCheckupVerdictMismatch": "Egress mismatch between core default and local client",
+  "networkCheckupVerdictDnsLeak": "A DNS resolver in mainland China differs from the exit region. Check DNS routing.",
+  "networkCheckupVerdictSameAsDirect": "Core and system IPv4 match. Check the node and routing rules.",
+  "networkCheckupVerdictCoreStopped": "Core is stopped; results reflect the system network only",
+  "networkCheckupVerdictTargetsIssue": "Some targets are blocked or unreachable",
+  "networkCheckupVerdictIncomplete": "Could not complete full checkup; try again",
+  "quickRuleProxyDraft": "Proxy rules are saved disabled. Bind a policy in Routing Rules before enabling.",
+  "quickRuleProxySaved": "Proxy draft saved. Bind a policy in Routing Rules before enabling.",
+  "quickRuleApplyFailed": "Rule saved, but applying failed: {reason}",
+  "@quickRuleApplyFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "quickRuleRetryApply": "Retry applying",
+  "trafficInsights": "Traffic Insights",
+  "trafficInsightsDimDomain": "Domain",
+  "trafficInsightsDimSource": "Source",
+  "trafficInsightsDimIp": "IP",
+  "trafficInsightsDimOutbound": "Outbound",
+  "trafficInsightsDirAll": "All",
+  "trafficInsightsDirProxy": "Proxy",
+  "trafficInsightsDirDirect": "Direct",
+  "trafficInsightsDirBlock": "Block",
+  "trafficInsightsEmpty": "No aggregated traffic yet",
+  "trafficInsightsNoMatch": "No matching aggregated traffic",
+  "trafficInsightsUnavailable": "Traffic insights unavailable",
+  "trafficInsightsRefresh": "Refresh insights",
+  "trafficInsightsClear": "Clear insights",
+  "trafficInsightsCleared": "Traffic insights cleared for the current session.",
+  "trafficInsightsGroup": "Group",
+  "trafficInsightsOutboundRule": "Outbound & Rule",
+  "trafficInsightsConns": "Conns",
+  "trafficInsightsTraffic": "Traffic",
+  "trafficInsightsSummarySplit": "Proxy {proxy} · Direct {direct}",
+  "@trafficInsightsSummarySplit": {
+    "placeholders": {
+      "proxy": { "type": "String" },
+      "direct": { "type": "String" }
+    }
+  },
+  "quickRuleTitle": "Quick Add Routing Rule",
+  "quickRuleActionTooltip": "Quickly add a routing rule",
+  "quickRuleTypeDomainSuffix": "Domain Suffix",
+  "quickRuleTypeDomain": "Exact Domain",
+  "quickRuleTypeIpCidr": "Target IP / CIDR",
+  "quickRuleTypeProcessName": "Process Name",
+  "quickRuleTargetAction": "Target Action",
+  "quickRuleApplyNowRunning": "Generate and reload configuration after saving",
+  "quickRuleApplyNowStopped": "Generate and write config immediately",
+  "quickRuleSaveAndApply": "Save & Apply",
+  "quickRuleSaveOnly": "Save Rule Only",
+  "quickRuleCurrentEvidence": "Current: {outbound} · {rule}",
+  "@quickRuleCurrentEvidence": {
+    "placeholders": {
+      "outbound": { "type": "String" },
+      "rule": { "type": "String" }
+    }
+  },
+  "quickRuleSavedReloaded": "Rule \"{name}\" saved and configuration reloaded.",
+  "@quickRuleSavedReloaded": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleSavedApplied": "Rule \"{name}\" saved and written to config.",
+  "@quickRuleSavedApplied": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleSavedDraft": "Rule \"{name}\" saved as draft.",
+  "@quickRuleSavedDraft": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "quickRuleEnterName": "Please enter a rule name.",
+  "quickRuleEnterValue": "Please enter a match value.",
+  "mcpAccessModeLabel": "Access Mode",
+  "mcpPolicyFallback": "The server did not return the full policy. Missing fields show defaults. Check the server for effective permissions and tools.",
+  "mcpAccessReadOnly": "Read-Only",
+  "mcpAccessControl": "Routine Control",
+  "mcpAccessFull": "Full Management",
+  "mcpAccessReadOnlyHint": "Allows status queries and ackrun_diagnose only; blocks all mutations.",
+  "mcpAccessControlHint": "Allows core actions, node switching, and rule drafts; hides deletion and credential export.",
+  "mcpAccessFullHint": "Exposes all MCP management and export tools.",
+  "mcpToolProfileLabel": "Tool Profile",
+  "mcpProfileCompact": "Compact High-Cohesion",
+  "mcpProfileFull": "Full Granular",
+  "mcpProfileCompactHint": "Condenses into 6–10 high-cohesion tools, cutting schema tokens by ~85%.",
+  "mcpProfileFullHint": "Exposes all granular 1:1 REST wrapper tools.",
+  "mcpFormatGeneric": "Generic JSON",
+  "mcpLocalStatusConfigured": "Configured in this client",
+  "mcpLocalStatusNotConfigured": "Config file present, not yet added",
+  "mcpLocalStatusFileMissing": "Config file not yet created (created on write)",
+  "mcpInstallToClient": "Write to Local Client",
+  "mcpRemoveFromClient": "Remove from Client",
+  "mcpInstallNeedIssuedToken": "Issue or rotate a token first so a live token (not a placeholder) is written.",
+  "mcpInstallSucceeded": "Written to {client} local configuration (backup saved)",
+  "@mcpInstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpUninstallSucceeded": "Removed from {client} local configuration",
+  "@mcpUninstallSucceeded": {
+    "placeholders": {
+      "client": {}
+    }
+  },
+  "mcpLocalWriteFailed": "Could not update local client configuration file",
+  "mcpQuickPrompts": "Troubleshooting Prompts",
+  "mcpPromptDiagnoseLabel": "Full Diagnostic Check",
+  "mcpPromptDiagnoseText": "Call ackrun_diagnose to inspect core runtime, TUN/DNS leak protection, and recent errors, then summarize findings.",
+  "mcpPromptSwitchLabel": "Select Lowest-Latency Node",
+  "mcpPromptSwitchText": "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
+  "aiWorkbenchPage": "AI Workbench",
+  "aiWorkbenchNav": "AI Tools",
+  "aiTabUsage": "Local Usage Ledger",
+  "aiTabProfiles": "API Profiles",
+  "aiWindowToday": "Today",
+  "aiWindow7Days": "Last 7 Days",
+  "aiWindow30Days": "Last 30 Days",
+  "aiRefreshScan": "Rescan",
+  "aiPrivacyNotice": "Read-only local token accounting across Claude Code, Codex, and Antigravity logs. Prompts, responses, and credentials are never read or stored.",
+  "aiMetricTurns": "Turns",
+  "aiMetricScannedFiles": "Scanned {count} session files",
+  "@aiMetricScannedFiles": {
+    "placeholders": {
+      "count": {}
+    }
+  },
+  "aiMetricTotalTokens": "Total Tokens",
+  "aiMetricInputOutput": "In {input} · Out {output}",
+  "@aiMetricInputOutput": {
+    "placeholders": {
+      "input": {},
+      "output": {}
+    }
+  },
+  "aiMetricCacheHit": "Cache Hit Rate",
+  "aiMetricCacheRead": "Cache read {tokens}",
+  "@aiMetricCacheRead": {
+    "placeholders": {
+      "tokens": {}
+    }
+  },
+  "aiMetricOfficialCost": "Official Equiv. Cost",
+  "aiMetricOfficialCostHint": "Estimated at public list rates",
+  "aiContextAlertsTitle": "Long-Context Cost Alerts",
+  "aiContextAlertsDesc": "Flags sessions whose peak single-turn context exceeds 120k (warning) or 200k (high-cost tier) so you can /compact early.",
+  "aiContextAlertsHealthy": "No session exceeded 120k single-turn context tokens in this window.",
+  "aiContextCritical": "Over 200k · /compact recommended",
+  "aiContextWarning": "Over 120k · Context growing",
+  "aiContextPeakLabel": "Peak {peak} · {turns} turns · ~{cost}",
+  "@aiContextPeakLabel": {
+    "placeholders": {
+      "peak": {},
+      "turns": {},
+      "cost": {}
+    }
+  },
+  "aiByClientTitle": "Usage by Client",
+  "aiByClientDesc": "Turns, cache efficiency, and official-equivalent usage across local AI coding tools.",
+  "aiByModelTitle": "Usage by Model",
+  "aiByModelDesc": "Uncached input, cache read, and output tokens grouped by model.",
+  "aiNoUsageFound": "No local AI coding tool usage records found in this time window.",
+  "aiUsageRowSummary": "{turns} turns · In {input} · Cache {cache} · Out {output} · Hit {hit}%",
+  "@aiUsageRowSummary": {
+    "placeholders": {
+      "turns": {},
+      "input": {},
+      "cache": {},
+      "output": {},
+      "hit": {}
+    }
+  },
+  "aiCliStatusTitle": "Local CLI Configuration Status",
+  "aiCliStatusDesc": "Captures an initial baseline backup before the first switch and preserves official OAuth logins for one-click rollback.",
+  "aiCliOfficialDefault": "Official Default / Account Login",
+  "aiCliOAuthPreserved": "Official OAuth login detected (preserved across switches)",
+  "aiCliRestoreBaseline": "Restore Baseline",
+  "aiCliBaselineConflict": "The CLI files changed or the baseline cannot be verified. Check the files and backups before restoring.",
+  "aiCliRestored": "Restored initial baseline for {cli}",
+  "@aiCliRestored": {
+    "placeholders": {
+      "cli": {}
+    }
+  },
+  "aiProfilesTitle": "API Profile Library",
+  "aiProfilesDesc": "Manage official account mode, official API keys, and relay endpoints with connectivity checks, redacted diff preview, and atomic apply.",
+  "aiProfileAdd": "New Profile",
+  "aiProfileEdit": "Edit Profile",
+  "aiProfileEmpty": "No API profiles yet. Click New Profile to add an official or relay configuration.",
+  "aiProfileName": "Profile Name",
+  "aiProfileTargetCli": "Target CLI",
+  "aiProfileModeLabel": "Profile Mode",
+  "aiProfileModeOfficial": "Official Account (clear API overrides)",
+  "aiProfileModeEndpoint": "API Key / Relay Endpoint",
+  "aiProfileBaseUrl": "Base URL (leave empty for official endpoint)",
+  "aiProfileApiKey": "API Key",
+  "aiProfileDefaultModel": "Default Model (optional)",
+  "aiProfileMultiplier": "Price Multiplier (e.g. 1.0 or 0.5)",
+  "aiProfileTest": "Test Endpoint",
+  "aiProfilePreviewApply": "Preview & Apply",
+  "aiProfileActiveBadge": "Active",
+  "aiProfileDiffTitle": "Redacted Configuration Diff Preview",
+  "aiProfileDiffBefore": "Before (redacted)",
+  "aiProfileDiffAfter": "After (redacted)",
+  "aiProfileConfirmApply": "Backup & Apply Atomically",
+  "aiProfileApplied": "Switched {cli} to profile \"{name}\"",
+  "@aiProfileApplied": {
+    "placeholders": {
+      "cli": {},
+      "name": {}
+    }
+  },
+  "aiProfileSaved": "Profile saved",
+  "aiProfileDeleted": "Profile deleted",
+  "aiProfileInvalidInput": "Enter a profile name, and provide a valid API key and multiplier in API mode.",
+  "ackTierTrustedCardTitle": "Trusted Center Signer",
+  "ackTierTrustedCardDesc": "Pair with an AckTier center to hold the offline signing key on this device and manage network ACL policy and member approvals.",
+  "ackTierTrustedPair": "Pair trusted center",
+  "ackTierTrustedPairSubmit": "Pair & connect",
+  "ackTierTrustedPairCode": "32-character pairing code",
+  "ackTierTrustedPairCodeHint": "Enter the 32-character one-time pairing code from the center",
+  "ackTierTrustedPairInvalidCode": "Enter a 32-character center pairing code without spaces.",
+  "ackTierTrustedPairedBadge": "Paired trusted center",
+  "ackTierTrustedUnpairedBadge": "Unpaired",
+  "ackTierTrustedPairedSuccess": "Paired as a trusted center signing node.",
+  "ackTierTrustedManagePolicy": "Manage policy",
+  "ackTierTrustedUnbind": "Unbind trusted center",
+  "ackTierTrustedUnbindHint": "Unbind this trusted center signing node, delete local signing keys and mesh enrollment, and disconnect the mesh.",
+  "ackTierTrustedNodeFailed": "Trusted signing node operation failed. Check the center URL, pairing state and active policy version.",
+  "ackTierTrustedNodeStateConflict": "Trusted node pairing state changed. Refresh and try again.",
+  "ackTierP2PPolicyTitle": "Decentralized P2P Policy",
+  "ackTierP2PAdminBadge": "P2P Admin",
+  "ackTierP2PPublishPolicy": "Sign & broadcast policy",
+  "ackTierP2PPolicyPublished": "Signed and broadcast P2P network policy.",
+  "ackTierP2PInviteCreate": "Generate invite",
+  "ackTierP2PPendingTitle": "Pending join requests",
+  "ackTierP2PMembersTitle": "Authorized members",
+  "ackTierP2PApproveAction": "Approve",
+  "ackTierP2PRevokeAction": "Revoke",
+  "ackTierP2PMemberApproved": "Approved join request.",
+  "ackTierP2PMemberRevoked": "Revoked member from decentralized network.",
+  "ackTierP2PRoleAdmin": "Admin",
+  "ackTierP2PRoleMember": "Member",
+  "ackTierP2PUnsavedChanges": "Unsaved changes",
+  "ackTierP2PResetDraft": "Reset to active",
+  "ackTierQuickWizard": "Quick rule wizard",
+  "ackTierFullMeshAllow": "Allow full mesh",
+  "ackTierFullMeshAllowDesc": "Allow all ports between overlay addresses. Subnet routes need separate rules.",
+  "ackTierOneWayIsolate": "One-way isolate node",
+  "ackTierOneWayIsolateDesc": "Allow trusted sources to reach a target node without letting the target access internal peers.",
+  "ackTierIsolatedNode": "Isolated node",
+  "ackTierAllowedCallers": "Allowed callers",
+  "ackTierTestConnectivity": "Test connectivity",
+  "ackTierConnectivityAllowed": "Allowed",
+  "ackTierConnectivityDenied": "Denied",
+  "ackTierAddAclRule": "Add ACL rule",
+  "ackTierEditAclRule": "Edit ACL rule",
+  "ackTierDuplicateRule": "Duplicate rule",
+  "ackTierMoveUp": "Move up",
+  "ackTierMoveDown": "Move down",
+  "ackTierGroupsTitle": "Groups",
+  "ackTierHostsTitle": "Host aliases",
+  "ackTierAddGroup": "Add group",
+  "ackTierAddHostAlias": "Add host alias"
 }

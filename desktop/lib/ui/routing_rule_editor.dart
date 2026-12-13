@@ -137,7 +137,13 @@ class _RuleEditorState extends State<_RuleEditor> {
         }
         if (_mixed.isEmpty) _mixed.add(_MixedConditionDraft.empty());
       } else if (_type == ManualRouteType.mixed) {
+        final mobile =
+            context.getInheritedWidgetOfExactType<SystemVpnScope>() != null;
         _values.text = _mixed
+            .where(
+              (row) =>
+                  !mobile || row.condition.type != ManualRouteType.processName,
+            )
             .map((row) => row.condition.value.trim())
             .where((text) => text.isNotEmpty)
             .join('\n');

@@ -34,21 +34,26 @@ enum _NodeCommand {
   };
 }
 
+String _selectionKey(DesktopNode node) =>
+    node.id == null ? 'uid:${node.uid}' : 'id:${node.id}';
+
 extension _NodeCommands on _SourceNodesState {
   List<DesktopNode> get _targets {
     final seen = <String>{};
     return [
       for (final node in _page?.items ?? const <DesktopNode>[])
-        if (_selected.contains(node.uid) && seen.add(node.uid)) node,
+        if (_selected.contains(_selectionKey(node)) &&
+            seen.add(_selectionKey(node)))
+          node,
     ];
   }
 
   bool get _canSelect => _canChange && (_page?.items.isNotEmpty ?? false);
 
   bool? get _pageSelection {
-    final uids = _page?.items.map((node) => node.uid).toSet();
-    if (uids == null || uids.isEmpty || _selected.isEmpty) return false;
-    return _selected.containsAll(uids) ? true : null;
+    final keys = _page?.items.map(_selectionKey).toSet();
+    if (keys == null || keys.isEmpty || _selected.isEmpty) return false;
+    return _selected.containsAll(keys) ? true : null;
   }
 
   void _togglePage() {
@@ -56,14 +61,15 @@ extension _NodeCommands on _SourceNodesState {
     final clear = _pageSelection == true;
     _changeSelection(() {
       _selected.clear();
-      if (!clear) _selected.addAll(_page!.items.map((node) => node.uid));
+      if (!clear) _selected.addAll(_page!.items.map(_selectionKey));
     });
   }
 
   void _toggleNode(DesktopNode node) {
     if (!_canSelect || !_page!.items.contains(node)) return;
     _changeSelection(() {
-      if (!_selected.remove(node.uid)) _selected.add(node.uid);
+      final key = _selectionKey(node);
+      if (!_selected.remove(key)) _selected.add(key);
     });
   }
 
@@ -74,16 +80,23 @@ extension _NodeCommands on _SourceNodesState {
     final inspections = widget.optionsApi?.nodeInspections;
     final shareTargets = [
       for (final node in _page?.items ?? const <DesktopNode>[])
-        if (_selected.contains(node.uid) &&
+        if (_selected.contains(_selectionKey(node)) &&
             node is LibraryNode &&
             node.id != null)
           (id: node.id!, name: _nodeName(node)),
     ];
+    final ids = nodes.map((node) => node.id).whereType<int>().toList();
     final batch =
         selected &&
         api != null &&
-        nodes.every((node) => LibraryNodeActions.supportsUid(node.uid));
-    final uids = [for (final node in nodes) node.uid];
+        (ids.length == nodes.length ||
+            (ids.isEmpty &&
+                nodes.every(
+                  (node) => LibraryNodeActions.supportsUid(node.uid),
+                )));
+    final selection = ids.isNotEmpty
+        ? NodeSelection.ids(ids)
+        : NodeSelection.uids([for (final node in nodes) node.uid]);
     return {
       _NodeCommand.probe: selected ? () => _probe(nodes) : null,
       _NodeCommand.sync: _canChange ? _sync : null,
@@ -92,31 +105,33 @@ extension _NodeCommands on _SourceNodesState {
           ? () => _shareNodes(shareTargets, inspections)
           : null,
       _NodeCommand.emoji: batch
-          ? () => _batch(nodes, strings.addEmoji, (_) => api.addEmoji(uids))
+          ? () =>
+                _batch(nodes, strings.addEmoji, (_) => api.addEmoji(selection))
           : null,
-      _NodeCommand.rename: batch ? () => _rename(nodes, uids, api) : null,
+      _NodeCommand.rename: batch ? () => _rename(nodes, selection, api) : null,
       _NodeCommand.preferred: selected
           ? () => _setBatchFlag(
               nodes,
               strings.markPreferred,
-              (node) => widget.api.setNodePreferred(node.uid, true),
+              (node) =>
+                  widget.api.setNodePreferred(node.uid, true, id: node.id),
             )
           : null,
       _NodeCommand.disable: selected
           ? () => _setBatchFlag(
               nodes,
               strings.bulkDisable,
-              (node) => widget.api.setNodeEnabled(node.uid, false),
+              (node) => widget.api.setNodeEnabled(node.uid, false, id: node.id),
             )
           : null,
       _NodeCommand.delete: batch
-          ? () => _confirmDelete(nodes, uids, api)
+          ? () => _confirmDelete(nodes, selection, api)
           : null,
       _NodeCommand.enable: selected
           ? () => _setBatchFlag(
               nodes,
               strings.batchEnable,
-              (node) => widget.api.setNodeEnabled(node.uid, true),
+              (node) => widget.api.setNodeEnabled(node.uid, true, id: node.id),
             )
           : null,
     };
@@ -179,7 +194,7 @@ extension _NodeCommands on _SourceNodesState {
 
   Future<void> _rename(
     List<DesktopNode> nodes,
-    List<String> uids,
+    NodeSelection selection,
     LibraryNodeActions api,
   ) async {
     final draft = await _dialogs.show<_RenameDraft>(
@@ -194,7 +209,7 @@ extension _NodeCommands on _SourceNodesState {
       nodes,
       strings.changeName,
       (isCurrent) => api.rename(
-        uids,
+        selection,
         draft.mode,
         text: draft.text,
         replacement: draft.replacement,
@@ -205,7 +220,7 @@ extension _NodeCommands on _SourceNodesState {
 
   Future<void> _confirmDelete(
     List<DesktopNode> nodes,
-    List<String> uids,
+    NodeSelection selection,
     LibraryNodeActions api,
   ) async {
     final confirmed = await _dialogs.show<bool>(
@@ -220,7 +235,7 @@ extension _NodeCommands on _SourceNodesState {
     await _batch(
       nodes,
       strings.batchRemove,
-      (_) => api.delete(uids),
+      (_) => api.delete(selection),
       refreshFacets: true,
     );
   }
@@ -295,10 +310,18 @@ class _NodeActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final scale = MediaQuery.textScalerOf(context);
     final toolbarWidth = actions.keys.fold<double>(
       0,
       (sum, action) => sum + scale.scale(action.width) + 8,
+    );
+    final title = Semantics(
+      header: true,
+      child: Text(
+        strings.listOfNodes(total.toString()),
+        style: theme.textTheme.titleSmall,
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -308,25 +331,22 @@ class _NodeActionBar extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      strings.listOfNodes(total.toString()),
-                      style: theme.textTheme.titleSmall,
+              child: mobile && status == null
+                  ? title
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        title,
+                        Text(
+                          status ??
+                              strings.managesPostSubscriptionNodesAndControls,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: t.secondary,
+                            height: 4 / 3,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  Text(
-                    status ?? strings.managesPostSubscriptionNodesAndControls,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.secondary,
-                      height: 4 / 3,
-                    ),
-                  ),
-                ],
-              ),
             ),
             if (inline)
               Row(

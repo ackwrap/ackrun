@@ -377,7 +377,8 @@ void main() {
       final next = _Fixture()..subscriptions[1]!['name'] = 'Next connection';
       await tester.pumpWidget(_host(fixture.api, dark: true));
       await tester.pumpAndSettle();
-      expect(find.byType(AckwrapTableCard), findsOneWidget);
+      expect(find.byType(AckwrapMobileTable), findsNWidgets(2));
+      expect(find.byType(AckwrapTableCard), findsNothing);
       await _tap(tester, find.byTooltip('展开规则订阅操作'));
       await _tap(tester, find.text('新增订阅'));
       expect(tester.getSize(_key('rule-subscription-form')).width, 333);

@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
+import { reactive } from "vue";
 import { translate } from "@/services/i18n";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { Edit, Eye, Globe, Plus, Trash2, Zap } from "lucide-vue-next";
 import Pagination from "@/components/ui/Pagination.vue";
 import { defaultFlag, getFlagImageURL } from "@/utils/nodeFlags";
@@ -28,6 +31,9 @@ const emit = defineEmits<{
   edit: [NodeGroup];
   remove: [NodeGroup];
 }>();
+
+const useNativeEmoji = hasNativeMobileShell();
+const failedFlags = reactive<Record<string, boolean>>({});
 
 function toggleSelected(id: number) {
   emit(
@@ -84,25 +90,18 @@ function togglePage() {
         </button>
       </div>
     </div>
-    <label class="flex items-center gap-2 text-xs sm:hidden">
-      <input
-        type="checkbox"
-        :checked="
-          pagedGroups.length > 0 &&
-          pagedGroups.every((group) => selected.includes(group.id))
-        "
-        @change="togglePage"
-      />{{ translate("选择当前页") }}
-    </label>
     <div
       class="aw-mobile-table-wrap overflow-x-auto border border-[var(--border-default)]"
     >
-      <table class="aw-data-table aw-mobile-table min-w-[1120px]">
+      <table
+        class="aw-data-table aw-fold-table aw-with-lead aw-with-metric min-w-[1120px]"
+      >
         <thead>
           <tr>
-            <th>
+            <th class="aw-mobile-selection">
               <input
                 type="checkbox"
+                :aria-label="translate('选择当前页')"
                 :checked="
                   pagedGroups.length > 0 &&
                   pagedGroups.every((group) => selected.includes(group.id))
@@ -110,26 +109,26 @@ function togglePage() {
                 @change="togglePage"
               />
             </th>
+            <th class="aw-mobile-name">{{ translate("名称") }}</th>
             <th
               v-for="column in [
-                translate('名称'),
                 translate('类型'),
                 translate('协议限制'),
                 translate('订阅限制'),
                 translate('包含关键词'),
                 translate('排除关键词'),
-                translate('匹配节点'),
-                translate('状态'),
-                translate('操作'),
               ]"
               :key="column"
             >
               {{ column }}
             </th>
+            <th class="aw-mobile-metric">{{ translate("匹配节点") }}</th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
+            <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <CompactRow :label="directNodeGroup.name">
             <td class="aw-mobile-selection">
               <input
                 type="checkbox"
@@ -137,7 +136,7 @@ function togglePage() {
                 :aria-label="translate('全球直连为固定内置组，不能批量删除')"
               />
             </td>
-            <td class="aw-mobile-title">
+            <td class="aw-mobile-name">
               <Globe :size="16" class="mr-2 inline" />{{ directNodeGroup.name }}
               <small class="ml-2 text-[var(--text-tertiary)]">{{
                 translate("内置")
@@ -155,15 +154,16 @@ function togglePage() {
                 )
               }}
             </td>
-            <td :data-label="translate('匹配节点')">—</td>
-            <td :data-label="translate('状态')">{{ translate("始终启用") }}</td>
+            <td class="aw-mobile-metric">—</td>
+            <td class="aw-mobile-status">{{ translate("始终启用") }}</td>
             <td class="aw-mobile-actions text-[var(--text-tertiary)]">
               {{ translate("固定内置组") }}
             </td>
-          </tr>
-          <tr
+          </CompactRow>
+          <CompactRow
             v-for="group in pagedGroups"
             :key="group.id"
+            :label="group.name"
             :data-selected="selected.includes(group.id)"
           >
             <td class="aw-mobile-selection">
@@ -174,10 +174,24 @@ function togglePage() {
                 @change="toggleSelected(group.id)"
               />
             </td>
-            <td class="aw-mobile-title">
+            <td class="aw-mobile-name">
+              <span
+                v-if="
+                  useNativeEmoji ||
+                  failedFlags[flags[String(group.id)] || defaultFlag]
+                "
+                class="mr-2 inline-flex h-4 w-4 items-center justify-center text-[15px] leading-none"
+                aria-hidden="true"
+                >{{ flags[String(group.id)] || defaultFlag }}</span
+              >
               <img
+                v-else
                 :src="getFlagImageURL(flags[String(group.id)] || defaultFlag)"
+                :alt="flags[String(group.id)] || defaultFlag"
                 class="mr-2 inline h-4 w-4"
+                @error="
+                  failedFlags[flags[String(group.id)] || defaultFlag] = true
+                "
               />{{ group.name }}
             </td>
             <td :data-label="translate('类型')">
@@ -202,10 +216,10 @@ function togglePage() {
             <td :data-label="translate('排除关键词')">
               {{ group.filter_exclude || "-" }}
             </td>
-            <td :data-label="translate('匹配节点')">
+            <td class="aw-mobile-metric">
               {{ group.matched_node_count || 0 }} {{ translate("个") }}
             </td>
-            <td :data-label="translate('状态')">
+            <td class="aw-mobile-status">
               {{ group.enabled ? translate("启用") : translate("停用") }}
             </td>
             <td class="aw-mobile-actions">
@@ -221,7 +235,7 @@ function togglePage() {
                 </button>
               </div>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

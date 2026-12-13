@@ -7,10 +7,14 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sync/atomic"
 
+	"github.com/ackwrap/ackrun/internal/logging"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/experimental/clashapi"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
@@ -25,21 +29,26 @@ import (
 // Keep the management API contract: a stock sing-box build must not compile
 // as the Ackwrap library because it does not serve the patched runtime APIs.
 var _ adapter.RuntimeRouteManager = (*route.Router)(nil)
+var _ adapter.RuntimeRuleManager = (*route.Router)(nil)
+var _ adapter.RuntimeDNSRuleManager = (*dns.Router)(nil)
 
 var errNativeMobileVPNRequired = errors.New("TUN requires a native VPN service on this platform")
 
 type embeddedLibrary struct {
-	ruleContent *RouteRuleService
-	mobileVPN   MobileVPN
+	ruleContent   *RouteRuleService
+	mobileVPN     MobileVPN
+	mobileSession *mobileVPNSession
 }
 
 type embeddedLibraryInstance struct {
 	*box.Box
-	ctx           context.Context
-	nodeExposures *boxapi.Service
-	clashReads    http.Handler
-	systemDNS     *desktopTUNDNS
-	vpn           *mobilePlatform
+	ctx              context.Context
+	nodeExposures    *boxapi.Service
+	clashReads       http.Handler
+	systemDNS        *desktopTUNDNS
+	vpn              *mobilePlatform
+	cachePath        string
+	insightsRecorder atomic.Pointer[trafficInsightsRecorder]
 }
 
 func NewEmbeddedCore() EmbeddedCore { return embeddedLibrary{} }
@@ -91,7 +100,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 				}
 			}
 		}
-		platform = &mobilePlatform{host: lib.mobileVPN}
+		platform = newMobilePlatform(lib.mobileVPN, lib.mobileSession)
 		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
 		if options.Route == nil {
 			options.Route = new(option.RouteOptions)
@@ -103,8 +112,9 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		}
 	}
 	if options.Route != nil {
+		legacy := hasLegacyManagedRuleSets(options.Route)
 		ctx = singservice.ContextWith[rule.RemoteRuleSetResolver](ctx,
-			embeddedRuleSetResolver(lib.ruleContent, hasLegacyManagedRuleSets(options.Route)))
+			embeddedRuleSetResolver(lib.ruleContent, legacy))
 	}
 	// The management read routes do not need an external controller. Keep
 	// their tracker and handler available for configurations with none.
@@ -139,10 +149,29 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 		clashReads:    clashapi.EmbeddedReadHandler(ctx),
 		systemDNS:     planDesktopTUNDNS(runtime.GOOS, options),
 		vpn:           platform,
+		cachePath:     ruleSetCachePath(options.Experimental),
 	}, nil
 }
 
+func (instance *embeddedLibraryInstance) Start() error {
+	if err := instance.Box.Start(); err != nil {
+		return err
+	}
+	if traffic := singservice.PtrFromContext[trafficcontrol.Manager](instance.ctx); traffic != nil {
+		recorder := newTrafficInsightsRecorder(traffic)
+		if err := recorder.Start(); err != nil {
+			logging.Error("traffic_insights.start", "subscribe traffic events failed: %v", err)
+		} else {
+			instance.insightsRecorder.Store(recorder)
+		}
+	}
+	return nil
+}
+
 func (instance *embeddedLibraryInstance) Close() error {
+	if recorder := instance.insightsRecorder.Swap(nil); recorder != nil {
+		recorder.Close()
+	}
 	if instance.systemDNS != nil {
 		instance.systemDNS.close()
 	}

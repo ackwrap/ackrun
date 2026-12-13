@@ -15,6 +15,124 @@ class _AckTierMembers extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = _ackTierCompact(context);
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                strings.ackTierDraftMembers,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              AckwrapActionButton(
+                label: strings.ackTierAddMember,
+                icon: Icons.person_add_alt_1_outlined,
+                size: AckwrapButtonSize.toolbar,
+                onPressed: busy ? null : onAdd,
+              ),
+            ],
+          ),
+          if (members.isEmpty)
+            Text(strings.ackTierNoMembers)
+          else
+            AckwrapMobileTable(
+              key: const ValueKey('acktier-members-mobile-table'),
+              rowCount: members.length,
+              rowIdentity: (row) => members[row].key,
+              columns: [
+                AckwrapMobileColumn(strings.ackTierDraftMembers),
+                const AckwrapMobileColumn(
+                  '',
+                  width: 28,
+                  cellAlignment: Alignment.center,
+                  scaleWidth: false,
+                  horizontalPadding: 0,
+                ),
+              ],
+              cells: (context, row, scope) {
+                final member = members[row];
+                final subtitle = [
+                  if (member.ipv4.isNotEmpty)
+                    member.ipv4
+                  else if (member.ipv6.isNotEmpty)
+                    member.ipv6,
+                  if (member.tags.isNotEmpty) member.tags.join(', '),
+                ].join(' · ');
+                return [
+                  AckwrapMobileTitleCell(
+                    title: _ackTierName(
+                      member.name,
+                      _ackTierShortKey(member.key),
+                    ),
+                    subtitle: subtitle.isEmpty
+                        ? _ackTierShortKey(member.key)
+                        : subtitle,
+                  ),
+                  AckwrapMobileChevron(
+                    expanded: scope.expanded,
+                    onTap: scope.toggleExpanded,
+                    label: strings.details,
+                  ),
+                ];
+              },
+              expandedBuilder: (context, row) {
+                final member = members[row];
+                return AckwrapMobileDetailDrawer(
+                  items: [
+                    AckwrapMobileDetailItem(
+                      strings.ackTierPublicKey,
+                      SelectableText(
+                        member.key,
+                        style: const TextStyle(fontFamily: 'Consolas'),
+                      ),
+                      fullWidth: true,
+                    ),
+                    if (member.ipv4.isNotEmpty || member.ipv6.isNotEmpty)
+                      AckwrapMobileDetailItem(
+                        strings.address,
+                        SelectableText(
+                          [
+                            member.ipv4,
+                            member.ipv6,
+                          ].where((ip) => ip.isNotEmpty).join(' · '),
+                        ),
+                        fullWidth: true,
+                      ),
+                    if (member.tags.isNotEmpty)
+                      AckwrapMobileDetailItem(
+                        strings.ackTierTags,
+                        Text(member.tags.join(', ')),
+                        fullWidth: true,
+                      ),
+                    if (member.routes.isNotEmpty)
+                      AckwrapMobileDetailItem(
+                        strings.ackTierAuthorizedRoutes,
+                        Text(member.routes.join(', ')),
+                        fullWidth: true,
+                      ),
+                  ],
+                  actions: [
+                    AckwrapActionButton(
+                      label: strings.ackTierRemoveMember,
+                      size: AckwrapButtonSize.row,
+                      variant: AckwrapButtonVariant.danger,
+                      onPressed: busy ? null : () => onRemove(member),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,

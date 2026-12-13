@@ -15,9 +15,10 @@ TARGETS = {
 
 
 def go_environment(target: str, arch: str) -> dict[str, str]:
-    env = {"GOOS": target, "GOARCH": arch, "CGO_ENABLED": "1"}
+    normalized = "amd64" if arch == "x64" else arch
+    env = {"GOOS": target, "GOARCH": normalized, "CGO_ENABLED": "1"}
     if target == "ios":
-        if arch != "arm64":
+        if normalized != "arm64":
             raise RuntimeError("iOS device builds require --arch arm64")
         xcrun = shutil.which("xcrun")
         if not xcrun:
@@ -27,6 +28,9 @@ def go_environment(target: str, arch: str) -> dict[str, str]:
         flags = shlex.join(["-isysroot", sdk, "-miphoneos-version-min=15.0"])
         return {**env, "CC": shlex.quote(cc), "CGO_CFLAGS": flags, "CGO_LDFLAGS": flags}
 
+    cpu_map = {"amd64": "x86_64", "arm64": "aarch64"}
+    if normalized not in cpu_map:
+        raise RuntimeError("Android builds only support arm64 and x64 (amd64)")
     ndk = os.environ.get("ANDROID_NDK_HOME")
     if not ndk:
         raise RuntimeError("Set ANDROID_NDK_HOME to an installed Android NDK")
@@ -35,5 +39,5 @@ def go_environment(target: str, arch: str) -> dict[str, str]:
     clang = Path(ndk).resolve() / "toolchains" / "llvm" / "prebuilt" / host / "bin" / binary
     if not clang.is_file():
         raise RuntimeError(f"Android NDK clang not found at {clang}")
-    cpu = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
-    return {**env, "CC": shlex.join([clang.as_posix(), f"--target={cpu}-linux-android24"])}
+    cpu = cpu_map[normalized]
+    return {**env, "CC": shlex.join([clang.as_posix(), f"--target={cpu}-linux-android29"])}

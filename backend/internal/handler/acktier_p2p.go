@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,8 @@ func writeAckTierP2PError(c *gin.Context, err error) {
 		writeAckTierError(c, http.StatusForbidden, "ACKTIER_P2P_ADMIN", acktier.ErrP2PAdmin.Error())
 	case errors.Is(err, acktier.ErrP2PPending):
 		writeAckTierError(c, http.StatusConflict, "ACKTIER_P2P_PENDING", acktier.ErrP2PPending.Error())
+	case errors.Is(err, client.ErrDecentralizedPolicyConflict):
+		writeAckTierError(c, http.StatusConflict, "ACKTIER_P2P_POLICY_CONFLICT", "AckTier P2P policy version or network changed; reload before publishing")
 	case errors.Is(err, service.ErrInvalidAckTierConfig):
 		writeAckTierError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid AckTier P2P request")
 	case errors.Is(err, acktier.ErrP2PStart):
@@ -168,4 +171,65 @@ func (h *CoreHandler) DeleteAckTierP2P(c *gin.Context) {
 	if bindP2P(c, &body) {
 		finishP2P(c, gin.H{"ok": true}, h.singbox.DeleteAckTierP2P())
 	}
+}
+
+func (h *CoreHandler) GetAckTierP2PPolicy(c *gin.Context) {
+	policy, err := h.singbox.AckTierP2PPolicy()
+	finishP2P(c, policy, err)
+}
+
+func (h *CoreHandler) PublishAckTierP2PPolicy(c *gin.Context) {
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, trustedNodePolicyRequestLimit))
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		writeAckTierP2PError(c, service.ErrInvalidAckTierConfig)
+		return
+	}
+	var body struct {
+		Policy          json.RawMessage `json:"policy"`
+		NetworkID       string          `json:"networkId"`
+		ExpectedVersion json.RawMessage `json:"expectedVersion"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if dec.Decode(&body) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		writeAckTierP2PError(c, service.ErrInvalidAckTierConfig)
+		return
+	}
+	networkID := strings.TrimSpace(body.NetworkID)
+	expectedVersion, ok := parseP2PExpectedVersion(body.ExpectedVersion)
+	if networkID == "" || !ok || !isNonEmptyPolicyObject(body.Policy) {
+		writeAckTierP2PError(c, service.ErrInvalidAckTierConfig)
+		return
+	}
+	status, err := h.singbox.PublishAckTierP2PPolicy(body.Policy, networkID, expectedVersion)
+	finishP2P(c, status, err)
+}
+
+func parseP2PExpectedVersion(raw json.RawMessage) (uint64, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0, false
+	}
+	var text string
+	if trimmed[0] == '"' {
+		if err := json.Unmarshal(trimmed, &text); err != nil {
+			return 0, false
+		}
+		text = strings.TrimSpace(text)
+	} else {
+		text = string(trimmed)
+	}
+	if text == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(text, 10, 64)
+	return v, err == nil && v > 0
+}
+
+func isNonEmptyPolicyObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if !bytes.HasPrefix(trimmed, []byte("{")) {
+		return false
+	}
+	var obj map[string]json.RawMessage
+	return json.Unmarshal(trimmed, &obj) == nil && len(obj) > 0
 }

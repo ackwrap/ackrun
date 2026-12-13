@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../source_filter_rules_api.dart';
 import 'source_filter_rule_dialog.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
 class SourceFilterRules extends StatefulWidget {
@@ -182,13 +183,24 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 640;
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(vertical: mobile ? 16 : (narrow ? 24 : 40)),
+      child: Center(
+        child: Text(
+          _loading
+              ? strings.readingFilterRules
+              : strings.noFilterRulesAvailable,
+        ),
+      ),
+    );
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(21),
+        padding: EdgeInsets.all(mobile ? 12 : 21),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
+          spacing: mobile ? 10 : 16,
           children: [
             Row(
               spacing: 12,
@@ -226,33 +238,84 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
                 onAction: _load,
               ),
             if (!_failed || _rules.isNotEmpty)
-              AckwrapTable(
-                columns: [
-                  (strings.name, 2),
-                  (strings.targetField, 3),
-                  (strings.regular, 2),
-                  (strings.status, 2),
-                  (strings.operation, 2),
-                ],
-                rowCount: _rules.length,
-                minimumWidth: 680,
-                cardViewportWidth: 640,
-                cellInset: 12,
-                shrinkWrap: true,
-                rowKey: (i) => ValueKey(_rules[i].id),
-                cells: (context, i) => _row(_rules[i]).cells(context),
-                compactRow: (_, i) => _row(_rules[i]),
-                empty: Padding(
-                  padding: EdgeInsets.symmetric(vertical: narrow ? 24 : 40),
-                  child: Center(
-                    child: Text(
-                      _loading
-                          ? strings.readingFilterRules
-                          : strings.noFilterRulesAvailable,
+              if (mobile || narrow)
+                AckwrapMobileTable(
+                  columns: [
+                    AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+                    AckwrapMobileColumn(
+                      strings.status,
+                      width: 58,
+                      align: TextAlign.center,
+                      cellAlignment: Alignment.center,
                     ),
-                  ),
+                    AckwrapMobileColumn(
+                      strings.operation,
+                      width: 58,
+                      align: TextAlign.center,
+                      cellAlignment: Alignment.center,
+                      horizontalPadding: 1,
+                    ),
+                  ],
+                  rowCount: _rules.length,
+                  rowKey: (i) => ValueKey(_rules[i].id),
+                  empty: empty,
+                  cells: (context, i, _) {
+                    final row = _row(_rules[i]);
+                    return [
+                      AckwrapMobileTitleCell(
+                        title: row.title,
+                        dimmed: !row.rule.enabled,
+                        subtitle:
+                            '${row.rule.target.label} · ${strings.hidden}',
+                      ),
+                      AckwrapMobileStatusChip(
+                        label: row.rule.enabled
+                            ? strings.enable
+                            : strings.disable,
+                        active: row.rule.enabled,
+                        onPressed: row.onToggle,
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AckwrapMobileIconBtn(
+                            icon: Icons.edit_outlined,
+                            label: strings.edit,
+                            width: 26,
+                            onPressed: row.onEdit,
+                          ),
+                          AckwrapMobileIconBtn(
+                            icon: Icons.delete_outline_rounded,
+                            label: strings.delete,
+                            destructive: true,
+                            width: 26,
+                            onPressed: row.onDelete,
+                          ),
+                        ],
+                      ),
+                    ];
+                  },
+                )
+              else
+                AckwrapTable(
+                  columns: [
+                    (strings.name, 2),
+                    (strings.targetField, 3),
+                    (strings.regular, 2),
+                    (strings.status, 2),
+                    (strings.operation, 2),
+                  ],
+                  rowCount: _rules.length,
+                  minimumWidth: 680,
+                  cardViewportWidth: 640,
+                  cellInset: 12,
+                  shrinkWrap: true,
+                  rowKey: (i) => ValueKey(_rules[i].id),
+                  cells: (context, i) => _row(_rules[i]).cells(context),
+                  compactRow: (_, i) => _row(_rules[i]),
+                  empty: empty,
                 ),
-              ),
           ],
         ),
       ),

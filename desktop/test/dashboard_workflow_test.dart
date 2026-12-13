@@ -229,6 +229,348 @@ void main() {
       }, noConfig: true);
     },
   );
+
+  testWidgets('IP card checkup button opens dialog and shows checkup results', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, '网络防漏体检');
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      expect(find.text('1.1.1.1 · US'), findsOneWidget);
+      expect(find.text('Claude API'), findsOneWidget);
+      expect(fixture.calls, contains('POST runtime/network-checkup'));
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
+
+  testWidgets('narrow checkup handles IPv6 mismatch, missing DNS and retry', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      tester.view.physicalSize = const Size(620, 800);
+      await tester.pump();
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      fixture.hostIPv6 = '2001:db8::99';
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      fixture.hostIPv6 = fixture.ipv6;
+      fixture.dnsFailed = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, 'DNS 检测失败');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      fixture.checkupFailed = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '后端体检请求失败');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      expect(find.textContaining(_private), findsNothing);
+      fixture.checkupFailed = fixture.dnsFailed = false;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
+
+  testWidgets('checkup flags IPv4-only proxy IPv6 leak and timeout errors', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      await _waitFor(
+        tester,
+        () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+        'IP 卡片体检按钮就绪',
+      );
+      fixture.hostIPv6 = '';
+      fixture.ipv6Error = 'request_failed';
+      await _tap(tester, _key('overview-ip-checkup-button'));
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      await _until(tester, 'IPv6 探测失败');
+      fixture.ipv6 = '';
+      fixture.ipv6Error = 'network_unreachable';
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      await _until(tester, 'IPv6 网络不可达');
+      fixture.probePath = 'direct';
+      fixture.ipv6Error = 'timeout';
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与本机出口一致，未发现明显泄露');
+      fixture.probePath = 'core_default';
+      fixture.sameDirectIPv4 = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '核心与系统出口 IPv4 相同，请核对节点与规则');
+      fixture.sameDirectIPv4 = false;
+      fixture.ipv6 = '2001:db8::24';
+      fixture.ipv6Error = 'unsupported_address_family';
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, 'IPv6 出口不一致，请检查 IPv6 路由');
+      expect(find.text('2001:db8::24'), findsOneWidget);
+
+      fixture.checkupTimedOut = true;
+      await _tap(tester, find.text('重新体检'));
+      await _until(tester, '后端检测超时，请稍后重试。');
+      await _until(tester, '未能获取完整结果，请稍后重试');
+      await _tap(tester, find.byTooltip('关闭'));
+    });
+  });
+
+  testWidgets(
+    'Traffic insights keeps the underlying list and stops polling on close',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        await _until(tester, '最近请求');
+        await _tap(tester, find.text('最近请求'));
+        await _tap(tester, find.byTooltip('搜索连接'));
+        await tester.enterText(find.byType(TextField), 'list-query');
+        expect(fixture.insightQueries, isEmpty);
+
+        fixture.insightsFailed = true;
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, '流量聚合暂不可用');
+        expect(fixture.insightQueries.single, isNot(contains('search')));
+        expect(
+          tester.getSize(_key('traffic-insights-dialog')).width,
+          greaterThan(900),
+        );
+        fixture.insightsFailed = false;
+        await _tap(tester, find.byTooltip('刷新聚合'));
+        await _until(tester, 'api.example.com');
+        await tester.enterText(_key('traffic-insights-search'), 'cdn');
+        await tester.pump(const Duration(milliseconds: 250));
+        await _waitFor(
+          tester,
+          () => fixture.insightQueries.last['search'] == 'cdn',
+          'independent query',
+        );
+        final beforeHide = fixture.insightQueries.length;
+        final binding = tester.binding;
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await tester.pump(const Duration(seconds: 9));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(fixture.insightQueries, hasLength(beforeHide));
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _waitFor(
+          tester,
+          () => fixture.insightQueries.length > beforeHide,
+          'restore traffic insights',
+        );
+        expect(fixture.insightQueries, hasLength(beforeHide + 1));
+        expect(fixture.insightQueries.last['search'], 'cdn');
+        await _tap(tester, find.byTooltip('关闭'));
+        expect(_key('traffic-insights-dialog'), findsNothing);
+        expect(find.text('list-query'), findsOneWidget);
+        expect(find.textContaining('仅记录本页观测到的最近'), findsOneWidget);
+        final reads = fixture.insightQueries.length;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(fixture.insightQueries, hasLength(reads));
+      }, running: true);
+    },
+  );
+
+  testWidgets(
+    'Traffic insights shows rule evidence and retries applying without recreating the rule',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        await _until(tester, '流量聚合');
+        await _tap(tester, find.text('流量聚合'));
+        await _until(tester, 'api.example.com');
+        expect(
+          find.text('domain_suffix=[example.com] => route(proxy)'),
+          findsOneWidget,
+        );
+
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _until(tester, '快速新增分流规则');
+        expect(
+          tester.widget<TextField>(_key('quick-rule-value')).controller!.text,
+          'api.example.com',
+        );
+        expect(
+          tester.widget<TextField>(_key('quick-rule-name')).controller!.text,
+          '直连 api.example.com',
+        );
+
+        fixture.generateFailed = true;
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '重试应用');
+        expect(find.textContaining('fixture-validation'), findsOneWidget);
+        fixture.generateFailed = false;
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '规则「直连 api.example.com」已保存并重载配置。');
+        expect(fixture.createdRules, hasLength(1));
+        expect(fixture.createdRules.single['rule_type'], 'domain');
+        expect(fixture.createdRules.single['values'], ['api.example.com']);
+        expect(fixture.createdRules.single['outbound'], 'direct');
+        expect(fixture.createdRules.single['priority'], 1);
+        expect(fixture.writes, [
+          'POST rules',
+          'POST config/generate',
+          'POST config/generate',
+          'POST config/apply',
+          'POST core/reload-config',
+        ]);
+
+        await _tap(tester, find.byTooltip('清空聚合记录'));
+        await _until(tester, '暂无聚合流量记录');
+        expect(fixture.writes.last, 'DELETE runtime/traffic-insights');
+      }, running: true);
+    },
+  );
+
+  testWidgets(
+    'Quick rule uses the resolved direction rather than the exit label',
+    (tester) async {
+      await _withDashboard(tester, (fixture) async {
+        fixture.matchDirection = 'direct';
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, 'api.example.com');
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _tap(tester, _key('quick-rule-submit'));
+        await _waitFor(tester, () => fixture.createdRules.isNotEmpty, 'rule');
+        expect(fixture.createdRules.single['outbound'], 'proxy');
+        expect(fixture.createdRules.single['enabled'], isFalse);
+        expect(fixture.writes, ['POST rules']);
+      }, running: true);
+    },
+  );
+
+  testWidgets('Quick rule retry stays bound to its original connection', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      final session = tester
+          .widget<AckwrapWorkspace>(find.byType(AckwrapWorkspace))
+          .session;
+      fixture.generateFailed = true;
+      await _tap(tester, _key('open-traffic-insights'));
+      await _until(tester, 'api.example.com');
+      await _tap(tester, _key('insight-quick-rule-api.example.com'));
+      await _tap(tester, _key('quick-rule-submit'));
+      await _until(tester, '重试应用');
+
+      final other = _DashboardFixture('other.json', running: true);
+      final server = (await tester.runAsync(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen(other.handle);
+        return server;
+      }))!;
+      addTearDown(() => server.close(force: true));
+      session.connect(Uri.parse('http://127.0.0.1:${server.port}'), _token);
+      await _waitFor(tester, () => session.isOnline, 'new connection');
+      await _tap(tester, _key('quick-rule-submit'));
+      await _until(tester, '连接已变化，请关闭窗口后重试。');
+      expect(other.writes, isEmpty);
+      expect(fixture.writes, ['POST rules', 'POST config/generate']);
+    }, running: true);
+  });
+
+  testWidgets('Narrow traffic insights saves unbound proxy rules disabled', (
+    tester,
+  ) async {
+    await _withDashboard(tester, (fixture) async {
+      tester.view.physicalSize = const Size(620, 800);
+      await tester.pump();
+      await _until(tester, '流量聚合');
+      await _tap(tester, find.text('流量聚合'));
+      await _until(tester, 'api.example.com');
+      await _tap(tester, _key('insight-quick-rule-api.example.com'));
+      await _until(tester, '快速新增分流规则');
+      final dialog = find.byType(AlertDialog);
+      await _tap(
+        tester,
+        find.descendant(of: dialog, matching: find.text('进程名称')),
+      );
+      await _tap(
+        tester,
+        find.descendant(of: dialog, matching: find.text('代理')),
+      );
+      await _until(tester, '仅保存规则');
+      await _tap(tester, _key('quick-rule-submit'));
+      await _until(tester, '已保存代理规则草稿，请到分流规则绑定策略后启用。');
+      expect(fixture.createdRules.single['rule_type'], 'process_name');
+      expect(fixture.createdRules.single['values'], ['chrome.exe']);
+      expect(fixture.createdRules.single['enabled'], false);
+      expect(fixture.writes, ['POST rules']);
+    }, running: true);
+  });
+
+  testWidgets(
+    'Quick rule and traffic insights redact raw errors, show modal toast, and scale at 340px 1.3x',
+    (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _withDashboard(tester, (fixture) async {
+        await _waitFor(
+          tester,
+          () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+          'IP 卡片体检按钮就绪',
+        );
+        tester.view.physicalSize = const Size(340, 760);
+        await tester.pumpAndSettle();
+
+        await _tap(tester, _key('overview-ip-checkup-button'));
+        await _until(tester, '网络防漏体检');
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        await tester.pumpAndSettle();
+        final checkupDialog = tester.widget<AlertDialog>(
+          find.byType(AlertDialog),
+        );
+        expect(
+          checkupDialog.insetPadding,
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        );
+        expect(tester.takeException(), isNull);
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byTooltip('关闭'));
+
+        fixture.clearInsightsFailed = true;
+        fixture.createRuleFailed = true;
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, 'api.example.com');
+        await _tap(tester, find.byTooltip('清空聚合记录'));
+        await _until(tester, '操作未完成，请刷新后重试。');
+        expect(find.textContaining(_private), findsNothing);
+
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _until(tester, '快速新增分流规则');
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        await tester.pumpAndSettle();
+        final quickRuleDialog = tester.widget<AlertDialog>(
+          find.byType(AlertDialog),
+        );
+        expect(
+          quickRuleDialog.insetPadding,
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        );
+        expect(tester.takeException(), isNull);
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '操作未完成，请刷新后重试。');
+        expect(find.textContaining(_private), findsNothing);
+
+        fixture.createRuleFailed = false;
+        fixture.generateFailed = true;
+        fixture.generateError = 'https://user:secret@example.com/leak';
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '重试应用');
+        expect(find.textContaining('secret@example.com'), findsNothing);
+      }, running: true);
+    },
+  );
 }
 
 const _token = 'synthetic-dashboard-token';
@@ -238,13 +580,17 @@ Future<void> _withDashboard(
   WidgetTester tester,
   Future<void> Function(_DashboardFixture) scenario, {
   bool noConfig = false,
+  bool running = false,
 }) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = const Size(1500, 950);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final fixture = _DashboardFixture(noConfig ? null : 'primary.json');
+  final fixture = _DashboardFixture(
+    noConfig ? null : 'primary.json',
+    running: running,
+  );
   final server = (await tester.runAsync(() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen(fixture.handle);
@@ -269,6 +615,7 @@ Future<void> _withDashboard(
     await tester.runAsync(() async {
       await server.close(force: true);
     });
+    await tester.pump(const Duration(seconds: 7));
   }
 }
 
@@ -301,18 +648,36 @@ Future<void> _waitFor(
 }
 
 class _DashboardFixture {
-  _DashboardFixture(this.active);
+  _DashboardFixture(this.active, {this.running = false});
 
   String? active;
+  bool running;
+  bool insightsCleared = false;
+  bool insightsFailed = false;
+  bool clearInsightsFailed = false;
+  bool createRuleFailed = false;
+  String matchDirection = 'proxy';
+  final insightQueries = <Map<String, String>>[];
+  bool generateFailed = false;
+  String generateError = 'fixture-validation';
+  final createdRules = <Map<String, Object?>>[];
   var ipv4 = '203.0.113.24';
   var ipv6 = '2001:db8::24';
+  var hostIPv6 = '2001:db8::24';
+  var ipv6Error = '';
+  var probePath = 'core_default';
+  bool sameDirectIPv4 = false;
+  bool dnsFailed = false;
+  bool checkupFailed = false;
+  bool checkupTimedOut = false;
   bool geoUnavailable = false;
   bool rejectAuth = false;
   var _auth = <String, Object?>{'username': '', 'password': ''};
   final calls = <String>[], writes = <String>[], probes = <String>[];
   final unexpected = <String>[];
 
-  String get _status => active == null ? 'no_config' : 'stopped';
+  String get _status =>
+      active == null ? 'no_config' : (running ? 'running' : 'stopped');
 
   Future<void> handle(HttpRequest request) async {
     final path = request.uri.path;
@@ -362,9 +727,9 @@ class _DashboardFixture {
       case 'GET settings/mixed-inbound':
         await _json(request, _auth);
       case 'PUT settings/mixed-inbound':
-        final body =
-            jsonDecode(await utf8.decoder.bind(request).join())
-                as Map<String, Object?>;
+        final body = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, Object?>;
         if (rejectAuth) {
           await _json(request, {
             'error': {'message': _private},
@@ -391,12 +756,171 @@ class _DashboardFixture {
           'platform': 'windows',
           'architecture': 'amd64',
         });
+      case 'POST runtime/network-checkup':
+        if (checkupTimedOut) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 504);
+          return;
+        }
+        if (checkupFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
+        await _json(request, {
+          'checked_at': 1700000000000,
+          'core_running': true,
+          'proxy_mode': 'rule',
+          'inbound_mode': 'mixed',
+          'probe_path': probePath,
+          'egress': {
+            'available': true,
+            'ipv4': ipv4,
+            'ipv6': hostIPv6,
+            if (ipv6Error.isNotEmpty) 'ipv6_error': ipv6Error,
+            'country': 'US',
+            'colo': 'SJC',
+            'outbound': 'synthetic-node',
+          },
+          'direct_egress': {
+            'available': true,
+            'ipv4': sameDirectIPv4 ? ipv4 : '198.51.100.1',
+          },
+          if (dnsFailed)
+            'dns_error': 'dns_failed'
+          else
+            'resolvers': [
+              {'ip': '1.1.1.1', 'country': 'US', 'organization': 'Cloudflare'},
+            ],
+          'targets': [
+            {
+              'id': 'claude_api',
+              'name': 'Claude API',
+              'host': 'api.anthropic.com',
+              'state': 'ok',
+              'stage': 'response',
+              'http_status': 200,
+              'duration_ms': 42,
+              'observed_ip': ipv4,
+              'country': 'US',
+              'colo': 'SJC',
+              'protocol': 'http/2 · TLSv1.3',
+            },
+          ],
+        });
       case 'POST config/default':
         if ((await utf8.decoder.bind(request).join()).isNotEmpty ||
             active != null) {
           unexpected.add('Unexpected default config write');
         }
         active = 'config.json';
+        await _json(request, {'success': true});
+      case 'GET clash/traffic':
+        await _json(request, {}, status: 503);
+      case 'GET clash/connections':
+        await _json(request, {
+          'uploadTotal': 1200,
+          'downloadTotal': 4800,
+          'connections': [],
+        });
+      case 'GET clash/proxies':
+        await _json(request, {'proxies': {}});
+      case 'GET runtime/traffic-insights':
+        insightQueries.add(request.uri.queryParameters);
+        if (insightsFailed) {
+          await _json(request, {
+            'error': {'message': 'fixture'},
+          }, status: 503);
+          return;
+        }
+        await _json(request, {
+          'core_running': running,
+          'dimension': request.uri.queryParameters['dimension'] ?? 'domain',
+          'direction': request.uri.queryParameters['direction'] ?? 'all',
+          'summary': {
+            'total_upload_bytes': insightsCleared ? 0 : 1200,
+            'total_download_bytes': insightsCleared ? 0 : 4800,
+            'total_connections': insightsCleared ? 0 : 3,
+            'active_connections': insightsCleared ? 0 : 1,
+            'blocked_connections': 0,
+            'proxy_bytes': insightsCleared ? 0 : 6000,
+            'direct_bytes': 0,
+            'evicted': false,
+            'started_at': 1700000000000,
+          },
+          'rows': insightsCleared
+              ? []
+              : [
+                  {
+                    'key': 'api.example.com',
+                    'label': 'api.example.com',
+                    'dimension': 'domain',
+                    'upload_bytes': 1200,
+                    'download_bytes': 4800,
+                    'connections': 3,
+                    'active_connections': 1,
+                    'blocked_count': 0,
+                    'last_seen_at': 1700000001000,
+                    'exits': [
+                      {
+                        'outbound': 'HK-01',
+                        'direction': 'proxy',
+                        'upload_bytes': 1200,
+                        'download_bytes': 4800,
+                        'connections': 3,
+                      },
+                    ],
+                    'latest_match': {
+                      'rule': 'domain_suffix=[example.com] => route(proxy)',
+                      'outbound': 'HK-01',
+                      'direction': matchDirection,
+                      'chain': ['HK-01', 'proxy'],
+                      'at': 1700000001000,
+                    },
+                    'sample_domain': 'api.example.com',
+                    'sample_ip': '198.51.100.10',
+                    'sample_process': 'chrome.exe',
+                    'sample_source_ip': '127.0.0.1',
+                  },
+                ],
+        });
+      case 'DELETE runtime/traffic-insights':
+        if (clearInsightsFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
+        insightsCleared = true;
+        await _json(request, {'success': true});
+      case 'POST rules':
+        final body = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, Object?>;
+        if (createRuleFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
+        createdRules.add(body);
+        await _json(request, {'id': 101, ...body});
+      case 'GET config/generate':
+        await _json(request, {'default_outbound': 'proxy'});
+      case 'POST config/generate':
+        await utf8.decoder.bind(request).join();
+        await _json(request, {
+          'valid': !generateFailed,
+          if (generateFailed) 'error': generateError,
+          'config': {},
+        });
+      case 'POST config/apply':
+        await utf8.decoder.bind(request).join();
+        await _json(request, {'success': true});
+      case 'POST core/reload-config':
+        await utf8.decoder.bind(request).join();
         await _json(request, {'success': true});
       default:
         unexpected.add(call);

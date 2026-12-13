@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { Clock3 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { MobileTimePicker } from "@/components/ui/mobilePickers";
 import { api } from "@/services/api";
 import type { CoreRestartSettings } from "@/services/types";
 
@@ -97,15 +98,18 @@ async function save() {
     saving.value = false;
   }
 }
+
+defineExpose({ show });
 </script>
 
 <template>
   <Button
+    class="aw-core-inline-command"
     size="sm"
     :title="loaded ? summary : translate('设置核心定时重启时间')"
     @click="show"
   >
-    <Clock3 :size="14" />{{ translate("定时重启") }}
+    <Clock3 :size="14" aria-hidden="true" />{{ translate("定时重启") }}
   </Button>
   <Modal
     :open="open"
@@ -140,7 +144,13 @@ async function save() {
       </label>
       <label class="text-sm">
         {{ translate("时间") }}
+        <MobileTimePicker
+          v-if="MobileTimePicker"
+          v-model="form.time"
+          :disabled="form.mode === 'off'"
+        />
         <input
+          v-else
           v-model="form.time"
           type="time"
           class="aw-input mt-1 w-full"

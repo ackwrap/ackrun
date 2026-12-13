@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-vue-next";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 const props = withDefaults(
   defineProps<{ collapsed: boolean; mobileOpen?: boolean }>(),
   { mobileOpen: false },
@@ -42,11 +43,14 @@ const items = [
   [translate("日志"), Activity, "/logs"],
   [translate("设置"), Settings, "/settings"],
 ] as const;
-const advancedItems = [
-  [translate("节点入口"), Route, "/advanced/routing"],
-  [translate("异地组网"), Waypoints, "/advanced/acktier"],
-  [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
-] as const;
+const nativeMobile = hasNativeMobileShell();
+const advancedItems = nativeMobile
+  ? ([[translate("异地组网"), Waypoints, "/advanced/acktier"]] as const)
+  : ([
+      [translate("节点入口"), Route, "/advanced/routing"],
+      [translate("异地组网"), Waypoints, "/advanced/acktier"],
+      [translate("SSH 主机"), SquareTerminal, "/advanced/ssh"],
+    ] as const);
 const advancedActive = computed(() =>
   advancedItems.some(([, , path]) => path === activePath.value),
 );
@@ -71,14 +75,14 @@ watch(
     }
 
     const measure = () => {
-      const bounds = row.getBoundingClientRect();
-      const origin = track.getBoundingClientRect();
-      selectionStyle.value = bounds.width
+      // The positioned track is the offset parent for both menu levels.
+      // Stay in layout pixels: older WebViews report unzoomed client rects.
+      selectionStyle.value = row.offsetWidth
         ? {
-            "--nav-selection-x": `${bounds.left - origin.left}px`,
-            "--nav-selection-y": `${bounds.top - origin.top}px`,
-            "--nav-selection-width": `${bounds.width}px`,
-            "--nav-selection-height": `${bounds.height}px`,
+            "--nav-selection-x": `${row.offsetLeft}px`,
+            "--nav-selection-y": `${row.offsetTop}px`,
+            "--nav-selection-width": `${row.offsetWidth}px`,
+            "--nav-selection-height": `${row.offsetHeight}px`,
             "--nav-selection-radius": getComputedStyle(row).borderRadius,
           }
         : null;
@@ -104,11 +108,11 @@ function toggleAdvanced() {
 </script>
 <template>
   <aside
-    class="aw-sidebar h-screen shrink-0 flex-col bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width] duration-300"
+    class="aw-sidebar h-dvh shrink-0 flex-col bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width] duration-300"
     :data-collapsed="collapsed && !mobileOpen"
     :class="[
       mobileOpen
-        ? 'fixed inset-y-0 left-0 z-50 flex w-64 shadow-[var(--shadow-xl)] lg:static lg:z-auto lg:shadow-none'
+        ? 'fixed inset-y-0 left-0 z-50 flex w-[min(17.5rem,84vw)] pb-[env(safe-area-inset-bottom,0px)] pt-[env(safe-area-inset-top,0px)] shadow-[var(--shadow-xl)] lg:static lg:z-auto lg:w-56 lg:py-0 lg:shadow-none'
         : 'hidden lg:flex',
       collapsed ? 'lg:w-16' : 'lg:w-56',
     ]"
@@ -125,11 +129,11 @@ function toggleAdvanced() {
         v-if="mobileOpen"
         id="close-workspace-navigation"
         type="button"
-        class="focus-ring absolute right-2 top-2 grid size-8 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
+        class="focus-ring absolute right-2 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--bg-sidebar-hover)] lg:hidden"
         :aria-label="translate('关闭导航')"
         @click="$emit('close')"
       >
-        <X :size="16" aria-hidden="true" />
+        <X :size="18" aria-hidden="true" />
       </button>
     </div>
     <nav
@@ -204,7 +208,7 @@ function toggleAdvanced() {
               :to="path"
               :data-active="advancedVisible && activePath === path"
               :aria-current="activePath === path ? 'page' : undefined"
-              class="focus-ring relative flex h-9 items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent px-3 text-xs text-[var(--text-secondary)]"
+              class="focus-ring relative flex min-h-11 items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent px-3 text-sm text-[var(--text-secondary)] lg:h-9 lg:min-h-0 lg:text-xs"
               :class="
                 activePath !== path &&
                 'hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--text-primary)]'

@@ -67,6 +67,16 @@ func TestDeviceDNSLifecycleOwnsOnlyItsTable(t *testing.T) {
 			if (err != nil) != wantError {
 				t.Fatalf("Activate: %v", err)
 			}
+			if !wantError {
+				if !d.Active() {
+					t.Fatal("installed DNS table was not recognized")
+				}
+				present = false
+				if d.Active() {
+					t.Fatal("stale marker without a live table was accepted")
+				}
+				present = true
+			}
 			if scenario == "foreign" || scenario == "offload" {
 				if mutations != 0 {
 					t.Fatal("mutated incompatible firewall")
@@ -136,6 +146,7 @@ func TestDeviceDNSForceRestoreWithoutMarkerStillChecksOwnership(t *testing.T) {
 type recordingDeviceDNS struct{ calls int }
 
 func (d *recordingDeviceDNS) Activate([]string, ...string) error { d.calls++; return nil }
+func (*recordingDeviceDNS) Active() bool                         { return true }
 func (*recordingDeviceDNS) Restore() error                       { return nil }
 
 func TestDeviceDNSDoesNotActivateAfterCoreExit(t *testing.T) {

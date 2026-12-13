@@ -59,6 +59,7 @@ func TestDNSMasqReadinessDoesNotSwallowFailures(t *testing.T) {
 }
 
 func TestDNSMasqReadinessAcceptsSlowLocalReply(t *testing.T) {
+	t.Parallel()
 	resolver, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

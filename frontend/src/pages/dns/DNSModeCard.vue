@@ -1,15 +1,23 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
-import { ArrowLeft, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-vue-next";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Pencil,
+  Plus,
+  Route,
+  ShieldCheck,
+  Trash2,
+} from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { authenticatedFetch } from "@/services/apiAuth";
 
 interface DNSModeSettings {
-  final: string;
-  reverse_mapping: boolean;
   fakeip_enabled: boolean;
   fakeip_inet4_range: string;
   fakeip_inet6_range: string;
@@ -50,6 +58,7 @@ interface ExceptionForm {
 
 const settings = defineModel<DNSModeSettings>({ required: true });
 const props = defineProps<{
+  finalServer: string;
   rules: DNSRule[];
   servers: DNSServer[];
   busy: boolean;
@@ -86,13 +95,6 @@ const pendingRuleID = ref<number | null>(null);
 const deleteTarget = ref<ExceptionItem | null>(null);
 const managerClosable = computed(
   () => !saving.value && pendingRuleID.value === null && !deleteTarget.value,
-);
-
-watch(
-  () => settings.value.fakeip_enabled,
-  (enabled) => {
-    if (!enabled) settings.value.reverse_mapping = true;
-  },
 );
 
 watch(
@@ -163,10 +165,8 @@ function preferredServer(): string {
     ["local", "dhcp", "hosts"].includes(server.server_type),
   );
   if (local) return local.tag;
-  if (
-    enabledServers.value.some((server) => server.tag === settings.value.final)
-  ) {
-    return settings.value.final;
+  if (enabledServers.value.some((server) => server.tag === props.finalServer)) {
+    return props.finalServer;
   }
   return enabledServers.value[0]?.tag || "";
 }
@@ -463,13 +463,47 @@ async function confirmDelete() {
 function conditionLabel(type: ExceptionItem["conditionType"]) {
   return type === "domain" ? translate("精确域名") : translate("域名后缀");
 }
+
+const narrowMobile = useNarrowViewport();
+const expanded = ref(false);
 </script>
 
 <template>
   <section
-    class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5"
+    class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)]"
+    :class="narrowMobile ? 'px-3.5 py-2.5' : 'p-5'"
   >
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <button
+      v-if="narrowMobile"
+      type="button"
+      class="focus-ring flex w-full items-center gap-2 text-left"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+    >
+      <Route :size="16" class="shrink-0 text-[var(--text-primary)]" />
+      <span
+        class="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--text-primary)]"
+      >
+        {{ translate("DNS 模式") }}
+      </span>
+      <span
+        class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+        :class="
+          settings.fakeip_enabled
+            ? 'bg-[var(--color-primary)] text-[var(--button-primary-text)]'
+            : 'bg-[var(--button-secondary-bg)] text-[var(--text-secondary)]'
+        "
+      >
+        {{ settings.fakeip_enabled ? "FakeIP" : "redir-host"
+        }}{{ exceptionValueCount ? ` · ${exceptionValueCount}` : "" }}
+      </span>
+      <ChevronDown
+        :size="16"
+        class="shrink-0 text-[var(--text-secondary)] transition-transform"
+        :class="expanded && 'rotate-180'"
+      />
+    </button>
+    <div v-else class="flex flex-wrap items-center justify-between gap-3">
       <h3>{{ translate("DNS 模式") }}</h3>
       <label
         class="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--text-secondary)]"
@@ -487,82 +521,113 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         </select>
       </label>
     </div>
-    <p class="mt-2 text-xs text-[var(--text-tertiary)]">
-      {{
-        translate(
-          "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后需重新生成并应用配置才会生效。",
-        )
-      }}
-    </p>
-    <p
-      v-if="settings.fakeip_enabled"
-      class="mt-2 text-xs text-[var(--text-secondary)]"
+    <div
+      v-show="!narrowMobile || expanded"
+      :class="
+        narrowMobile
+          ? 'mt-2.5 border-t border-[var(--border-light)] pt-2.5'
+          : ''
+      "
     >
-      {{
-        translate(
-          "FakeIP：未命中显式规则的 A/AAAA 查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。",
-        )
-      }}
-    </p>
-    <div v-else class="mt-3 space-y-2 text-xs text-[var(--text-secondary)]">
-      <p>
-        {{
-          translate(
-            "redir-host：查询返回真实地址，自动开启反向映射，并结合连接嗅探匹配 GeoSite 等域名规则。 自带加密 DNS、共享 IP 或无法嗅探的流量可能影响识别；内核绕过规则仍先于普通嗅探匹配。",
-          )
-        }}
-      </p>
-      <p>
-        {{
-          translate(
-            "所有入站均保留旧 FakeIP 映射用于缓存过渡，TUN 下继续保护地址池， 但不再向新查询分配 FakeIP。 若旧映射已丢失，请刷新客户端 DNS 缓存；切换时不要同时更换地址池。",
-          )
-        }}
-      </p>
-    </div>
-    <div v-if="settings.fakeip_enabled" class="mt-3 grid gap-3 md:grid-cols-2">
-      <label class="text-xs text-[var(--text-secondary)]">
-        {{ translate("IPv4 地址池") }}
-        <input
-          v-model="settings.fakeip_inet4_range"
-          class="aw-input mt-1 w-full"
+      <label
+        v-if="narrowMobile"
+        class="mb-2 flex items-center justify-between gap-2 whitespace-nowrap text-xs text-[var(--text-secondary)]"
+      >
+        {{ translate("返回模式") }}
+        <select
+          v-model="settings.fakeip_enabled"
+          class="aw-input"
           :disabled="busy"
-        />
-      </label>
-      <label class="text-xs text-[var(--text-secondary)]">
-        {{ translate("IPv6 地址池") }}
-        <input
-          v-model="settings.fakeip_inet6_range"
-          class="aw-input mt-1 w-full"
-          :disabled="busy"
-        />
-      </label>
-    </div>
-    <div class="mt-4 flex justify-end">
-      <Button variant="primary" :loading="busy" @click="$emit('save')">{{
-        translate("保存 DNS 模式")
-      }}</Button>
-    </div>
-    <div class="mt-5 border-t border-[var(--border-light)] pt-4">
-      <h4 class="text-sm font-medium text-[var(--text-primary)]">
-        {{ translate("其他功能") }}
-      </h4>
-      <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-        {{
-          translate(
-            "指定域名使用哪个 DNS Server。两种模式下均保留这些规则，FakeIP 模式下作为真实 IP 例外。",
-          )
-        }}
-      </p>
-      <Button class="mt-4" variant="primary" @click="openManager">
-        <template #icon><ShieldCheck :size="14" /></template>
-        {{ translate("真实 IP 例外")
-        }}<span
-          v-if="exceptionValueCount"
-          class="rounded-full bg-[var(--button-secondary-bg)] px-1.5 text-[10px]"
-          >{{ exceptionValueCount }}</span
         >
-      </Button>
+          <option :value="true">FakeIP</option>
+          <option :value="false">
+            {{ translate("真实 IP（redir-host）") }}
+          </option>
+        </select>
+      </label>
+      <p
+        class="mt-2 text-xs text-[var(--text-tertiary)]"
+        :class="narrowMobile && '!mt-0'"
+      >
+        {{
+          translate(
+            "DNS 模式与 TUN / Mixed 入站独立，切换入站不会改变此选择。 两种模式均保留显式 DNS 规则、设备固定出口和代理 DNS Final；真实 IP 不代表直连。 保存后需重新生成并应用配置才会生效。",
+          )
+        }}
+      </p>
+      <p
+        v-if="settings.fakeip_enabled"
+        class="mt-2 text-xs text-[var(--text-secondary)]"
+      >
+        {{
+          translate(
+            "FakeIP：未命中显式规则的 A/AAAA 查询返回虚拟地址，域名关联更明确；其他查询经过 DNS Final。",
+          )
+        }}
+      </p>
+      <div v-else class="mt-3 space-y-2 text-xs text-[var(--text-secondary)]">
+        <p>
+          {{
+            translate(
+              "redir-host：查询返回真实地址，自动开启反向映射，并结合连接嗅探匹配 GeoSite 等域名规则。 自带加密 DNS、共享 IP 或无法嗅探的流量可能影响识别；内核绕过规则仍先于普通嗅探匹配。",
+            )
+          }}
+        </p>
+        <p>
+          {{
+            translate(
+              "所有入站均保留旧 FakeIP 映射用于缓存过渡，TUN 下继续保护地址池， 但不再向新查询分配 FakeIP。 若旧映射已丢失，请刷新客户端 DNS 缓存；切换时不要同时更换地址池。",
+            )
+          }}
+        </p>
+      </div>
+      <div
+        v-if="settings.fakeip_enabled"
+        class="mt-3 grid gap-3 md:grid-cols-2"
+      >
+        <label class="text-xs text-[var(--text-secondary)]">
+          {{ translate("IPv4 地址池") }}
+          <input
+            v-model="settings.fakeip_inet4_range"
+            class="aw-input mt-1 w-full"
+            :disabled="busy"
+          />
+        </label>
+        <label class="text-xs text-[var(--text-secondary)]">
+          {{ translate("IPv6 地址池") }}
+          <input
+            v-model="settings.fakeip_inet6_range"
+            class="aw-input mt-1 w-full"
+            :disabled="busy"
+          />
+        </label>
+      </div>
+      <div class="mt-4 flex justify-end">
+        <Button variant="primary" :loading="busy" @click="$emit('save')">{{
+          translate("保存 DNS 模式")
+        }}</Button>
+      </div>
+      <div class="mt-5 border-t border-[var(--border-light)] pt-4">
+        <h4 class="text-sm font-medium text-[var(--text-primary)]">
+          {{ translate("其他功能") }}
+        </h4>
+        <p class="mt-1 text-xs text-[var(--text-tertiary)]">
+          {{
+            translate(
+              "指定域名使用哪个 DNS Server。两种模式下均保留这些规则，FakeIP 模式下作为真实 IP 例外。",
+            )
+          }}
+        </p>
+        <Button class="mt-4" variant="primary" @click="openManager">
+          <template #icon><ShieldCheck :size="14" /></template>
+          {{ translate("真实 IP 例外")
+          }}<span
+            v-if="exceptionValueCount"
+            class="rounded-full bg-[var(--button-secondary-bg)] px-1.5 text-[10px]"
+            >{{ exceptionValueCount }}</span
+          >
+        </Button>
+      </div>
     </div>
   </section>
 
@@ -612,14 +677,14 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
         {{ translate("请先在 DNS 服务器区域启用一个非 FakeIP Server。") }}
       </div>
 
-      <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-        <table class="aw-data-table aw-mobile-table min-w-[760px]">
+      <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+        <table class="aw-data-table aw-fold-table min-w-[760px]">
           <thead>
             <tr>
               <th>{{ translate("类型") }}</th>
-              <th>{{ translate("域名") }}</th>
+              <th class="aw-mobile-name">{{ translate("域名") }}</th>
               <th>DNS Server</th>
-              <th>{{ translate("状态") }}</th>
+              <th class="aw-mobile-status">{{ translate("状态") }}</th>
               <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
@@ -632,16 +697,21 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                 {{ translate("暂无真实 IP 例外") }}
               </td>
             </tr>
-            <tr v-for="item in exceptions" :key="item.rule.id">
+            <CompactRow
+              v-for="item in exceptions"
+              :key="item.rule.id"
+              :label="item.values.join('、')"
+            >
               <td :data-label="translate('类型')">
                 {{ conditionLabel(item.conditionType) }}
               </td>
               <td
                 :data-label="translate('域名')"
-                class="aw-mobile-wide max-w-[440px] truncate"
+                class="aw-mobile-name max-w-[440px] truncate"
                 :title="item.values.join('\n')"
               >
                 {{ item.values.join("、") }}
+                <small class="aw-row-subtitle">{{ item.rule.server }}</small>
               </td>
               <td data-label="DNS Server">
                 {{ item.rule.server }}
@@ -656,7 +726,7 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                   >{{ translate("不可用") }}</span
                 >
               </td>
-              <td :data-label="translate('状态')">
+              <td :data-label="translate('状态')" class="aw-mobile-status">
                 <button
                   class="aw-action-button"
                   :class="
@@ -690,7 +760,7 @@ function conditionLabel(type: ExceptionItem["conditionType"]) {
                   </button>
                 </div>
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

@@ -1,4 +1,4 @@
-//go:build linux || windows || darwin
+//go:build linux || windows || darwin || android || ios
 
 package application
 
@@ -27,7 +27,7 @@ func TestAckTierEnrollmentDeletionPreservesTransportPreferences(t *testing.T) {
 	}
 	call := func(method, path, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, "/api/v1/acktier/"+path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "http://127.0.0.1/api/v1/acktier/"+path, strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("Content-Type", "application/json")
 		recorder := httptest.NewRecorder()

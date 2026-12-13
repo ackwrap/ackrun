@@ -1,10 +1,16 @@
 part of 'overview_page.dart';
 
 class _ProbeCard extends StatefulWidget {
-  const _ProbeCard({super.key, required this.addresses, required this.probe});
+  const _ProbeCard({
+    super.key,
+    required this.addresses,
+    required this.probe,
+    this.onCheckup,
+  });
 
   final bool addresses;
   final DashboardProbe probe;
+  final VoidCallback? onCheckup;
 
   @override
   State<_ProbeCard> createState() => _ProbeCardState();
@@ -162,24 +168,29 @@ class _ProbeCardState extends State<_ProbeCard> {
 
   Widget _buildCard(BuildContext context, {double scale = 1}) {
     final addresses = widget.addresses;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          minHeight: _dashboardPanelMinHeight * scale,
+          minHeight: mobile
+              ? (addresses ? 148.0 : 144.0 * scale)
+              : _dashboardPanelMinHeight * scale,
         ),
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 16 * scale,
-            vertical: 12 * scale,
-          ),
+          padding: mobile
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+              : EdgeInsets.symmetric(
+                  horizontal: 16 * scale,
+                  vertical: 12 * scale,
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisAlignment: addresses
                 ? MainAxisAlignment.spaceBetween
                 : MainAxisAlignment.start,
-            spacing: 7 * scale,
+            spacing: mobile ? (addresses ? 6 : 5 * scale) : 7 * scale,
             children: [
               LayoutBuilder(
                 builder: (context, size) => Row(
@@ -222,6 +233,27 @@ class _ProbeCardState extends State<_ProbeCard> {
                         ],
                       ),
                     ),
+                    if (addresses && widget.onCheckup != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('overview-ip-checkup-button'),
+                        onPressed: widget.onCheckup,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 28),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(
+                          Icons.verified_user_outlined,
+                          size: 14,
+                        ),
+                        label: Text(
+                          strings.networkCheckupButton,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
                     DesktopRefreshAction(
                       label: addresses
                           ? strings.refreshIpAddress
@@ -251,6 +283,7 @@ class _ProbeCardState extends State<_ProbeCard> {
   List<Widget> _addressOverview(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final available = _ipSources.keys
         .map((target) => _results[target])
         .whereType<_ProbeResult>()
@@ -281,13 +314,20 @@ class _ProbeCardState extends State<_ProbeCard> {
         ? details!.summary
         : strings.placeOfBelongingNotCurrentlyAvailable;
     final hero = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: secondaryIPv6 == null ? 112 : 80),
+      constraints: BoxConstraints(
+        minHeight: mobile
+            ? (secondaryIPv6 == null ? 74 : 56)
+            : (secondaryIPv6 == null ? 112 : 80),
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        padding: EdgeInsets.symmetric(
+          horizontal: mobile ? 8 : 10,
+          vertical: mobile ? 8 : 12,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 4,
+          spacing: mobile ? 2 : 4,
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -297,31 +337,36 @@ class _ProbeCardState extends State<_ProbeCard> {
                 key: const ValueKey('dashboard-primary-ip'),
                 style: theme.textTheme.titleLarge?.copyWith(
                   color: address == null ? t.secondary : t.text,
-                  fontSize: address == null ? 14 : (ipv6 ? 20 : 28),
+                  fontSize: address == null
+                      ? (mobile ? 13 : 14)
+                      : (ipv6 ? (mobile ? 17 : 20) : (mobile ? 22 : 28)),
                   fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   height: 1.18,
                 ),
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                if (AckwrapCountryFlag.supports(country))
-                  AckwrapCountryFlag(country, size: 20),
-                Flexible(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: t.secondary,
+            if (!mobile ||
+                summary.isNotEmpty ||
+                AckwrapCountryFlag.supports(country))
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  if (AckwrapCountryFlag.supports(country))
+                    AckwrapCountryFlag(country, size: mobile ? 18 : 20),
+                  Flexible(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: t.secondary,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),
@@ -371,10 +416,13 @@ class _ProbeCardState extends State<_ProbeCard> {
           children: [
             board,
             if (size.maxWidth >= MediaQuery.textScalerOf(context).scale(222))
-              const PositionedDirectional(
+              PositionedDirectional(
                 end: -3,
-                bottom: -8,
-                child: AckwrapCreamSticker(CreamSticker.puppy, width: 65),
+                bottom: mobile ? -6 : -8,
+                child: AckwrapCreamSticker(
+                  CreamSticker.puppy,
+                  width: mobile ? 48 : 65,
+                ),
               ),
           ],
         ),
@@ -444,6 +492,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     int index,
   ) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final result = _results[target];
     final address = result?.address;
     final ready = address != null;
@@ -463,7 +512,7 @@ class _ProbeCardState extends State<_ProbeCard> {
           borderRadius: radius,
           onTap: ready ? () => _copy(address) : null,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
+            constraints: BoxConstraints(minHeight: mobile ? 22 : 24),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               child: Row(
@@ -499,6 +548,7 @@ class _ProbeCardState extends State<_ProbeCard> {
     double scale,
   ) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final small = Theme.of(context).textTheme.bodySmall;
     final result = _results[target];
     final tone = switch (result?.milliseconds) {
@@ -544,7 +594,7 @@ class _ProbeCardState extends State<_ProbeCard> {
       style: small?.copyWith(color: t.secondary),
     );
     final content = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: 36 * scale),
+      constraints: BoxConstraints(minHeight: (mobile ? 31 : 36) * scale),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
         child: LayoutBuilder(
@@ -561,6 +611,7 @@ class _ProbeCardState extends State<_ProbeCard> {
                     padding: EdgeInsets.all(2 * scale),
                     child: Image.asset(
                       'assets/access/$asset.png',
+                      package: SystemVpnScope.maybeOf(context) == null ? null : 'ackwrap_desktop',
                       width: 14 * scale,
                       height: 14 * scale,
                       excludeFromSemantics: true,

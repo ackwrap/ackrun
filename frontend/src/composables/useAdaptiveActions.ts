@@ -1,3 +1,4 @@
+import { webviewScale } from "@/utils/webviewScale";
 import {
   computed,
   onBeforeUnmount,
@@ -23,6 +24,7 @@ export function useAdaptiveActions(
   let frame = 0;
   let mounted = false;
   let actionsWidth = 0;
+  let focused: HTMLElement | null = null;
 
   function contentWidth(element: HTMLElement) {
     const children = Array.from(element.children).filter(
@@ -33,7 +35,8 @@ export function useAdaptiveActions(
       children.reduce(
         (width, child) => width + child.getBoundingClientRect().width,
         0,
-      ) +
+      ) /
+        webviewScale() +
       Math.max(0, children.length - 1) * gap
     );
   }
@@ -75,12 +78,31 @@ export function useAdaptiveActions(
   }
 
   function outside(event: Event) {
+    if (alwaysOverflow && event.type === "focusin") {
+      focused =
+        event.target instanceof HTMLElement &&
+        headerRow.value?.contains(event.target)
+          ? event.target
+          : null;
+    }
+    if (!actionsOpen.value || !(event.target instanceof Node)) return;
+    const inside = alwaysOverflow
+      ? actionsRow.value?.contains(event.target) ||
+        headerRow.value
+          ?.querySelector(`[aria-controls='${actionsId}']`)
+          ?.contains(event.target)
+      : headerRow.value?.contains(event.target);
+    if (!inside) closeActions();
+  }
+
+  function blur(event: FocusEvent) {
     if (
-      actionsOpen.value &&
-      event.target instanceof Node &&
-      !headerRow.value?.contains(event.target)
+      alwaysOverflow &&
+      focused &&
+      event.target === focused &&
+      focused.getClientRects().length > 0
     ) {
-      closeActions();
+      focused = null;
     }
   }
 
@@ -105,8 +127,20 @@ export function useAdaptiveActions(
     mounted = true;
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
+    document.addEventListener("focusout", blur);
     document.addEventListener("keydown", escape);
-    if (alwaysOverflow) return;
+    if (alwaysOverflow) {
+      // Inline commands move in and out of the persistent overflow menu at
+      // the container breakpoint. Do not leave focus on a hidden command.
+      resizeObserver = new ResizeObserver(() => {
+        if (focused?.isConnected && !focused.getClientRects().length) {
+          focused = null;
+          closeActions(true);
+        }
+      });
+      if (headerRow.value) resizeObserver.observe(headerRow.value);
+      return;
+    }
     resizeObserver = new ResizeObserver(scheduleMeasure);
     for (const element of [
       headerRow.value,
@@ -134,6 +168,7 @@ export function useAdaptiveActions(
     cancelAnimationFrame(frame);
     document.removeEventListener("pointerdown", outside);
     document.removeEventListener("focusin", outside);
+    document.removeEventListener("focusout", blur);
     document.removeEventListener("keydown", escape);
   });
 

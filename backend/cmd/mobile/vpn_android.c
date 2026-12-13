@@ -4,7 +4,7 @@
 
 static JavaVM *vm;
 static jobject service;
-static jmethodID open_method, protect_method, close_method, networks_method;
+static jmethodID open_method, protect_method, close_method, networks_method, shell_method, install_method;
 
 static JNIEnv *get_env(int *attached) {
     JNIEnv *env = NULL;
@@ -74,6 +74,19 @@ static char *network_snapshot(uintptr_t context) {
     return result;
 }
 
+static int install_package(uintptr_t context, const char *path) {
+    int attached;
+    JNIEnv *env = get_env(&attached);
+    if (env == NULL || path == NULL) return -1;
+    jstring value = (*env)->NewStringUTF(env, path);
+    jboolean ok = JNI_FALSE;
+    if (value != NULL) {
+        ok = (*env)->CallBooleanMethod(env, (jobject)context, install_method, value);
+        (*env)->DeleteLocalRef(env, value);
+    }
+    return finish_call(env, attached, ok ? 0 : -1);
+}
+
 static jstring take_string(JNIEnv *env, char *value) {
     if (value == NULL) return NULL;
     jstring result = (*env)->NewStringUTF(env, value);
@@ -92,18 +105,33 @@ JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_startBackend
     protect_method = (*env)->GetMethodID(env, type, "protectSocket", "(I)Z");
     close_method = (*env)->GetMethodID(env, type, "closeTunnel", "()Z");
     networks_method = (*env)->GetMethodID(env, type, "networkSnapshot", "()Ljava/lang/String;");
+    shell_method = (*env)->GetMethodID(env, type, "appShell", "()Ljava/lang/String;");
+    install_method = (*env)->GetMethodID(env, type, "installApk", "(Ljava/lang/String;)Z");
     if ((*env)->ExceptionCheck(env)) return NULL;
     service = (*env)->NewGlobalRef(env, self);
     if (service == NULL) return NULL;
-    const char *directory = (*env)->GetStringUTFChars(env, path, NULL);
-    if (directory == NULL) {
+    jstring shell_obj = (*env)->CallObjectMethod(env, self, shell_method);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
         (*env)->DeleteGlobalRef(env, service);
         service = NULL;
         return NULL;
     }
-    char *result = AckwrapStartVPNBackend((char *)directory, (uintptr_t)service,
-        open_tunnel, protect_socket, close_tunnel, network_snapshot);
+    const char *shell = shell_obj != NULL ? (*env)->GetStringUTFChars(env, shell_obj, NULL) : NULL;
+    const char *directory = (*env)->GetStringUTFChars(env, path, NULL);
+    if (directory == NULL) {
+        if (shell != NULL) (*env)->ReleaseStringUTFChars(env, shell_obj, shell);
+        if (shell_obj != NULL) (*env)->DeleteLocalRef(env, shell_obj);
+        (*env)->DeleteGlobalRef(env, service);
+        service = NULL;
+        return NULL;
+    }
+    char *result = AckwrapStartVPNBackendWithUpdater((char *)directory, (uintptr_t)service,
+        open_tunnel, protect_socket, close_tunnel, network_snapshot,
+        (char *)shell, install_package);
     (*env)->ReleaseStringUTFChars(env, path, directory);
+    if (shell != NULL) (*env)->ReleaseStringUTFChars(env, shell_obj, shell);
+    if (shell_obj != NULL) (*env)->DeleteLocalRef(env, shell_obj);
     return take_string(env, result);
 }
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/netip"
 	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -13,6 +15,193 @@ import (
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/logger"
 )
+
+var (
+	openMobileTUNDevice    func(int, *tun.Options) (tun.Tun, error)
+	activeMobileVPNSession atomic.Pointer[mobileVPNSession]
+)
+
+type mobileVPNSession struct {
+	host              MobileVPN
+	tunnelMu          sync.Mutex
+	open              atomic.Bool
+	retaining         atomic.Bool
+	dnsServers        atomic.Pointer[[]string]
+	singboxActive     bool
+	singboxSettings   MobileTunnelSettings
+	singboxPipe       mobilePacketPipe
+	acktierDev        *mobileAckTierDevice
+	acktierIPv4       netip.Prefix
+	acktierIPv6       netip.Prefix
+	acktierRoutes     []netip.Prefix
+	lastHostFD        int
+	activeSettings    MobileTunnelSettings
+	hasActiveSettings bool
+	hostConn          atomic.Pointer[mobileHostEpoch]
+	muxState          atomic.Pointer[mobileMuxSnapshot]
+}
+
+func newMobileVPNSession(host MobileVPN) *mobileVPNSession {
+	if host == nil {
+		return nil
+	}
+	return &mobileVPNSession{host: host, lastHostFD: -1}
+}
+
+func setActiveMobileVPNSession(session *mobileVPNSession) {
+	activeMobileVPNSession.Store(session)
+}
+
+func clearActiveMobileVPNSession(session *mobileVPNSession) {
+	if session == nil {
+		return
+	}
+	activeMobileVPNSession.CompareAndSwap(session, nil)
+}
+
+func protectMobileControlSocket(fd int) error {
+	session := activeMobileVPNSession.Load()
+	if session == nil || !session.open.Load() {
+		return nil
+	}
+	return session.host.Protect(fd)
+}
+
+func activeMobileDNSServers() []string {
+	session := activeMobileVPNSession.Load()
+	if session == nil {
+		return nil
+	}
+	return session.upstreamDNSServers()
+}
+
+func (s *mobileVPNSession) openTunnel(settings MobileTunnelSettings) (int, error) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
+	prevActive, prevSettings := s.singboxActive, s.singboxSettings
+	s.singboxActive = true
+	s.singboxSettings = cloneTunnelSettings(settings)
+	fd, err := s.reconcileTunnelLocked(true)
+	if err != nil {
+		s.singboxActive, s.singboxSettings = prevActive, prevSettings
+		s.publishMuxSnapshotLocked()
+		return 0, err
+	}
+	return fd, nil
+}
+
+func (s *mobileVPNSession) openSingboxInterface(settings MobileTunnelSettings, options *tun.Options) (tun.Tun, error) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
+	if s.singboxPipe != nil {
+		_ = s.singboxPipe.Close()
+		s.singboxPipe = nil
+	}
+	s.singboxActive = true
+	s.singboxSettings = cloneTunnelSettings(settings)
+	fd, err := s.reconcileTunnelLocked(true)
+	if err != nil {
+		s.singboxActive = false
+		s.singboxSettings = MobileTunnelSettings{}
+		s.publishMuxSnapshotLocked()
+		return nil, err
+	}
+	var (
+		device tun.Tun
+		pipe   mobilePacketPipe
+	)
+	_, isPacketHost := s.host.(mobilePacketTunnelHost)
+	switch {
+	case openMobileTUNDevice != nil:
+		device, err = openMobileTUNDevice(fd, options)
+	case isPacketHost:
+		device, pipe = newInMemorySingboxTUN(options.Name)
+	default:
+		device, pipe, err = openMobileTUN(fd, options)
+	}
+	if err != nil {
+		s.singboxActive = false
+		s.singboxSettings = MobileTunnelSettings{}
+		var closeErr error
+		if !s.retaining.Load() {
+			_, closeErr = s.reconcileTunnelLocked(false)
+		} else {
+			s.publishMuxSnapshotLocked()
+		}
+		return nil, errors.Join(fmt.Errorf("open system VPN device: %w", err), closeErr)
+	}
+	s.singboxPipe = pipe
+	s.publishMuxSnapshotLocked()
+	if pipe != nil {
+		go s.singboxReadLoop(pipe)
+	}
+	return device, nil
+}
+
+func (s *mobileVPNSession) closeTunnel(force bool) error {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
+	if s.singboxPipe != nil {
+		_ = s.singboxPipe.Close()
+		s.singboxPipe = nil
+	}
+	if !force && s.retaining.Load() {
+		s.singboxActive = false
+		s.publishMuxSnapshotLocked()
+		return nil
+	}
+	s.singboxActive = false
+	s.singboxSettings = MobileTunnelSettings{}
+	_, err := s.reconcileTunnelLocked(false)
+	return err
+}
+
+func (s *mobileVPNSession) storeNetworksDNS(networks []MobileNetwork) {
+	servers := extractMobileDNSServers(networks)
+	s.dnsServers.Store(&servers)
+}
+
+func (s *mobileVPNSession) upstreamDNSServers() []string {
+	// Only a running core has a monitor refreshing the network snapshot.
+	// While stopped, Wi-Fi and cellular changes must be read from the host.
+	if s.open.Load() {
+		if cached := s.dnsServers.Load(); cached != nil && len(*cached) > 0 {
+			return append([]string(nil), (*cached)...)
+		}
+	}
+	source, ok := s.host.(mobileNetworkSource)
+	if !ok {
+		return nil
+	}
+	networks, err := source.MobileNetworks()
+	if err != nil || len(networks) == 0 {
+		return nil
+	}
+	return extractMobileDNSServers(networks)
+}
+
+func extractMobileDNSServers(networks []MobileNetwork) []string {
+	seen := make(map[netip.Addr]struct{})
+	var servers []string
+	for _, network := range networks {
+		for _, raw := range network.DNS {
+			addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+			if err != nil {
+				continue
+			}
+			addr = addr.Unmap()
+			if !addr.IsValid() || addr.IsLoopback() || addr.IsUnspecified() {
+				continue
+			}
+			if _, ok := seen[addr]; ok {
+				continue
+			}
+			seen[addr] = struct{}{}
+			servers = append(servers, addr.String())
+		}
+	}
+	return servers
+}
 
 // MobileVPN owns the system VPN session. Open returns a borrowed descriptor;
 // the core duplicates it before use. Close releases the host's tunnel.
@@ -29,6 +218,7 @@ type MobileTunnelSettings struct {
 	MTU             uint32         `json:"mtu"`
 	IncludePackages []string       `json:"include_packages,omitempty"`
 	ExcludePackages []string       `json:"exclude_packages,omitempty"`
+	SplitOnly       bool           `json:"split_only,omitempty"`
 }
 
 func mobileOS() bool { return runtime.GOOS == "android" || runtime.GOOS == "ios" }
@@ -86,29 +276,43 @@ func mobileTunnelSettings(options *tun.Options) (MobileTunnelSettings, error) {
 
 type mobilePlatform struct {
 	host      MobileVPN
+	session   *mobileVPNSession
 	active    atomic.Bool
 	addresses atomic.Pointer[[]netip.Addr]
 	network   adapter.NetworkManager
 	monitor   *mobileNetworkMonitor
 }
 
+func newMobilePlatform(host MobileVPN, session *mobileVPNSession) *mobilePlatform {
+	if host == nil && session != nil {
+		host = session.host
+	}
+	if session == nil && host != nil {
+		session = newMobileVPNSession(host)
+	}
+	return &mobilePlatform{host: host, session: session}
+}
+
+func (platform *mobilePlatform) vpnEnabled() bool {
+	if platform.active.Load() {
+		return true
+	}
+	return platform.session != nil && platform.session.open.Load()
+}
+
 func (platform *mobilePlatform) OpenInterface(options *tun.Options, _ option.TunPlatformOptions) (tun.Tun, error) {
-	if platform.host == nil {
+	if platform.host == nil || platform.session == nil {
 		return nil, errNativeMobileVPNRequired
 	}
 	settings, err := mobileTunnelSettings(options)
 	if err != nil {
 		return nil, err
 	}
-	fd, err := platform.host.Open(settings)
+	device, err := platform.session.openSingboxInterface(settings, options)
 	if err != nil {
 		return nil, err
 	}
 	platform.active.Store(true)
-	device, err := openMobileTUN(fd, options)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open system VPN device: %w", err), platform.closeTunnel())
-	}
 	addresses := make([]netip.Addr, 0, len(settings.Addresses))
 	for _, prefix := range settings.Addresses {
 		addresses = append(addresses, prefix.Addr())
@@ -122,6 +326,9 @@ func (platform *mobilePlatform) OpenInterface(options *tun.Options, _ option.Tun
 
 func (platform *mobilePlatform) closeTunnel() error {
 	if platform.active.Swap(false) {
+		if platform.session != nil {
+			return platform.session.closeTunnel(false)
+		}
 		return platform.host.Close()
 	}
 	return nil
@@ -132,6 +339,9 @@ func (platform *mobilePlatform) UsePlatformAutoDetectInterfaceControl() bool {
 }
 
 func (platform *mobilePlatform) AutoDetectInterfaceControl(fd int) error {
+	if !platform.vpnEnabled() {
+		return nil
+	}
 	return platform.host.Protect(fd)
 }
 

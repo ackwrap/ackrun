@@ -29,7 +29,10 @@
   flex-shrink: 0;
 }
 
-:root[data-theme="dark"] .aw-sidebar-track [data-active="true"] > svg:first-child {
+:root[data-theme="dark"]
+  .aw-sidebar-track
+  [data-active="true"]
+  > svg:first-child {
   color: #ffd1a4;
 }
 
@@ -200,18 +203,24 @@
   font-weight: 700;
 }
 
-:root[data-theme] :is(
-  .aw-sidebar-highlight,
-  .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
-) {
+:root[data-theme]
+  :is(
+    .aw-sidebar-highlight,
+    .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
+  ) {
   border-color: var(--nav-active-border);
-  background: linear-gradient(95deg, var(--nav-active-start), var(--nav-active-bg));
+  background: linear-gradient(
+    95deg,
+    var(--nav-active-start),
+    var(--nav-active-bg)
+  );
 }
 
-:root[data-theme] :is(
-  .aw-sidebar-highlight,
-  .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
-)::before {
+:root[data-theme]
+  :is(
+    .aw-sidebar-highlight,
+    .aw-sidebar-track[data-selection-ready="false"] [data-active="true"]
+  )::before {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-start: 5px;
@@ -375,7 +384,11 @@
 }
 
 :root[data-theme] .aw-app {
-  background-image: radial-gradient(ellipse at 55% 0, var(--workspace-halo), transparent 60%);
+  background-image: radial-gradient(
+    ellipse at 55% 0,
+    var(--workspace-halo),
+    transparent 60%
+  );
 
   .aw-topbar {
     border-color: transparent;
@@ -503,15 +516,175 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 1023px) {
   :root[data-theme] .aw-app {
+    .aw-cream-heading {
+      display: block;
+      flex: 1 1 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .aw-header-actions:empty {
+      display: none;
+    }
+
     .aw-topbar {
-      padding-inline: 12px;
+      min-block-size: calc(56px + env(safe-area-inset-top, 0px));
+      height: auto;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-inline: max(14px, env(safe-area-inset-left, 0px))
+        max(14px, env(safe-area-inset-right, 0px));
+      border-bottom: 1px solid var(--border-light);
+      background: color-mix(in srgb, var(--bg-base) 88%, transparent);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
 
     .aw-header-info {
       gap: 8px;
     }
+
+    .aw-theme-toggle {
+      inline-size: 38px;
+      block-size: 38px;
+      justify-content: center;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-full);
+      background: var(--button-secondary-bg);
+      padding-inline: 0;
+    }
+
+    .aw-theme-toggle > svg {
+      display: block;
+      inline-size: 16px;
+      block-size: 16px;
+    }
+
+    .aw-theme-toggle-label {
+      display: none;
+    }
+
+    .aw-header-info > .aw-header-connection::before {
+      display: none;
+    }
+
+    .aw-header-connection {
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+
+    .aw-mobile-vpn-toggle {
+      min-height: 34px;
+      padding: 5px 11px;
+      border: 1px solid var(--border-default);
+      background: var(--button-secondary-bg);
+      color: var(--text-primary);
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        transform 0.14s ease,
+        background-color 0.16s ease,
+        border-color 0.16s ease,
+        color 0.16s ease;
+    }
+
+    .aw-mobile-vpn-toggle:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .aw-mobile-vpn-toggle[data-connected="false"]:not(
+        [data-connecting="true"]
+      ) {
+      border-color: color-mix(
+        in srgb,
+        var(--color-primary) 48%,
+        var(--border-default)
+      );
+      background: var(--color-primary-bg);
+      color: var(--color-primary);
+    }
+
+    .aw-mobile-vpn-toggle[data-connected="true"] {
+      border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+      background: var(--color-success-bg);
+      color: var(--color-success);
+    }
+
+    .aw-mobile-vpn-toggle[data-connecting="true"] {
+      border-color: color-mix(
+        in srgb,
+        var(--color-primary) 42%,
+        var(--border-default)
+      );
+      background: var(--color-primary-bg);
+      color: var(--color-primary);
+      opacity: 0.85;
+    }
+
+    .aw-mobile-vpn-toggle:disabled {
+      cursor: default;
+    }
+  }
+
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 1.5rem;
+    padding-inline: max(var(--page-gutter), env(safe-area-inset-left, 0px))
+      max(var(--page-gutter), env(safe-area-inset-right, 0px));
+  }
+}
+
+.aw-mobile-tabbar {
+  border-top: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  padding-top: 6px;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  padding-inline: max(8px, env(safe-area-inset-left, 0px))
+    max(8px, env(safe-area-inset-right, 0px));
+  box-shadow: 0 -4px 18px rgb(0 0 0 / 0.06);
+}
+
+:root[data-theme="dark"] .aw-mobile-tabbar {
+  background: color-mix(in srgb, var(--bg-sidebar) 94%, transparent);
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 0.32);
+}
+
+.aw-mobile-tab {
+  color: var(--text-secondary);
+  transition:
+    color var(--duration-interaction),
+    background-color var(--duration-interaction);
+}
+
+.aw-mobile-tab[data-active="true"] {
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
+  font-weight: 650;
+}
+
+:root.aw-native-mobile .aw-topbar,
+:root.aw-native-mobile .aw-mobile-tabbar,
+:root.aw-native-mobile [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root.aw-native-mobile .aw-topbar,
+:root.aw-native-mobile .aw-mobile-tabbar {
+  background: var(--bg-surface);
+}
+
+:root.aw-native-mobile[data-theme="dark"] .aw-topbar,
+:root.aw-native-mobile[data-theme="dark"] .aw-mobile-tabbar {
+  background: var(--bg-sidebar);
+}
+
+@media (max-width: 639px) {
+  :root[data-theme] .aw-app .aw-page-content {
+    --page-gutter: 12px;
+    padding-top: 14px;
   }
 }
 
@@ -523,7 +696,8 @@
 
 /* Neutral charcoal surfaces with restrained orange accents for the night theme. */
 :root[data-theme="dark"] .aw-button[data-variant="secondary"],
-:root[data-theme="dark"] .aw-action-button:not(.aw-action-danger):not(.aw-action-success),
+:root[data-theme="dark"]
+  .aw-action-button:not(.aw-action-danger):not(.aw-action-success),
 :root[data-theme="dark"] .aw-control-action {
   border-color: var(--border-default);
 }
@@ -543,15 +717,19 @@
   border-radius: var(--radius-full);
 }
 
-:root[data-theme="dark"] .aw-button[data-variant="primary"]:hover:not(:disabled) {
+:root[data-theme="dark"]
+  .aw-button[data-variant="primary"]:hover:not(:disabled) {
   box-shadow: none;
 }
 
-:root[data-theme="dark"] :where(
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
-  textarea,
-  select
-) {
+:root[data-theme="dark"]
+  :where(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+        [type="file"]
+      ):not([type="color"]),
+    textarea,
+    select
+  ) {
   border-color: transparent;
 }
 
@@ -580,7 +758,9 @@
   :root[data-theme] .aw-filter-chip[role="tab"][aria-selected="true"],
   :root[data-theme] .aw-settings-link[aria-current="location"],
   :root[data-theme] .aw-sidebar-highlight,
-  :root[data-theme] .aw-sidebar-track[data-selection-ready="false"] [data-active="true"] {
+  :root[data-theme]
+    .aw-sidebar-track[data-selection-ready="false"]
+    [data-active="true"] {
     border-color: Highlight;
   }
 }
@@ -600,14 +780,14 @@
 }
 
 :root[data-theme="dark"] .aw-toast-info {
-  --toast-from: #C87938;
-  --toast-to: #AC6029;
+  --toast-from: #c87938;
+  --toast-to: #ac6029;
   --toast-glow: var(--color-primary-bg);
   --toast-label: var(--color-primary);
   border-color: var(--button-primary-border);
 }
 
-@media (max-width: 639px) {
+@container dashboard (width < 46rem) {
   :root[data-theme] .aw-core-header {
     align-items: flex-start;
   }
@@ -618,10 +798,5 @@
 
   :root[data-theme] .aw-core-status > .aw-button {
     padding-inline: 8px;
-  }
-
-  :root[data-theme] .aw-page-content {
-    padding-top: 16px;
-    padding-bottom: 24px;
   }
 }

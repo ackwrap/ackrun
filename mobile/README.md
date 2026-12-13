@@ -7,19 +7,82 @@ installation generates a TUN configuration when first connected.
 
 ## Android
 
-Install JDK 17 or 21, Gradle 8.14, Android SDK platform 35, and an Android NDK.
-Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. From `mobile/android`:
+One Android build produces two independently installable apps:
+
+| App | Application ID | Per-ABI Debug APKs (relative to `mobile/`) |
+| --- | --- | --- |
+| Ackwrap (WebView) | `org.ackwrap.mobile` | `android/build/outputs/apk/debug/Ackwrap-WebView-arm64-v8a-debug.apk`<br>`android/build/outputs/apk/debug/Ackwrap-WebView-x86_64-debug.apk` |
+| Ackwrap (Flutter) | `org.ackwrap.mobile.flutter` | `build/app/outputs/apk/debug/Ackwrap-Flutter-arm64-v8a-debug.apk`<br>`build/app/outputs/apk/debug/Ackwrap-Flutter-x86_64-debug.apk` |
+
+The apps have separate data directories, settings, subscriptions and local
+management sessions. Android allows one active VPN per user/profile. Granting
+permission to the other app can disconnect the first one.
+
+Both shells use the same [VPN service and activity binding](android/src/vpn/java/org/ackwrap/mobile/),
+Android resources and Go library (built once per selected ABI). Keep the Java
+namespace `org.ackwrap.mobile` in both modules for JNI. The Flutter shell uses
+the [Dart API and management pages](../desktop/lib/) with
+[touch controls](../packages/ackwrap_ui/); its home screen and navigation
+live in [lib/](lib/).
+
+Install the [repository build prerequisites](../DEVELOPMENT.md), JDK 17 or 21,
+Gradle 9.3.1, Android SDK platforms 35 and 36, an Android NDK and Flutter 3.50.1
+(Dart 3.14). Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `FLUTTER_ROOT`
+(or `flutter.sdk` in `mobile/android/local.properties` for Flutter).
+With the pinned submodules checked out, prepare dependencies from the repository
+root on first use or after dependency changes:
+
+```sh
+cd desktop
+flutter pub get --enforce-lockfile
+flutter gen-l10n
+cd ../mobile
+flutter pub get --enforce-lockfile
+```
+
+From `mobile/android`, build both apps with one command:
 
 ```sh
 gradle assembleDebug
 ```
 
-The APK is under `mobile/android/build/outputs/apk/debug/` and includes
-`arm64-v8a` and `x86_64`. Use `-PackwrapArchitectures=amd64` for an
+Use `gradle :assembleDebug` for WebView alone or `gradle :app:assembleDebug`
+for Flutter alone. Mobile supports only `arm64` (`arm64-v8a`) and `x64`
+(`amd64` / `x86_64`), and always packages separate per-ABI APKs (never a fat
+universal APK). Use `-PackwrapArchitectures=x64` (or `amd64`) for an
 x86_64-only emulator build, or `-PackwrapArchitectures=arm64` for an
 ARM64-only device build. `-PackwrapVersion=<version>` sets the APK and backend
-versions. Android 8 or later is required by the app. **Open local management**
-opens the on-device management view when you want to configure nodes or rules.
+versions. Both apps require Android 10 (API 29) or later.
+
+Release APKs for both apps compress native libraries to reduce direct download size.
+Android extracts them at install time, trading some installed storage for a
+smaller download. Debug and Profile builds keep the default packaging.
+
+Run `flutter analyze --no-pub` and `flutter test --no-pub` from `mobile/`.
+On a test device, install both APKs and check `adb shell pm list packages org.ackwrap.mobile`.
+Launch each icon, verify that the two dashboards are independent, then test
+permission denial, retry, background/resume and disconnect with test data.
+
+### Android CI and signing
+
+Android is enabled by default in the manual [release workflow](../.github/workflows/release.yml).
+Leave **Include Android beta APKs** selected to analyze and test the mobile app and build
+`arm64-v8a` and `x86_64` APKs for each shell. Both launcher labels are
+`Ackwrap`; the APK names and application IDs distinguish the shells.
+CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
+
+- Build only: the `android-test-<version>` artifact uses a disposable signing
+  key. These APKs cannot update a production installation.
+- Publish: on `main`, a separate `android-release` environment job signs and
+  verifies all four APKs. Only the signed `ackwrap_<version>_android_<shell>_<abi>_beta.apk`
+  files go into the GitHub Release. Missing keys or APKs block publication.
+
+Restrict the `android-release` GitHub environment to the `main` branch.
+Set its `ANDROID_KEYSTORE_BASE64` secret to the base64-encoded PKCS#12 file
+(alias `ackwrap-release`) and `ANDROID_KEYSTORE_PASSWORD` to the shared
+store and key password. Keep a recoverable backup of both outside Git.
+The [signing script](../packaging/sign-android.sh) uses a temporary keystore;
+the build jobs do not receive the release secrets.
 
 ## iOS
 

@@ -175,12 +175,56 @@ func (svc *SubscriptionService) Create(req *model.SubscriptionRequest) (*model.S
 	return item, nil
 }
 
-func (svc *SubscriptionService) Update(id int64, req *model.SubscriptionRequest) (*model.Subscription, error) {
+func (svc *SubscriptionService) Update(id int64, input *model.SubscriptionUpdateRequest) (*model.Subscription, error) {
+	old, err := svc.store.GetSubscription(id)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil {
+		return nil, fmt.Errorf("subscription not found")
+	}
+	if old.URL == "manual://local" {
+		return nil, fmt.Errorf("cannot update the manual subscription")
+	}
+	req := &model.SubscriptionRequest{Name: input.Name}
+	// Keep the original full-replacement semantics when a URL is supplied.
+	// A metadata-only edit must not reset the schedule or trigger a fetch.
+	if input.URL == nil {
+		req.URL = old.URL
+		req.UserAgent, req.ExpireAt = old.UserAgent, old.ExpireAt
+		req.SyncIntervalMins, req.SyncTimeoutSecs = old.SyncIntervalMins, old.SyncTimeoutSecs
+		req.SyncMode, req.SyncTime, req.SyncWeekday = old.SyncMode, old.SyncTime, old.SyncWeekday
+	} else {
+		req.URL = *input.URL
+	}
+	if input.UserAgent != nil {
+		req.UserAgent = *input.UserAgent
+	}
+	if input.ExpireAt != nil {
+		req.ExpireAt = *input.ExpireAt
+	}
+	if input.SyncIntervalMins != nil {
+		req.SyncIntervalMins = *input.SyncIntervalMins
+	}
+	if input.SyncTimeoutSecs != nil {
+		req.SyncTimeoutSecs = *input.SyncTimeoutSecs
+	}
+	if input.SyncMode != nil {
+		req.SyncMode = *input.SyncMode
+	}
+	if input.SyncTime != nil {
+		req.SyncTime = *input.SyncTime
+	}
+	if input.SyncWeekday != nil {
+		req.SyncWeekday = *input.SyncWeekday
+	}
 	if err := validateSubscription(req); err != nil {
 		return nil, err
 	}
 	logging.Info("subscription.update", "updating subscription: %d", id)
-	old, _ := svc.store.GetSubscription(id)
+	if input.URL == nil {
+		req.URL = "" // Preserve the current URL in SQL, including concurrent edits.
+	}
 	item, err := svc.store.UpdateSubscription(id, req)
 	if err != nil {
 		return nil, err
@@ -189,7 +233,7 @@ func (svc *SubscriptionService) Update(id int64, req *model.SubscriptionRequest)
 		return nil, fmt.Errorf("subscription not found")
 	}
 	svc.refreshJob(id)
-	if old != nil && old.URL != req.URL {
+	if input.URL != nil && old.URL != req.URL {
 		logging.Info("subscription.update", "url changed for subscription %d, triggering sync", id)
 		go svc.runSync(id)
 	}

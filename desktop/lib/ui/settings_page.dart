@@ -14,6 +14,7 @@ import '../ackwrap_api.dart' show ApiException, RealtimeEvent;
 import '../desktop_settings_api.dart';
 import '../l10n/desktop_language.dart';
 import '../library_label.dart';
+import '../mcp_client_installer.dart';
 import 'desktop_session.dart' show describeEndpoint, ManagedMode;
 import 'source_widgets.dart' show SourceDialogScope;
 import 'workspace_page_insets.dart';
@@ -38,17 +39,16 @@ part 'settings_mcp.dart';
 part 'settings_mcp_fields.dart';
 
 enum SettingsCategory {
-  general(Icons.settings_outlined, 114),
-  network(Icons.verified_user_outlined, 142),
-  bypass(Icons.gpp_bad_outlined, 114),
-  experimental(Icons.science_outlined, 128),
-  update(Icons.refresh_rounded, 114),
-  mcp(Icons.power_outlined, 88);
+  general(Icons.settings_outlined),
+  network(Icons.verified_user_outlined),
+  bypass(Icons.gpp_bad_outlined),
+  experimental(Icons.science_outlined),
+  update(Icons.refresh_rounded),
+  mcp(Icons.power_outlined);
 
-  const SettingsCategory(this.icon, this.width);
+  const SettingsCategory(this.icon);
 
   final IconData icon;
-  final double width;
 
   String get label => switch (this) {
     general => strings.generalSettings,
@@ -65,7 +65,7 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.endpoint,
-    required this.onConnection,
+    this.onConnection,
     this.initialCategory = SettingsCategory.general,
     this.refreshRevision = 0,
     this.networkEvents,
@@ -80,7 +80,7 @@ class SettingsPage extends StatefulWidget {
 
   final DesktopSettingsApi? api;
   final Uri? endpoint;
-  final VoidCallback onConnection;
+  final VoidCallback? onConnection;
   final SettingsCategory initialCategory;
   final int refreshRevision;
   final Stream<RealtimeEvent>? networkEvents;
@@ -120,8 +120,65 @@ class _SettingsPageState extends State<SettingsPage> {
     final narrow = screen < 640;
     final inset = screen >= 1024 ? 28.0 : (narrow ? 16.0 : 24.0);
     final endpoint = widget.endpoint;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final languagePreference = widget.languagePreference;
     final bottom = _category == SettingsCategory.general ? 28.0 : 0.0;
+    final categoryTabs = [
+      for (final category in SettingsCategory.values)
+        AckwrapChoice(
+          key: ValueKey('settings-${category.name}'),
+          label: category.label,
+          icon: category.icon,
+          tab: true,
+          selected: category == _category,
+          onPressed: () => _select(category),
+        ),
+    ];
+    final categories = Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: strings.setCategories,
+      child: mobile && narrow
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              primary: false,
+              child: Row(
+                key: const ValueKey('settings-categories'),
+                spacing: 6,
+                children: categoryTabs,
+              ),
+            )
+          : Wrap(
+              key: const ValueKey('settings-categories'),
+              spacing: 6,
+              runSpacing: 6,
+              children: categoryTabs,
+            ),
+    );
+    final trailingActions = [
+      if (_category == SettingsCategory.general && widget.api != null)
+        AckwrapIconAction(
+          label: strings.rereadGeneralSettings,
+          icon: Icons.refresh_rounded,
+          size: AckwrapButtonSize.small,
+          variant: AckwrapButtonVariant.ghost,
+          onPressed: () => setState(() => _refresh++),
+        ),
+      if (widget.onConnection != null)
+        Tooltip(
+          message: endpoint == null
+              ? strings.noManagementAddressSet
+              : describeEndpoint(endpoint),
+          child: AckwrapActionButton(
+            key: const ValueKey('settings-connection'),
+            label: strings.connectionSettings,
+            icon: Icons.settings_ethernet_rounded,
+            size: AckwrapButtonSize.toolbar,
+            variant: AckwrapButtonVariant.ghost,
+            onPressed: widget.onConnection,
+          ),
+        ),
+    ];
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (note) {
         if (note.depth == 0 && note.metrics.axis == Axis.vertical) {
@@ -148,79 +205,36 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              OverflowBar(
-                spacing: 8,
-                alignment: MainAxisAlignment.spaceBetween,
-                overflowSpacing: 8,
-                overflowAlignment: OverflowBarAlignment.end,
-                children: [
-                  Semantics(
-                    container: true,
-                    explicitChildNodes: true,
-                    label: strings.setCategories,
-                    child: Wrap(
-                      key: const ValueKey('settings-categories'),
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final category in SettingsCategory.values)
-                          AckwrapChoice(
-                            key: ValueKey('settings-${category.name}'),
-                            label: category.label,
-                            icon: category.icon,
-                            tab: true,
-                            selected: category == _category,
-                            minimumWidth: MediaQuery.textScalerOf(
-                              context,
-                            ).scale(category.width),
-                            minimumHeight: 42,
-                            selectionSurface: t.base,
-                            textStyle: const TextStyle(
-                              fontSize: 14,
-                              height: 20 / 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            onPressed: () => _select(category),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (_category == SettingsCategory.general &&
-                          widget.api != null)
-                        AckwrapIconAction(
-                          label: strings.rereadGeneralSettings,
-                          icon: Icons.refresh_rounded,
-                          size: AckwrapButtonSize.small,
-                          variant: AckwrapButtonVariant.ghost,
-                          onPressed: () => setState(() => _refresh++),
-                        ),
-                      Tooltip(
-                        message: endpoint == null
-                            ? strings.noManagementAddressSet
-                            : describeEndpoint(endpoint),
-                        child: AckwrapActionButton(
-                          key: const ValueKey('settings-connection'),
-                          label: strings.connectionSettings,
-                          icon: Icons.settings_ethernet_rounded,
-                          size: AckwrapButtonSize.toolbar,
-                          variant: AckwrapButtonVariant.ghost,
-                          onPressed: widget.onConnection,
-                        ),
+              if (mobile && narrow && widget.onConnection == null)
+                Row(
+                  spacing: 6,
+                  children: [
+                    Expanded(child: categories),
+                    ...trailingActions,
+                  ],
+                )
+              else
+                OverflowBar(
+                  spacing: 8,
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowSpacing: 8,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  children: [
+                    categories,
+                    if (trailingActions.isNotEmpty)
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: trailingActions,
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+                  ],
+                ),
+              SizedBox(height: mobile && narrow ? 10 : 24),
               if (_category == SettingsCategory.general &&
                   languagePreference != null) ...[
                 _DesktopLanguageSetting(preference: languagePreference),
-                const SizedBox(height: 16),
+                SizedBox(height: mobile ? 10 : 16),
               ],
               if (_category == SettingsCategory.general &&
                   widget.onSimplifiedMotionChanged != null) ...[
@@ -228,7 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: widget.simplifiedMotion,
                   onChanged: widget.onSimplifiedMotionChanged!,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: mobile ? 10 : 16),
               ],
               Visibility(
                 visible: _category == SettingsCategory.general,
@@ -293,6 +307,7 @@ class _GeneralSettingsState extends State<_GeneralSettings> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       // Keep the four states mounted when the paired grid stacks.
+      final mobile = SystemVpnScope.maybeOf(context) != null;
       final twoColumns =
           MediaQuery.sizeOf(context).width >= 1024 &&
           constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(696);
@@ -313,7 +328,7 @@ class _GeneralSettingsState extends State<_GeneralSettings> {
       return Column(
         key: const ValueKey('settings-general-grid'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
+        spacing: mobile ? 10 : 16,
         children: twoColumns
             ? [
                 _SettingsPair(first: connectivity, second: providers),

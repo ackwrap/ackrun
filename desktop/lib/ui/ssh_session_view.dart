@@ -33,6 +33,7 @@ class SshSessionView extends StatefulWidget {
     required this.hostName,
     required this.hosts,
     required this.sessions,
+    this.workbench,
     this.onClose,
     this.windowVisible,
   });
@@ -41,6 +42,7 @@ class SshSessionView extends StatefulWidget {
   final String hostName;
   final SshHostsApi hosts;
   final SshSessionsApi sessions;
+  final bool? workbench;
   final VoidCallback? onClose;
   final ValueListenable<bool>? windowVisible;
 
@@ -68,7 +70,7 @@ class SshSessionViewState extends State<SshSessionView> {
   String Function() _message = () => strings.creatingSshSessions;
   String Function()? _inputError;
 
-  bool get _workbench => widget.onClose == null;
+  bool get _workbench => widget.workbench ?? widget.onClose == null;
   bool get _active => mounted && !_ending;
   bool get _connected => _state == _SshTerminalState.connected;
   bool _current(int generation) => _active && _generation == generation;
@@ -332,13 +334,13 @@ class SshSessionViewState extends State<SshSessionView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.onClose case final close?)
+        if (!_workbench && widget.onClose != null)
           _SshSessionHeader(
             name: widget.hostName,
             onReconnect: reconnect,
             onClose: () {
               unawaited(shutdown());
-              close();
+              widget.onClose!();
             },
           ),
         if (_challenge != null || _inputError != null)

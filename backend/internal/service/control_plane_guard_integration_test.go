@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !android
 
 package service
 
@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 // Run only in a disposable network namespace:
@@ -204,7 +203,7 @@ http4.serve_forever()
 			t.Fatalf("controlled download: err=%v data=%x", err, data)
 		}
 	}
-	db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -270,19 +271,23 @@ func (s *Store) GetSubscriptionNodeUIDs(subscriptionID int64) ([]string, error) 
 }
 
 func (s *Store) ListNodesByUIDs(uids []string) ([]model.Node, error) {
-	if len(uids) == 0 {
-		return []model.Node{}, nil
-	}
-	placeholders := strings.TrimRight(strings.Repeat("?,", len(uids)), ",")
 	args := make([]any, 0, len(uids))
 	for _, uid := range uids {
 		args = append(args, uid)
 	}
+	return s.listNodesByKey("uid", args)
+}
+
+func (s *Store) listNodesByKey(key string, args []any) ([]model.Node, error) {
+	if len(args) == 0 {
+		return []model.Node{}, nil
+	}
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(args)), ",")
 	rows, err := s.db.Query(`
 		SELECT n.id, n.uid, n.subscription_id, COALESCE(s.name, '') AS subscription_name,
 			n.name, n.name_overridden, n.type, n.server, n.server_port, n.raw, n.raw_json, n.enabled, n.preferred,
 			n.latency_ms, n.status, n.last_test_at, n.test_latency_ms, n.test_success, n.created_at, n.updated_at
-		FROM nodes n LEFT JOIN subscriptions s ON s.id = n.subscription_id WHERE n.uid IN (`+placeholders+`)`, args...)
+		FROM nodes n LEFT JOIN subscriptions s ON s.id = n.subscription_id WHERE n.`+key+` IN (`+placeholders+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -298,9 +303,82 @@ func (s *Store) ListNodesByUIDs(uids []string) ([]model.Node, error) {
 	return items, rows.Err()
 }
 
+var ErrNodeSelection = errors.New("node selection is missing, stale or ambiguous; refresh and select by node ID")
+
+// NodesForWrite resolves the entire selection before the first write. SQL IN
+// order is unspecified; line-by-line rename must use the caller's order.
+func (s *Store) NodesForWrite(req model.NodeWriteRequest) ([]model.Node, error) {
+	if (len(req.IDs) == 0) == (len(req.UIDs) == 0) {
+		return nil, ErrNodeSelection
+	}
+	key := "id"
+	args := make([]any, 0, len(req.IDs)+len(req.UIDs))
+	for _, id := range req.IDs {
+		if id <= 0 {
+			return nil, ErrNodeSelection
+		}
+		args = append(args, id)
+	}
+	for _, uid := range req.UIDs {
+		if uid == "" {
+			return nil, ErrNodeSelection
+		}
+		key = "uid"
+		args = append(args, uid)
+	}
+	nodes, err := s.listNodesByKey(key, args)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[any]model.Node, len(nodes))
+	for _, node := range nodes {
+		var k any = node.ID
+		if key == "uid" {
+			k = node.UID
+		}
+		if _, exists := byKey[k]; exists {
+			return nil, ErrNodeSelection
+		}
+		byKey[k] = node
+	}
+	ordered := make([]model.Node, 0, len(args))
+	for _, k := range args {
+		node, ok := byKey[k]
+		if !ok {
+			return nil, ErrNodeSelection
+		}
+		ordered = append(ordered, node)
+		delete(byKey, k)
+	}
+	return ordered, nil
+}
+
+func (s *Store) NodeForWrite(uid string, id int64) (model.Node, error) {
+	req := model.NodeWriteRequest{UIDs: []string{uid}}
+	if id != 0 {
+		req = model.NodeWriteRequest{IDs: []int64{id}}
+	}
+	nodes, err := s.NodesForWrite(req)
+	if err != nil {
+		return model.Node{}, err
+	}
+	if nodes[0].UID != uid {
+		return model.Node{}, ErrNodeSelection
+	}
+	return nodes[0], nil
+}
+
 func (s *Store) UpdateNodeName(uid string, name string) error {
+	node, err := s.NodeForWrite(uid, 0)
+	if err != nil {
+		return err
+	}
+	return s.RenameNode(node, name)
+}
+
+func (s *Store) RenameNode(node model.Node, name string) error {
 	now := time.Now().UnixMilli()
-	res, err := s.db.Exec(`UPDATE nodes SET name = ?, name_overridden = 1, updated_at = ? WHERE uid = ?`, name, now, uid)
+	res, err := s.db.Exec(`UPDATE nodes SET name = ?, name_overridden = 1, updated_at = ? WHERE id = ? AND uid = ?`, name, now, node.ID, node.UID)
 	if err != nil {
 		return err
 	}
@@ -326,6 +404,14 @@ func (s *Store) UpdateNodeHealthCheck(uid string, latencyMS int, success bool, t
 }
 
 func (s *Store) DeleteNode(uid string) error {
+	node, err := s.NodeForWrite(uid, 0)
+	if err != nil {
+		return err
+	}
+	return s.DeleteNodeRow(node)
+}
+
+func (s *Store) DeleteNodeRow(node model.Node) error {
 	s.nodeRefsMu.Lock()
 	defer s.nodeRefsMu.Unlock()
 
@@ -334,14 +420,8 @@ func (s *Store) DeleteNode(uid string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var subscriptionID int64
-	if err := tx.QueryRow(`SELECT subscription_id FROM nodes WHERE uid = ?`, uid).Scan(&subscriptionID); err != nil {
-		if err == sql.ErrNoRows {
-			return fmt.Errorf("node not found: %s", uid)
-		}
-		return err
-	}
-	res, err := tx.Exec(`DELETE FROM nodes WHERE uid = ?`, uid)
+	subscriptionID, uid := node.SubscriptionID, node.UID
+	res, err := tx.Exec(`DELETE FROM nodes WHERE id = ? AND subscription_id = ? AND uid = ?`, node.ID, subscriptionID, uid)
 	if err != nil {
 		return err
 	}
@@ -352,7 +432,7 @@ func (s *Store) DeleteNode(uid string) error {
 	if affected == 0 {
 		return fmt.Errorf("node not found: %s", uid)
 	}
-	if _, err := tx.Exec(`UPDATE node_exposures SET enabled = 0, updated_at = ? WHERE node_uid = ?`, time.Now().UnixMilli(), uid); err != nil {
+	if _, err := tx.Exec(`UPDATE node_exposures SET enabled = 0, updated_at = ? WHERE subscription_id = ? AND node_uid = ?`, time.Now().UnixMilli(), subscriptionID, uid); err != nil {
 		return err
 	}
 	if _, err := s.cleanInvalidNodeUIDsTx(tx, []string{uid}); err != nil {
@@ -412,16 +492,20 @@ func (s *Store) NodeFacets() (*model.NodeFacetsResponse, error) {
 }
 
 func (s *Store) SetNodeEnabled(uid string, enabled bool) error {
-	return s.setNodeBool(uid, "enabled", enabled)
+	return s.SetNodeFlag(uid, 0, "enabled", enabled)
 }
 
 func (s *Store) SetNodePreferred(uid string, preferred bool) error {
-	return s.setNodeBool(uid, "preferred", preferred)
+	return s.SetNodeFlag(uid, 0, "preferred", preferred)
 }
 
-func (s *Store) setNodeBool(uid string, column string, value bool) error {
+func (s *Store) SetNodeFlag(uid string, id int64, column string, value bool) error {
 	if column != "enabled" && column != "preferred" {
 		return fmt.Errorf("invalid node column")
+	}
+	node, err := s.NodeForWrite(uid, id)
+	if err != nil {
+		return err
 	}
 	now := time.Now().UnixMilli()
 	boolValue := 0
@@ -433,7 +517,7 @@ func (s *Store) setNodeBool(uid string, column string, value bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE nodes SET `+column+` = ?, updated_at = ? WHERE uid = ?`, boolValue, now, uid)
+	res, err := tx.Exec(`UPDATE nodes SET `+column+` = ?, updated_at = ? WHERE id = ? AND uid = ?`, boolValue, now, node.ID, uid)
 	if err != nil {
 		return err
 	}
@@ -445,7 +529,7 @@ func (s *Store) setNodeBool(uid string, column string, value bool) error {
 		return fmt.Errorf("node not found")
 	}
 	if column == "enabled" && !value {
-		if _, err := tx.Exec(`UPDATE node_exposures SET enabled = 0, updated_at = ? WHERE node_uid = ?`, now, uid); err != nil {
+		if _, err := tx.Exec(`UPDATE node_exposures SET enabled = 0, updated_at = ? WHERE subscription_id = ? AND node_uid = ?`, now, node.SubscriptionID, uid); err != nil {
 			return err
 		}
 	}

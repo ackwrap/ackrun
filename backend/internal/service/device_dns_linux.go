@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !android
 
 package service
 
@@ -118,6 +118,15 @@ func (d *nftDeviceDNS) Activate(cidrs []string, excluded ...string) error {
 	}
 	logging.Info("device_dns.activate", "Already %d TCP/UDP DNS, exclusion %d  Interface", len(cidrs), len(excluded))
 	return nil
+}
+
+func (d *nftDeviceDNS) Active() bool {
+	marker, err := os.ReadFile(d.statePath)
+	if err != nil || strings.TrimSpace(string(marker)) != deviceDNSOwner {
+		return false
+	}
+	present, err := d.inspect(false)
+	return err == nil && present
 }
 
 func (d *nftDeviceDNS) Restore() error {

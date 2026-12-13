@@ -112,39 +112,51 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
     );
   }
 
-  Widget _toggle(ConnectivityTarget item, bool narrow) {
+  VoidCallback? _toggleAction(ConnectivityTarget item) {
+    final blocked = item.enabled && _active(item);
+    if (!_canEdit || blocked) return null;
+    return () => _commitInline(
+      (api) => api.putConnectivityTarget(
+        id: item.id,
+        name: item.name,
+        url: item.url,
+        enabled: !item.enabled,
+      ),
+      success: () => item.enabled
+          ? strings.connectivityAddressDisabled
+          : strings.connectivityAddressEnabled,
+      verified: (value) => value.targets.any(
+        (row) => row.id == item.id && row.enabled != item.enabled,
+      ),
+    );
+  }
+
+  Widget _statusButton(
+    ConnectivityTarget item, {
+    AckwrapButtonSize size = AckwrapButtonSize.row,
+  }) {
     final blocked = item.enabled && _active(item);
     final button = AckwrapActionButton(
       label: item.enabled ? strings.disable : strings.enable,
-      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
-      onPressed: !_canEdit || blocked
-          ? null
-          : () => _commitInline(
-              (api) => api.putConnectivityTarget(
-                id: item.id,
-                name: item.name,
-                url: item.url,
-                enabled: !item.enabled,
-              ),
-              success: () => item.enabled
-                  ? strings.connectivityAddressDisabled
-                  : strings.connectivityAddressEnabled,
-              verified: (value) => value.targets.any(
-                (row) => row.id == item.id && row.enabled != item.enabled,
-              ),
-            ),
+      size: size,
+      onPressed: _toggleAction(item),
     );
-    return Align(
-      alignment: Alignment.centerLeft,
-      widthFactor: 1,
-      child: blocked
-          ? Tooltip(
-              message: strings.addressCurrentlyUsedCannotBeDisabled,
-              child: button,
-            )
-          : button,
-    );
+    return blocked
+        ? Tooltip(
+            message: strings.addressCurrentlyUsedCannotBeDisabled,
+            child: button,
+          )
+        : button;
   }
+
+  Widget _toggle(ConnectivityTarget item, bool narrow) => Align(
+    alignment: Alignment.centerLeft,
+    widthFactor: 1,
+    child: _statusButton(
+      item,
+      size: narrow ? AckwrapButtonSize.table : AckwrapButtonSize.row,
+    ),
+  );
 
   List<Widget> _rowActions(ConnectivityTarget item, bool narrow) => [
     AckwrapIconAction(
@@ -168,9 +180,48 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
   @override
   Widget build(BuildContext context) {
     final value = _saved;
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
     final narrow = MediaQuery.sizeOf(context).width < 640;
     final t = AckwrapTokens.of(context);
     final targets = value?.targets ?? const [];
+    final currentAddressField = AckwrapField(
+      label: strings.currentAddress,
+      labelStyle: _settingLabel(context, large: !mobile),
+      child: AckwrapSelect<int>(
+        fieldKey: const ValueKey('settings-test-url'),
+        value: _selected,
+        items: [
+          for (final item in targets)
+            if (item.enabled)
+              DropdownMenuItem(
+                value: item.id,
+                child: Text(
+                  '${_targetName(item)} · ${settingsUrlLabel(item.url)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+        ],
+        onChanged: _canEdit ? (id) => setState(() => _selected = id) : null,
+      ),
+    );
+    final intervalField = _SettingsField(
+      key: const ValueKey('settings-test-interval'),
+      label: strings.connectionIntervalSeconds,
+      largeLabel: !mobile,
+      controller: _interval,
+      numeric: true,
+      maxLength: 4,
+      enabled: _canEdit,
+      validator: (raw) {
+        final value = int.tryParse(raw ?? '') ?? 0;
+        return value >= 60 && value <= 3600
+            ? null
+            : strings.enterNumberOfSecondsBetween60;
+      },
+    );
     return _SettingsCard(
       key: const ValueKey('settings-connectivity-card'),
       child: Form(
@@ -178,7 +229,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
+          spacing: mobile ? 10 : 16,
           children: [
             _SettingsHeading(
               title: strings.connectivitySpeed,
@@ -196,110 +247,167 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
             ),
             ?_notice,
             if (value != null) ...[
-              AckwrapField(
-                label: strings.currentAddress,
-                labelStyle: _settingLabel(context, large: true),
-                child: AckwrapSelect<int>(
-                  fieldKey: const ValueKey('settings-test-url'),
-                  value: _selected,
-                  items: [
-                    for (final item in targets)
-                      if (item.enabled)
-                        DropdownMenuItem(
-                          value: item.id,
-                          child: Text(
-                            '${_targetName(item)} · ${settingsUrlLabel(item.url)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+              if (mobile)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Expanded(flex: 3, child: currentAddressField),
+                    Expanded(flex: 2, child: intervalField),
                   ],
-                  onChanged: _canEdit
-                      ? (id) => setState(() => _selected = id)
-                      : null,
-                ),
-              ),
-              _SettingsField(
-                key: const ValueKey('settings-test-interval'),
-                label: strings.connectionIntervalSeconds,
-                largeLabel: true,
-                controller: _interval,
-                numeric: true,
-                maxLength: 4,
-                enabled: _canEdit,
-                validator: (raw) {
-                  final value = int.tryParse(raw ?? '') ?? 0;
-                  return value >= 60 && value <= 3600
-                      ? null
-                      : strings.enterNumberOfSecondsBetween60;
-                },
-              ),
+                )
+              else ...[
+                currentAddressField,
+                intervalField,
+              ],
               _SettingsInfo(strings.harmonizesUseOfNodeGroupsProxy),
-              SizedBox(
-                height: narrow ? null : 170,
-                child: AckwrapTable(
+              if (mobile || narrow)
+                AckwrapMobileTable(
                   key: const ValueKey('settings-targets-table'),
-                  columns: [
-                    (strings.name, 159),
-                    ('URL', 260),
-                    (strings.status, 85),
-                    (strings.operation, 116),
-                  ],
-                  cardViewportWidth: 640,
-                  minimumWidth: 620,
-                  shrinkWrap: narrow,
-                  cellInset: 12,
                   rowCount: targets.length,
-                  empty: Center(
-                    child: Text(strings.noConnectivityAddressAvailable),
+                  empty: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(strings.noConnectivityAddressAvailable),
+                    ),
                   ),
-                  cells: (context, i) {
+                  columns: [
+                    AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+                    AckwrapMobileColumn(
+                      strings.status,
+                      width: 58,
+                      align: TextAlign.center,
+                      cellAlignment: Alignment.center,
+                    ),
+                    AckwrapMobileColumn(
+                      strings.operation,
+                      width: 56,
+                      horizontalPadding: 2,
+                      align: TextAlign.center,
+                      cellAlignment: Alignment.center,
+                    ),
+                  ],
+                  cells: (context, i, _) {
                     final item = targets[i];
+                    final name = _targetName(item);
+                    final blocked = item.enabled && _active(item);
                     return [
-                      Text.rich(
-                        TextSpan(
-                          text: _targetName(item),
+                      AckwrapMobileTitleCell(
+                        title: name,
+                        dimmed: !item.enabled,
+                        badge: item.builtin
+                            ? AckwrapMobilePill(strings.internal.trim())
+                            : null,
+                        subtitle: settingsUrlLabel(item.url),
+                        monospaceSubtitle: true,
+                      ),
+                      AckwrapMobileStatusChip(
+                        label: item.enabled ? strings.enable : strings.disable,
+                        active: item.enabled,
+                        tooltip: blocked
+                            ? strings.addressCurrentlyUsedCannotBeDisabled
+                            : (item.enabled ? strings.disable : strings.enable),
+                        onPressed: _toggleAction(item),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            if (item.builtin)
-                              TextSpan(
-                                text: strings.internal,
-                                style: TextStyle(color: t.tertiary),
-                              ),
+                            AckwrapMobileIconBtn(
+                              key: ValueKey('settings-target-edit-${item.id}'),
+                              icon: Icons.edit_outlined,
+                              width: 26,
+                              label: strings.edit2(name.toString()),
+                              onPressed: _canEdit ? () => _edit(item) : null,
+                            ),
+                            AckwrapMobileIconBtn(
+                              icon: Icons.delete_outline_rounded,
+                              width: 26,
+                              destructive: true,
+                              label: strings.delete2(name.toString()),
+                              onPressed:
+                                  _canEdit && !item.builtin && !_active(item)
+                                  ? () => _delete(item)
+                                  : null,
+                            ),
                           ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      Text(
-                        settingsUrlLabel(item.url),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontFamily: 'Consolas'),
-                      ),
-                      _toggle(item, false),
-                      Wrap(spacing: 4, children: _rowActions(item, false)),
                     ];
                   },
-                  compactRow: (context, i) {
-                    final item = targets[i];
-                    return AckwrapTableCard(
-                      title:
-                          '${_targetName(item)}${item.builtin ? strings.internal : ''}',
-                      fields: [
-                        AckwrapTableField(
-                          'URL',
-                          Text(
-                            settingsUrlLabel(item.url),
-                            style: const TextStyle(fontFamily: 'Consolas'),
+                )
+              else
+                SizedBox(
+                  height: narrow ? null : 170,
+                  child: AckwrapTable(
+                    key: const ValueKey('settings-targets-table'),
+                    columns: [
+                      (strings.name, 159),
+                      ('URL', 260),
+                      (strings.status, 85),
+                      (strings.operation, 116),
+                    ],
+                    cardViewportWidth: 640,
+                    minimumWidth: 620,
+                    shrinkWrap: narrow,
+                    cellInset: 12,
+                    rowCount: targets.length,
+                    empty: Center(
+                      child: Text(strings.noConnectivityAddressAvailable),
+                    ),
+                    cells: (context, i) {
+                      final item = targets[i];
+                      return [
+                        Text.rich(
+                          TextSpan(
+                            text: _targetName(item),
+                            children: [
+                              if (item.builtin)
+                                TextSpan(
+                                  text: strings.internal,
+                                  style: TextStyle(color: t.tertiary),
+                                ),
+                            ],
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        AckwrapTableField(strings.status, _toggle(item, true)),
-                      ],
-                      actions: _rowActions(item, true),
-                    );
-                  },
+                        Text(
+                          settingsUrlLabel(item.url),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: 'Consolas'),
+                        ),
+                        _toggle(item, false),
+                        Wrap(spacing: 4, children: _rowActions(item, false)),
+                      ];
+                    },
+                    compactRow: (context, i) {
+                      final item = targets[i];
+                      final title =
+                          '${_targetName(item)}${item.builtin ? strings.internal : ''}';
+                      return AckwrapTableCard(
+                        title: title,
+                        fields: [
+                          AckwrapTableField(
+                            'URL',
+                            Text(
+                              settingsUrlLabel(item.url),
+                              style: const TextStyle(fontFamily: 'Consolas'),
+                            ),
+                          ),
+                          AckwrapTableField(
+                            strings.status,
+                            _toggle(item, true),
+                          ),
+                        ],
+                        actions: _rowActions(item, true),
+                      );
+                    },
+                  ),
                 ),
-              ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: AckwrapActionButton(

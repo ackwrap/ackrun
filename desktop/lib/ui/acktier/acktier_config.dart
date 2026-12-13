@@ -4,6 +4,9 @@ class _AckTierConfig extends StatefulWidget {
   const _AckTierConfig({
     required this.api,
     required this.backend,
+    required this.trustedStatus,
+    required this.onTrustedPaired,
+    required this.onOpenPolicy,
     required this.onRefresh,
     required this.onResumeP2P,
     required this.files,
@@ -14,10 +17,14 @@ class _AckTierConfig extends StatefulWidget {
     required this.onRestart,
     required this.onSaved,
     required this.onDeleted,
+    required this.onP2PDeleted,
   });
 
   final AckTierApi api;
   final AckwrapNodeBackend backend;
+  final AckTierTrustedNodeStatus? trustedStatus;
+  final Future<void> Function(String serverUrl) onTrustedPaired;
+  final VoidCallback? onOpenPolicy;
   final VoidCallback onRefresh;
   final VoidCallback onResumeP2P;
   final AckTierFiles files;
@@ -28,6 +35,7 @@ class _AckTierConfig extends StatefulWidget {
   final VoidCallback? onRestart;
   final ValueChanged<String> onSaved;
   final VoidCallback onDeleted;
+  final VoidCallback onP2PDeleted;
 
   @override
   State<_AckTierConfig> createState() => _AckTierConfigState();
@@ -179,19 +187,39 @@ class _AckTierConfigState extends State<_AckTierConfig> {
     }
   }
 
-  Future<void> _delete({bool p2p = false}) async {
+  Future<void> _openPairTrustedDialog() async {
+    final pairedUrl = await _dialogs.show<String>(
+      context,
+      (_) => _AckTierTrustedPairDialog(
+        api: widget.api,
+        initialUrl: _url.text.trim(),
+        active: () => mounted,
+      ),
+    );
+    if (!mounted || pairedUrl == null) return;
+    _url.text = pairedUrl;
+    await widget.onTrustedPaired(pairedUrl);
+  }
+
+  Future<void> _delete({bool p2p = false, bool unbindTrusted = false}) async {
+    final title = p2p
+        ? strings.ackTierP2PDelete
+        : (unbindTrusted
+              ? strings.ackTierTrustedUnbind
+              : strings.ackTierDeleteEnrollment);
+    final hint = p2p
+        ? strings.ackTierP2PDeleteHint
+        : (unbindTrusted
+              ? strings.ackTierTrustedUnbindHint
+              : strings.ackTierDeleteEnrollmentHint);
     final deleted = await _dialogs.show<bool>(
       context,
       (_) => AdvancedEditDialog<bool>(
-        title: p2p ? strings.ackTierP2PDelete : strings.ackTierDeleteEnrollment,
-        label: strings.delete,
+        title: title,
+        label: unbindTrusted ? strings.ackTierTrustedUnbind : strings.delete,
         active: () => mounted,
         variant: AckwrapButtonVariant.danger,
-        content: (_) => Text(
-          p2p
-              ? strings.ackTierP2PDeleteHint
-              : strings.ackTierDeleteEnrollmentHint,
-        ),
+        content: (_) => Text(hint),
         submit: () async {
           if (p2p) {
             await widget.api.deleteP2P();
@@ -208,11 +236,99 @@ class _AckTierConfigState extends State<_AckTierConfig> {
         p2p ? strings.ackTierP2PDeleted : strings.ackTierEnrollmentDeleted,
       );
       if (p2p) {
-        widget.onRefresh();
+        widget.onP2PDeleted();
       } else {
         widget.onDeleted();
       }
     }
+  }
+
+  Widget _trustedSignerCard(
+    BuildContext context,
+    AckTierTrustedNodeStatus trusted, {
+    required bool disabled,
+  }) {
+    final paired = trusted.paired;
+    final versionLabel =
+        trusted.versionText.isNotEmpty && trusted.versionText != '0'
+        ? 'v${trusted.versionText}'
+        : strings.ackTierNotPublished;
+    return tier.CockpitSectionCard(
+      key: const ValueKey('acktier-trusted-card'),
+      title: strings.ackTierTrustedCardTitle,
+      icon: Icons.verified_user_outlined,
+      padding: const EdgeInsets.all(16),
+      trailing: tier.CockpitStatusPill(
+        label: paired
+            ? strings.ackTierTrustedPairedBadge
+            : strings.ackTierTrustedUnpairedBadge,
+        tone: paired ? tier.PillTone.ok : tier.PillTone.neutral,
+        dot: paired,
+        compact: true,
+      ),
+      children: [
+        Text(
+          strings.ackTierTrustedCardDesc,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (paired) ...[
+          tier.CockpitInsetBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                if (trusted.serverUrl.isNotEmpty)
+                  tier.CockpitMetaRow(
+                    label: strings.ackTierServerUrl,
+                    value: trusted.serverUrl,
+                    monospace: true,
+                  ),
+                tier.CockpitMetaRow(
+                  label: strings.ackTierCurrentAuthorization,
+                  value: versionLabel,
+                  divider: trusted.serverUrl.isNotEmpty,
+                ),
+                if (trusted.expiresAt != null)
+                  tier.CockpitMetaRow(
+                    label: strings.ackTierExpires,
+                    value: _ackTierTime(context, trusted.expiresAt),
+                    divider: true,
+                  ),
+              ],
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              AckwrapActionButton(
+                key: const ValueKey('acktier-trusted-open-policy'),
+                label: strings.ackTierTrustedManagePolicy,
+                icon: Icons.verified_user_outlined,
+                variant: AckwrapButtonVariant.primary,
+                onPressed: disabled ? null : widget.onOpenPolicy,
+              ),
+              AckwrapActionButton(
+                key: const ValueKey('acktier-trusted-unbind'),
+                label: strings.ackTierTrustedUnbind,
+                icon: Icons.link_off_rounded,
+                onPressed: disabled ? null : () => _delete(unbindTrusted: true),
+              ),
+            ],
+          ),
+        ] else
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AckwrapActionButton(
+              key: const ValueKey('acktier-trusted-pair-open'),
+              label: strings.ackTierTrustedPair,
+              icon: Icons.verified_user_outlined,
+              variant: AckwrapButtonVariant.primary,
+              onPressed: disabled ? null : _openPairTrustedDialog,
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _configurationCard({required bool disabled}) {
@@ -430,9 +546,12 @@ class _AckTierConfigState extends State<_AckTierConfig> {
     final centerActive = p2p == null && widget.runtime?.mode.isNotEmpty == true;
     final savedP2P =
         widget.runtime?.p2pSaved == true && p2p == null && !centerActive;
+    final trusted = widget.trustedStatus;
     return AdvancedToolScroll(
       children: [
         _configurationCard(disabled: disabled),
+        if (trusted != null && trusted.supported && p2p == null)
+          _trustedSignerCard(context, trusted, disabled: disabled),
         AbsorbPointer(
           absorbing: disabled,
           child: tier.TransportListenersPanel(
@@ -481,4 +600,80 @@ class _AckTierConfigState extends State<_AckTierConfig> {
       ],
     );
   }
+}
+
+class _AckTierTrustedPairDialog extends StatefulWidget {
+  const _AckTierTrustedPairDialog({
+    required this.api,
+    required this.initialUrl,
+    required this.active,
+  });
+
+  final AckTierApi api;
+  final String initialUrl;
+  final bool Function() active;
+
+  @override
+  State<_AckTierTrustedPairDialog> createState() =>
+      _AckTierTrustedPairDialogState();
+}
+
+class _AckTierTrustedPairDialogState extends State<_AckTierTrustedPairDialog> {
+  late final _url = TextEditingController(text: widget.initialUrl);
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<String> _submit() async {
+    final rawUrl = _url.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final parsed = Uri.tryParse(rawUrl);
+    if (parsed == null ||
+        !const {'http', 'https'}.contains(parsed.scheme) ||
+        parsed.host.isEmpty ||
+        parsed.userInfo.isNotEmpty ||
+        parsed.path.isNotEmpty ||
+        parsed.hasQuery ||
+        parsed.hasFragment) {
+      throw ApiException(strings.ackTierInvalidUrl);
+    }
+    final code = _code.text.trim();
+    if (code.length != 32 || RegExp(r'\s').hasMatch(code)) {
+      throw ApiException(strings.ackTierTrustedPairInvalidCode);
+    }
+    await widget.api.pairTrustedNode(serverUrl: rawUrl, code: code);
+    return rawUrl;
+  }
+
+  @override
+  Widget build(BuildContext context) => AdvancedEditDialog<String>(
+    title: strings.ackTierTrustedPair,
+    label: strings.ackTierTrustedPairSubmit,
+    active: widget.active,
+    submit: _submit,
+    content: (saving) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        advancedTextField(
+          strings.ackTierServerUrl,
+          _url,
+          key: const ValueKey('acktier-trusted-pair-url'),
+          enabled: !saving,
+          hint: 'https://mesh.example.com',
+        ),
+        advancedTextField(
+          strings.ackTierTrustedPairCode,
+          _code,
+          key: const ValueKey('acktier-trusted-pair-code'),
+          enabled: !saving,
+          hint: strings.ackTierTrustedPairCodeHint,
+        ),
+      ],
+    ),
+  );
 }

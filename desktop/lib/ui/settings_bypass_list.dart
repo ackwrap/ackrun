@@ -29,6 +29,66 @@ class _BypassListState extends State<_BypassList> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final compactTable =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640;
+    if (compactTable) {
+      return AckwrapMobileTable(
+        key: const ValueKey('traffic-bypass-list'),
+        rowCount: widget.loading ? 0 : widget.rules.length,
+        rowKey: (index) => ValueKey('traffic-bypass-row-$index'),
+        empty: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 22),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              widget.loading
+                  ? strings.loading
+                  : strings.thereNoExclusionsForTimeBeing,
+              style: _settingLabel(context).copyWith(color: t.secondary),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        columns: [
+          AckwrapMobileColumn(strings.matchValue, horizontalPadding: 8),
+          AckwrapMobileColumn(strings.remarks, width: 78),
+          AckwrapMobileColumn(
+            strings.operation,
+            width: 38,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+            scaleWidth: false,
+          ),
+        ],
+        cells: (context, index, _) {
+          final rule = widget.rules[index];
+          return [
+            AckwrapMobileTitleCell(
+              title: rule.value,
+              monospaceTitle: true,
+              subtitle: rule.kind.label,
+            ),
+            Text(
+              rule.remark.isEmpty ? '—' : rule.remark,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: t.secondary),
+            ),
+            AckwrapMobileIconBtn(
+              key: ValueKey('traffic-bypass-delete-$index'),
+              icon: Icons.delete_outline_rounded,
+              label: strings.removeExclusions,
+              destructive: true,
+              onPressed: widget.onRemove == null
+                  ? null
+                  : () => widget.onRemove!(index),
+            ),
+          ];
+        },
+      );
+    }
     return Container(
       key: const ValueKey('traffic-bypass-list'),
       decoration: BoxDecoration(

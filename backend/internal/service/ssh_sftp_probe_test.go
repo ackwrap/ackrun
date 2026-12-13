@@ -146,6 +146,11 @@ func (c *limitedTestSFTPChannel) Write(data []byte) (int, error) {
 
 func newLimitedSFTPFixture(t *testing.T, limits *testSFTPLimits) (*SSHHostService, int64, string, *testSSHServer) {
 	t.Helper()
+	return newLimitedSFTPFixtureWithDiskDB(t, limits, false)
+}
+
+func newLimitedSFTPFixtureWithDiskDB(t *testing.T, limits *testSFTPLimits, useDiskDB bool) (*SSHHostService, int64, string, *testSSHServer) {
+	t.Helper()
 	root := t.TempDir()
 	server := newConfiguredTestSSHServer(t, testSSHServerOptions{password: "test-password", sftpHandler: func(channel ssh.Channel) {
 		files, err := sftp.NewServer(&limitedTestSFTPChannel{Channel: channel, limits: limits}, sftp.WithServerWorkingDirectory(root))
@@ -155,7 +160,22 @@ func newLimitedSFTPFixture(t *testing.T, limits *testSFTPLimits) (*SSHHostServic
 		}
 	}})
 	t.Cleanup(server.Close)
-	svc, _ := newSSHHostShareTestService(t)
+	var svc *SSHHostService
+	if useDiskDB {
+		dir := t.TempDir()
+		db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		svc, err = NewSSHHostService(db, &paths.Paths{DataDir: dir}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(svc.Close)
+	} else {
+		svc, _ = newSSHHostShareTestService(t)
+	}
 	credential, err := svc.CreateCredential(model.SSHCredentialRequest{Name: "probe", AuthType: "password", Secret: "test-password"})
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +285,7 @@ func TestSSHSFTPProbeReusesOneMiBProfileWithBoundedWindow(t *testing.T) {
 func TestSSHSFTPProbeTrustPersistenceAndReuse(t *testing.T) {
 	limits := &testSFTPLimits{advertise: true, writeMax: 128 << 10, packetMax: 256 << 10}
 	limits.writeLimit.Store(128 << 10)
-	svc, hostID, root, server := newLimitedSFTPFixture(t, limits)
+	svc, hostID, root, server := newLimitedSFTPFixtureWithDiskDB(t, limits, true)
 	p := waitTestSFTPProbe(t, svc, hostID)
 	if p.Status != "ready" || p.PacketSize != 128<<10 || limits.firstWrite.Load() != 1<<20 {
 		t.Fatalf("advertised profile: %+v max_write=%d", p, limits.maxWrite.Load())

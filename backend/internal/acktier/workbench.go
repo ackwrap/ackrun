@@ -1,4 +1,4 @@
-//go:build linux || windows || darwin
+//go:build linux || windows || darwin || android || ios
 
 package acktier
 
@@ -126,8 +126,6 @@ func (m *Manager) RefreshNetwork() error {
 	node.NotifyNetworkChange()
 	return nil
 }
-
-var ErrInvalidPeerTransport = errors.New("Invalid peer or transport protocol")
 
 func (m *Manager) SetPeerTransport(peer string, proto types.TransportProto) error {
 	peer = strings.TrimSpace(peer)

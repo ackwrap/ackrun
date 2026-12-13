@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { Cloud, Plus, RefreshCw, Settings2 } from "lucide-vue-next";
 import AdaptiveActionBar from "@/components/ui/AdaptiveActionBar.vue";
@@ -80,14 +81,14 @@ function scheduleLabel(item: RouteRuleSubscription) {
     </details>
 
     <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-      <table class="aw-data-table aw-mobile-table min-w-[840px]">
+      <table class="aw-data-table aw-fold-table min-w-[840px]">
         <thead>
           <tr>
-            <th>{{ translate("名称 / 地址") }}</th>
+            <th class="aw-mobile-name">{{ translate("名称 / 地址") }}</th>
             <th>{{ translate("规则集 Tag") }}</th>
             <th>{{ translate("格式 / 下载") }}</th>
             <th>{{ translate("自动同步") }}</th>
-            <th>{{ translate("状态") }}</th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
             <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
@@ -97,20 +98,26 @@ function scheduleLabel(item: RouteRuleSubscription) {
               {{ translate("暂无规则订阅") }}
             </td>
           </tr>
-          <tr v-for="item in subscriptions" :key="item.id">
-            <td class="aw-mobile-title max-w-[340px]">
-              <div class="font-medium text-[var(--text-primary)]">
+          <CompactRow
+            v-for="item in subscriptions"
+            :key="item.id"
+            :label="item.name"
+          >
+            <td class="aw-mobile-name max-w-[340px]">
+              <div
+                class="aw-row-title-text font-medium text-[var(--text-primary)]"
+              >
                 {{ item.name }}
               </div>
               <div
-                class="mt-1 truncate text-xs text-[var(--text-tertiary)]"
+                class="aw-row-extra mt-1 truncate text-xs text-[var(--text-tertiary)]"
                 :title="item.url"
               >
                 {{ item.url }}
               </div>
               <div
                 v-if="item.sync_error"
-                class="mt-1 truncate text-xs text-[var(--color-error)]"
+                class="aw-row-extra mt-1 truncate text-xs text-[var(--color-error)]"
                 :title="item.sync_error"
               >
                 {{ item.sync_error }}
@@ -134,7 +141,7 @@ function scheduleLabel(item: RouteRuleSubscription) {
             <td :data-label="translate('自动同步')">
               {{ scheduleLabel(item) }}
             </td>
-            <td :data-label="translate('状态')">
+            <td class="aw-mobile-status">
               <span
                 class="text-xs"
                 :class="
@@ -169,7 +176,7 @@ function scheduleLabel(item: RouteRuleSubscription) {
                 <Settings2 :size="13" />{{ translate("管理") }}
               </button>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

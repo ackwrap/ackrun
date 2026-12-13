@@ -21,7 +21,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 // Exercises generated DNS/routing with only loopback sockets, no TUN interface,
@@ -41,7 +40,7 @@ func TestDNSModeSwitchWithAvailableCore(t *testing.T) {
 func testDNSModeSwitchWithCore(t *testing.T, core, inboundMode string) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ part 'acktier_enrollment.dart';
 part 'acktier_logs.dart';
 part 'acktier_local_workbench.dart';
 part 'acktier_members.dart';
+part 'acktier_p2p_policy.dart';
 part 'acktier_policy.dart';
 part 'acktier_policy_editor.dart';
 part 'acktier_policy_metrics.dart';
@@ -44,24 +45,36 @@ class AckTierPage extends StatelessWidget {
   final int refreshRevision;
 
   @override
-  Widget build(BuildContext context) => cockpit.Theme(
-    data: tier.ackTierTheme(
+  Widget build(BuildContext context) {
+    final baseTheme = tier.ackTierTheme(
       Theme.of(context).brightness,
       platform: Theme.of(context).platform,
-    ),
-    child: cockpit.ScaffoldMessenger(
-      child: cockpit.Scaffold(
-        backgroundColor: Colors.transparent,
-        body: _AckTierLocalWorkbench(
-          key: ObjectKey(api),
-          api: api,
-          files: files,
-          visible: visible,
-          refreshRevision: refreshRevision,
+    );
+    final compact = _ackTierCompact(context);
+    return cockpit.Theme(
+      data: compact
+          ? baseTheme.copyWith(
+              textTheme: baseTheme.textTheme.copyWith(
+                bodySmall: baseTheme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                ),
+              ),
+            )
+          : baseTheme,
+      child: cockpit.ScaffoldMessenger(
+        child: cockpit.Scaffold(
+          backgroundColor: Colors.transparent,
+          body: _AckTierLocalWorkbench(
+            key: ObjectKey(api),
+            api: api,
+            files: files,
+            visible: visible,
+            refreshRevision: refreshRevision,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _AckTierItem extends StatelessWidget {
@@ -121,3 +134,14 @@ String _ackTierName(String value, String fallback) =>
 
 void _ackTierSuccess(BuildContext context, String message) =>
     AckwrapToastHost.show(context, message, kind: AckwrapToastKind.success);
+
+bool _ackTierCompact(BuildContext context) =>
+    AckwrapTokens.of(context).mobile ||
+    SystemVpnScope.maybeOf(context) != null ||
+    MediaQuery.sizeOf(context).width < 640;
+
+String _ackTierShortKey(String key) {
+  final trimmed = key.trim();
+  if (trimmed.length <= 18) return trimmed;
+  return '${trimmed.substring(0, 10)}…${trimmed.substring(trimmed.length - 6)}';
+}

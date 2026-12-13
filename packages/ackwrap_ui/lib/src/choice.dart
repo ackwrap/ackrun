@@ -12,12 +12,12 @@ class AckwrapChoice extends StatelessWidget {
     required this.onPressed,
     this.tab = false,
     this.icon,
-    this.minimumWidth = 0,
+    double? minimumWidth,
     this.minimumHeight,
     this.focusNode,
     this.textStyle,
     this.selectionSurface,
-  });
+  }) : minimumWidth = minimumWidth ?? (tab && icon != null ? 96 : 0);
 
   final String label;
   final bool selected, tab;
@@ -32,6 +32,11 @@ class AckwrapChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final iconTab = tab && icon != null;
+    final effectiveMinWidth =
+        t.mobile && tab && icon != null && minimumWidth == 96
+        ? 0.0
+        : minimumWidth;
     final lightTab = tab && !t.dark;
     final (fill, ink) = selected
         ? lightTab
@@ -49,18 +54,21 @@ class AckwrapChoice extends StatelessWidget {
       child: TextButton(
         focusNode: focusNode,
         onPressed: onPressed,
-        style: ackwrapButtonStyle(context, size: AckwrapButtonSize.small)
-            .copyWith(
+        style:
+            ackwrapButtonStyle(
+              context,
+              size: iconTab ? AckwrapButtonSize.table : AckwrapButtonSize.small,
+            ).copyWith(
               textStyle: textStyle == null
                   ? null
                   : WidgetStatePropertyAll(textStyle),
               minimumSize: WidgetStatePropertyAll(
                 Size(
-                  minimumWidth,
+                  effectiveMinWidth,
                   t.controlHeight(
                     minimumHeight ??
-                        (tab && icon != null
-                            ? 38
+                        (iconTab
+                            ? 32
                             : icon == null
                             ? 28
                             : 36),
@@ -69,13 +77,15 @@ class AckwrapChoice extends StatelessWidget {
               ),
               padding: WidgetStatePropertyAll(
                 EdgeInsets.symmetric(
-                  horizontal: icon == null ? 10 : 16,
-                  vertical: 4,
+                  horizontal: t.mobile
+                      ? (icon == null ? 9 : (iconTab ? 10 : 12))
+                      : (icon == null ? 10 : (iconTab ? 12 : 16)),
+                  vertical: t.mobile ? 2 : 4,
                 ),
               ),
               shape: const WidgetStatePropertyAll(StadiumBorder()),
               foregroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.disabled)
+                (states) => states.contains(WidgetState.disabled) && !selected
                     ? t.disabled
                     : states.contains(WidgetState.hovered) && !selected
                     ? t.accent
@@ -100,9 +110,9 @@ class AckwrapChoice extends StatelessWidget {
             ? Text(label)
             : Row(
                 mainAxisSize: MainAxisSize.min,
-                spacing: 8,
+                spacing: iconTab ? 6 : 8,
                 children: [
-                  Icon(icon, size: 16),
+                  Icon(icon, size: iconTab ? 14 : 16),
                   Flexible(child: Text(label)),
                 ],
               ),
@@ -145,7 +155,7 @@ class AckwrapSegmentedTrack extends StatelessWidget {
         border: outlinedPill ? Border.all(color: t.cardBorder) : null,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(3),
+        padding: EdgeInsets.all(t.mobile ? 2.5 : 3),
         child: Stack(
           children: [
             if (selected >= 0)
@@ -232,7 +242,7 @@ class AckwrapModeGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final useTrack = outlinedPill || !t.dark;
-    final padding = useTrack ? 3.0 : 6.0;
+    final padding = t.mobile ? 2.5 : (useTrack ? 3.0 : 6.0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked =
@@ -313,14 +323,19 @@ class AckwrapModeGroup extends StatelessWidget {
                 context,
                 variant: AckwrapButtonVariant.ghost,
               ).copyWith(
+                minimumSize: t.mobile
+                    ? WidgetStatePropertyAll(Size(0, t.controlHeight(28)))
+                    : null,
                 textStyle: WidgetStatePropertyAll(
-                  TextStyle(
-                    fontSize: 12,
-                    height: 4 / 3,
-                    fontWeight: selected && (outlinedPill || !t.dark)
-                        ? FontWeight.w700
-                        : FontWeight.w600,
-                  ),
+                  (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 12,
+                        letterSpacing: 0,
+                        height: 4 / 3,
+                        fontWeight: selected && (outlinedPill || !t.dark)
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                      ),
                 ),
                 padding: const WidgetStatePropertyAll(
                   EdgeInsets.symmetric(horizontal: 2),

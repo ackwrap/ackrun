@@ -37,12 +37,13 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final session = widget.session;
     final settings = widget.settings;
     final runtime = session.runtime;
-    final running = runtime?.isRunning ?? false;
+    final vpn = SystemVpnScope.maybeOf(context);
+    final running = vpn?.connected ?? runtime?.isRunning ?? false;
     final owner = session.connectionIdentity;
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final status = widget.status;
-    final title = MediaQuery.sizeOf(context).width < workspaceWideWidth
+    final title = vpn == null && MediaQuery.sizeOf(context).width < workspaceWideWidth
         ? strings.core
         : 'sing-box';
     final version = runtime?.version ?? '';
@@ -67,18 +68,50 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             }
           : null,
     );
-    final power = running
+    final _CoreCommand power = vpn != null
+        ? (
+            label: running ? strings.stopCore : strings.startCore,
+            icon: running ? Icons.stop_rounded : Icons.play_arrow_rounded,
+            run: vpn.toggle,
+          )
+        : running
         ? core(CoreAction.stop, strings.stopCore, Icons.stop_rounded)
         : core(CoreAction.start, strings.startCore, Icons.play_arrow_rounded);
-    final restart = core(
-      CoreAction.restart,
-      strings.restartCore,
-      Icons.restart_alt_rounded,
-    );
+    final _CoreCommand restart = vpn != null
+        ? (
+            label: strings.restartCore,
+            icon: Icons.restart_alt_rounded,
+            run: running && !vpn.pending && session.pendingAction == null
+                ? () {
+                    if (!current()) return;
+                    if (!vpn.connected) {
+                      vpn.toggle?.call();
+                    } else if (session.canRunCoreAction(CoreAction.restart)) {
+                      session.runCoreAction(CoreAction.restart);
+                    }
+                  }
+                : null,
+          )
+        : core(
+            CoreAction.restart,
+            strings.restartCore,
+            Icons.restart_alt_rounded,
+          );
     final reload = core(
       CoreAction.reload,
       strings.reloadConfiguration,
       Icons.sync_rounded,
+    );
+    final schedule = (
+      label: strings.rebootOnSchedule,
+      icon: Icons.schedule_rounded,
+      run: ready
+          ? () {
+              if (settingsReady() && !_dialogs.isOpen) {
+                showRestartSchedule(context, settings);
+              }
+            }
+          : null,
     );
     final secondary = <_CoreCommand>[
       (
@@ -117,19 +150,14 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             : null,
       ),
     ];
-    final actions = [power, restart, reload, ...secondary];
-    final primary = [if (!running) power, restart, reload];
-    final schedule = (
-      label: strings.rebootOnSchedule,
-      icon: Icons.schedule_rounded,
-      run: ready
-          ? () {
-              if (settingsReady() && !_dialogs.isOpen) {
-                showRestartSchedule(context, settings);
-              }
-            }
-          : null,
-    );
+    final actions = [
+      power,
+      restart,
+      reload,
+      if (vpn != null) schedule,
+      ...secondary,
+    ];
+    final primary = [if (!running) power, if (vpn == null) restart, reload];
     final shape = WidgetStatePropertyAll(
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     );
@@ -175,7 +203,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
           theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
         ) +
         18 +
-        buttonWidth(schedule) +
+        (vpn == null ? buttonWidth(schedule) : 0) +
         (version.isEmpty
             ? 3 * _gap
             : 4 * _gap + textWidth(version, theme.textTheme.bodySmall));
@@ -208,7 +236,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
-        final fits =
+        final fits = vpn == null &&
             statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
         final overflow = fits ? [if (running) power, ...secondary] : actions;
         final puppyInline =
@@ -247,7 +275,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                   color: theme.colorScheme.outline,
                 ),
               ),
-            button(schedule),
+            if (vpn == null) button(schedule),
           ],
         );
         final toolbar = Row(
@@ -287,27 +315,36 @@ class _CoreToolbarState extends State<_CoreToolbar> {
                       for (final (index, command) in overflow.indexed)
                         PopupMenuItem(
                           value: index,
-                          height: 32,
+                          height: vpn != null ? 36 : 32,
                           enabled: command.run != null,
-                          child: Row(
-                            spacing: _gap,
-                            children: [
-                              Icon(
-                                command.icon,
-                                size: _icon,
-                                color: running && command == power
-                                    ? t.error
-                                    : null,
-                              ),
-                              Flexible(
-                                child: Text(
-                                  command.label,
-                                  style: running && command == power
-                                      ? TextStyle(color: t.error)
-                                      : null,
-                                ),
-                              ),
-                            ],
+                          child: Builder(
+                            builder: (_) {
+                              final itemColor = command == power
+                                  ? (running
+                                        ? t.error
+                                        : (vpn != null && command.run != null
+                                              ? t.accent
+                                              : null))
+                                  : null;
+                              return Row(
+                                spacing: _gap,
+                                children: [
+                                  Icon(
+                                    command.icon,
+                                    size: _icon,
+                                    color: itemColor,
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      command.label,
+                                      style: itemColor == null
+                                          ? null
+                                          : TextStyle(color: itemColor),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
                     ],

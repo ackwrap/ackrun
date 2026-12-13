@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
+import { MobileTimePicker } from "./mobilePickers";
 export interface SyncScheduleValue {
   sync_mode: "off" | "daily" | "weekly" | "monthly";
   sync_time: string;
@@ -38,6 +39,10 @@ const days = () =>
           emit('change', {
             sync_mode: ($event.target as HTMLSelectElement)
               .value as SyncScheduleValue['sync_mode'],
+            ...(!value.sync_time &&
+            ($event.target as HTMLSelectElement).value !== 'off'
+              ? { sync_time: '03:30:00' }
+              : {}),
           })
         "
       >
@@ -47,7 +52,15 @@ const days = () =>
       </select></label
     ><label
       >{{ translate("时间")
-      }}<input
+      }}<MobileTimePicker
+        v-if="MobileTimePicker"
+        seconds
+        :model-value="value.sync_time || '03:30:00'"
+        :disabled="disabled || value.sync_mode === 'off'"
+        @update:model-value="
+          emit('change', { sync_time: $event || '03:30:00' })
+        " /><input
+        v-else
         type="time"
         step="1"
         :value="value.sync_time || '03:30:00'"

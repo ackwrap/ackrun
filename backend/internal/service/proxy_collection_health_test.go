@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +11,7 @@ import (
 )
 
 func TestCollectionHealthCheckUsesCoreProbeAndPersistsResult(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -101,7 +100,7 @@ func TestCollectionHealthCheckExplainsMissingActiveOutbound(t *testing.T) {
 }
 
 func TestCollectionHealthCheckUsesManualNodeGroupUIDs(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -139,7 +138,7 @@ func TestCollectionHealthCheckUsesManualNodeGroupUIDs(t *testing.T) {
 }
 
 func TestCollectionHealthJobRefreshesDoNotLeaveDuplicateEntries(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

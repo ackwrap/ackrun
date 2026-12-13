@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:file_picker/file_picker.dart';
@@ -9,16 +10,24 @@ import '../ackwrap_api.dart' show ApiException;
 import '../ssh_sessions_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 
 part 'ssh_sftp_dialogs.dart';
 part 'ssh_sftp_transfers.dart';
 
 class SshSftpPane extends StatefulWidget {
-  const SshSftpPane({super.key, required this.api, required this.active});
+  const SshSftpPane({
+    super.key,
+    required this.api,
+    required this.active,
+    this.saveMobileDownload,
+  });
 
   final SshSftpApi api;
   final bool Function() active;
+  final Future<bool> Function(String fileName, Uint8List bytes)?
+  saveMobileDownload;
 
   @override
   State<SshSftpPane> createState() => _SshSftpPaneState();
@@ -220,39 +229,68 @@ class _SshSftpPaneState extends State<SshSftpPane> {
         );
       });
 
-  Future<void> _download(SshSftpEntry entry) => _operate(
-    () => strings.downloadingFiles,
-    () async {
-      final name = _sftpDownloadName(entry.name);
-      final folder = await FilePicker.pickDirectory(
-        dialogTitle: strings.selectToSaveFolder(name.toString()),
-        windowsOptions: const WindowsOptions(lockParentWindow: true),
-      );
-      if (!_active() || folder == null) return;
-      if (folder.scheme != 'file') {
-        throw ApiException(strings.selectYourOwnDirectory);
-      }
-      final destination = File.fromUri(
-        Directory.fromUri(folder).uri.resolveUri(Uri(pathSegments: [name])),
-      );
-      final original = await _fileState(destination);
-      if (!_active()) return;
-      if (original != null && !await _confirmReplace(name, remote: false)) {
-        return;
-      }
-      if (!_active()) return;
-      final written = await _downloadSftpFile(
-        widget.api,
-        entry,
-        destination,
-        original,
-        _active,
-      );
-      if (_active()) {
-        setState(() => _notice = () => strings.downloaded(_sftpSize(written)));
-      }
-    },
-  );
+  Future<void> _download(SshSftpEntry entry) {
+    final useSaveFile =
+        widget.saveMobileDownload != null ||
+        Platform.isAndroid ||
+        Platform.isIOS ||
+        SystemVpnScope.maybeOf(context) != null;
+    return _operate(
+      () => strings.downloadingFiles,
+      () async {
+        final name = _sftpDownloadName(entry.name);
+        if (useSaveFile) {
+          final bytes = await _downloadSftpBytes(widget.api, entry, _active);
+          if (!_active()) return;
+          final saved = widget.saveMobileDownload != null
+              ? await widget.saveMobileDownload!(name, bytes)
+              : await FilePicker.saveFile(
+                      dialogTitle: strings.downloadFile,
+                      fileName: name,
+                      bytes: bytes,
+                      windowsOptions: const WindowsOptions(
+                        lockParentWindow: true,
+                      ),
+                    ) !=
+                    null;
+          if (!_active() || !saved) return;
+          setState(
+            () => _notice = () => strings.downloaded(_sftpSize(bytes.length)),
+          );
+          return;
+        }
+        final folder = await FilePicker.pickDirectory(
+          dialogTitle: strings.selectToSaveFolder(name.toString()),
+          windowsOptions: const WindowsOptions(lockParentWindow: true),
+        );
+        if (!_active() || folder == null) return;
+        if (folder.scheme != 'file') {
+          throw ApiException(strings.selectYourOwnDirectory);
+        }
+        final destination = File.fromUri(
+          Directory.fromUri(folder).uri.resolveUri(Uri(pathSegments: [name])),
+        );
+        final original = await _fileState(destination);
+        if (!_active()) return;
+        if (original != null && !await _confirmReplace(name, remote: false)) {
+          return;
+        }
+        if (!_active()) return;
+        final written = await _downloadSftpFile(
+          widget.api,
+          entry,
+          destination,
+          original,
+          _active,
+        );
+        if (_active()) {
+          setState(
+            () => _notice = () => strings.downloaded(_sftpSize(written)),
+          );
+        }
+      },
+    );
+  }
 
   Future<bool> _confirmReplace(String name, {required bool remote}) async {
     return await _dialogs.show<bool>(context, (context) {
@@ -283,6 +321,7 @@ class _SshSftpPaneState extends State<SshSftpPane> {
   Widget build(BuildContext context) {
     final tokens = AckwrapTokens.of(context);
     final text = Theme.of(context).textTheme;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final directory = _directory;
     final selected = _selected;
     final ready = !_busy && directory != null;
@@ -474,6 +513,9 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                 itemBuilder: (context, index) {
                   final entry = entries[index];
                   final active = selected?.path == entry.path;
+                  final canOpen =
+                      entry.directory ||
+                      (!entry.symlink && entry.size <= SshSftpApi.maxTextBytes);
                   return Material(
                     color: active
                         ? Color.alphaBlend(tokens.accentWash, tokens.card)
@@ -482,8 +524,14 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                       key: ValueKey('ssh-sftp-entry-${entry.name}'),
                       onTap: _busy
                           ? null
-                          : () => setState(() => _selected = entry),
-                      onDoubleTap: _busy ? null : () => open(entry),
+                          : () {
+                              if (mobile && active && canOpen) {
+                                open(entry);
+                              } else {
+                                setState(() => _selected = entry);
+                              }
+                            },
+                      onDoubleTap: mobile || _busy ? null : () => open(entry),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -508,6 +556,30 @@ class _SshSftpPaneState extends State<SshSftpPane> {
                               entry.directory ? '—' : _sftpSize(entry.size),
                               style: text.bodySmall,
                             ),
+                            if (mobile && entry.directory)
+                              Semantics(
+                                button: true,
+                                enabled: !_busy,
+                                label: strings.goTo,
+                                child: GestureDetector(
+                                  key: ValueKey('ssh-sftp-open-${entry.name}'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _busy ? null : () => open(entry),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
+                                    child: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: _busy
+                                          ? tokens.disabled
+                                          : tokens.secondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -529,9 +601,13 @@ class _SshSftpPaneState extends State<SshSftpPane> {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Text(
-                strings.itemDoubleClickToOpenDirectory(
-                  directory.entries.length.toString(),
-                ),
+                mobile
+                    ? (desktopLocale.languageCode == 'zh'
+                          ? '${directory.entries.length} 项；轻点选中，再次轻点打开'
+                          : '${directory.entries.length} items; tap to select, tap again to open.')
+                    : strings.itemDoubleClickToOpenDirectory(
+                        directory.entries.length.toString(),
+                      ),
                 style: text.bodySmall,
               ),
             ),

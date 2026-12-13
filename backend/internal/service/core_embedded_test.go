@@ -14,7 +14,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestDesktopTUNRestoresPreviouslyGeneratedSnapshots(t *testing.T) {
@@ -115,7 +114,7 @@ func TestEmbeddedTUNPermissionFailureAllowsMixed(t *testing.T) {
 					return embeddedInstanceFixture{}, nil
 				},
 			})
-			db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,12 +27,24 @@ class AckwrapField extends StatelessWidget {
     final field = Semantics(label: label, child: child);
     if (!showLabel) return field;
     final theme = Theme.of(context);
+    final t = AckwrapTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
+      spacing: t.mobile ? 3 : 6,
       children: [
         ExcludeSemantics(
-          child: Text(label, style: labelStyle ?? theme.textTheme.bodyMedium),
+          child: Text(
+            label,
+            style:
+                labelStyle ??
+                (t.mobile
+                    ? theme.textTheme.bodySmall?.copyWith(
+                        color: t.secondary,
+                        fontSize: 11.5,
+                        height: 1.3,
+                      )
+                    : theme.textTheme.bodyMedium),
+          ),
         ),
         field,
       ],
@@ -59,25 +73,47 @@ class AckwrapFormColumns extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final canSplit =
-          MediaQuery.sizeOf(context).width >= minViewportWidth &&
-          constraints.maxWidth >=
-              MediaQuery.textScalerOf(context).scale(minColumnWidth) * columns +
-                  columnGap * (columns - 1);
-      final count = canSplit ? columns : 1;
-      final width = (constraints.maxWidth - columnGap * (count - 1)) / count;
-      return Wrap(
-        spacing: columnGap,
-        runSpacing: rowGap,
-        children: [
-          for (final child in children)
-            SizedBox(width: width - (count > 1 ? .01 : 0), child: child),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final colGap = t.mobile ? math.min(columnGap, 8.0) : columnGap;
+        final rGap = t.mobile ? math.min(rowGap, 8.0) : rowGap;
+        final int count;
+        if (t.mobile) {
+          final targetCols = math.min(columns, 2);
+          final effectiveMinWidth =
+              minColumnWidth <= 200 && minViewportWidth <= 640
+              ? math.min(minColumnWidth, 136.0)
+              : minColumnWidth;
+          final canSplit =
+              columns >= 2 &&
+              constraints.maxWidth >=
+                  MediaQuery.textScalerOf(context).scale(effectiveMinWidth) *
+                          targetCols +
+                      colGap * (targetCols - 1);
+          count = canSplit ? targetCols : 1;
+        } else {
+          final canSplit =
+              MediaQuery.sizeOf(context).width >= minViewportWidth &&
+              constraints.maxWidth >=
+                  MediaQuery.textScalerOf(context).scale(minColumnWidth) *
+                          columns +
+                      colGap * (columns - 1);
+          count = canSplit ? columns : 1;
+        }
+        final width = (constraints.maxWidth - colGap * (count - 1)) / count;
+        return Wrap(
+          spacing: colGap,
+          runSpacing: rGap,
+          children: [
+            for (final child in children)
+              SizedBox(width: width - (count > 1 ? .01 : 0), child: child),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class AckwrapCheckbox extends StatelessWidget {
@@ -111,13 +147,12 @@ class AckwrapCheckbox extends StatelessWidget {
       if (value != null) change?.call(value);
     }
 
+    final dense = t.compact || t.mobile;
     if (!inline) {
       return CheckboxListTile(
         contentPadding: EdgeInsets.zero,
-        dense: t.compact,
-        visualDensity: t.compact
-            ? VisualDensity.compact
-            : VisualDensity.standard,
+        dense: dense,
+        visualDensity: dense ? VisualDensity.compact : VisualDensity.standard,
         controlAffinity: ListTileControlAffinity.leading,
         title: Text(label, style: style),
         subtitle: caption == null ? null : Text(caption!),
@@ -129,12 +164,12 @@ class AckwrapCheckbox extends StatelessWidget {
       SizedBox.square(
         dimension: t.controlHeight(14),
         child: Transform.scale(
-          scale: t.compact ? 13 / Checkbox.width : 1,
+          scale: dense ? 13 / Checkbox.width : 1,
           transformHitTests: false,
           child: Checkbox(
             value: value,
             onChanged: change == null ? null : setValue,
-            visualDensity: t.compact
+            visualDensity: dense
                 ? VisualDensity.compact
                 : VisualDensity.standard,
             semanticLabel: label,
@@ -157,7 +192,7 @@ class AckwrapCheckbox extends StatelessWidget {
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: inlineGap ?? (t.compact ? 6 : 0),
+      spacing: inlineGap ?? (dense ? 6 : 0),
       children: labelFirst ? children.reversed.toList() : children,
     );
   }

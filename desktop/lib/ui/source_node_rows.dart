@@ -325,3 +325,464 @@ class _NodeRowActionState extends State<_NodeRowAction> {
     );
   }
 }
+
+class _MobileNodeTable extends StatefulWidget {
+  const _MobileNodeTable({
+    super.key,
+    required this.items,
+    this.offset = 0,
+    required this.selected,
+    required this.testing,
+    required this.pageSelection,
+    required this.onTogglePage,
+    required this.onToggleNode,
+    required this.onEnabled,
+    required this.onPreferred,
+    required this.onProbe,
+    required this.onDetails,
+    required this.empty,
+  });
+
+  final List<DesktopNode> items;
+  final int offset;
+  final Set<String> selected;
+  final Set<String> testing;
+  final bool? pageSelection;
+  final ValueChanged<bool?>? onTogglePage;
+  final ValueChanged<DesktopNode>? onToggleNode;
+  final ValueChanged<DesktopNode>? onEnabled;
+  final ValueChanged<DesktopNode>? onPreferred;
+  final ValueChanged<DesktopNode>? onProbe;
+  final void Function(DesktopNode node, _NodeView view)? onDetails;
+  final Widget empty;
+
+  @override
+  State<_MobileNodeTable> createState() => _MobileNodeTableState();
+}
+
+class _MobileNodeTableState extends State<_MobileNodeTable> {
+  static const _checkColWidth = 34.0;
+  static const _delayColWidth = 58.0;
+  static const _actionColWidth = 64.0;
+
+  DesktopNode? _expanded;
+
+  static bool _sameNode(DesktopNode a, DesktopNode b) {
+    if (identical(a, b)) return true;
+    if (a is LibraryNode && b is LibraryNode) {
+      if (a.id != null || b.id != null) return a.id == b.id;
+      if (a.subscriptionId != null || b.subscriptionId != null) {
+        return a.uid == b.uid && a.subscriptionId == b.subscriptionId;
+      }
+    }
+    return a.uid == b.uid && a.source == b.source;
+  }
+
+  bool _isExpanded(DesktopNode node) {
+    final current = _expanded;
+    if (current == null) return false;
+    if (identical(current, node)) return true;
+    return !widget.items.any((item) => identical(item, current)) &&
+        _sameNode(current, node);
+  }
+
+  @override
+  void didUpdateWidget(_MobileNodeTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.offset != widget.offset) {
+      _expanded = null;
+      return;
+    }
+    final current = _expanded;
+    if (current != null) {
+      _expanded =
+          widget.items.where((item) => identical(item, current)).firstOrNull ??
+          widget.items.where((item) => _sameNode(item, current)).firstOrNull;
+    }
+  }
+
+  void _toggleRow(DesktopNode node) {
+    setState(() {
+      _expanded = _isExpanded(node) ? null : node;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final scale = MediaQuery.textScalerOf(context);
+    final headerHeight = math.max(34.0, scale.scale(30));
+    final delayColWidth = math.max(_delayColWidth, scale.scale(_delayColWidth));
+    final actionColWidth = math.max(
+      _actionColWidth,
+      scale.scale(_actionColWidth),
+    );
+    final zh = desktopLocale.languageCode == 'zh';
+    final headStyle = theme.textTheme.labelSmall?.copyWith(
+      color: t.secondary,
+      fontSize: 11.5,
+      fontWeight: FontWeight.w600,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(t.radiusMedium),
+        border: Border.all(color: t.line),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(t.radiusMedium),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ColoredBox(
+              color: t.inset,
+              child: SizedBox(
+                height: headerHeight,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: _checkColWidth,
+                      child: Center(
+                        child: _NodeCheckbox(
+                          caption: strings.selectCurrentPage,
+                          checked: widget.pageSelection,
+                          onChanged: widget.items.isEmpty
+                              ? null
+                              : widget.onTogglePage,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          zh ? '节点' : 'Nodes',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: headStyle,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: delayColWidth,
+                      child: Text(
+                        strings.delay,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: headStyle,
+                      ),
+                    ),
+                    SizedBox(
+                      width: actionColWidth,
+                      child: Text(
+                        strings.operation,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: headStyle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Divider(height: 1, color: t.line),
+            if (widget.items.isEmpty)
+              widget.empty
+            else
+              for (final (index, node) in widget.items.indexed) ...[
+                if (index > 0) Divider(height: 1, color: t.line),
+                _buildRow(
+                  context,
+                  node,
+                  zh: zh,
+                  delayColWidth: delayColWidth,
+                  actionColWidth: actionColWidth,
+                ),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(
+    BuildContext context,
+    DesktopNode node, {
+    required bool zh,
+    required double delayColWidth,
+    required double actionColWidth,
+  }) {
+    final t = AckwrapTokens.of(context);
+    final theme = Theme.of(context);
+    final isSelected = widget.selected.contains(_selectionKey(node));
+    final isTesting = widget.testing.contains(node.uid);
+    final isExpanded = _isExpanded(node);
+    final canProbe = !isTesting && widget.onProbe != null;
+    final canPreferred = widget.onPreferred != null;
+    final status = _nodeStatus(node);
+    final unavailable = status == 'unavailable';
+    final name = _nodeName(node);
+    final latencyText = isTesting
+        ? strings.speeding
+        : node.latencyMs != null && node.latencyMs! > 0
+        ? '${node.latencyMs} ms'
+        : unavailable
+        ? (zh ? '失败' : 'Fail')
+        : (zh ? '测速' : 'Ping');
+    final latencyColor = isTesting
+        ? t.secondary
+        : widget.onProbe == null
+        ? t.disabled
+        : unavailable
+        ? t.error
+        : (node.latencyMs != null &&
+              node.latencyMs! > 0 &&
+              node.latencyMs! < 250)
+        ? t.success
+        : t.accent;
+
+    return Column(
+      key: ObjectKey(node),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ColoredBox(
+          color: isSelected
+              ? t.amberSoft.withValues(alpha: t.dark ? .14 : .28)
+              : Colors.transparent,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: _checkColWidth,
+                  child: Center(
+                    child: _NodeCheckbox(
+                      caption: strings.selection2(name),
+                      checked: isSelected,
+                      onChanged: widget.onToggleNode == null
+                          ? null
+                          : (_) => widget.onToggleNode!(node),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _toggleRow(node),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 1.5,
+                        children: [
+                          AckwrapFlagText(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: node.enabled ? t.text : t.tertiary,
+                              height: 1.25,
+                            ),
+                          ),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (!node.enabled)
+                                  TextSpan(
+                                    text: '${strings.disableAction} · ',
+                                    style: TextStyle(color: t.error),
+                                  ),
+                                TextSpan(
+                                  text:
+                                      '${_nodeProtocol(node)} · ${_nodeSource(node)}',
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11,
+                              color: t.secondary,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: delayColWidth,
+                  child: Semantics(
+                    button: true,
+                    enabled: canProbe,
+                    label: '${_SourceNodesState._probeLabel} $name',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: canProbe ? () => widget.onProbe!(node) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 2,
+                        ),
+                        child: Text(
+                          latencyText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: latencyColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: actionColWidth,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Semantics(
+                        button: true,
+                        enabled: canPreferred,
+                        toggled: node.preferred,
+                        label: node.preferred
+                            ? strings.undoPriority
+                            : strings.setPriority,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: canPreferred
+                              ? () => widget.onPreferred!(node)
+                              : null,
+                          child: SizedBox(
+                            width: 30,
+                            height: 38,
+                            child: Icon(
+                              node.preferred
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              size: 17,
+                              color: !canPreferred
+                                  ? t.disabled
+                                  : (node.preferred ? t.accent : t.tertiary),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        expanded: isExpanded,
+                        label: strings.details,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _toggleRow(node),
+                          child: SizedBox(
+                            width: 30,
+                            height: 38,
+                            child: Icon(
+                              isExpanded
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: isExpanded ? t.text : t.secondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (isExpanded) ...[
+          Divider(height: 1, color: t.line),
+          ColoredBox(
+            color: t.inset,
+            child: AckwrapMobileDetailDrawer(
+              items: [
+                AckwrapMobileDetailItem(
+                  '${strings.agreement} / ${strings.status}',
+                  Text('${_nodeProtocol(node)} · $status'),
+                ),
+                AckwrapMobileDetailItem(
+                  strings.subscriptions5,
+                  AckwrapFlagText(_nodeSource(node)),
+                ),
+                AckwrapMobileDetailItem(
+                  'UID',
+                  Text(
+                    _shortUid(node),
+                    style: const TextStyle(fontFamily: 'monospace'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                AckwrapMobileDetailItem(
+                  strings.updateTime,
+                  Text(_nodeUpdated(node)),
+                ),
+              ],
+              actions: [
+                _mobileDetailChip(
+                  context,
+                  icon: Icons.power_settings_new_rounded,
+                  label: node.enabled ? strings.disableAction : strings.enable,
+                  onPressed: widget.onEnabled == null
+                      ? null
+                      : () => widget.onEnabled!(node),
+                ),
+                for (final (kind, label, icon, _) in _NodeRow._actionLabels)
+                  _mobileDetailChip(
+                    context,
+                    icon: icon,
+                    label: label,
+                    onPressed: widget.onDetails == null
+                        ? null
+                        : () => widget.onDetails!(node, kind),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _mobileDetailChip(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) => OutlinedButton(
+    onPressed: onPressed,
+    style: ackwrapButtonStyle(context, size: AckwrapButtonSize.table).copyWith(
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      ),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Icon(icon, size: 13),
+        Text(label, style: const TextStyle(fontSize: 11.5)),
+      ],
+    ),
+  );
+}

@@ -10,6 +10,7 @@ import '../management_api.dart' show DesktopNodePage;
 import '../node_entries_api.dart';
 import 'advanced_tool_widgets.dart';
 import 'source_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 import '../l10n/desktop_ui_labels.dart';
 
@@ -171,6 +172,10 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
                         : strings.noNodeEntryAvailableAndTarget,
                     loading: loading,
                   )
+                : (AckwrapTokens.of(context).mobile ||
+                      SystemVpnScope.maybeOf(context) != null ||
+                      MediaQuery.sizeOf(context).width < 640)
+                ? _mobileTable(context, items, loading)
                 : AckwrapTable(
                     columns: [
                       (strings.nameStatus, 2),
@@ -245,6 +250,97 @@ class _NodeEntriesPageState extends State<NodeEntriesPage> {
       );
     },
   );
+
+  Widget _mobileTable(
+    BuildContext context,
+    List<NodeEntry> items,
+    bool loading,
+  ) {
+    final t = AckwrapTokens.of(context);
+    return AckwrapMobileTable(
+      rowCount: items.length,
+      rowKey: (index) => ValueKey(items[index].id),
+      columns: [
+        AckwrapMobileColumn(strings.nameStatus, horizontalPadding: 8),
+        AckwrapMobileColumn(
+          strings.operation,
+          width: 84,
+          align: TextAlign.center,
+          cellAlignment: Alignment.center,
+          horizontalPadding: 2,
+        ),
+      ],
+      cells: (_, index, _) {
+        final item = items[index];
+        final statusLabel = !item.targetAvailable
+            ? strings.targetFailed
+            : item.enabled
+            ? strings.enabled
+            : strings.disabled;
+        return [
+          AckwrapMobileTitleCell(
+            title: item.name,
+            dimmed: !item.enabled,
+            badge: AckwrapMobilePill(
+              statusLabel,
+              highlight: item.targetAvailable && item.enabled,
+              color: !item.targetAvailable ? t.error : null,
+            ),
+            subtitle:
+                '${item.inboundType.toUpperCase()} · ${item.address} → ${item.target.name}',
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AckwrapMobileIconBtn(
+                icon: Icons.content_copy_rounded,
+                label: strings.copyLinks,
+                width: 26,
+                onPressed: loading || _copying ? null : () => _copy(item),
+              ),
+              AckwrapMobileIconBtn(
+                icon: Icons.edit_outlined,
+                label: strings.editEntry,
+                width: 26,
+                onPressed: loading ? null : () => _edit(item),
+              ),
+              AckwrapMobileIconBtn(
+                icon: Icons.delete_outline_rounded,
+                label: strings.removeEntrance,
+                width: 26,
+                destructive: true,
+                onPressed: loading ? null : () => _delete(item),
+              ),
+            ],
+          ),
+        ];
+      },
+      expandedBuilder: (_, index) {
+        final item = items[index];
+        return AckwrapMobileDetailDrawer(
+          items: [
+            AckwrapMobileDetailItem(
+              strings.targetNode,
+              _targetLabel(item),
+              fullWidth: true,
+            ),
+            AckwrapMobileDetailItem(
+              strings.proxyEntrance,
+              Text('${item.inboundType.toUpperCase()} · ${item.address}'),
+            ),
+            AckwrapMobileDetailItem(
+              strings.authentication,
+              Text(
+                item.hasPassword
+                    ? strings.configured
+                    : strings.noAuthentication,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   Widget _entryStatus(NodeEntry item) => AckwrapStatusPill(
     label: !item.targetAvailable

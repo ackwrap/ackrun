@@ -25,10 +25,11 @@ var (
 )
 
 type NodeExposureService struct {
-	store   *store.Store
-	runtime nodeExposureRuntime
-	core    nodeExposureCore
-	mu      sync.Mutex
+	store                *store.Store
+	runtime              nodeExposureRuntime
+	core                 nodeExposureCore
+	managementListenAddr string
+	mu                   sync.Mutex
 }
 
 type nodeExposureCore interface {
@@ -43,6 +44,10 @@ func NewNodeExposureService(store *store.Store) *NodeExposureService {
 func (s *NodeExposureService) SetRuntimeDependencies(runtime nodeExposureRuntime, core nodeExposureCore) {
 	s.runtime = runtime
 	s.core = core
+}
+
+func (s *NodeExposureService) SetManagementListenAddr(addr string) {
+	s.managementListenAddr = strings.TrimSpace(addr)
 }
 
 func (s *NodeExposureService) List() ([]model.NodeExposureWithNode, error) {
@@ -276,20 +281,20 @@ func (s *NodeExposureService) SyncRuntime(ctx context.Context) error {
 }
 
 func (s *NodeExposureService) lockMutation() func() {
-	// Scheduled config applies hold the snapshot lock before entering the
-	// core lifecycle. Startup then takes the exposure lock for its sync.
-	releaseConfig := s.store.HoldConfigUpdate()
+	// Acquire the core lifecycle lock before holding a config update so lock
+	// ordering matches core startup/reload (lifecycleMu -> configUpdateMu -> s.mu).
 	var releaseCore func()
 	if s.core != nil {
 		releaseCore = s.core.lockNodeExposureLifecycle()
 	}
+	releaseConfig := s.store.HoldConfigUpdate()
 	s.mu.Lock()
 	return func() {
 		s.mu.Unlock()
+		releaseConfig()
 		if releaseCore != nil {
 			releaseCore()
 		}
-		releaseConfig()
 	}
 }
 
@@ -338,7 +343,7 @@ func (s *NodeExposureService) validateRuntimeConflicts(item *model.NodeExposure,
 			return fmt.Errorf("%w: Listen port and %q  Conflict", ErrNodeExposureConflict, other.Name)
 		}
 	}
-	for port, owner := range reservedNodeExposurePorts(s.store) {
+	for port, owner := range reservedNodeExposurePorts(s.store, s.managementListenAddr) {
 		if item.ListenPort == port {
 			return fmt.Errorf("%w: Listen port %d  Already %s Use", ErrNodeExposureConflict, port, owner)
 		}
@@ -354,7 +359,7 @@ func listenersOverlap(left, right string) bool {
 	return leftIP.IsUnspecified() || rightIP.IsUnspecified() || leftIP.Equal(rightIP)
 }
 
-func reservedNodeExposurePorts(db *store.Store) map[int]string {
+func reservedNodeExposurePorts(db *store.Store, configuredListenAddr ...string) map[int]string {
 	ports := map[int]string{
 		defaultDNSInboundPort: "Ackwrap DNS entry station",
 		singboxRuntimeAPIPort: "Core Runtime API",
@@ -369,9 +374,17 @@ func reservedNodeExposurePorts(db *store.Store) map[int]string {
 			ports[port] = "Clash API"
 		}
 	}
-	listenAddr := strings.TrimSpace(os.Getenv("ACKWRAP_LISTEN_ADDR"))
+	listenAddr := ""
+	if len(configuredListenAddr) > 0 {
+		listenAddr = strings.TrimSpace(configuredListenAddr[0])
+	}
 	if listenAddr == "" {
-		ports[8080] = "Ackwrap Manager"
+		listenAddr = strings.TrimSpace(os.Getenv("ACKWRAP_LISTEN_ADDR"))
+	}
+	if listenAddr == "" {
+		if !mobileOS() {
+			ports[8080] = "Ackwrap Manager"
+		}
 	} else {
 		if _, value, err := net.SplitHostPort(listenAddr); err == nil {
 			if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {

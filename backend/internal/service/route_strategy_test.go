@@ -4,16 +4,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestProxyCollectionServiceEnforcesOneToOneRuleBinding(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +62,7 @@ func TestNormalizeProxyCollectionRuleBindingError(t *testing.T) {
 }
 
 func TestRouteRuleNameConflictAndNotFoundErrors(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +89,7 @@ func TestRouteRuleNameConflictAndNotFoundErrors(t *testing.T) {
 }
 
 func TestRuleModeSkipsOrphanCollectionsAndFailsOnUnconfiguredProxyRule(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +132,7 @@ func TestRuleModeSkipsOrphanCollectionsAndFailsOnUnconfiguredProxyRule(t *testin
 }
 
 func TestRouteRuleOutboundNameValidation(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +167,7 @@ func TestRouteRuleOutboundNameValidation(t *testing.T) {
 }
 
 func TestProxyCollectionUsesForcedRuleNameForCollisionValidation(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +187,7 @@ func TestProxyCollectionUsesForcedRuleNameForCollisionValidation(t *testing.T) {
 }
 
 func TestRouteRuleStrategyViewUsesCanonicalOrder(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +235,7 @@ func TestRouteRuleStrategyViewUsesCanonicalOrder(t *testing.T) {
 }
 
 func TestRuleModeGeneratesDirectSelectorRejectAndFallbackFinal(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +297,7 @@ func TestRuleModeGeneratesDirectSelectorRejectAndFallbackFinal(t *testing.T) {
 }
 
 func TestFinalStrategyOnlyAllowsOutboundChanges(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +348,7 @@ func TestFinalStrategyOnlyAllowsOutboundChanges(t *testing.T) {
 }
 
 func TestProxyRuleUpdatesPreserveSettingsAndDeletionRemovesCollection(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

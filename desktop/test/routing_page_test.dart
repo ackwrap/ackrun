@@ -145,6 +145,9 @@ void main() {
     final backend = _TestBackend([_rule(1, 'Fixture rule')]);
     await tester.pumpWidget(_host(backend.api, dark: true, textScale: 1.2));
     await tester.pumpAndSettle();
+    expect(find.byType(AckwrapMobileTable), findsWidgets);
+    expect(find.byType(AckwrapTableCard), findsNothing);
+    await _tap(tester, find.text('Fixture rule'));
     await _tap(tester, _key('routing-edit:1'));
     final chooser = find.byTooltip('选择名称图标');
     final panel = _key('routing-emoji-panel');
@@ -246,11 +249,12 @@ void main() {
     await _choose(tester, 'routing-type-filter', '其他类型');
     expect(find.text('显示 3 / 5 条'), findsOneWidget);
     await tester.scrollUntilVisible(
-      _key('routing-details:3'),
+      _key('routing-rule:3'),
       120,
       scrollable: scroller,
     );
     expect(find.byTooltip('设备保护 · 只读'), findsWidgets);
+    await _tap(tester, find.text('Device policy'));
     expect(_key('routing-edit:3'), findsNothing);
     expect(_key('routing-delete:3'), findsNothing);
     expect(_key('routing-toggle:3'), findsNothing);
@@ -261,7 +265,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      _key('routing-details:5'),
+      _key('routing-rule:5'),
       120,
       scrollable: scroller,
     );
@@ -605,12 +609,13 @@ Widget _host(
   darkTheme: ackwrapTheme(Brightness.dark),
   themeMode: dark ? ThemeMode.dark : ThemeMode.light,
   builder: (context, child) => MediaQuery(
-    data: MediaQuery.of(
-      context,
-    ).copyWith(textScaler: TextScaler.linear(textScale)),
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
     child: AckwrapToastHost(child: child!),
   ),
-  home: Scaffold(body: RoutingPage(api: api, refreshRevision: refreshRevision)),
+  home: Scaffold(
+    body: RoutingPage(api: api, refreshRevision: refreshRevision),
+  ),
 );
 
 void _setSize(WidgetTester tester, Size size) {

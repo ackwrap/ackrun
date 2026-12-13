@@ -68,6 +68,13 @@ void main() {
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Stopped'), findsWidgets);
     expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-nav-aiWorkbench')),
+        matching: find.text('AI Tools'),
+      ),
+      findsOneWidget,
+    );
+    expect(
       windowCalls.first,
       isMethodCall(
         'setDesktopLanguage',
@@ -336,6 +343,91 @@ void main() {
     expect(api.usageReads, 5);
   });
 
+  testWidgets('tray suspends traffic and fallback reads without a frame', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    expect(api.streams.single.hasListener, isTrue);
+    final activityReads = api.activityReads;
+    final runtimeReads = api.runtimeReads;
+
+    // No frame is guaranteed between hiding the window and restoring it.
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(api.canceled, 1);
+    await tester.pump(const Duration(seconds: 31));
+    expect(api.runtimeReads, greaterThan(runtimeReads));
+    expect(api.activityReads, activityReads);
+    expect(api.streams, hasLength(1));
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(api.activityReads, activityReads + 1);
+    expect(api.streams, hasLength(2));
+    api.streams.last.add(const TrafficSample(up: 250, down: 2048));
+    await tester.pumpAndSettle();
+    expect(find.text('250 B/s'), findsOneWidget);
+
+    api.streams.last.addError(const ApiException('synthetic error'));
+    await tester.pumpAndSettle();
+    expect(api.canceled, 2);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 6));
+    expect(api.streams, hasLength(2));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(api.streams, hasLength(3));
+    expect(api.streams.last.hasListener, isTrue);
+  });
+
+  testWidgets('restoring the tray respects a core stopped while hidden', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(540, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _DashboardFakeApi()..runtime = _runtime('running');
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    final reads = api.activityReads;
+    api.runtime = _runtime('stopped');
+    api.emit(const RealtimeEvent(type: 'core.status'));
+    await tester.pump(const Duration(milliseconds: 500));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('已停止'), findsOneWidget);
+    expect(api.activityReads, reads);
+    expect(api.streams, hasLength(1));
+    expect(api.streams.single.hasListener, isFalse);
+
+    api.runtime = _runtime('running');
+    api.emit(const RealtimeEvent(type: 'core.status'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(api.streams, hasLength(2));
+    expect(api.streams.last.hasListener, isTrue);
+    expect(api.activityReads, greaterThan(reads));
+  });
+
   testWidgets('sidebar rabbit moves with one selection highlight', (
     tester,
   ) async {
@@ -357,6 +449,10 @@ void main() {
     );
     final overview = find.byKey(const ValueKey('desktop-nav-overview'));
     final settings = find.byKey(const ValueKey('desktop-nav-settings'));
+    final ai = find.byKey(const ValueKey('desktop-nav-aiWorkbench'));
+    final badge = find.descendant(of: ai, matching: find.text('Beta'));
+    expect(badge, findsOneWidget);
+    expect(tester.getRect(ai).contains(tester.getCenter(badge)), isTrue);
     expect(highlight, findsOneWidget);
     expect(rabbit, findsOneWidget);
     final initial = tester.getRect(highlight);
@@ -1144,8 +1240,12 @@ void main() {
       final sprite = tester.widget<Image>(
         find.descendant(of: racer(target), matching: find.byType(Image)),
       );
+      final provider = switch (sprite.image) {
+        ResizeImage(:final imageProvider) => imageProvider,
+        final other => other,
+      };
       expect(
-        (sprite.image as AssetImage).keyName,
+        (provider as AssetImage).keyName,
         'packages/ackwrap_ui/assets/dashboard/access-race.webp',
       );
       expect(
@@ -2404,10 +2504,13 @@ void main() {
         find.byKey(const ValueKey('desktop-nav-sshHosts')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('desktop-nav-ackTier')),
-        findsOneWidget,
-      );
+      for (final name in ['ackTier', 'aiWorkbench']) {
+        final row = find.byKey(ValueKey('desktop-nav-$name'));
+        expect(
+          find.descendant(of: row, matching: find.text('Beta')),
+          findsOneWidget,
+        );
+      }
       final logs = find.descendant(of: drawer, matching: find.byTooltip('日志'));
       await tester.ensureVisible(logs);
       await tester.tap(logs);

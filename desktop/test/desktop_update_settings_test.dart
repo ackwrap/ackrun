@@ -394,6 +394,76 @@ void main() {
       expect(replacement.writes, isEmpty);
     },
   );
+
+  testWidgets('maps English backend status notes and install log milestones', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    await _open(tester, fixture);
+    final cases = <(String, bool, String)>[
+      (
+        'Version comparison is unavailable for development builds',
+        false,
+        strings.currentlyBuildingBeingDevelopedAndVersion,
+      ),
+      (
+        'You are running the latest version',
+        false,
+        strings.currentVersionLatest,
+      ),
+      (
+        'No update package is available for this platform or architecture',
+        true,
+        strings.currentSystemOrArchitectureHasNot,
+      ),
+      (
+        'Automatic installation requires opkg',
+        true,
+        strings.okgNotFoundCannotAutomaticallyInstall,
+      ),
+      (
+        'The latest release has no OpenWrt IPK for this architecture',
+        true,
+        strings.openwrtIpkOfLatestVersionMissing,
+      ),
+      (
+        'The update requires a valid SHA-256 checksum',
+        true,
+        strings.latestPackageLacksValidSha256,
+      ),
+      (
+        'The update package has an invalid size or download URL',
+        true,
+        strings.sizeOrDownloadAddressOfLatest,
+      ),
+      (
+        'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases',
+        true,
+        '移动端不支持自动更新，请从 GitHub Releases 安装最新安装包',
+      ),
+    ];
+    for (final (wire, available, expected) in cases) {
+      fixture.release
+        ..['update_available'] = available
+        ..['can_install'] = false
+        ..['message'] = wire
+        ..['install_log'] =
+            '[2026-11-25T14:30:00+0000] Start checking for updates\n'
+            '[2026-11-25T14:30:03+0000] Android system installer opened\n'
+            '[2026-11-25T14:30:05+0000] Installation failed with exit code: 2';
+      await _tap(tester, _check);
+      expect(find.text(expected), findsOneWidget);
+    }
+    expect(find.textContaining('Start checking for updates'), findsOneWidget);
+    expect(
+      find.textContaining('Android system installer opened'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Installation failed with exit code: 2'),
+      findsOneWidget,
+    );
+  });
 }
 
 Finder _key(String key) => find.byKey(ValueKey(key));

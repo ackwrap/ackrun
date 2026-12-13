@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:acktier_app/acktier.dart' as tier;
@@ -10,6 +11,7 @@ part 'acktier_local_models.dart';
 part 'acktier_node_backend.dart';
 part 'acktier_policy_api.dart';
 part 'acktier_policy_models.dart';
+part 'acktier_trusted_api.dart';
 
 enum AckTierState {
   running,

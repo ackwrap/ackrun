@@ -96,6 +96,186 @@ class _SubscriptionRow extends StatelessWidget {
     Wrap(spacing: 8, runSpacing: 8, children: _actions()),
   ];
 
+  String get _mobileSubtitle {
+    if (item.isManual) return strings.localImport;
+    final entry = item;
+    if (entry is LibrarySubscription) {
+      final usage = _subscriptionUsage(entry);
+      if (usage != '--') return usage;
+      return _scheduleLabel(entry.options);
+    }
+    return _displayTime(item.lastSync);
+  }
+
+  Color _mobileStatusColor(AckwrapTokens t) => switch (item.syncStatus) {
+    _ when item.isManual => t.secondary,
+    'syncing' => t.accent,
+    _ when awaitingSync => t.accent,
+    'failed' => t.error,
+    'updated' => t.success,
+    _ => t.secondary,
+  };
+
+  Widget _mobileNodeCount(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final interactive = onViewNodes != null;
+    final tooltip = item.isManual
+        ? strings.viewLocalNodes
+        : strings.viewThisSubscriptionNode;
+    Widget pill = Semantics(
+      button: interactive,
+      enabled: interactive,
+      label: '$tooltip (${item.nodeCount})',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onViewNodes,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: interactive
+                  ? t.buttonFill
+                  : t.buttonFill.withValues(alpha: .55),
+              shape: StadiumBorder(
+                side: BorderSide(color: interactive ? t.border : t.line),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              child: Text(
+                '${item.nodeCount}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                  color: interactive ? t.accent : t.secondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (interactive) {
+      pill = Tooltip(message: tooltip, child: pill);
+    }
+    return pill;
+  }
+
+  List<Widget> mobileCells(BuildContext context, AckwrapMobileRowScope scope) =>
+      [
+        AckwrapMobileTitleCell(
+          title: _name,
+          badge: item.isManual ? AckwrapMobilePill(strings.local) : null,
+          subtitle: _mobileSubtitle,
+        ),
+        _mobileNodeCount(context),
+        Text(
+          _status,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: _mobileStatusColor(AckwrapTokens.of(context)),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AckwrapMobileIconBtn(
+              icon: Icons.sync_rounded,
+              label: item.isManual
+                  ? strings.localNodeSourceDoesNotNeed
+                  : strings.syncSubscriptions,
+              width: 26,
+              onPressed: onSync,
+            ),
+            AckwrapMobileChevron(
+              expanded: scope.expanded,
+              onTap: scope.toggleExpanded,
+              label: strings.details,
+              width: 26,
+            ),
+          ],
+        ),
+      ];
+
+  Widget mobileDrawer() {
+    final entry = item;
+    final details = entry is LibrarySubscription ? entry : null;
+    return AckwrapMobileDetailDrawer(
+      items: [
+        AckwrapMobileDetailItem(
+          strings.flowUse,
+          Text(
+            item.isManual || details == null
+                ? '--'
+                : _subscriptionUsage(details),
+          ),
+        ),
+        AckwrapMobileDetailItem(
+          strings.due3,
+          Text(_displayTime(item.isManual ? null : details?.expiresAt)),
+        ),
+        AckwrapMobileDetailItem(
+          strings.lastSync,
+          Text(_displayTime(item.isManual ? null : item.lastSync)),
+        ),
+        AckwrapMobileDetailItem(
+          strings.synchronizationCycle,
+          Text(
+            item.isManual
+                ? strings.local
+                : details == null
+                ? '--'
+                : _scheduleLabel(details.options),
+          ),
+        ),
+        AckwrapMobileDetailItem(
+          strings.subscriptionLinks,
+          Text(item.isManual ? strings.localImport : strings.hidden),
+        ),
+      ],
+      actions: [
+        if (onViewNodes != null)
+          AckwrapActionButton(
+            label: item.isManual
+                ? strings.viewLocalNodes
+                : strings.viewThisSubscriptionNode,
+            icon: Icons.list_rounded,
+            size: AckwrapButtonSize.table,
+            onPressed: onViewNodes,
+          ),
+        AckwrapActionButton(
+          label: strings.edit,
+          icon: Icons.edit_outlined,
+          size: AckwrapButtonSize.table,
+          onPressed: onEdit,
+        ),
+        AckwrapActionButton(
+          label: strings.syncSubscriptions,
+          icon: Icons.sync_rounded,
+          size: AckwrapButtonSize.table,
+          onPressed: onSync,
+        ),
+        AckwrapActionButton(
+          label: item.isManual ? strings.emptyLocalNodes : strings.delete,
+          icon: Icons.delete_outline_rounded,
+          size: AckwrapButtonSize.table,
+          variant: AckwrapButtonVariant.dangerAction,
+          onPressed: onDelete,
+        ),
+      ],
+    );
+  }
+
   List<Widget> _actions() => [
     for (final (label, icon, callback) in [
       (

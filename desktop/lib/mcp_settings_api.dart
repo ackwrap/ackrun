@@ -23,12 +23,44 @@ enum McpService {
       value == path || (this == ackrun && value == '/mcp/');
 }
 
+enum McpAccessMode {
+  readOnly('read_only'),
+  control('control'),
+  full('full');
+
+  const McpAccessMode(this.wire);
+  final String wire;
+
+  static McpAccessMode? parse(Object? wire) => switch (wire) {
+    null || '' => readOnly,
+    final String s => values.where((m) => m.wire == s).firstOrNull,
+    _ => null,
+  };
+}
+
+enum McpToolProfile {
+  compact('compact'),
+  full('full');
+
+  const McpToolProfile(this.wire);
+  final String wire;
+
+  static McpToolProfile? parse(Object? wire) => switch (wire) {
+    null || '' => compact,
+    final String s => values.where((p) => p.wire == s).firstOrNull,
+    _ => null,
+  };
+}
+
 typedef SshMcpLocal = ({bool enabled, String name});
 
 typedef McpSettings = ({
   bool enabled,
   bool tokenConfigured,
   String endpointPath,
+  bool policyReported,
+  McpAccessMode accessMode,
+  McpToolProfile toolProfile,
   SshMcpLocal? local,
 });
 
@@ -56,11 +88,17 @@ extension McpSettingsApi on DesktopSettingsApi {
     required bool enabled,
     required bool generateToken,
     McpService service = McpService.ackrun,
+    McpAccessMode? accessMode,
+    McpToolProfile? toolProfile,
     SshMcpLocal? local,
   }) async {
     if (local != null &&
         (service != McpService.ssh ||
             normalizeSshMcpLocalName(local.name) != local.name)) {
+      throw DesktopSettingsApi._invalid;
+    }
+    if ((accessMode != null || toolProfile != null) &&
+        service != McpService.ackrun) {
       throw DesktopSettingsApi._invalid;
     }
     final result = _parse(
@@ -70,6 +108,8 @@ extension McpSettingsApi on DesktopSettingsApi {
         body: {
           'enabled': enabled,
           'generate_token': generateToken,
+          if (accessMode != null) 'access_mode': accessMode.wire,
+          if (toolProfile != null) 'tool_profile': toolProfile.wire,
           if (local != null) ...{
             'local_enabled': local.enabled,
             'local_name': local.name,
@@ -79,6 +119,8 @@ extension McpSettingsApi on DesktopSettingsApi {
       service,
     );
     if (result.settings.enabled != enabled ||
+        (accessMode != null && result.settings.accessMode != accessMode) ||
+        (toolProfile != null && result.settings.toolProfile != toolProfile) ||
         (local != null && result.settings.local != local) ||
         (result.issuedToken != null) != generateToken) {
       throw DesktopSettingsApi._invalid;
@@ -87,17 +129,26 @@ extension McpSettingsApi on DesktopSettingsApi {
   }
 
   static McpSettingsWrite _parse(Object? data, McpService service) {
-    if (data case {
-      'enabled': final bool enabled,
-      'token_configured': final bool configured,
-      'endpoint_path': final String path,
-    } when (!enabled || configured) && service.acceptsPath(path)) {
+    if (data
+        case {
+          'enabled': final bool enabled,
+          'token_configured': final bool configured,
+          'endpoint_path': final String path,
+        }
+        when (!enabled || configured) && service.acceptsPath(path)) {
+      final accessMode = McpAccessMode.parse(data['access_mode']);
+      final toolProfile = McpToolProfile.parse(data['tool_profile']);
+      if (accessMode == null || toolProfile == null) {
+        throw DesktopSettingsApi._invalid;
+      }
       SshMcpLocal? local;
       if (service == McpService.ssh) {
-        if (data case {
-          'local_enabled': final bool useLocal,
-          'local_name': final String name,
-        } when normalizeSshMcpLocalName(name) == name) {
+        if (data
+            case {
+              'local_enabled': final bool useLocal,
+              'local_name': final String name,
+            }
+            when normalizeSshMcpLocalName(name) == name) {
           local = (enabled: useLocal, name: name);
         } else {
           throw DesktopSettingsApi._invalid;
@@ -108,6 +159,13 @@ extension McpSettingsApi on DesktopSettingsApi {
         enabled: enabled,
         tokenConfigured: configured,
         endpointPath: path,
+        policyReported:
+            data['access_mode'] != null &&
+            data['access_mode'] != '' &&
+            data['tool_profile'] != null &&
+            data['tool_profile'] != '',
+        accessMode: accessMode,
+        toolProfile: toolProfile,
         local: local,
       );
       if (raw == null || raw == '') return McpSettingsWrite._(settings, null);

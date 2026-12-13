@@ -48,16 +48,30 @@ class AckwrapCountryFlag extends StatelessWidget {
     final code = countryCode.toUpperCase();
     if (!supports(code)) return const SizedBox.shrink();
     double alignment(int index) => (code.codeUnitAt(index) - 65) * 2 / 25 - 1;
-    // The 26×26 atlas is indexed by the ASCII country-code letters.
-    return Image.asset(
-      'assets/flags/regions.png',
-      package: 'ackwrap_ui',
+    // The 26×26 atlas shares one cached image across all sizes instead of
+    // decoding separate scaled copies for 16/20/24 px callers.
+    const atlas = AssetImage('assets/flags/regions.png', package: 'ackwrap_ui');
+    final sheet = size * 26;
+    return SizedBox(
       width: size,
       height: size,
-      scale: 36 / size,
-      fit: BoxFit.none,
-      alignment: Alignment(alignment(0), alignment(1)),
-      excludeFromSemantics: true,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment(alignment(0), alignment(1)),
+          minWidth: sheet,
+          maxWidth: sheet,
+          minHeight: sheet,
+          maxHeight: sheet,
+          child: Image(
+            image: atlas,
+            width: sheet,
+            height: sheet,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.medium,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ),
     );
   }
 }

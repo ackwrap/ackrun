@@ -3,6 +3,7 @@ import { translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
+  Clock3,
   LockKeyhole,
   MoreHorizontal,
   Play,
@@ -13,6 +14,12 @@ import {
 } from "lucide-vue-next";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import { api } from "@/services/api";
+import {
+  connectNativeMobileVpn,
+  disconnectNativeMobileVpn,
+  getNativeMobileVpnSnapshot,
+  useNativeMobileVpn,
+} from "@/services/mobileBridge";
 import type {
   ConfigStatus,
   RuntimeResponse,
@@ -36,6 +43,9 @@ import { vSpotlight } from "@/directives/spotlight";
 const runtime = ref<RuntimeResponse | null>(null);
 const configStatus = ref<ConfigStatus | null>(null);
 const usageSummary = ref<InstanceType<typeof ControlUsageSummary> | null>(null);
+const restartSchedule = ref<InstanceType<typeof ControlRestartSchedule> | null>(
+  null,
+);
 const inboundMode = ref("");
 const proxyMode = ref("");
 const loading = ref(false);
@@ -68,10 +78,14 @@ const labels: Record<RuntimeStatus, string> = {
   no_config: translate("无配置"),
 };
 const isRunning = computed(() => runtime.value?.status === "running");
+const stopping = computed(
+  () =>
+    runtimeAction.value?.key === "stop" || runtime.value?.status === "stopping",
+);
 const chaseProgressLabel = computed(() => {
   const pending = runtimeAction.value;
-  if (pending && pending.key !== "stop" && pending.key !== "generate")
-    return pending.label;
+  if (stopping.value) return labels.stopping;
+  if (pending && pending.key !== "generate") return pending.label;
   if (runtime.value?.status === "starting") return labels.starting;
   return loading.value && !runtime.value ? translate("读取中") : "";
 });
@@ -93,6 +107,53 @@ const busy = computed(
 const configReady = computed(
   () => !!runtime.value && configStatus.value?.has_config === true,
 );
+const nativeVpn = useNativeMobileVpn();
+const isNativeMobile = nativeVpn.isNative;
+const nativeVpnBusy = computed(
+  () =>
+    isNativeMobile && (!nativeVpn.state.ready || nativeVpn.state.connecting),
+);
+const mobileMixedHint = translate(
+  "移动端系统 VPN 需要 TUN 或 TUN + Mixed 模式",
+);
+
+function isModeOptionDisabled(kind: "inbound" | "proxy", value: string) {
+  return isNativeMobile && kind === "inbound" && value === "mixed";
+}
+
+async function startCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
+    if (!vpn?.connected) {
+      await connectNativeMobileVpn();
+      return;
+    }
+  }
+  await api.startCore();
+}
+
+async function stopCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
+    if (vpn?.connected) {
+      await disconnectNativeMobileVpn();
+      return;
+    }
+  }
+  await api.stopCore();
+}
+
+async function restartCoreWithNativeVpn() {
+  if (isNativeMobile) {
+    const vpn = getNativeMobileVpnSnapshot() ?? nativeVpn.state;
+    if (!vpn?.connected) {
+      await connectNativeMobileVpn();
+      return;
+    }
+  }
+  await api.restartCore();
+}
+
 const coreCommands = computed(
   () =>
     [
@@ -101,22 +162,25 @@ const coreCommands = computed(
             key: "stop" as const,
             label: translate("停止核心"),
             icon: Square,
-            run: api.stopCore,
-            disabled: busy.value,
+            run: stopCoreWithNativeVpn,
+            disabled: busy.value || nativeVpnBusy.value,
           }
         : {
             key: "start" as const,
             label: translate("启动核心"),
             icon: Play,
-            run: api.startCore,
-            disabled: busy.value || !configReady.value,
+            run: startCoreWithNativeVpn,
+            disabled:
+              busy.value ||
+              nativeVpnBusy.value ||
+              (!isNativeMobile && !configReady.value),
           },
       {
         key: "restart",
         label: translate("重启核心"),
         icon: RotateCcw,
-        run: api.restartCore,
-        disabled: busy.value || !isRunning.value,
+        run: restartCoreWithNativeVpn,
+        disabled: busy.value || nativeVpnBusy.value || !isRunning.value,
       },
       {
         key: "reload",
@@ -127,6 +191,13 @@ const coreCommands = computed(
       },
     ] as const,
 );
+const primaryCoreCommands = computed(() =>
+  coreCommands.value.filter((item) => item.key !== "stop"),
+);
+const overflowCoreCommands = computed(() => [
+  ...primaryCoreCommands.value,
+  ...coreCommands.value.filter((item) => item.key === "stop"),
+]);
 const modeGroups = [
   {
     key: "proxy",
@@ -198,13 +269,19 @@ async function action(
   fn: () => Promise<unknown>,
   label: string,
 ) {
-  if (busy.value) return;
+  if (
+    busy.value ||
+    ((key === "start" || key === "stop" || key === "restart") &&
+      nativeVpnBusy.value)
+  )
+    return;
   runtimeAction.value = { key, label };
   try {
     await fn();
-    notify(translate("{0}成功", label));
+    if (!cancelled) notify(translate("{0}成功", label));
   } catch (error: any) {
-    notify(translate("{0}失败: {1}", label, error.message), "error");
+    if (!cancelled)
+      notify(translate("{0}失败: {1}", label, error.message), "error");
   } finally {
     await refresh();
     runtimeAction.value = null;
@@ -226,6 +303,10 @@ async function changeMode(
     .forEach((input) => {
       input.checked = input.value === currentMode.value;
     });
+  if (isModeOptionDisabled(kind, mode)) {
+    notify(mobileMixedHint, "info");
+    return;
+  }
   if (isRunning.value || busy.value || !configReady.value) return;
   modeChanging.value = true;
   try {
@@ -278,8 +359,9 @@ onBeforeUnmount(() => {
         :aria-label="translate('刷新控制面板')"
         :title="translate('刷新控制面板')"
         @click="refresh"
-        ><RefreshCw :size="14" aria-hidden="true"
-      /></Button>
+      >
+        <template #icon><RefreshCw :size="14" aria-hidden="true" /></template>
+      </Button>
     </Teleport>
     <div
       v-if="loadError"
@@ -306,19 +388,21 @@ onBeforeUnmount(() => {
           <h2 class="font-semibold">sing-box</h2>
           <span
             role="status"
-            :data-running="isRunning"
+            :data-running="isRunning && !stopping"
             class="text-sm"
             :class="
-              isRunning
+              isRunning && !stopping
                 ? 'text-[var(--color-success)]'
                 : 'text-[var(--text-secondary)]'
             "
             >{{
-              runtime
-                ? labels[runtime.status] || runtime.status
-                : loading
-                  ? translate("读取中")
-                  : translate("状态未知")
+              stopping
+                ? labels.stopping
+                : runtime
+                  ? labels[runtime.status] || runtime.status
+                  : loading
+                    ? translate("读取中")
+                    : translate("状态未知")
             }}</span
           >
           <span
@@ -326,25 +410,25 @@ onBeforeUnmount(() => {
             class="text-xs text-[var(--text-tertiary)]"
             >{{ runtime.version }}</span
           >
-          <ControlRestartSchedule @notify="notify" />
+          <ControlRestartSchedule ref="restartSchedule" @notify="notify" />
         </div>
         <div
-          class="aw-core-action-cluster flex flex-wrap items-center justify-end gap-2"
+          class="aw-core-action-cluster relative flex flex-wrap items-center justify-end gap-2"
         >
           <Button
-            v-for="command in coreCommands.filter(
-              (item) => item.key !== 'stop',
-            )"
+            v-for="command in primaryCoreCommands"
             :key="command.key"
-            class="aw-core-command"
+            class="aw-core-command aw-core-inline-command"
             :variant="command.key === 'start' ? 'primary' : 'secondary'"
             :disabled="command.disabled"
             :loading="runtimeAction?.key === command.key"
             @click="action(command.key, command.run, command.label)"
-            ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-              command.label
-            }}</Button
           >
+            <template #icon>
+              <component :is="command.icon" :size="14" aria-hidden="true" />
+            </template>
+            {{ command.label }}
+          </Button>
           <Button
             class="aw-core-command w-8 shrink-0 !px-0"
             :aria-expanded="actionsOpen"
@@ -361,7 +445,7 @@ onBeforeUnmount(() => {
             class="aw-core-overflow gap-2 [&>button]:shrink-0"
             :class="
               actionsOpen
-                ? 'absolute right-0 top-full z-20 mt-2 flex w-max max-w-full flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
+                ? 'absolute right-0 top-full z-20 mt-2 flex w-max flex-col items-stretch rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-card)] [&>button]:justify-start'
                 : 'hidden'
             "
             :inert="!actionsOpen"
@@ -370,19 +454,31 @@ onBeforeUnmount(() => {
             @click="chooseAction"
           >
             <Button
-              v-for="command in coreCommands.filter(
-                (item) => item.key === 'stop',
-              )"
-              :key="command.key"
-              data-stop="true"
+              v-for="command in overflowCoreCommands"
+              :key="`overflow-${command.key}`"
+              :class="{ 'aw-core-overflow-primary': command.key !== 'stop' }"
+              :data-primary="command.key === 'start' || undefined"
+              :data-stop="command.key === 'stop' || undefined"
               variant="secondary"
               :disabled="command.disabled"
               :loading="runtimeAction?.key === command.key"
               @click="action(command.key, command.run, command.label)"
-              ><component :is="command.icon" :size="14" aria-hidden="true" />{{
-                command.label
-              }}</Button
             >
+              <template #icon>
+                <component :is="command.icon" :size="14" aria-hidden="true" />
+              </template>
+              {{ command.label }}
+            </Button>
+            <Button
+              class="aw-core-overflow-primary"
+              variant="secondary"
+              @click="restartSchedule?.show()"
+            >
+              <template #icon>
+                <Clock3 :size="14" aria-hidden="true" />
+              </template>
+              {{ translate("定时重启") }}
+            </Button>
             <ControlUpdateDialog
               :disabled="busy && !appUpdating"
               @notify="notify"
@@ -463,12 +559,24 @@ onBeforeUnmount(() => {
                   ? 'bg-[var(--button-primary-bg)] text-[var(--button-primary-text)]'
                   : 'text-[var(--text-secondary)]'
               "
+              :title="
+                isModeOptionDisabled(group.key, value)
+                  ? mobileMixedHint
+                  : undefined
+              "
+              @click="
+                isModeOptionDisabled(group.key, value) &&
+                !isRunning &&
+                !busy &&
+                notify(mobileMixedHint, 'info')
+              "
             >
               <input
                 type="radio"
                 :name="group.key"
                 :value="value"
                 class="sr-only"
+                :disabled="isModeOptionDisabled(group.key, value)"
                 :checked="
                   (group.key === 'proxy' ? proxyMode : inboundMode) === value
                 "

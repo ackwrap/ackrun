@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,6 +19,7 @@ import (
 )
 
 func TestSSHHostShareRoundTripAndRejectsWrongPassword(t *testing.T) {
+	t.Parallel()
 	svc, db := newSSHHostShareTestService(t)
 	credential, err := svc.CreateCredential(model.SSHCredentialRequest{
 		Name: "shared credential", AuthType: "password", Secret: "credential-secret-value",
@@ -94,6 +94,7 @@ func TestSSHHostShareRoundTripAndRejectsWrongPassword(t *testing.T) {
 }
 
 func TestSSHHostSharePrivateKeyAndNodeExposureConversion(t *testing.T) {
+	t.Parallel()
 	svc, db := newSSHHostShareTestService(t)
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -185,6 +186,7 @@ func TestSSHHostShareValidatesPasswordAndImportedPayload(t *testing.T) {
 }
 
 func TestSSHHostBatchShareDeduplicatesCredentialsAndImportsAtomically(t *testing.T) {
+	t.Parallel()
 	svc, db := newSSHHostShareTestService(t)
 	sharedCredential, err := svc.CreateCredential(model.SSHCredentialRequest{
 		Name: "batch shared credential", AuthType: "password", Secret: "batch-shared-secret",
@@ -311,7 +313,7 @@ func TestSSHHostBatchShareRejectsInvalidReferences(t *testing.T) {
 func newSSHHostShareTestService(t *testing.T) (*SSHHostService, *store.Store) {
 	t.Helper()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

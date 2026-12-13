@@ -377,7 +377,7 @@ function memberCardData(name: string) {
 
 .aw-health-dot.aw-latency-mid,
 .aw-health-segment.aw-latency-mid {
-  background: var(--latency-mid-text);
+  background: var(--latency-mid-indicator);
 }
 
 .aw-health-dot.aw-latency-bad,

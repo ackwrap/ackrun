@@ -3,6 +3,10 @@ import type {
   LanguageSettings,
   RuntimeResponse,
   RuntimeNetworkStatus,
+  NetworkCheckupResponse,
+  TrafficInsightsDimension,
+  TrafficInsightsDirection,
+  TrafficInsightsResponse,
   ControlSummary,
   ConfigStatus,
   ConfigFileItem,
@@ -109,11 +113,9 @@ export async function requestResponse(
     ...options,
   });
   if (!res.ok) {
-    const payload = (await res
-      .json()
-      .catch(() => ({
-        error: { code: "UNKNOWN", message: res.statusText },
-      }))) as ApiError;
+    const payload = (await res.json().catch(() => ({
+      error: { code: "UNKNOWN", message: res.statusText },
+    }))) as ApiError;
     throw new ApiRequestError(
       payload.error?.message || `API Error: ${res.status}`,
       payload.error?.code || "UNKNOWN",
@@ -134,13 +136,42 @@ export const api = {
     }),
   getRuntime: () => request<RuntimeResponse>("/runtime"),
   getRuntimeNetwork: () => request<RuntimeNetworkStatus>("/runtime/network"),
+  runNetworkCheckup: (signal?: AbortSignal) =>
+    request<NetworkCheckupResponse>("/runtime/network-checkup", {
+      method: "POST",
+      signal,
+    }),
   getControlSummary: (signal?: AbortSignal) =>
     request<ControlSummary>("/runtime/summary", { signal }),
+  getTrafficInsights: (
+    params?: {
+      dimension?: TrafficInsightsDimension;
+      direction?: TrafficInsightsDirection;
+      search?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.dimension) query.set("dimension", params.dimension);
+    if (params?.direction) query.set("direction", params.direction);
+    if (params?.search) query.set("search", params.search);
+    if (params?.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString();
+    return request<TrafficInsightsResponse>(
+      `/runtime/traffic-insights${suffix ? `?${suffix}` : ""}`,
+      { signal },
+    );
+  },
+  resetTrafficInsights: () =>
+    request<ActionResponse>("/runtime/traffic-insights", { method: "DELETE" }),
 
   getConfigStatus: (validate = true) =>
     request<ConfigStatus>(`/config/status${validate ? "" : "?validate=false"}`),
   getConfigFiles: (validate = true) =>
-    request<ConfigFileItem[]>(`/config/files${validate ? "" : "?validate=false"}`),
+    request<ConfigFileItem[]>(
+      `/config/files${validate ? "" : "?validate=false"}`,
+    ),
   getConfigBackups: () => request<ConfigBackup[]>("/config/backups"),
   setActiveConfig: (fileName: string) =>
     request<ConfigStatus>("/config/active", {
@@ -369,10 +400,10 @@ export const api = {
       `/nodes/${encodeURIComponent(uid)}/traceroute/${encodeURIComponent(traceID)}`,
       { method: "DELETE" },
     ),
-  addNodeEmoji: (uids: string[]) =>
+  addNodeEmoji: (ids: number[]) =>
     request<NodeBatchResult>("/nodes/add-emoji", {
       method: "POST",
-      body: JSON.stringify({ uids }),
+      body: JSON.stringify({ ids }),
     }),
   inferNodeFlag: (body: NodeFlagRequest) =>
     request<NodeFlagResponse>("/nodes/flag", {
@@ -389,20 +420,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  batchDeleteNodes: (uids: string[]) =>
+  batchDeleteNodes: (ids: number[]) =>
     request<NodeBatchResult>("/nodes/batch-delete", {
       method: "POST",
-      body: JSON.stringify({ uids }),
+      body: JSON.stringify({ ids }),
     }),
-  setNodeEnabled: (uid: string, value: boolean) =>
+  setNodeEnabled: (uid: string, id: number, value: boolean) =>
     request<ActionResponse>(`/nodes/${encodeURIComponent(uid)}/enabled`, {
       method: "PUT",
-      body: JSON.stringify({ value }),
+      body: JSON.stringify({ id, value }),
     }),
-  setNodePreferred: (uid: string, value: boolean) =>
+  setNodePreferred: (uid: string, id: number, value: boolean) =>
     request<ActionResponse>(`/nodes/${encodeURIComponent(uid)}/preferred`, {
       method: "PUT",
-      body: JSON.stringify({ value }),
+      body: JSON.stringify({ id, value }),
     }),
 
   getRouteRules: () => request<RouteRule[]>("/rules"),

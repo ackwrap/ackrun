@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { ref, watch } from "vue";
 import { Check } from "lucide-vue-next";
@@ -97,16 +98,22 @@ watch(
       </button>
     </div>
     <div class="aw-mobile-table-wrap max-h-[55vh] overflow-auto">
-      <table class="aw-data-table aw-mobile-table min-w-[820px]">
+      <table
+        class="aw-data-table aw-fold-table aw-with-lead aw-with-metric min-w-[820px]"
+      >
         <thead>
           <tr>
-            <th>{{ translate("选择") }}</th>
-            <th>{{ translate("节点名称") }}</th>
+            <th class="aw-mobile-selection">{{ translate("选择") }}</th>
+            <th class="aw-mobile-name">{{ translate("节点名称") }}</th>
             <th>{{ translate("协议") }}</th>
             <th>{{ translate("订阅来源") }}</th>
-            <th>{{ translate("延迟") }}</th>
-            <th>{{ translate("状态") }}</th>
-            <th v-if="single" class="text-right">{{ translate("操作") }}</th>
+            <th class="aw-mobile-metric">{{ translate("延迟") }}</th>
+            <th :class="{ 'aw-mobile-status': !single }">
+              {{ translate("状态") }}
+            </th>
+            <th v-if="single" class="aw-mobile-status text-right">
+              {{ translate("操作") }}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -120,10 +127,11 @@ watch(
               {{ translate("没有匹配的节点") }}
             </td>
           </tr>
-          <tr
+          <CompactRow
             v-for="node in nodes"
             v-else
-            :key="node.uid"
+            :key="node.id"
+            :label="node.name"
             :data-selected="selected.includes(node.uid)"
           >
             <td class="aw-mobile-selection">
@@ -134,18 +142,27 @@ watch(
                 @change="toggle(node.uid)"
               />
             </td>
-            <td class="aw-mobile-title">
+            <td class="aw-mobile-name">
               <NodeFlagName :name="node.name" :flag="flags[node.uid]" />
+              <small class="aw-row-subtitle"
+                >{{ node.type }} ·
+                {{ node.subscription_name || node.subscription_id }}</small
+              >
             </td>
             <td :data-label="translate('协议')">{{ node.type }}</td>
             <td :data-label="translate('订阅来源')">
               {{ node.subscription_name }}
             </td>
-            <td :data-label="translate('延迟')">
+            <td class="aw-mobile-metric">
               {{ node.latency_ms || "-" }}
             </td>
-            <td :data-label="translate('状态')">{{ node.status }}</td>
-            <td v-if="single" class="aw-mobile-actions text-right">
+            <td
+              :class="{ 'aw-mobile-status': !single }"
+              :data-label="translate('状态')"
+            >
+              {{ node.status }}
+            </td>
+            <td v-if="single" class="aw-mobile-status text-right">
               <button
                 type="button"
                 class="aw-action-button"
@@ -154,7 +171,7 @@ watch(
                 <Check :size="13" />{{ translate("选择") }}
               </button>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

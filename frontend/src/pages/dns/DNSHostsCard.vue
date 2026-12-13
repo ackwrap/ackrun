@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { onMounted, ref } from "vue";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-vue-next";
@@ -200,14 +201,14 @@ onMounted(load);
       </button>
     </header>
 
-    <div class="aw-data-table-wrap aw-mobile-table-wrap mt-4">
-      <table class="aw-data-table aw-mobile-table min-w-[760px]">
+    <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
+      <table class="aw-data-table aw-fold-table min-w-[760px]">
         <thead>
           <tr>
-            <th>{{ translate("精确域名") }}</th>
+            <th class="aw-mobile-name">{{ translate("精确域名") }}</th>
             <th>{{ translate("返回地址") }}</th>
             <th>{{ translate("备注") }}</th>
-            <th>{{ translate("状态") }}</th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
             <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
@@ -222,11 +223,19 @@ onMounted(load);
               {{ translate("暂无 Hosts 静态映射") }}
             </td>
           </tr>
-          <tr v-for="item in items" v-else :key="item.id">
-            <td class="aw-mobile-title font-medium text-[var(--text-primary)]">
+          <CompactRow
+            v-for="item in items"
+            v-else
+            :key="item.id"
+            :label="item.domain"
+          >
+            <td class="aw-mobile-name font-medium text-[var(--text-primary)]">
               {{ item.domain }}
+              <small class="aw-row-subtitle">{{
+                item.addresses.join(", ")
+              }}</small>
             </td>
-            <td :data-label="translate('返回地址')" class="aw-mobile-wide">
+            <td :data-label="translate('返回地址')">
               <div class="flex max-w-[460px] flex-wrap gap-1.5">
                 <code
                   v-for="address in item.addresses"
@@ -243,7 +252,7 @@ onMounted(load);
             >
               {{ item.comment || "-" }}
             </td>
-            <td :data-label="translate('状态')">
+            <td :data-label="translate('状态')" class="aw-mobile-status">
               <button
                 class="aw-action-button"
                 :class="
@@ -273,7 +282,7 @@ onMounted(load);
                 </button>
               </div>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

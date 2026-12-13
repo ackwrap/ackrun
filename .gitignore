@@ -47,6 +47,13 @@ __pycache__/
 Thumbs.db
 
 # Data
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.password.dpapi
+key.properties
+keystore.properties
 *.tmp
 **/core-api-token
 **/.ssh-secrets-key

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import type { PolicyReview } from "@/services/acktierPolicyApi";
 
@@ -74,34 +75,64 @@ defineProps<{ review: PolicyReview; compiledLabel?: string }>();
         role="region"
         :aria-label="compiledLabel || translate('中心编译规则')"
         tabindex="0"
-        class="aw-data-table-wrap focus-ring mt-2"
+        class="aw-data-table-wrap aw-mobile-table-wrap focus-ring mt-2"
       >
-        <table class="aw-data-table min-w-[36rem]">
+        <table class="aw-data-table aw-fold-table aw-with-metric min-w-[36rem]">
           <thead>
             <tr>
-              <th scope="col">{{ translate("动作") }}</th>
-              <th scope="col">{{ translate("协议") }}</th>
-              <th scope="col">{{ translate("来源") }}</th>
+              <th scope="col" class="aw-mobile-name">
+                {{ translate("来源") }}
+              </th>
+              <th scope="col" class="aw-mobile-metric">
+                {{ translate("协议") }}
+              </th>
               <th scope="col">{{ translate("目的") }}</th>
               <th scope="col">{{ translate("端口") }}</th>
+              <th scope="col" class="aw-mobile-status">
+                {{ translate("动作") }}
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(rule, index) in review.rules" :key="index">
-              <th scope="row" class="whitespace-nowrap">
+            <CompactRow
+              v-for="(rule, index) in review.rules"
+              :key="index"
+              :label="`${translate('规则')} #${index + 1}`"
+            >
+              <td
+                :data-label="translate('来源')"
+                class="aw-mobile-name min-w-24 break-words font-mono text-xs"
+              >
+                <div class="aw-row-title-text">
+                  {{ rule.src?.join("、") || translate("任意") }}
+                </div>
+                <span class="aw-row-subtitle font-mono">
+                  → {{ rule.dst?.join("、") || translate("任意") }}:{{
+                    rule.ports
+                  }}
+                </span>
+              </td>
+              <td :data-label="translate('协议')" class="aw-mobile-metric">
+                {{ rule.proto }}
+              </td>
+              <td
+                :data-label="translate('目的')"
+                class="min-w-24 break-words font-mono text-xs"
+              >
+                {{ rule.dst?.join("、") || translate("任意") }}
+              </td>
+              <td :data-label="translate('端口')" class="font-mono text-xs">
+                {{ rule.ports }}
+              </td>
+              <td
+                :data-label="translate('动作')"
+                class="aw-mobile-status whitespace-nowrap"
+              >
                 {{
                   rule.action === "drop" ? translate("拒绝") : translate("放行")
                 }}
-              </th>
-              <td>{{ rule.proto }}</td>
-              <td class="min-w-24 break-words font-mono text-xs">
-                {{ rule.src?.join("、") || translate("任意") }}
               </td>
-              <td class="min-w-24 break-words font-mono text-xs">
-                {{ rule.dst?.join("、") || translate("任意") }}
-              </td>
-              <td class="font-mono text-xs">{{ rule.ports }}</td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

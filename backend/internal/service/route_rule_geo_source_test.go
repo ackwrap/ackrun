@@ -63,7 +63,7 @@ func geoTestIPDAT() []byte {
 
 func geoSourceTestService(t *testing.T) (*RouteRuleService, *store.Store) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

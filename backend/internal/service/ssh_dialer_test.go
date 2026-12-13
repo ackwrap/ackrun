@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSSHNodeExposureProxyConnections(t *testing.T) {
@@ -83,7 +81,7 @@ func (core sshTestCore) IsRunning() bool { return core.running }
 func setupNodeExposureSSHHost(t *testing.T, sshPort int, inboundType string, proxyPort int, coreRunning bool) (*SSHHostService, *model.SSHHost) {
 	t.Helper()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

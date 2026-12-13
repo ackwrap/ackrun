@@ -29,6 +29,14 @@ func (svc *RuntimeService) StartTrafficRecording() { svc.traffic.Start() }
 func (svc *RuntimeService) StopTrafficRecording()  { svc.traffic.Close() }
 func (svc *RuntimeService) SampleTraffic()         { svc.traffic.Sample() }
 
+func (svc *RuntimeService) GetTrafficInsights(query model.TrafficInsightsQuery) model.TrafficInsightsResponse {
+	return svc.singbox.TrafficInsights(query)
+}
+
+func (svc *RuntimeService) ResetTrafficInsights() bool {
+	return svc.singbox.ResetTrafficInsights()
+}
+
 func (svc *RuntimeService) GetSummary() (*model.ControlSummary, error) {
 	now := time.Now().In(svc.traffic.location)
 	traffic, err := svc.store.GetMonthlyTraffic(now)

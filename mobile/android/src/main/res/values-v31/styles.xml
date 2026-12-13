@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ackwrap" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ackwrap_dark_bg</item>
+        <item name="android:colorBackground">@color/ackwrap_dark_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/ackwrap_dark_bg</item>
+    </style>
+</resources>

@@ -6,13 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without the v prefix (for example, 0.1.0)"
+        description: "Release version without the v prefix"
         required: true
         type: string
+        default: "1.5.9"
       publish:
         description: "Publish all packages to GitHub Releases (main only)"
         type: boolean
         default: false
+      android:
+        description: "Include Android beta APKs (WebView and Flutter, arm64 and x86_64)"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.version }}
@@ -233,10 +238,145 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: Build Android APKs
+    if: inputs.android
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+      - name: Prepare Android toolchain
+        run: |
+          set -euo pipefail
+          ndk=28.2.13676358
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "platforms;android-36" "build-tools;36.0.0" "ndk;$ndk"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          echo 'b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06  gradle.zip' | sha256sum -c -
+          unzip -q gradle.zip
+          echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+      - name: Check mobile app
+        run: |
+          set -euo pipefail
+          cd desktop
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+          cd ../mobile
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Build and check both apps and ABIs
+        run: |
+          set -euo pipefail
+          gradle -p mobile/android --no-daemon --console=plain assembleRelease \
+            "-PackwrapVersion=$VERSION" "-PackwrapVersionCode=$GITHUB_RUN_NUMBER"
+          mkdir unsigned
+          for app in WebView Flutter; do
+            root=mobile/android/build
+            package=org.ackwrap.mobile
+            if [[ "$app" == Flutter ]]; then
+              root=mobile/build/app
+              package+=.flutter
+            fi
+            for abi in arm64-v8a x86_64; do
+              apk="$root/outputs/apk/release/Ackwrap-$app-$abi-release-unsigned.apk"
+              badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+              grep -Fq "package: name='$package'" <<< "$badging"
+              grep -Fq "versionName='$VERSION'" <<< "$badging"
+              grep -Fxq "application-label:'Ackwrap'" <<< "$badging"
+              grep -Fxq "native-code: '$abi'" <<< "$badging"
+              manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+              grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
+              unzip -tq "$apk" "lib/$abi/libackwrap.so"
+              cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}_beta.apk"
+            done
+          done
+      - name: Check native library compression
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          for path in Path("unsigned").glob("*.apk"):
+              with ZipFile(path) as apk:
+                  for entry in apk.infolist():
+                      if entry.filename.endswith(".so") and entry.compress_type != ZIP_DEFLATED:
+                          raise SystemExit(f"{path}: uncompressed {entry.filename}")
+      - name: Sign test APKs with a disposable key
+        if: ${{ !inputs.publish }}
+        run: bash packaging/sign-android.sh test
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: android-${{ inputs.publish && 'unsigned' || 'test' }}-${{ inputs.version }}
+          path: ${{ inputs.publish && 'unsigned' || 'dist' }}/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  android_sign:
+    name: Sign Android release APKs
+    if: inputs.android && inputs.publish && github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/sign-android.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: android-unsigned-${{ inputs.version }}
+          path: unsigned
+      - name: Prepare Android signing tools
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" || ! -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+      - name: Sign and verify APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash packaging/sign-android.sh release
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ackwrap-${{ inputs.version }}-android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: [openwrt, desktop]
+    needs: [openwrt, desktop, android_sign]
+    # The optional signing job is skipped for ordinary desktop/OpenWrt releases.
+    if: >-
+      !cancelled() && inputs.publish && github.ref == 'refs/heads/main' &&
+      needs.openwrt.result == 'success' && needs.desktop.result == 'success' &&
+      (!inputs.android || needs.android_sign.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -257,6 +397,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          ANDROID: ${{ inputs.android }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"
@@ -276,6 +417,9 @@ jobs:
             "dist/ackwrap_${VERSION}_macos_amd64.pkg"
             "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
+          if [[ "$ANDROID" == true ]]; then
+            assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk)
+          fi
           for asset in "${assets[@]}"; do
             [[ -s "$asset" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }
           done

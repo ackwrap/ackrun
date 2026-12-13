@@ -14,6 +14,17 @@ String _sftpDownloadName(String remote) {
   return reserved.hasMatch(name.split('.').first.trimRight()) ? '_$name' : name;
 }
 
+Future<Uint8List> _downloadSftpBytes(
+  SshSftpApi api,
+  SshSftpEntry entry,
+  bool Function() active,
+) async {
+  final buffer = BytesBuilder(copy: false);
+  await api.download(entry, _SftpBytesDownloadWriter(buffer, active));
+  if (!active()) throw ApiException(strings.downloadCancelled);
+  return buffer.takeBytes();
+}
+
 Future<int> _downloadSftpFile(
   SshSftpApi api,
   SshSftpEntry entry,
@@ -68,6 +79,24 @@ class _SftpDownloadWriter implements StreamConsumer<List<int>> {
     await for (final chunk in stream) {
       if (!active()) throw ApiException(strings.downloadCancelled);
       await file.writeFrom(chunk);
+    }
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+class _SftpBytesDownloadWriter implements StreamConsumer<List<int>> {
+  const _SftpBytesDownloadWriter(this.buffer, this.active);
+
+  final BytesBuilder buffer;
+  final bool Function() active;
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final chunk in stream) {
+      if (!active()) throw ApiException(strings.downloadCancelled);
+      buffer.add(chunk);
     }
   }
 

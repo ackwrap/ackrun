@@ -121,6 +121,7 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final notice = _notice;
     return _SettingsCard(
       key: const ValueKey('update-preferences-card'),
@@ -205,7 +206,9 @@ class _UpdatePreferencesState extends State<_UpdatePreferences>
                     ),
                     Expanded(
                       child: Text(
-                        strings.versionsCheckToAccessGithubApi,
+                        mobile
+                            ? strings.appUpdateProxyNoteMobile
+                            : strings.versionsCheckToAccessGithubApi,
                         style: _settingCaption(context, color: t.success),
                       ),
                     ),

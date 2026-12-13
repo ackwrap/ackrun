@@ -155,6 +155,11 @@ func (p *Paths) ActiveConfigPath() (string, bool, error) {
 	return configs[0], true, nil
 }
 
+func (p *Paths) HasActiveConfigFile() bool {
+	_, ok, err := p.ActiveConfigPath()
+	return err == nil && ok
+}
+
 func (p *Paths) ActiveConfigMarkerPath() string {
 	return filepath.Join(p.ConfigDir, activeConfigMarkerName)
 }

@@ -2,6 +2,7 @@ import type {
   AckTierBridge,
   ClientCapabilities,
   ConfigValues,
+  DecentralizedStatus,
   DnsResult,
   Locale,
   NetCheckResult,
@@ -10,6 +11,8 @@ import type {
   TransportListeners,
 } from "@acktier-openwrt/client.js";
 import { automaticListenAddress } from "@acktier-openwrt/client.js";
+import { advancedApi } from "./advancedApi";
+import type { AckTierDecentralizedStatus } from "./advancedTypes";
 import { ApiRequestError, request } from "./api";
 import { translate } from "./i18n";
 import {
@@ -23,6 +26,24 @@ export {
   normalizeAckTierPreferencesPayload,
   type AckTierRelayMode,
 };
+
+export function toDecentralizedStatus(
+  status?: AckTierDecentralizedStatus | null,
+): DecentralizedStatus {
+  return {
+    enabled: Boolean(status?.enabled),
+    isAdmin: Boolean(status?.isAdmin),
+    networkId: status?.networkId ?? "",
+    policyVersion: status?.policyVersion ?? 0,
+    pendingApproval: Boolean(status?.pendingApproval),
+    pendingJoins: (status?.pendingJoins ?? []).map((item) => ({
+      nodeKey: item.nodeKey,
+      hostname: item.hostname ?? "",
+      requestedAt: item.requestedAt ?? "",
+    })),
+    relays: status?.relays ?? [],
+  };
+}
 
 export interface AckTierPreferences {
   server_url: string;
@@ -67,6 +88,7 @@ export interface AckTierWorkbenchHooks {
   restart?: AckTierBridge["restart"];
   saveTrust?: AckTierBridge["saveTrust"];
   onStatusChange?: () => void | Promise<void>;
+  onDecentralizedChange?: (status: AckTierDecentralizedStatus | null) => void;
 }
 
 export function ackTierWorkbenchBridge(
@@ -74,6 +96,48 @@ export function ackTierWorkbenchBridge(
   capabilities: ClientCapabilities,
   hooks: AckTierWorkbenchHooks = {},
 ): AckTierBridge {
+  const toError = (cause: unknown) => ({
+    error: cause instanceof Error ? cause.message : translate("请求失败"),
+  });
+
+  async function runP2PStart(
+    execute: (replaceExisting: boolean) => Promise<AckTierDecentralizedStatus>,
+  ): Promise<DecentralizedStatus | { error: string }> {
+    const apply = async (res: AckTierDecentralizedStatus) => {
+      const normalized = toDecentralizedStatus(res);
+      hooks.onDecentralizedChange?.(normalized);
+      await hooks.onStatusChange?.();
+      return normalized;
+    };
+    try {
+      return await apply(await execute(false));
+    } catch (cause) {
+      if (
+        cause instanceof ApiRequestError &&
+        cause.code === "ACKTIER_P2P_CONFLICT"
+      ) {
+        const current = await advancedApi
+          .getAckTierStatus()
+          .catch(() => undefined);
+        if (current?.p2p_saved || current?.decentralized?.enabled) {
+          if (
+            !window.confirm(
+              translate("已存在无中心组网身份，是否覆盖并切换到新网络？"),
+            )
+          ) {
+            return { error: translate("已取消切换组网。") };
+          }
+          try {
+            return await apply(await execute(true));
+          } catch (retryCause) {
+            return toError(retryCause);
+          }
+        }
+      }
+      return toError(cause);
+    }
+  }
+
   const transportListeners: NonNullable<AckTierBridge["transportListeners"]> = {
     async load() {
       const preferences = await getAckTierPreferences();
@@ -99,6 +163,9 @@ export function ackTierWorkbenchBridge(
       get trustedPair() {
         return capabilities.trustedPair;
       },
+      get p2p() {
+        return capabilities.p2p ?? Boolean(hooks.deleteEnrollment);
+      },
       get saveTrust() {
         return Boolean(hooks.deleteEnrollment);
       },
@@ -122,9 +189,7 @@ export function ackTierWorkbenchBridge(
       try {
         return await (hooks.saveTrust ?? saveAckTierTrust)(content);
       } catch (cause) {
-        return {
-          error: cause instanceof Error ? cause.message : translate("请求失败"),
-        };
+        return toError(cause);
       }
     },
     async setPeerTransport(peer, protocol) {
@@ -150,9 +215,81 @@ export function ackTierWorkbenchBridge(
         "/acktier/overview",
       );
       const { status, selfHostname } = overview;
+      const active =
+        overview.daemonRunning && status && "state" in status ? status : null;
+      hooks.onDecentralizedChange?.(active?.decentralized ?? null);
       if (!selfHostname || !status || !("state" in status)) return overview;
       return { ...overview, status: { ...status, selfName: selfHostname } };
     },
+    p2pStatus: async () => {
+      try {
+        const current = await advancedApi.getAckTierStatus();
+        const normalized = toDecentralizedStatus(current.decentralized);
+        hooks.onDecentralizedChange?.(
+          current.decentralized?.enabled ? normalized : null,
+        );
+        return normalized;
+      } catch (cause) {
+        return toError(cause);
+      }
+    },
+    p2pInit: (req) =>
+      runP2PStart((replaceExisting) =>
+        advancedApi.p2pInit({ ...req, replaceExisting }),
+      ),
+    p2pJoin: (req) =>
+      runP2PStart((replaceExisting) =>
+        advancedApi.p2pJoin({ ...req, replaceExisting }),
+      ),
+    p2pInvite: async (req) => {
+      try {
+        const ttlSeconds = Math.min(
+          86400,
+          Math.max(60, Math.floor(Number(req.ttlSeconds || 3600))),
+        );
+        return await advancedApi.p2pInvite({
+          ttlSeconds,
+          autoApprove: Boolean(req.autoApprove),
+        });
+      } catch (cause) {
+        return toError(cause);
+      }
+    },
+    p2pApprove: async (nodeKey) => {
+      try {
+        const next = toDecentralizedStatus(
+          await advancedApi.p2pApprove(nodeKey),
+        );
+        hooks.onDecentralizedChange?.(next);
+        await hooks.onStatusChange?.();
+        return next;
+      } catch (cause) {
+        return toError(cause);
+      }
+    },
+    p2pRevoke: async (nodeKey) => {
+      try {
+        const next = toDecentralizedStatus(
+          await advancedApi.p2pRevoke(nodeKey),
+        );
+        hooks.onDecentralizedChange?.(next);
+        await hooks.onStatusChange?.();
+        return next;
+      } catch (cause) {
+        return toError(cause);
+      }
+    },
+    p2pRecoveryExport: async (req) => {
+      try {
+        return await advancedApi.p2pRecoveryExport(req);
+      } catch (cause) {
+        return toError(cause);
+      }
+    },
+    p2pRecoveryImport: (req) =>
+      runP2PStart((replaceExisting) =>
+        advancedApi.p2pRecoveryImport({ ...req, replaceExisting }),
+      ),
     ping: (target) =>
       request<PingResult>("/acktier/ping", {
         method: "POST",

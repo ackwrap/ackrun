@@ -90,7 +90,7 @@ func (s *Store) GetSubscription(id int64) (*model.Subscription, error) {
 func (s *Store) UpdateSubscription(id int64, req *model.SubscriptionRequest) (*model.Subscription, error) {
 	now := time.Now().UnixMilli()
 	_, err := s.db.Exec(`
-		UPDATE subscriptions SET name = ?, url = ?, user_agent = ?, sync_interval_minutes = ?, sync_mode = ?, sync_time = ?, sync_weekday = ?, sync_timeout_seconds = ?, expire_at = ?, updated_at = ? WHERE id = ?
+		UPDATE subscriptions SET name = ?, url = COALESCE(NULLIF(?, ''), url), user_agent = ?, sync_interval_minutes = ?, sync_mode = ?, sync_time = ?, sync_weekday = ?, sync_timeout_seconds = ?, expire_at = ?, updated_at = ? WHERE id = ?
 	`, req.Name, req.URL, req.UserAgent, req.SyncIntervalMins, req.SyncMode, req.SyncTime, req.SyncWeekday, req.SyncTimeoutSecs, req.ExpireAt, now, id)
 	if err != nil {
 		return nil, err

@@ -2,15 +2,13 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestGeoIPProviderResources(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +44,7 @@ func TestGeoIPProviderResources(t *testing.T) {
 }
 
 func TestGeoIPProviderRejectsPrivateCustomEndpoint(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +60,7 @@ func TestGeoIPProviderRejectsPrivateCustomEndpoint(t *testing.T) {
 }
 
 func TestConnectivityTargetCannotRemoveActiveTarget(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

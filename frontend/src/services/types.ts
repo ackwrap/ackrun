@@ -6,12 +6,7 @@ export interface LanguageSettings {
 }
 
 export type RuntimeStatus =
-  | "no_config"
-  | "stopped"
-  | "starting"
-  | "running"
-  | "stopping"
-  | "error";
+  "no_config" | "stopped" | "starting" | "running" | "stopping" | "error";
 
 export interface RuntimeResponse {
   status: RuntimeStatus;
@@ -31,6 +26,109 @@ export interface RuntimeNetworkCheck {
 export interface RuntimeNetworkStatus {
   tun: RuntimeNetworkCheck;
   dnsmasq: RuntimeNetworkCheck;
+}
+
+export interface NetworkCheckupEgress {
+  available: boolean;
+  ipv4?: string;
+  ipv6?: string;
+  ipv6_error?: string;
+  country?: string;
+  colo?: string;
+  warp?: string;
+  outbound?: string;
+  error?: string;
+}
+
+export interface NetworkCheckupDNSResolver {
+  ip: string;
+  country?: string;
+  organization?: string;
+}
+
+export interface NetworkCheckupTarget {
+  id: string;
+  name: string;
+  host: string;
+  state: "ok" | "blocked" | "failed" | string;
+  stage: "dns" | "connection" | "tls" | "response" | string;
+  http_status?: number;
+  duration_ms: number;
+  observed_ip?: string;
+  country?: string;
+  colo?: string;
+  protocol?: string;
+  error?: string;
+}
+
+export interface NetworkCheckupResponse {
+  checked_at: number;
+  core_running: boolean;
+  proxy_mode?: string;
+  inbound_mode?: string;
+  probe_path: "core_default" | "direct" | string;
+  egress: NetworkCheckupEgress;
+  direct_egress?: NetworkCheckupEgress;
+  resolvers?: NetworkCheckupDNSResolver[];
+  dns_error?: string;
+  targets: NetworkCheckupTarget[];
+}
+
+export type TrafficInsightsDimension = "domain" | "source" | "ip" | "outbound";
+export type TrafficInsightsDirection = "all" | "proxy" | "direct" | "block";
+
+export interface TrafficInsightsExit {
+  outbound: string;
+  direction: Exclude<TrafficInsightsDirection, "all"> | string;
+  upload_bytes: number;
+  download_bytes: number;
+  connections: number;
+}
+
+export interface TrafficInsightsMatch {
+  rule: string;
+  outbound: string;
+  direction: Exclude<TrafficInsightsDirection, "all"> | string;
+  chain?: string[];
+  at: number;
+}
+
+export interface TrafficInsightsRow {
+  key: string;
+  label: string;
+  dimension: TrafficInsightsDimension;
+  upload_bytes: number;
+  download_bytes: number;
+  connections: number;
+  active_connections: number;
+  blocked_count: number;
+  last_seen_at: number;
+  exits: TrafficInsightsExit[];
+  latest_match?: TrafficInsightsMatch | null;
+  sample_domain?: string;
+  sample_ip?: string;
+  sample_process?: string;
+  sample_source_ip?: string;
+}
+
+export interface TrafficInsightsSummary {
+  total_upload_bytes: number;
+  total_download_bytes: number;
+  total_connections: number;
+  active_connections: number;
+  blocked_connections: number;
+  proxy_bytes: number;
+  direct_bytes: number;
+  evicted: boolean;
+  started_at: number;
+}
+
+export interface TrafficInsightsResponse {
+  core_running: boolean;
+  dimension: TrafficInsightsDimension;
+  direction: TrafficInsightsDirection;
+  summary: TrafficInsightsSummary;
+  rows: TrafficInsightsRow[];
 }
 
 export interface ConfigStatus {
@@ -573,7 +671,7 @@ export interface NodeFlagBatchResponse {
 }
 
 export interface NodeBatchRenameRequest {
-  uids: string[];
+  ids: number[];
   mode: "lines" | "replace" | "prefix" | "suffix";
   names?: string[];
   find?: string;

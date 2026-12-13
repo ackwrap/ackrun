@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -301,7 +300,7 @@ func TestNodeExposureSyncRuntimeRedactsStoredPassword(t *testing.T) {
 
 func createNodeExposureTestData(t *testing.T) (*store.Store, int64, string) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

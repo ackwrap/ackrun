@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { displayLanguage, translate } from "@/services/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { LoaderCircle, RefreshCw } from "lucide-vue-next";
@@ -326,8 +327,10 @@ onBeforeUnmount(cancelActive);
         </p>
       </div>
 
-      <div class="aw-data-table-wrap max-h-[58vh]">
-        <table class="aw-data-table min-w-[1370px] table-fixed">
+      <div class="aw-data-table-wrap aw-mobile-table-wrap max-h-[58vh]">
+        <table
+          class="aw-data-table aw-fold-table aw-with-lead min-w-[1370px] table-fixed"
+        >
           <colgroup>
             <col class="w-16" />
             <col class="w-60" />
@@ -338,12 +341,12 @@ onBeforeUnmount(cancelActive);
           </colgroup>
           <thead>
             <tr>
-              <th>{{ translate("跳") }}</th>
-              <th>IP</th>
+              <th class="aw-mobile-sort">{{ translate("跳") }}</th>
+              <th class="aw-mobile-name">IP</th>
               <th>{{ translate("ASN / 线路") }}</th>
               <th>{{ translate("地区") }}</th>
               <th>{{ translate("反向 DNS") }}</th>
-              <th>RTT</th>
+              <th class="aw-mobile-status">RTT</th>
             </tr>
           </thead>
           <tbody>
@@ -361,9 +364,16 @@ onBeforeUnmount(cancelActive);
                 }}
               </td>
             </tr>
-            <tr v-for="hop in result.hops" v-else :key="hop.ttl">
-              <td class="text-center font-mono font-semibold">{{ hop.ttl }}</td>
-              <td class="min-w-0 font-mono">
+            <CompactRow
+              v-for="hop in result.hops"
+              v-else
+              :key="hop.ttl"
+              :label="`${translate('跳')} ${hop.ttl}`"
+            >
+              <td class="aw-mobile-sort text-center font-mono font-semibold">
+                {{ hop.ttl }}
+              </td>
+              <td class="aw-mobile-name min-w-0 font-mono">
                 <span
                   v-if="displayAttempt(hop)"
                   class="block truncate"
@@ -372,7 +382,7 @@ onBeforeUnmount(cancelActive);
                 >
                 <span v-else class="text-[var(--text-tertiary)]">*</span>
               </td>
-              <td class="min-w-0">
+              <td class="min-w-0" :data-label="translate('ASN / 线路')">
                 <template v-if="displayAttempt(hop)">
                   <div
                     class="truncate font-medium text-[var(--color-success)]"
@@ -389,14 +399,14 @@ onBeforeUnmount(cancelActive);
                 </template>
                 <span v-else class="text-[var(--text-tertiary)]">--</span>
               </td>
-              <td class="min-w-0">
+              <td class="min-w-0" :data-label="translate('地区')">
                 <span
                   class="block truncate"
                   :title="formatLocation(displayAttempt(hop))"
                   >{{ formatLocation(displayAttempt(hop)) }}</span
                 >
               </td>
-              <td class="min-w-0">
+              <td class="min-w-0" :data-label="translate('反向 DNS')">
                 <span
                   v-if="displayAttempt(hop)"
                   class="block truncate text-[var(--text-secondary)]"
@@ -411,7 +421,7 @@ onBeforeUnmount(cancelActive);
                 >
                 <span v-else class="text-[var(--text-tertiary)]">--</span>
               </td>
-              <td class="font-medium">
+              <td class="aw-mobile-status font-medium">
                 <span v-if="displayAttempt(hop)">{{
                   formatRTT(displayAttempt(hop)?.rtt_ms)
                 }}</span>
@@ -419,7 +429,7 @@ onBeforeUnmount(cancelActive);
                   >*</span
                 >
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
-import { Edit, MapPin, Plus, Trash2 } from "lucide-vue-next";
+import { Edit, MapPin, Plus, Star, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { api } from "@/services/api";
 import type {
   GeoIPFieldMapping,
@@ -15,6 +17,7 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
+const isNarrowViewport = useNarrowViewport();
 const providers = ref<GeoIPProvider[]>([]);
 const templates = ref<GeoIPProviderTemplate[]>([]);
 const loading = ref(true);
@@ -183,38 +186,85 @@ onMounted(load);
         )
       }}
     </p>
-    <div class="aw-data-table-wrap aw-mobile-table-wrap min-h-[170px] flex-1">
-      <table class="aw-data-table aw-mobile-table h-full min-w-[700px]">
+    <div
+      class="aw-data-table-wrap aw-mobile-table-wrap sm:min-h-[170px] sm:flex-1"
+    >
+      <table
+        class="aw-data-table aw-fold-table aw-with-metric h-full min-w-[700px]"
+      >
         <thead>
           <tr>
-            <th>{{ translate("名称") }}</th>
+            <th class="aw-mobile-name">{{ translate("名称") }}</th>
             <th>{{ translate("类型") }}</th>
-            <th>{{ translate("状态") }}</th>
-            <th>{{ translate("默认") }}</th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
+            <th class="aw-mobile-metric">{{ translate("默认") }}</th>
             <th>{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-if="loading">
+          <tr v-if="loading && (!isNarrowViewport || !providers.length)">
             <td colspan="5" class="text-center">
               {{ translate("加载中...") }}
             </td>
           </tr>
-          <tr v-for="provider in providers" v-else :key="provider.id">
-            <td class="aw-mobile-title">{{ provider.name }}</td>
+          <CompactRow
+            v-for="provider in providers"
+            v-else
+            :key="provider.id"
+            :label="provider.name"
+          >
+            <td class="aw-mobile-name">
+              {{ provider.name }}
+              <small class="aw-row-subtitle">{{
+                provider.builtin ? translate("内置") : provider.template
+              }}</small>
+            </td>
             <td :data-label="translate('类型')">
               {{ provider.builtin ? translate("内置") : provider.template }}
             </td>
-            <td :data-label="translate('状态')">
+            <td :data-label="translate('状态')" class="aw-mobile-status">
+              <label
+                v-if="isNarrowViewport"
+                class="grid h-11 place-items-center"
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="aw-switch focus-ring"
+                  :aria-label="`${provider.name} · ${translate('启用')}`"
+                  :checked="provider.enabled"
+                  @click.prevent="toggle(provider)"
+                />
+              </label>
               <button
+                v-else
                 class="aw-action-button aw-action-neutral"
                 @click="toggle(provider)"
               >
                 {{ provider.enabled ? translate("停用") : translate("启用") }}
               </button>
             </td>
-            <td :data-label="translate('默认')">
+            <td class="aw-mobile-metric">
               <button
+                v-if="isNarrowViewport"
+                class="focus-ring mx-auto grid size-10 place-items-center rounded-full"
+                :class="
+                  provider.is_default
+                    ? 'text-[var(--color-primary)]'
+                    : 'text-[var(--text-tertiary)]'
+                "
+                :aria-label="`${provider.name} · ${translate('设为默认')}`"
+                :aria-pressed="provider.is_default"
+                :aria-disabled="provider.is_default"
+                @click="!provider.is_default && makeDefault(provider)"
+              >
+                <Star
+                  :size="19"
+                  :fill="provider.is_default ? 'currentColor' : 'none'"
+                />
+              </button>
+              <button
+                v-else
                 class="aw-action-button aw-action-neutral"
                 :disabled="provider.is_default"
                 @click="makeDefault(provider)"
@@ -226,11 +276,15 @@ onMounted(load);
                 }}
               </button>
             </td>
-            <td class="aw-mobile-actions">
+            <td
+              v-if="!isNarrowViewport || !provider.builtin"
+              class="aw-mobile-actions"
+            >
               <div class="flex gap-1">
                 <button
                   class="aw-action-button aw-action-neutral"
                   :title="translate('编辑')"
+                  :aria-label="`${translate('编辑')} ${provider.name}`"
                   :disabled="provider.builtin"
                   @click="openEdit(provider)"
                 >
@@ -239,6 +293,7 @@ onMounted(load);
                 <button
                   class="aw-action-button aw-action-danger"
                   :title="translate('删除')"
+                  :aria-label="`${translate('删除')} ${provider.name}`"
                   :disabled="provider.builtin"
                   @click="deleting = provider"
                 >
@@ -246,7 +301,7 @@ onMounted(load);
                 </button>
               </div>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

@@ -7,15 +7,18 @@ import {
   CircleDashed,
   Globe2,
   RefreshCw,
+  ShieldCheck,
   Wifi,
 } from "lucide-vue-next";
 import { writeClipboardText } from "@/utils/clipboard";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 import { vSpotlight } from "@/directives/spotlight";
 import CardTexture from "@/components/ui/CardTexture.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import FlagText from "@/components/ui/FlagText.vue";
 import AnimatedMetric from "@/components/ui/AnimatedMetric.vue";
 import ControlAccessRace from "./ControlAccessRace.vue";
+import ControlNetworkCheckupModal from "./ControlNetworkCheckupModal.vue";
 import {
   createIPDetailsLookup,
   normalizeIP,
@@ -114,6 +117,7 @@ const access = ref<
 );
 const refreshingIPs = ref(false);
 const refreshingAccess = ref(false);
+const checkupOpen = ref(false);
 const controllers = new Set<AbortController>();
 let ipTimer: number | undefined;
 let accessTimer: number | undefined;
@@ -241,8 +245,9 @@ async function copyIP(item: { label: string; value: string }) {
   }
 }
 onMounted(() => {
-  ipTimer = window.setTimeout(refreshIPs, 1200);
-  accessTimer = window.setTimeout(refreshAccess, 1200);
+  const initialDelay = hasNativeMobileShell() ? 2600 : 1200;
+  ipTimer = window.setTimeout(refreshIPs, initialDelay);
+  accessTimer = window.setTimeout(refreshAccess, initialDelay);
 });
 onBeforeUnmount(() => {
   cancelled = true;
@@ -267,18 +272,30 @@ onBeforeUnmount(() => {
         }}
         <CreamSticker kind="paw" class="aw-ip-title-paw" />
       </h2>
-      <button
-        class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
-        :disabled="refreshingIPs"
-        :aria-label="translate('刷新 IP 地址')"
-        :title="translate('从当前浏览器探测，每分钟刷新。')"
-        @click="refreshIPs"
-      >
-        <RefreshCw
-          :size="15"
-          :class="refreshingIPs && 'motion-safe:animate-spin'"
-        />
-      </button>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          class="focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--table-row-hover)] hover:text-[var(--text-primary)]"
+          :aria-label="translate('打开网络防漏体检')"
+          :title="translate('网络防漏体检')"
+          @click="checkupOpen = true"
+        >
+          <ShieldCheck :size="13" aria-hidden="true" />
+          <span>{{ translate("体检") }}</span>
+        </button>
+        <button
+          class="focus-ring rounded-[var(--radius-md)] p-1 text-[var(--text-secondary)] disabled:opacity-50"
+          :disabled="refreshingIPs"
+          :aria-label="translate('刷新 IP 地址')"
+          :title="translate('从当前浏览器探测，每分钟刷新。')"
+          @click="refreshIPs"
+        >
+          <RefreshCw
+            :size="15"
+            :class="refreshingIPs && 'motion-safe:animate-spin'"
+          />
+        </button>
+      </div>
     </header>
     <button
       type="button"
@@ -380,6 +397,10 @@ onBeforeUnmount(() => {
     >
       {{ translate("从当前浏览器探测，每分钟刷新。") }}
     </p>
+    <ControlNetworkCheckupModal
+      :open="checkupOpen"
+      @close="checkupOpen = false"
+    />
   </article>
   <section
     v-spotlight

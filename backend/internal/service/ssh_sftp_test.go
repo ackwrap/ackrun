@@ -9,14 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSSHSFTPFileLifecycleAndSessionIsolation(t *testing.T) {
@@ -25,7 +23,7 @@ func TestSSHSFTPFileLifecycleAndSessionIsolation(t *testing.T) {
 	defer server.Close()
 
 	dataRoot := t.TempDir()
-	db, err := store.Open(filepath.Join(dataRoot, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

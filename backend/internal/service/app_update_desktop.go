@@ -65,6 +65,10 @@ func desktopPackageName(version, goos, goarch, linuxFormat string) string {
 }
 
 func (svc *AppUpdateService) addDesktopPackage(status *model.AppUpdateStatus, release *appRelease) {
+	if svc.isMobileTarget() {
+		svc.addMobilePackage(status, release)
+		return
+	}
 	if !svc.managedService {
 		status.Message = "Automatic updates require a package-managed Ackwrap system service"
 		return

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -22,7 +21,6 @@ import (
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestSSHCredentialEncryptionAndHostKeyTrust(t *testing.T) {
@@ -30,7 +28,7 @@ func TestSSHCredentialEncryptionAndHostKeyTrust(t *testing.T) {
 	defer server.Close()
 
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +103,7 @@ func TestSSHCredentialEncryptionAndHostKeyTrust(t *testing.T) {
 
 func TestSSHCredentialUpdatePreservesSecretWhenOmitted(t *testing.T) {
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +135,7 @@ func TestSSHCredentialUpdatePreservesSecretWhenOmitted(t *testing.T) {
 }
 
 func TestSSHEncryptedPrivateKeyCredential(t *testing.T) {
+	t.Parallel()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +147,7 @@ func TestSSHEncryptedPrivateKeyCredential(t *testing.T) {
 	server := newPublicKeyTestSSHServer(t, clientSigner.PublicKey())
 	defer server.Close()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +209,7 @@ func TestSSHAuthenticationFailurePreservesTrustedHostKey(t *testing.T) {
 			})
 			defer server.Close()
 			root := t.TempDir()
-			db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+			db, err := openTestStoreErr(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,7 +271,7 @@ func TestSSHHostKeyChangeRequiresExplicitRotation(t *testing.T) {
 	server := newTestSSHServer(t, "correct-password")
 	defer server.Close()
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +347,7 @@ func TestSSHHostKeyChangeRequiresExplicitRotation(t *testing.T) {
 
 func TestSSHServiceRejectsMissingKeyWhenCredentialsExist(t *testing.T) {
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +370,7 @@ func TestSSHServiceRejectsMissingKeyWhenCredentialsExist(t *testing.T) {
 
 func TestSSHHostKeyRotationRejectsStaleChallenge(t *testing.T) {
 	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

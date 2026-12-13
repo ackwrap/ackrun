@@ -141,6 +141,52 @@ func (s *ConfigGeneratorService) GenerateCurrent() (*model.ConfigGenerateRespons
 	return s.generateCandidateLocked(req)
 }
 
+// GenerateAndApplyInitial attempts to generate and activate a managed
+// configuration from already-imported nodes and saved mode settings when no
+// active configuration file exists yet.
+func (s *ConfigGeneratorService) GenerateAndApplyInitial() (bool, error) {
+	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
+	defer releaseConfigSnapshot()
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	defer s.discardGeneratedConfig()
+	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
+		return exists, err
+	}
+	nodes, err := s.store.ListEnabledNodes()
+	if err != nil {
+		return false, err
+	}
+	if len(nodes) == 0 {
+		page, err := s.store.ListNodes(model.NodeListRequest{Limit: 1})
+		if err != nil {
+			return false, err
+		}
+		if page.Total > 0 {
+			return false, errors.New("enable a node before generating the initial VPN configuration")
+		}
+		return false, nil
+	}
+	req, err := s.currentGenerateRequest()
+	if err != nil {
+		return false, err
+	}
+	result, err := s.generateCandidateLocked(req)
+	if err != nil {
+		return false, err
+	}
+	if !result.Valid {
+		return false, errors.New(strings.TrimSpace(result.Error))
+	}
+	if err := s.store.SetConfigGenerateRequest(req); err != nil {
+		return false, err
+	}
+	if err := s.applyLocked(""); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // GetGenerateRequest 返回最近一次校验通过的生成参数。
 func (s *ConfigGeneratorService) GetGenerateRequest() (*model.ConfigGenerateRequest, error) {
 	s.configMu.Lock()
@@ -552,7 +598,9 @@ func isSensitiveConfigField(key string) bool {
 	switch normalized {
 	case "password", "secret", "private_key", "private_key_path", "private_key_passphrase",
 		"client_key", "client_key_path", "client_key_password", "pre_shared_key", "preshared_key", "psk",
-		"auth_key", "cookie", "static_key", "static_key_path", "mca_key", "mca_key_path", "mca_key_password", "pin", "key", "key_path":
+		"auth_key", "cookie", "static_key", "static_key_path", "mca_key", "mca_key_path", "mca_key_password", "pin", "key", "key_path",
+		"uuid", "auth", "auth_str", "obfs", "obfs_password", "obfs_param", "protocol_param", "encryption", "plugin_opts",
+		"authorization", "proxy_authorization":
 		return true
 	default:
 		return false
@@ -569,6 +617,10 @@ func configSecretPresent(value interface{}) bool {
 		return len(typed) > 0
 	case []interface{}:
 		return len(typed) > 0
+	case map[string]interface{}:
+		return len(typed) > 0
+	case map[string]string:
+		return len(typed) > 0
 	default:
 		return true
 	}
@@ -579,6 +631,10 @@ func redactConfigValuesFromMessage(message string, value interface{}) string {
 	case map[string]interface{}:
 		for key, item := range typed {
 			if isSensitiveConfigField(key) {
+				if nested, ok := item.(map[string]interface{}); ok {
+					message = redactConfigValuesFromMessage(message, nested)
+					continue
+				}
 				message = redactConfigSecretValue(message, item)
 				continue
 			}

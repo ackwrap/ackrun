@@ -42,6 +42,8 @@ type SingboxService struct {
 	deviceProtection     deviceProtectionFirewall
 	dnsmasqSupported     func() bool
 	embeddedCore         EmbeddedCore
+	ruleCheckCtx         context.Context
+	cancelRuleCheck      context.CancelFunc
 	ackTier              *acktier.Manager
 	runtimeAPISecret     string
 	embeddedRun          *embeddedRun                          // mu; retained until library close is confirmed
@@ -60,6 +62,7 @@ type SingboxService struct {
 	transitionGuard      coreTransitionGuard
 	localTrafficFirewall localTrafficFirewall
 	mobileVPN            MobileVPN
+	mobileSession        *mobileVPNSession
 	runningTUN           bool                     // lifecycleMu: capture old mode before config regeneration
 	runningDeviceIPs     []string                 // lifecycleMu: identities from the loaded config
 	runningFakeIPCIDRs   atomic.Pointer[[]string] // immutable snapshot for concurrent config generation
@@ -87,11 +90,45 @@ func NewSingboxService(p *paths.Paths, rt *RealtimeService, logs *CoreLogService
 // SetRuleSetContentService wires the shared content service during application
 // construction, before any requests or core lifecycle actions.
 func (svc *SingboxService) SetRuleSetContentService(content *RouteRuleService) {
-	svc.embeddedCore = embeddedLibrary{ruleContent: content, mobileVPN: svc.mobileVPN}
+	svc.ruleCheckCtx, svc.cancelRuleCheck = context.WithCancel(context.Background())
+	svc.embeddedCore = embeddedLibrary{ruleContent: content, mobileVPN: svc.mobileVPN, mobileSession: svc.mobileSession}
 }
 
 // SetMobileVPN supplies the OS tunnel service during application construction.
-func (svc *SingboxService) SetMobileVPN(vpn MobileVPN) { svc.mobileVPN = vpn }
+func (svc *SingboxService) SetMobileVPN(vpn MobileVPN) {
+	clearActiveMobileVPNSession(svc.mobileSession)
+	svc.mobileVPN = vpn
+	svc.mobileSession = newMobileVPNSession(vpn)
+	if svc.mobileSession != nil {
+		setActiveMobileVPNSession(svc.mobileSession)
+	}
+	if svc.ackTier != nil {
+		svc.ackTier.SetDialer(controlPlaneDialer(10 * time.Second))
+		if svc.mobileSession != nil {
+			svc.ackTier.SetPacketDeviceFactory(svc.mobileSession.newAckTierPacketDevice)
+		} else {
+			svc.ackTier.SetPacketDeviceFactory(nil)
+		}
+	}
+	if lib, ok := svc.embeddedCore.(embeddedLibrary); ok {
+		lib.mobileVPN = vpn
+		lib.mobileSession = svc.mobileSession
+		svc.embeddedCore = lib
+	}
+}
+
+func (svc *SingboxService) SuspendAckTier() error {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	return svc.stopAckTier()
+}
+
+func (svc *SingboxService) closeMobileVPNTunnel() error {
+	if svc.mobileSession == nil {
+		return nil
+	}
+	return svc.mobileSession.closeTunnel(true)
+}
 
 func (svc *SingboxService) SetRuntimeAPISecret(secret string) {
 	svc.runtimeAPISecret = secret
@@ -128,9 +165,6 @@ func (svc *SingboxService) startAppliedCore() (*model.ActionResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := svc.waitForUpdateTUN(plan.network); err != nil {
-		return nil, err
-	}
 	return svc.startAndSync(plan)
 }
 
@@ -151,6 +185,11 @@ func (svc *SingboxService) prepareStartConfig() error {
 }
 
 func (svc *SingboxService) startAndSync(plan *coreLaunchConfig) (*model.ActionResponse, error) {
+	// All launch paths must check before Box.Start takes ownership. Once a
+	// TUN start has failed, we cannot prove that the library released it.
+	if err := svc.waitForUpdateTUN(plan.network); err != nil {
+		return nil, err
+	}
 	started, err := svc.start(plan)
 	if err != nil {
 		return nil, err
@@ -272,25 +311,31 @@ func (svc *SingboxService) failStartup(startErr error, reason string) (*model.Ac
 }
 
 func (svc *SingboxService) markStarted(response *model.ActionResponse) (*model.ActionResponse, error) {
-	svc.mu.Lock()
-	defer svc.mu.Unlock()
-	if !svc.isRunning() || svc.stopping {
-		return nil, errors.New("sing-box exited before startup completed")
-	}
-	// finishCoreLaunch has already recorded the applied snapshot.
-	if err := svc.writeCoreRecoveryIntent(recoverRunning); err != nil {
-		return nil, err
-	}
-	if err := svc.releaseCoreTransition(); err != nil {
-		return nil, err
-	}
-	svc.coreStartedAt = time.Now()
-	logging.Info("core.start", "embedded sing-box is ready")
-	svc.realtime.Broadcast("core.status", map[string]any{
-		"status": "running",
-		"pid":    0,
+	err := svc.withNetworkLifecycleLock(func() error {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		if !svc.isRunning() || svc.stopping {
+			return errors.New("sing-box exited before startup completed")
+		}
+		// finishCoreLaunch has already recorded the applied snapshot.
+		if err := svc.writeCoreRecoveryIntent(recoverRunning); err != nil {
+			return err
+		}
+		if err := svc.releaseCoreTransition(); err != nil {
+			return err
+		}
+		svc.coreStartedAt = time.Now()
+		logging.Info("core.start", "embedded sing-box is ready")
+		svc.realtime.Broadcast("core.status", map[string]any{
+			"status": "running",
+			"pid":    0,
+		})
+		svc.broadcastRuntimeStatus(model.RuntimeRunning)
+		return nil
 	})
-	svc.broadcastRuntimeStatus(model.RuntimeRunning)
+	if err != nil {
+		return nil, err
+	}
 	return response, nil
 }
 
@@ -464,7 +509,7 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		if err := svc.writeCoreRecoveryIntent(recoverStopped); err != nil {
 			return nil, err
 		}
-		if err := svc.releaseLocalTrafficProtectionAfterStop(); err != nil {
+		if err := errors.Join(svc.releaseLocalTrafficProtectionAfterStop(), svc.closeMobileVPNTunnel()); err != nil {
 			return nil, err
 		}
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, nil
@@ -473,34 +518,45 @@ func (svc *SingboxService) Stop() (*model.ActionResponse, error) {
 		return nil, err
 	}
 	response, err := svc.stop("manual stop request")
+	closeErr := svc.closeMobileVPNTunnel()
 	if err == nil {
 		err = svc.releaseLocalTrafficProtectionAfterStop()
 	}
-	return response, err
+	return response, errors.Join(err, closeErr)
+}
+
+// BeginShutdown interrupts startup before the application waits for its
+// lifecycle lock. Shutdown still serializes teardown with the core lifecycle.
+func (svc *SingboxService) BeginShutdown() {
+	svc.closing.Store(true)
+	if svc.cancelRuleCheck != nil {
+		svc.cancelRuleCheck()
+	}
 }
 
 func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
-	svc.closing.Store(true)
+	svc.BeginShutdown()
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	defer clearActiveMobileVPNSession(svc.mobileSession)
 	meshErr := svc.stopAckTier()
 	if !svc.IsRunning() {
-		return &model.ActionResponse{Success: true, Message: "service already stopped"}, meshErr
+		return &model.ActionResponse{Success: true, Message: "service already stopped"}, errors.Join(meshErr, svc.closeMobileVPNTunnel())
 	}
 	svc.mu.Lock()
 	config := svc.embeddedRun.config
 	svc.mu.Unlock()
 	if err := svc.withNetworkLifecycleLock(func() error {
-		return svc.maintainLocalTrafficProtection(config, false)
+		if err := svc.maintainLocalTrafficProtection(config, false); err != nil {
+			return err
+		}
+		return svc.protectCoreTransition(activeTUNState{})
 	}); err != nil {
-		return nil, errors.Join(err, meshErr)
-	}
-	if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
 		return nil, errors.Join(err, meshErr)
 	}
 	// Stopping the management service is not a command to change core intent.
 	response, err := svc.stop("Ackwrap backend shutdown")
-	return response, errors.Join(err, meshErr)
+	return response, errors.Join(err, svc.closeMobileVPNTunnel(), meshErr)
 }
 
 func (svc *SingboxService) stop(reason string) (*model.ActionResponse, error) {
@@ -684,6 +740,15 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 			}
 		}()
 	}
+	if svc.mobileSession != nil {
+		svc.mobileSession.retaining.Store(true)
+		defer func() {
+			svc.mobileSession.retaining.Store(false)
+			if !svc.IsRunning() {
+				resultErr = errors.Join(resultErr, svc.closeMobileVPNTunnel())
+			}
+		}()
+	}
 	if _, err := svc.stopCore(reason, plan.retainDNSMasq); err != nil {
 		return nil, err
 	}
@@ -705,6 +770,10 @@ func (svc *SingboxService) restartCoreLaunch(plan *coreLaunchConfig, reason stri
 }
 
 func (svc *SingboxService) validateActiveConfig() ([]byte, error) {
+	// NetworkCheck can consult the live rule-set cache. Keep the instance
+	// stable just as start, restart and reload do while preparing their plan.
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
 	plan, err := svc.prepareCoreLaunch(false)
 	if err != nil {
 		return nil, err
@@ -766,6 +835,11 @@ func (svc *SingboxService) ReloadConfig() (*model.ActionResponse, error) {
 			return nil, err
 		}
 		return &model.ActionResponse{Success: true, Message: "core is stopped; config will be used on next start"}, nil
+	}
+	if hotReloaded, err := svc.tryHotReloadRules(plan); err != nil {
+		return nil, err
+	} else if hotReloaded {
+		return &model.ActionResponse{Success: true, Message: "routing and DNS rules hot-reloaded without restarting core"}, nil
 	}
 	return svc.restartCoreLaunch(plan, "config reload", prior)
 }
@@ -1224,7 +1298,9 @@ func systemDNSFlushCommands(platform string, lookPath func(string) (string, erro
 	}}
 }
 
-func flushSystemDNS() error {
+var flushSystemDNS = flushSystemDNSDefault
+
+func flushSystemDNSDefault() error {
 	commands := systemDNSFlushCommands(goruntime.GOOS, exec.LookPath)
 	if len(commands) == 0 {
 		return nil

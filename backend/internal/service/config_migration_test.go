@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/paths"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestMigrateInlineACMEConfigForSingbox114(t *testing.T) {
@@ -762,7 +761,7 @@ func TestMigrateCompatibilityKeepsOriginalWhenValidationFails(t *testing.T) {
 	if err := os.WriteFile(configPath, original, 0644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,7 +802,7 @@ func TestMigrateCompatibilityProtectsUnchangedConfig(t *testing.T) {
 	if err := os.WriteFile(configPath, ready, 0644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(dir, "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

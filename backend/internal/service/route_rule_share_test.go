@@ -2,16 +2,14 @@ package service
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
-	"github.com/ackwrap/ackrun/internal/store"
 )
 
 func TestRouteRuleShareRoundTripMergesAtomically(t *testing.T) {
-	sourceDB, err := store.Open(filepath.Join(t.TempDir(), "source.db"))
+	sourceDB, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +31,7 @@ func TestRouteRuleShareRoundTripMergesAtomically(t *testing.T) {
 		t.Fatalf("unexpected share response: %+v", shared)
 	}
 
-	targetDB, err := store.Open(filepath.Join(t.TempDir(), "target.db"))
+	targetDB, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

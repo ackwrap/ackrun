@@ -240,8 +240,15 @@ void main() {
       expectTraceLabels();
       tester.view.physicalSize = const Size(440, 900);
       await tester.pumpAndSettle();
-      expect(find.text('第 1 跳'), findsOneWidget);
-      expectTraceLabels();
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('192.0.2.10'), findsOneWidget);
+      expect(find.text('192.0.2.1'), findsNothing);
+      expect(find.text('target.example.test'), findsNothing);
+      expect(find.text('目标地址已隐藏'), findsOneWidget);
+      await _pressChevron(tester);
+      expect(find.text('* [CN2-BackBone]'), findsOneWidget);
+      expect(find.text('合成运营商'), findsOneWidget);
       send(begins.first, _uid, 'completed');
       await tester.pumpAndSettle();
       expect(find.text('追踪完成，已到达目标'), findsOneWidget);
@@ -262,6 +269,13 @@ Future<void> _press(WidgetTester tester, String text) async {
   );
   await tester.ensureVisible(button);
   await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pressChevron(WidgetTester tester) async {
+  final target = find.byType(AckwrapMobileChevron).first;
+  await tester.ensureVisible(target);
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 

@@ -121,8 +121,12 @@ void main() {
       final second = await serveRuntime(2);
       int? port = first.port;
       final api = AckwrapApi.managed(
-        readConnection: () async =>
-            port == null ? null : (port: port!, token: _token),
+        readConnection: () async {
+          final currentPort = port;
+          return currentPort == null
+              ? null
+              : (port: currentPort, token: _token);
+        },
       );
       addTearDown(api.close);
 

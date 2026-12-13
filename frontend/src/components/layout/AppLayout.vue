@@ -1,7 +1,26 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { Clock3, Cpu, Menu, Moon, Sun } from "lucide-vue-next";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
+import {
+  Clock3,
+  Cpu,
+  LayoutDashboard,
+  ListChecks,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  Network,
+  Power,
+  Settings,
+  Sun,
+} from "lucide-vue-next";
 import { useRoute } from "vue-router";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
@@ -9,19 +28,44 @@ import ErrorBoundary from "./ErrorBoundary.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
+import {
+  notifyNativeAppReady,
+  registerNativeBackHandler,
+  syncNativeShellTheme,
+  useNativeMobileVpn,
+} from "@/services/mobileBridge";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 
 type Theme = "dark" | "light";
 const collapsed = ref(false);
 const mobileOpen = ref(false);
-const navigationTrigger = ref<HTMLButtonElement | null>(null);
+let navigationTrigger: HTMLButtonElement | null = null;
 const pageScroll = ref<HTMLElement | null>(null);
 const theme = ref<Theme>(
   (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
 );
 const route = useRoute();
 const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
+const activePath = computed(() =>
+  route.path === "/control" ? "/" : route.path,
+);
+const mobileTabs = [
+  { label: translate("控制面板"), icon: LayoutDashboard, path: "/" },
+  { label: translate("节点"), icon: Network, path: "/nodes" },
+  { label: translate("规则"), icon: ListChecks, path: "/rules" },
+  { label: translate("设置"), icon: Settings, path: "/settings" },
+] as const;
+const moreTabActive = computed(
+  () => !mobileTabs.some((tab) => tab.path === activePath.value),
+);
 const reconcileError = ref("");
+const nativeVpn = useNativeMobileVpn((message) => {
+  reconcileError.value = message;
+});
+if (nativeVpn.isNative) {
+  document.documentElement.classList.add("aw-native-mobile");
+}
+let unregisterNativeBack: (() => void) | null = null;
 const uptimeSeconds = ref<number | null>(null);
 const uptimeSyncedAt = ref(0);
 const coreUptimeSeconds = ref<number | null>(null);
@@ -30,6 +74,11 @@ const coreStatus = ref<RuntimeStatus | null>(null);
 const now = ref(performance.now());
 let clockTimer: ReturnType<typeof setInterval> | undefined;
 const wideViewport = window.matchMedia("(min-width: 1024px)");
+
+function openNavigation(event: MouseEvent) {
+  navigationTrigger = event.currentTarget as HTMLButtonElement;
+  mobileOpen.value = true;
+}
 
 function closeNavigation() {
   mobileOpen.value = false;
@@ -46,7 +95,7 @@ watch(
   mobileOpen,
   (open) => {
     if (open) document.getElementById("close-workspace-navigation")?.focus();
-    else navigationTrigger.value?.focus();
+    else navigationTrigger?.focus();
   },
   { flush: "post" },
 );
@@ -81,6 +130,11 @@ watch(
   (value) => {
     document.documentElement.dataset.theme = value;
     localStorage.setItem("ackwrap.theme", value);
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (meta) meta.content = value === "light" ? "#F7F1E4" : "#101113";
+    syncNativeShellTheme(value);
   },
   { immediate: true },
 );
@@ -113,16 +167,56 @@ onMounted(() => {
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
+  unregisterNativeBack = registerNativeBackHandler(() => {
+    if (mobileOpen.value) {
+      closeNavigation();
+      return true;
+    }
+    const modalSelector =
+      'dialog[open], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]';
+    const focused =
+      document.activeElement instanceof Element ? document.activeElement : null;
+    // showModal() puts the dialog above ordinary overlays even if a disabled
+    // submit button just lost focus and the overlay is later in DOM order.
+    const nativeDialogs =
+      document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+    const topmost =
+      focused?.closest<HTMLDialogElement>("dialog[open]") ??
+      Array.from(nativeDialogs).pop() ??
+      focused?.closest<HTMLElement>(modalSelector) ??
+      Array.from(document.querySelectorAll<HTMLElement>(modalSelector)).pop();
+    if (!topmost) return false;
+    if (topmost instanceof HTMLDialogElement) {
+      // Synthetic Escape cannot trigger the browser's native dialog action.
+      if (typeof topmost.requestClose === "function") topmost.requestClose();
+      else if (topmost.dispatchEvent(new Event("cancel", { cancelable: true })))
+        topmost.close();
+      return true;
+    }
+    topmost.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return true;
+  });
+  void nextTick(() => {
+    window.setTimeout(() => notifyNativeAppReady(), 0);
+  });
 });
 
 onBeforeUnmount(() => {
   wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
+  unregisterNativeBack?.();
+  unregisterNativeBack = null;
 });
 </script>
 <template>
   <div
-    class="aw-app flex h-screen bg-[var(--bg-base)] text-[var(--text-primary)]"
+    class="aw-app flex h-dvh bg-[var(--bg-base)] text-[var(--text-primary)]"
     @keydown.esc="closeNavigation"
   >
     <Toast
@@ -151,13 +245,12 @@ onBeforeUnmount(() => {
         class="aw-topbar flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
       >
         <button
-          ref="navigationTrigger"
           type="button"
-          class="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
+          class="focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] lg:hidden"
           :aria-label="translate('打开导航')"
           aria-controls="workspace-navigation"
           :aria-expanded="mobileOpen"
-          @click="mobileOpen = true"
+          @click="openNavigation"
         >
           <Menu :size="18" aria-hidden="true" />
         </button>
@@ -198,15 +291,56 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="aw-theme-toggle focus-ring inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
+            :aria-label="
+              theme === 'dark' ? translate('白天') : translate('夜间')
+            "
+            :title="theme === 'dark' ? translate('白天') : translate('夜间')"
             @click="theme = theme === 'dark' ? 'light' : 'dark'"
           >
-            <Sun v-if="theme === 'dark'" :size="15" /><Moon
+            <Sun v-if="theme === 'dark'" :size="15" aria-hidden="true" /><Moon
               v-else
               :size="15"
-            />{{ theme === "dark" ? translate("白天") : translate("夜间") }}
+              aria-hidden="true"
+            /><span class="aw-theme-toggle-label">{{
+              theme === "dark" ? translate("白天") : translate("夜间")
+            }}</span>
           </button>
           <div id="control-header-actions" class="aw-header-actions" />
+          <button
+            v-if="nativeVpn.isNative"
+            type="button"
+            class="aw-header-connection aw-mobile-vpn-toggle focus-ring inline-flex items-center gap-1.5"
+            :data-connected="nativeVpn.state.connected"
+            :data-connecting="nativeVpn.state.connecting"
+            :disabled="!nativeVpn.state.ready || nativeVpn.state.connecting"
+            :aria-pressed="nativeVpn.state.connected"
+            :title="
+              nativeVpn.state.connected
+                ? translate('点击断开 VPN')
+                : translate('点击连接 VPN')
+            "
+            @click="nativeVpn.toggle()"
+          >
+            <span
+              v-if="nativeVpn.state.connected || nativeVpn.state.connecting"
+              class="h-2 w-2 rounded-full"
+              :class="
+                nativeVpn.state.connected
+                  ? 'bg-emerald-400 animate-status-pulse'
+                  : 'bg-amber-400 animate-pulse'
+              "
+            />
+            <Power v-else :size="13" aria-hidden="true" />
+            {{
+              nativeVpn.state.connecting
+                ? translate("连接中")
+                : nativeVpn.state.connected
+                  ? translate("VPN 已连接")
+                  : translate("连接 VPN")
+            }}
+          </button>
           <span
+            v-else
             class="aw-header-connection inline-flex items-center gap-2"
             :data-connected="connected"
             ><span
@@ -220,8 +354,10 @@ onBeforeUnmount(() => {
           >
         </div>
       </header>
-      <div ref="pageScroll" class="flex-1 overflow-auto">
-        <div class="aw-page-content h-full px-4 py-5 sm:px-6 lg:px-7">
+      <div ref="pageScroll" class="min-h-0 flex-1 overflow-auto">
+        <div
+          class="aw-page-content min-h-full px-4 py-5 sm:px-6 lg:h-full lg:px-7"
+        >
           <RouterView v-slot="{ Component }"
             ><ErrorBoundary
               ><Suspense
@@ -230,6 +366,33 @@ onBeforeUnmount(() => {
           ></RouterView>
         </div>
       </div>
+      <nav
+        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 lg:hidden"
+        :aria-label="translate('主导航')"
+      >
+        <RouterLink
+          v-for="tab in mobileTabs"
+          :key="tab.path"
+          :to="tab.path"
+          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1 text-[11px] leading-tight"
+          :data-active="activePath === tab.path"
+          :aria-current="activePath === tab.path ? 'page' : undefined"
+        >
+          <component :is="tab.icon" :size="18" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ tab.label }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="aw-mobile-tab focus-ring flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-lg)] px-1 py-1 text-[11px] leading-tight"
+          :data-active="mobileOpen || moreTabActive"
+          aria-controls="workspace-navigation"
+          :aria-expanded="mobileOpen"
+          @click="openNavigation"
+        >
+          <MoreHorizontal :size="18" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ translate("更多") }}</span>
+        </button>
+      </nav>
     </main>
   </div>
 </template>

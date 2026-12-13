@@ -364,7 +364,7 @@ func newScheduledRestartConfigGenerator(t *testing.T, core configGeneratorCore) 
 	if err := p.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(p.DBPath)
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

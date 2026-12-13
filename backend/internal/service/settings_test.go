@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +42,7 @@ func (stub *modeConfigGeneratorStub) ReconcileCurrent() (*model.ConfigGenerateRe
 }
 
 func TestSetProxyModePersistsSupportedMode(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +58,7 @@ func TestSetProxyModePersistsSupportedMode(t *testing.T) {
 }
 
 func TestSetUpdateSettingsRejectsRemovedProxyMode(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +71,7 @@ func TestSetUpdateSettingsRejectsRemovedProxyMode(t *testing.T) {
 }
 
 func TestTrafficBypassSettingsDefaultsAndValidation(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestTrafficBypassSettingsDefaultsAndValidation(t *testing.T) {
 }
 
 func TestSetProxyModeReconcilesConfig(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +137,7 @@ func TestSetProxyModeReconcilesConfig(t *testing.T) {
 }
 
 func TestSetInboundModeRollsBackWhenConfigIsInvalid(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +158,7 @@ func TestSetInboundModeRollsBackWhenConfigIsInvalid(t *testing.T) {
 }
 
 func TestSetMixedInboundSettingsPersistsAndReconciles(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +186,7 @@ func TestSetMixedInboundSettingsPersistsAndReconciles(t *testing.T) {
 }
 
 func TestSetMixedInboundSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +212,7 @@ func TestSetMixedInboundSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 }
 
 func TestSetMixedInboundSettingsSerializesConcurrentUpdates(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +252,7 @@ func TestSetMixedInboundSettingsSerializesConcurrentUpdates(t *testing.T) {
 }
 
 func TestSetExperimentalSettingsRejectsInvalidClashAPIPort(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +266,7 @@ func TestSetExperimentalSettingsRejectsInvalidClashAPIPort(t *testing.T) {
 }
 
 func TestSetExperimentalSettingsReconcilesConfig(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +291,7 @@ func TestSetExperimentalSettingsReconcilesConfig(t *testing.T) {
 }
 
 func TestSetExperimentalSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +320,7 @@ func TestSetExperimentalSettingsRollsBackWhenConfigIsInvalid(t *testing.T) {
 }
 
 func TestSetLogSettingsPersistsLevelInGenerationRequest(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +356,7 @@ func TestSetLogSettingsPersistsLevelInGenerationRequest(t *testing.T) {
 }
 
 func TestSetLogSettingsRejectsInvalidLevel(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +368,7 @@ func TestSetLogSettingsRejectsInvalidLevel(t *testing.T) {
 }
 
 func TestConnectivitySettingsPersistAndNotifyScheduler(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +405,7 @@ func TestConnectivitySettingsPersistAndNotifyScheduler(t *testing.T) {
 }
 
 func TestConnectivitySettingsRejectInvalidValues(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +424,7 @@ func TestConnectivitySettingsRejectInvalidValues(t *testing.T) {
 }
 
 func TestSetProxyModeRejectsRunningCore(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +442,7 @@ func TestSetProxyModeRejectsRunningCore(t *testing.T) {
 }
 
 func TestSetGeneralSettingsRejectsDNSMasqChangeWhileCoreRuns(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +466,7 @@ func TestSetGeneralSettingsRejectsDNSMasqChangeWhileCoreRuns(t *testing.T) {
 }
 
 func TestSetGeneralSettingsSerializesPartialUpdates(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "ackwrap.db"))
+	db, err := openTestStoreErr(t)
 	if err != nil {
 		t.Fatal(err)
 	}

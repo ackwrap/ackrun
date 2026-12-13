@@ -20,10 +20,13 @@ const (
 	subscriptionContentPath = "/api/v1/rules/subscriptions/"
 	generatedGeoContentPath = "/api/v1/rules/geo/rule-sets/"
 	ruleSetContentSuffix    = "/content"
+	processFilter           = "off"
+	processGuard            = "guard"
 )
 
 type embeddedRuleSetRef struct {
 	subscriptionID  int64
+	processPolicy   string
 	tag             string
 	source, version string
 	format          string
@@ -119,6 +122,10 @@ func parseEmbeddedRuleSetRef(tag, rawURL string, options option.RemoteRuleSet, l
 		if key == "access_token" && !internal {
 			continue // No HTTP request or token forwarding for legacy managed URLs.
 		}
+		if internal && ref.subscriptionID > 0 && key == "process" && (values[0] == processFilter || values[0] == processGuard) {
+			ref.processPolicy = values[0]
+			continue
+		}
 		if ref.tag == "" || key != "source" && key != "version" && key != "format" {
 			return invalid()
 		}
@@ -132,7 +139,15 @@ func (ref embeddedRuleSetRef) load(ctx context.Context, svc *RouteRuleService) (
 	var description string
 	if ref.subscriptionID > 0 {
 		description = fmt.Sprintf("Rule Subscriptions %d", ref.subscriptionID)
-		data, _, err = svc.SubscriptionContent(ctx, ref.subscriptionID)
+		var contentType string
+		data, contentType, err = svc.SubscriptionContent(ctx, ref.subscriptionID)
+		if err == nil && ref.processPolicy != "" {
+			data, err = filterSubscriptionProcesses(data, contentType == "application/octet-stream", ref.processPolicy == processGuard)
+			if errors.Is(err, errInvertedProcessSubscription) {
+				logging.Error("core.rule_set_content", "Rejected new content for inverted subscription %d containing process rules; reload configuration", ref.subscriptionID)
+				return nil, err
+			}
+		}
 	} else {
 		description = "Geo Rulebook" + ref.tag
 		data, _, err = svc.GeneratedGeoRuleSetContentForSource(ctx, ref.tag, ref.source, ref.version, ref.format)

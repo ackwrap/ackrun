@@ -175,7 +175,7 @@ void main() {
         find.byKey(const ValueKey('dns-delete-server-1')),
         findsNothing,
       ); // default + rule
-      expect(find.text('地址已隐藏'), findsOneWidget);
+      expect(find.textContaining('地址已隐藏'), findsOneWidget);
       expect(find.textContaining('fixture-password'), findsNothing);
       await _tap(tester, 'dns-edit-server-1');
       expect(find.text('当前：地址已隐藏'), findsOneWidget);
@@ -624,14 +624,22 @@ void main() {
           final table = _key('dns-$section-table');
           expect(
             find.descendant(of: table, matching: find.byType(AckwrapTableCard)),
-            isCard ? findsWidgets : findsNothing,
+            findsNothing,
           );
-          final tableWidget = tester.widget<AckwrapTable>(table);
-          expect(tableWidget.minimumWidth, 760);
-          expect(
-            tableWidget.columns.length,
-            {'servers': 7, 'hosts': 5, 'rules': 6}[section],
-          );
+          if (isCard) {
+            final mobileTable = tester.widget<AckwrapMobileTable>(table);
+            expect(
+              mobileTable.columns.length,
+              {'servers': 4, 'hosts': 3, 'rules': 4}[section],
+            );
+          } else {
+            final tableWidget = tester.widget<AckwrapTable>(table);
+            expect(tableWidget.minimumWidth, 760);
+            expect(
+              tableWidget.columns.length,
+              {'servers': 7, 'hosts': 5, 'rules': 6}[section],
+            );
+          }
         }
         if (width == 1055) {
           final scrollable = find.descendant(
@@ -781,6 +789,9 @@ void main() {
       tester.view.physicalSize = Size(width, 980);
       await tester.pumpAndSettle();
       for (final (id, value) in [('dns-rule-3', 'Yes'), ('dns-rule-4', 'No')]) {
+        if (width < 640) {
+          await _tap(tester, id);
+        }
         expect(
           find.descendant(of: _key(id), matching: find.text(value)),
           findsOneWidget,
@@ -888,8 +899,7 @@ const _servers = <Map<String, Object?>>[
     'tag': 'dns_proxy',
     'server_type': 'https',
     'enabled': true,
-    'address':
-        'https://user:fixture-password@resolver.example/fixture-path?token=fixture-token',
+    'address': 'https://user:fixture-password@resolver.example/fixture-path?token=fixture-token',
     'detour': 'proxy',
     'address_resolver': '',
     'address_strategy': '',

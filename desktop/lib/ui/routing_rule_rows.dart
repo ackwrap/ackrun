@@ -272,56 +272,211 @@ class _RoutingTable extends StatelessWidget {
   Widget _action(DesktopRouteRule rule) =>
       AckwrapTableText(_ruleOutboundLabel(rule));
 
+  Color _mobileActionColor(AckwrapTokens t, DesktopRouteRule rule) =>
+      switch (rule.outbound.toLowerCase()) {
+        'reject' || 'block' => t.error,
+        'direct' => t.secondary,
+        _ => t.accent,
+      };
+
+  Widget _mobileRank(
+    BuildContext context,
+    int position,
+    DesktopRouteRule rule,
+  ) {
+    final t = AckwrapTokens.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 1,
+      children: [
+        Text(
+          '#${position + 1}',
+          maxLines: 1,
+          style: TextStyle(fontSize: 10, color: t.tertiary),
+        ),
+        if (rule.fixedOrder)
+          TableOrderLock(
+            rule.isFinal ? strings.stretchToBottom : strings.stapleInFirst,
+          )
+        else if (sort case final controller?)
+          TableOrderGrip(
+            key: ValueKey('routing-order:${rule.id}'),
+            sort: controller,
+            id: rule.id,
+            label: _ruleName(rule),
+          ),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => AckwrapTable(
-    key: const ValueKey('routing-table'),
-    // The 1200 px table scrolls instead of compressing cells.
-    columns: [
-      (strings.sort, 96),
-      (strings.name, 176),
-      (strings.typeLabel, 144),
-      (strings.matchValue, 288),
-      (strings.actionAfterHit, 128),
-      (strings.status, 80),
-      (strings.operation, 288),
-    ],
-    minimumWidth: 1200,
-    minimumRowHeight: 44,
-    cellInset: 12,
-    cardViewportWidth: 640,
-    shrinkWrap: true,
-    rowCount: rows.length,
-    rowKey: _rowKey,
-    wrapRow: sort == null
-        ? null
-        : (_, index, row) => sort!.dropTarget(rows[index].$2.id, row),
-    empty: _RoutingEmptyRow(message),
-    cells: (context, index) {
-      final (position, rule) = rows[index];
-      return [
-        _rank(context, position, rule, false),
-        _name(context, rule),
-        _type(context, rule),
-        AckwrapTableText(_matchSummary(rule)),
-        _action(rule),
-        _status(rule),
-        _actions(rule),
-      ];
-    },
-    compactRow: (context, index) {
-      final (position, rule) = rows[index];
-      return _RoutingRuleCard(
-        key: _rowKey(index),
-        rank: _rank(context, position, rule, true),
-        name: _name(context, rule),
-        type: _type(context, rule, card: true),
-        match: AckwrapTableText(_matchSummary(rule)),
-        action: _action(rule),
-        status: _status(rule),
-        actions: _actions(rule),
+  Widget build(BuildContext context) {
+    final compactTable =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640;
+    if (compactTable) {
+      final t = AckwrapTokens.of(context);
+      return AckwrapMobileTable(
+        key: const ValueKey('routing-table'),
+        rowCount: rows.length,
+        rowKey: _rowKey,
+        wrapRow: sort == null
+            ? null
+            : (_, index, row) => sort!.dropTarget(rows[index].$2.id, row),
+        empty: _RoutingEmptyRow(message),
+        columns: [
+          const AckwrapMobileColumn(
+            '#',
+            width: 38,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+            scaleWidth: false,
+            horizontalPadding: 2,
+          ),
+          AckwrapMobileColumn(strings.name),
+          AckwrapMobileColumn(
+            strings.actions,
+            width: 60,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.status,
+            width: 76,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+        ],
+        cells: (context, index, scope) {
+          final (position, rule) = rows[index];
+          final ruleType = _tableRuleType(rule);
+          final match = _matchSummary(rule);
+          return [
+            _mobileRank(context, position, rule),
+            AckwrapMobileTitleCell(
+              title: _ruleName(rule),
+              dimmed: !rule.enabled,
+              badge: AckwrapMobilePill(
+                rule.isSystemRule ? strings.systemDefault : ruleType,
+                highlight: rule.isSystemRule,
+              ),
+              subtitle: rule.isSystemRule ? '$ruleType · $match' : match,
+            ),
+            AckwrapFlagText(
+              _ruleOutboundLabel(rule),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              flagSize: 13,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _mobileActionColor(t, rule),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: AckwrapMobileStatusChip(
+                    key: rule.canEdit
+                        ? ValueKey('routing-toggle:${rule.id}')
+                        : null,
+                    label: rule.enabled ? strings.enable : strings.disable,
+                    active: rule.enabled,
+                    tooltip: !rule.canEdit
+                        ? _readOnlyLabel(rule)
+                        : (rule.enabled
+                              ? strings.disableRule
+                              : strings.enableRule),
+                    onPressed: !rule.canEdit || onToggle == null
+                        ? null
+                        : () => onToggle!(rule),
+                  ),
+                ),
+                AckwrapMobileChevron(
+                  expanded: scope.expanded,
+                  onTap: scope.toggleExpanded,
+                  label: strings.view,
+                ),
+              ],
+            ),
+          ];
+        },
+        expandedBuilder: (context, index) {
+          final (_, rule) = rows[index];
+          return AckwrapMobileDetailDrawer(
+            items: [
+              AckwrapMobileDetailItem(
+                strings.typeLabel,
+                Text(_tableRuleType(rule)),
+              ),
+              AckwrapMobileDetailItem(
+                strings.actions,
+                AckwrapFlagText(_ruleOutboundLabel(rule), flagSize: 14),
+              ),
+              AckwrapMobileDetailItem(
+                strings.matchValue,
+                Text(_matchSummary(rule)),
+                fullWidth: true,
+              ),
+            ],
+            actions: [_actions(rule)],
+          );
+        },
       );
-    },
-  );
+    }
+    return AckwrapTable(
+      key: const ValueKey('routing-table'),
+      // The 1200 px table scrolls instead of compressing cells.
+      columns: [
+        (strings.sort, 96),
+        (strings.name, 176),
+        (strings.typeLabel, 144),
+        (strings.matchValue, 288),
+        (strings.actionAfterHit, 128),
+        (strings.status, 80),
+        (strings.operation, 288),
+      ],
+      minimumWidth: 1200,
+      minimumRowHeight: 44,
+      cellInset: 12,
+      cardViewportWidth: 640,
+      shrinkWrap: true,
+      rowCount: rows.length,
+      rowKey: _rowKey,
+      wrapRow: sort == null
+          ? null
+          : (_, index, row) => sort!.dropTarget(rows[index].$2.id, row),
+      empty: _RoutingEmptyRow(message),
+      cells: (context, index) {
+        final (position, rule) = rows[index];
+        return [
+          _rank(context, position, rule, false),
+          _name(context, rule),
+          _type(context, rule),
+          AckwrapTableText(_matchSummary(rule)),
+          _action(rule),
+          _status(rule),
+          _actions(rule),
+        ];
+      },
+      compactRow: (context, index) {
+        final (position, rule) = rows[index];
+        return _RoutingRuleCard(
+          key: _rowKey(index),
+          rank: _rank(context, position, rule, true),
+          name: _name(context, rule),
+          type: _type(context, rule, card: true),
+          match: AckwrapTableText(_matchSummary(rule)),
+          action: _action(rule),
+          status: _status(rule),
+          actions: _actions(rule),
+        );
+      },
+    );
+  }
 }
 
 class _RoutingEmptyRow extends StatelessWidget {
@@ -369,9 +524,8 @@ class _RoutingRuleCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(13),
         child: DefaultTextStyle.merge(
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: t.secondary),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: t.secondary),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,

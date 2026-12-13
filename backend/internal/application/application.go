@@ -21,18 +21,21 @@ import (
 var ErrClosed = errors.New("application is shutting down")
 
 type Options struct {
-	Paths     *paths.Paths
-	APIToken  string
-	MobileVPN service.MobileVPN
+	Paths      *paths.Paths
+	APIToken   string
+	ListenAddr string
+	MobileVPN  service.MobileVPN
 }
 
 // Application owns the shared backend services and their lifecycle.
 type Application struct {
+	paths                  *paths.Paths
 	handler                http.Handler
 	store                  *store.Store
 	realtime               *service.RealtimeService
 	singbox                *service.SingboxService
 	config                 *service.ConfigService
+	configGen              *service.ConfigGeneratorService
 	runtime                *service.RuntimeService
 	appUpdate              *service.AppUpdateService
 	reconcile              *service.ConfigReconcileService
@@ -45,6 +48,8 @@ type Application struct {
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
 	stopProcdWatchdog      func()
+	bgCtx                  context.Context
+	cancelBg               context.CancelFunc
 
 	lifecycleMu sync.Mutex
 	started     bool
@@ -155,6 +160,7 @@ func New(options Options) (*Application, error) {
 	configGenSvc := service.NewConfigGeneratorService(db, options.Paths, singboxSvc)
 	configGenSvc.SetRuntimeAPISecret(coreAPIToken)
 	nodeExposureSvc := service.NewNodeExposureService(db)
+	nodeExposureSvc.SetManagementListenAddr(options.ListenAddr)
 	nodeExposureRuntime := service.NewEmbeddedNodeExposureRuntime(singboxSvc)
 	nodeExposureSvc.SetRuntimeDependencies(nodeExposureRuntime, singboxSvc)
 	singboxSvc.SetRuntimeAPISecret(coreAPIToken)
@@ -164,6 +170,9 @@ func New(options Options) (*Application, error) {
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
 	coreRestartSvc := service.NewCoreRestartScheduler(db, singboxSvc, configGenSvc, realtimeSvc)
 	appUpdateSvc := service.NewAppUpdateService(db, options.Paths, singboxSvc, realtimeSvc)
+	if updater, ok := options.MobileVPN.(service.MobileAppUpdater); ok {
+		appUpdateSvc.SetMobileUpdater(updater)
+	}
 	nodeGroupSvc := service.NewNodeGroupService(db)
 	if _, err := nodeGroupSvc.AutoGroup(); err != nil {
 		logging.Error("node_group.auto_group", "Automatic grouping by region failed on startup: %v", err)
@@ -198,12 +207,15 @@ func New(options Options) (*Application, error) {
 		return nil, err
 	}
 
+	bgCtx, cancelBg := context.WithCancel(context.Background())
 	return &Application{
+		paths:                  options.Paths,
 		handler:                router,
 		store:                  db,
 		realtime:               realtimeSvc,
 		singbox:                singboxSvc,
 		config:                 configSvc,
+		configGen:              configGenSvc,
 		runtime:                runtimeSvc,
 		appUpdate:              appUpdateSvc,
 		reconcile:              reconcileSvc,
@@ -215,6 +227,8 @@ func New(options Options) (*Application, error) {
 		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
+		bgCtx:                  bgCtx,
+		cancelBg:               cancelBg,
 	}, nil
 }
 
@@ -274,8 +288,15 @@ func (app *Application) ResumeAckTier(ctx context.Context) {
 	app.singbox.ResumeAckTier(ctx)
 }
 
+func (app *Application) ResumeAckTierAsync() {
+	if app.bgCtx == nil {
+		return
+	}
+	go app.ResumeAckTier(app.bgCtx)
+}
+
 // ConnectVPN starts the configured core after the OS has authorized the host.
-// A fresh app has no selected configuration yet, so generate its defaults.
+// Only a fresh installation without nodes may use a direct-only profile.
 func (app *Application) ConnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
@@ -285,36 +306,57 @@ func (app *Application) ConnectVPN() error {
 	if app.singbox.IsRunning() {
 		return nil
 	}
-	_, err := app.singbox.Start()
-	if !errors.Is(err, service.ErrConfigFileNotFound) {
+	if !app.paths.HasActiveConfigFile() {
+		generated, err := app.configGen.GenerateAndApplyInitial()
+		if err != nil {
+			logging.Error("mobile.vpn", "initial managed configuration failed")
+			return fmt.Errorf("prepare VPN configuration: %w", err)
+		}
+		if !generated {
+			if err := app.config.GenerateDefault(); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := app.singbox.Start(); err != nil {
 		return err
 	}
-	if err := app.config.GenerateDefault(); err != nil {
-		return err
-	}
-	_, err = app.singbox.Start()
-	return err
+	app.ResumeAckTierAsync()
+	return nil
 }
 
 func (app *Application) DisconnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
-	if app.closed || !app.singbox.IsRunning() {
+	if app.closed {
 		return nil
 	}
-	_, err := app.singbox.Stop()
-	return err
+	meshErr := app.singbox.SuspendAckTier()
+	if !app.singbox.IsRunning() {
+		return meshErr
+	}
+	_, stopErr := app.singbox.Stop()
+	return errors.Join(stopErr, meshErr)
 }
 
 // PrepareShutdown stops background work and the managed core without closing the store.
 // The HTTP server can then drain in-flight requests before Close releases shared resources.
 func (app *Application) PrepareShutdown() {
+	if app.cancelBg != nil {
+		app.cancelBg()
+	}
+	// Automatic recovery holds lifecycleMu while waiting for a legacy
+	// installer. Signal it before waiting on that same lock.
+	app.singbox.BeginShutdown()
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
 	if app.closed {
 		return
 	}
 	app.closed = true
+	if app.appUpdate != nil {
+		app.appUpdate.StopMobileUpdates()
+	}
 	if app.ackTierTrustedNode != nil {
 		app.ackTierTrustedNode.Close()
 	}
