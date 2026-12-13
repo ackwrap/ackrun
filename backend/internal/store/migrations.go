@@ -17,13 +17,38 @@ const sshSFTPProfilesSchema = `CREATE TABLE IF NOT EXISTS ssh_sftp_profiles (
 	probed_at INTEGER NOT NULL DEFAULT 0
 )`
 
-func (s *Store) migrate() error {
-	migrations := []string{
-		`CREATE TABLE IF NOT EXISTS app_settings (
+// Mark only a newly created application database. Keep the marker until
+// defaults are committed so an interrupted first launch can retry.
+func (s *Store) prepareApplicationSettings() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings')`).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := tx.Exec(createAppSettings); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO app_settings(key,value,updated_at) VALUES ('dns.defaults.pending','true',unixepoch())`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const createAppSettings = `CREATE TABLE IF NOT EXISTS app_settings (
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL,
 			updated_at INTEGER NOT NULL
-		)`,
+		)`
+
+func (s *Store) migrate() error {
+	migrations := []string{
+		createAppSettings,
 		`CREATE TABLE IF NOT EXISTS monthly_traffic (
 			month TEXT PRIMARY KEY,
 			upload_bytes INTEGER NOT NULL DEFAULT 0,

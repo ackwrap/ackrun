@@ -1490,6 +1490,23 @@ class AckwrapApi
   }) async {
     final response = await request.close();
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (path case ['config', 'default' || 'generate'] || ['core', 'start']
+          when response.statusCode == HttpStatus.conflict &&
+              response.headers.contentType?.mimeType == 'application/json') {
+        Object? data;
+        try {
+          data = _decodeJson(await _readResponseBytes(response, 8192));
+        } catch (_) {
+          throw _httpError(response.statusCode);
+        }
+        if (data case {'error': {'code': 'NO_ENABLED_NODES'}}) {
+          throw ApiException(
+            strings.enableNodeFirst,
+            statusCode: response.statusCode,
+            code: 'NO_ENABLED_NODES',
+          );
+        }
+      }
       if (path case ['acktier', ...] when response.statusCode >= 400) {
         throw await _ackTierHttpError(response);
       }

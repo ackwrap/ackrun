@@ -87,8 +87,21 @@ func (h *ConfigHandler) SetActive(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
+func respondMissingNodes(c *gin.Context, err error) bool {
+	if !errors.Is(err, service.ErrNoEnabledNodes) {
+		return false
+	}
+	apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{
+		Error: model.APIError{Code: "NO_ENABLED_NODES", Message: service.ErrNoEnabledNodes.Error()},
+	})
+	return true
+}
+
 func (h *ConfigHandler) GenerateDefault(c *gin.Context) {
 	if err := h.svc.GenerateDefault(); err != nil {
+		if respondMissingNodes(c, err) {
+			return
+		}
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CONFIG_GENERATE_FAILED", Message: err.Error()},
 		})

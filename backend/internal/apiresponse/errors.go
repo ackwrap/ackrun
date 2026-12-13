@@ -66,6 +66,7 @@ var errorMessages = map[string]translation{
 }
 
 var errorSummaries = map[string]translation{
+	"NO_ENABLED_NODES":                       {"没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用", "Add a subscription or a node manually, then enable at least one node."},
 	"ACKTIER_CENTER_CONFLICT":                {"AckTier 中心数据已变更，请刷新后重试", "AckTier center data has changed. Refresh and try again"},
 	"ACKTIER_CENTER_FORBIDDEN":               {"没有权限执行此 AckTier 中心操作", "This AckTier center operation requires additional permissions"},
 	"ACKTIER_CENTER_NOT_FOUND":               {"AckTier 中心资源不存在", "AckTier center resource not found"},

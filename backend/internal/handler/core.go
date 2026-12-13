@@ -22,6 +22,9 @@ func NewCoreHandler(s *service.SingboxService) *CoreHandler {
 func (h *CoreHandler) Start(c *gin.Context) {
 	resp, err := h.singbox.Start()
 	if err != nil {
+		if respondMissingNodes(c, err) {
+			return
+		}
 		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{
 			Error: model.APIError{Code: "CORE_START_FAILED", Message: err.Error()},
 		})

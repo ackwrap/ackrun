@@ -34,7 +34,6 @@ type Application struct {
 	store                  *store.Store
 	realtime               *service.RealtimeService
 	singbox                *service.SingboxService
-	config                 *service.ConfigService
 	configGen              *service.ConfigGeneratorService
 	runtime                *service.RuntimeService
 	appUpdate              *service.AppUpdateService
@@ -72,7 +71,7 @@ func New(options Options) (*Application, error) {
 	}
 	logging.Info("application.start", "data dir: %s", options.Paths.DataDir)
 
-	db, err := store.Open(options.Paths.DBPath)
+	db, err := store.OpenApplication(options.Paths.DBPath)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -109,9 +108,6 @@ func New(options Options) (*Application, error) {
 	runtimeSvc := service.NewRuntimeService(options.Paths, db, singboxSvc)
 	singboxSvc.SetBeforeStopHook(runtimeSvc.SampleTraffic)
 	configSvc := service.NewConfigService(options.Paths, db, realtimeSvc)
-	if options.MobileVPN != nil {
-		configSvc.UseVPNDefaultConfig()
-	}
 	dnsSvc := service.NewDNSService(db, options.Paths)
 	if migrated, migrateErr := configSvc.MigrateCompatibility(""); migrateErr != nil {
 		logging.Error("config.migrate", "Configuration compatibility migration failed on startup: %v", migrateErr)
@@ -159,12 +155,13 @@ func New(options Options) (*Application, error) {
 	routeRuleSvc.SetProxyCollectionService(proxyCollectionSvc)
 	configGenSvc := service.NewConfigGeneratorService(db, options.Paths, singboxSvc)
 	configGenSvc.SetRuntimeAPISecret(coreAPIToken)
+	configSvc.SetDefaultGenerator(configGenSvc)
 	nodeExposureSvc := service.NewNodeExposureService(db)
 	nodeExposureSvc.SetManagementListenAddr(options.ListenAddr)
 	nodeExposureRuntime := service.NewEmbeddedNodeExposureRuntime(singboxSvc)
 	nodeExposureSvc.SetRuntimeDependencies(nodeExposureRuntime, singboxSvc)
 	singboxSvc.SetRuntimeAPISecret(coreAPIToken)
-	singboxSvc.SetStartHooks(nil, nodeExposureSvc.SyncRuntime)
+	singboxSvc.SetStartHooks(configGenSvc.EnsureInitialConfig, nodeExposureSvc.SyncRuntime)
 	settingsSvc.SetModeDependencies(singboxSvc, configGenSvc)
 	settingsSvc.SetConnectivitySettingsHook(proxyCollectionSvc.RefreshHealthCheckJobs)
 	reconcileSvc := service.NewConfigReconcileService(configGenSvc, realtimeSvc)
@@ -214,7 +211,6 @@ func New(options Options) (*Application, error) {
 		store:                  db,
 		realtime:               realtimeSvc,
 		singbox:                singboxSvc,
-		config:                 configSvc,
 		configGen:              configGenSvc,
 		runtime:                runtimeSvc,
 		appUpdate:              appUpdateSvc,
@@ -296,7 +292,6 @@ func (app *Application) ResumeAckTierAsync() {
 }
 
 // ConnectVPN starts the configured core after the OS has authorized the host.
-// Only a fresh installation without nodes may use a direct-only profile.
 func (app *Application) ConnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
@@ -307,15 +302,9 @@ func (app *Application) ConnectVPN() error {
 		return nil
 	}
 	if !app.paths.HasActiveConfigFile() {
-		generated, err := app.configGen.GenerateAndApplyInitial()
-		if err != nil {
+		if err := app.configGen.EnsureInitialConfig(); err != nil {
 			logging.Error("mobile.vpn", "initial managed configuration failed")
 			return fmt.Errorf("prepare VPN configuration: %w", err)
-		}
-		if !generated {
-			if err := app.config.GenerateDefault(); err != nil {
-				return err
-			}
 		}
 	}
 	if _, err := app.singbox.Start(); err != nil {

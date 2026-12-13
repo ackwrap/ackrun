@@ -3,7 +3,9 @@
 The app uses the Ackwrap API, SQLite database and embedded sing-box on the
 same phone. The management view loads from an authenticated loopback service.
 The native **Connect VPN** button asks the OS to establish the tunnel. A fresh
-installation generates a TUN configuration when first connected.
+installation requires an enabled node from a subscription or manual import.
+On first connection, Ackwrap generates and validates the full TUN configuration
+with the saved DNS and routing settings.
 
 ## Android
 

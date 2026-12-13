@@ -86,34 +86,18 @@ func (m *mobileEmbeddedInstanceFixture) Close() error {
 
 func TestInitialVPNProfilePreservesSelectedConfig(t *testing.T) {
 	p := paths.ForDataDir(t.TempDir())
-	cfg := NewConfigService(p, nil, NewRealtimeService())
-	cfg.UseVPNDefaultConfig()
-	if err := cfg.GenerateDefault(); err != nil {
+	if err := p.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(p.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, options, err := decodeEmbeddedOptions(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(options.Inbounds) != 1 {
-		t.Fatalf("expected one TUN inbound: %v", options.Inbounds)
-	}
-	inbound, ok := options.Inbounds[0].Options.(*option.TunInboundOptions)
-	if !ok || !inbound.AutoRoute || len(inbound.Address) != 2 || options.DNS == nil {
-		t.Fatal("expected a dual-stack TUN with DNS")
-	}
+	gen := NewConfigGeneratorService(nil, p)
 	selected := []byte(`{"outbounds":[{"type":"direct","tag":"custom"}]}`)
 	if err := os.WriteFile(p.ConfigPath, selected, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.GenerateDefault(); err != nil {
+	if err := gen.EnsureInitialConfig(); err != nil {
 		t.Fatal(err)
 	}
-	data, err = os.ReadFile(p.ConfigPath)
+	data, err := os.ReadFile(p.ConfigPath)
 	if err != nil || string(data) != string(selected) {
 		t.Fatalf("existing profile changed: %v", err)
 	}
@@ -124,7 +108,7 @@ func TestInitialVPNProfileRespectsSavedModesAndManagedNodes(t *testing.T) {
 	if err := p.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(p.DBPath)
+	db, err := store.OpenApplication(p.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,35 +131,9 @@ func TestInitialVPNProfileRespectsSavedModesAndManagedNodes(t *testing.T) {
 		t.Fatalf("expected mixed mode rejection with system VPN, got %v", err)
 	}
 
-	// No nodes yet: managed bootstrap declines, fallback GenerateDefault respects tun_mixed + direct.
-	if ok, err := gen.GenerateAndApplyInitial(); err != nil || ok {
-		t.Fatalf("GenerateAndApplyInitial without nodes = (%v, %v), want (false, nil)", ok, err)
+	if err := gen.EnsureInitialConfig(); !errors.Is(err, ErrNoEnabledNodes) || p.HasActiveConfigFile() {
+		t.Fatalf("no-node VPN must not activate a direct profile: %v", err)
 	}
-	cfg := NewConfigService(p, db, NewRealtimeService())
-	cfg.UseVPNDefaultConfig()
-	if err := cfg.GenerateDefault(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(p.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, options, err := decodeEmbeddedOptions(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(options.Inbounds) != 2 {
-		t.Fatalf("inbounds len = %d, want 2 (tun + mixed)", len(options.Inbounds))
-	}
-	if options.Route == nil || options.Route.Final != "direct" {
-		t.Fatalf("route final = %+v, want direct", options.Route)
-	}
-
-	// Remove active config, import a node, and verify managed initial generation succeeds.
-	if err := os.Remove(p.ConfigPath); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.Remove(p.ActiveConfigMarkerPath())
 	if err := db.SetProxyMode("rule"); err != nil {
 		t.Fatal(err)
 	}
@@ -189,13 +147,23 @@ func TestInitialVPNProfileRespectsSavedModesAndManagedNodes(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	ok, err := gen.GenerateAndApplyInitial()
-	if err != nil || !ok {
-		t.Fatalf("GenerateAndApplyInitial with imported node = (%v, %v), want (true, nil)", ok, err)
+	if err := gen.EnsureInitialConfig(); err != nil {
+		t.Fatal(err)
 	}
 	managedData, err := os.ReadFile(p.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	_, options, err := decodeEmbeddedOptions(t.Context(), managedData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options.DNS == nil || len(options.Inbounds) < 2 {
+		t.Fatal("missing VPN DNS or inbounds")
+	}
+	inbound, ok := options.Inbounds[0].Options.(*option.TunInboundOptions)
+	if !ok || !inbound.AutoRoute || len(inbound.Address) != 2 {
+		t.Fatal("expected a dual-stack TUN")
 	}
 	if !bytes.Contains(managedData, []byte("MobileTestNode")) || !bytes.Contains(managedData, []byte("mixed-in")) {
 		t.Fatalf("managed initial config missing imported node or tun_mixed inbound: %s", string(managedData))

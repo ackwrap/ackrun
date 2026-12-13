@@ -141,50 +141,43 @@ func (s *ConfigGeneratorService) GenerateCurrent() (*model.ConfigGenerateRespons
 	return s.generateCandidateLocked(req)
 }
 
-// GenerateAndApplyInitial attempts to generate and activate a managed
-// configuration from already-imported nodes and saved mode settings when no
-// active configuration file exists yet.
-func (s *ConfigGeneratorService) GenerateAndApplyInitial() (bool, error) {
+var ErrNoEnabledNodes = errors.New("没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用")
+
+// EnsureInitialConfig uses the full managed profile and preserves an existing selection.
+func (s *ConfigGeneratorService) EnsureInitialConfig() error {
+	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
+		return err
+	}
 	releaseConfigSnapshot := s.store.HoldConfigSnapshot()
 	defer releaseConfigSnapshot()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	defer s.discardGeneratedConfig()
 	if _, exists, err := s.paths.ActiveConfigPath(); err != nil || exists {
-		return exists, err
+		return err
 	}
 	nodes, err := s.store.ListEnabledNodes()
 	if err != nil {
-		return false, err
+		return err
 	}
 	if len(nodes) == 0 {
-		page, err := s.store.ListNodes(model.NodeListRequest{Limit: 1})
-		if err != nil {
-			return false, err
-		}
-		if page.Total > 0 {
-			return false, errors.New("enable a node before generating the initial VPN configuration")
-		}
-		return false, nil
+		return ErrNoEnabledNodes
 	}
 	req, err := s.currentGenerateRequest()
 	if err != nil {
-		return false, err
+		return err
 	}
+	defer s.discardGeneratedConfig()
 	result, err := s.generateCandidateLocked(req)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !result.Valid {
-		return false, errors.New(strings.TrimSpace(result.Error))
+		return errors.New(strings.TrimSpace(result.Error))
 	}
 	if err := s.store.SetConfigGenerateRequest(req); err != nil {
-		return false, err
+		return err
 	}
-	if err := s.applyLocked(""); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.applyLocked("")
 }
 
 // GetGenerateRequest 返回最近一次校验通过的生成参数。
@@ -912,6 +905,18 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 
 	// 8. 规则管理中的“策略”动作固定引用 proxy。若用户没有显式创建 proxy 策略组，自动生成一个代理入口承接已启用策略组。
 	if !hasProxyCollection {
+		// Before a user creates policy groups, the system direct rule is
+		// the only collection. Build a proxy-only selector in node order.
+		if strictProxy && (len(collections) == 0 || (len(collections) == 1 && collections[0].Name == SystemGlobalDirectRouteRuleName)) {
+			for _, node := range nodes {
+				if tag := generatedNodeTags[node.UID]; tag != "" {
+					collectionTags = append(collectionTags, tag)
+				}
+			}
+			if len(collectionTags) == 0 {
+				return nil, nil, fmt.Errorf("The DNS configuration requires a proxy path: %w", ErrNoEnabledNodes)
+			}
+		}
 		if strictProxy && !hasUsableNonDirectOutboundPath(outbounds, endpoints, collectionTags) {
 			return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path, but no proxy policy group is available")
 		}

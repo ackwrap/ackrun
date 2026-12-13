@@ -1304,6 +1304,7 @@ String Function() _errorMessage(Object error, String Function() fallback) {
   // include secrets. Only use locally authored messages.
   return switch (error) {
     ManagedServiceUnavailable() => () => strings.managedServiceUnavailable,
+    ApiException(code: 'NO_ENABLED_NODES') => () => strings.enableNodeFirst,
     ApiException(statusCode: 401 || 403) =>
       () => strings.accessDeniedCheckTotokenInConnection,
     ApiException(statusCode: 404) =>

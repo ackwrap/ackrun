@@ -20,6 +20,15 @@ type Store struct {
 func (s *Store) UseVPNDefaultInboundMode() { s.vpnDefault = true }
 
 func Open(dbPath string) (*Store, error) {
+	return openStore(dbPath, false)
+}
+
+// OpenApplication installs first-run preferences in addition to the schema.
+func OpenApplication(dbPath string) (*Store, error) {
+	return openStore(dbPath, true)
+}
+
+func openStore(dbPath string, application bool) (*Store, error) {
 	db, err := sql.Open(sqliteDriver, sqliteDataSource(dbPath, sqliteStoreOptions))
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
@@ -31,9 +40,21 @@ func Open(dbPath string) (*Store, error) {
 	}
 
 	s := &Store{db: db}
+	if application {
+		if err := s.prepareApplicationSettings(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("initialize application settings: %w", err)
+		}
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if application {
+		if err := s.initializeDNSDefaults(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("initialize DNS defaults: %w", err)
+		}
 	}
 
 	logging.Info("store", "database opened: %s", dbPath)
