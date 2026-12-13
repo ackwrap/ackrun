@@ -13,7 +13,15 @@ import (
 )
 
 type SettingsHandler struct {
-	svc *service.SettingsService
+	svc       *service.SettingsService
+	reconcile *service.ConfigReconcileService
+}
+
+func (h *SettingsHandler) SetConfigReconciler(r *service.ConfigReconcileService) {
+	h.reconcile = r
+	if r != nil {
+		r.SetModeSettings(h.svc)
+	}
 }
 
 func NewSettingsHandler(svc *service.SettingsService) *SettingsHandler {
@@ -68,6 +76,9 @@ func (h *SettingsHandler) SetTrafficBypassSettings(c *gin.Context) {
 	if err := h.svc.SetTrafficBypassSettings(&settings); err != nil {
 		status := http.StatusInternalServerError
 		code := "TRAFFIC_BYPASS_SETTINGS_SAVE_FAILED"
+		if protectionConflict(c, err) {
+			return
+		}
 		if errors.Is(err, service.ErrTrafficBypassSettingsInvalid) {
 			status = http.StatusBadRequest
 			code = "TRAFFIC_BYPASS_SETTINGS_INVALID"
@@ -181,6 +192,14 @@ func (h *SettingsHandler) GetGeneralSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+func protectionConflict(c *gin.Context, err error) bool {
+	if !errors.Is(err, service.ErrDeviceProtectionConfirmation) {
+		return false
+	}
+	apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "DEVICE_PROTECTION_CONFIRMATION_REQUIRED", Message: err.Error()}})
+	return true
+}
+
 func (h *SettingsHandler) SetGeneralSettings(c *gin.Context) {
 	var req struct {
 		model.GeneralSettingsRequest
@@ -192,11 +211,11 @@ func (h *SettingsHandler) SetGeneralSettings(c *gin.Context) {
 		})
 		return
 	}
-	if req.DeviceProtectionEnabled != nil && !req.ConfirmDeviceProtection {
-		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "DEVICE_PROTECTION_CONFIRMATION_REQUIRED", Message: "Confirm device protection change first"}})
-		return
-	}
-	if err := h.svc.SetGeneralSettings(&req.GeneralSettingsRequest); err != nil {
+	geoChanged, err := h.svc.UpdateGeneralSettings(&req.GeneralSettingsRequest, req.ConfirmDeviceProtection)
+	if err != nil {
+		if protectionConflict(c, err) {
+			return
+		}
 		if errors.Is(err, service.ErrGeoSourceSettingsInvalid) {
 			apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{
 				Error: model.APIError{Code: "SETTINGS_INVALID", Message: err.Error()},
@@ -207,6 +226,11 @@ func (h *SettingsHandler) SetGeneralSettings(c *gin.Context) {
 			Error: model.APIError{Code: "SETTINGS_SAVE_FAILED", Message: err.Error()},
 		})
 		return
+	}
+	// Only a Geo source update needs a new runtime publication here.
+	// Never drain pending edits on a protection or auto-start toggle.
+	if geoChanged {
+		c.Set(ConfigReconcileContextKey, true)
 	}
 	apiresponse.JSON(c, http.StatusOK, model.ActionResponse{Success: true, Message: "general settings updated"})
 }
@@ -319,7 +343,15 @@ func (h *SettingsHandler) SetProxyMode(c *gin.Context) {
 		})
 		return
 	}
-	if err := h.svc.SetProxyMode(req.Mode); err != nil {
+	setMode := h.svc.SetProxyMode
+	if h.reconcile != nil {
+		setMode = h.reconcile.SetProxyMode
+	}
+	if err := setMode(req.Mode); err != nil {
+		if errors.Is(err, service.ErrConfigConfirmation) {
+			apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "DEVICE_MODE_CONFIRMATION_REQUIRED", Message: err.Error()}})
+			return
+		}
 		status := http.StatusInternalServerError
 		code := "SETTINGS_SAVE_FAILED"
 		if errors.Is(err, service.ErrModeChangeWhileRunning) {

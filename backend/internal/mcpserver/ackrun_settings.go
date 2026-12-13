@@ -10,7 +10,7 @@ import (
 
 func registerSettingsTools(s *mcp.Server, api *apiExecutor) {
 	fixedTool(s, api, "get_general_settings", "Read General Settings.", http.MethodGet, "/settings/general")
-	bodyTool[model.GeneralSettingsRequest](s, api, "set_general_settings", "Change the general settings and leave the omitted fields with their original values.", http.MethodPut, "/settings/general")
+	bodyTool[model.GeneralSettingsRequest](s, api, "set_general_settings", "Only send changed general settings. Omit device_protection_enabled. Protection changes require confirmation in the management panel.", http.MethodPut, "/settings/general")
 	fixedTool(s, api, "get_inbound_mode", "Read TUN/Mixed run mode.", http.MethodGet, "/settings/inbound-mode")
 	bodyTool[struct {
 		Mode string `json:"mode" jsonschema:"tun, mixed, or tun_mixed"`
@@ -28,7 +28,9 @@ func registerSettingsTools(s *mcp.Server, api *apiExecutor) {
 	fixedTool(s, api, "get_connectivity_settings", "Read automatic velocity URLs and cycles.", http.MethodGet, "/settings/connectivity")
 	bodyTool[model.ConnectivitySettings](s, api, "set_connectivity_settings", "Modify auto-speed settings.", http.MethodPut, "/settings/connectivity")
 	fixedTool(s, api, "get_traffic_bypass", "Read the traffic exclusion rules.", http.MethodGet, "/settings/traffic-bypass")
-	bodyTool[model.TrafficBypassSettings](s, api, "set_traffic_bypass", "Save the full flow exclusion rule.", http.MethodPut, "/settings/traffic-bypass")
+	bodyTool[struct {
+		Rules []model.TrafficBypassRule `json:"rules"`
+	}](s, api, "set_traffic_bypass", "Save all traffic exclusions. Protected interface changes must be confirmed in the management panel.", http.MethodPut, "/settings/traffic-bypass")
 	fixedTool(s, api, "get_experimental_settings", "Read experimental settings, Clash API hides.", http.MethodGet, "/settings/experimental")
 	bodyTool[model.ExperimentalSettings](s, api, "set_experimental_settings", "Save complete experimental settings; read and keep the remaining fields first. Read results do not contain Clash API Secret, save external panel authentications by providing explicitly existing secret, empty values clear.", http.MethodPut, "/settings/experimental")
 	fixedTool(s, api, "get_update_settings", "Read updated download settings.", http.MethodGet, "/settings/update")

@@ -367,7 +367,12 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
     final request = session.workspaceRequest;
     if (identical(request, _workspaceRequest)) return;
     _workspaceRequest = request;
-    _routing = request == null ? null : RoutingApi(request);
+    _routing = request == null
+        ? null
+        : RoutingApi(
+            request,
+            supportsAutoApply: () => session.supportsAutoApply,
+          );
     _dns = request == null
         ? null
         : DnsApi(request, management: session.managementCall);
@@ -601,6 +606,16 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         final diff = review['changes'];
         if (diff is! Map || review['revision'] is! String) return;
         final message = [
+          if (review['proxy_mode'] case final String mode)
+            '${strings.proxyMode} · ${switch (mode) {
+              'rule' => strings.rule,
+              'global' => strings.global,
+              'direct' => strings.direct,
+              _ => '',
+            }}',
+          if (diff['recovery'] == true) strings.configRecoveryReview,
+          if (diff['order'] == true) strings.configOrderReview,
+          if (diff['replacement'] == true) strings.configReplacementReview,
           if (diff['unmanaged'] == true) strings.configReplaceUnmanaged,
           if (diff['protection'] == true) strings.configProtectionPool,
           strings.configReviewCounts(

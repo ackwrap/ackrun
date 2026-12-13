@@ -314,7 +314,7 @@ class _RoutingPageState extends State<RoutingPage> {
     }
     AckwrapToastHost.show(
       context,
-      strings.rulesAndProxyStrategiesHaveBeen,
+      widget.api.savedMessage(strings.rulesAndProxyStrategiesHaveBeen),
       kind: AckwrapToastKind.success,
     );
     return true;
@@ -342,7 +342,7 @@ class _RoutingPageState extends State<RoutingPage> {
         if (saved != true) return;
         AckwrapToastHost.show(
           context,
-          strings.proxyStrategyHasBeenRetainedAs,
+          widget.api.savedMessage(strings.proxyStrategyHasBeenRetainedAs),
           kind: AckwrapToastKind.success,
         );
       },
@@ -389,8 +389,8 @@ class _RoutingPageState extends State<RoutingPage> {
             () =>
                 verify ? _confirmRuleDraft(api, revision, draft, save) : save(),
             success: rule == null
-                ? strings.draftRulesHaveBeenAddedAnd
-                : strings.draftRulesHaveBeenUpdatedAnd,
+                ? widget.api.savedMessage(strings.draftRulesHaveBeenAddedAnd)
+                : widget.api.savedMessage(strings.draftRulesHaveBeenUpdatedAnd),
             failure: strings.ruleSaveUnconfirmedCheckMatchers,
             refreshOnSuccess: !verify,
           );
@@ -408,8 +408,8 @@ class _RoutingPageState extends State<RoutingPage> {
       revision,
       () => api.setEnabled(rule, enabled),
       success: enabled
-          ? strings.rulesHaveBeenActivatedInDrafts
-          : strings.ruleHasBeenDiscontinuedInDraft,
+          ? widget.api.savedMessage(strings.rulesHaveBeenActivatedInDrafts)
+          : widget.api.savedMessage(strings.ruleHasBeenDiscontinuedInDraft),
       failure: strings.couldNotConfirmRuleStatusUpdated,
     );
     _showWriteError(revision, error);
@@ -425,7 +425,9 @@ class _RoutingPageState extends State<RoutingPage> {
         final error = await _write(
           revision,
           () => api.deleteRule(rule),
-          success: strings.rulesHaveBeenDeletedFromDraft,
+          success: widget.api.savedMessage(
+            strings.rulesHaveBeenDeletedFromDraft,
+          ),
           failure: strings.ruleDeleteUnconfirmed,
         );
         _showWriteError(revision, error);
@@ -541,7 +543,7 @@ class _RoutingPageState extends State<RoutingPage> {
       setState(() => _rules = latest);
       AckwrapToastHost.show(
         context,
-        strings.orderOfRulesHasBeenKept,
+        widget.api.savedMessage(strings.orderOfRulesHasBeenKept),
         kind: AckwrapToastKind.success,
       );
     } catch (error) {

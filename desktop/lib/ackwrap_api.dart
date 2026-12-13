@@ -888,7 +888,10 @@ class AckwrapApi
         timeout: _configValidationTimeout,
       );
     } on ApiException catch (error) {
-      if (error.statusCode != HttpStatus.conflict) rethrow;
+      if (error.statusCode != HttpStatus.conflict ||
+          error.code == 'DEVICE_MODE_CONFIRMATION_REQUIRED') {
+        rethrow;
+      }
       throw ApiException(
         strings.stopCoreAndSwitchMode,
         statusCode: HttpStatus.conflict,
@@ -1492,6 +1495,27 @@ class AckwrapApi
   }) async {
     final response = await request.close();
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (path case ['settings', 'proxy-mode'] || ['settings', 'traffic-bypass']
+          when response.statusCode == HttpStatus.conflict) {
+        Object? data;
+        try {
+          data = _decodeJson(await _readResponseBytes(response, 8192));
+        } catch (_) {
+          throw _httpError(response.statusCode);
+        }
+        if (data case {'error': {'code': final String code}}) {
+          if (code == 'DEVICE_MODE_CONFIRMATION_REQUIRED' ||
+              code == 'DEVICE_PROTECTION_CONFIRMATION_REQUIRED') {
+            throw ApiException(
+              code == 'DEVICE_MODE_CONFIRMATION_REQUIRED'
+                  ? strings.configPending
+                  : strings.configGuardReview,
+              statusCode: response.statusCode,
+              code: code,
+            );
+          }
+        }
+      }
       if (path case ['config', 'default' || 'generate'] || ['core', 'start']
           when response.statusCode == HttpStatus.conflict &&
               response.headers.contentType?.mimeType == 'application/json') {

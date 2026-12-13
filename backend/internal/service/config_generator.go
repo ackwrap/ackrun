@@ -45,6 +45,7 @@ const (
 
 // ConfigGeneratorService 配置生成服务
 type ConfigGeneratorService struct {
+	previewMode           string // only on a private rendering worker
 	store                 *store.Store
 	paths                 *paths.Paths
 	singbox               configGeneratorCore
@@ -57,6 +58,13 @@ type ConfigGeneratorService struct {
 	generatedManifest     *coreConfigManifest // configMu, paired with the validated temp file
 	configMu              sync.Mutex
 	coreRestartGeneration atomic.Uint64
+}
+
+func (s *ConfigGeneratorService) proxyMode() string {
+	if s.previewMode != "" {
+		return s.previewMode
+	}
+	return s.store.GetProxyMode()
 }
 
 func (s *ConfigGeneratorService) SetRuntimeAPISecret(secret string) {
@@ -486,7 +494,7 @@ func (s *ConfigGeneratorService) generateLockedTo(req *model.ConfigGenerateReque
 		}
 	}
 	// 使用 proxy.mode 作为 Clash API 的默认模式，与控制面板保持一致
-	proxyMode := s.store.GetProxyMode()
+	proxyMode := s.proxyMode()
 	controller := net.JoinHostPort("127.0.0.1", port)
 	clashAPI := map[string]interface{}{
 		"external_controller": controller,
@@ -730,7 +738,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 	if err != nil {
 		return nil, nil, err
 	}
-	collections, err = effectiveRouteStrategyCollections(collections, routeRules, s.store.GetProxyMode() == "rule")
+	collections, err = effectiveRouteStrategyCollections(collections, routeRules, s.proxyMode() == "rule")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -941,7 +949,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 			"outbounds": collectionTags,
 		})
 	}
-	if s.store.GetProxyMode() == "rule" {
+	if s.proxyMode() == "rule" {
 		outbounds, err = s.appendDirectStrategyOutbounds(outbounds, endpoints)
 		if err != nil {
 			return nil, nil, err
@@ -1048,7 +1056,7 @@ func (s *ConfigGeneratorService) dnsRequiresUsableProxy(defaultOutbound string) 
 }
 
 func (s *ConfigGeneratorService) dnsNeedsProxyFinal(_ string) (bool, error) {
-	switch s.store.GetProxyMode() {
+	switch s.proxyMode() {
 	case "global":
 		return true, nil
 	case "direct":
@@ -2447,7 +2455,7 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 	}
 
 	// 获取代理模式
-	proxyMode := s.store.GetProxyMode()
+	proxyMode := s.proxyMode()
 
 	if proxyMode == "rule" {
 		// 规则模式：加载所有启用的规则
@@ -2541,6 +2549,11 @@ func (s *ConfigGeneratorService) generateRoute(defaultOutbound string, nodeTarge
 				"tag":    sub.Tag,
 				"format": format,
 				"url":    routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, sub.ID),
+			}
+			if s.routingPolicy != nil {
+				if revision := s.routingPolicy.SubscriptionVersions[sub.ID]; revision != "" {
+					ruleSet["url"] = ruleSet["url"].(string) + "?content=" + revision
+				}
 			}
 			ruleSets = append(ruleSets, ruleSet)
 		}

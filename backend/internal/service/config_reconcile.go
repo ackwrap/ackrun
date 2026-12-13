@@ -13,27 +13,41 @@ import (
 	"github.com/ackwrap/ackrun/internal/model"
 )
 
+var errAlreadyApplied = errors.New("configuration already applied")
+
 const configReconcileDebounce = 1200 * time.Millisecond
 
 type configReconcileGenerator interface {
 	publishChanges(bool, string, *ConfigReconcileState) (*model.ActionResponse, error)
 }
 
+// Persist both intents when a manual review and background updates overlap.
+// Only the current operation can be approved by the clients.
+type reconcileRecord struct {
+	ConfigReconcileState
+	Waiting *ConfigReconcileState `json:"waiting,omitempty"`
+	Queued  bool                  `json:"queued,omitempty"`
+}
+
 type ConfigReconcileState struct {
-	Status   string               `json:"status"`
-	Revision string               `json:"revision,omitempty"`
-	Changes  *DeviceConfigChanges `json:"changes,omitempty"`
-	Selected bool                 `json:"selected,omitempty"`
-	Stopped  bool                 `json:"stopped,omitempty"`
-	Error    string               `json:"error,omitempty"`
+	reviewOnly bool
+	ProxyMode  string               `json:"proxy_mode,omitempty"`
+	Status     string               `json:"status"`
+	Revision   string               `json:"revision,omitempty"`
+	Changes    *DeviceConfigChanges `json:"changes,omitempty"`
+	Selected   bool                 `json:"selected,omitempty"`
+	Stopped    bool                 `json:"stopped,omitempty"`
+	Error      string               `json:"error,omitempty"`
 }
 
 // ConfigReconcileService coalesces data mutations into one validated config update.
 type ConfigReconcileService struct {
-	state ConfigReconcileState
-	path  string
+	state   ConfigReconcileState
+	waiting *ConfigReconcileState // guarded by mu
+	path    string
 
 	generator configReconcileGenerator
+	settings  *SettingsService
 	realtime  *RealtimeService
 	debounce  time.Duration
 
@@ -50,8 +64,11 @@ func NewConfigReconcileService(generator *ConfigGeneratorService, realtime *Real
 		svc.path = generator.paths.ConfigReconcilePath()
 		data, err := os.ReadFile(svc.path)
 		if err == nil {
-			if json.Unmarshal(data, &svc.state) != nil || svc.state.Status == "started" || svc.state.Status == "queued" {
-				svc.state = ConfigReconcileState{Status: "failed", Error: "interrupted"}
+			var record reconcileRecord
+			if json.Unmarshal(data, &record) != nil {
+				svc.state = ConfigReconcileState{Status: "failed", Error: "unknown_intent"}
+			} else {
+				svc.restore(record)
 			}
 		} else if !os.IsNotExist(err) {
 			logging.Error("config.reconcile", "Failed to read outstanding reconciliation: %v", err)
@@ -70,6 +87,35 @@ func newConfigReconcileService(generator configReconcileGenerator, realtime *Rea
 	}
 }
 
+func (state ConfigReconcileState) manualPending() bool {
+	return (state.Selected || state.ProxyMode != "") && (state.Status == "confirmation_required" || state.Status == "failed")
+}
+
+// A crash may occur between recording an automatic result and restoring
+// a parked manual review. Never use that review as a database approval.
+func (svc *ConfigReconcileService) restore(record reconcileRecord) {
+	svc.state, svc.waiting = record.ConfigReconcileState, record.Waiting
+	if svc.state.Status == "started" || svc.state.Status == "queued" {
+		svc.state = ConfigReconcileState{Status: "failed", Error: "interrupted", Selected: svc.state.Selected}
+	}
+	if svc.waiting != nil {
+		if svc.state.Status == "succeeded" {
+			svc.state, svc.waiting = *svc.waiting, nil
+		} else if svc.waiting.manualPending() {
+			active := svc.state
+			svc.state, svc.waiting = *svc.waiting, &active
+		}
+	}
+	if record.Queued {
+		retry := ConfigReconcileState{Status: "failed", Error: "interrupted"}
+		if svc.state.manualPending() {
+			svc.waiting = &retry
+		} else {
+			svc.state = retry
+		}
+	}
+}
+
 func (svc *ConfigReconcileService) Trigger(reason string) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
@@ -79,10 +125,11 @@ func (svc *ConfigReconcileService) Trigger(reason string) {
 	if reason == "" {
 		reason = "data.changed"
 	}
-	if len(svc.reasons) == 0 {
-		svc.persist(ConfigReconcileState{Status: "queued"})
-	}
+	first := len(svc.reasons) == 0
 	svc.reasons[reason] = struct{}{}
+	if first {
+		svc.persist(svc.state)
+	}
 	if svc.timer != nil {
 		svc.timer.Stop()
 	}
@@ -107,6 +154,22 @@ func (svc *ConfigReconcileService) runPending() {
 	svc.mu.Unlock()
 
 	sort.Strings(reasons)
+	pending := svc.State()
+	if pending.manualPending() {
+		svc.setWaiting(&pending)
+		_, next, _ := svc.execute(strings.Join(reasons, ","), false, "", false)
+		if next.Status != "succeeded" {
+			svc.setWaiting(&next)
+		} else {
+			svc.setWaiting(nil)
+		}
+		if pending.Selected && pending.Status == "confirmation_required" && next.Status == "succeeded" {
+			svc.execute("refresh selection", true, "", true)
+		} else {
+			svc.publish(pending, "review")
+		}
+		return
+	}
 	svc.run(strings.Join(reasons, ","), false, "")
 }
 
@@ -123,30 +186,101 @@ func (svc *ConfigReconcileService) Resolve(revision string) (ConfigReconcileStat
 	if revision != "" && (state.Status != "confirmation_required" || state.Revision != revision) {
 		return state, ErrStaleConfirmation
 	}
-	if revision == "" && state.Status != "failed" {
+	if state.Error == "unknown_intent" || revision == "" && state.Status != "failed" {
 		return state, ErrStaleConfirmation
+	}
+	if state.ProxyMode != "" {
+		err := svc.switchMode(state.ProxyMode, revision)
+		return svc.State(), err
 	}
 	_, state, err := svc.run("review", state.Selected, revision)
 	return state, err
+}
+
+// Mode approval is separate from editing or reloading a file. Never
+// interpret an old mode approval as permission to publish database changes.
+func (svc *ConfigReconcileService) SetProxyMode(mode string) error {
+	svc.runMu.Lock()
+	defer svc.runMu.Unlock()
+	return svc.switchMode(mode, "")
+}
+
+func (svc *ConfigReconcileService) switchMode(mode, revision string) error {
+	if svc.settings == nil {
+		return ErrStaleConfirmation
+	}
+	var review ConfigReconcileState
+	err := svc.settings.changeProxyMode(mode, revision, &review)
+	previous := svc.State()
+	if errors.Is(err, ErrConfigConfirmation) {
+		if (previous.Status == "confirmation_required" || previous.Status == "failed") && previous.ProxyMode == "" {
+			return ErrConfigConfirmation
+		}
+		svc.publish(review, "proxy.mode")
+	} else if err == nil && previous.ProxyMode != "" && previous.Status == "confirmation_required" {
+		// A plain mode preference on a fresh installation is not a
+		// configuration publication. Only finish a pending review here.
+		svc.publish(ConfigReconcileState{Status: "succeeded", ProxyMode: mode, Stopped: true}, "proxy.mode")
+		svc.resumeWaiting()
+	}
+	return err
 }
 
 func (svc *ConfigReconcileService) ReloadSelected() (*model.ActionResponse, error) {
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
 	pending := svc.State()
+	if !pending.Selected && pending.ProxyMode == "" && (pending.Status == "confirmation_required" || pending.Status == "failed") {
+		svc.setWaiting(&pending)
+	}
 	reply, _, err := svc.run("core.reload", true, "")
-	// An explicit reload of the old file is not approval of database edits.
-	// Keep the notice. A later review still validates both revisions.
-	if err == nil && pending.Status == "confirmation_required" && !pending.Selected {
+	if err != nil && !errors.Is(err, ErrConfigConfirmation) && !pending.Selected && pending.Status == "confirmation_required" {
+		svc.setWaiting(nil)
 		svc.publish(pending, "review")
 	}
 	return reply, err
 }
 
+func (svc *ConfigReconcileService) setWaiting(state *ConfigReconcileState) {
+	svc.mu.Lock()
+	svc.waiting = state
+	svc.mu.Unlock()
+}
+
 func (svc *ConfigReconcileService) run(reason string, selected bool, revision string) (*model.ActionResponse, ConfigReconcileState, error) {
-	state := ConfigReconcileState{Status: "started", Selected: selected}
+	reply, state, err := svc.execute(reason, selected, revision, false)
+	if err == nil {
+		svc.resumeWaiting()
+		state = svc.State()
+	}
+	return reply, state, err
+}
+
+func (svc *ConfigReconcileService) resumeWaiting() {
+	svc.mu.Lock()
+	waiting := svc.waiting
+	svc.waiting = nil
+	svc.mu.Unlock()
+	if waiting == nil {
+		return
+	}
+	if waiting.ProxyMode != "" || waiting.Selected && waiting.Status == "failed" {
+		svc.publish(*waiting, "retry")
+		return
+	}
+	// Re-evaluate against the new baseline. A previous failure (for
+	// example a missing snapshot) may have been fixed by this operation.
+	svc.execute("refresh review", waiting.Selected, "", true)
+}
+
+func (svc *ConfigReconcileService) execute(reason string, selected bool, revision string, reviewOnly bool) (*model.ActionResponse, ConfigReconcileState, error) {
+	state := ConfigReconcileState{Status: "started", Selected: selected, reviewOnly: reviewOnly}
 	svc.publish(state, reason)
 	reply, err := svc.generator.publishChanges(selected, revision, &state)
+	if errors.Is(err, errAlreadyApplied) {
+		err = nil
+	}
+	state.reviewOnly = false
 	switch {
 	case errors.Is(err, ErrConfigConfirmation):
 		state.Status = "confirmation_required"
@@ -173,13 +307,13 @@ func (svc *ConfigReconcileService) persist(state ConfigReconcileState) {
 		return
 	}
 	var err error
-	if state.Status == "succeeded" {
+	if state.Status == "succeeded" && svc.waiting == nil && len(svc.reasons) == 0 {
 		err = os.Remove(svc.path)
 		if os.IsNotExist(err) {
 			return
 		}
 	} else {
-		data, _ := json.Marshal(state)
+		data, _ := json.Marshal(reconcileRecord{state, svc.waiting, len(svc.reasons) > 0})
 		err = writePrivateStateFile(svc.path, data)
 	}
 	if err != nil {
@@ -190,9 +324,7 @@ func (svc *ConfigReconcileService) persist(state ConfigReconcileState) {
 func (svc *ConfigReconcileService) publish(state ConfigReconcileState, reason string) {
 	svc.mu.Lock()
 	svc.state = state
-	if len(svc.reasons) == 0 {
-		svc.persist(state)
-	}
+	svc.persist(state)
 	svc.mu.Unlock()
 	logging.Info("config.reconcile", "Configuration %s (%s)", state.Status, reason)
 	if svc.realtime != nil {
@@ -212,4 +344,8 @@ func (svc *ConfigReconcileService) Close() {
 	svc.mu.Unlock()
 	svc.runMu.Lock()
 	svc.runMu.Unlock()
+}
+
+func (svc *ConfigReconcileService) SetModeSettings(settings *SettingsService) {
+	svc.settings = settings
 }

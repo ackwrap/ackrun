@@ -255,7 +255,9 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
       );
       final resultMessage = _needsStrategy
           ? strings.quickRuleProxySaved
-          : strings.quickRuleSavedAuto(name);
+          : widget.session.supportsAutoApply
+          ? strings.quickRuleSavedAuto(name)
+          : strings.configManualApply;
       if (!mounted) return;
       Navigator.of(context).pop(resultMessage);
     } catch (err) {
@@ -429,7 +431,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
           child: Text(
             _saving
                 ? strings.saving
-                : !_needsStrategy
+                : !_needsStrategy && widget.session.supportsAutoApply
                 ? strings.quickRuleSaveAndApply
                 : strings.quickRuleSaveOnly,
           ),

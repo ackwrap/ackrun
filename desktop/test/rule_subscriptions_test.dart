@@ -161,7 +161,7 @@ void main() {
         'outbound': 'bypass',
         'invert': false,
       });
-      expect(find.text('引用规则已生成，尚未生效。'), findsOneWidget);
+      expect(find.text('引用规则已生成，将自动应用。'), findsOneWidget);
 
       await _manage(tester, 2, '编辑订阅');
       final url = _key('rule-subscription-url');

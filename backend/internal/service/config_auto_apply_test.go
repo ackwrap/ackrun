@@ -28,6 +28,14 @@ func TestAutomaticPublicationAppliesOnlyValidChanges(t *testing.T) {
 	g := NewConfigGeneratorService(db, core.paths, core)
 	svc := NewConfigReconcileService(g, nil)
 	defer svc.Close()
+	settings := NewSettingsService(db)
+	settings.SetModeDependencies(core, g)
+	svc.SetModeSettings(settings)
+	for _, mode := range []string{"direct", "rule"} {
+		if err := svc.SetProxyMode(mode); err != nil || svc.State().Status != "idle" {
+			t.Fatalf("mode preference announced an unpublished configuration: %v", err)
+		}
+	}
 	svc.reconcile("first")
 	if !svc.State().Stopped || svc.State().Status != "succeeded" || core.IsRunning() {
 		t.Fatalf("first publication: %+v", svc.State())
@@ -77,4 +85,50 @@ func (svc *ConfigReconcileService) reconcile(reason string) {
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
 	_, _, _ = svc.run(reason, false, "")
+}
+
+func TestInterruptedManualRetryPreservesSelection(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return embeddedInstanceFixture{}, nil }})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	svc.publish(ConfigReconcileState{Status: "started", Selected: true}, "interrupted")
+	svc.Close()
+	svc = NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	if !svc.State().Selected || svc.State().Status != "failed" {
+		t.Fatal("lost manual intent")
+	}
+	state, err := svc.Resolve("")
+	if err != nil || !state.Selected || state.Status != "succeeded" {
+		t.Fatalf("retry: %+v %v", state, err)
+	}
+	applied, err := readAppliedCoreConfig(core.paths)
+	if err != nil || applied.Manifest != nil {
+		t.Fatal("retry regenerated database instead of selected file")
+	}
+}
+
+func TestRestoreParkedReviewAtPublicationBoundary(t *testing.T) {
+	for _, manual := range []ConfigReconcileState{
+		{Status: "confirmation_required", Selected: true, Revision: "selection"},
+		{Status: "confirmation_required", ProxyMode: "direct", Revision: "mode"},
+	} {
+		for _, status := range []string{"started", "succeeded", "failed", "confirmation_required"} {
+			svc := newConfigReconcileService(nil, nil, 0)
+			svc.restore(reconcileRecord{ConfigReconcileState: ConfigReconcileState{Status: status}, Waiting: &manual})
+			if svc.State().Revision != manual.Revision || (svc.waiting == nil) != (status == "succeeded") {
+				t.Fatalf("lost review at %s", status)
+			}
+			svc.restore(reconcileRecord{ConfigReconcileState: manual, Queued: true})
+			if svc.State().Revision != manual.Revision || svc.waiting == nil || svc.waiting.Error != "interrupted" {
+				t.Fatal("lost queued intent")
+			}
+		}
+	}
 }

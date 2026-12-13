@@ -15,32 +15,54 @@ const reviewing = ref("");
 const busy = ref(false);
 const requestError = ref(false);
 let sequence = 0;
+let refreshing = false;
 
 function update(next: ConfigReconcileState) {
   if (!next?.status) return;
+  if (
+    next.status === "succeeded" &&
+    next.proxy_mode &&
+    state.value?.status !== "succeeded"
+  ) {
+    window.dispatchEvent(
+      new CustomEvent("ackwrap:proxy-mode", { detail: next.proxy_mode }),
+    );
+  }
   sequence++;
   if (reviewing.value !== next.revision) reviewing.value = "";
   state.value = next;
   requestError.value = false;
 }
-async function refresh() {
+async function refresh(force = false) {
+  if (!force && (refreshing || busy.value)) return;
+  refreshing = true;
   const id = ++sequence;
   try {
     const next = await api.getConfigReconcile();
     if (sequence === id) update(next);
   } catch {
     /* Older services may not support status queries. */
+  } finally {
+    refreshing = false;
   }
 }
 watch(
   () => props.connected,
-  () => void refresh(),
+  (connected, _, onCleanup) => {
+    void refresh();
+    if (connected) return;
+    const timer = window.setInterval(() => void refresh(), 5000);
+    onCleanup(() => window.clearInterval(timer));
+  },
   { immediate: true },
 );
 watch(
   () => props.event,
   (next) => {
-    if (next) update(next);
+    if (next) {
+      update(next);
+      if (next.status === "started" && !props.connected) void refresh();
+    }
   },
 );
 
@@ -49,6 +71,25 @@ const message = computed(() => {
   const diff = state.value?.changes;
   if (!diff) return "";
   return [
+    state.value?.proxy_mode &&
+      translate(
+        "即将切换代理模式至 {0}。",
+        translate(
+          { rule: "规则", global: "全局", direct: "直连" }[
+            state.value.proxy_mode
+          ],
+        ),
+      ),
+    diff.recovery &&
+      translate(
+        "已应用快照丢失或损坏。确认后将使用所选文件恢复，原设备策略无法完整核对。",
+      ),
+    diff.order &&
+      translate(
+        "专用设备规则优先级将改变，匹配多个来源的设备可能更换出口或直连白名单。",
+      ),
+    diff.replacement &&
+      translate("另一项操作已改变生效配置，请重新核对本次替换。"),
     diff.unmanaged &&
       translate("当前配置没有可核对的受管记录，应用将替换现有配置。"),
     diff.added && translate("新增 {0} 个设备来源。", diff.added),
@@ -74,9 +115,9 @@ async function resolve(revision = "") {
   const id = ++sequence;
   try {
     const next = await api.resolveConfig(revision);
-    if (sequence === id) update(next);
+    if (sequence === id || state.value?.status === "started") update(next);
   } catch {
-    await refresh();
+    await refresh(true);
     requestError.value = true;
   } finally {
     busy.value = false;

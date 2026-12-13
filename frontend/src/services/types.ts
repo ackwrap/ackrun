@@ -353,6 +353,8 @@ export interface GeneralSettings {
 export interface ConfigReconcileState {
   status: "started" | "idle" | "succeeded" | "failed" | "confirmation_required";
   revision?: string;
+  selected?: boolean;
+  proxy_mode?: "rule" | "global" | "direct";
   stopped?: boolean;
   error?: string;
   changes?: {
@@ -362,6 +364,9 @@ export interface ConfigReconcileState {
     allow_lists: number;
     protection: boolean;
     unmanaged: boolean;
+    order?: boolean;
+    recovery?: boolean;
+    replacement?: boolean;
   };
 }
 export type GeneralSettingsUpdate = {

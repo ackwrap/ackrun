@@ -10,16 +10,20 @@ import (
 // Only counts and change categories cross the API. Never publish node
 // credentials, addresses, excluded interfaces or whitelist entries.
 type DeviceConfigChanges struct {
-	Added      int  `json:"added"`
-	Removed    int  `json:"removed"`
-	Exits      int  `json:"exits"`
-	AllowLists int  `json:"allow_lists"`
-	Protection bool `json:"protection"`
-	Unmanaged  bool `json:"unmanaged"`
+	Added       int  `json:"added"`
+	Removed     int  `json:"removed"`
+	Exits       int  `json:"exits"`
+	AllowLists  int  `json:"allow_lists"`
+	Protection  bool `json:"protection"`
+	Order       bool `json:"order,omitempty"`
+	Replacement bool `json:"replacement,omitempty"`
+	Recovery    bool `json:"recovery,omitempty"`
+	Unmanaged   bool `json:"unmanaged"`
 }
 
 type deviceBinding struct {
 	exit, domains string
+	precedence    int
 }
 
 // Compare the effective binding per address, including a change behind the
@@ -50,7 +54,7 @@ func deviceBindings(snapshot *coreConfigSnapshot) (map[string]deviceBinding, err
 	if err != nil {
 		return nil, err
 	}
-	for _, rule := range devices {
+	for index, rule := range devices {
 		var exit string
 		for _, group := range policy.Collections {
 			if group == nil || !group.Enabled || group.RouteRuleID != rule.ID {
@@ -76,7 +80,7 @@ func deviceBindings(snapshot *coreConfigSnapshot) (map[string]deviceBinding, err
 		}
 		domains := slices.Sorted(slices.Values(rule.DirectDomains))
 		for _, source := range rule.Values {
-			bindings[source] = deviceBinding{exit, strings.Join(domains, "\n")}
+			bindings[source] = deviceBinding{exit, strings.Join(domains, "\n"), index}
 		}
 	}
 	if len(bindings) != len(snapshot.Manifest.Sources) {
@@ -109,6 +113,11 @@ func deviceConfigChanges(before, after *coreConfigSnapshot) (DeviceConfigChanges
 			diff.Removed++
 			continue
 		}
+		// An IP/CIDR and a MAC can match the same host. Compare each
+		// normalized source's position, even if rule IDs have not moved.
+		if updated.precedence != binding.precedence {
+			diff.Order = true
+		}
 		if updated.exit != binding.exit {
 			diff.Exits++
 		}
@@ -122,6 +131,7 @@ func deviceConfigChanges(before, after *coreConfigSnapshot) (DeviceConfigChanges
 		}
 	}
 	if len(old) > 0 && len(next) > 0 {
+		diff.Order = diff.Order && diff.Added == 0 && diff.Removed == 0
 		prev, err := configDeviceFakeIPCIDRs(before.Data)
 		if err != nil {
 			return diff, err

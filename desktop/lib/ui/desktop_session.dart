@@ -126,37 +126,95 @@ class DesktopSession extends ChangeNotifier {
       supportsManagedService && _connection?.endpoint == null;
   Map<String, dynamic>? get reconcile => _connection?.reconcile;
 
-  Future<void> resolveConfig(Map<String, dynamic> review) async {
-    final connection = _connection;
-    final send = workspaceRequest;
-    if (connection == null ||
-        send == null ||
-        !identical(connection.reconcile, review)) {
+  bool get supportsAutoApply => _connection?.reconcile != null;
+
+  void _updateReconcile(_Connection connection, Map<String, dynamic> state) {
+    if (!_current(connection) || state['status'] is! String) return;
+    connection.reviewSequence++;
+    final previous = connection.reconcile;
+    connection.reconcile = state;
+    if (state['status'] == 'succeeded' &&
+        (previous?['status'] != 'succeeded' ||
+            previous?['proxy_mode'] != state['proxy_mode'])) {
+      _debounceReads(connection, [
+        _Read.runtime,
+        _Read.config,
+        if (state['proxy_mode'] != null) _Read.modes,
+        if (_showsGroups) _Read.groups,
+      ]);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _readReconcile(
+    _Connection connection, {
+    bool force = false,
+  }) async {
+    final send = connection.workspaceRequest;
+    if (send == null ||
+        !_current(connection) ||
+        (!force && (connection.readingReview || connection.submittingReview))) {
       return;
     }
-    const path = ['config', 'reconcile'];
+    final id = ++connection.reviewSequence;
+    connection.readingReview = true;
     try {
-      final reply = await send(
-        'POST',
-        path,
-        body: {'revision': review['revision'] ?? ''},
-      );
-      if (_current(connection) &&
-          identical(connection.reconcile, review) &&
-          reply is Map<String, dynamic>) {
-        connection.reconcile = reply;
+      final state = await send('GET', const ['config', 'reconcile']);
+      if (id == connection.reviewSequence && state is Map<String, dynamic>) {
+        _updateReconcile(connection, state);
+      }
+    } on ApiException catch (error) {
+      if (error.statusCode == 404 &&
+          _current(connection) &&
+          id == connection.reviewSequence) {
+        connection.reconcile = null;
         notifyListeners();
       }
     } catch (_) {
+      // Keep the last known review if only this request fails.
+    } finally {
+      connection.readingReview = false;
+    }
+  }
+
+  Future<void> resolveConfig(Map<String, dynamic> review) async {
+    final connection = _connection;
+    final send = workspaceRequest;
+    if (connection == null || send == null || connection.submittingReview) {
+      return;
+    }
+    final current = connection.reconcile;
+    if (current == null ||
+        !const [
+          'status',
+          'revision',
+          'selected',
+          'proxy_mode',
+          'error',
+        ].every((key) => current[key] == review[key])) {
+      throw ApiException(strings.operationNotCompleteRefreshAndTry);
+    }
+    connection.submittingReview = true;
+    final id = ++connection.reviewSequence;
+    try {
+      final reply = await send(
+        'POST',
+        const ['config', 'reconcile'],
+        body: {'revision': review['revision'] ?? ''},
+      );
       if (!_current(connection)) return;
-      final current = await send('GET', path);
-      if (_current(connection) &&
-          identical(connection.reconcile, review) &&
-          current is Map<String, dynamic>) {
-        connection.reconcile = current;
-        notifyListeners();
+      if (reply is Map<String, dynamic> &&
+          (id == connection.reviewSequence ||
+              connection.reconcile?['status'] == 'started')) {
+        _updateReconcile(connection, reply);
+      } else {
+        await _readReconcile(connection, force: true);
       }
+    } catch (_) {
+      await _readReconcile(connection, force: true);
       rethrow;
+    } finally {
+      connection.submittingReview = false;
     }
   }
 
@@ -262,6 +320,7 @@ class DesktopSession extends ChangeNotifier {
       _connection = connection;
       connection.fallback = Timer.periodic(_fallbackInterval, (_) {
         if (!_current(connection) || connection.realtimeLive) return;
+        unawaited(_readReconcile(connection));
         _requestVisible(connection, includeUsage: false);
       });
       connection.dashboardPoll = Timer.periodic(
@@ -357,6 +416,7 @@ class DesktopSession extends ChangeNotifier {
 
   void refresh() {
     if (_connection case final connection?) {
+      unawaited(_readReconcile(connection));
       _requestVisible(connection);
     }
   }
@@ -364,6 +424,7 @@ class DesktopSession extends ChangeNotifier {
   void refreshFromToolbar() {
     if (_connection case final connection? when !connection.toolbarRefresh) {
       connection.toolbarRefresh = true;
+      unawaited(_readReconcile(connection));
       notifyListeners();
       _requestVisible(connection);
     }
@@ -855,6 +916,7 @@ class DesktopSession extends ChangeNotifier {
       connection.status = ConnectionStatus.online;
       connection.error = null;
       if (!wasOnline) {
+        unawaited(_readReconcile(connection));
         connection.pending.add(_Read.config);
         connection.pending.addAll(_visibleReads());
       }
@@ -1096,7 +1158,12 @@ class DesktopSession extends ChangeNotifier {
       modeConflict =
           write is _ModeWrite &&
           error is ApiException &&
-          error.statusCode == 409;
+          error.statusCode == 409 &&
+          error.code != 'DEVICE_MODE_CONFIRMATION_REQUIRED';
+      if (error is ApiException &&
+          error.code == 'DEVICE_MODE_CONFIRMATION_REQUIRED') {
+        unawaited(_readReconcile(connection));
+      }
       message = modeConflict
           ? strings.modeCanBeModifiedWhenCore
           : strings.failed(
@@ -1218,15 +1285,9 @@ class DesktopSession extends ChangeNotifier {
     if (event.runtimeStatus != null) _workspaceUpdates.add(event);
     switch (event.type) {
       case 'config.reconcile':
-        connection.reconcile = event.reconcile;
-        if (event.reconcile?['status'] == 'succeeded') {
-          _debounceReads(connection, [
-            _Read.runtime,
-            _Read.config,
-            if (_showsGroups) _Read.groups,
-          ]);
+        if (event.reconcile case final state?) {
+          _updateReconcile(connection, state);
         }
-        notifyListeners();
       case 'node.traceroute':
         _workspaceUpdates.add(event);
       case 'route_rule_subscription.sync':
@@ -1351,6 +1412,8 @@ String Function() _errorMessage(Object error, String Function() fallback) {
   return switch (error) {
     ManagedServiceUnavailable() => () => strings.managedServiceUnavailable,
     ApiException(code: 'NO_ENABLED_NODES') => () => strings.enableNodeFirst,
+    ApiException(code: 'DEVICE_MODE_CONFIRMATION_REQUIRED') =>
+      () => strings.configPending,
     ApiException(statusCode: 401 || 403) =>
       () => strings.accessDeniedCheckTotokenInConnection,
     ApiException(statusCode: 404) =>
@@ -1466,6 +1529,9 @@ class _Connection {
   final Uri? endpoint;
   final DesktopApi api;
   Map<String, dynamic>? reconcile;
+  int reviewSequence = 0;
+  bool readingReview = false;
+  bool submittingReview = false;
   late final WorkspaceRequest? workspaceRequest = switch (api as Object) {
     WorkspaceTransport(:final workspaceRequest) => workspaceRequest,
     _ => null,

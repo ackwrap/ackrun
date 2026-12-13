@@ -2,8 +2,10 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
+	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/sagernet/sing-box/option"
 )
 
@@ -55,6 +58,64 @@ func (g *ConfigGeneratorService) protectedConfigSections(defaultOutbound string)
 	return normalized, nil
 }
 
+// Old versions saved the last valid preview even when it was never
+// applied. Recover the actual listener and TUN addresses from active bytes.
+func recoverLegacyInbounds(data []byte, req *model.ConfigGenerateRequest) error {
+	var config struct {
+		Inbounds []struct {
+			Type    string          `json:"type"`
+			Tag     string          `json:"tag"`
+			Listen  string          `json:"listen"`
+			Port    int             `json:"listen_port"`
+			Address json.RawMessage `json:"address"`
+		} `json:"inbounds"`
+	}
+	invalid := errors.New("cannot verify legacy inbound settings, review and reload the selected configuration")
+	if err := json.Unmarshal(data, &config); err != nil {
+		return invalid
+	}
+	var tun, mixed bool
+	req.InboundListen, req.InboundPort = defaultMixedListenAddress(), model.DefaultMixedInboundPort
+	for _, in := range config.Inbounds {
+		switch in.Type {
+		case "mixed":
+			if mixed || in.Tag != "mixed-in" || in.Listen == "" || in.Port < 1 || in.Port > 65535 {
+				return invalid
+			}
+			req.InboundListen, req.InboundPort = in.Listen, in.Port
+			mixed = true
+		case "tun":
+			if tun || in.Tag != "tun-in" {
+				return invalid
+			}
+			var addresses []string
+			if err := json.Unmarshal(in.Address, &addresses); err != nil || len(addresses) != 2 {
+				return invalid
+			}
+			req.TUNIPv4Address, req.TUNIPv6Address = "", ""
+			for _, value := range addresses {
+				prefix, err := netip.ParsePrefix(value)
+				if err != nil {
+					return invalid
+				}
+				if prefix.Addr().Is4() {
+					req.TUNIPv4Address = value
+				} else {
+					req.TUNIPv6Address = value
+				}
+			}
+			if req.TUNIPv4Address == "" || req.TUNIPv6Address == "" {
+				return invalid
+			}
+			tun = true
+		}
+	}
+	if !tun {
+		return invalid
+	}
+	return nil
+}
+
 func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapshot) error {
 	if snapshot.Manifest != nil || svc.store == nil || svc.deviceProtection == nil {
 		return nil
@@ -75,6 +136,9 @@ func (svc *SingboxService) adoptLegacyProtectedConfig(snapshot *coreConfigSnapsh
 	g := NewConfigGeneratorService(svc.store, svc.paths, svc).withRoutingPolicy(policy)
 	request, err := g.currentGenerateRequest()
 	if err != nil {
+		return err
+	}
+	if err := recoverLegacyInbounds(snapshot.Data, request); err != nil {
 		return err
 	}
 	expected, err := g.protectedConfigSections(request.DefaultOutbound)
@@ -212,6 +276,10 @@ func normalizeLegacyManagedRuleSets(actual, expected any) any {
 		}
 		newRef, newManaged, newErr := parseEmbeddedRuleSetRef(tag, newURL, option.RemoteRuleSet{}, false)
 		oldRef, oldManaged, oldErr := parseEmbeddedRuleSetRef(tag, oldURL, option.RemoteRuleSet{}, true)
+		// Older managed subscription URLs predate cache versioning.
+		if oldRef.subscriptionID > 0 && oldRef.contentDigest == "" {
+			newRef.contentDigest = ""
+		}
 		if newErr == nil && oldErr == nil && newManaged && oldManaged && oldRef == newRef {
 			// All non-URL fields (including any detour/client options) still
 			// have to match. Keep the original URL for the core's cache key.

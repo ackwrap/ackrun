@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,8 +25,8 @@ import (
 // Uses only loopback listeners and synthetic endpoints; no TUN or host routing changes.
 func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	core := os.Getenv("ACKWRAP_SINGBOX_114_BIN")
-	if core == "" {
-		t.Skip("set ACKWRAP_SINGBOX_114_BIN for real traffic validation")
+	if core == "" && runtime.GOOS != "linux" {
+		t.Skip("per-device routing uses Linux loopback aliases")
 	}
 	db, g, devices := devicePolicyFixture(t)
 	setDeviceDirectDomains(t, db, devices[0], "allowed.example")
@@ -76,7 +77,8 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	defer destination.Close()
 	_, destinationPort, _ := net.SplitHostPort(destination.Listener.Addr().String())
 	outbounds := []map[string]interface{}{{"type": "direct", "tag": "direct"}, {"type": "selector", "tag": "proxy", "outbounds": []string{devices[0].Name}}}
-	for _, device := range devices {
+	var stopFirst func()
+	for i, device := range devices {
 		marker := device.Name
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodConnect {
@@ -98,6 +100,9 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 			}
 		}))
 		t.Cleanup(upstream.Close)
+		if i == 0 {
+			stopFirst = upstream.Close
+		}
 		_, port, _ := net.SplitHostPort(upstream.Listener.Addr().String())
 		portNumber, _ := strconv.Atoi(port)
 		outbounds = append(outbounds, map[string]interface{}{"type": "http", "tag": device.Name, "server": "127.0.0.1", "server_port": portNumber})
@@ -164,29 +169,18 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(t.TempDir(), "test.json")
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	logPath := filepath.Join(t.TempDir(), "core.log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer logFile.Close()
-	cmd := exec.Command(core, "run", "-c", configPath)
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		if t.Failed() {
-			data, _ := os.ReadFile(logPath)
-			t.Logf("synthetic core log: %s", data)
+	if core == "" {
+		instance, err := NewEmbeddedCore().New(t.Context(), data, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		defer instance.Close()
+		if err := instance.Start(); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		startExternalDeviceTestCore(t, core, data)
+	}
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(mixedPort))
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -285,4 +279,44 @@ func TestDeviceDirectDomainsWithAvailableCore(t *testing.T) {
 	if got, err := request("127.0.0.2", "198.19.255.254", "allowed.example"); err == nil {
 		t.Fatalf("unmapped FakeIP accepted: %q", got)
 	}
+
+	// If A goes offline, neither the direct destination nor B may serve
+	// A's non-allowlisted requests. Verify both alternatives are still live.
+	stopFirst()
+	if got, err := request("127.0.0.2", "127.0.0.1", "notallowed.example"); err == nil || os.IsTimeout(err) {
+		t.Fatalf("expected explicit failure with fixed node offline, got %q %v", got, err)
+	}
+	if got, err := request("127.0.0.2", "127.0.0.1", "allowed.example"); err != nil || got != "direct" {
+		t.Fatalf("direct control after node failure: %q %v", got, err)
+	}
+	if got, err := request("127.0.0.3", "127.0.0.1", "notallowed.example"); err != nil || got != "Device B" {
+		t.Fatalf("second exit after node failure: %q %v", got, err)
+	}
+}
+
+func startExternalDeviceTestCore(t *testing.T, core string, data []byte) {
+	t.Helper()
+	configPath := filepath.Join(t.TempDir(), "test.json")
+	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "core.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	cmd := exec.Command(core, "run", "-c", configPath)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if t.Failed() {
+			data, _ := os.ReadFile(logPath)
+			t.Logf("synthetic core log: %s", data)
+		}
+	})
 }

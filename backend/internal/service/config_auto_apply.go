@@ -27,6 +27,11 @@ func (s *ConfigGeneratorService) automaticSnapshot(applied *coreConfigSnapshot) 
 	var req model.ConfigGenerateRequest
 	if applied != nil && applied.Manifest != nil {
 		req = applied.Manifest.Request
+		if applied.Manifest.Legacy {
+			if err := recoverLegacyInbounds(applied.Data, &req); err != nil {
+				return nil, err
+			}
+		}
 	} else {
 		current, err := s.currentGenerateRequest()
 		if err != nil {
@@ -47,11 +52,46 @@ func (s *ConfigGeneratorService) automaticSnapshot(applied *coreConfigSnapshot) 
 	return candidate, nil
 }
 
-// A confirmation is valid for one pair of exact revisions and one operation.
-// A second edit, a different selected file, or a changed baseline invalidates it.
-func configApprovalRevision(selected bool, before, after *coreConfigSnapshot, protected bool) string {
-	data, _ := json.Marshal([]any{selected, before, after, protected})
-	return coreConfigDigest(data)
+// Missing recovery state and corrupt snapshots must still block all
+// unattended launches. A reviewed, valid selection can repair either one.
+func (s *ConfigGeneratorService) approvalBaseline(core *SingboxService, selected bool) (*coreConfigSnapshot, string, error) {
+	before, err := readAppliedCoreConfig(s.paths)
+	if err == nil && before == nil {
+		err = core.recoverySnapshotRequired()
+	}
+	if err == nil || !selected {
+		return before, "", err
+	}
+	damaged, readErr := os.ReadFile(s.paths.AppliedCoreConfigPath())
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return nil, "", readErr
+	}
+	token := "missing"
+	if readErr == nil {
+		token = coreConfigDigest(damaged)
+	}
+	if core.deviceProtection != nil {
+		sources, err := core.deviceProtection.Sources()
+		if err != nil {
+			return nil, "", err
+		}
+		data, _ := json.Marshal(sources)
+		token += coreConfigDigest(data)
+	}
+	return nil, token, nil
+}
+
+// Bind approval to the operation, both exact revisions, and the guard.
+func (s *ConfigGeneratorService) approvalRevision(operation string, before, after *coreConfigSnapshot, recovery string) (string, error) {
+	settings, err := s.store.GetGeneralSettings()
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal([]any{operation, before, after, settings.DeviceProtectionEnabled, recovery})
+	if err != nil {
+		return "", err
+	}
+	return coreConfigDigest(data), nil
 }
 
 func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, state *ConfigReconcileState) (*model.ActionResponse, error) {
@@ -61,14 +101,13 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 	}
 	var initial *coreConfigSnapshot
 	reply, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
-		before, err := readAppliedCoreConfig(s.paths)
+		before, recovery, err := s.approvalBaseline(core, selected)
 		if err != nil {
 			return nil, err
 		}
-		if before == nil {
-			if err := core.recoverySnapshotRequired(); err != nil {
-				return nil, err
-			}
+		operation := "database"
+		if selected {
+			operation = "selection"
 		}
 		var plan *coreLaunchConfig
 		if selected {
@@ -94,11 +133,20 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		if selected && changes.Unmanaged && !hasSourcePolicy(before.Data) && !hasSourcePolicy(after.Data) {
 			changes.Unmanaged = false
 		}
-		settings, err := s.store.GetGeneralSettings()
+		changes.Recovery = recovery != ""
+		if selected && before == nil && after.Manifest == nil && hasSourcePolicy(after.Data) {
+			changes.Unmanaged = true
+		}
+		digest, err := s.approvalRevision(operation, before, after, recovery)
 		if err != nil {
 			return nil, err
 		}
-		digest := configApprovalRevision(selected, before, after, settings.DeviceProtectionEnabled)
+		if state.reviewOnly && changes == (DeviceConfigChanges{}) {
+			if before != nil && bytes.Equal(before.Data, after.Data) {
+				return nil, errAlreadyApplied
+			}
+			changes.Replacement = true
+		}
 		if changes != (DeviceConfigChanges{}) && digest != revision {
 			state.Changes = &changes
 			state.Revision = digest
@@ -107,11 +155,15 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		if revision != "" && revision != digest {
 			return nil, ErrStaleConfirmation
 		}
-		current, err := readAppliedCoreConfig(s.paths)
+		current, currentRecovery, err := s.approvalBaseline(core, selected)
 		if err != nil {
 			return nil, err
 		}
-		if configApprovalRevision(selected, current, after, settings.DeviceProtectionEnabled) != digest {
+		latest, err := s.approvalRevision(operation, current, after, currentRecovery)
+		if err != nil {
+			return nil, err
+		}
+		if latest != digest {
 			return nil, ErrStaleConfirmation
 		}
 		if !selected && before == nil {

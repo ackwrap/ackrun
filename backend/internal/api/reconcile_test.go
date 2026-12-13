@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/handler"
+	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/service"
 	"github.com/ackwrap/ackrun/internal/store"
 	"github.com/gin-gonic/gin"
@@ -133,5 +134,60 @@ func TestRouteRuleCreateReconcileDecision(t *testing.T) {
 	}
 	if len(reasons) != len(tests)+1 {
 		t.Fatalf("missing rule or strategy trigger: %v", reasons)
+	}
+}
+
+type preparedGeoFixture struct{}
+
+func (preparedGeoFixture) PrepareGeoSource(source string) ([]model.GeoAsset, error) {
+	return []model.GeoAsset{
+		{Type: "geoip", Source: source, URL: "https://example.invalid/ip", LocalPath: "fixture-ip"},
+		{Type: "geosite", Source: source, URL: "https://example.invalid/site", LocalPath: "fixture-site"},
+	}, nil
+}
+
+func TestGeneralSettingsReconcileOnlyGeoAndProtectDeviceChanges(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "fixture.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settings := service.NewSettingsService(db)
+	settings.SetGeoSourcePreparer(preparedGeoFixture{})
+	router := gin.New()
+	calls := 0
+	router.Use(configMutationMiddlewareWithTrigger(func(string) { calls++ }))
+	router.PUT("/api/v1/settings/general", handler.NewSettingsHandler(settings).SetGeneralSettings)
+	for _, test := range []struct {
+		body            string
+		code, triggered int
+	}{
+		{`{"device_protection_enabled":false,"auto_start_core":true}`, 200, 0},
+		{`{"device_protection_enabled":true,"auto_start_core":false}`, 409, 0},
+		{`{"device_protection_enabled":false}`, 409, 0},
+		{`{"geo_source":"loyalsoldier"}`, 200, 1},
+		{`{"geo_source":"loyalsoldier","auto_start_core":false,"device_protection_enabled":false}`, 200, 1},
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/general", bytes.NewBufferString(test.body))
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, req)
+		if out.Code != test.code || calls != test.triggered {
+			t.Fatalf("status %d, triggers %d", out.Code, calls)
+		}
+	}
+}
+
+func TestUnavailableReconciler(t *testing.T) {
+	router := gin.New()
+	h := handler.NewCoreHandler(nil)
+	router.GET("/config/reconcile", h.ConfigReconcile)
+	router.POST("/config/reconcile", h.ResolveConfig)
+	for _, method := range []string{"GET", "POST"} {
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, httptest.NewRequest(method, "/config/reconcile", nil))
+		if out.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: %d", method, out.Code)
+		}
 	}
 }

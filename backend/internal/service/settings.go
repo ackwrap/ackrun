@@ -213,11 +213,21 @@ func (svc *SettingsService) GetGeneralSettings() (*model.GeneralSettings, error)
 	return settings, nil
 }
 
+var ErrDeviceProtectionConfirmation = errors.New("confirm the device protection change first")
+
+// SetGeneralSettings is used by trusted internal callers. External requests
+// pass explicit consent separately, never through a persisted settings model.
 func (svc *SettingsService) SetGeneralSettings(req *model.GeneralSettingsRequest) error {
+	_, err := svc.UpdateGeneralSettings(req, true)
+	return err
+}
+
+// UpdateGeneralSettings reports a committed Geo change for automatic publication.
+func (svc *SettingsService) UpdateGeneralSettings(req *model.GeneralSettingsRequest, confirmed bool) (geoChanged bool, err error) {
 	svc.generalSettingsMu.Lock()
 	defer svc.generalSettingsMu.Unlock()
 	if req == nil {
-		return errors.New("Universal Settings cannot be empty")
+		return false, errors.New("Universal Settings cannot be empty")
 	}
 	if svc.singbox != nil {
 		svc.singbox.networkLifecycleMu.Lock()
@@ -225,13 +235,20 @@ func (svc *SettingsService) SetGeneralSettings(req *model.GeneralSettingsRequest
 	}
 	previous, err := svc.store.GetGeneralSettings()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if req.DeviceProtectionEnabled != nil {
-		if req.GeoSource != nil || req.AutoStartCore != nil || req.DNSMasqTakeoverEnabled != nil || req.RealIPPingBypassEnabled != nil {
-			return errors.New("Save the device protection setting separately")
+		other := req.GeoSource != nil || req.AutoStartCore != nil || req.DNSMasqTakeoverEnabled != nil || req.RealIPPingBypassEnabled != nil
+		// A full read-modify-write must not reinstall or release the firewall.
+		if !other || *req.DeviceProtectionEnabled != previous.DeviceProtectionEnabled {
+			if !confirmed {
+				return false, ErrDeviceProtectionConfirmation
+			}
+			if other {
+				return false, errors.New("Save the device protection setting separately")
+			}
+			return false, svc.setDeviceProtection(*req.DeviceProtectionEnabled, previous)
 		}
-		return svc.setDeviceProtection(*req.DeviceProtectionEnabled, previous)
 	}
 	next := *previous
 	if req.AutoStartCore != nil {
@@ -246,52 +263,52 @@ func (svc *SettingsService) SetGeneralSettings(req *model.GeneralSettingsRequest
 	if req.GeoSource != nil {
 		next.GeoSource, err = model.NormalizeGeoSource(*req.GeoSource)
 		if err != nil {
-			return fmt.Errorf("%w: %v", ErrGeoSourceSettingsInvalid, err)
+			return false, fmt.Errorf("%w: %v", ErrGeoSourceSettingsInvalid, err)
 		}
 	}
 	geoSourceChanged := previous.GeoSource != next.GeoSource
 	takeoverChanged := previous.DNSMasqTakeoverEnabled != next.DNSMasqTakeoverEnabled
 	if takeoverChanged && svc.singbox != nil && svc.singbox.IsRunning() {
-		return errors.New("Stop the core before changing dnsmasq takeover settings")
+		return false, errors.New("Stop the core before changing dnsmasq takeover settings")
 	}
 	pingBypassChanged := previous.RealIPPingBypassEnabled != next.RealIPPingBypassEnabled
 	if pingBypassChanged && svc.singbox != nil && svc.singbox.IsRunning() {
-		return errors.New("The Ping direct connection cannot be switched while the core is running, please stop the core")
+		return false, errors.New("The Ping direct connection cannot be switched while the core is running, please stop the core")
 	}
 	var previousAssets, preparedAssets []model.GeoAsset
 	if geoSourceChanged {
 		if svc.geoSourcePreparer == nil {
-			return errors.New("Geo Source Preparation Services Not Available")
+			return false, errors.New("Geo Source Preparation Services Not Available")
 		}
 		previousAssets, err = svc.store.ListGeoAssets()
 		if err != nil {
-			return err
+			return false, err
 		}
 		logging.Info("settings.geo_source", "Preparing Geo source: %s", next.GeoSource)
 		preparedAssets, err = svc.geoSourcePreparer.PrepareGeoSource(next.GeoSource)
 		if err != nil {
 			logging.Error("settings.geo_source", "Ready Geo Source %s  Failed: %v", next.GeoSource, err)
-			return fmt.Errorf("Toggle Geo source failed, original settings and databases were maintained: %w", err)
+			return false, fmt.Errorf("Toggle Geo source failed, original settings and databases were maintained: %w", err)
 		}
 		// A successful preparer must supply both databases; nil must not fall
 		// through to the ordinary partial-settings path.
 		if len(preparedAssets) != 2 {
-			return errors.New("Toggle Geo source failed, GeoIP and GeoSite were not ready to complete at the same time")
+			return false, errors.New("Toggle Geo source failed, GeoIP and GeoSite were not ready to complete at the same time")
 		}
 	}
 	if err := svc.store.SetGeneralSettingsWithGeoAssets(&next, preparedAssets); err != nil {
-		return err
+		return false, err
 	}
 	logging.Info("settings.update", "Generic settings updated, core automatically activated: %t, dnsmasq takes over: %t, real IP Ping straight-on: %t, Geo Source: %s", next.AutoStartCore, next.DNSMasqTakeoverEnabled, next.RealIPPingBypassEnabled, next.GeoSource)
 	if (!takeoverChanged && !pingBypassChanged) || svc.configGenerator == nil || svc.singbox == nil || !svc.singbox.IsInstalledAndConfigured() {
-		return nil
+		return geoSourceChanged, nil
 	}
 	result, err := svc.configGenerator.ReconcileCurrent()
 	if err == nil && result != nil && !result.Valid {
 		err = fmt.Errorf("Configuration verification failed: %s", result.Error)
 	}
 	if err == nil {
-		return nil
+		return geoSourceChanged, nil
 	}
 	var rollbackErr error
 	if geoSourceChanged {
@@ -300,9 +317,9 @@ func (svc *SettingsService) SetGeneralSettings(req *model.GeneralSettingsRequest
 		rollbackErr = svc.store.SetGeneralSettings(previous)
 	}
 	if rollbackErr != nil {
-		return fmt.Errorf("Application of network settings failed: %v;rolling settings also failed: %w", err, rollbackErr)
+		return false, fmt.Errorf("Application of network settings failed: %v;rolling settings also failed: %w", err, rollbackErr)
 	}
-	return fmt.Errorf("Could not apply network settings. Changes were rolled back: %w", err)
+	return false, fmt.Errorf("Could not apply network settings. Changes were rolled back: %w", err)
 }
 
 func (svc *SettingsService) GetMixedInboundSettings() (*model.MixedInboundSettings, error) {
@@ -407,6 +424,14 @@ func (svc *SettingsService) GetProxyMode() string {
 }
 
 func (svc *SettingsService) SetProxyMode(mode string) error {
+	return svc.changeProxyMode(mode, "", nil)
+}
+
+func (svc *SettingsService) changeProxyMode(mode, revision string, review *ConfigReconcileState) error {
+	if svc.singbox != nil {
+		svc.singbox.lifecycleMu.Lock()
+		defer svc.singbox.lifecycleMu.Unlock()
+	}
 	svc.generalSettingsMu.Lock()
 	defer svc.generalSettingsMu.Unlock()
 	if svc.singbox != nil {
@@ -422,6 +447,12 @@ func (svc *SettingsService) SetProxyMode(mode string) error {
 		return fmt.Errorf("Proxy Mode Invalid")
 	}
 	logging.Info("settings.update", "Toggle proxy mode: %s", mode)
+	if generator, ok := svc.configGenerator.(*ConfigGeneratorService); ok && svc.singbox != nil {
+		if svc.singbox.IsRunning() {
+			return ErrModeChangeWhileRunning
+		}
+		return generator.switchProxyMode(mode, revision, review)
+	}
 	return svc.setMode(svc.store.GetProxyMode(), mode, svc.store.SetProxyMode)
 }
 

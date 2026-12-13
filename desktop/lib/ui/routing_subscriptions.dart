@@ -347,12 +347,16 @@ class _RoutingSubscriptionsSectionState
         ),
         dismissible: true,
       );
-      if (saved == true) _toast(strings.quotingRulesAndProxyStrategiesHave);
+      if (saved == true) {
+        _toast(
+          widget.api.savedMessage(strings.quotingRulesAndProxyStrategiesHave),
+        );
+      }
       return;
     }
     try {
       await save();
-      _toast(strings.quotedRulesHaveBeenCreatedAnd);
+      _toast(widget.api.savedMessage(strings.quotedRulesHaveBeenCreatedAnd));
     } catch (error) {
       final text = _ruleSubscriptionError(
         error,

@@ -24,6 +24,38 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
+    'HTTP fallback finds pending review and refreshes on a stale approval',
+    (tester) async {
+      final api = _ReviewApi();
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(api.reads, greaterThan(0));
+      api.remote = {
+        'status': 'confirmation_required',
+        'revision': 'old',
+        'changes': {'order': true},
+      };
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('优先级将改变'), findsOneWidget);
+      api.conflict = true;
+      api.remote = {
+        'status': 'confirmation_required',
+        'revision': 'new',
+        'changes': {'exits': 4},
+      };
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expect(api.approvals, ['old']);
+      await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('更换固定出口 4'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'device changes require review and cannot apply after cancellation',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -51,6 +83,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.approvals, isEmpty);
       await tester.tap(find.text('查看变更'));
+      await tester.pumpAndSettle();
+      api.emit(
+        RealtimeEvent(
+          type: 'config.reconcile',
+          reconcile: {
+            'status': 'confirmation_required',
+            'revision': 'review-1',
+            'changes': {'exits': 2, 'removed': 1},
+          },
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('应用'));
       await tester.pumpAndSettle();
@@ -2883,11 +2926,28 @@ class _DashboardFakeApi extends _FakeApi
 }
 
 class _ReviewApi extends _FakeApi implements WorkspaceTransport {
+  Map<String, dynamic>? remote;
+  bool conflict = false;
+  int reads = 0;
   final approvals = <String>[];
   @override
   WorkspaceRequest get workspaceRequest => (method, path, {query, body}) async {
+    if (path.join('/') == 'config/reconcile' && method == 'GET') {
+      reads++;
+      return remote ?? <String, dynamic>{'status': 'idle'};
+    }
     if (path.join('/') == 'config/reconcile' && method == 'POST') {
       approvals.add(body!['revision']! as String);
+      if (conflict) {
+        emit(
+          const RealtimeEvent(
+            type: 'config.reconcile',
+            reconcile: {'status': 'started'},
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        throw const ApiException('conflict', statusCode: 409);
+      }
       return <String, dynamic>{'status': 'succeeded'};
     }
     throw UnsupportedError('unexpected request');

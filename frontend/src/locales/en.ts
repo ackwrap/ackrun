@@ -16,6 +16,13 @@ const english: Record<string, string> = {
   "提交未完成，请核对最新配置后重试":
     "Review the latest configuration and try again",
   "配置变更待确认，尚未应用": "Changes awaiting approval",
+  "即将切换代理模式至 {0}。": "Proxy mode will switch to {0}.",
+  "已应用快照丢失或损坏。确认后将使用所选文件恢复，原设备策略无法完整核对。":
+    "The applied snapshot is missing or damaged. Confirm to restore the selected file. The previous device policy cannot be fully verified.",
+  "专用设备规则优先级将改变，匹配多个来源的设备可能更换出口或直连白名单。":
+    "Device rule priority will change. Devices matching multiple sources may use a different exit or direct allowlist.",
+  "另一项操作已改变生效配置，请重新核对本次替换。":
+    "Another operation changed the active configuration. Review this replacement again.",
   "配置未能自动应用，请检查规则、节点和 DNS":
     "Unable to apply configuration. Check rules, nodes and DNS.",
   查看变更: "Review changes",
@@ -126,8 +133,8 @@ const english: Record<string, string> = {
   "Geo 数据库更新完成，{0} 项失败": "Geo database update completed, {0} failed",
   "Geo 数据来源": "Geo Data Sources",
   "Geo 数据来源切换失败：{0}": "Geo source transition failed:{0}",
-  "Geo 来源已切换，配置将自动重新生成；请按现有流程应用到核心":
-    "Geo source has been switched and configuration will automatically recreate; please apply to the core according to existing processes",
+  "Geo 来源已切换，配置将自动校验并应用":
+    "Geo source changed. The configuration will be validated and applied automatically.",
   "Geo 查询结果 · {0}": "Geo Query Results . {0}",
   "Geo 自动更新设置保存失败: {0}": "Geo Auto-update settings saved failed: {0}",
   "GeoIP Provider 加载失败": "GeoIP Projecter Load failed",
@@ -2473,8 +2480,8 @@ const english: Record<string, string> = {
   完整管理: "Full Management",
   "仅开放状态查询与一键诊断，拦截所有写操作":
     "Allows status queries and one-call diagnostics only; blocks all mutations.",
-  "允许开关核心、切节点与改草稿规则，屏蔽删订阅与导出密钥":
-    "Allows core actions, node switching, and rule drafts; hides subscription deletion and credential export.",
+  "允许开关核心、切节点与修改规则并自动应用，屏蔽删订阅与导出密钥":
+    "Allows core actions, node switching and automatic application of rule edits. Blocks subscription deletion and credential export.",
   "开放全部 MCP 管理与导出工具": "Exposes all MCP management and export tools.",
   工具视图: "Tool Profile",
   "精简高内聚（推荐）": "Compact High-Cohesion (Recommended)",

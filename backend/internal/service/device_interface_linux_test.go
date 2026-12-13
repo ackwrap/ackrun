@@ -31,7 +31,7 @@ func TestDeviceInterfaceExclusionsPersistAndSynchronize(t *testing.T) {
 		{Type: "interface", Value: "easytier-tun"},
 		{Type: "interface", Value: "wg0"},
 	}}
-	if err := svc.SetTrafficBypassSettings(settings); !errors.Is(err, ErrTrafficBypassSettingsInvalid) {
+	if err := svc.SetTrafficBypassSettings(settings); !errors.Is(err, ErrDeviceProtectionConfirmation) {
 		t.Fatalf("unconfirmed change: %v", err)
 	}
 	settings.ConfirmDeviceProtection = true

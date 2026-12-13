@@ -89,7 +89,11 @@ func (svc *SingboxService) configurePlatformSubscriptions(data []byte, config ma
 			if err != nil || !handled || ref.subscriptionID == 0 {
 				continue
 			}
-			base := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?process="
+			base := routeRuleSubscriptionContentURL(embeddedRuleSetBaseURL, ref.subscriptionID) + "?"
+			if ref.contentDigest != "" {
+				base += "content=" + ref.contentDigest + "&"
+			}
+			base += "process="
 			policy := processFilter
 			if inverted[tag] {
 				contains, err := svc.subscriptionHasProcesses(ctx, ref.subscriptionID, set.Format, func() bool {

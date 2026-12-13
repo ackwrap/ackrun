@@ -35,6 +35,7 @@ func RegisterRoutes(
 	coreH.SetConfigReconciler(reconcileSvc)
 	configH := handler.NewConfigHandler(configSvc)
 	settingsH := handler.NewSettingsHandler(settingsSvc)
+	settingsH.SetConfigReconciler(reconcileSvc)
 	subscriptionH := handler.NewSubscriptionHandler(subscriptionSvc)
 	nodeH := handler.NewNodeHandler(nodeSvc)
 	nodeExposureH := handler.NewNodeExposureHandler(nodeExposureSvc)

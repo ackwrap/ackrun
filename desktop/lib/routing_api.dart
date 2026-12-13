@@ -264,7 +264,11 @@ class RouteRuleWriteUnconfirmed implements Exception {
 }
 
 class RoutingApi {
-  RoutingApi(this._request);
+  RoutingApi(this._request, {this.supportsAutoApply});
+  final bool Function()? supportsAutoApply;
+  String savedMessage(String automatic) => supportsAutoApply?.call() == false
+      ? strings.configManualApply
+      : automatic;
 
   final WorkspaceRequest _request;
   static const _rulesPath = ['rules'];

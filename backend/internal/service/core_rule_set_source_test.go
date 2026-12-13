@@ -705,3 +705,75 @@ func waitRuleSetMatch(t *testing.T, rules adapter.RuleSet, domain string) {
 		}
 	}
 }
+
+func TestRuleSubscriptionReloadUsesNewContentWithSameID(t *testing.T) {
+	svc, db := geoSourceTestService(t)
+	sub, err := db.CreateRouteRuleSubscription(&model.RouteRuleSubscriptionRequest{Name: "Fixture", Enabled: true, Tag: "fixture", Format: "source", URL: "https://example.invalid/rules"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	generator := NewConfigGeneratorService(db, svc.paths)
+	path := filepath.Join(t.TempDir(), "content.json")
+	gencfg := func(domain string) []byte {
+		t.Helper()
+		if err := os.WriteFile(path, fmt.Appendf(nil, `{"version":3,"rules":[{"domain":%q}]}`, domain), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.UpdateRouteRuleSubscriptionSyncResult(sub.ID, path); err != nil {
+			t.Fatal(err)
+		}
+		policy, err := captureCoreRoutingPolicy(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		route, err := generator.withRoutingPolicy(policy).generateRoute("direct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := boxjson.Marshal(route["rule_set"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sets []map[string]any
+		if err := boxjson.Unmarshal(encoded, &sets); err != nil {
+			t.Fatal(err)
+		}
+		for _, set := range sets {
+			if set["tag"] != "fixture" {
+				continue
+			}
+			encoded, err = boxjson.Marshal(set)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return fmt.Appendf(nil, `{"experimental":{"cache_file":{"enabled":true,"path":%q}},"route":{"rules":[{"rule_set":"fixture","action":"reject"}],"rule_set":[%s]}}`, filepath.Join(svc.paths.DataDir, "config-test-cache.db"), encoded)
+		}
+		t.Fatal("fixture not generated")
+		return nil
+	}
+	first := gencfg("first.invalid")
+	core := startSubscriptionTestCore(t, svc, first, true)
+	check := func(yes, no string) {
+		set, ok := core.embeddedRun.instance.(*embeddedLibraryInstance).Router().RuleSet("fixture")
+		if !ok || !set.Match(&adapter.InboundContext{Domain: yes}) || set.Match(&adapter.InboundContext{Domain: no}) {
+			t.Fatal("wrong live subscription contents")
+		}
+	}
+	check("first.invalid", "second.invalid")
+	next := gencfg("second.invalid")
+	if bytes.Equal(first, next) || !bytes.Equal(next, gencfg("second.invalid")) {
+		t.Fatal("cache revision is not content based")
+	}
+	if _, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
+		return core.checkCoreLaunch(&coreConfigSnapshot{Data: next, BaseDigest: core.embeddedRun.snapshot.BaseDigest})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("second.invalid", "first.invalid")
+}

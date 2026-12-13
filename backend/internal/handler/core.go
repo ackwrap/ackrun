@@ -111,11 +111,25 @@ func (h *CoreHandler) SetLocalTrafficProtection(c *gin.Context) {
 
 func (h *CoreHandler) SetConfigReconciler(svc *service.ConfigReconcileService) { h.reconciler = svc }
 
+func (h *CoreHandler) reconciliationAvailable(c *gin.Context) bool {
+	if h.reconciler != nil {
+		return true
+	}
+	apiresponse.JSON(c, http.StatusServiceUnavailable, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_RECONCILE_UNAVAILABLE", Message: "Configuration reconciliation is unavailable"}})
+	return false
+}
+
 func (h *CoreHandler) ConfigReconcile(c *gin.Context) {
+	if !h.reconciliationAvailable(c) {
+		return
+	}
 	apiresponse.JSON(c, http.StatusOK, h.reconciler.State())
 }
 
 func (h *CoreHandler) ResolveConfig(c *gin.Context) {
+	if !h.reconciliationAvailable(c) {
+		return
+	}
 	var req struct {
 		Revision string `json:"revision"`
 	}
@@ -126,6 +140,10 @@ func (h *CoreHandler) ResolveConfig(c *gin.Context) {
 	state, err := h.reconciler.Resolve(req.Revision)
 	if errors.Is(err, service.ErrStaleConfirmation) || (req.Revision != "" && errors.Is(err, service.ErrConfigConfirmation)) {
 		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "CONFIG_REVIEW_CHANGED", Message: "Configuration changed, review again"}})
+		return
+	}
+	if err != nil && state.ProxyMode != "" {
+		apiresponse.JSON(c, http.StatusConflict, model.ErrorResponse{Error: model.APIError{Code: "MODE_CHANGE_NOT_ALLOWED", Message: err.Error()}})
 		return
 	}
 	apiresponse.JSON(c, http.StatusOK, state)

@@ -146,3 +146,27 @@ func TestResetInterruptedRouteRuleSubscriptionSyncs(t *testing.T) {
 		t.Fatalf("reset state = %s %.0f %q", updated.SyncStatus, updated.SyncProgress, updated.SyncError)
 	}
 }
+
+func TestSubscriptionRefreshNoticesSameUIDConfigChange(t *testing.T) {
+	_, db := geoSourceTestService(t)
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{Name: "fixture", URL: "https://example.invalid/sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := model.ParsedNode{Type: "trojan", Name: "fixture", Server: "example.invalid", ServerPort: 443, RawJSON: `{"type":"trojan","tls":{"enabled":true,"insecure":false}}`}
+	if err := db.ReplaceSubscriptionNodes(sub.ID, []model.ParsedNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	old, initial, err := db.SubscriptionNodeSnapshot(sub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.RawJSON = `{"type":"trojan","tls":{"enabled":true,"insecure":true}}`
+	if err := db.ReplaceSubscriptionNodes(sub.ID, []model.ParsedNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	current, digest, err := db.SubscriptionNodeSnapshot(sub.ID)
+	if err != nil || len(old) != 1 || len(current) != 1 || old[0] != current[0] || initial == digest {
+		t.Fatal("stable identity must not suppress changed configuration")
+	}
+}

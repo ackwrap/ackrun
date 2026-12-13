@@ -42,7 +42,7 @@ Tools prefixed `ackrun_` cover:
 - configuration generation, apply, and backup
 - logs and settings
 
-Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, direct allowlists or protection scope require confirmation. A stopped core stays stopped and uses the approved configuration on its next start. Creating a proxy rule requires its strategy in the same call.
+Rule, strategy, DNS and node changes are validated and applied automatically. Changes to fixed device exits, device rule priority, direct allowlists or protection scope require confirmation in the management panel. Omit `device_protection_enabled` when updating general settings. The traffic exclusion tool cannot approve protected interface changes. A stopped core stays stopped and uses the approved configuration on its next start. Creating a proxy rule requires its strategy in the same call.
 
 Subscription synchronization and software installation return a started state; query the relevant status tool for the final outcome. Ordinary results omit raw node payloads and credential fields. Explicit share tools return complete credential-bearing links.
 

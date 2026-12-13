@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -253,21 +254,31 @@ func (s *Store) GetNodeByID(id int64) (*model.Node, error) {
 	return &item, nil
 }
 
-func (s *Store) GetSubscriptionNodeUIDs(subscriptionID int64) ([]string, error) {
-	rows, err := s.db.Query(`SELECT uid FROM nodes WHERE subscription_id = ? AND uid <> ''`, subscriptionID)
+// Stable UIDs preserve user choices. Separately fingerprint configuration
+// inputs (including TLS options that intentionally do not affect identity).
+func (s *Store) SubscriptionNodeSnapshot(subscriptionID int64) ([]string, [sha256.Size]byte, error) {
+	var digest [sha256.Size]byte
+	rows, err := s.db.Query(`SELECT uid,name,type,server,server_port,raw_json,enabled,preferred FROM nodes WHERE subscription_id = ? AND uid <> '' ORDER BY uid`, subscriptionID)
 	if err != nil {
-		return nil, err
+		return nil, digest, err
 	}
 	defer rows.Close()
-	uids := make([]string, 0)
+	hash := sha256.New()
+	encode := json.NewEncoder(hash)
+	var uids []string
 	for rows.Next() {
-		var uid string
-		if err := rows.Scan(&uid); err != nil {
-			return nil, err
+		var uid, name, kind, server, raw string
+		var port, enabled, preferred int
+		if err := rows.Scan(&uid, &name, &kind, &server, &port, &raw, &enabled, &preferred); err != nil {
+			return nil, digest, err
 		}
 		uids = append(uids, uid)
+		if err := encode.Encode([]any{uid, name, kind, server, port, raw, enabled, preferred}); err != nil {
+			return nil, digest, err
+		}
 	}
-	return uids, rows.Err()
+	copy(digest[:], hash.Sum(nil))
+	return uids, digest, rows.Err()
 }
 
 func (s *Store) ListNodesByUIDs(uids []string) ([]model.Node, error) {
