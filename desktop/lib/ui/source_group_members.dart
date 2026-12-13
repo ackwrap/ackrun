@@ -8,6 +8,7 @@ import '../library_node_actions.dart';
 import '../library_options_api.dart';
 import '../node_groups_api.dart';
 import 'source_group_widgets.dart';
+import 'workspace_page_insets.dart';
 import '../l10n/desktop_language.dart';
 import '../l10n/desktop_ui_labels.dart';
 
@@ -353,8 +354,11 @@ class _GroupMemberTable extends StatelessWidget {
     final viewport = MediaQuery.sizeOf(context);
     final items = nodes ?? const <NodeGroupMember>[];
     final narrow = viewport.width < 640;
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
     final textScale = MediaQuery.textScalerOf(context);
-    final estimatedHeight = narrow
+    final estimatedHeight = mobile
+        ? 34 + textScale.scale(44) * items.length
+        : narrow
         ? textScale.scale(153) * items.length
         : 36 + textScale.scale(33) * items.length;
     final limit = viewport.height * (details ? .60 : .55);
@@ -396,72 +400,160 @@ class _GroupMemberTable extends StatelessWidget {
       ),
       (strings.status, n.status),
     ];
-    final table = AckwrapTable(
-      columns: details
-          ? [
-              (strings.nodeName, 283),
-              (strings.agreement, 197),
-              (strings.subscriptionSource, 212),
-              (strings.delay, 164),
-              (strings.status, 214),
-            ]
-          : [
-              (strings.selection3, 128),
-              (strings.nodeName, 255),
-              (strings.agreement, 146),
-              (strings.subscriptionSource, 191),
-              (strings.delay, 128),
-              (strings.status, 222),
-              if (single) (strings.operation, 84),
-            ],
-      cardViewportWidth: 640,
-      minimumWidth: 820,
-      minimumRowHeight: 0,
-      shrinkWrap: !bounded,
-      cellInset: 12,
-      rowCount: items.length,
-      selected: (index) => selected.contains(items[index].uid),
-      empty: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40),
-        child: Center(
-          child: Text(
-            nodes == null
-                ? strings.loading
-                : details
-                ? strings.noNodeMatched2
-                : strings.noNodeMatched,
-            style: TextStyle(color: t.secondary),
-          ),
+    final empty = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Center(
+        child: Text(
+          nodes == null
+              ? strings.loading
+              : details
+              ? strings.noNodeMatched2
+              : strings.noNodeMatched,
+          style: TextStyle(color: t.secondary),
         ),
-      ),
-      cells: (_, index) => [
-        if (!details) check(items[index]),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 24),
-          child: AckwrapTableText(items[index].name, strong: details),
-        ),
-        for (final (_, value) in fields(items[index])) AckwrapTableText(value),
-        if (single) choose(items[index]),
-      ],
-      compactRow: (_, index) => AckwrapTableCard(
-        title: items[index].name,
-        selected: selected.contains(items[index].uid),
-        trailing: details ? null : check(items[index], card: true),
-        fields: [
-          AckwrapFormColumns(
-            columns: 2,
-            minViewportWidth: 0,
-            minColumnWidth: 85,
-            columnGap: 16,
-            children: [
-              for (final (label, value) in fields(items[index]))
-                AckwrapTableField(label, Text(value)),
-            ],
-          ),
-        ],
-        actions: [if (single) choose(items[index])],
       ),
     );
+    final Widget table = mobile
+        ? AckwrapMobileTable(
+            shrinkWrap: !bounded,
+            rowCount: items.length,
+            rowKey: (index) => ValueKey(items[index].uid),
+            selected: (index) => selected.contains(items[index].uid),
+            onRowTap: !details && onSelect != null
+                ? (index) => onSelect!(items[index])
+                : null,
+            empty: empty,
+            columns: [
+              if (!details)
+                const AckwrapMobileColumn(
+                  '',
+                  width: 34,
+                  scaleWidth: false,
+                  cellAlignment: Alignment.center,
+                ),
+              AckwrapMobileColumn(strings.nodeName, horizontalPadding: 6),
+              AckwrapMobileColumn(
+                strings.delay,
+                width: 62,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+              ),
+              if (single)
+                AckwrapMobileColumn(
+                  strings.operation,
+                  width: 40,
+                  align: TextAlign.center,
+                  cellAlignment: Alignment.center,
+                  scaleWidth: false,
+                ),
+            ],
+            cells: (_, index, _) {
+              final n = items[index];
+              return [
+                if (!details) check(n),
+                AckwrapMobileTitleCell(
+                  title: n.name,
+                  subtitle:
+                      '${n.protocol.toUpperCase()} · ${n.source.isEmpty ? "—" : n.source}',
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      n.latency <= 0 ? '—' : '${n.latency} ms',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: n.latency <= 0
+                            ? t.tertiary
+                            : (n.latency < 250 ? t.success : t.accent),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      n.status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: n.status == 'unavailable'
+                            ? t.error
+                            : t.secondary,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ),
+                if (single)
+                  AckwrapMobileIconBtn(
+                    key: ValueKey('node-group-picker-select:${n.uid}'),
+                    icon: Icons.check_rounded,
+                    label: strings.selection3,
+                    highlighted: true,
+                    onPressed: () => onSelectAndClose!(n),
+                  ),
+              ];
+            },
+          )
+        : AckwrapTable(
+            columns: details
+                ? [
+                    (strings.nodeName, 283),
+                    (strings.agreement, 197),
+                    (strings.subscriptionSource, 212),
+                    (strings.delay, 164),
+                    (strings.status, 214),
+                  ]
+                : [
+                    (strings.selection3, 128),
+                    (strings.nodeName, 255),
+                    (strings.agreement, 146),
+                    (strings.subscriptionSource, 191),
+                    (strings.delay, 128),
+                    (strings.status, 222),
+                    if (single) (strings.operation, 84),
+                  ],
+            cardViewportWidth: 640,
+            minimumWidth: 820,
+            minimumRowHeight: 0,
+            shrinkWrap: !bounded,
+            cellInset: 12,
+            rowCount: items.length,
+            selected: (index) => selected.contains(items[index].uid),
+            empty: empty,
+            cells: (_, index) => [
+              if (!details) check(items[index]),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 24),
+                child: AckwrapTableText(items[index].name, strong: details),
+              ),
+              for (final (_, value) in fields(items[index]))
+                AckwrapTableText(value),
+              if (single) choose(items[index]),
+            ],
+            compactRow: (_, index) => AckwrapTableCard(
+              title: items[index].name,
+              selected: selected.contains(items[index].uid),
+              trailing: details ? null : check(items[index], card: true),
+              fields: [
+                AckwrapFormColumns(
+                  columns: 2,
+                  minViewportWidth: 0,
+                  minColumnWidth: 85,
+                  columnGap: 16,
+                  children: [
+                    for (final (label, value) in fields(items[index]))
+                      AckwrapTableField(label, Text(value)),
+                  ],
+                ),
+              ],
+              actions: [if (single) choose(items[index])],
+            ),
+          );
     final picker = single
         ? RadioGroup<String>(
             groupValue: selected.length == 1 ? selected.single : null,

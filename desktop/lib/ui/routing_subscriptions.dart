@@ -459,9 +459,159 @@ class _RoutingSubscriptionsSectionState
     ];
   }
 
+  String _downloadText(DesktopRouteSubscription item) =>
+      switch (item.useProxy) {
+        true => strings.proxyDownload,
+        false => strings.directDownloads,
+        null => '—',
+      };
+
+  String _scheduleText(DesktopRouteSubscription item) =>
+      switch (item.syncMode) {
+        'off' => strings.scheduleOff,
+        'daily' => strings.daily(item.syncTime.toString()),
+        'weekly' when item.syncDay != null => strings.perWeek(
+          item.syncDay.toString(),
+          item.syncTime.toString(),
+        ),
+        'monthly' when item.syncDay != null => strings.daysPerMonth(
+          item.syncDay.toString(),
+          item.syncTime.toString(),
+        ),
+        _ => '—',
+      };
+
+  Widget _mobileTable(
+    BuildContext context,
+    List<DesktopRouteSubscription> items,
+  ) {
+    final t = AckwrapTokens.of(context);
+    return AckwrapMobileTable(
+      rowCount: items.length,
+      rowKey: (index) => ValueKey(items[index].id),
+      empty: _RoutingEmptyRow(strings.noRulesForSubscriptions),
+      columns: [
+        AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+        AckwrapMobileColumn(
+          strings.status,
+          width: 64,
+          align: TextAlign.center,
+          cellAlignment: Alignment.center,
+        ),
+        AckwrapMobileColumn(
+          strings.operation,
+          width: 60,
+          align: TextAlign.center,
+          cellAlignment: Alignment.center,
+        ),
+      ],
+      cells: (context, index, scope) {
+        final item = items[index];
+        final scheduleText = _scheduleText(item);
+        return [
+          AckwrapMobileTitleCell(
+            title: item.name,
+            dimmed: !item.enabled,
+            badge: AckwrapMobilePill(item.format),
+            subtitle: '${item.tag} · $scheduleText',
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 1.5,
+            children: [
+              Text(
+                item.enabled ? strings.enable : strings.disable,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                  color: item.enabled ? t.success : t.tertiary,
+                ),
+              ),
+              Text(
+                _ruleSubscriptionSyncLabel(
+                  item,
+                  waiting: _expected.containsKey(item.id),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10,
+                  height: 1.2,
+                  color: _syncing(item)
+                      ? t.accent
+                      : item.syncStatus == 'failed'
+                      ? t.error
+                      : t.secondary,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: AckwrapMobileIconBtn(
+                  key: ValueKey('rule-subscription-manage:${item.id}'),
+                  icon: Icons.tune_rounded,
+                  label: strings.management,
+                  width: 26,
+                  onPressed: _canWrite ? () => _manage(item) : null,
+                ),
+              ),
+              Flexible(
+                child: AckwrapMobileChevron(
+                  expanded: scope.expanded,
+                  onTap: scope.toggleExpanded,
+                  label: strings.details,
+                  width: 26,
+                ),
+              ),
+            ],
+          ),
+        ];
+      },
+      expandedBuilder: (context, index) {
+        final item = items[index];
+        return AckwrapMobileDetailDrawer(
+          items: [
+            AckwrapMobileDetailItem(
+              'Tag',
+              Text(item.tag, style: const TextStyle(fontFamily: 'Consolas')),
+            ),
+            AckwrapMobileDetailItem(strings.format, Text(item.format)),
+            AckwrapMobileDetailItem(
+              strings.download,
+              Text(_downloadText(item)),
+            ),
+            AckwrapMobileDetailItem(
+              strings.synchronizationCycle,
+              Text(_scheduleText(item)),
+            ),
+          ],
+          actions: [
+            AckwrapActionButton(
+              label: strings.management,
+              icon: Icons.tune_rounded,
+              size: AckwrapButtonSize.row,
+              onPressed: _canWrite ? () => _manage(item) : null,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context);
     final hint = theme.textTheme.bodySmall?.copyWith(color: t.secondary);
     final items = _items ?? const <DesktopRouteSubscription>[];
@@ -564,40 +714,42 @@ class _RoutingSubscriptionsSectionState
                     },
             ),
           ],
-          const SizedBox(height: 16),
+          SizedBox(height: mobile ? 10 : 16),
           if (_items != null)
-            AckwrapTable(
-              columns: _columns,
-              minimumWidth: 840,
-              cardViewportWidth: 640,
-              rowCount: items.length,
-              rowKey: (index) => ValueKey(items[index].id),
-              shrinkWrap: true,
-              cellInset: 12,
-              empty: _RoutingEmptyRow(strings.noRulesForSubscriptions),
-              cells: (context, index) => _cells(context, items[index]),
-              compactRow: (context, index) {
-                final item = items[index];
-                final cells = _cells(context, item);
-                return AckwrapTableCard(
-                  key: ValueKey(item.id),
-                  fields: [
-                    cells.first,
-                    AckwrapFormColumns(
-                      columns: 2,
-                      minColumnWidth: 102,
-                      minViewportWidth: 0,
-                      columnGap: 16,
-                      children: [
-                        for (var i = 1; i < _columns.length - 1; i++)
-                          AckwrapTableField(_columns[i].$1, cells[i]),
-                      ],
-                    ),
-                  ],
-                  actions: [cells.last],
-                );
-              },
-            ),
+            mobile
+                ? _mobileTable(context, items)
+                : AckwrapTable(
+                    columns: _columns,
+                    minimumWidth: 840,
+                    cardViewportWidth: 640,
+                    rowCount: items.length,
+                    rowKey: (index) => ValueKey(items[index].id),
+                    shrinkWrap: true,
+                    cellInset: 12,
+                    empty: _RoutingEmptyRow(strings.noRulesForSubscriptions),
+                    cells: (context, index) => _cells(context, items[index]),
+                    compactRow: (context, index) {
+                      final item = items[index];
+                      final cells = _cells(context, item);
+                      return AckwrapTableCard(
+                        key: ValueKey(item.id),
+                        fields: [
+                          cells.first,
+                          AckwrapFormColumns(
+                            columns: 2,
+                            minColumnWidth: 102,
+                            minViewportWidth: 0,
+                            columnGap: 16,
+                            children: [
+                              for (var i = 1; i < _columns.length - 1; i++)
+                                AckwrapTableField(_columns[i].$1, cells[i]),
+                            ],
+                          ),
+                        ],
+                        actions: [cells.last],
+                      );
+                    },
+                  ),
         ],
       ),
     );

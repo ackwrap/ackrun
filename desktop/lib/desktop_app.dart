@@ -271,6 +271,9 @@ const _advancedPages = [
   DesktopPage.ackTier,
 ];
 
+List<DesktopPage> _advancedPagesFor({required bool mobileHost}) =>
+    mobileHost ? const [DesktopPage.ackTier] : _advancedPages;
+
 const _mobileQuickPages = [
   DesktopPage.overview,
   DesktopPage.nodes,
@@ -486,66 +489,83 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         session.goTo(DesktopPage.logs);
       },
     ),
-    DesktopPage.nodeEntries => switch ((_nodeEntries, _libraryOptions)) {
-      (final api?, final library?) => NodeEntriesPage(
-        key: ValueKey(session.connectionIdentity),
-        api: api,
-        library: library,
-        refreshRevision: _refreshRevision,
-      ),
-      _ => AckwrapEmptyState(
-        message: strings.nodeEntranceCanBeManagedBy,
-        icon: Icons.settings_input_antenna_rounded,
-      ),
-    },
-    DesktopPage.sshHosts => switch ((_sshHosts, _nodeEntries, _settings)) {
-      (final api?, final entries?, final settings?) => SshHostsPage(
-        key: ValueKey(session.connectionIdentity),
-        api: api,
-        entries: entries,
-        settings: settings,
-        sessions: _sshSessions,
-        openWorkbench: mobileHost
-            ? switch (_sshSessions) {
-                final sessions? => (host) => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (routeContext) => Scaffold(
-                      appBar: AppBar(
-                        backgroundColor: AckwrapTokens.of(routeContext).sidebar,
-                        surfaceTintColor: Colors.transparent,
-                        title: Text(host.name),
-                      ),
-                      body: SafeArea(
-                        child: SshSessionView(
-                          hostId: host.id,
-                          hostName: host.name,
-                          hosts: api,
-                          sessions: sessions,
-                          workbench: true,
-                          windowVisible: session.windowVisibility,
+    DesktopPage.nodeEntries =>
+      mobileHost
+          ? OverviewPage(
+              session: session,
+              settings: _settings,
+              probe: widget.probe,
+            )
+          : switch ((_nodeEntries, _libraryOptions)) {
+              (final api?, final library?) => NodeEntriesPage(
+                key: ValueKey(session.connectionIdentity),
+                api: api,
+                library: library,
+                refreshRevision: _refreshRevision,
+              ),
+              _ => AckwrapEmptyState(
+                message: strings.nodeEntranceCanBeManagedBy,
+                icon: Icons.settings_input_antenna_rounded,
+              ),
+            },
+    DesktopPage.sshHosts =>
+      mobileHost
+          ? OverviewPage(
+              session: session,
+              settings: _settings,
+              probe: widget.probe,
+            )
+          : switch ((_sshHosts, _nodeEntries, _settings)) {
+              (final api?, final entries?, final settings?) => SshHostsPage(
+                key: ValueKey(session.connectionIdentity),
+                api: api,
+                entries: entries,
+                settings: settings,
+                sessions: _sshSessions,
+                openWorkbench: mobileHost
+                    ? switch (_sshSessions) {
+                        final sessions? =>
+                          (host) => Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (routeContext) => Scaffold(
+                                appBar: AppBar(
+                                  backgroundColor: AckwrapTokens.of(
+                                    routeContext,
+                                  ).sidebar,
+                                  surfaceTintColor: Colors.transparent,
+                                  title: Text(host.name),
+                                ),
+                                body: SafeArea(
+                                  child: SshSessionView(
+                                    hostId: host.id,
+                                    hostName: host.name,
+                                    hosts: api,
+                                    sessions: sessions,
+                                    workbench: true,
+                                    windowVisible: session.windowVisibility,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        null => null,
+                      }
+                    : switch (session.managementTransport) {
+                        final transport? => (host) => openSshWorkbenchWindow(
+                          transport,
+                          host,
+                          Theme.of(context).brightness,
                         ),
-                      ),
-                    ),
-                  ),
-                ),
-                null => null,
-              }
-            : switch (session.managementTransport) {
-                final transport? => (host) => openSshWorkbenchWindow(
-                  transport,
-                  host,
-                  Theme.of(context).brightness,
-                ),
-                null => null,
-              },
-        endpoint: session.endpoint,
-        refreshRevision: _refreshRevision,
-      ),
-      _ => AckwrapEmptyState(
-        message: strings.sshHostCanBeManagedBy,
-        icon: Icons.terminal_rounded,
-      ),
-    },
+                        null => null,
+                      },
+                endpoint: session.endpoint,
+                refreshRevision: _refreshRevision,
+              ),
+              _ => AckwrapEmptyState(
+                message: strings.sshHostCanBeManagedBy,
+                icon: Icons.terminal_rounded,
+              ),
+            },
     DesktopPage.aiWorkbench => AiWorkbenchPage(
       refreshRevision: _refreshRevision,
     ),
@@ -575,9 +595,20 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         final text = AppLocalizations.of(context) ?? strings;
         final page = session.page;
         final mobileHost = SystemVpnScope.maybeOf(context) != null;
+        final advancedPages = _advancedPagesFor(mobileHost: mobileHost);
+        if (mobileHost &&
+            (page == DesktopPage.nodeEntries || page == DesktopPage.sshHosts)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                (session.page == DesktopPage.nodeEntries ||
+                    session.page == DesktopPage.sshHosts)) {
+              session.goTo(DesktopPage.overview);
+            }
+          });
+        }
         if (mobileHost && _lastPage != page) {
           _lastPage = page;
-          if (_advancedPages.contains(page)) _advancedExpanded = true;
+          if (advancedPages.contains(page)) _advancedExpanded = true;
         }
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
@@ -618,7 +649,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
           onDrawerChanged: mobileHost
               ? (open) => setState(() {
                   _drawerOpen = open;
-                  if (open && _advancedPages.contains(session.page)) {
+                  if (open && advancedPages.contains(session.page)) {
                     _advancedExpanded = true;
                   }
                 })
@@ -631,6 +662,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                     child: Builder(
                       builder: (context) => _WorkspaceRail(
                         selected: page,
+                        mobileHost: mobileHost,
                         expanded: true,
                         advancedExpanded: _advancedExpanded,
                         onToggleAdvanced: () => setState(
@@ -662,6 +694,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                   if (hasRail)
                     _WorkspaceRail(
                       selected: page,
+                      mobileHost: mobileHost,
                       expanded: expanded,
                       advancedExpanded: _advancedExpanded,
                       onToggleAdvanced: () => setState(() {
@@ -769,43 +802,52 @@ class _MobileBottomBar extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final zh = desktopLocale.languageCode == 'zh';
-    final tabs = <({Key key, IconData icon, String label, bool selected, VoidCallback onTap})>[
-      (
-        key: const ValueKey('mobile-tab-0'),
-        icon: Icons.dashboard_outlined,
-        label: strings.dashboard,
-        selected: !drawerOpen && page == DesktopPage.overview,
-        onTap: () => onSelect(DesktopPage.overview),
-      ),
-      (
-        key: const ValueKey('mobile-tab-1'),
-        icon: Icons.hub_outlined,
-        label: zh ? '节点' : strings.nodes,
-        selected: !drawerOpen && page == DesktopPage.nodes,
-        onTap: () => onSelect(DesktopPage.nodes),
-      ),
-      (
-        key: const ValueKey('mobile-tab-2'),
-        icon: Icons.rule_rounded,
-        label: zh ? '规则' : strings.routingRules,
-        selected: !drawerOpen && page == DesktopPage.routing,
-        onTap: () => onSelect(DesktopPage.routing),
-      ),
-      (
-        key: const ValueKey('mobile-tab-3'),
-        icon: Icons.settings_outlined,
-        label: strings.settings,
-        selected: !drawerOpen && page == DesktopPage.settings,
-        onTap: () => onSelect(DesktopPage.settings),
-      ),
-      (
-        key: const ValueKey('mobile-tab-4'),
-        icon: Icons.more_horiz_rounded,
-        label: strings.more,
-        selected: drawerOpen || !_mobileQuickPages.contains(page),
-        onTap: onOpenMore,
-      ),
-    ];
+    final tabs =
+        <
+          ({
+            Key key,
+            IconData icon,
+            String label,
+            bool selected,
+            VoidCallback onTap,
+          })
+        >[
+          (
+            key: const ValueKey('mobile-tab-0'),
+            icon: Icons.dashboard_outlined,
+            label: strings.dashboard,
+            selected: !drawerOpen && page == DesktopPage.overview,
+            onTap: () => onSelect(DesktopPage.overview),
+          ),
+          (
+            key: const ValueKey('mobile-tab-1'),
+            icon: Icons.hub_outlined,
+            label: zh ? '节点' : strings.nodes,
+            selected: !drawerOpen && page == DesktopPage.nodes,
+            onTap: () => onSelect(DesktopPage.nodes),
+          ),
+          (
+            key: const ValueKey('mobile-tab-2'),
+            icon: Icons.rule_rounded,
+            label: zh ? '规则' : strings.routingRules,
+            selected: !drawerOpen && page == DesktopPage.routing,
+            onTap: () => onSelect(DesktopPage.routing),
+          ),
+          (
+            key: const ValueKey('mobile-tab-3'),
+            icon: Icons.settings_outlined,
+            label: strings.settings,
+            selected: !drawerOpen && page == DesktopPage.settings,
+            onTap: () => onSelect(DesktopPage.settings),
+          ),
+          (
+            key: const ValueKey('mobile-tab-4'),
+            icon: Icons.more_horiz_rounded,
+            label: strings.more,
+            selected: drawerOpen || !_mobileQuickPages.contains(page),
+            onTap: onOpenMore,
+          ),
+        ];
     return Material(
       color: t.sidebar,
       child: DecoratedBox(
@@ -897,11 +939,12 @@ class _WorkspaceRail extends StatefulWidget {
     required this.advancedExpanded,
     required this.onToggleAdvanced,
     required this.onSelect,
+    this.mobileHost = false,
     this.onToggle,
   });
 
   final DesktopPage selected;
-  final bool expanded, advancedExpanded;
+  final bool expanded, advancedExpanded, mobileHost;
   final ValueChanged<DesktopPage> onSelect;
   final VoidCallback onToggleAdvanced;
   final VoidCallback? onToggle;
@@ -922,9 +965,11 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
   bool? _highlightExpanded;
   bool _measuring = false;
 
+  List<DesktopPage> get _visibleAdvancedPages =>
+      _advancedPagesFor(mobileHost: widget.mobileHost);
   bool get _showAdvanced => widget.expanded && widget.advancedExpanded;
   bool get _selectAdvanced =>
-      !_showAdvanced && _advancedPages.contains(widget.selected);
+      !_showAdvanced && _visibleAdvancedPages.contains(widget.selected);
   DesktopPage get _destination => widget.selected == DesktopPage.groups
       ? DesktopPage.overview
       : widget.selected;
@@ -968,38 +1013,35 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
     final onToggle = widget.onToggle;
     final highlight = _highlightExpanded == expanded ? _highlight : null;
     _measureAfterLayout();
-    Widget destination(
-      DesktopPage page, {
-      double indent = 0,
-      double? height,
-    }) => Padding(
-      padding: EdgeInsetsDirectional.only(
-        start: indent,
-        bottom: itemBottomPadding,
-      ),
-      child: SizeChangedLayoutNotifier(
-        key: _rows[page],
-        child: AckwrapNavigationItem(
-          key: ValueKey('desktop-nav-${page.name}'),
-          label: switch (page) {
-            DesktopPage.ackTier when onToggle != null => strings.ackTierNav,
-            DesktopPage.aiWorkbench when onToggle != null =>
-              strings.aiWorkbenchNav,
-            _ => page.label,
-          },
-          badge: switch (page) {
-            DesktopPage.ackTier || DesktopPage.aiWorkbench => 'Beta',
-            _ => null,
-          },
-          icon: page.icon,
-          height: height ?? itemHeight,
-          showLabel: expanded,
-          selected: page == _destination,
-          paintSelection: highlight == null,
-          onPressed: () => widget.onSelect(page),
-        ),
-      ),
-    );
+    Widget destination(DesktopPage page, {double indent = 0, double? height}) =>
+        Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: indent,
+            bottom: itemBottomPadding,
+          ),
+          child: SizeChangedLayoutNotifier(
+            key: _rows[page],
+            child: AckwrapNavigationItem(
+              key: ValueKey('desktop-nav-${page.name}'),
+              label: switch (page) {
+                DesktopPage.ackTier when onToggle != null => strings.ackTierNav,
+                DesktopPage.aiWorkbench when onToggle != null =>
+                  strings.aiWorkbenchNav,
+                _ => page.label,
+              },
+              badge: switch (page) {
+                DesktopPage.ackTier || DesktopPage.aiWorkbench => 'Beta',
+                _ => null,
+              },
+              icon: page.icon,
+              height: height ?? itemHeight,
+              showLabel: expanded,
+              selected: page == _destination,
+              paintSelection: highlight == null,
+              onPressed: () => widget.onSelect(page),
+            ),
+          ),
+        );
     final logo = Image.asset(
       'assets/ackwrap.png',
       package: mobileHost ? 'ackwrap_desktop' : null,
@@ -1114,7 +1156,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                                   ),
                                 ),
                                 if (_showAdvanced)
-                                  for (final page in _advancedPages)
+                                  for (final page in _visibleAdvancedPages)
                                     destination(
                                       page,
                                       indent: 10,

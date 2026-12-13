@@ -47,6 +47,7 @@ class _Api extends Fake
   List<Map<String, Object?>>? customNodesPage1;
   List<Map<String, Object?>>? customNodesPage2;
   int? customNodesTotal;
+  bool populateTables = false;
   String updateMessage =
       'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases';
   bool updateAvailable = true;
@@ -217,10 +218,53 @@ class _Api extends Fake
           'test_url': 'https://www.gstatic.com/generate_204',
           'interval_seconds': 300,
         },
-        'settings/connectivity-targets' => <Object?>[],
+        'settings/connectivity-targets' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'name': 'Cloudflare HTTP',
+                    'url': 'http://cp.cloudflare.com/generate_204',
+                    'enabled': true,
+                    'builtin': true,
+                  },
+                  <String, Object?>{
+                    'id': 2,
+                    'name': 'Custom Probe',
+                    'url': 'https://probe.example/204',
+                    'enabled': false,
+                    'builtin': false,
+                  },
+                ]
+              : <Object?>[],
         'settings/geoip-providers' => <String, Object?>{
-          'items': <Object?>[],
-          'templates': <Object?>[],
+          'items': populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'name': 'LeoMoeAPI',
+                    'template': 'leomoe',
+                    'mapping': <String, String>{'ip': 'ip'},
+                    'enabled': true,
+                    'is_default': true,
+                    'builtin': true,
+                  },
+                  <String, Object?>{
+                    'id': 2,
+                    'name': 'CustomGeo',
+                    'template': 'custom',
+                    'url': 'https://geo.example/ip',
+                    'mapping': <String, String>{'ip': 'ip'},
+                    'enabled': false,
+                    'is_default': false,
+                    'builtin': false,
+                  },
+                ]
+              : <Object?>[],
+          'templates': <Object?>[
+            if (populateTables)
+              <String, Object?>{'key': 'custom', 'name': 'Custom JSON'},
+          ],
         },
         'settings/local-traffic-protection' => <String, Object?>{
           'supported': false,
@@ -228,7 +272,17 @@ class _Api extends Fake
           'can_enable': false,
           'status': 'unsupported',
         },
-        'settings/traffic-bypass' => <String, Object?>{'rules': <Object?>[]},
+        'settings/traffic-bypass' => <String, Object?>{
+          'rules': populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'type': 'ip_cidr',
+                    'value': '192.168.50.0/24',
+                    'remark': 'Home NAS',
+                  },
+                ]
+              : <Object?>[],
+        },
         'settings/experimental' => <String, Object?>{
           'clash_api_enabled': true,
           'clash_api_port': '9090',
@@ -252,7 +306,8 @@ class _Api extends Fake
           'can_install': false,
           'platform': 'android',
           'architecture': 'arm64',
-          'release_url': 'https://github.com/ackwrap/ackrun/releases/tag/v1.1.0',
+          'release_url':
+              'https://github.com/ackwrap/ackrun/releases/tag/v1.1.0',
           'published_at': '2026-12-01T10:00:00Z',
           'message': updateMessage,
           'updating': false,
@@ -287,6 +342,114 @@ class _Api extends Fake
           'fakeip_inet6_range': 'fc00::/18',
           'client_subnet': '',
         },
+        'dns/servers' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'tag': 'dns_ali_udp',
+                    'server_type': 'udp',
+                    'address': '223.5.5.5',
+                    'detour': '',
+                    'address_resolver': '',
+                    'address_strategy': '',
+                    'strategy': '',
+                    'client_subnet': '',
+                    'enabled': true,
+                    'options_json': '{}',
+                  },
+                  <String, Object?>{
+                    'id': 2,
+                    'tag': 'dns_cloudflare',
+                    'server_type': 'https',
+                    'address': 'https://cloudflare-dns.com/dns-query',
+                    'detour': 'proxy',
+                    'address_resolver': 'dns_ali_udp',
+                    'address_strategy': '',
+                    'strategy': '',
+                    'client_subnet': '',
+                    'enabled': true,
+                    'options_json': '{}',
+                  },
+                ]
+              : <Object?>[],
+        'dns/hosts' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'domain': 'nas.home.arpa',
+                    'addresses': <Object?>['192.168.50.10'],
+                    'comment': 'Local NAS',
+                    'enabled': true,
+                  },
+                ]
+              : <Object?>[],
+        'dns/rules' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'priority': 1,
+                    'enabled': true,
+                    'rule_type': 'default',
+                    'server': 'dns_ali_udp',
+                    'disable_cache': false,
+                    'rewrite_ttl': 0,
+                    'client_subnet': '',
+                    'conditions_json': '{"domain_suffix":["localhost","lan"]}',
+                  },
+                ]
+              : <Object?>[],
+        'node-groups' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'name': '香港节点',
+                    'type': 'selector',
+                    'filter_protocols': '',
+                    'filter_subscriptions': '',
+                    'filter_include': 'HK|香港|HongKong',
+                    'filter_exclude': '免费|到期',
+                    'node_uids': '',
+                    'enabled': true,
+                    'tolerance': 100,
+                    'priority': 1,
+                    'test_interval': 300,
+                    'test_url': 'https://www.gstatic.com/generate_204',
+                    'matched_node_count': 5,
+                  },
+                ]
+              : <Object?>[],
+        'rules' =>
+          populateTables
+              ? <Object?>[
+                  <String, Object?>{
+                    'id': 1,
+                    'name': '广告拦截',
+                    'enabled': true,
+                    'priority': 1,
+                    'rule_type': 'geosite',
+                    'values': <Object?>['category-ads-all'],
+                    'outbound': 'block',
+                    'invert': false,
+                    'system_key': 'ad_block',
+                    'is_system': true,
+                  },
+                  <String, Object?>{
+                    'id': 2,
+                    'name': 'Direct LAN Domains',
+                    'enabled': true,
+                    'priority': 2,
+                    'rule_type': 'domain_suffix',
+                    'values': <Object?>['home.arpa', 'internal.lan'],
+                    'outbound': 'direct',
+                    'invert': false,
+                    'is_system': false,
+                  },
+                ]
+              : <Object?>[],
         _ => <Object?>[],
       };
 
@@ -415,8 +578,9 @@ void main() {
       await tester.ensureVisible(advancedToggle);
       await tester.tap(advancedToggle);
       await tester.pumpAndSettle();
-      for (final advanced in ['nodeEntries', 'sshHosts', 'ackTier']) {
-        expect(find.byKey(ValueKey('desktop-nav-$advanced')), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop-nav-ackTier')), findsOneWidget);
+      for (final hidden in ['nodeEntries', 'sshHosts']) {
+        expect(find.byKey(ValueKey('desktop-nav-$hidden')), findsNothing);
       }
 
       final subscriptionsNav = find.byKey(
@@ -698,10 +862,12 @@ void main() {
         for (var i = 0; i < 60; i++) {
           final current = (
             theme: (await File('${dir.path}${sep}theme').readAsString()).trim(),
-            language: (await File('${dir.path}${sep}language').readAsString())
-                .trim(),
-            motion: (await File('${dir.path}${sep}motion').readAsString())
-                .trim(),
+            language: (await File(
+              '${dir.path}${sep}language',
+            ).readAsString()).trim(),
+            motion: (await File(
+              '${dir.path}${sep}motion',
+            ).readAsString()).trim(),
           );
           persisted = current;
           if (current.theme == 'light' &&
@@ -994,10 +1160,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: ackwrapTheme(
-            Brightness.dark,
-            density: AckwrapDensity.mobile,
-          ),
+          theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.mobile),
           localizationsDelegates: desktopLocalizationDelegates,
           supportedLocales: supportedDesktopLocales,
           locale: desktopLocale,
@@ -1102,10 +1265,7 @@ void main() {
       List<int>? savedBytes;
       await tester.pumpWidget(
         MaterialApp(
-          theme: ackwrapTheme(
-            Brightness.dark,
-            density: AckwrapDensity.mobile,
-          ),
+          theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.mobile),
           localizationsDelegates: desktopLocalizationDelegates,
           supportedLocales: supportedDesktopLocales,
           locale: desktopLocale,
@@ -1135,6 +1295,89 @@ void main() {
       await tester.pumpAndSettle();
       expect(savedName, 'notes.txt');
       expect(utf8.decode(savedBytes!), 'hello mobile sftp');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'mobile node groups, routing, DNS, and settings render compact tables without card bloat or overflow',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      initializeDesktopLanguage([const Locale('zh')]);
+
+      final api = _Api()..populateTables = true;
+      messenger.setMockMethodCallHandler(channel, (call) async => _ready);
+
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> tab(int index) async {
+        await tester.tap(find.byKey(ValueKey('mobile-tab-$index')));
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Node Groups compact mobile table + inline expansion.
+      await tab(1);
+      await tester.tap(find.text('节点分组'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('香港节点'), findsOneWidget);
+      await tester.tap(find.text('香港节点'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('HK|香港|HongKong'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. Routing Rules compact mobile table + inline expansion.
+      await tab(2);
+      expect(find.byType(AckwrapMobileTable), findsWidgets);
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('Direct LAN Domains'), findsOneWidget);
+      await tester.tap(find.text('Direct LAN Domains'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('routing-edit:2')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 3. DNS Management (Servers, Hosts, Rules) compact mobile tables.
+      await tab(4);
+      final dnsNav = find.byKey(const ValueKey('desktop-nav-dns'));
+      await tester.ensureVisible(dnsNav);
+      await tester.tap(dnsNav);
+      await tester.pumpAndSettle();
+      expect(find.byType(AckwrapMobileTable), findsNWidgets(3));
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('dns_ali_udp'), findsOneWidget);
+      expect(find.text('nas.home.arpa'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 4. Settings (Connectivity Targets, GeoIP Providers, Traffic Bypass) compact mobile tables.
+      await tab(3);
+      expect(find.byType(AckwrapMobileTable), findsNWidgets(2));
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('LeoMoeAPI'), findsOneWidget);
+      expect(find.text('Cloudflare HTTP'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final bypassCategory = find.byKey(const ValueKey('settings-bypass'));
+      await tester.ensureVisible(bypassCategory);
+      await tester.tap(bypassCategory);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('traffic-bypass-list')),
+          matching: find.text('192.168.50.0/24'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1206,7 +1449,9 @@ class _FakeSshSessionsApi extends Fake implements SshSessionsApi {
   }
 
   @override
-  Stream<Map<String, Object?>> events(void Function(SshTerminalSend send) ready) {
+  Stream<Map<String, Object?>> events(
+    void Function(SshTerminalSend send) ready,
+  ) {
     late final StreamController<Map<String, Object?>> controller;
     controller = StreamController<Map<String, Object?>>(
       onListen: () {
@@ -1276,10 +1521,8 @@ class _FakeSshSftpApi extends Fake implements SshSftpApi {
   }
 
   @override
-  Future<SshSftpText> readText(String path) async => (
-    content: 'hello mobile sftp',
-    sha256: 'd' * 64,
-  );
+  Future<SshSftpText> readText(String path) async =>
+      (content: 'hello mobile sftp', sha256: 'd' * 64);
 
   @override
   Future<int> download(

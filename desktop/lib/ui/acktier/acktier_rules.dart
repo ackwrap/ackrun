@@ -86,6 +86,10 @@ class _AckTierActiveRulesState extends State<_AckTierActiveRules> {
       ].join(' ').toLowerCase();
       return terms.every(text.contains);
     }).toList();
+    final t = AckwrapTokens.of(context);
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
     final theme = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -118,6 +122,84 @@ class _AckTierActiveRulesState extends State<_AckTierActiveRules> {
             widget.rules.isEmpty
                 ? strings.ackTierNoCompiledRules
                 : strings.ackTierNoRuleMatch,
+          )
+        else if (mobile)
+          AckwrapMobileTable(
+            key: const ValueKey('acktier-rule-table'),
+            rowCount: visible.length,
+            rowIdentity: (row) => visible[row].$1,
+            columns: [
+              const AckwrapMobileColumn(
+                '#',
+                width: 32,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+              ),
+              AckwrapMobileColumn(strings.actions),
+              AckwrapMobileColumn(
+                strings.status,
+                width: 58,
+                align: TextAlign.center,
+                cellAlignment: Alignment.center,
+              ),
+              const AckwrapMobileColumn(
+                '',
+                width: 28,
+                cellAlignment: Alignment.center,
+                scaleWidth: false,
+                horizontalPadding: 0,
+              ),
+            ],
+            cells: (context, row, scope) {
+              final (index, rule) = visible[row];
+              final drop = _ackTierIsDrop(rule['action']);
+              return [
+                Text(
+                  '#${index + 1}',
+                  style: TextStyle(fontSize: 10.5, color: t.tertiary),
+                ),
+                AckwrapMobileTitleCell(
+                  title: _ackTierRuleTitle(rule),
+                  badge: AckwrapMobilePill(
+                    drop ? strings.ackTierDrop : strings.ackTierAllow,
+                    color: drop ? t.error : t.success,
+                  ),
+                  subtitle: _protocol(rule),
+                ),
+                Text(
+                  widget.status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5),
+                ),
+                AckwrapMobileChevron(
+                  expanded: scope.expanded,
+                  onTap: scope.toggleExpanded,
+                  label: strings.details,
+                ),
+              ];
+            },
+            expandedBuilder: (context, row) {
+              final (_, rule) = visible[row];
+              return AckwrapMobileDetailDrawer(
+                items: [
+                  for (final line in _ackTierRuleLines(rule))
+                    switch (line.indexOf(': ')) {
+                      final sep when sep > 0 => AckwrapMobileDetailItem(
+                        line.substring(0, sep),
+                        Text(line.substring(sep + 2)),
+                        fullWidth: true,
+                      ),
+                      _ => AckwrapMobileDetailItem(
+                        strings.details,
+                        Text(line),
+                        fullWidth: true,
+                      ),
+                    },
+                ],
+              );
+            },
           )
         else
           AckwrapTable(

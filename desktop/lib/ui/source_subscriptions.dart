@@ -438,7 +438,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
     final t = AckwrapTokens.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 640;
-    final mobile = SystemVpnScope.maybeOf(context) != null;
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
     final inset = width >= 1024
         ? 28.0
         : narrow
@@ -627,6 +627,49 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       );
     }
 
+    final empty = Padding(
+      padding: EdgeInsets.symmetric(vertical: mobile ? 16 : (narrow ? 24 : 56)),
+      child: Center(
+        child: Text(
+          _loading
+              ? strings.readingSubscriptions
+              : strings.noSubscriptionsAtPresent,
+        ),
+      ),
+    );
+    if (mobile) {
+      return AckwrapMobileTable(
+        columns: [
+          AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+          AckwrapMobileColumn(
+            strings.nodes2,
+            width: 48,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.status,
+            width: 58,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.operation,
+            width: 60,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+            horizontalPadding: 2,
+          ),
+        ],
+        rowCount: items.length,
+        rowKey: key,
+        empty: empty,
+        cells: (context, index, scope) =>
+            row(index).mobileCells(context, scope),
+        expandedBuilder: (_, index) => row(index).mobileDrawer(),
+      );
+    }
+
     return AckwrapTable(
       columns: [
         (strings.name, 154),
@@ -651,18 +694,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
       rowCount: items.length,
       cells: (context, index) => row(index).cells(context),
       compactRow: (_, index) => row(index),
-      empty: Padding(
-        padding: EdgeInsets.symmetric(
-          vertical: mobile ? 16 : (narrow ? 24 : 56),
-        ),
-        child: Center(
-          child: Text(
-            _loading
-                ? strings.readingSubscriptions
-                : strings.noSubscriptionsAtPresent,
-          ),
-        ),
-      ),
+      empty: empty,
     );
   }
 }

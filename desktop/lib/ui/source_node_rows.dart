@@ -539,8 +539,8 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
         : unavailable
         ? t.error
         : (node.latencyMs != null &&
-                  node.latencyMs! > 0 &&
-                  node.latencyMs! < 250)
+              node.latencyMs! > 0 &&
+              node.latencyMs! < 250)
         ? t.success
         : t.accent;
 
@@ -714,70 +714,49 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
           Divider(height: 1, color: t.line),
           ColoredBox(
             color: t.inset,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  AckwrapFlagText(
-                    name,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: t.text,
-                    ),
-                  ),
+            child: AckwrapMobileDetailDrawer(
+              items: [
+                AckwrapMobileDetailItem(
+                  '${strings.agreement} / ${strings.status}',
+                  Text('${_nodeProtocol(node)} · $status'),
+                ),
+                AckwrapMobileDetailItem(
+                  strings.subscriptions5,
+                  AckwrapFlagText(_nodeSource(node)),
+                ),
+                AckwrapMobileDetailItem(
+                  'UID',
                   Text(
-                    '${_nodeProtocol(node)} · ${strings.hidden} · $status',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 11,
-                      color: t.secondary,
-                    ),
+                    _shortUid(node),
+                    style: const TextStyle(fontFamily: 'monospace'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    '${strings.subscriptions5}：${_nodeSource(node)} · UID：${_shortUid(node)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 11,
-                      color: t.secondary,
-                    ),
+                ),
+                AckwrapMobileDetailItem(
+                  strings.updateTime,
+                  Text(_nodeUpdated(node)),
+                ),
+              ],
+              actions: [
+                _mobileDetailChip(
+                  context,
+                  icon: Icons.power_settings_new_rounded,
+                  label: node.enabled ? strings.disableAction : strings.enable,
+                  onPressed: widget.onEnabled == null
+                      ? null
+                      : () => widget.onEnabled!(node),
+                ),
+                for (final (kind, label, icon, _) in _NodeRow._actionLabels)
+                  _mobileDetailChip(
+                    context,
+                    icon: icon,
+                    label: label,
+                    onPressed: widget.onDetails == null
+                        ? null
+                        : () => widget.onDetails!(node, kind),
                   ),
-                  Text(
-                    '${strings.updateTime} · ${_nodeUpdated(node)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 11,
-                      color: t.tertiary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _mobileDetailChip(
-                        context,
-                        icon: Icons.power_settings_new_rounded,
-                        label: node.enabled
-                            ? strings.disableAction
-                            : strings.enable,
-                        onPressed: widget.onEnabled == null
-                            ? null
-                            : () => widget.onEnabled!(node),
-                      ),
-                      for (final (kind, label, icon, _)
-                          in _NodeRow._actionLabels)
-                        _mobileDetailChip(
-                          context,
-                          icon: icon,
-                          label: label,
-                          onPressed: widget.onDetails == null
-                              ? null
-                              : () => widget.onDetails!(node, kind),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
         ],

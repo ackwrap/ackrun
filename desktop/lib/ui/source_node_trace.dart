@@ -210,6 +210,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = t.mobile || _hasTraceVpnScope(context);
     final hops = _hops.values.toList()..sort((a, b) => a.ttl.compareTo(b.ttl));
     List<(String, Widget)> fields(NodeTraceHop hop, {bool compact = false}) {
       Widget cell(String value) {
@@ -329,58 +330,163 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
           ),
           if (_failure case final failure?)
             AckwrapNotice(message: failure, isError: true),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(t.radiusLarge),
-            child: ColoredBox(
-              color: t.card,
-              child: AckwrapTable(
-                columns: [
-                  (strings.jump, 64),
-                  ('IP', 240),
-                  (strings.asnLine, 360),
-                  (strings.region, 240),
-                  (strings.reverseDns, 330),
-                  ('RTT', 150),
+          if (mobile)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.card,
+                borderRadius: BorderRadius.circular(t.radiusMedium),
+              ),
+              child: AckwrapMobileTable(
+                columns: const [
+                  AckwrapMobileColumn(
+                    '#',
+                    width: 32,
+                    align: TextAlign.center,
+                    cellAlignment: Alignment.center,
+                    scaleWidth: false,
+                  ),
+                  AckwrapMobileColumn('IP'),
+                  AckwrapMobileColumn(
+                    'RTT',
+                    width: 58,
+                    align: TextAlign.end,
+                    cellAlignment: AlignmentDirectional.centerEnd,
+                  ),
+                  AckwrapMobileColumn(
+                    '',
+                    width: 28,
+                    cellAlignment: Alignment.center,
+                    scaleWidth: false,
+                    horizontalPadding: 0,
+                  ),
                 ],
-                minimumWidth: 1384,
-                cardViewportWidth: 640,
-                cellInset: 12,
-                shrinkWrap: true,
                 rowCount: hops.length,
-                cells: (_, index) => [
-                  Text('${hops[index].ttl}'),
-                  for (final (_, value) in fields(hops[index])) value,
-                ],
-                compactRow: (_, index) => AckwrapTableCard(
-                  title: strings.noJumps((hops[index].ttl).toString()),
-                  fields: [
-                    AckwrapFormColumns(
-                      columns: 2,
-                      minViewportWidth: 0,
-                      minColumnWidth: 84,
-                      children: [
-                        for (final (label, value) in fields(
-                          hops[index],
-                          compact: true,
-                        ))
-                          AckwrapTableField(label, value),
-                      ],
-                    ),
-                  ],
-                  actions: const [],
-                ),
+                rowKey: (index) => ValueKey(hops[index].ttl),
                 empty: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
+                  padding: const EdgeInsets.symmetric(vertical: 28),
                   child: Center(child: Text(strings.thereSNoTrace)),
+                ),
+                cells: (_, index, scope) {
+                  final hop = hops[index];
+                  final isTarget = hop.ip.isNotEmpty && hop.ip == _target;
+                  final ipText = hop.ip.isEmpty
+                      ? '*'
+                      : isTarget
+                      ? strings.targetAddressHidden
+                      : hop.ip;
+                  final location = hop.geo?.location ?? '';
+                  final asn = hop.geo?.asn ?? '';
+                  final whois = hop.geo?.whois ?? '';
+                  final owner = hop.geo?.owner ?? '';
+                  final asnLabel = asn.isEmpty
+                      ? whois
+                      : (asn.toUpperCase().startsWith('AS') ? asn : 'AS$asn');
+                  final geoSummary = [
+                    if (location.isNotEmpty) location,
+                    if (asnLabel.isNotEmpty) asnLabel,
+                    if (asnLabel.isEmpty && owner.isNotEmpty) owner,
+                  ].join(' · ');
+                  final subtitle = geoSummary.isNotEmpty
+                      ? geoSummary
+                      : (isTarget ? '' : hop.hostname);
+                  return [
+                    Text(
+                      '${hop.ttl}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: t.secondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    AckwrapMobileTitleCell(
+                      title: ipText,
+                      monospaceTitle: hop.ip.isNotEmpty && !isTarget,
+                      subtitle: subtitle.isEmpty ? null : subtitle,
+                    ),
+                    Text(
+                      hop.rtt == null
+                          ? '--'
+                          : '${hop.rtt!.toStringAsFixed(1)} ms',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: hop.rtt == null ? t.tertiary : t.text,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    AckwrapMobileChevron(
+                      expanded: scope.expanded,
+                      onTap: scope.toggleExpanded,
+                      label: strings.details,
+                    ),
+                  ];
+                },
+                expandedBuilder: (_, index) => AckwrapMobileDetailDrawer(
+                  items: [
+                    for (final (label, value) in fields(
+                      hops[index],
+                      compact: true,
+                    ))
+                      AckwrapMobileDetailItem(label, value),
+                  ],
+                ),
+              ),
+            )
+          else
+            ClipRRect(
+              borderRadius: BorderRadius.circular(t.radiusLarge),
+              child: ColoredBox(
+                color: t.card,
+                child: AckwrapTable(
+                  columns: [
+                    (strings.jump, 64),
+                    ('IP', 240),
+                    (strings.asnLine, 360),
+                    (strings.region, 240),
+                    (strings.reverseDns, 330),
+                    ('RTT', 150),
+                  ],
+                  minimumWidth: 1384,
+                  cardViewportWidth: 640,
+                  cellInset: 12,
+                  shrinkWrap: true,
+                  rowCount: hops.length,
+                  cells: (_, index) => [
+                    Text('${hops[index].ttl}'),
+                    for (final (_, value) in fields(hops[index])) value,
+                  ],
+                  compactRow: (_, index) => AckwrapTableCard(
+                    title: strings.noJumps((hops[index].ttl).toString()),
+                    fields: [
+                      AckwrapFormColumns(
+                        columns: 2,
+                        minViewportWidth: 0,
+                        minColumnWidth: 84,
+                        children: [
+                          for (final (label, value) in fields(
+                            hops[index],
+                            compact: true,
+                          ))
+                            AckwrapTableField(label, value),
+                        ],
+                      ),
+                    ],
+                    actions: const [],
+                  ),
+                  empty: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(child: Text(strings.thereSNoTrace)),
+                  ),
                 ),
               ),
             ),
-          ),
           Text(
             strings.sendsIcmpFromBackendWhenThird,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: t.tertiary),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: t.tertiary),
           ),
         ],
       ),
@@ -423,4 +529,16 @@ class _TraceLine extends StatelessWidget {
       ],
     );
   }
+}
+
+bool _hasTraceVpnScope(BuildContext context) {
+  var found = false;
+  context.visitAncestorElements((element) {
+    if (element.widget.runtimeType.toString() == 'SystemVpnScope') {
+      found = true;
+      return false;
+    }
+    return true;
+  });
+  return found;
 }

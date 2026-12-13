@@ -138,66 +138,167 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
     ),
   ];
 
-  Widget _table(List<GeoProvider> rows, bool narrow, {double rowHeight = 44}) =>
-      AckwrapTable(
+  Widget _table(
+    BuildContext context,
+    List<GeoProvider> rows,
+    bool narrow, {
+    double rowHeight = 44,
+  }) {
+    final t = AckwrapTokens.of(context);
+    final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
+    if (mobile) {
+      return AckwrapMobileTable(
         key: const ValueKey('settings-providers-table'),
-        columns: [
-          (strings.name, 150),
-          (strings.typeLabel, 112),
-          (strings.status, 118),
-          (strings.defaultLabel, 160),
-          (strings.operation, 160),
-        ],
-        minimumWidth: 700,
-        minimumRowHeight: rowHeight,
-        cardViewportWidth: 640,
-        cellInset: 12,
-        shrinkWrap: narrow,
         rowCount: rows.length,
-        empty: Center(child: Text(strings.geoipProvider)),
-        cells: (context, i) {
+        empty: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Center(child: Text(strings.geoipProvider)),
+        ),
+        columns: [
+          AckwrapMobileColumn(strings.name, horizontalPadding: 8),
+          AckwrapMobileColumn(
+            strings.status,
+            width: 56,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.defaultLabel,
+            width: 66,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+          AckwrapMobileColumn(
+            strings.operation,
+            width: 54,
+            horizontalPadding: 2,
+            align: TextAlign.center,
+            cellAlignment: Alignment.center,
+          ),
+        ],
+        cells: (context, i, _) {
           final row = rows[i];
+          final name = _providerName(row);
           return [
-            AckwrapTableText(_providerName(row)),
-            AckwrapTableText(_providerType(row)),
-            Align(alignment: Alignment.centerLeft, child: _status(row, false)),
-            Align(alignment: Alignment.centerLeft, child: _default(row, false)),
-            Wrap(spacing: 4, children: _actions(row, false)),
+            AckwrapMobileTitleCell(
+              title: name,
+              dimmed: !row.settings.enabled,
+              badge: row.settings.isDefault
+                  ? AckwrapMobilePill(strings.defaultLabel, highlight: true)
+                  : null,
+              subtitle: _providerType(row),
+            ),
+            AckwrapMobileStatusChip(
+              label: row.settings.enabled ? strings.enable : strings.disable,
+              active: row.settings.enabled,
+              tooltip: row.settings.enabled ? strings.disable : strings.enable,
+              onPressed: !_canEdit || row.settings.isDefault
+                  ? null
+                  : () => _setFlags(
+                      row,
+                      enabled: !row.settings.enabled,
+                      isDefault: false,
+                    ),
+            ),
+            row.settings.isDefault
+                ? AckwrapMobilePill(strings.currentDefault, color: t.accent)
+                : AckwrapMobileStatusChip(
+                    label: strings.setAsDefault,
+                    active: false,
+                    onPressed: !_canEdit
+                        ? null
+                        : () => _setFlags(row, enabled: true, isDefault: true),
+                  ),
+            row.builtin
+                ? Text('—', style: TextStyle(color: t.tertiary))
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AckwrapMobileIconBtn(
+                          icon: Icons.edit_outlined,
+                          width: 25,
+                          label: strings.edit2(name.toString()),
+                          onPressed: _canEdit ? () => _open(row) : null,
+                        ),
+                        AckwrapMobileIconBtn(
+                          icon: Icons.delete_outline_rounded,
+                          width: 25,
+                          destructive: true,
+                          label: strings.delete2(name.toString()),
+                          onPressed: _canEdit && !row.settings.isDefault
+                              ? () => _delete(row)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
           ];
         },
-        compactRow: (context, i) {
-          final row = rows[i];
-          return AckwrapTableCard(
-            title: _providerName(row),
-            fields: [
-              Row(
-                spacing: 16,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: AckwrapTableField(
-                      strings.typeLabel,
-                      Text(_providerType(row)),
-                    ),
-                  ),
-                  Expanded(
-                    child: AckwrapTableField(
-                      strings.status,
-                      _status(row, true),
-                    ),
-                  ),
-                ],
-              ),
-              AckwrapTableField(strings.defaultLabel, _default(row, true)),
-            ],
-            actions: _actions(row, true),
-          );
-        },
       );
+    }
+    return AckwrapTable(
+      key: const ValueKey('settings-providers-table'),
+      columns: [
+        (strings.name, 150),
+        (strings.typeLabel, 112),
+        (strings.status, 118),
+        (strings.defaultLabel, 160),
+        (strings.operation, 160),
+      ],
+      minimumWidth: 700,
+      minimumRowHeight: rowHeight,
+      cardViewportWidth: 640,
+      cellInset: 12,
+      shrinkWrap: narrow,
+      rowCount: rows.length,
+      empty: Center(child: Text(strings.geoipProvider)),
+      cells: (context, i) {
+        final row = rows[i];
+        return [
+          AckwrapTableText(_providerName(row)),
+          AckwrapTableText(_providerType(row)),
+          Align(alignment: Alignment.centerLeft, child: _status(row, false)),
+          Align(alignment: Alignment.centerLeft, child: _default(row, false)),
+          Wrap(spacing: 4, children: _actions(row, false)),
+        ];
+      },
+      compactRow: (context, i) {
+        final row = rows[i];
+        return AckwrapTableCard(
+          title: _providerName(row),
+          fields: [
+            Row(
+              spacing: 16,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AckwrapTableField(
+                    strings.typeLabel,
+                    Text(_providerType(row)),
+                  ),
+                ),
+                Expanded(
+                  child: AckwrapTableField(strings.status, _status(row, true)),
+                ),
+              ],
+            ),
+            AckwrapTableField(strings.defaultLabel, _default(row, true)),
+          ],
+          actions: _actions(row, true),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final catalog = _saved;
+    final mobile =
+        AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null;
     final narrow = MediaQuery.sizeOf(context).width < 640;
     return _SettingsCard(
       key: const ValueKey('settings-geo-providers-card'),
@@ -232,8 +333,8 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
           ],
           if (catalog != null) ...[
             const SizedBox(height: 12),
-            if (narrow)
-              _table(catalog.providers, true)
+            if (mobile || narrow)
+              _table(context, catalog.providers, true)
             else
               Flexible(
                 child: LayoutBuilder(
@@ -253,6 +354,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
                     return SizedBox(
                       height: height,
                       child: _table(
+                        context,
                         catalog.providers,
                         false,
                         rowHeight: rowHeight,
