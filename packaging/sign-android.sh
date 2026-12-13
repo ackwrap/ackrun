@@ -15,7 +15,7 @@ case "${1:-}" in
     ;;
   release)
     : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android signing password}"
-    printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}" | base64 --decode > "$store"
+    printf '%s' "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}" | tr -d '[:space:]' | base64 --decode > "$store"
     unset ANDROID_KEYSTORE_BASE64
     ;;
   *)
@@ -30,5 +30,6 @@ for apk in "ackwrap_${VERSION:?}_android_"{webview,flutter}_{arm64-v8a,x86_64}.a
     --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
     --out "dist/$apk" "unsigned/$apk"
   "$tools/apksigner" verify "dist/$apk"
+  "$tools/zipalign" -c 4 "dist/$apk"
   echo "Verified $apk"
 done

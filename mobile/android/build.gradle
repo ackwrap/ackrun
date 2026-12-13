@@ -16,17 +16,66 @@ allprojects {
 }
 
 def archAliases = [arm64: 'arm64', amd64: 'amd64', x64: 'amd64']
+def flutterPlatformToArch = ['android-arm64': 'arm64', 'android-x64': 'amd64']
 def androidABI = [arm64: 'arm64-v8a', amd64: 'x86_64']
 def flutterPlatform = [arm64: 'android-arm64', amd64: 'android-x64']
-def requested = providers.gradleProperty('ackwrapArchitectures').getOrElse('arm64,x64')
-    .split(',', -1).collect { it.trim() }.findAll { !it.isEmpty() }
-if (requested.isEmpty() || requested.any { !archAliases.containsKey(it) }) {
-    throw new GradleException('Mobile builds only support arm64 and x64 (amd64)')
+
+def explicitArchs = providers.gradleProperty('ackwrapArchitectures').orNull
+def cliTargetPlatforms = providers.gradleProperty('target-platform').orNull
+def selected
+if (explicitArchs != null) {
+    def requested = explicitArchs.split(',', -1).collect { it.trim() }.findAll { !it.isEmpty() }
+    if (requested.isEmpty() || requested.any { !archAliases.containsKey(it) }) {
+        throw new GradleException('Mobile builds only support arm64 and x64 (amd64)')
+    }
+    selected = requested.collect { archAliases[it] }.unique()
+} else if (cliTargetPlatforms != null) {
+    def requestedPlatforms = cliTargetPlatforms.split(',', -1).collect { it.trim() }.findAll { !it.isEmpty() }
+    def unknown = requestedPlatforms.findAll { it != 'android-arm' && !flutterPlatformToArch.containsKey(it) }
+    if (!unknown.isEmpty()) {
+        throw new GradleException("Unsupported Flutter target-platform: ${unknown.join(', ')}")
+    }
+    selected = requestedPlatforms.findAll { flutterPlatformToArch.containsKey(it) }
+        .collect { flutterPlatformToArch[it] }.unique()
+    if (selected.isEmpty()) {
+        throw new GradleException('Mobile builds only support arm64 (android-arm64) and x64 (android-x64)')
+    }
+} else {
+    selected = ['arm64', 'amd64']
 }
-def selected = requested.collect { archAliases[it] }.unique()
+
+def resolvePythonExecutable = {
+    def configured = providers.gradleProperty('python').orNull
+    if (configured != null && !configured.trim().isEmpty()) {
+        return configured.trim()
+    }
+    def isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('win')
+    def candidates = isWindows ? ['python', 'python3'] : ['python3', 'python']
+    def pathDirs = (System.getenv('PATH') ?: '').split(File.pathSeparator)
+        .collect { it.trim() }.findAll { !it.isEmpty() }
+    def exts = isWindows
+        ? ((System.getenv('PATHEXT') ?: '.EXE;.CMD;.BAT').split(';')
+            .collect { it.trim() }.findAll { !it.isEmpty() } + [''])
+        : ['']
+    for (def cmd : candidates) {
+        for (def dir : pathDirs) {
+            for (def ext : exts) {
+                def candidate = new File(dir, cmd + ext)
+                if (candidate.isFile() && candidate.canExecute()) {
+                    if (isWindows && candidate.length() == 0L
+                            && dir.toLowerCase(Locale.ROOT).contains('windowsapps')) {
+                        continue
+                    }
+                    return cmd
+                }
+            }
+        }
+    }
+    return isWindows ? 'python' : 'python3'
+}
 
 ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.0.0-dev')
-def python = providers.gradleProperty('python').orElse('python')
+def pythonExecutable = resolvePythonExecutable()
 def repository = rootDir.parentFile.parentFile
 def nativeOutput = layout.buildDirectory.dir('ackwrap')
 ext.jniOutput = layout.buildDirectory.dir('ackwrap-jni').get().asFile
@@ -74,16 +123,24 @@ android {
     sourceSets.main.java.srcDir('src/vpn/java')
 }
 
-def builds = selected.collect { arch ->
-    tasks.register("buildAckwrap${arch.capitalize()}", Exec) {
+// When building multiple ABIs in one invocation, run the embedded WebUI build
+// only once in the primary task and skip redundant frontend rebuilds afterwards.
+def builds = []
+selected.eachWithIndex { arch, index ->
+    def buildArgs = ['--target', 'android', '--arch', arch,
+        '--version', ackwrapVersionName, '--skip-checks', '--output-dir', nativeOutput.get().asFile]
+    def task = tasks.register("buildAckwrap${arch.capitalize()}", Exec) {
         workingDir repository
-        commandLine python.get(), 'build.py', '--target', 'android', '--arch', arch,
-            '--version', ackwrapVersionName, '--skip-checks', '--output-dir', nativeOutput.get().asFile
+        if (index == 0) {
+            commandLine(pythonExecutable, 'build.py', *buildArgs)
+        } else {
+            dependsOn(builds[0])
+            commandLine(pythonExecutable, '-c',
+                "import sys, build; sys.argv[0] = 'build.py'; build.build_frontend = lambda: None; build.main()",
+                *buildArgs)
+        }
     }
-}
-// Both native builds regenerate the same embedded WebUI.
-builds.eachWithIndex { task, index ->
-    if (index > 0) task.configure { mustRunAfter builds[index - 1] }
+    builds.add(task)
 }
 tasks.register('buildAckwrap', Sync) {
     dependsOn builds

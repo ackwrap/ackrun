@@ -1,6 +1,9 @@
 package org.ackwrap.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -23,6 +26,9 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -43,13 +49,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String TAG = "AckwrapShell";
     private static final String PREFS = "ackwrap_shell";
     private static final String KEY_THEME = "theme";
+    private static final int FILE_CHOOSER_REQUEST = 0x4159;
     private static final int DARK_BG = 0xFF101113;
     private static final int LIGHT_BG = 0xFFF7F1E4;
     private static final int DARK_TEXT = 0xFFF4EFE6;
@@ -88,6 +97,7 @@ public final class MainActivity extends Activity {
     private ProgressBar splashProgress;
     private Button retryButton;
     private OnBackInvokedCallback backCallback;
+    private ValueCallback<Uri[]> fileChooserCallback;
 
     private final class MobileBridge {
         @JavascriptInterface public String getVpnState() {
@@ -177,11 +187,49 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setSupportZoom(false);
         web.addJavascriptInterface(new MobileBridge(), "AckwrapMobile");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                return showJsDialog(message, result, false);
+            }
+
+            @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                return showJsDialog(message, result, true);
+            }
+
+            @Override public boolean onShowFileChooser(
+                    WebView webView,
+                    ValueCallback<Uri[]> filePathCallback,
+                    FileChooserParams fileChooserParams) {
+                cancelPendingFileChooser();
+                boolean allowMultiple = fileChooserParams != null
+                        && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                Intent openDocument = buildFileChooserIntent(Intent.ACTION_OPEN_DOCUMENT, fileChooserParams, allowMultiple);
+                fileChooserCallback = filePathCallback;
+                try {
+                    startActivityForResult(openDocument, FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (ActivityNotFoundException fallback) {
+                    try {
+                        Intent getContent = buildFileChooserIntent(Intent.ACTION_GET_CONTENT, fileChooserParams, allowMultiple);
+                        CharSequence title = fileChooserParams != null ? fileChooserParams.getTitle() : null;
+                        startActivityForResult(Intent.createChooser(getContent, title), FILE_CHOOSER_REQUEST);
+                        return true;
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "No file chooser activity available", e);
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Could not launch file chooser", e);
+                }
+                fileChooserCallback = null;
+                filePathCallback.onReceiveValue(null);
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !managementOrigin(request.getUrl());
@@ -495,7 +543,108 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == FILE_CHOOSER_REQUEST) {
+            ValueCallback<Uri[]> callback = fileChooserCallback;
+            fileChooserCallback = null;
+            if (callback != null) {
+                callback.onReceiveValue(extractChosenUris(result, data));
+            }
+            return;
+        }
         vpn.onActivityResult(request, result);
+    }
+
+    private boolean showJsDialog(String message, JsResult result, boolean confirm) {
+        if (isFinishing() || isDestroyed()) {
+            result.cancel();
+            return true;
+        }
+        AtomicBoolean resolved = new AtomicBoolean(false);
+        try {
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                    .setTitle(R.string.app_name)
+                    .setMessage(message == null ? "" : message)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        if (resolved.compareAndSet(false, true)) result.confirm();
+                    })
+                    .setOnCancelListener(dialog -> {
+                        if (resolved.compareAndSet(false, true)) result.cancel();
+                    })
+                    .setOnDismissListener(dialog -> {
+                        if (resolved.compareAndSet(false, true)) result.cancel();
+                    });
+            if (confirm) {
+                builder.setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+                    if (resolved.compareAndSet(false, true)) result.cancel();
+                });
+            }
+            builder.show();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not display JavaScript dialog", e);
+            if (resolved.compareAndSet(false, true)) result.cancel();
+        }
+        return true;
+    }
+
+    private static Intent buildFileChooserIntent(
+            String action,
+            WebChromeClient.FileChooserParams params,
+            boolean allowMultiple) {
+        Intent intent = new Intent(action)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ArrayList<String> mimeTypes = new ArrayList<>();
+        boolean sawNonMimeFilter = false;
+        if (params != null && params.getAcceptTypes() != null) {
+            for (String raw : params.getAcceptTypes()) {
+                if (raw == null) continue;
+                for (String token : raw.split(",")) {
+                    String trimmed = token.trim();
+                    if (trimmed.isEmpty()) continue;
+                    if (trimmed.contains("/")) {
+                        mimeTypes.add(trimmed);
+                    } else {
+                        sawNonMimeFilter = true;
+                    }
+                }
+            }
+        }
+        if (sawNonMimeFilter || mimeTypes.isEmpty()) {
+            intent.setType("*/*");
+        } else if (mimeTypes.size() == 1) {
+            intent.setType(mimeTypes.get(0));
+        } else {
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+        }
+        if (allowMultiple) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        return intent;
+    }
+
+    private static Uri[] extractChosenUris(int result, Intent data) {
+        if (result != RESULT_OK || data == null) return null;
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            ArrayList<Uri> uris = new ArrayList<>(clip.getItemCount());
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+            if (!uris.isEmpty()) return uris.toArray(new Uri[0]);
+        }
+        if (data.getData() != null) {
+            return new Uri[]{data.getData()};
+        }
+        return WebChromeClient.FileChooserParams.parseResult(result, data);
+    }
+
+    private void cancelPendingFileChooser() {
+        if (fileChooserCallback != null) {
+            fileChooserCallback.onReceiveValue(null);
+            fileChooserCallback = null;
+        }
     }
 
     private void update() {
@@ -571,6 +720,7 @@ public final class MainActivity extends Activity {
         cancelSplashWatchdog();
         cancelPageFinishedFallback();
         cancelSplashGoneFallback();
+        cancelPendingFileChooser();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         }

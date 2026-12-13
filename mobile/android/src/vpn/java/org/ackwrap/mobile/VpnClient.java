@@ -1,11 +1,14 @@
 package org.ackwrap.mobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.net.VpnService;
+import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
@@ -14,11 +17,13 @@ import java.util.concurrent.CompletableFuture;
 /** One activity's binding to the VPN. Detaching the UI never stops an active tunnel. */
 final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     private static final int VPN_PERMISSION = 0x4157;
+    private static final int NOTIFICATION_PERMISSION = 0x4158;
     private final Activity host;
     private final Runnable changed;
     private AckwrapVpnService service;
     private boolean bound;
     private boolean closed;
+    private boolean notificationPermissionRequested;
     private int generation;
 
     String endpoint;
@@ -141,10 +146,27 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     private void start(boolean connect) {
         Intent intent = new Intent(host, AckwrapVpnService.class);
         try {
-            if (connect) host.startForegroundService(intent.setAction(AckwrapVpnService.CONNECT));
-            else host.startService(intent.setAction(AckwrapVpnService.DISCONNECT));
+            if (connect) {
+                host.startForegroundService(intent.setAction(AckwrapVpnService.CONNECT));
+                requestNotificationPermissionIfNeeded();
+            } else {
+                host.startService(intent.setAction(AckwrapVpnService.DISCONNECT));
+            }
         } catch (RuntimeException unavailable) {
             fail(R.string.vpn_service_disconnected);
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (notificationPermissionRequested || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (host.isFinishing() || host.isDestroyed()) return;
+        if (host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        notificationPermissionRequested = true;
+        try {
+            host.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+        } catch (RuntimeException ignored) {
         }
     }
 

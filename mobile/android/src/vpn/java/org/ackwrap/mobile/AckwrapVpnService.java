@@ -5,11 +5,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.RouteInfo;
 import android.net.VpnService;
 import android.os.Binder;
@@ -28,8 +30,10 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AckwrapVpnService extends VpnService {
     static final String CONNECT = "org.ackwrap.mobile.CONNECT";
@@ -49,6 +53,7 @@ public final class AckwrapVpnService extends VpnService {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LocalBinder binder = new LocalBinder();
+    private final AtomicInteger generation = new AtomicInteger();
     private Listener listener;
     private String endpoint;
     private String token;
@@ -56,6 +61,12 @@ public final class AckwrapVpnService extends VpnService {
     private boolean backendStarted;
     private volatile boolean enabled;
     private volatile ParcelFileDescriptor tunnel;
+    private String tunnelSettings;
+    private volatile Network defaultPhysicalNetwork;
+    private Network appliedUnderlyingNetwork;
+    private boolean underlyingApplied;
+    private ConnectivityManager.NetworkCallback defaultNetworkCallback;
+    private ConnectivityManager.NetworkCallback physicalNetworkCallback;
 
     private native String startBackend(String path);
     private native String connectVPN();
@@ -66,6 +77,7 @@ public final class AckwrapVpnService extends VpnService {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Ackwrap VPN", NotificationManager.IMPORTANCE_LOW));
+        registerNetworkCallbacks();
         WORK.execute(this::ensureBackend);
     }
 
@@ -76,28 +88,133 @@ public final class AckwrapVpnService extends VpnService {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (CONNECT.equals(action)) {
+            int gen = generation.incrementAndGet();
             startForeground(NOTIFICATION, notification("Connecting VPN"));
-            WORK.execute(() -> connect(startId));
+            WORK.execute(() -> connect(startId, gen));
         } else if (DISCONNECT.equals(action)) {
-            disconnect(startId, "VPN disconnected");
+            int gen = generation.incrementAndGet();
+            disconnect(startId, gen, "VPN disconnected");
         }
         return START_NOT_STICKY;
     }
 
     @Override public void onRevoke() {
+        int gen = generation.incrementAndGet();
         enabled = false;
-        main.post(() -> disconnect(0, "VPN permission revoked"));
+        disconnect(0, gen, "VPN permission revoked");
     }
 
     @Override public void onDestroy() {
         listener = null;
+        generation.incrementAndGet();
         enabled = false;
+        unregisterNetworkCallbacks();
         WORK.execute(() -> {
             String failure = backendStarted ? stopBackend() : null;
             if (failure != null) Log.e(TAG, failure);
             closeTunnel();
         });
         super.onDestroy();
+    }
+
+    private void registerNetworkCallbacks() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        if (manager == null) return;
+        Network active = manager.getActiveNetwork();
+        if (active != null) {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(active);
+            if (isPhysicalInternet(caps)) {
+                defaultPhysicalNetwork = active;
+            }
+        }
+        ConnectivityManager.NetworkCallback defaultCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    defaultPhysicalNetwork = network;
+                    refreshUnderlyingNetwork();
+                }
+            }
+
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    if (network.equals(defaultPhysicalNetwork)) {
+                        defaultPhysicalNetwork = null;
+                        refreshUnderlyingNetwork();
+                    }
+                    return;
+                }
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    defaultPhysicalNetwork = network;
+                    refreshUnderlyingNetwork();
+                }
+            }
+
+            @Override public void onLost(Network network) {
+                if (network.equals(defaultPhysicalNetwork)) {
+                    defaultPhysicalNetwork = null;
+                    refreshUnderlyingNetwork();
+                }
+            }
+        };
+        try {
+            manager.registerDefaultNetworkCallback(defaultCb);
+            defaultNetworkCallback = defaultCb;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not register default network callback", e);
+        }
+
+        ConnectivityManager.NetworkCallback physicalCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                refreshUnderlyingNetwork();
+            }
+
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                refreshUnderlyingNetwork();
+            }
+
+            @Override public void onLost(Network network) {
+                if (network.equals(defaultPhysicalNetwork)) {
+                    defaultPhysicalNetwork = null;
+                }
+                refreshUnderlyingNetwork();
+            }
+        };
+        try {
+            NetworkRequest request = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build();
+            manager.registerNetworkCallback(request, physicalCb);
+            physicalNetworkCallback = physicalCb;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not register physical network callback", e);
+        }
+    }
+
+    private void unregisterNetworkCallbacks() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        if (manager == null) return;
+        if (defaultNetworkCallback != null) {
+            try {
+                manager.unregisterNetworkCallback(defaultNetworkCallback);
+            } catch (RuntimeException ignored) {
+            }
+            defaultNetworkCallback = null;
+        }
+        if (physicalNetworkCallback != null) {
+            try {
+                manager.unregisterNetworkCallback(physicalNetworkCallback);
+            } catch (RuntimeException ignored) {
+            }
+            physicalNetworkCallback = null;
+        }
+    }
+
+    private static boolean isPhysicalInternet(NetworkCapabilities caps) {
+        return caps != null
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
     void observe(Listener observer) {
@@ -112,7 +229,7 @@ public final class AckwrapVpnService extends VpnService {
     void retryBackend() {
         WORK.execute(() -> {
             if (!backendStarted) {
-                setMessage("Starting local management");
+                setMessage("Starting local management", generation.get());
                 ensureBackend();
             }
         });
@@ -124,14 +241,14 @@ public final class AckwrapVpnService extends VpnService {
             System.loadLibrary("ackwrap");
         } catch (LinkageError e) {
             Log.e(TAG, "Could not load the Ackwrap backend", e);
-            setMessage("Could not load the Ackwrap backend");
+            setMessage("Could not load the Ackwrap backend", generation.get());
             return;
         }
         try {
             JSONObject result = new JSONObject(startBackend(new File(getFilesDir(), "ackwrap").getAbsolutePath()));
             if (result.has("error")) {
                 stopBackend();
-                setMessage(result.getString("error"));
+                setMessage(result.getString("error"), generation.get());
                 return;
             }
             String address = result.getString("endpoint");
@@ -140,44 +257,51 @@ public final class AckwrapVpnService extends VpnService {
             main.post(() -> {
                 endpoint = address;
                 token = credential;
-                message = "VPN disconnected";
+                if (!isTunnelOpen() && !enabled) {
+                    message = "VPN disconnected";
+                }
                 publish();
             });
         } catch (Exception e) {
             stopBackend();
             Log.e(TAG, "Could not start local management", e);
-            setMessage("Could not start local management");
+            setMessage("Could not start local management", generation.get());
         }
     }
 
-    private void connect(int startId) {
+    private void connect(int startId, int gen) {
         ensureBackend();
+        if (generation.get() != gen) return;
         if (!backendStarted || prepare(this) != null) {
-            finishDisconnect(startId, "Could not start VPN; check system permission");
+            finishDisconnect(startId, gen, "Could not start VPN; check system permission");
             return;
         }
         enabled = true;
-        setMessage("Connecting VPN");
+        setMessage("Connecting VPN", gen);
         String failure = connectVPN();
+        if (generation.get() != gen) return;
         if (failure != null) {
             enabled = false;
-            finishDisconnect(startId, failure);
+            finishDisconnect(startId, gen, failure);
             return;
         }
-        setMessage("VPN connected");
+        setMessage("VPN connected", gen);
     }
 
-    private void disconnect(int startId, String reason) {
+    private void disconnect(int startId, int gen, String reason) {
         WORK.execute(() -> {
+            if (generation.get() != gen) return;
             enabled = false;
             String failure = backendStarted ? disconnectVPN() : null;
-            finishDisconnect(startId, failure == null ? reason : failure);
+            finishDisconnect(startId, gen, failure == null ? reason : failure);
         });
     }
 
-    private void finishDisconnect(int startId, String text) {
+    private void finishDisconnect(int startId, int gen, String text) {
+        if (generation.get() != gen) return;
         closeTunnel();
         main.post(() -> {
+            if (generation.get() != gen) return;
             message = text;
             if (startId == 0 || stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE);
             if (startId == 0) stopSelf();
@@ -185,8 +309,9 @@ public final class AckwrapVpnService extends VpnService {
         });
     }
 
-    private void setMessage(String text) {
+    private void setMessage(String text, int gen) {
         main.post(() -> {
+            if (generation.get() != gen) return;
             message = text;
             if (isTunnelOpen()) {
                 getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(text));
@@ -204,7 +329,11 @@ public final class AckwrapVpnService extends VpnService {
     // Called from Go on attached native threads. The descriptor stays owned by
     // this service until closeTunnel; the Go core duplicates it.
     private synchronized int openTunnel(String settings) {
-        if (!enabled || prepare(this) != null || tunnel != null) return -1;
+        if (!enabled || settings == null || prepare(this) != null) return -1;
+        if (tunnel != null && settings.equals(tunnelSettings)) {
+            syncUnderlyingNetworkLocked(selectBestUnderlyingNetwork());
+            return tunnel.getFd();
+        }
         try {
             JSONObject options = new JSONObject(settings);
             Builder builder = new Builder().setSession("Ackwrap").setMtu(options.getInt("mtu"));
@@ -221,17 +350,51 @@ public final class AckwrapVpnService extends VpnService {
             JSONArray dns = options.optJSONArray("dns");
             for (int i = 0; dns != null && i < dns.length(); i++) builder.addDnsServer(dns.getString(i));
             JSONArray include = options.optJSONArray("include_packages");
-            for (int i = 0; include != null && i < include.length(); i++) {
-                builder.addAllowedApplication(include.getString(i));
+            if (include != null && include.length() > 0) {
+                int addedAllowed = 0;
+                for (int i = 0; i < include.length(); i++) {
+                    String pkg = include.optString(i, "").trim();
+                    if (pkg.isEmpty()) continue;
+                    try {
+                        builder.addAllowedApplication(pkg);
+                        addedAllowed++;
+                    } catch (PackageManager.NameNotFoundException ignored) {
+                        Log.w(TAG, "Skipping uninstalled package in include_packages");
+                    }
+                }
+                if (addedAllowed == 0) {
+                    Log.w(TAG, "None of the configured include_packages are installed");
+                    return -1;
+                }
             }
             JSONArray exclude = options.optJSONArray("exclude_packages");
             for (int i = 0; exclude != null && i < exclude.length(); i++) {
-                builder.addDisallowedApplication(exclude.getString(i));
+                String pkg = exclude.optString(i, "").trim();
+                if (pkg.isEmpty()) continue;
+                try {
+                    builder.addDisallowedApplication(pkg);
+                } catch (PackageManager.NameNotFoundException ignored) {
+                    Log.w(TAG, "Skipping uninstalled package in exclude_packages");
+                }
             }
-            tunnel = builder.establish();
-            if (tunnel != null) {
-                setMessage("VPN connected");
-                return tunnel.getFd();
+            Network underlying = selectBestUnderlyingNetwork();
+            builder.setUnderlyingNetworks(underlying != null ? new Network[]{underlying} : null);
+            ParcelFileDescriptor next = builder.establish();
+            if (next != null) {
+                ParcelFileDescriptor previous = tunnel;
+                tunnel = next;
+                tunnelSettings = settings;
+                appliedUnderlyingNetwork = underlying;
+                underlyingApplied = true;
+                if (previous != null) {
+                    try {
+                        previous.close();
+                    } catch (IOException e) {
+                        Log.w(TAG, "Could not close replaced VPN descriptor", e);
+                    }
+                }
+                setMessage("VPN connected", generation.get());
+                return next.getFd();
             }
             return -1;
         } catch (Exception e) {
@@ -242,17 +405,83 @@ public final class AckwrapVpnService extends VpnService {
 
     private boolean protectSocket(int fd) { return enabled && protect(fd); }
 
+    private Network resolveTrackedDefaultPhysicalNetwork(ConnectivityManager manager) {
+        Network active = manager.getActiveNetwork();
+        if (active != null) {
+            NetworkCapabilities activeCaps = manager.getNetworkCapabilities(active);
+            if (isPhysicalInternet(activeCaps)) {
+                defaultPhysicalNetwork = active;
+                return active;
+            }
+        }
+        return defaultPhysicalNetwork;
+    }
+
+    private static int transportBasePriority(NetworkCapabilities caps) {
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return 0;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return 1;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return 2;
+        return 3;
+    }
+
+    private static int effectiveNetworkPriority(Network network, NetworkCapabilities caps, Network trackedDefault) {
+        int base = transportBasePriority(caps);
+        boolean isDefault = network.equals(trackedDefault);
+        boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        if (validated) {
+            return isDefault ? -1 : base;
+        }
+        return isDefault ? 9 : (10 + base);
+    }
+
+    private Network selectBestUnderlyingNetwork() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        if (manager == null) return null;
+        Network trackedDefault = resolveTrackedDefaultPhysicalNetwork(manager);
+        Network best = null;
+        int bestPriority = Integer.MAX_VALUE;
+        for (Network network : manager.getAllNetworks()) {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            LinkProperties link = manager.getLinkProperties(network);
+            if (!isPhysicalInternet(caps) || link == null || link.getInterfaceName() == null) continue;
+            int priority = effectiveNetworkPriority(network, caps, trackedDefault);
+            if (priority < bestPriority) {
+                bestPriority = priority;
+                best = network;
+            }
+        }
+        return best;
+    }
+
+    private synchronized void refreshUnderlyingNetwork() {
+        if (!isTunnelOpen()) return;
+        syncUnderlyingNetworkLocked(selectBestUnderlyingNetwork());
+    }
+
+    private void syncUnderlyingNetworkLocked(Network underlying) {
+        if (!isTunnelOpen()) return;
+        if (underlyingApplied && Objects.equals(appliedUnderlyingNetwork, underlying)) return;
+        try {
+            setUnderlyingNetworks(underlying != null ? new Network[]{underlying} : null);
+            appliedUnderlyingNetwork = underlying;
+            underlyingApplied = true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not update underlying network", e);
+        }
+    }
+
     private String networkSnapshot() {
         ConnectivityManager manager = getSystemService(ConnectivityManager.class);
-        Network current = manager.getActiveNetwork();
+        if (manager == null) return null;
+        Network trackedDefault = resolveTrackedDefaultPhysicalNetwork(manager);
         ArrayList<JSONObject> networks = new ArrayList<>();
+        Network bestUnderlying = null;
+        int bestPriority = Integer.MAX_VALUE;
         try {
             for (Network network : manager.getAllNetworks()) {
                 NetworkCapabilities caps = manager.getNetworkCapabilities(network);
                 LinkProperties link = manager.getLinkProperties(network);
-                if (caps == null || link == null || link.getInterfaceName() == null
-                        || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                if (!isPhysicalInternet(caps) || link == null || link.getInterfaceName() == null) continue;
                 NetworkInterface iface = NetworkInterface.getByName(link.getInterfaceName());
                 if (iface == null) continue;
                 JSONArray addresses = new JSONArray();
@@ -269,25 +498,29 @@ public final class AckwrapVpnService extends VpnService {
                     }
                 }
                 String transport = "other";
-                int priority = 3;
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
                     transport = "ethernet";
-                    priority = 0;
                 } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                     transport = "wifi";
-                    priority = 1;
                 } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
                     transport = "cellular";
-                    priority = 2;
+                }
+                int priority = effectiveNetworkPriority(network, caps, trackedDefault);
+                if (priority < bestPriority) {
+                    bestPriority = priority;
+                    bestUnderlying = network;
                 }
                 networks.add(new JSONObject()
-                        .put("priority", network.equals(current) ? -1 : priority)
+                        .put("priority", priority)
                         .put("name", iface.getName()).put("index", iface.getIndex())
                         .put("addresses", addresses).put("dns", dns).put("gateways", gateways)
                         .put("transport", transport)
                         .put("metered", !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)));
             }
             networks.sort(Comparator.comparingInt(network -> network.optInt("priority")));
+            synchronized (this) {
+                syncUnderlyingNetworkLocked(bestUnderlying);
+            }
             return new JSONArray(networks).toString();
         } catch (Exception e) {
             Log.w(TAG, "Could not read underlying network interfaces", e);
@@ -300,17 +533,36 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private synchronized boolean closeTunnel() {
+        tunnelSettings = null;
+        appliedUnderlyingNetwork = null;
+        underlyingApplied = false;
         if (tunnel == null) return true;
+        boolean unsolicited = enabled;
         ParcelFileDescriptor previous = tunnel;
         tunnel = null;
+        boolean closed = true;
         try {
             previous.close();
-            setMessage("VPN disconnected");
-            return true;
         } catch (IOException e) {
             Log.e(TAG, "Could not close VPN descriptor", e);
-            return false;
+            closed = false;
         }
+        if (unsolicited) {
+            stopUnsolicitedTunnelSession();
+        }
+        return closed;
+    }
+
+    private void stopUnsolicitedTunnelSession() {
+        enabled = false;
+        int gen = generation.incrementAndGet();
+        main.post(() -> {
+            if (generation.get() != gen) return;
+            message = "VPN disconnected";
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            publish();
+        });
     }
 
     private Notification notification(String text) {

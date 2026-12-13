@@ -39,3 +39,37 @@ android {
 
 flutter { source '../..' }
 tasks.named('preBuild').configure { dependsOn rootProject.tasks.named('buildAckwrap') }
+
+// Flutter's CLI (when invoked without `--split-per-abi`, such as `flutter run`
+// or `flutter build apk`) checks `outputs/flutter-apk/app-<mode>.apk` after
+// `:app:assemble<Mode>`. Because `splits.abi` is always enabled (`universalApk false`)
+// to preserve pure single-ABI APKs in `outputs/apk/<mode>/`, stage the matching
+// single-ABI APK at `outputs/flutter-apk/app-<mode>.apk` for Flutter CLI only.
+def cliProps = gradle.startParameter.projectProperties
+def cliSplitPerAbi = cliProps.get('split-per-abi')?.toString()?.toBoolean() == true
+if (!cliSplitPerAbi && (rootProject.ackwrapAbis.size() == 1 || cliProps.containsKey('target'))) {
+    def targetAbis = rootProject.ackwrapAbis.collect { it.toString() }
+    def preferredAbi = targetAbis.size() == 1 ? targetAbis[0]
+        : (targetAbis.contains('arm64-v8a') ? 'arm64-v8a' : targetAbis[0])
+    def flutterApkDir = layout.buildDirectory.dir('outputs/flutter-apk')
+    [debug: 'Debug', profile: 'Profile', release: 'Release'].each { mode, suffix ->
+        def copyTaskName = "copyFlutterApks${suffix}"
+        tasks.configureEach { task ->
+            if (task.name == copyTaskName) {
+                task.outputs.file(flutterApkDir.map { it.file("app-${mode}.apk") })
+                task.doLast {
+                    def dir = flutterApkDir.get().asFile
+                    def source = new File(dir, "app-${preferredAbi}-${mode}.apk")
+                    def dest = new File(dir, "app-${mode}.apk")
+                    if (source.isFile()) {
+                        java.nio.file.Files.copy(
+                            source.toPath(),
+                            dest.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
