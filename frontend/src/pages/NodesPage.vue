@@ -39,16 +39,16 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Pagination from "@/components/ui/Pagination.vue";
 import { useAdaptiveActions } from "@/composables/useAdaptiveActions";
 import { useHashTab } from "@/composables/useHashTab";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import NodeGroupsPanel from "./nodes/NodeGroupsPanel.vue";
 import NodeBatchShareModal from "@/pages/nodes/NodeBatchShareModal.vue";
 import NodeTracerouteModal from "@/pages/nodes/NodeTracerouteModal.vue";
 import NodeExitIPModal from "@/pages/nodes/NodeExitIPModal.vue";
 import { api } from "@/services/api";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type { NodeFacetItem, NodeItem, Subscription } from "@/services/types";
 import { writeClipboardText } from "@/utils/clipboard";
 
-const isNativeMobile = hasNativeMobileShell();
+const isNarrowViewport = useNarrowViewport();
 const MobileNodeTable = defineAsyncComponent(
   () => import("./nodes/MobileNodeTable.vue"),
 );
@@ -102,7 +102,7 @@ const detail = ref<NodeItem | null>(null),
   shareTargets = ref<Pick<NodeItem, "id" | "name">[]>([]),
   traceNode = ref<NodeItem | null>(null),
   exitIPNode = ref<NodeItem | null>(null),
-  selected = ref(new Set<string>()),
+  selected = ref(new Set<number>()),
   tcping = ref(new Set<string>()),
   tcpingLoading = ref(false),
   sharingNode = ref<number | null>(null),
@@ -114,8 +114,17 @@ const detail = ref<NodeItem | null>(null),
   deleteOpen = ref(false);
 const toastType = ref<"success" | "error">("success"),
   selectedNodes = computed(() =>
-    nodes.value.filter((n) => selected.value.has(n.uid)),
+    nodes.value.filter((n) => selected.value.has(n.id)),
   ),
+  uniqueSelectedNodes = computed(() => {
+    const seen = new Set<string>();
+    return selectedNodes.value.filter((n) => {
+      if (seen.has(n.uid)) return false;
+      seen.add(n.uid);
+      return true;
+    });
+  }),
+  selectedUIDs = computed(() => uniqueSelectedNodes.value.map((n) => n.uid)),
   totalPages = computed(() =>
     Math.max(1, Math.ceil(total.value / pageSize.value)),
   );
@@ -143,7 +152,7 @@ onBeforeUnmount(() => {
 async function loadFlags(items: NodeItem[], version: number) {
   try {
     const result = await api.inferNodeFlags(
-      items.map(({ uid, name, server }) => ({ key: uid, name, server })),
+      items.map(({ id, name, server }) => ({ key: String(id), name, server })),
     );
     if (version !== loadVersion) return;
     flags.value = Object.fromEntries(result.items.map((i) => [i.key, i.flag]));
@@ -215,24 +224,25 @@ function filter(target: "type" | "subscription", v: string) {
   if (target === "type") typeFilter.value = v;
   else subscriptionID.value = v;
 }
-function toggle(uid: string) {
+function toggle(id: number) {
   const n = new Set(selected.value);
-  n.has(uid) ? n.delete(uid) : n.add(uid);
+  n.has(id) ? n.delete(id) : n.add(id);
   selected.value = n;
 }
 function toggleAll() {
   selected.value =
     selected.value.size === nodes.value.length
       ? new Set()
-      : new Set(nodes.value.map((n) => n.uid));
+      : new Set(nodes.value.map((n) => n.id));
 }
 type NodeToggle = "enabled" | "preferred";
 async function updateNode(uid: string, field: NodeToggle, value: boolean) {
   if (field === "enabled") await api.setNodeEnabled(uid, value);
   else await api.setNodePreferred(uid, value);
   ++toggleVersion;
-  const current = nodes.value.find((n) => n.uid === uid);
-  if (current) current[field] = value;
+  nodes.value.forEach((n) => {
+    if (n.uid === uid) n[field] = value;
+  });
 }
 async function enabled(n: NodeItem) {
   try {
@@ -249,7 +259,7 @@ async function preferred(n: NodeItem) {
   }
 }
 async function batchToggle(field: NodeToggle, value: boolean) {
-  const targets = selectedNodes.value.map((n) => n.uid);
+  const targets = selectedUIDs.value;
   const results = await Promise.allSettled(
     targets.map((uid) => updateNode(uid, field, value)),
   );
@@ -277,15 +287,16 @@ async function batchToggle(field: NodeToggle, value: boolean) {
   }
 }
 async function ping(
-  uids = selectedNodes.value.length
-    ? selectedNodes.value.map((n) => n.uid)
-    : nodes.value.map((n) => n.uid),
+  uids = selectedUIDs.value.length
+    ? selectedUIDs.value
+    : [...new Set(nodes.value.map((n) => n.uid))],
 ) {
-  if (!uids.length) return;
+  const uniqueUIDs = [...new Set(uids)];
+  if (!uniqueUIDs.length) return;
   tcpingLoading.value = true;
-  tcping.value = new Set([...tcping.value, ...uids]);
+  tcping.value = new Set([...tcping.value, ...uniqueUIDs]);
   try {
-    const r = await api.tcpingNodes(uids),
+    const r = await api.tcpingNodes(uniqueUIDs),
       m = new Map(r.map((x) => [x.uid, x]));
     nodes.value.forEach((n) => {
       const x = m.get(n.uid);
@@ -305,13 +316,13 @@ async function ping(
     show(translate("TCPing 失败: {0}", e.message), "error");
   } finally {
     tcpingLoading.value = false;
-    uids.forEach((x) => tcping.value.delete(x));
+    uniqueUIDs.forEach((x) => tcping.value.delete(x));
     tcping.value = new Set(tcping.value);
   }
 }
 async function emoji() {
   try {
-    const r = await api.addNodeEmoji(selectedNodes.value.map((n) => n.uid));
+    const r = await api.addNodeEmoji(selectedUIDs.value);
     show(
       translate(
         "添加 emoji 完成：成功 {0}，失败/跳过 {1}",
@@ -328,7 +339,7 @@ async function emoji() {
 function openRename() {
   renameText.value =
     renameMode.value === "lines"
-      ? selectedNodes.value.map((n) => n.name).join("\n")
+      ? uniqueSelectedNodes.value.map((n) => n.name).join("\n")
       : "";
   findText.value = "";
   replaceText.value = "";
@@ -336,7 +347,7 @@ function openRename() {
 }
 async function saveRename() {
   try {
-    const uids = selectedNodes.value.map((n) => n.uid);
+    const uids = selectedUIDs.value;
     const payload: any = { uids, mode: renameMode.value };
     if (renameMode.value === "lines")
       payload.names = renameText.value.split("\n");
@@ -357,7 +368,7 @@ async function saveRename() {
 }
 async function remove() {
   try {
-    const r = await api.batchDeleteNodes(selectedNodes.value.map((n) => n.uid));
+    const r = await api.batchDeleteNodes(selectedUIDs.value);
     show(
       translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
       r.failed ? "error" : "success",
@@ -464,13 +475,11 @@ onMounted(async () => {
       id="nodes-panel-nodes"
       role="tabpanel"
       aria-labelledby="nodes-tab-nodes"
-      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
-      :class="isNativeMobile ? 'p-3' : 'p-5'"
+      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 sm:p-5"
     >
       <div
         ref="headerRow"
-        class="relative flex items-center justify-between gap-3"
-        :class="isNativeMobile ? 'mb-2' : 'mb-4'"
+        class="relative mb-2 flex items-center justify-between gap-3 sm:mb-4"
       >
         <div
           ref="summaryGroup"
@@ -580,7 +589,7 @@ onMounted(async () => {
           </button>
         </div>
       </div>
-      <div v-if="isNativeMobile" class="mb-2 flex items-center gap-1.5">
+      <div v-if="isNarrowViewport" class="mb-2 flex items-center gap-1.5">
         <input
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
@@ -601,7 +610,7 @@ onMounted(async () => {
       </div>
       <div
         id="node-facets"
-        v-show="!isNativeMobile || filtersOpen"
+        v-show="!isNarrowViewport || filtersOpen"
         class="mb-4 space-y-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-base)] p-3"
       >
         <div
@@ -643,13 +652,14 @@ onMounted(async () => {
       </div>
       <div
         id="node-filters"
-        v-show="!isNativeMobile || filtersOpen"
+        v-show="!isNarrowViewport || filtersOpen"
         class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6"
       >
         <input
-          v-if="!isNativeMobile"
+          v-if="!isNarrowViewport"
           v-model="keyword"
           :placeholder="translate('搜索名称 / 地址 / UID')"
+          :aria-label="translate('搜索名称 / 地址 / UID')"
           class="aw-input xl:col-span-2"
         /><select
           v-model="subscriptionID"
@@ -700,7 +710,7 @@ onMounted(async () => {
         </div>
       </div>
       <label
-        v-if="!isNativeMobile && !loadError"
+        v-if="!isNarrowViewport && !loadError"
         class="mb-3 flex items-center gap-2 text-xs sm:hidden"
       >
         <input
@@ -722,7 +732,7 @@ onMounted(async () => {
         </button>
       </div>
       <MobileNodeTable
-        v-else-if="isNativeMobile"
+        v-else-if="isNarrowViewport"
         v-slot="{ node }"
         :nodes="nodes"
         :flags="flags"
@@ -749,13 +759,14 @@ onMounted(async () => {
           </div>
           <div class="flex flex-wrap gap-1.5 pt-1">
             <button
-              class="aw-action-button aw-action-neutral"
-              :aria-pressed="node.enabled"
+              class="aw-action-button"
+              :class="node.enabled ? 'aw-action-neutral' : 'aw-action-success'"
               @click="enabled(node)"
             >
-              <Power :size="14" />{{
-                node.enabled ? translate("启用") : translate("禁用")
-              }}
+              <PowerOff v-if="node.enabled" :size="14" /><Power
+                v-else
+                :size="14"
+              />{{ node.enabled ? translate("禁用") : translate("启用") }}
             </button>
             <button
               class="aw-action-button aw-action-neutral"
@@ -841,19 +852,19 @@ onMounted(async () => {
             <tr
               v-for="n in nodes"
               v-else
-              :key="n.uid"
-              :data-selected="selected.has(n.uid)"
+              :key="n.id"
+              :data-selected="selected.has(n.id)"
             >
               <td class="aw-mobile-selection">
                 <input
                   type="checkbox"
-                  :checked="selected.has(n.uid)"
+                  :checked="selected.has(n.id)"
                   :aria-label="translate('选择 {0}', n.name)"
-                  @change="toggle(n.uid)"
+                  @change="toggle(n.id)"
                 />
               </td>
               <td class="aw-mobile-title truncate" :title="n.name">
-                <NodeFlagName :name="n.name" :flag="flags[n.uid]" />
+                <NodeFlagName :name="n.name" :flag="flags[n.id]" />
               </td>
               <td
                 :data-label="translate('协议')"
@@ -995,7 +1006,7 @@ onMounted(async () => {
         ><div class="grid gap-3 md:grid-cols-2">
           <div class="md:col-span-2">
             {{ translate("名称：")
-            }}<NodeFlagName :name="detail.name" :flag="flags[detail.uid]" />
+            }}<NodeFlagName :name="detail.name" :flag="flags[detail.id]" />
           </div>
           <div>UID：{{ detail.uid }}</div>
           <div>{{ translate("地址：") }}{{ address(detail) }}</div>
@@ -1012,12 +1023,12 @@ onMounted(async () => {
     >
     <NodeTracerouteModal
       :node="traceNode"
-      :flag="traceNode ? flags[traceNode.uid] : ''"
+      :flag="traceNode ? flags[traceNode.id] : ''"
       @close="traceNode = null"
     />
     <NodeExitIPModal
       :node="exitIPNode"
-      :flag="exitIPNode ? flags[exitIPNode.uid] : ''"
+      :flag="exitIPNode ? flags[exitIPNode.id] : ''"
       @close="exitIPNode = null"
     />
     <Modal

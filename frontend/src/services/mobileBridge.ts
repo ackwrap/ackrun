@@ -61,6 +61,8 @@ export function getNativeMobileVpnSnapshot(): Partial<NativeVpnState> | null {
   }
 }
 
+let activeVpnWaiters = 0;
+
 function waitForNativeVpnTarget(
   targetConnected: boolean,
   trigger: () => void,
@@ -75,11 +77,15 @@ function waitForNativeVpnTarget(
   }
   return new Promise<void>((resolve, reject) => {
     let settled = false;
+    activeVpnWaiters++;
     const cleanup = () => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
       window.removeEventListener("ackwrap-mobile-vpn", handleEvent);
+      queueMicrotask(() => {
+        activeVpnWaiters = Math.max(0, activeVpnWaiters - 1);
+      });
     };
     const handleEvent = (event: Event) => {
       const detail = parseVpnState((event as CustomEvent).detail);
@@ -148,21 +154,39 @@ export function useNativeMobileVpn(onError?: (message: string) => void) {
     message: "",
     error: "",
   });
+  let reportedError = "";
 
-  function applyState(raw: unknown) {
+  function applyState(raw: unknown, reportErrors = true) {
     const parsed = parseVpnState(raw);
     if (!parsed) return;
     if (typeof parsed.connected === "boolean")
       state.connected = parsed.connected;
-    if (typeof parsed.connecting === "boolean")
+    if (typeof parsed.connecting === "boolean") {
       state.connecting = parsed.connecting;
+      if (parsed.connecting) reportedError = "";
+    }
     if (typeof parsed.ready === "boolean") state.ready = parsed.ready;
     if (typeof parsed.message === "string") state.message = parsed.message;
     const nextError = typeof parsed.error === "string" ? parsed.error : "";
-    if (nextError && nextError !== state.error) {
+    if (!nextError) {
+      reportedError = "";
+    } else if (
+      reportErrors &&
+      nextError !== reportedError &&
+      activeVpnWaiters === 0
+    ) {
+      reportedError = nextError;
       onError?.(nextError);
     }
     state.error = nextError;
+  }
+
+  if (isNative) {
+    try {
+      applyState(window.AckwrapMobile?.getVpnState?.(), false);
+    } catch {
+      // Ignore initial snapshot errors on unsupported hosts.
+    }
   }
 
   function handleEvent(event: Event) {
@@ -171,7 +195,11 @@ export function useNativeMobileVpn(onError?: (message: string) => void) {
 
   onMounted(() => {
     if (!isNative) return;
-    applyState(window.AckwrapMobile?.getVpnState?.());
+    try {
+      applyState(window.AckwrapMobile?.getVpnState?.(), false);
+    } catch {
+      // Ignore snapshot errors on unsupported hosts.
+    }
     window.addEventListener("ackwrap-mobile-vpn", handleEvent);
   });
 

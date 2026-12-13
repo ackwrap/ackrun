@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
+import { watch } from "vue";
 import { Link2 } from "lucide-vue-next";
 import Modal from "@/components/ui/Modal.vue";
 import { MobileTimePicker } from "@/components/ui/mobilePickers";
@@ -14,10 +15,27 @@ const referenceOutbound = defineModel<string>("referenceOutbound", {
   required: true,
 });
 
-defineEmits<{
+const emit = defineEmits<{
   close: [];
   save: [];
 }>();
+
+watch(
+  () => form.value.sync_mode,
+  (mode) => {
+    if (mode !== "off" && !form.value.sync_time) {
+      form.value.sync_time = "03:30:00";
+    }
+  },
+  { immediate: true },
+);
+
+function submit() {
+  if (form.value.sync_mode !== "off" && !form.value.sync_time) {
+    form.value.sync_time = "03:30:00";
+  }
+  emit("save");
+}
 </script>
 
 <template>
@@ -66,10 +84,18 @@ defineEmits<{
         {{ translate("同步时间") }}
         <MobileTimePicker
           v-if="MobileTimePicker"
-          v-model="form.sync_time"
+          :model-value="form.sync_time || '03:30:00'"
           seconds
+          :disabled="form.sync_mode === 'off'"
+          @update:model-value="form.sync_time = $event || '03:30:00'"
         />
-        <input v-else v-model="form.sync_time" type="time" step="1" />
+        <input
+          v-else
+          v-model="form.sync_time"
+          type="time"
+          step="1"
+          :disabled="form.sync_mode === 'off'"
+        />
       </label>
       <label class="text-xs">
         {{ translate("星期 / 日期") }}
@@ -111,7 +137,7 @@ defineEmits<{
       >
         {{ translate("取消") }}
       </button>
-      <button class="aw-action-button aw-action-success" @click="$emit('save')">
+      <button class="aw-action-button aw-action-success" @click="submit">
         <Link2 :size="13" />{{ editing ? translate("更新") : translate("添加")
         }}{{ translate("订阅") }}
       </button>

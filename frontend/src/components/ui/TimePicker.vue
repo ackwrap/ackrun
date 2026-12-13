@@ -6,7 +6,11 @@ import Button from "./Button.vue";
 import PickerPanel from "./PickerPanel.vue";
 
 const value = defineModel<string>();
-const props = defineProps<{ seconds?: boolean; disabled?: boolean }>();
+const props = defineProps<{
+  seconds?: boolean;
+  disabled?: boolean;
+  clearable?: boolean;
+}>();
 const units = computed(() => [
   { label: translate("小时"), count: 24 },
   { label: translate("分钟"), count: 60 },
@@ -115,11 +119,16 @@ function commit(time: string) {
         </div>
       </div>
       <div
-        class="mt-3 flex items-center gap-2 border-t border-[var(--border-light)] pt-3"
+        class="mt-3 flex items-center justify-end gap-2 border-t border-[var(--border-light)] pt-3"
       >
-        <Button variant="ghost" class="mr-auto" size="lg" @click="commit('')">{{
-          translate("清空")
-        }}</Button>
+        <Button
+          v-if="clearable"
+          variant="ghost"
+          class="mr-auto"
+          size="lg"
+          @click="commit('')"
+          >{{ translate("清空") }}</Button
+        >
         <Button size="lg" @click="open = false">{{ translate("取消") }}</Button>
         <Button
           variant="primary"

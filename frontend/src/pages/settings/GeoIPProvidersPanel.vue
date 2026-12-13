@@ -5,8 +5,8 @@ import { Edit, MapPin, Plus, Star, Trash2 } from "lucide-vue-next";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import Modal from "@/components/ui/Modal.vue";
+import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { api } from "@/services/api";
-import { hasNativeMobileShell } from "@/services/mobileBridge";
 import type {
   GeoIPFieldMapping,
   GeoIPProvider,
@@ -16,7 +16,7 @@ import type {
 const emit = defineEmits<{
   notify: [message: string, type?: "success" | "error" | "info"];
 }>();
-const isNativeMobile = hasNativeMobileShell();
+const isNarrowViewport = useNarrowViewport();
 const providers = ref<GeoIPProvider[]>([]);
 const templates = ref<GeoIPProviderTemplate[]>([]);
 const loading = ref(true);
@@ -186,7 +186,7 @@ onMounted(load);
       }}
     </p>
     <ul
-      v-if="isNativeMobile"
+      v-if="isNarrowViewport"
       class="divide-y divide-[var(--border-light)] border-t border-[var(--border-light)]"
     >
       <li

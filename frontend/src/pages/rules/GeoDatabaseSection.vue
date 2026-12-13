@@ -121,6 +121,20 @@ async function lookupTag(offset = 0) {
     lookingUpTag.value = false;
   }
 }
+function saveAssetSchedule() {
+  const current = asset.value;
+  if (!current) return;
+  const draft = drafts.value[current.id];
+  if (!draft) return;
+  emit("update", current, {
+    ...draft,
+    sync_time:
+      draft.sync_mode !== "off"
+        ? draft.sync_time || "03:30:00"
+        : draft.sync_time,
+  });
+  editing.value = null;
+}
 </script>
 <template>
   <section
@@ -599,15 +613,26 @@ async function lookupTag(offset = 0) {
         </button>
       </template>
     </Modal>
-    <div v-if="asset" class="aw-modal-backdrop">
-      <div class="aw-modal-panel w-full max-w-xl p-5">
-        <h3 class="mb-4 font-semibold">
-          {{ asset.name }} {{ translate("自动更新") }}
-        </h3>
+    <Modal
+      :open="!!asset"
+      :title="
+        asset ? `${asset.name} ${translate('自动更新')}` : translate('自动更新')
+      "
+      size="md"
+      @close="editing = null"
+    >
+      <template v-if="asset && drafts[asset.id]">
         <div class="grid gap-3 sm:grid-cols-3">
           <label class="text-xs"
             >{{ translate("周期") }}
-            <select v-model="drafts[asset.id].sync_mode">
+            <select
+              v-model="drafts[asset.id].sync_mode"
+              @change="
+                drafts[asset.id].sync_mode !== 'off' &&
+                !drafts[asset.id].sync_time &&
+                (drafts[asset.id].sync_time = '03:30:00')
+              "
+            >
               <option
                 v-for="x in ['off', 'daily', 'weekly', 'monthly']"
                 :key="x"
@@ -620,14 +645,19 @@ async function lookupTag(offset = 0) {
             >{{ translate("时间") }}
             <MobileTimePicker
               v-if="MobileTimePicker"
-              v-model="drafts[asset.id].sync_time"
+              :model-value="drafts[asset.id].sync_time || '03:30:00'"
               seconds
+              :disabled="drafts[asset.id].sync_mode === 'off'"
+              @update:model-value="
+                drafts[asset.id].sync_time = $event || '03:30:00'
+              "
             />
             <input
               v-else
               v-model="drafts[asset.id].sync_time"
               type="time"
               step="1"
+              :disabled="drafts[asset.id].sync_mode === 'off'"
             />
           </label>
           <label class="text-xs"
@@ -643,27 +673,22 @@ async function lookupTag(offset = 0) {
             translate("下载走代理")
           }}
         </label>
-        <div class="mt-5 flex justify-end gap-2">
-          <button
-            class="aw-action-button aw-action-neutral"
-            @click="editing = null"
-          >
-            {{ translate("取消") }}
-          </button>
-          <button
-            class="aw-action-button aw-action-success"
-            @click="
-              $emit('update', asset!, {
-                ...drafts[asset!.id],
-              });
-              editing = null;
-            "
-          >
-            {{ translate("保存") }}
-          </button>
-        </div>
-      </div>
-    </div>
+      </template>
+      <template #footer>
+        <button
+          class="aw-action-button aw-action-neutral"
+          @click="editing = null"
+        >
+          {{ translate("取消") }}
+        </button>
+        <button
+          class="aw-action-button aw-action-success"
+          @click="saveAssetSchedule"
+        >
+          {{ translate("保存") }}
+        </button>
+      </template>
+    </Modal>
   </section>
 </template>
 

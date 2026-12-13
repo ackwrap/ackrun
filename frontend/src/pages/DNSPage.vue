@@ -6,6 +6,7 @@ import { GripVertical, LockKeyhole, Plus, Trash2 } from "lucide-vue-next";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { vSpotlight } from "@/directives/spotlight";
 import Toast from "@/components/ui/Toast.vue";
+import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import OrderButtons from "@/components/ui/OrderButtons.vue";
 import { authenticatedFetch } from "@/services/apiAuth";
 import { useTableRowSort } from "@/composables/useTableRowSort";
@@ -70,7 +71,10 @@ const defaults = {
   ruleSaving = ref(false),
   globalSaving = ref(false),
   serverOrderPending = ref(false),
-  ruleOrderPending = ref(false);
+  ruleOrderPending = ref(false),
+  deletingServer = ref<Server | null>(null),
+  deletingRule = ref<Rule | null>(null),
+  deletingBusy = ref(false);
 const {
   tableBody: serverTableBody,
   displayItems: displayServers,
@@ -316,15 +320,23 @@ async function addPreset() {
     show(translate("加入内置 Server 失败: {0}", e.message), "error");
   }
 }
-async function removeServer(s: Server) {
-  if (confirm(translate('确定删除 DNS 服务器 "{0}" 吗？', s.tag))) {
-    try {
-      await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
-      show(translate("DNS 服务器已删除"));
-      await load();
-    } catch (e: any) {
-      show(translate("删除失败: {0}", e.message), "error");
-    }
+function removeServer(s: Server) {
+  if (deletingBusy.value) return;
+  deletingServer.value = s;
+}
+async function confirmRemoveServer() {
+  const s = deletingServer.value;
+  if (!s || deletingBusy.value) return;
+  deletingBusy.value = true;
+  deletingServer.value = null;
+  try {
+    await request(`/api/v1/dns/servers/${s.id}`, { method: "DELETE" });
+    show(translate("DNS 服务器已删除"));
+    await load();
+  } catch (e: any) {
+    show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deletingBusy.value = false;
   }
 }
 async function toggleServer(s: Server) {
@@ -480,15 +492,23 @@ async function saveRule() {
     ruleSaving.value = false;
   }
 }
-async function removeRule(r: Rule) {
-  if (confirm(translate("确定删除此 DNS 规则吗？"))) {
-    try {
-      await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
-      show(translate("DNS 规则已删除"));
-      await load();
-    } catch (e: any) {
-      show(translate("删除失败: {0}", e.message), "error");
-    }
+function removeRule(r: Rule) {
+  if (deletingBusy.value) return;
+  deletingRule.value = r;
+}
+async function confirmRemoveRule() {
+  const r = deletingRule.value;
+  if (!r || deletingBusy.value) return;
+  deletingBusy.value = true;
+  deletingRule.value = null;
+  try {
+    await request(`/api/v1/dns/rules/${r.id}`, { method: "DELETE" });
+    show(translate("DNS 规则已删除"));
+    await load();
+  } catch (e: any) {
+    show(translate("删除失败: {0}", e.message), "error");
+  } finally {
+    deletingBusy.value = false;
   }
 }
 async function toggleRule(r: Rule) {
@@ -922,6 +942,29 @@ onMounted(load);
       :saving="ruleSaving"
       @close="ruleForm = null"
       @save="saveRule"
+    />
+    <ConfirmDialog
+      :open="!!deletingServer"
+      :title="translate('删除 DNS 服务器')"
+      :message="
+        translate(
+          '确定删除 DNS 服务器 &quot;{0}&quot; 吗？',
+          deletingServer?.tag || '',
+        )
+      "
+      :confirm-text="translate('删除')"
+      danger
+      @confirm="confirmRemoveServer"
+      @cancel="deletingServer = null"
+    />
+    <ConfirmDialog
+      :open="!!deletingRule"
+      :title="translate('删除 DNS 规则')"
+      :message="translate('确定删除此 DNS 规则吗？')"
+      :confirm-text="translate('删除')"
+      danger
+      @confirm="confirmRemoveRule"
+      @cancel="deletingRule = null"
     />
   </div>
 </template>

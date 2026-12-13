@@ -39,21 +39,30 @@ const filtered = computed(() => {
 const enabled = computed(() => filtered.value.filter((row) => !row.disabled));
 
 function fieldTitle(select: HTMLSelectElement) {
+  const ariaLabel = select.getAttribute("aria-label")?.trim();
+  if (ariaLabel) return ariaLabel;
   const label = select.labels?.[0];
-  const caption = Array.from(label?.childNodes ?? [])
-    .filter(
-      (node) =>
-        node.nodeType === Node.TEXT_NODE || node instanceof HTMLSpanElement,
-    )
-    .map((node) => node.textContent)
-    .join(" ")
-    .trim();
-  return (
-    select.getAttribute("aria-label") ||
-    caption ||
-    select.title ||
-    translate("请选择")
-  );
+  let caption = "";
+  if (label) {
+    const beforeNodes: ChildNode[] = [];
+    for (const node of label.childNodes) {
+      if (node === select || node.contains(select)) break;
+      beforeNodes.push(node);
+    }
+    const directText = beforeNodes
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent?.trim() ?? "")
+      .filter(Boolean)
+      .join(" ");
+    const firstSpanText = beforeNodes
+      .find(
+        (node): node is HTMLSpanElement =>
+          node instanceof HTMLSpanElement && Boolean(node.textContent?.trim()),
+      )
+      ?.textContent?.trim();
+    caption = directText || firstSpanText || "";
+  }
+  return caption || select.title.trim() || translate("请选择");
 }
 
 function highlight(index = -1) {

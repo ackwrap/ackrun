@@ -15,5 +15,5 @@ export const MobileTimePicker = enabled
   : null;
 
 export function mobilePickerLabel(label: string) {
-  return enabled ? translate(label) : undefined;
+  return translate(label);
 }

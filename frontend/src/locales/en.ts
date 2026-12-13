@@ -2441,6 +2441,10 @@ const english: Record<string, string> = {
   "VPN 已连接": "VPN Connected",
   "点击断开 VPN": "Tap to disconnect VPN",
   "点击连接 VPN": "Tap to connect VPN",
+  "删除 DNS 服务器": "Delete DNS Server",
+  "删除 DNS 规则": "Delete DNS Rule",
+  "移动端系统 VPN 需要 TUN 或 TUN + Mixed 模式":
+    "Mobile system VPN requires TUN or TUN + Mixed mode",
 };
 
 export default english;

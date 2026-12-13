@@ -9,24 +9,24 @@ const props = defineProps<{
   nodes: NodeItem[];
   flags: Record<string, string>;
   loading: boolean;
-  selected: Set<string>;
+  selected: Set<number>;
   tcping: Set<string>;
 }>();
 defineEmits<{
-  toggle: [uid: string];
+  toggle: [id: number];
   toggleAll: [];
   ping: [uid: string];
   preferred: [node: NodeItem];
 }>();
 
-const expanded = ref<string | null>(null);
+const expanded = ref<number | null>(null);
 watch(
   () => props.nodes,
   () => (expanded.value = null),
 );
 
-function toggleRow(uid: string) {
-  expanded.value = expanded.value === uid ? null : uid;
+function toggleRow(id: number) {
+  expanded.value = expanded.value === id ? null : id;
 }
 </script>
 
@@ -73,28 +73,28 @@ function toggleRow(uid: string) {
             }}
           </td>
         </tr>
-        <template v-for="node in nodes" :key="node.uid">
-          <tr :data-selected="selected.has(node.uid)">
+        <template v-for="node in nodes" :key="node.id">
+          <tr :data-selected="selected.has(node.id)">
             <td class="p-0">
               <label class="grid h-12 place-items-center">
                 <input
                   type="checkbox"
-                  :checked="selected.has(node.uid)"
+                  :checked="selected.has(node.id)"
                   :aria-label="translate('选择 {0}', node.name)"
-                  @change="$emit('toggle', node.uid)"
+                  @change="$emit('toggle', node.id)"
                 />
               </label>
             </td>
             <td class="p-0">
               <button
                 class="focus-ring flex min-h-12 w-full flex-col justify-center gap-0.5 text-left"
-                :aria-expanded="expanded === node.uid"
-                @click="toggleRow(node.uid)"
+                :aria-expanded="expanded === node.id"
+                @click="toggleRow(node.id)"
               >
                 <NodeFlagName
                   class="max-w-full text-[13px] font-semibold text-[var(--text-primary)]"
                   :name="node.name"
-                  :flag="flags[node.uid]"
+                  :flag="flags[node.id]"
                 />
                 <span class="max-w-full truncate">
                   <span v-if="!node.enabled" class="text-[var(--color-error)]"
@@ -145,18 +145,18 @@ function toggleRow(uid: string) {
                 <button
                   class="focus-ring grid h-11 w-10 place-items-center"
                   :aria-label="`${translate('节点操作')} ${node.name}`"
-                  :aria-expanded="expanded === node.uid"
-                  @click="toggleRow(node.uid)"
+                  :aria-expanded="expanded === node.id"
+                  @click="toggleRow(node.id)"
                 >
                   <ChevronDown
                     :size="18"
-                    :class="{ 'rotate-180': expanded === node.uid }"
+                    :class="{ 'rotate-180': expanded === node.id }"
                   />
                 </button>
               </div>
             </td>
           </tr>
-          <tr v-if="expanded === node.uid">
+          <tr v-if="expanded === node.id">
             <td colspan="4" class="bg-[var(--bg-subtle)] p-0">
               <slot :node="node" />
             </td>

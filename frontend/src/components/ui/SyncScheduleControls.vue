@@ -39,6 +39,10 @@ const days = () =>
           emit('change', {
             sync_mode: ($event.target as HTMLSelectElement)
               .value as SyncScheduleValue['sync_mode'],
+            ...(!value.sync_time &&
+            ($event.target as HTMLSelectElement).value !== 'off'
+              ? { sync_time: '03:30:00' }
+              : {}),
           })
         "
       >
@@ -51,9 +55,11 @@ const days = () =>
       }}<MobileTimePicker
         v-if="MobileTimePicker"
         seconds
-        :model-value="value.sync_time ?? '03:30:00'"
+        :model-value="value.sync_time || '03:30:00'"
         :disabled="disabled || value.sync_mode === 'off'"
-        @update:model-value="emit('change', { sync_time: $event })" /><input
+        @update:model-value="
+          emit('change', { sync_time: $event || '03:30:00' })
+        " /><input
         v-else
         type="time"
         step="1"
