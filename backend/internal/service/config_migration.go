@@ -233,6 +233,12 @@ func hasFakeIPDNSServer(config map[string]interface{}) bool {
 	return false
 }
 
+// A device whitelist can sniff its own traffic before the device's fixed
+// route. Only the unscoped sniff separates global bypass and ICMP rules.
+func isGlobalSniff(rule map[string]any) bool {
+	return len(rule) == 1 && rule["action"] == "sniff"
+}
+
 func migrateFakeIPICMPResolveRule(rules []interface{}) ([]interface{}, int) {
 	sniffIndex := -1
 	managedResolveIndexes := make([]int, 0, 1)
@@ -241,7 +247,7 @@ func migrateFakeIPICMPResolveRule(rules []interface{}) ([]interface{}, int) {
 		if !ok {
 			continue
 		}
-		if sniffIndex == -1 && rule["action"] == "sniff" {
+		if sniffIndex == -1 && isGlobalSniff(rule) {
 			sniffIndex = index
 		}
 		if rule["action"] == "resolve" && stringListEquals(rule["network"], "icmp") && stringListEquals(rule["inbound"], "tun-in") {
@@ -272,7 +278,7 @@ func migrateFakeIPICMPResolveRule(rules []interface{}) ([]interface{}, int) {
 	targetIndex = 0
 	for index, rawRule := range filteredRules {
 		rule, ok := rawRule.(map[string]interface{})
-		if ok && rule["action"] == "sniff" {
+		if ok && isGlobalSniff(rule) {
 			targetIndex = index + 1
 			break
 		}
@@ -302,7 +308,7 @@ func migrateAckwrapProcessBypassRules(rules []interface{}) ([]interface{}, int) 
 			lateDNS = append(lateDNS, rawRule)
 			continue
 		}
-		if rule["action"] == "sniff" && firstSniff < 0 {
+		if isGlobalSniff(rule) && firstSniff < 0 {
 			firstSniff = len(ordered)
 			if firstInterception < 0 {
 				firstInterception = firstSniff

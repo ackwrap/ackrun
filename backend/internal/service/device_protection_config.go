@@ -178,7 +178,7 @@ func normalizeLegacyManagedRules(actual, expected any, oldNames, currentNames []
 	normalized := slices.Clone(old)
 	for i, raw := range want {
 		rule, _ := raw.(map[string]any)
-		if rule["action"] == "sniff" {
+		if isGlobalSniff(rule) {
 			break // Only the generator's pre-sniff self-bypass pair.
 		}
 		if rule["action"] != "bypass" || !isPlainProcessBypass(rule) || !stringListEquals(rule["inbound"], "tun-in") ||

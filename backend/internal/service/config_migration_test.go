@@ -830,3 +830,42 @@ func taggedInboundPort(inbounds []interface{}, tag string) int {
 	}
 	return 0
 }
+
+func TestLegacyDeviceSniffPreservesManagedRuleOrder(t *testing.T) {
+	const fixture = `[
+ {"source_ip_cidr":["192.0.2.2/32"],"network":["tcp","udp"],"action":"sniff"},
+ {"source_ip_cidr":["192.0.2.2/32"],"domain_suffix":["allowed.example"],"action":"route","outbound":"direct"},
+ {"source_ip_cidr":["192.0.2.2/32"],"action":"route","outbound":"fixed"},
+ {"port":53,"action":"hijack-dns"},
+ {"inbound":["tun-in"],"process_name":["ackwrap","sing-box","custom"],"action":"bypass"},
+ {"inbound":["tun-in"],"process_name":["ackwrap","sing-box","custom"],"action":"bypass","outbound":"direct"},
+ {"action":"sniff"},
+ {"inbound":["tun-in"],"network":["icmp"],"action":"resolve"}
+ ]`
+	var rules, expected []any
+	if err := json.Unmarshal([]byte(fixture), &rules); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(fixture), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := migrateAckwrapProcessBypassRules(rules); n != 0 {
+		t.Error("moved the bypass pair before the dedicated device route")
+	}
+	if _, n := migrateFakeIPICMPResolveRule(rules); n != 0 {
+		t.Error("moved ICMP resolve into the device policy")
+	}
+	for _, i := range []int{4, 5} {
+		expected[i].(map[string]any)["process_name"] = []any{"ackwrap", "custom"}
+	}
+	normalize := func() any {
+		return normalizeLegacyManagedRules(rules, expected, []string{"ackwrap", "sing-box", "custom"}, []string{"ackwrap", "custom"})
+	}
+	if !reflect.DeepEqual(normalize(), expected) {
+		t.Error("failed to recognize legacy process exclusions after a device sniff")
+	}
+	rules[2].(map[string]any)["outbound"] = "direct"
+	if reflect.DeepEqual(normalize(), expected) {
+		t.Fatal("accepted modified fixed exit")
+	}
+}
