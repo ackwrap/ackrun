@@ -39,7 +39,7 @@ func TestAckrunToolMappingAndErrorResults(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"items":[{"name":"fixture","raw":"synthetic-secret","raw_json":"synthetic-secret"}]}`)
 		case "/api/v1/config/generate":
-			_, _ = io.WriteString(w, `{"valid":false,"error":"synthetic check failed","config":{"password":"synthetic-secret","uuid":"synthetic-uuid"}}`)
+			_, _ = io.WriteString(w, `{"valid":false,"error":"synthetic check failed","config":{"password":"synthetic-secret","uuid":"synthetic-uuid","obfs":"synthetic-obfs","obfs_param":"synthetic-obfs-param","protocol_param":"synthetic-proto-param","encryption":"synthetic-enc","plugin_opts":"synthetic-plugin","headers":{"Authorization":"Bearer synthetic-header","Proxy-Authorization":"Basic synthetic-proxy-header"}}}`)
 		case "/api/v1/node-groups/9999":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND","message":"fixture missing"}}`)
@@ -95,8 +95,10 @@ func TestAckrunToolMappingAndErrorResults(t *testing.T) {
 				t.Fatalf("tool result mismatch: err=%v", err)
 			}
 			encoded, _ := json.Marshal(result)
-			if strings.Contains(string(encoded), "synthetic-secret") || strings.Contains(string(encoded), "synthetic-uuid") {
-				t.Fatal("ordinary tool response exposed credentials")
+			for _, leaked := range []string{"synthetic-secret", "synthetic-uuid", "synthetic-obfs", "synthetic-obfs-param", "synthetic-proto-param", "synthetic-enc", "synthetic-plugin", "synthetic-header", "synthetic-proxy-header"} {
+				if strings.Contains(string(encoded), leaked) {
+					t.Fatalf("ordinary tool response exposed credential %q", leaked)
+				}
 			}
 		})
 	}
@@ -147,7 +149,9 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		case "/api/v1/subscriptions/1":
 			_, _ = io.WriteString(w, `{"id":1,"name":"renamed"}`)
 		case "/api/v1/rules/subscriptions":
-			_, _ = io.WriteString(w, `[{"id":2,"name":"rule-sub","url":"https://rules.invalid/ruleset.srs"}]`)
+			_, _ = io.WriteString(w, `[{"id":2,"name":"rule-sub","url":"https://rules.invalid/ruleset.srs?token=private-rule-token"}]`)
+		case "/api/v1/rules/geo":
+			_, _ = io.WriteString(w, `[{"id":1,"name":"geoip","url":"https://geo.invalid/geoip.db?token=private-geo-token"}]`)
 		case "/api/v1/clash/proxies":
 			if r.Method == http.MethodGet {
 				_, _ = io.WriteString(w, `{"proxies":{"PROXY":{"now":"HK-01"}}}`)
@@ -241,8 +245,19 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		t.Fatalf("ackrun_rules subscriptions failed: err=%v res=%v", err, ruleSubRes)
 	}
 	ruleSubJSON, _ := json.Marshal(ruleSubRes)
-	if !strings.Contains(string(ruleSubJSON), "https://rules.invalid/ruleset.srs") {
-		t.Fatalf("rule subscription URL should be preserved: %s", ruleSubJSON)
+	if !strings.Contains(string(ruleSubJSON), "rule-sub") || strings.Contains(string(ruleSubJSON), "rules.invalid") || strings.Contains(string(ruleSubJSON), "private-rule-token") {
+		t.Fatalf("rule subscription URL must be redacted while preserving metadata: %s", ruleSubJSON)
+	}
+	geoRes, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "ackrun_rules",
+		Arguments: map[string]any{"section": "geo_assets"},
+	})
+	if err != nil || geoRes.IsError {
+		t.Fatalf("ackrun_rules geo_assets failed: err=%v res=%v", err, geoRes)
+	}
+	geoJSON, _ := json.Marshal(geoRes)
+	if !strings.Contains(string(geoJSON), "geoip") || strings.Contains(string(geoJSON), "geo.invalid") || strings.Contains(string(geoJSON), "private-geo-token") {
+		t.Fatalf("geo asset URL must be redacted while preserving metadata: %s", geoJSON)
 	}
 	if _, err := readOnlyCompact.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "ackrun_core_control",
@@ -295,6 +310,24 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		t.Fatalf("expected HTTP 204 status in select_proxy response: %s", switchJSON)
 	}
 	assertSubscriptionsRedacted(controlCompact, "ackrun_nodes", map[string]any{"section": "subscriptions"})
+	for _, blocked := range []struct {
+		tool   string
+		action string
+	}{
+		{"ackrun_proxy_control", "create_subscription"},
+		{"ackrun_proxy_control", "import_nodes"},
+		{"ackrun_rule_manage", "create_rule_subscription"},
+		{"ackrun_rule_manage", "update_rule_subscription"},
+		{"ackrun_rule_manage", "update_geo_asset"},
+	} {
+		res, err := controlCompact.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      blocked.tool,
+			Arguments: map[string]any{"action": blocked.action},
+		})
+		if err == nil && !res.IsError {
+			t.Fatalf("control compact mode allowed external injection action %s/%s", blocked.tool, blocked.action)
+		}
+	}
 	for _, action := range []string{"set_node_enabled", "set_node_preferred"} {
 		args := map[string]any{"action": action, "uid": "fixture"}
 		call := &mcp.CallToolParams{Name: "ackrun_proxy_control", Arguments: args}
@@ -329,6 +362,8 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 	for _, tool := range fullTools.Tools {
 		switch tool.Name {
 		case "ackrun_share_node", "ackrun_share_node_entry",
+			"ackrun_create_subscription", "ackrun_import_nodes",
+			"ackrun_create_rule_subscription", "ackrun_update_rule_subscription", "ackrun_update_geo_asset",
 			"ackrun_create_node_entry", "ackrun_update_node_entry", "ackrun_delete_node_entry",
 			"ackrun_delete_subscription", "ackrun_install_app_update":
 			t.Fatalf("control mode advertised high-risk tool: %s", tool.Name)
@@ -357,6 +392,13 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 	}
 	hasCreateNodeEntry := false
 	hasUpdateNodeEntry := false
+	fullOnlyRequired := map[string]bool{
+		"ackrun_create_subscription":      false,
+		"ackrun_import_nodes":             false,
+		"ackrun_create_rule_subscription": false,
+		"ackrun_update_rule_subscription": false,
+		"ackrun_update_geo_asset":         false,
+	}
 	for _, tool := range allTools.Tools {
 		if tool.Name == "ackrun_create_node_entry" {
 			hasCreateNodeEntry = true
@@ -364,8 +406,16 @@ func TestAckrunPolicyFilteringAndCompactDiagnose(t *testing.T) {
 		if tool.Name == "ackrun_update_node_entry" {
 			hasUpdateNodeEntry = true
 		}
+		if _, ok := fullOnlyRequired[tool.Name]; ok {
+			fullOnlyRequired[tool.Name] = true
+		}
 	}
 	if !hasCreateNodeEntry || !hasUpdateNodeEntry {
 		t.Fatalf("full mode must expose node entry create/update tools: create=%t update=%t", hasCreateNodeEntry, hasUpdateNodeEntry)
+	}
+	for name, seen := range fullOnlyRequired {
+		if !seen {
+			t.Fatalf("full mode missing expected tool %s", name)
+		}
 	}
 }

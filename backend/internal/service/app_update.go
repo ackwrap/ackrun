@@ -123,7 +123,14 @@ func (svc *AppUpdateService) InstallStatus() *model.AppUpdateInstallStatus {
 	return status
 }
 
+func (svc *AppUpdateService) isMobileTarget() bool {
+	return svc.goos == "android" || svc.goos == "ios" || (svc.goos == "" && mobileOS())
+}
+
 func (svc *AppUpdateService) Install(ctx context.Context) (response *model.AppUpdateInstallResponse, returnErr error) {
+	if svc.isMobileTarget() {
+		return nil, fmt.Errorf("%w: Automatic updates are unavailable on mobile; install the latest package from GitHub Releases", ErrAppUpdateUnsupported)
+	}
 	openWrt := svc.isOpenWrt()
 	if !openWrt && !svc.managedService {
 		return nil, ErrAppUpdateUnsupported

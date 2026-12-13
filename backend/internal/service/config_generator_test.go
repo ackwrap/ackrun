@@ -29,6 +29,20 @@ func TestRedactConfigAccessTokens(t *testing.T) {
 				"client_key_path":        "/keys/tls-client-key-value",
 				"pre_shared_key":         "wireguard-preshared-value",
 				"psk":                    "proxy-psk-value",
+				"uuid":                   "00000000-0000-0000-0000-000000000001",
+				"auth":                   "quic-auth-value",
+				"auth_str":               "hy1-auth-value",
+				"obfs":                   "hy1-obfs-value",
+				"obfs_password":          "tuic-obfs-value",
+				"obfs_param":             "ssr-obfs-param",
+				"protocol_param":         "ssr-proto-param",
+				"encryption":             "vless-encryption-key",
+				"plugin_opts":            "ss-plugin-secret",
+				"headers": map[string]interface{}{
+					"Authorization":       "Bearer ws-token-value",
+					"Proxy-Authorization": "Basic proxy-auth-value",
+					"Host":                "cdn.example.com",
+				},
 			},
 		},
 		"route": map[string]interface{}{
@@ -48,10 +62,14 @@ func TestRedactConfigAccessTokens(t *testing.T) {
 		t.Fatalf("redaction mutated generated config: %q", original)
 	}
 	outbound := redacted["outbounds"].([]interface{})[0].(map[string]interface{})
-	for _, key := range []string{"password", "private_key", "private_key_path", "private_key_passphrase", "client_key", "client_key_path", "pre_shared_key", "psk"} {
+	for _, key := range []string{"password", "private_key", "private_key_path", "private_key_passphrase", "client_key", "client_key_path", "pre_shared_key", "psk", "uuid", "auth", "auth_str", "obfs", "obfs_password", "obfs_param", "protocol_param", "encryption", "plugin_opts"} {
 		if outbound[key] != "[REDACTED]" {
 			t.Fatalf("config response did not redact %s: %+v", key, outbound[key])
 		}
+	}
+	headers := outbound["headers"].(map[string]interface{})
+	if headers["Authorization"] != "[REDACTED]" || headers["Proxy-Authorization"] != "[REDACTED]" || headers["Host"] != "cdn.example.com" {
+		t.Fatalf("config response did not redact sensitive headers accurately: %+v", headers)
 	}
 	message := "invalid ssh-password-value ssh-private-key-value /keys/private-key-value ssh-passphrase-value tls-client-key-value /keys/tls-client-key-value wireguard-preshared-value proxy-psk-value"
 	redactedMessage := redactConfigValuesFromMessage(message, config)

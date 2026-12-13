@@ -21,18 +21,21 @@ import (
 var ErrClosed = errors.New("application is shutting down")
 
 type Options struct {
-	Paths     *paths.Paths
-	APIToken  string
-	MobileVPN service.MobileVPN
+	Paths      *paths.Paths
+	APIToken   string
+	ListenAddr string
+	MobileVPN  service.MobileVPN
 }
 
 // Application owns the shared backend services and their lifecycle.
 type Application struct {
+	paths                  *paths.Paths
 	handler                http.Handler
 	store                  *store.Store
 	realtime               *service.RealtimeService
 	singbox                *service.SingboxService
 	config                 *service.ConfigService
+	configGen              *service.ConfigGeneratorService
 	runtime                *service.RuntimeService
 	appUpdate              *service.AppUpdateService
 	reconcile              *service.ConfigReconcileService
@@ -155,6 +158,7 @@ func New(options Options) (*Application, error) {
 	configGenSvc := service.NewConfigGeneratorService(db, options.Paths, singboxSvc)
 	configGenSvc.SetRuntimeAPISecret(coreAPIToken)
 	nodeExposureSvc := service.NewNodeExposureService(db)
+	nodeExposureSvc.SetManagementListenAddr(options.ListenAddr)
 	nodeExposureRuntime := service.NewEmbeddedNodeExposureRuntime(singboxSvc)
 	nodeExposureSvc.SetRuntimeDependencies(nodeExposureRuntime, singboxSvc)
 	singboxSvc.SetRuntimeAPISecret(coreAPIToken)
@@ -199,11 +203,13 @@ func New(options Options) (*Application, error) {
 	}
 
 	return &Application{
+		paths:                  options.Paths,
 		handler:                router,
 		store:                  db,
 		realtime:               realtimeSvc,
 		singbox:                singboxSvc,
 		config:                 configSvc,
+		configGen:              configGenSvc,
 		runtime:                runtimeSvc,
 		appUpdate:              appUpdateSvc,
 		reconcile:              reconcileSvc,
@@ -275,7 +281,8 @@ func (app *Application) ResumeAckTier(ctx context.Context) {
 }
 
 // ConnectVPN starts the configured core after the OS has authorized the host.
-// A fresh app has no selected configuration yet, so generate its defaults.
+// A fresh app has no selected configuration yet, so attempt managed generation
+// from saved settings/nodes first before falling back to the minimal VPN profile.
 func (app *Application) ConnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
@@ -284,6 +291,21 @@ func (app *Application) ConnectVPN() error {
 	}
 	if app.singbox.IsRunning() {
 		return nil
+	}
+	if app.paths != nil && !app.paths.HasActiveConfigFile() {
+		generated := false
+		if app.configGen != nil {
+			var genErr error
+			generated, genErr = app.configGen.GenerateAndApplyInitial()
+			if genErr != nil {
+				logging.Info("mobile.vpn", "managed initial config unavailable, falling back to default VPN profile: %v", genErr)
+			}
+		}
+		if !generated {
+			if err := app.config.GenerateDefault(); err != nil {
+				return err
+			}
+		}
 	}
 	_, err := app.singbox.Start()
 	if !errors.Is(err, service.ErrConfigFileNotFound) {

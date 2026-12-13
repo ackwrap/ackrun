@@ -33,7 +33,9 @@ func (svc *SingboxService) withAppUpdateProtection(launch func() error) error {
 				return fmt.Errorf("Cannot isolate the update installer from the running TUN: %w", err)
 			}
 		}
-		if err := svc.protectCoreTransition(activeTUNState{}); err != nil {
+		if err := svc.withNetworkLifecycleLock(func() error {
+			return svc.protectCoreTransition(activeTUNState{})
+		}); err != nil {
 			return err
 		}
 	}

@@ -142,6 +142,9 @@ func (s *ConfigGeneratorService) reconcileAppliedCoreConfig() (*model.ConfigGene
 	defer release()
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
+	if core, ok := s.singbox.(*SingboxService); ok && core != nil && core.mobileVPN != nil && s.store.GetInboundMode() == "mixed" {
+		return &model.ConfigGenerateResponse{Valid: false, Error: "Select TUN or TUN + Mixed for the system VPN"}, nil
+	}
 	applied, err := readAppliedCoreConfig(s.paths)
 	if err != nil {
 		return nil, err

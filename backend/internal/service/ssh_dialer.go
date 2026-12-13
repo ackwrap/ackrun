@@ -18,7 +18,8 @@ import (
 
 func (svc *SSHHostService) dial(ctx context.Context, host *model.SSHHost, targetAddress string) (net.Conn, error) {
 	if host.ConnectionMode == "direct" {
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", targetAddress)
+		dialer := controlPlaneDialer(0)
+		conn, err := dialer.DialContext(ctx, "tcp", targetAddress)
 		if err != nil {
 			return nil, classifySSHDialError(ctx, err)
 		}

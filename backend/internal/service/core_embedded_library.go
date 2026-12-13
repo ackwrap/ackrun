@@ -35,8 +35,9 @@ var _ adapter.RuntimeDNSRuleManager = (*dns.Router)(nil)
 var errNativeMobileVPNRequired = errors.New("TUN requires a native VPN service on this platform")
 
 type embeddedLibrary struct {
-	ruleContent *RouteRuleService
-	mobileVPN   MobileVPN
+	ruleContent   *RouteRuleService
+	mobileVPN     MobileVPN
+	mobileSession *mobileVPNSession
 }
 
 type embeddedLibraryInstance struct {
@@ -99,7 +100,7 @@ func (lib embeddedLibrary) New(ctx context.Context, data []byte, emit func(level
 				}
 			}
 		}
-		platform = &mobilePlatform{host: lib.mobileVPN}
+		platform = newMobilePlatform(lib.mobileVPN, lib.mobileSession)
 		ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
 		if options.Route == nil {
 			options.Route = new(option.RouteOptions)

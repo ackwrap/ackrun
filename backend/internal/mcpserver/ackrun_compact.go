@@ -411,6 +411,11 @@ func registerCompactTools(server *mcp.Server, api *apiExecutor) {
 				path: "/nodes/" + uid + "/" + field,
 				body: model.NodeToggleRequest{Value: *input.Value},
 			})
+		case "create_subscription", "import_nodes":
+			if api.policy.AccessMode != model.MCPAccessModeFull {
+				return nil, true, errors.New("External subscription creation and node import require full access mode")
+			}
+			return nil, true, errors.New("Use the full tool profile for external subscription creation or node import")
 		default:
 			return nil, true, errors.New("Unsupported proxy_control action")
 		}
@@ -441,6 +446,11 @@ func registerCompactTools(server *mcp.Server, api *apiExecutor) {
 				return nil, true, err
 			}
 			return api.call(ctx, http.MethodDelete, apiCall{path: p})
+		case "create_rule_subscription", "update_rule_subscription", "update_geo_asset":
+			if api.policy.AccessMode != model.MCPAccessModeFull {
+				return nil, true, errors.New("External rule subscription and Geo asset URL updates require full access mode")
+			}
+			return nil, true, errors.New("Use the full tool profile for rule subscription or Geo asset URL updates")
 		default:
 			return nil, true, errors.New("Unsupported rule_manage action")
 		}

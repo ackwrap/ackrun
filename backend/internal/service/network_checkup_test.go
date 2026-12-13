@@ -402,6 +402,22 @@ func TestNetworkCheckupRuleModeSelectsProxyOverGlobalDirectFinal(t *testing.T) {
 	if proxyHits.Load() != 2 || traceHits.Load() != 2 {
 		t.Fatalf("expected 2 proxy hits (primary egress + target) and 2 trace hits (proxy + direct), got proxy=%d trace=%d", proxyHits.Load(), traceHits.Load())
 	}
+
+	v6Server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ip=2001:db8::99\nloc=JP\ncolo=NRT\nwarp=off\n"))
+	}))
+	defer v6Server.Close()
+	respWithV6, err := rt.runNetworkCheckup(t.Context(), networkCheckupConfig{
+		traceIPv4URL: traceServer.URL,
+		traceIPv6URL: v6Server.URL,
+		tlsConfig:    &tls.Config{InsecureSkipVerify: true},
+	})
+	if err != nil {
+		t.Fatalf("runNetworkCheckup with IPv6 failed: %v", err)
+	}
+	if respWithV6.DirectEgress == nil || respWithV6.DirectEgress.IPv6 != "2001:db8::99" {
+		t.Fatalf("expected direct egress IPv6 to be probed, got %+v", respWithV6.DirectEgress)
+	}
 }
 
 func TestNetworkCheckupIPv6FailureDoesNotImplyIPv4Only(t *testing.T) {

@@ -43,7 +43,10 @@ func hasProcessCondition(rule map[string]any) bool {
 // copy drops desktop process policies. OpenWrt also needs the local services
 // in the generated TUN exclusions, even when process-based routing is off.
 func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
-	mobile := mobileOS()
+	return svc.platformRuleConfigFor(data, mobileOS())
+}
+
+func (svc *SingboxService) platformRuleConfigFor(data []byte, mobile bool) ([]byte, error) {
 	if !mobile && (svc.dnsmasqSupported == nil || !svc.dnsmasqSupported()) {
 		return data, nil
 	}
@@ -69,12 +72,12 @@ func (svc *SingboxService) platformRuleConfig(data []byte) ([]byte, error) {
 		kept := rules[:0]
 		for _, raw := range rules {
 			rule, _ := raw.(map[string]any)
-			if section == "route" && isPlainProcessBypass(rule) &&
+			if !mobile && section == "route" && isPlainProcessBypass(rule) &&
 				(rule["inbound"] == "tun-in" || stringListEquals(rule["inbound"], "tun-in")) {
 				names := dnsRuleStringConditions(rule, "process_name")
 				// Older applied snapshots use route-to-direct rather than
 				// bypass for the same generated TUN process exclusions.
-				if !mobile && slices.Contains(names, "ackwrap") && slices.Contains(names, "ackwrap.exe") {
+				if slices.Contains(names, "ackwrap") && slices.Contains(names, "ackwrap.exe") {
 					kept = append(kept, raw)
 					continue
 				}

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"runtime"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/clashapi"
 	"github.com/sagernet/sing-box/option"
@@ -38,6 +40,9 @@ func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, node model.Node,
 	}
 	if err := checkEmbeddedOptions(options); err != nil {
 		return nil, exitIPProbeSetupError(ctx, "probe_config", "The temporary probe does not support this node's dial parameters", err)
+	}
+	if mobileOS() {
+		instanceCtx, options = svc.configureMobileProbeOptions(instanceCtx, options)
 	}
 	if len(options.Endpoints) > 0 {
 		var release func()
@@ -75,6 +80,20 @@ func (svc *SingboxService) ProbeNodeExitIP(ctx context.Context, node model.Node,
 		return nil, describeCoreExitIPFailure(failure.Stage, failure.Reason, failure.Status, failure.UpstreamStatus)
 	}
 	return ip, nil
+}
+
+func (svc *SingboxService) configureMobileProbeOptions(ctx context.Context, options option.Options) (context.Context, option.Options) {
+	platform := newMobilePlatform(svc.mobileVPN, svc.mobileSession)
+	ctx = singservice.ContextWith[adapter.PlatformInterface](ctx, platform)
+	if options.Route == nil {
+		options.Route = new(option.RouteOptions)
+	}
+	if platform.UsePlatformAutoDetectInterfaceControl() {
+		options.Route.AutoDetectInterface = true
+	} else if runtime.GOOS == "ios" {
+		options.Route.AutoDetectInterface = false
+	}
+	return ctx, options
 }
 
 func startExitIPProbe(instance *box.Box, options option.Options) error {

@@ -124,7 +124,8 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 		resp.InboundMode = svc.store.GetInboundMode()
 	}
 
-	directDial := (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	fallbackDirectDialer := controlPlaneDialer(5 * time.Second)
+	directDial := fallbackDirectDialer.DialContext
 	primaryDial := directDial
 	var coreOutboundTag string
 	var coreDNSRouter adapter.DNSRouter
@@ -201,7 +202,7 @@ func (svc *RuntimeService) runNetworkCheckup(ctx context.Context, cfg networkChe
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			direct := probeCheckupEgress(checkupCtx, directClient, cfg.traceIPv4URL, "", "direct")
+			direct := probeCheckupEgress(checkupCtx, directClient, cfg.traceIPv4URL, cfg.traceIPv6URL, "direct")
 			directEgress = &direct
 		}()
 	}

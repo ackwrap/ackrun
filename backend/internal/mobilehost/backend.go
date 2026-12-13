@@ -53,7 +53,7 @@ func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 	}
 	token := rand.Text()
 	app, err := application.New(application.Options{
-		Paths: paths.ForDataDir(dataDir), APIToken: token, MobileVPN: vpn,
+		Paths: paths.ForDataDir(dataDir), APIToken: token, ListenAddr: socket.Addr().String(), MobileVPN: vpn,
 	})
 	if err != nil {
 		return nil, errors.Join(err, socket.Close(), releaseDir())

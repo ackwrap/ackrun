@@ -97,6 +97,8 @@ func normalizePolicy(policy model.MCPPolicy) model.MCPPolicy {
 func isFullOnlyTool(name string) bool {
 	switch name {
 	case "share_node", "share_node_entry",
+		"create_subscription", "import_nodes",
+		"create_rule_subscription", "update_rule_subscription", "update_geo_asset",
 		"create_node_entry", "update_node_entry",
 		"delete_subscription", "delete_nodes", "delete_node_group", "delete_node_entry",
 		"delete_rule_subscription", "delete_dns_server",
@@ -250,8 +252,14 @@ func redactCredentials(value any) {
 	switch value := value.(type) {
 	case map[string]any:
 		for key, item := range value {
-			switch strings.ToLower(key) {
-			case "raw", "raw_json", "password", "private_key", "pre_shared_key", "uuid", "auth", "auth_str", "obfs_password", "secret", "clash_api_secret", "token", "token_hash":
+			normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "-", "_"))
+			switch normalized {
+			case "raw", "raw_json", "password", "private_key", "private_key_path", "private_key_passphrase",
+				"client_key", "client_key_path", "client_key_password", "pre_shared_key", "preshared_key", "psk",
+				"auth_key", "cookie", "static_key", "static_key_path", "mca_key", "mca_key_path", "mca_key_password", "pin", "key", "key_path",
+				"uuid", "auth", "auth_str", "obfs", "obfs_password", "obfs_param", "protocol_param", "encryption", "plugin_opts",
+				"authorization", "proxy_authorization",
+				"secret", "clash_api_secret", "token", "token_hash":
 				delete(value, key)
 			default:
 				redactCredentials(item)
@@ -265,7 +273,9 @@ func redactCredentials(value any) {
 }
 
 func isSubscriptionAPIPath(path string) bool {
-	return path == "/subscriptions" || strings.HasPrefix(path, "/subscriptions/")
+	return path == "/subscriptions" || strings.HasPrefix(path, "/subscriptions/") ||
+		path == "/rules/subscriptions" || strings.HasPrefix(path, "/rules/subscriptions/") ||
+		path == "/rules/geo" || strings.HasPrefix(path, "/rules/geo/")
 }
 
 func redactSubscriptionURLs(value any) {

@@ -112,3 +112,15 @@ func TestDesktopUpdateRequiresManagedServiceAndVerifiedOfficialAsset(t *testing.
 		})
 	}
 }
+
+func TestMobileUpdateReportsGitHubReleasesGuidance(t *testing.T) {
+	const want = "Automatic updates are unavailable on mobile; install the latest package from GitHub Releases"
+	for _, goos := range []string{"android", "ios"} {
+		svc := AppUpdateService{goos: goos, goarch: "arm64"}
+		status := &model.AppUpdateStatus{}
+		svc.addDesktopPackage(status, &appRelease{Version: "9.9.9"})
+		if status.CanInstall || status.Message != want {
+			t.Fatalf("%s: canInstall=%t message=%q, want %q", goos, status.CanInstall, status.Message, want)
+		}
+	}
+}

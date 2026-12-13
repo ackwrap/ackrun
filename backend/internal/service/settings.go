@@ -395,7 +395,7 @@ func (svc *SettingsService) SetInboundMode(mode string) error {
 	if mode != "mixed" && mobileOS() && (svc.singbox == nil || svc.singbox.mobileVPN == nil) {
 		return errNativeMobileVPNRequired
 	}
-	if mode == "mixed" && mobileOS() && svc.singbox != nil && svc.singbox.mobileVPN != nil {
+	if mode == "mixed" && svc.singbox != nil && svc.singbox.mobileVPN != nil {
 		return errors.New("Select TUN or TUN + Mixed for the system VPN")
 	}
 	logging.Info("settings.update", "Toggle running mode: %s,FakeIP: %t", mode, mode != "mixed")

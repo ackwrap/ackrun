@@ -200,11 +200,13 @@ func (svc *SingboxService) tryHotReloadRules(plan *coreLaunchConfig) (bool, erro
 		}
 		return false, err
 	}
+	svc.networkLifecycleMu.Lock()
 	svc.mu.Lock()
 	run.config = plan.runtimeData
 	run.snapshot = plan.snapshot
 	svc.rememberRunningNetwork(plan.network)
 	svc.mu.Unlock()
+	svc.networkLifecycleMu.Unlock()
 
 	logging.Info("core.hot_reload", "Hot-reloaded runtime rules without restarting core: route=%t dns=%t", tables.route, tables.dns)
 	return true, nil
