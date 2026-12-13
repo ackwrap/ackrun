@@ -325,6 +325,28 @@ func TestPlatformRuleConfigStripsAllProcessNameRulesOnMobile(t *testing.T) {
 	}
 }
 
+func TestMobileDNSFollowsNetworkWhileCoreStopped(t *testing.T) {
+	host := &fakeMobileVPN{networks: []MobileNetwork{{DNS: []string{"192.0.2.1"}}}}
+	session := newMobileVPNSession(host)
+	if _, err := session.openTunnel(MobileTunnelSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	session.storeNetworksDNS(host.networks)
+	if err := session.closeTunnel(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, dns := range []string{"192.0.2.2", "192.0.2.3"} {
+		host.networks = []MobileNetwork{{DNS: []string{dns}}}
+		if got := session.upstreamDNSServers(); len(got) != 1 || got[0] != dns {
+			t.Fatal("stopped core reused DNS from a previous network")
+		}
+	}
+	host.networks = nil
+	if len(session.upstreamDNSServers()) != 0 {
+		t.Fatal("offline host retained DNS")
+	}
+}
+
 func TestConfigureMobileProbeOptionsAttachesPlatformAndProtectsActiveTunnel(t *testing.T) {
 	vpn := &fakeMobileVPN{
 		networks: []MobileNetwork{

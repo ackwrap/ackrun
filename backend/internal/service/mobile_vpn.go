@@ -86,6 +86,7 @@ func (s *mobileVPNSession) closeTunnel(force bool) error {
 	if !s.open.Swap(false) {
 		return nil
 	}
+	s.dnsServers.Store(nil)
 	return s.host.Close()
 }
 
@@ -95,10 +96,12 @@ func (s *mobileVPNSession) storeNetworksDNS(networks []MobileNetwork) {
 }
 
 func (s *mobileVPNSession) upstreamDNSServers() []string {
-	if cached := s.dnsServers.Load(); cached != nil && len(*cached) > 0 {
-		out := make([]string, len(*cached))
-		copy(out, *cached)
-		return out
+	// Only a running core has a monitor refreshing the network snapshot.
+	// While stopped, Wi-Fi and cellular changes must be read from the host.
+	if s.open.Load() {
+		if cached := s.dnsServers.Load(); cached != nil && len(*cached) > 0 {
+			return append([]string(nil), (*cached)...)
+		}
 	}
 	source, ok := s.host.(mobileNetworkSource)
 	if !ok {
@@ -108,11 +111,7 @@ func (s *mobileVPNSession) upstreamDNSServers() []string {
 	if err != nil || len(networks) == 0 {
 		return nil
 	}
-	servers := extractMobileDNSServers(networks)
-	if len(servers) > 0 {
-		s.dnsServers.Store(&servers)
-	}
-	return servers
+	return extractMobileDNSServers(networks)
 }
 
 func extractMobileDNSServers(networks []MobileNetwork) []string {

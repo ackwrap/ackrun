@@ -281,8 +281,7 @@ func (app *Application) ResumeAckTier(ctx context.Context) {
 }
 
 // ConnectVPN starts the configured core after the OS has authorized the host.
-// A fresh app has no selected configuration yet, so attempt managed generation
-// from saved settings/nodes first before falling back to the minimal VPN profile.
+// Only a fresh installation without nodes may use a direct-only profile.
 func (app *Application) ConnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
@@ -292,14 +291,11 @@ func (app *Application) ConnectVPN() error {
 	if app.singbox.IsRunning() {
 		return nil
 	}
-	if app.paths != nil && !app.paths.HasActiveConfigFile() {
-		generated := false
-		if app.configGen != nil {
-			var genErr error
-			generated, genErr = app.configGen.GenerateAndApplyInitial()
-			if genErr != nil {
-				logging.Info("mobile.vpn", "managed initial config unavailable, falling back to default VPN profile: %v", genErr)
-			}
+	if !app.paths.HasActiveConfigFile() {
+		generated, err := app.configGen.GenerateAndApplyInitial()
+		if err != nil {
+			logging.Error("mobile.vpn", "initial managed configuration failed")
+			return fmt.Errorf("prepare VPN configuration: %w", err)
 		}
 		if !generated {
 			if err := app.config.GenerateDefault(); err != nil {
@@ -308,13 +304,6 @@ func (app *Application) ConnectVPN() error {
 		}
 	}
 	_, err := app.singbox.Start()
-	if !errors.Is(err, service.ErrConfigFileNotFound) {
-		return err
-	}
-	if err := app.config.GenerateDefault(); err != nil {
-		return err
-	}
-	_, err = app.singbox.Start()
 	return err
 }
 

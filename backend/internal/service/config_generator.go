@@ -154,8 +154,18 @@ func (s *ConfigGeneratorService) GenerateAndApplyInitial() (bool, error) {
 		return exists, err
 	}
 	nodes, err := s.store.ListEnabledNodes()
-	if err != nil || len(nodes) == 0 {
+	if err != nil {
 		return false, err
+	}
+	if len(nodes) == 0 {
+		page, err := s.store.ListNodes(model.NodeListRequest{Limit: 1})
+		if err != nil {
+			return false, err
+		}
+		if page.Total > 0 {
+			return false, errors.New("enable a node before generating the initial VPN configuration")
+		}
+		return false, nil
 	}
 	req, err := s.currentGenerateRequest()
 	if err != nil {

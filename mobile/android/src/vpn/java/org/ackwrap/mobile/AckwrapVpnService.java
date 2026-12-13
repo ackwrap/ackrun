@@ -60,6 +60,9 @@ public final class AckwrapVpnService extends VpnService {
     private String message = "Starting local management";
     private boolean backendStarted;
     private volatile boolean enabled;
+    // A descriptor can exist while the Go core is still starting. Only a
+    // completed connection owns unsolicited shutdown notifications.
+    private volatile int readyGeneration = -1;
     private volatile ParcelFileDescriptor tunnel;
     private String tunnelSettings;
     private volatile Network defaultPhysicalNetwork;
@@ -276,16 +279,24 @@ public final class AckwrapVpnService extends VpnService {
             finishDisconnect(startId, gen, "Could not start VPN; check system permission");
             return;
         }
+        readyGeneration = -1;
         enabled = true;
         setMessage("Connecting VPN", gen);
         String failure = connectVPN();
-        if (generation.get() != gen) return;
-        if (failure != null) {
+        synchronized (this) {
+            if (generation.get() != gen) return;
+            if (failure == null && isTunnelOpen()) {
+                readyGeneration = gen;
+                setMessage("VPN connected", gen);
+                return;
+            }
             enabled = false;
-            finishDisconnect(startId, gen, failure);
-            return;
         }
-        setMessage("VPN connected", gen);
+        if (failure == null) {
+            disconnectVPN();
+            failure = "The VPN core started without a system tunnel";
+        }
+        finishDisconnect(startId, gen, failure);
     }
 
     private void disconnect(int startId, int gen, String reason) {
@@ -299,6 +310,7 @@ public final class AckwrapVpnService extends VpnService {
 
     private void finishDisconnect(int startId, int gen, String text) {
         if (generation.get() != gen) return;
+        enabled = false;
         closeTunnel();
         main.post(() -> {
             if (generation.get() != gen) return;
@@ -321,7 +333,8 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private void publish() {
-        if (listener != null) listener.update(endpoint, token, isTunnelOpen(), message);
+        boolean active = readyGeneration == generation.get() && isTunnelOpen() && "VPN connected".equals(message);
+        if (listener != null) listener.update(endpoint, token, active, message);
     }
 
     private boolean isTunnelOpen() { return tunnel != null; }
@@ -393,7 +406,6 @@ public final class AckwrapVpnService extends VpnService {
                         Log.w(TAG, "Could not close replaced VPN descriptor", e);
                     }
                 }
-                setMessage("VPN connected", generation.get());
                 return next.getFd();
             }
             return -1;
@@ -537,7 +549,8 @@ public final class AckwrapVpnService extends VpnService {
         appliedUnderlyingNetwork = null;
         underlyingApplied = false;
         if (tunnel == null) return true;
-        boolean unsolicited = enabled;
+        int owner = readyGeneration;
+        readyGeneration = -1;
         ParcelFileDescriptor previous = tunnel;
         tunnel = null;
         boolean closed = true;
@@ -547,15 +560,14 @@ public final class AckwrapVpnService extends VpnService {
             Log.e(TAG, "Could not close VPN descriptor", e);
             closed = false;
         }
-        if (unsolicited) {
-            stopUnsolicitedTunnelSession();
+        if (enabled && owner != -1 && generation.compareAndSet(owner, owner + 1)) {
+            stopUnsolicitedTunnelSession(owner + 1);
         }
         return closed;
     }
 
-    private void stopUnsolicitedTunnelSession() {
+    private void stopUnsolicitedTunnelSession(int gen) {
         enabled = false;
-        int gen = generation.incrementAndGet();
         main.post(() -> {
             if (generation.get() != gen) return;
             message = "VPN disconnected";
