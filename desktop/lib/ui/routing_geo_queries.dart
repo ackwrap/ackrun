@@ -224,7 +224,7 @@ class _GeoLookupDialog extends StatelessWidget {
                     width: double.infinity,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: t.card,
+                        color: t.glass ? t.panelInset(context) : t.card,
                         borderRadius: BorderRadius.circular(t.radiusMedium),
                       ),
                       child: Padding(

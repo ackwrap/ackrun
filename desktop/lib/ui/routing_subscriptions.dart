@@ -387,7 +387,7 @@ class _RoutingSubscriptionsSectionState
         alignment: AlignmentDirectional.centerStart,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: t.buttonFill,
+            color: t.glass ? t.panelInset(context, strong: true) : t.buttonFill,
             borderRadius: BorderRadius.circular(t.radiusSmall),
           ),
           child: Padding(

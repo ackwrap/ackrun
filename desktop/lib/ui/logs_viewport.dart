@@ -218,6 +218,7 @@ class _LogViewportState extends State<_LogViewport> {
             constraints: BoxConstraints(maxHeight: widget.maxHeight),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
+              color: t.glass ? t.panelInset(context) : null,
               borderRadius: BorderRadius.circular(t.radiusLarge),
               border: Border.all(color: _focus.hasFocus ? t.accent : t.border),
             ),

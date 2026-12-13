@@ -449,6 +449,18 @@ class _Api extends Fake
                   },
                 ]
               : <Object?>[],
+        'rules/geo' => <Object?>[
+          if (populateTables)
+            for (final (id, type) in [(1, 'geoip'), (2, 'geosite')])
+              <String, Object?>{
+                'id': id,
+                'name': 'SagerNet',
+                'type': type,
+                'available': true,
+                'sync_status': 'idle',
+                'local_path': '$type.db',
+              },
+        ],
         'rules' =>
           populateTables
               ? <Object?>[
@@ -866,6 +878,99 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('glass panels cover configuration, logs and both Geo queries', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(380, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    initializeDesktopLanguage([const Locale('zh')]);
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    final api = _Api()..populateTables = true;
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    Finder keyed(String name) => find.byKey(ValueKey(name));
+    Future<void> tap(String name) async {
+      await tester.ensureVisible(keyed(name));
+      await tester.tap(keyed(name));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(String page) async {
+      await tap('mobile-tab-4');
+      await tap('desktop-nav-$page');
+    }
+
+    void expectGlass(String key) {
+      expect(
+        find.descendant(of: keyed(key), matching: find.byType(AckwrapGlass)),
+        findsWidgets,
+      );
+    }
+
+    void expectGlassField(String key) {
+      final field = find
+          .descendant(of: keyed(key), matching: find.byType(InputDecorator))
+          .first;
+      expect(
+        tester.widget<InputDecorator>(field).decoration.fillColor!.a,
+        lessThan(1),
+      );
+    }
+
+    await tap('theme-picker');
+    await tap('theme-glass');
+    await open('configuration');
+    expectGlass('config-parameters');
+    expectGlass('config-module-section');
+    expectGlassField('generation-mixed-port');
+    expect(
+      tester.getSize(keyed('config-module-section')).height,
+      lessThan(240),
+    );
+    await tap('config-local-tools');
+    expect(tester.takeException(), isNull);
+    await open('logs');
+    expectGlass('logs-card');
+    final viewport = tester.widget<Container>(keyed('logs-viewport'));
+    expect((viewport.decoration! as BoxDecoration).color!.a, lessThan(1));
+    await tap('logs-source-app');
+    expect(
+      tester.widget<AckwrapChoice>(keyed('logs-source-app')).selected,
+      isTrue,
+    );
+    await tap('mobile-tab-2');
+    await tap('routing-geo-disclosure');
+    expectGlass('routing-geo-section');
+    for (final (id, key) in [
+      (1, 'geo-lookup-target'),
+      (2, 'geosite-lookup-tag'),
+    ]) {
+      final surface = find
+          .descendant(
+            of: keyed('geo-asset:$id'),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      final box = tester.widget<DecoratedBox>(surface);
+      expect((box.decoration as BoxDecoration).color!.a, lessThan(1));
+      expectGlassField(key);
+    }
+    tester.view.physicalSize = const Size(1180, 820);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpAndSettle();
+    expectGlass('routing-geo-section');
+    expectGlassField('geo-lookup-target');
+    expectGlassField('geosite-lookup-tag');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('glass slides and stretches between mobile and node tabs', (
     tester,

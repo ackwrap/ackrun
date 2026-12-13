@@ -142,7 +142,12 @@ class AckwrapCard extends StatelessWidget {
     return AckwrapGlass(
       radius: t.radiusCard,
       card: true,
-      child: still ? child : _CardLight(dark: t.dark, child: child),
+      child: InputDecorationTheme(
+        data: InputDecorationTheme.of(
+          context,
+        ).copyWith(fillColor: t.panelInset(context, strong: true)),
+        child: still ? child : _CardLight(dark: t.dark, child: child),
+      ),
     );
   }
 }

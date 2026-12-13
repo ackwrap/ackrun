@@ -319,6 +319,11 @@ class _ConfigSurface extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final mobile = SystemVpnScope.maybeOf(context) != null;
     final resolvedPadding = padding ?? (mobile ? 12 : 20);
+    if (t.glass) {
+      return AckwrapCard(
+        child: Padding(padding: EdgeInsets.all(resolvedPadding), child: child),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.radiusCard),

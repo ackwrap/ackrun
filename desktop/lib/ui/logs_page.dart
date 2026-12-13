@@ -155,15 +155,9 @@ class _LogsPageState extends State<LogsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: mobile ? 10 : 16,
                     children: [
-                      Container(
+                      _LogsCard(
                         key: const ValueKey('logs-card'),
-                        decoration: BoxDecoration(
-                          color: t.card,
-                          border: Border.all(color: t.cardBorder),
-                          borderRadius: BorderRadius.circular(t.radiusCard),
-                          boxShadow: t.cardShadows,
-                        ),
-                        padding: EdgeInsets.all(mobile ? 11 : 20),
+                        mobile: mobile,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -243,6 +237,32 @@ class _LogsPageState extends State<LogsPage> {
               ),
             ),
       ),
+    );
+  }
+}
+
+class _LogsCard extends StatelessWidget {
+  const _LogsCard({super.key, required this.mobile, required this.child});
+
+  final bool mobile;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    final content = Padding(
+      padding: EdgeInsets.all(mobile ? 11 : 20),
+      child: child,
+    );
+    if (t.glass) return AckwrapCard(child: content);
+    return Container(
+      decoration: BoxDecoration(
+        color: t.card,
+        border: Border.all(color: t.cardBorder),
+        borderRadius: BorderRadius.circular(t.radiusCard),
+        boxShadow: t.cardShadows,
+      ),
+      child: content,
     );
   }
 }

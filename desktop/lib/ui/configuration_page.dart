@@ -544,12 +544,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             WorkspacePageInsets.maybeOf(context) ??
             (mobile
                 ? const EdgeInsets.fromLTRB(10, 8, 10, 12)
-                : EdgeInsets.fromLTRB(
-                    inset,
-                    narrow ? 16 : 20,
-                    inset + 15,
-                    24,
-                  )),
+                : EdgeInsets.fromLTRB(inset, narrow ? 16 : 20, inset + 15, 24)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: mobile ? 10 : 16,
@@ -757,8 +752,9 @@ class _ConfigCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final mobile = SystemVpnScope.maybeOf(context) != null;
+    final t = AckwrapTokens.of(context);
     return Card.outlined(
-      color: colors.surface,
+      color: t.glass ? t.panelInset(context) : colors.surface,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         side: BorderSide(color: colors.outlineVariant),
