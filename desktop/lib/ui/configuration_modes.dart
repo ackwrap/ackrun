@@ -154,7 +154,20 @@ class _ModeSelector extends StatelessWidget {
           options: kind.options,
           value: current,
           tooltip: kind.tooltip,
-          onChanged: enabled && current != null ? onChanged : null,
+          onChanged: enabled && current != null
+              ? (value) {
+                  if (mobile && kind == _ModeKind.inbound && value == 'mixed') {
+                    AckwrapToastHost.show(
+                      context,
+                      desktopLocale.languageCode == 'zh'
+                          ? '系统 VPN 需要 TUN 或 TUN + Mixed'
+                          : 'System VPN requires TUN or TUN + Mixed.',
+                    );
+                    return;
+                  }
+                  onChanged(value);
+                }
+              : null,
         ),
       ],
     );
@@ -167,19 +180,26 @@ class _ConfirmInboundMode extends StatelessWidget {
   final String mode;
 
   @override
-  Widget build(BuildContext context) => AckwrapDialog(
-    size: AckwrapDialogSize.small,
-    title: Text(strings.switchToForAccess(mode.toString())),
-    content: Text(strings.usingTunsOnWindowsMayRequire),
-    actions: [
-      OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(false),
-        child: Text(strings.cancel),
+  Widget build(BuildContext context) {
+    final mobile = SystemVpnScope.maybeOf(context) != null;
+    return AckwrapDialog(
+      size: AckwrapDialogSize.small,
+      title: Text(strings.switchToForAccess(mode.toString())),
+      content: Text(
+        mobile
+            ? strings.savesStationAccessOnlyCoreNot
+            : strings.usingTunsOnWindowsMayRequire,
       ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(true),
-        child: Text(strings.confirmSwitch),
-      ),
-    ],
-  );
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(strings.confirmSwitch),
+        ),
+      ],
+    );
+  }
 }

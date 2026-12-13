@@ -508,6 +508,69 @@ void main() {
       expect(fixture.writes, ['POST rules']);
     }, running: true);
   });
+
+  testWidgets(
+    'Quick rule and traffic insights redact raw errors, show modal toast, and scale at 340px 1.3x',
+    (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _withDashboard(tester, (fixture) async {
+        await _waitFor(
+          tester,
+          () => _key('overview-ip-checkup-button').evaluate().isNotEmpty,
+          'IP 卡片体检按钮就绪',
+        );
+        tester.view.physicalSize = const Size(340, 760);
+        await tester.pumpAndSettle();
+
+        await _tap(tester, _key('overview-ip-checkup-button'));
+        await _until(tester, '网络防漏体检');
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        await tester.pumpAndSettle();
+        final checkupDialog = tester.widget<AlertDialog>(
+          find.byType(AlertDialog),
+        );
+        expect(
+          checkupDialog.insetPadding,
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        );
+        expect(tester.takeException(), isNull);
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byTooltip('关闭'));
+
+        fixture.clearInsightsFailed = true;
+        fixture.createRuleFailed = true;
+        await _tap(tester, _key('open-traffic-insights'));
+        await _until(tester, 'api.example.com');
+        await _tap(tester, find.byTooltip('清空聚合记录'));
+        await _until(tester, '操作未完成，请刷新后重试。');
+        expect(find.textContaining(_private), findsNothing);
+
+        await _tap(tester, _key('insight-quick-rule-api.example.com'));
+        await _until(tester, '快速新增分流规则');
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        await tester.pumpAndSettle();
+        final quickRuleDialog = tester.widget<AlertDialog>(
+          find.byType(AlertDialog),
+        );
+        expect(
+          quickRuleDialog.insetPadding,
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        );
+        expect(tester.takeException(), isNull);
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '操作未完成，请刷新后重试。');
+        expect(find.textContaining(_private), findsNothing);
+
+        fixture.createRuleFailed = false;
+        fixture.generateFailed = true;
+        fixture.generateError = 'https://user:secret@example.com/leak';
+        await _tap(tester, _key('quick-rule-submit'));
+        await _until(tester, '重试应用');
+        expect(find.textContaining('secret@example.com'), findsNothing);
+      }, running: true);
+    },
+  );
 }
 
 const _token = 'synthetic-dashboard-token';
@@ -591,9 +654,12 @@ class _DashboardFixture {
   bool running;
   bool insightsCleared = false;
   bool insightsFailed = false;
+  bool clearInsightsFailed = false;
+  bool createRuleFailed = false;
   String matchDirection = 'proxy';
   final insightQueries = <Map<String, String>>[];
   bool generateFailed = false;
+  String generateError = 'fixture-validation';
   final createdRules = <Map<String, Object?>>[];
   var ipv4 = '203.0.113.24';
   var ipv6 = '2001:db8::24';
@@ -821,12 +887,24 @@ class _DashboardFixture {
                 ],
         });
       case 'DELETE runtime/traffic-insights':
+        if (clearInsightsFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
         insightsCleared = true;
         await _json(request, {'success': true});
       case 'POST rules':
         final body = jsonDecode(
           await utf8.decoder.bind(request).join(),
         ) as Map<String, Object?>;
+        if (createRuleFailed) {
+          await _json(request, {
+            'error': {'message': _private},
+          }, status: 500);
+          return;
+        }
         createdRules.add(body);
         await _json(request, {'id': 101, ...body});
       case 'GET config/generate':
@@ -835,7 +913,7 @@ class _DashboardFixture {
         await utf8.decoder.bind(request).join();
         await _json(request, {
           'valid': !generateFailed,
-          if (generateFailed) 'error': 'fixture-validation',
+          if (generateFailed) 'error': generateError,
           'config': {},
         });
       case 'POST config/apply':

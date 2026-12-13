@@ -453,42 +453,135 @@ void main() {
   });
 
   testWidgets(
-    'mobile dialogs auto-focus the first writable field and request IME while compact keeps focusClose',
+    'mobile dialogs scope auto-focus to empty primary inputs and respect autoFocusInput',
     (tester) async {
       final mobileNode = FocusNode();
       final desktopNode = FocusNode();
-      addTearDown(mobileNode.dispose);
-      addTearDown(desktopNode.dispose);
+      final suppressedNode = FocusNode();
+      final afterSelectNode = FocusNode();
+      final prefilledFirstNode = FocusNode();
+      final prefilledSecondNode = FocusNode();
+      final forcedPrefilledNode = FocusNode();
+      final prefilled = TextEditingController(text: 'config.json');
+      final forcedPrefilled = TextEditingController(text: 'config.json');
+      for (final node in [
+        mobileNode,
+        desktopNode,
+        suppressedNode,
+        afterSelectNode,
+        prefilledFirstNode,
+        prefilledSecondNode,
+        forcedPrefilledNode,
+      ]) {
+        addTearDown(node.dispose);
+      }
+      addTearDown(prefilled.dispose);
+      addTearDown(forcedPrefilled.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ackwrapTheme(Brightness.dark, density: AckwrapDensity.mobile),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: OutlinedButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => AckwrapDialog(
-                    focusClose: true,
-                    title: const Text('添加订阅'),
-                    content: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextField(focusNode: mobileNode),
-                        const TextField(),
-                      ],
-                    ),
-                  ),
+      Future<void> openMobileDialog(Widget Function(BuildContext) build) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(
+              Brightness.dark,
+              density: AckwrapDensity.mobile,
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: OutlinedButton(
+                  onPressed: () =>
+                      showDialog<void>(context: context, builder: build),
+                  child: const Text('打开'),
                 ),
-                child: const Text('打开'),
               ),
             ),
           ),
+        );
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+      }
+
+      await openMobileDialog(
+        (_) => AckwrapDialog(
+          focusClose: true,
+          title: const Text('添加订阅'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(focusNode: mobileNode),
+              const TextField(),
+            ],
+          ),
         ),
       );
-      await tester.tap(find.text('打开'));
-      await tester.pumpAndSettle();
       expect(mobileNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await openMobileDialog(
+        (_) => AckwrapDialog(
+          autoFocusInput: false,
+          title: const Text('搜索对话框'),
+          content: TextField(focusNode: suppressedNode),
+        ),
+      );
+      expect(suppressedNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await openMobileDialog(
+        (_) => AckwrapDialog(
+          title: const Text('下拉优先表单'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AckwrapSelect<String>(
+                value: 'domain',
+                items: const [
+                  DropdownMenuItem(value: 'domain', child: Text('域名')),
+                ],
+                onChanged: (_) {},
+              ),
+              TextField(focusNode: afterSelectNode),
+            ],
+          ),
+        ),
+      );
+      expect(afterSelectNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await openMobileDialog(
+        (_) => AckwrapDialog(
+          title: const Text('编辑配置名'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: prefilled, focusNode: prefilledFirstNode),
+              TextField(focusNode: prefilledSecondNode),
+            ],
+          ),
+        ),
+      );
+      expect(prefilledFirstNode.hasFocus, isFalse);
+      expect(prefilledSecondNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await openMobileDialog(
+        (_) => AckwrapDialog(
+          autoFocusInput: true,
+          title: const Text('强制聚焦预填项'),
+          content: TextField(
+            controller: forcedPrefilled,
+            focusNode: forcedPrefilledNode,
+          ),
+        ),
+      );
+      expect(forcedPrefilledNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

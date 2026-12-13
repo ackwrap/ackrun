@@ -174,15 +174,33 @@ Uri? _officialReleaseNotes(Object? raw) {
 // Status notes are fixed by the backend. Do not paint upstream URLs, paths,
 // configuration or credentials from arbitrary diagnostic strings.
 String? _releaseMessage(Object? message) => switch (message) {
-  '当前是开发构建，无法自动判断版本新旧' => strings.currentlyBuildingBeingDevelopedAndVersion,
-  '当前已是最新版本' => strings.currentVersionLatest,
-  '当前系统或架构暂无自动更新包' => strings.currentSystemOrArchitectureHasNot,
-  '自动安装目前仅支持 OpenWrt' => strings.autoInstallationCurrentlyOnlySupportsOpenwrt,
-  '未找到 opkg，无法自动安装' => strings.okgNotFoundCannotAutomaticallyInstall,
-  '最新版本缺少当前架构的 OpenWrt IPK' => strings.openwrtIpkOfLatestVersionMissing,
-  '最新发布未标记为内嵌核心整包，禁止在线安装' => strings.latestReleaseNotMarkedAsEmbedded,
-  '最新整包缺少有效的 SHA-256，禁止在线安装' => strings.latestPackageLacksValidSha256,
-  '最新整包的大小或下载地址无效，禁止在线安装' => strings.sizeOrDownloadAddressOfLatest,
+  '当前是开发构建，无法自动判断版本新旧' ||
+  'Version comparison is unavailable for development builds' ||
+  'Development builds cannot compare release versions automatically' =>
+    strings.currentlyBuildingBeingDevelopedAndVersion,
+  '当前已是最新版本' || 'You are running the latest version' =>
+    strings.currentVersionLatest,
+  '当前系统或架构暂无自动更新包' ||
+  'No update package is available for this platform or architecture' ||
+  'No automatic update package is available for this platform or architecture' =>
+    strings.currentSystemOrArchitectureHasNot,
+  '自动安装目前仅支持 OpenWrt' ||
+  'Automatic installation is currently available on OpenWrt' =>
+    strings.autoInstallationCurrentlyOnlySupportsOpenwrt,
+  '未找到 opkg，无法自动安装' || 'Automatic installation requires opkg' =>
+    strings.okgNotFoundCannotAutomaticallyInstall,
+  '最新版本缺少当前架构的 OpenWrt IPK' ||
+  'The latest release has no OpenWrt IPK for this architecture' =>
+    strings.openwrtIpkOfLatestVersionMissing,
+  '最新发布未标记为内嵌核心整包，禁止在线安装' ||
+  'The release is missing the embedded-core package marker required for online installation' =>
+    strings.latestReleaseNotMarkedAsEmbedded,
+  '最新整包缺少有效的 SHA-256，禁止在线安装' ||
+  'The update requires a valid SHA-256 checksum' =>
+    strings.latestPackageLacksValidSha256,
+  '最新整包的大小或下载地址无效，禁止在线安装' ||
+  'The update package has an invalid size or download URL' =>
+    strings.sizeOrDownloadAddressOfLatest,
   '发现新版本，可以自动更新' ||
   'A new version is available for automatic installation' =>
     strings.newVersionFoundCanBeAutomatically,
@@ -194,26 +212,52 @@ String? _releaseMessage(Object? message) => switch (message) {
     strings.updateInvalidPackage,
   '系统安装器不可用' || 'The system package installer is unavailable' =>
     strings.updateMissingInstaller,
+  '更新正在安装，请稍候' || 'An update is being installed. Please wait' =>
+    strings.updateBeingInstalledWait,
+  '上次更新安装失败' ||
+  'The previous update failed to install' ||
+  'The previous update failed' => strings.lastUpdateInstallationFailed,
+  '移动端不支持自动更新，请从 GitHub Releases 安装最新安装包' ||
+  '移动端不支持自动更新；请从 GitHub Releases 安装最新安装包' ||
+  'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases' ||
+  'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases.' =>
+    desktopLocale.languageCode == 'zh'
+        ? '移动端不支持自动更新，请从 GitHub Releases 安装最新安装包'
+        : 'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases.',
   _ => null,
 };
 
 // Installation logs are read-only diagnostics; preserve the allowed lines.
 const _installMilestones = {
   '开始检查更新版本',
+  'Start checking for updates',
+  'Downloading the system update package',
+  'Update package size and SHA-256 verified',
   '更新包下载完成，大小、SHA-256 和内嵌核心包标记校验通过',
+  'Update package download complete, size, SHA-256 and embedded core package tag check',
   '后台安装进程已启动',
+  'Backstage installation process initiated',
   '已检测到 nohup',
+  'Nohup detected',
   '未检测到 nohup，开始执行 opkg update',
+  'Nohup detected, start opkg update',
   '软件索引刷新完成，开始安装 coreutils-nohup',
+  'Software indexing finished and installation of coreutils-nohup started',
   'coreutils-nohup 安装完成',
+  'coreutils-nohup installed',
   '安装脚本已启动',
+  'Installation script started',
   '开始执行 opkg install',
+  'Running opkg install',
   '安装完成',
+  'Installation complete',
 };
 final _installTimestamp = RegExp(
   r'^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4})\] ',
 );
-final _installExit = RegExp(r'^安装失败，退出码: [0-9]{1,3}$');
+final _installExit = RegExp(
+  r'^(?:安装失败，退出码|Installation failed with exit code): [0-9]{1,3}$',
+);
 
 String _safeInstallLog(String value) {
   const maxLength = 64 * 1024;

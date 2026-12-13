@@ -25,6 +25,7 @@ class AckwrapDialog extends StatelessWidget {
     this.width,
     this.closable = true,
     this.focusClose = false,
+    this.autoFocusInput,
     this.reserveScrollbarSpace = false,
     this.panelKey,
   });
@@ -38,6 +39,10 @@ class AckwrapDialog extends StatelessWidget {
 
   /// Give the close control initial focus when this matches the workflow.
   final bool focusClose;
+
+  /// Controls automatic soft-keyboard focus on mobile (`AckwrapTokens.mobile`).
+  /// When `null`, only an empty leading writable text field is auto-focused.
+  final bool? autoFocusInput;
 
   /// Reserve a Windows-style scrollbar gutter when the form is taller than
   /// its viewport.
@@ -143,8 +148,11 @@ class AckwrapDialog extends StatelessWidget {
                 child: reserveScrollbarSpace
                     ? _DialogScrollBody(
                         padding: padding,
-                        content: t.mobile
-                            ? _MobileDialogInputFocus(child: content)
+                        content: t.mobile && autoFocusInput != false
+                            ? _MobileDialogInputFocus(
+                                forceAutoFocus: autoFocusInput == true,
+                                child: content,
+                              )
                             : content,
                       )
                     : SingleChildScrollView(
@@ -152,8 +160,11 @@ class AckwrapDialog extends StatelessWidget {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: padding,
-                        child: t.mobile
-                            ? _MobileDialogInputFocus(child: content)
+                        child: t.mobile && autoFocusInput != false
+                            ? _MobileDialogInputFocus(
+                                forceAutoFocus: autoFocusInput == true,
+                                child: content,
+                              )
                             : content,
                       ),
               ),
@@ -234,9 +245,13 @@ class _DialogScrollBodyState extends State<_DialogScrollBody> {
 }
 
 class _MobileDialogInputFocus extends StatefulWidget {
-  const _MobileDialogInputFocus({required this.child});
+  const _MobileDialogInputFocus({
+    required this.child,
+    this.forceAutoFocus = false,
+  });
 
   final Widget child;
+  final bool forceAutoFocus;
 
   @override
   State<_MobileDialogInputFocus> createState() =>
@@ -304,22 +319,94 @@ class _MobileDialogInputFocusState extends State<_MobileDialogInputFocus> {
 
   EditableTextState? _findFirstWritableEditable(BuildContext root) {
     EditableTextState? found;
-    void visit(Element element) {
-      if (found != null) return;
+    var blocked = false;
+
+    void visit(Element element, {required bool insideTextField}) {
+      if (found != null || blocked) return;
+      final currentWidget = element.widget;
+
       if (element is StatefulElement && element.state is EditableTextState) {
         final state = element.state as EditableTextState;
         if (state.mounted &&
             !state.widget.readOnly &&
             state.widget.focusNode.canRequestFocus) {
+          if (!widget.forceAutoFocus &&
+              state.widget.controller.text.isNotEmpty) {
+            blocked = true;
+            return;
+          }
           found = state;
+        }
+        return;
+      }
+
+      if (currentWidget is TextField) {
+        if (currentWidget.enabled == false) return;
+        if (currentWidget.readOnly) {
+          if (!widget.forceAutoFocus &&
+              (currentWidget.focusNode?.canRequestFocus ?? true)) {
+            blocked = true;
+          }
           return;
         }
+        element.visitChildren(
+          (child) => visit(child, insideTextField: true),
+        );
+        return;
       }
-      element.visitChildren(visit);
+
+      if (currentWidget is ExcludeFocus && currentWidget.excluding) {
+        return;
+      }
+      if (currentWidget is IgnorePointer && currentWidget.ignoring) {
+        return;
+      }
+      if (currentWidget is FocusableActionDetector && !currentWidget.enabled) {
+        return;
+      }
+
+      if (!insideTextField &&
+          !widget.forceAutoFocus &&
+          currentWidget is Focus &&
+          currentWidget is! FocusScope &&
+          _isActiveNonTextFocus(currentWidget) &&
+          !_containsEditableText(element)) {
+        blocked = true;
+        return;
+      }
+
+      element.visitChildren(
+        (child) => visit(child, insideTextField: insideTextField),
+      );
     }
 
-    (root as Element).visitChildren(visit);
+    (root as Element).visitChildren(
+      (child) => visit(child, insideTextField: false),
+    );
     return found;
+  }
+
+  static bool _isActiveNonTextFocus(Focus focusWidget) {
+    final node = focusWidget.focusNode;
+    final canFocus =
+        focusWidget.canRequestFocus && (node?.canRequestFocus ?? true);
+    final skip = focusWidget.skipTraversal || (node?.skipTraversal ?? false);
+    return canFocus && !skip;
+  }
+
+  static bool _containsEditableText(Element root) {
+    var hasEditable = false;
+    void search(Element element) {
+      if (hasEditable) return;
+      if (element.widget is TextField || element.widget is EditableText) {
+        hasEditable = true;
+        return;
+      }
+      element.visitChildren(search);
+    }
+
+    root.visitChildren(search);
+    return hasEditable;
   }
 
   @override

@@ -330,6 +330,7 @@ class _MobileNodeTable extends StatefulWidget {
   const _MobileNodeTable({
     super.key,
     required this.items,
+    this.offset = 0,
     required this.selected,
     required this.testing,
     required this.pageSelection,
@@ -343,6 +344,7 @@ class _MobileNodeTable extends StatefulWidget {
   });
 
   final List<DesktopNode> items;
+  final int offset;
   final Set<String> selected;
   final Set<String> testing;
   final bool? pageSelection;
@@ -365,18 +367,43 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
 
   DesktopNode? _expanded;
 
+  static bool _sameNode(DesktopNode a, DesktopNode b) {
+    if (identical(a, b)) return true;
+    if (a is LibraryNode && b is LibraryNode) {
+      if (a.id != null || b.id != null) return a.id == b.id;
+      if (a.subscriptionId != null || b.subscriptionId != null) {
+        return a.uid == b.uid && a.subscriptionId == b.subscriptionId;
+      }
+    }
+    return a.uid == b.uid && a.source == b.source;
+  }
+
+  bool _isExpanded(DesktopNode node) {
+    final current = _expanded;
+    if (current == null) return false;
+    if (identical(current, node)) return true;
+    return !widget.items.any((item) => identical(item, current)) &&
+        _sameNode(current, node);
+  }
+
   @override
   void didUpdateWidget(_MobileNodeTable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_expanded != null &&
-        !widget.items.any((item) => item.uid == _expanded!.uid)) {
+    if (oldWidget.offset != widget.offset) {
       _expanded = null;
+      return;
+    }
+    final current = _expanded;
+    if (current != null) {
+      _expanded =
+          widget.items.where((item) => identical(item, current)).firstOrNull ??
+          widget.items.where((item) => _sameNode(item, current)).firstOrNull;
     }
   }
 
   void _toggleRow(DesktopNode node) {
     setState(() {
-      _expanded = _expanded?.uid == node.uid ? null : node;
+      _expanded = _isExpanded(node) ? null : node;
     });
   }
 
@@ -384,6 +411,13 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
+    final scale = MediaQuery.textScalerOf(context);
+    final headerHeight = math.max(34.0, scale.scale(30));
+    final delayColWidth = math.max(_delayColWidth, scale.scale(_delayColWidth));
+    final actionColWidth = math.max(
+      _actionColWidth,
+      scale.scale(_actionColWidth),
+    );
     final zh = desktopLocale.languageCode == 'zh';
     final headStyle = theme.textTheme.labelSmall?.copyWith(
       color: t.secondary,
@@ -404,7 +438,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
             ColoredBox(
               color: t.inset,
               child: SizedBox(
-                height: 34,
+                height: headerHeight,
                 child: Row(
                   children: [
                     SizedBox(
@@ -431,7 +465,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                       ),
                     ),
                     SizedBox(
-                      width: _delayColWidth,
+                      width: delayColWidth,
                       child: Text(
                         strings.delay,
                         maxLines: 1,
@@ -441,7 +475,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                       ),
                     ),
                     SizedBox(
-                      width: _actionColWidth,
+                      width: actionColWidth,
                       child: Text(
                         strings.operation,
                         maxLines: 1,
@@ -460,7 +494,13 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
             else
               for (final (index, node) in widget.items.indexed) ...[
                 if (index > 0) Divider(height: 1, color: t.line),
-                _buildRow(context, node, zh: zh),
+                _buildRow(
+                  context,
+                  node,
+                  zh: zh,
+                  delayColWidth: delayColWidth,
+                  actionColWidth: actionColWidth,
+                ),
               ],
           ],
         ),
@@ -472,12 +512,16 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
     BuildContext context,
     DesktopNode node, {
     required bool zh,
+    required double delayColWidth,
+    required double actionColWidth,
   }) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final isSelected = widget.selected.contains(node.uid);
     final isTesting = widget.testing.contains(node.uid);
-    final isExpanded = _expanded?.uid == node.uid;
+    final isExpanded = _isExpanded(node);
+    final canProbe = !isTesting && widget.onProbe != null;
+    final canPreferred = widget.onPreferred != null;
     final status = _nodeStatus(node);
     final unavailable = status == 'unavailable';
     final name = _nodeName(node);
@@ -490,6 +534,8 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
         : (zh ? '测速' : 'Ping');
     final latencyColor = isTesting
         ? t.secondary
+        : widget.onProbe == null
+        ? t.disabled
         : unavailable
         ? t.error
         : (node.latencyMs != null &&
@@ -576,16 +622,14 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                   ),
                 ),
                 SizedBox(
-                  width: _delayColWidth,
+                  width: delayColWidth,
                   child: Semantics(
                     button: true,
-                    enabled: !isTesting && widget.onProbe != null,
+                    enabled: canProbe,
                     label: '${_SourceNodesState._probeLabel} $name',
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: isTesting || widget.onProbe == null
-                          ? null
-                          : () => widget.onProbe!(node),
+                      onTap: canProbe ? () => widget.onProbe!(node) : null,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           vertical: 10,
@@ -608,21 +652,22 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                   ),
                 ),
                 SizedBox(
-                  width: _actionColWidth,
+                  width: actionColWidth,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Semantics(
                         button: true,
+                        enabled: canPreferred,
                         toggled: node.preferred,
                         label: node.preferred
                             ? strings.undoPriority
                             : strings.setPriority,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: widget.onPreferred == null
-                              ? null
-                              : () => widget.onPreferred!(node),
+                          onTap: canPreferred
+                              ? () => widget.onPreferred!(node)
+                              : null,
                           child: SizedBox(
                             width: 30,
                             height: 38,
@@ -631,7 +676,9 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
                                   ? Icons.star_rounded
                                   : Icons.star_border_rounded,
                               size: 17,
-                              color: node.preferred ? t.accent : t.tertiary,
+                              color: !canPreferred
+                                  ? t.disabled
+                                  : (node.preferred ? t.accent : t.tertiary),
                             ),
                           ),
                         ),

@@ -269,6 +269,7 @@ class _SourceGroupPickerState extends State<SourceGroupPicker> {
     size: AckwrapDialogSize.wide,
     title: Text(strings.selectNodeManually),
     focusClose: true,
+    autoFocusInput: false,
     reserveScrollbarSpace: true,
     content: Column(
       spacing: 12,

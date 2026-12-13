@@ -51,25 +51,35 @@ class _SshHostTable extends StatelessWidget {
     String address(SshHost host) => hidden || host.addressHidden
         ? strings.addressHidden
         : '${host.username}@${host.address}';
-    Widget credential(SshHost host) => Row(
-      spacing: 6,
-      children: [
-        Flexible(child: AckwrapTableText(host.credentialName)),
-        if (host.keyTrusted)
-          Tooltip(
-            message: strings.checkHostSFingerprints,
-            child: AckwrapActionButton(
-              label: strings.fingerprintTrusted,
-              icon: Icons.fingerprint_rounded,
-              size: AckwrapButtonSize.row,
-              variant: AckwrapButtonVariant.ghost,
-              onPressed: onShowKey == null ? null : () => onShowKey!(host),
-            ),
-          )
-        else
-          AckwrapTableText(strings.fingerprintToBeConfirmed),
-      ],
-    );
+    Widget credential(SshHost host, {bool compact = false}) {
+      final fingerprint = host.keyTrusted
+          ? Tooltip(
+              message: strings.checkHostSFingerprints,
+              child: AckwrapActionButton(
+                label: strings.fingerprintTrusted,
+                icon: Icons.fingerprint_rounded,
+                size: AckwrapButtonSize.row,
+                variant: AckwrapButtonVariant.ghost,
+                onPressed: onShowKey == null ? null : () => onShowKey!(host),
+              ),
+            )
+          : AckwrapTableText(strings.fingerprintToBeConfirmed);
+      if (compact) {
+        return Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [AckwrapTableText(host.credentialName), fingerprint],
+        );
+      }
+      return Row(
+        spacing: 6,
+        children: [
+          Flexible(child: AckwrapTableText(host.credentialName)),
+          fingerprint,
+        ],
+      );
+    }
     Widget tags(SshHost host) => Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -147,7 +157,7 @@ class _SshHostTable extends StatelessWidget {
             ),
             AckwrapTableField(
               strings.credentialsAndFingerprint,
-              credential(host),
+              credential(host, compact: true),
             ),
             AckwrapTableField(
               strings.recentInspection,

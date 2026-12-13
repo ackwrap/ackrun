@@ -350,41 +350,78 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
     final targets = _asList(data?['targets']);
     final probePath = _str(data ?? const {}, 'probe_path');
 
-    return AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      title: Row(
-        children: [
-          Icon(Icons.verified_user_outlined, size: 18, color: t.accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              strings.networkCheckupTitle,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: _loading ? null : _runCheckup,
-            icon: _loading
-                ? const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded, size: 15),
-            label: Text(
-              _loading
-                  ? strings.networkCheckupChecking
-                  : strings.networkCheckupRunAgain,
-            ),
-          ),
-          IconButton(
-            tooltip: strings.close,
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, size: 18),
-          ),
-        ],
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final scale = MediaQuery.textScalerOf(context);
+    final narrowDialog = viewportWidth < 480;
+    final horizontalInset = narrowDialog ? 14.0 : 40.0;
+    final titleStart = narrowDialog ? 14.0 : 20.0;
+    final dialogWidth = math.min(680.0, viewportWidth - horizontalInset * 2);
+    final availableTitleWidth = dialogWidth - titleStart - 12.0;
+    final stackActions = availableTitleWidth < scale.scale(360);
+
+    final runAgainButton = TextButton.icon(
+      onPressed: _loading ? null : _runCheckup,
+      icon: _loading
+          ? const SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh_rounded, size: 15),
+      label: Text(
+        _loading
+            ? strings.networkCheckupChecking
+            : strings.networkCheckupRunAgain,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
+    );
+    final closeButton = IconButton(
+      tooltip: strings.close,
+      onPressed: () => Navigator.of(context).pop(),
+      icon: const Icon(Icons.close_rounded, size: 18),
+    );
+    final heading = Row(
+      children: [
+        Icon(Icons.verified_user_outlined, size: 18, color: t.accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            strings.networkCheckupTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (!stackActions) runAgainButton,
+        closeButton,
+      ],
+    );
+
+    return AlertDialog(
+      insetPadding: narrowDialog
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      titlePadding: EdgeInsets.fromLTRB(titleStart, 14, 12, 8),
+      contentPadding: EdgeInsets.fromLTRB(
+        titleStart,
+        8,
+        titleStart,
+        16,
+      ),
+      title: stackActions
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading,
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: runAgainButton,
+                ),
+              ],
+            )
+          : heading,
       content: SizedBox(
         width: 640,
         child: SingleChildScrollView(
@@ -646,52 +683,70 @@ class _NetworkCheckupDialogState extends State<_NetworkCheckupDialog> {
       'blocked' => (t.warning, strings.networkCheckupBlocked),
       _ => (t.error, strings.networkCheckupFailed),
     };
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        status is int && status > 0 ? '$label · $status' : label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+    final timing = Text(
+      '$stage · ${duration ?? 0}ms',
+      style: TextStyle(fontSize: 11, color: t.secondary),
+    );
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final compactRow =
+        viewportWidth < MediaQuery.textScalerOf(context).scale(380);
+    final titleInfo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _str(item, 'name'),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        Text(
+          observed.isNotEmpty ? observed : _str(item, 'host'),
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: t.secondary),
+        ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: compactRow
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
               children: [
-                Text(
-                  _str(item, 'name'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  observed.isNotEmpty ? observed : _str(item, 'host'),
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: t.secondary),
+                titleInfo,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [badge, timing],
                 ),
               ],
+            )
+          : Row(
+              children: [
+                Expanded(child: titleInfo),
+                const SizedBox(width: 8),
+                badge,
+                const SizedBox(width: 6),
+                timing,
+              ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              status is int && status > 0 ? '$label · $status' : label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$stage · ${duration ?? 0}ms',
-            style: TextStyle(fontSize: 11, color: t.secondary),
-          ),
-        ],
-      ),
     );
   }
 }

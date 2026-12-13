@@ -521,8 +521,8 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                           hostName: host.name,
                           hosts: api,
                           sessions: sessions,
+                          workbench: true,
                           windowVisible: session.windowVisibility,
-                          onClose: () => Navigator.of(routeContext).maybePop(),
                         ),
                       ),
                     ),
@@ -582,6 +582,13 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
         final isLibrary =
             page == DesktopPage.subscriptions || page == DesktopPage.nodes;
         final hasRail = constraints.maxWidth >= 650;
+        if (hasRail && _drawerOpen) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _scaffold.currentState?.closeDrawer();
+            if (_drawerOpen) setState(() => _drawerOpen = false);
+          });
+        }
         final drawerOpen = !hasRail && _drawerOpen;
         final expanded =
             _railExpanded ?? constraints.maxWidth >= workspaceWideWidth;
@@ -616,7 +623,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                   }
                 })
               : null,
-          drawer: hasRail
+          drawer: hasRail && !_drawerOpen
               ? null
               : Drawer(
                   width: _drawerWidth,

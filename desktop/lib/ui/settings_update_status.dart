@@ -266,6 +266,7 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final phase = _phase;
     final release = _release;
     final observed = _observed;
@@ -376,7 +377,10 @@ class _UpdateStatusCardState extends State<_UpdateStatusCard> {
                   size: AckwrapButtonSize.regular,
                   onPressed: _reading || _checking ? null : _readStatus,
                 ),
-              if (!_checkFailed && !_installing && release?.available == true)
+              if (!mobile &&
+                  !_checkFailed &&
+                  !_installing &&
+                  release?.available == true)
                 AckwrapActionButton(
                   key: const ValueKey('update-install'),
                   label: strings.updateToV(release!.latest),

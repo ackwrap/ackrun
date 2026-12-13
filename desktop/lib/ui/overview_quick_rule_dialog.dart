@@ -23,6 +23,30 @@ class _QuickRuleCandidate {
       domain.isNotEmpty || ip.isNotEmpty || processName.isNotEmpty;
 }
 
+bool _isSafeOverviewErrorMessage(String message) {
+  final trimmed = message.trim();
+  return trimmed.isNotEmpty &&
+      trimmed.length <= 160 &&
+      !trimmed.contains('://') &&
+      !trimmed.contains('@') &&
+      !trimmed.contains('\n') &&
+      !trimmed.contains('\r');
+}
+
+String _safeOverviewError(Object error, String fallback) => switch (error) {
+  ManagedServiceUnavailable() => strings.managedServiceUnavailable,
+  ApiException(statusCode: 401 || 403) =>
+    strings.accessDeniedCheckTotokenInConnection,
+  ApiException(statusCode: 404) =>
+    strings.resourceRequirementsNotFoundCheckManagement,
+  ApiException(statusCode: 409) => strings.requestConflictsWithServiceState,
+  ApiException(statusCode: null, :final message)
+      when _isSafeOverviewErrorMessage(message) =>
+    message,
+  TimeoutException() => strings.thisServerHasRespondedLateAnd,
+  _ => fallback,
+};
+
 bool _looksLikeIp(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return false;
@@ -261,7 +285,7 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
         if (generated['valid'] != true) {
           final errText = generated['error']?.toString().trim();
           throw ApiException(
-            errText != null && errText.isNotEmpty
+            errText != null && _isSafeOverviewErrorMessage(errText)
                 ? errText
                 : strings.validationFailed,
           );
@@ -291,11 +315,17 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
     } catch (err) {
       if (!mounted) return;
       setState(() {
+        final detail = _safeOverviewError(
+          err,
+          _created
+              ? strings.validationFailed
+              : strings.operationNotCompleteRefreshAndTry,
+        );
         _error = !_sameConnection
             ? strings.connectionChangedTryAgainAfterClosing
             : _created
-            ? strings.quickRuleApplyFailed(err.toString())
-            : err.toString();
+            ? strings.quickRuleApplyFailed(detail)
+            : detail;
         _saving = false;
       });
     }
@@ -320,7 +350,11 @@ class _DesktopQuickRuleDialogState extends State<_DesktopQuickRuleDialog> {
       ('block', strings.trafficInsightsDirBlock),
     ];
 
+    final narrowDialog = MediaQuery.sizeOf(context).width < 480;
     return AlertDialog(
+      insetPadding: narrowDialog
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 16)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Text(strings.quickRuleTitle),
       content: SizedBox(
         width: 440,

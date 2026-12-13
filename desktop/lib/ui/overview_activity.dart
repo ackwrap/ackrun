@@ -121,7 +121,10 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
     } catch (err) {
       if (!mounted || seq != _insightsSeq) return;
       setState(() {
-        _insightsError = err.toString();
+        _insightsError = _safeOverviewError(
+          err,
+          strings.trafficInsightsUnavailable,
+        );
         _insightsLoading = false;
       });
     } finally {
@@ -141,20 +144,20 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
       await _fetchInsights(silent: false);
     } catch (err) {
       if (!mounted) return;
-      _notify(err.toString(), isError: true);
+      _notify(
+        _safeOverviewError(err, strings.operationNotCompleteRefreshAndTry),
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _insightsClearing = false);
     }
   }
 
   void _notify(String message, {bool isError = false}) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AckwrapTokens.of(context).error : null,
-      ),
+    AckwrapToastHost.show(
+      context,
+      message,
+      kind: isError ? AckwrapToastKind.error : AckwrapToastKind.success,
     );
   }
 
@@ -177,6 +180,7 @@ class _TrafficInsightsDialogState extends State<_TrafficInsightsDialog> {
     return AckwrapDialog(
       panelKey: const ValueKey('traffic-insights-dialog'),
       size: AckwrapDialogSize.wide,
+      autoFocusInput: false,
       title: Text(strings.trafficInsights),
       headerActions: [
         IconButton(

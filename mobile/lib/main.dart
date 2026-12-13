@@ -31,6 +31,7 @@ class _MemoryLanguagePreference extends DesktopLanguagePreference {
   _MemoryLanguagePreference() : super(null);
 
   Locale? _preferred;
+  bool userModified = false;
 
   @override
   Locale? get preferred => _preferred;
@@ -41,6 +42,7 @@ class _MemoryLanguagePreference extends DesktopLanguagePreference {
   @override
   Future<void> save(Locale? locale) async {
     _preferred = locale;
+    userModified = true;
   }
 }
 
@@ -103,6 +105,8 @@ class _AckwrapMobileState extends State<AckwrapMobile>
   Object? _toastOwner;
   bool _foreground = true;
   bool _savingMotion = false;
+  bool _userChangedTheme = false;
+  bool _userChangedMotion = false;
 
   @override
   void initState() {
@@ -213,26 +217,63 @@ class _AckwrapMobileState extends State<AckwrapMobile>
       loadedTheme = null;
     }
     if (!mounted || _loadedFilesDir != dir) return;
-    if (widget.languagePreference == null && language.preferred != null) {
-      initializeDesktopLanguage(
-        WidgetsBinding.instance.platformDispatcher.locales,
-        preferred: language.preferred,
-      );
+    final currentLanguage = _languagePreference;
+    final userChangedLanguage =
+        widget.languagePreference == null &&
+        currentLanguage is _MemoryLanguagePreference &&
+        currentLanguage.userModified;
+    final userLocale = currentLanguage.preferred;
+    final userChangedMotion =
+        widget.motionPreference == null && _userChangedMotion;
+    final userMotion = _simplifiedMotion;
+    final userChangedTheme = _userChangedTheme;
+    final userTheme = _mode;
+
+    if (widget.languagePreference == null) {
+      if (userChangedLanguage) {
+        initializeDesktopLanguage(
+          WidgetsBinding.instance.platformDispatcher.locales,
+          preferred: userLocale,
+        );
+      } else if (language.preferred != null) {
+        initializeDesktopLanguage(
+          WidgetsBinding.instance.platformDispatcher.locales,
+          preferred: language.preferred,
+        );
+      }
     }
     setState(() {
       _languagePreference = language;
       _motionPreference = motion;
       _themeFile = themeFile;
-      if (widget.motionPreference == null) {
+      if (widget.motionPreference == null && !userChangedMotion) {
         _simplifiedMotion = motion.simplified;
       }
-      if (loadedTheme != null) {
+      if (!userChangedTheme && loadedTheme != null) {
         _mode = loadedTheme;
       }
     });
+    if (userChangedLanguage) {
+      try {
+        await language.save(userLocale);
+      } on FileSystemException {
+        // Keep the active in-session language if disk persistence fails.
+      }
+    }
+    if (userChangedMotion) {
+      try {
+        await motion.save(userMotion);
+      } on FileSystemException {
+        // Keep the active in-session motion setting if disk persistence fails.
+      }
+    }
+    if (userChangedTheme) {
+      await _saveThemeMode(themeFile, userTheme);
+    }
   }
 
   Future<void> _setSimplifiedMotion(bool value) async {
+    _userChangedMotion = true;
     if (_savingMotion || _simplifiedMotion == value) return;
     _savingMotion = true;
     try {
@@ -244,6 +285,7 @@ class _AckwrapMobileState extends State<AckwrapMobile>
   }
 
   void _setThemeMode(ThemeMode next) {
+    _userChangedTheme = true;
     if (_mode == next) return;
     setState(() => _mode = next);
     final file = _themeFile;

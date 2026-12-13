@@ -1,18 +1,31 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
 import 'package:ackwrap_desktop/dashboard_probe_api.dart';
+import 'package:ackwrap_desktop/desktop_settings_api.dart';
 import 'package:ackwrap_desktop/l10n/desktop_language.dart';
+import 'package:ackwrap_desktop/l10n/desktop_ui_labels.dart';
 import 'package:ackwrap_desktop/management_api.dart';
+import 'package:ackwrap_desktop/node_entries_api.dart';
+import 'package:ackwrap_desktop/ssh_hosts_api.dart';
+import 'package:ackwrap_desktop/ssh_sessions_api.dart';
 import 'package:ackwrap_desktop/ui/overview_page.dart';
 import 'package:ackwrap_desktop/ui/routing_page.dart';
 import 'package:ackwrap_desktop/ui/settings_page.dart';
 import 'package:ackwrap_desktop/ui/sources_page.dart';
+import 'package:ackwrap_desktop/ui/ssh_hosts_page.dart';
+import 'package:ackwrap_desktop/ui/ssh_session_view.dart';
+import 'package:ackwrap_desktop/ui/ssh_sftp_pane.dart';
+import 'package:ackwrap_desktop/ui/workspace_page_insets.dart';
 import 'package:ackwrap_desktop/workspace_request.dart';
 import 'package:ackwrap_mobile/main.dart';
 import 'package:ackwrap_mobile/vpn_controller.dart';
+import 'package:ackwrap_ui/ackwrap_ui.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<DashboardProbeReading> _noopProbe(DashboardProbeTarget _) async =>
@@ -27,14 +40,24 @@ class _Api extends Fake
         WorkspaceTransport {
   int reads = 0;
   bool closed = false;
+  String runtimeStatus = 'no_config';
+  bool hasConfig = false;
+  String inboundMode = 'tun';
+  final inboundModeWrites = <String>[];
+  List<Map<String, Object?>>? customNodesPage1;
+  List<Map<String, Object?>>? customNodesPage2;
+  int? customNodesTotal;
+  String updateMessage =
+      'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases';
+  bool updateAvailable = true;
   final _eventStreams = <StreamController<RealtimeEvent>>[];
   final _trafficStreams = <StreamController<TrafficSample>>[];
 
   @override
   Future<RuntimeInfo> getRuntime() async {
     reads++;
-    return const RuntimeInfo(
-      status: 'no_config',
+    return RuntimeInfo(
+      status: runtimeStatus,
       version: 'fixture',
       coreMode: 'embedded',
       platform: 'android',
@@ -42,7 +65,7 @@ class _Api extends Fake
   }
 
   @override
-  Future<ConfigInfo> getConfig() async => const ConfigInfo(hasConfig: false);
+  Future<ConfigInfo> getConfig() async => ConfigInfo(hasConfig: hasConfig);
 
   @override
   Future<List<ProxyGroup>> getGroups() async => const [];
@@ -51,7 +74,13 @@ class _Api extends Fake
   Future<String> getProxyMode() async => 'rule';
 
   @override
-  Future<String> getInboundMode() async => 'tun';
+  Future<String> getInboundMode() async => inboundMode;
+
+  @override
+  Future<void> setInboundMode(String mode) async {
+    inboundModeWrites.add(mode);
+    inboundMode = mode;
+  }
 
   @override
   Future<DashboardUsage> getUsage() async => const DashboardUsage(
@@ -111,29 +140,49 @@ class _Api extends Fake
   @override
   WorkspaceRequest get workspaceRequest =>
       (method, path, {query, body}) async => switch (path.join('/')) {
-        'nodes' => <String, Object?>{
-          'items': <Object?>[
-            <String, Object?>{
-              'uid': 'node-alpha-000001',
-              'name': 'HK Edge 01',
-              'type': 'vless',
-              'subscription_id': 1,
-              'subscription_name': 'Alpha',
-              'latency_ms': 42,
-              'status': 'available',
-              'enabled': true,
-              'preferred': true,
-            },
-          ],
-          'total': 1,
-        },
+        'nodes' => () {
+          final offset = int.tryParse(query?['offset'] ?? '0') ?? 0;
+          if (customNodesPage1 != null) {
+            final items = offset >= 50
+                ? (customNodesPage2 ?? const <Map<String, Object?>>[])
+                : customNodesPage1!;
+            return <String, Object?>{
+              'items': items,
+              'total': customNodesTotal ?? items.length,
+            };
+          }
+          return <String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'uid': 'node-alpha-000001',
+                'name': 'HK Edge 01',
+                'type': 'vless',
+                'subscription_id': 1,
+                'subscription_name': 'Alpha',
+                'latency_ms': 42,
+                'status': 'available',
+                'enabled': true,
+                'preferred': true,
+              },
+            ],
+            'total': 1,
+          };
+        }(),
         'nodes/facets' => <String, Object?>{
-          'total': 0,
-          'types': <Object?>[],
-          'subscriptions': <Object?>[],
+          'total': customNodesTotal ?? 0,
+          'types': <Object?>[
+            if (customNodesPage1 != null)
+              <String, Object?>{'value': 'vless', 'label': 'VLESS', 'count': 2},
+          ],
+          'subscriptions': <Object?>[
+            if (customNodesPage1 != null) ...[
+              <String, Object?>{'value': '1', 'label': 'Alpha', 'count': 1},
+              <String, Object?>{'value': '2', 'label': 'Beta', 'count': 1},
+            ],
+          ],
         },
         'runtime' => <String, Object?>{
-          'status': 'no_config',
+          'status': runtimeStatus,
           'platform': 'android',
         },
         'runtime/network' => <String, Object?>{
@@ -194,6 +243,18 @@ class _Api extends Fake
         },
         'app/update/status' => <String, Object?>{
           'current_version': '1.0.0',
+          'updating': false,
+        },
+        'app/update' => <String, Object?>{
+          'current_version': '1.0.0',
+          'latest_version': '1.1.0',
+          'update_available': updateAvailable,
+          'can_install': false,
+          'platform': 'android',
+          'architecture': 'arm64',
+          'release_url': 'https://github.com/ackwrap/ackrun/releases/tag/v1.1.0',
+          'published_at': '2026-12-01T10:00:00Z',
+          'message': updateMessage,
           'updating': false,
         },
         'mcp/settings' => <String, Object?>{
@@ -548,4 +609,686 @@ void main() {
       vpn.dispose();
     },
   );
+
+  testWidgets(
+    'rotating across 650px with drawer open resets _drawerOpen so back returns to overview',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('en')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => _Api(), probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-3')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPage), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-4')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drawer-close')), findsOneWidget);
+
+      tester.view.physicalSize = const Size(720, 360);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drawer-close')), findsNothing);
+
+      tester.view.physicalSize = const Size(360, 720);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drawer-close')), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(OverviewPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'early in-session theme, language and motion changes win over delayed filesDir load and persist',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('zh')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+
+      final dir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('ackwrap-mobile-prefs-'),
+      ))!;
+      addTearDown(() => tester.runAsync(() => dir.delete(recursive: true)));
+      final sep = Platform.pathSeparator;
+      await tester.runAsync(() async {
+        await File('${dir.path}${sep}theme').writeAsString('dark');
+        await File('${dir.path}${sep}language').writeAsString('zh');
+        await File('${dir.path}${sep}motion').writeAsString('false');
+      });
+
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => _Api(), probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip(strings.toggleLightInterface));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.light,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-simplified-motion')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-language')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English').hitTestable().last);
+      await tester.pumpAndSettle();
+      expect(desktopLocale.languageCode, 'en');
+
+      ({String theme, String language, String motion})? persisted;
+      await tester.runAsync(() async {
+        await publish({..._ready, 'filesDir': dir.path});
+        for (var i = 0; i < 60; i++) {
+          final current = (
+            theme: (await File('${dir.path}${sep}theme').readAsString()).trim(),
+            language: (await File('${dir.path}${sep}language').readAsString())
+                .trim(),
+            motion: (await File('${dir.path}${sep}motion').readAsString())
+                .trim(),
+          );
+          persisted = current;
+          if (current.theme == 'light' &&
+              current.language == 'en' &&
+              current.motion == 'true') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.light,
+      );
+      expect(desktopLocale.languageCode, 'en');
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('desktop-simplified-motion')),
+            )
+            .value,
+        isTrue,
+      );
+
+      expect(persisted!.theme, 'light');
+      expect(persisted!.language, 'en');
+      expect(persisted!.motion, 'true');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'mobile node table isolates duplicate uids, resets on page offset, scales at 1.3x, and separates 5 filter selects',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(340, 760);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      initializeDesktopLanguage([const Locale('en')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+
+      final api = _Api()
+        ..customNodesTotal = 60
+        ..customNodesPage1 = [
+          {
+            'id': 11,
+            'uid': 'dup-uid-00000001',
+            'name': 'HK Alpha',
+            'type': 'vless',
+            'subscription_id': 1,
+            'subscription_name': 'Alpha',
+            'latency_ms': 1234,
+            'status': 'available',
+            'enabled': true,
+            'preferred': true,
+          },
+          {
+            'id': 12,
+            'uid': 'dup-uid-00000001',
+            'name': 'HK Beta',
+            'type': 'vless',
+            'subscription_id': 2,
+            'subscription_name': 'Beta',
+            'latency_ms': 88,
+            'status': 'available',
+            'enabled': true,
+            'preferred': false,
+          },
+        ]
+        ..customNodesPage2 = [
+          {
+            'id': 21,
+            'uid': 'page2-uid-000001',
+            'name': 'JP Page2',
+            'type': 'trojan',
+            'subscription_id': 1,
+            'subscription_name': 'Alpha',
+            'latency_ms': 60,
+            'status': 'available',
+            'enabled': true,
+            'preferred': false,
+          },
+        ];
+
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      await tester.pumpAndSettle();
+      expect(find.text('1234 ms'), findsOneWidget);
+      expect(find.text(strings.operation), findsOneWidget);
+
+      await tester.tap(find.text('HK Alpha'));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.routeTracking), findsOneWidget);
+
+      final nextPage = find.byTooltip(desktopPaginationLabels.nextPage);
+      await tester.ensureVisible(nextPage);
+      await tester.tap(nextPage);
+      await tester.pumpAndSettle();
+      expect(find.text('JP Page2'), findsOneWidget);
+
+      final prevPage = find.byTooltip(desktopPaginationLabels.previousPage);
+      await tester.ensureVisible(prevPage);
+      await tester.tap(prevPage);
+      await tester.pumpAndSettle();
+      expect(find.text('HK Alpha'), findsOneWidget);
+      expect(find.text(strings.routeTracking), findsNothing);
+
+      final filterToggle = find.byKey(
+        const ValueKey('mobile-node-filters-toggle'),
+      );
+      await tester.ensureVisible(filterToggle);
+      await tester.tap(filterToggle);
+      await tester.pumpAndSettle();
+      final subWidth = tester
+          .getSize(find.byKey(const ValueKey('node-filter-subscription')))
+          .width;
+      final enabledWidth = tester
+          .getSize(find.byKey(const ValueKey('node-filter-enabled')))
+          .width;
+      final preferredWidth = tester
+          .getSize(find.byKey(const ValueKey('node-filter-preferred')))
+          .width;
+      expect(enabledWidth, closeTo(subWidth, 1));
+      expect(preferredWidth, closeTo(subWidth, 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'mobile blocks configuration Mixed mode, scopes dialog IME focus, and hides desktop-only update & bypass items',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 760);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('en')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+
+      final api = _Api()
+        ..runtimeStatus = 'stopped'
+        ..hasConfig = true;
+      messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+      await tester.pumpWidget(
+        AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+      );
+      await tester.pumpAndSettle();
+
+      // Search dialog (Traffic Insights) must NOT auto-open soft keyboard.
+      final insightsButton = find.byKey(
+        const ValueKey('open-traffic-insights'),
+      );
+      await tester.ensureVisible(insightsButton);
+      await tester.tap(insightsButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('traffic-insights-dialog')),
+        findsOneWidget,
+      );
+      expect(tester.testTextInput.isVisible, isFalse);
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('traffic-insights-dialog'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // Empty primary input dialog (MixedAuthDialog) MUST auto-open soft keyboard.
+      final moreActions = find.byTooltip(strings.moreCoreActions);
+      await tester.ensureVisible(moreActions);
+      await tester.tap(moreActions);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(strings.mixedAuthentication));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('mixed-auth-dialog')), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('mixed-auth-dialog'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // ConfigurationPage blocks switching inbound mode to 'mixed' on mobile.
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-4')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-nav-configuration')));
+      await tester.pumpAndSettle();
+      final localTools = find.byKey(const ValueKey('config-local-tools'));
+      await tester.ensureVisible(localTools);
+      await tester.tap(localTools);
+      await tester.pumpAndSettle();
+      final mixedInbound = find.descendant(
+        of: find.byKey(const ValueKey('config-mode-inbound')),
+        matching: find.text('Mixed'),
+      );
+      await tester.ensureVisible(mixedInbound);
+      await tester.tap(mixedInbound);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('System VPN requires TUN or TUN + Mixed.'),
+        findsOneWidget,
+      );
+      expect(api.inboundModeWrites, isEmpty);
+
+      // Settings -> Traffic Exclusions: omits Linux interface subtitle & dropdown-first editor omits process + interface and doesn't pop IME.
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-3')));
+      await tester.pumpAndSettle();
+      final bypassTab = find.byKey(const ValueKey('settings-bypass'));
+      await tester.ensureVisible(bypassTab);
+      await tester.tap(bypassTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(strings.interfaceExclusionAlsoBypassesIpCidr),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('traffic-bypass-add')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('traffic-bypass-dialog')),
+        findsOneWidget,
+      );
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.tap(find.byKey(const ValueKey('traffic-bypass-type')));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.processName).hitTestable(), findsNothing);
+      expect(find.text(strings.networkInterface).hitTestable(), findsNothing);
+      expect(find.text(strings.domainSuffix).hitTestable(), findsWidgets);
+      await tester.tap(find.text(strings.domainSuffix).hitTestable().last);
+      await tester.pumpAndSettle();
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('traffic-bypass-dialog'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // Settings -> Update: hides mirror card & install button on mobile, maps mobile status note & keeps release notes action.
+      final updateTab = find.byKey(const ValueKey('settings-update'));
+      await tester.ensureVisible(updateTab);
+      await tester.tap(updateTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('update-preferences-card')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('update-check')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Automatic updates are unavailable on mobile; install the latest package from GitHub Releases.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('update-install')), findsNothing);
+      expect(find.byKey(const ValueKey('update-copy-notes')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'mobile SSH workbench shows single top bar + SFTP switcher, supports touch folder/file navigation & SAF save, and quick Shell closes on back',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('en')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+
+      final hostsApi = _FakeSshHostsApi();
+      final sftpApi = _FakeSshSftpApi();
+      final sessionsApi = _FakeSshSessionsApi(sftpApi);
+      Future<Object?> dummyRequest(
+        String _,
+        List<String> _, {
+        Map<String, String>? query,
+        Object? body,
+      }) async => <String, Object?>{
+        'enabled': false,
+        'token_configured': false,
+        'endpoint_path': '/mcp/ssh',
+        'local_enabled': false,
+        'local_name': 'Host',
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(
+            Brightness.dark,
+            density: AckwrapDensity.mobile,
+          ),
+          localizationsDelegates: desktopLocalizationDelegates,
+          supportedLocales: supportedDesktopLocales,
+          locale: desktopLocale,
+          builder: (_, child) => SystemVpnScope(
+            connected: false,
+            pending: false,
+            label: 'Connect VPN',
+            toggle: () {},
+            child: AckwrapToastHost(child: child!),
+          ),
+          home: Builder(
+            builder: (homeContext) => Scaffold(
+              body: SshHostsPage(
+                api: hostsApi,
+                entries: NodeEntriesApi(dummyRequest),
+                settings: DesktopSettingsApi(dummyRequest),
+                sessions: sessionsApi,
+                endpoint: Uri.parse('http://127.0.0.1:43210'),
+                refreshRevision: 0,
+                openWorkbench: (host) => Navigator.of(homeContext).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (routeContext) => Scaffold(
+                      appBar: AppBar(title: Text(host.name)),
+                      body: SafeArea(
+                        child: SshSessionView(
+                          hostId: host.id,
+                          hostName: host.name,
+                          hosts: hostsApi,
+                          sessions: sessionsApi,
+                          workbench: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Quick Shell dialog closes on Android system back.
+      await tester.tap(find.text(strings.shell));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.quickShell), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(strings.quickShell), findsNothing);
+
+      // Mobile Workbench shows single AppBar (no Quick Shell header), Terminal/SFTP switcher, and Reconnect.
+      await tester.tap(find.text(strings.workbench));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.quickShell), findsNothing);
+      final sftpSegment = find.descendant(
+        of: find.byType(SegmentedButton<bool>),
+        matching: find.text(strings.sftpFiles),
+      );
+      expect(find.text(strings.terminal), findsOneWidget);
+      expect(sftpSegment, findsOneWidget);
+      expect(find.byTooltip(strings.reconnect), findsOneWidget);
+
+      // Switch to SFTP Files and navigate directories via touch.
+      await tester.tap(sftpSegment);
+      await tester.pumpAndSettle();
+      expect(find.text('logs'), findsOneWidget);
+      expect(find.text('notes.txt'), findsOneWidget);
+
+      // Single-tap directory row selects, second tap enters directory.
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-entry-logs')));
+      await tester.pumpAndSettle();
+      expect(sftpApi.currentPath, '/root');
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-entry-logs')));
+      await tester.pumpAndSettle();
+      expect(sftpApi.currentPath, '/root/logs');
+
+      // Navigate back up and test 1-tap chevron folder open + tap-twice text open.
+      await tester.tap(find.byTooltip(strings.parentDirectory));
+      await tester.pumpAndSettle();
+      expect(sftpApi.currentPath, '/root');
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-open-logs')));
+      await tester.pumpAndSettle();
+      expect(sftpApi.currentPath, '/root/logs');
+      await tester.tap(find.byTooltip(strings.parentDirectory));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-entry-notes.txt')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-entry-notes.txt')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('hello mobile sftp'), findsOneWidget);
+      Navigator.of(tester.element(find.text('hello mobile sftp'))).pop();
+      await tester.pumpAndSettle();
+
+      // Close workbench route.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // Direct SshSftpPane mobile SAF download streams bytes cleanly.
+      String? savedName;
+      List<int>? savedBytes;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(
+            Brightness.dark,
+            density: AckwrapDensity.mobile,
+          ),
+          localizationsDelegates: desktopLocalizationDelegates,
+          supportedLocales: supportedDesktopLocales,
+          locale: desktopLocale,
+          home: SystemVpnScope(
+            connected: false,
+            pending: false,
+            label: 'Connect VPN',
+            toggle: () {},
+            child: Scaffold(
+              body: SshSftpPane(
+                api: sftpApi,
+                active: () => true,
+                saveMobileDownload: (fileName, bytes) async {
+                  savedName = fileName;
+                  savedBytes = bytes;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ssh-sftp-entry-notes.txt')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(strings.downloadFile));
+      await tester.pumpAndSettle();
+      expect(savedName, 'notes.txt');
+      expect(utf8.decode(savedBytes!), 'hello mobile sftp');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}
+
+class _FakeSshHostsApi extends Fake implements SshHostsApi {
+  @override
+  Future<bool> getHideAddress() async => false;
+
+  @override
+  Future<List<SshCredential>> listCredentials() async => const [];
+
+  @override
+  Future<List<SshHost>> listHosts() async => [
+    const SshHost(
+      id: 1,
+      name: 'Edge Router',
+      group: '',
+      host: '192.0.2.10',
+      addressHidden: false,
+      port: 22,
+      username: 'root',
+      credentialId: 1,
+      credentialName: 'Key',
+      entryId: null,
+      entryName: '',
+      terminalType: 'xterm-256color',
+      enabled: true,
+      tags: [],
+      notes: '',
+      keyTrusted: true,
+      status: 'online',
+      latency: 12,
+      viaEntry: false,
+      checkedAt: null,
+    ),
+  ];
+}
+
+class _FakeSshSession extends Fake implements SshSession {
+  @override
+  final String id = 'a' * 48;
+
+  @override
+  final String attachToken = 'b' * 64;
+
+  @override
+  final String sftpToken = 'c' * 64;
+
+  @override
+  DateTime get expiresAt => DateTime.now().add(const Duration(minutes: 10));
+}
+
+class _FakeSshSessionsApi extends Fake implements SshSessionsApi {
+  _FakeSshSessionsApi(this._sftp);
+
+  final SshSftpApi _sftp;
+  final _controllers = <StreamController<Map<String, Object?>>>[];
+
+  @override
+  Future<SshSession> create(int hostId, int columns, int rows) async =>
+      _FakeSshSession();
+
+  @override
+  Future<void> close(String session) async {
+    for (final c in _controllers) {
+      if (!c.isClosed) unawaited(c.close());
+    }
+  }
+
+  @override
+  Stream<Map<String, Object?>> events(void Function(SshTerminalSend send) ready) {
+    late final StreamController<Map<String, Object?>> controller;
+    controller = StreamController<Map<String, Object?>>(
+      onListen: () {
+        ready((type, fields) {
+          if (type == 'ssh.session.attach' && !controller.isClosed) {
+            controller.add({
+              'type': 'ssh.session.status',
+              'data': {
+                'session_id': fields['session_id'],
+                'status': 'attached',
+              },
+            });
+          }
+        });
+      },
+    );
+    _controllers.add(controller);
+    return controller.stream;
+  }
+
+  @override
+  SshSftpApi files(SshSession session) => _sftp;
+
+  @override
+  Future<SshMonitorSnapshot> monitor(SshSession session) async =>
+      throw const ApiException('offline');
+}
+
+class _FakeSshSftpApi extends Fake implements SshSftpApi {
+  String currentPath = '/root';
+
+  @override
+  Future<SshSftpDirectory> list([String path = '']) async {
+    final target = path.isEmpty ? '/root' : path;
+    currentPath = target;
+    if (target == '/root/logs') {
+      return (
+        path: '/root/logs',
+        parent: '/root',
+        home: '/root',
+        entries: const <SshSftpEntry>[],
+      );
+    }
+    return (
+      path: '/root',
+      parent: '/',
+      home: '/root',
+      entries: <SshSftpEntry>[
+        (
+          name: 'logs',
+          path: '/root/logs',
+          directory: true,
+          symlink: false,
+          size: 0,
+          modified: null,
+        ),
+        (
+          name: 'notes.txt',
+          path: '/root/notes.txt',
+          directory: false,
+          symlink: false,
+          size: 17,
+          modified: null,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<SshSftpText> readText(String path) async => (
+    content: 'hello mobile sftp',
+    sha256: 'd' * 64,
+  );
+
+  @override
+  Future<int> download(
+    SshSftpEntry entry,
+    StreamConsumer<List<int>> destination,
+  ) async {
+    final bytes = utf8.encode('hello mobile sftp');
+    await destination.addStream(Stream<List<int>>.value(bytes));
+    await destination.close();
+    return bytes.length;
+  }
 }

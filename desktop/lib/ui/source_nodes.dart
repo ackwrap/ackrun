@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ackwrap_ui/ackwrap_ui.dart';
 import 'package:flutter/material.dart';
@@ -596,8 +597,9 @@ class _SourceNodesState extends State<SourceNodes> {
     );
     if (SystemVpnScope.maybeOf(context) != null) {
       return _MobileNodeTable(
-        key: ValueKey(('mobile-node-table', _listRevision, _offset)),
+        key: ValueKey(('mobile-node-table', _listRevision)),
         items: items,
+        offset: _offset,
         selected: _selected,
         testing: _testing,
         pageSelection: _pageSelection,

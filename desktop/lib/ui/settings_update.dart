@@ -54,23 +54,28 @@ class _AppUpdatePaneState extends State<_AppUpdatePane> {
   final _preferences = GlobalKey();
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final status = _UpdateStatusCard(key: _status, api: widget.api);
-      final preferences = _UpdatePreferences(
-        key: _preferences,
-        api: widget.api,
-      );
-      final pair =
-          MediaQuery.sizeOf(context).width >= 1024 &&
-          constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(696);
-      return pair
-          ? _SettingsPair(first: status, second: preferences)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
-              children: [status, preferences],
-            );
-    },
-  );
+  Widget build(BuildContext context) {
+    final status = _UpdateStatusCard(key: _status, api: widget.api);
+    if (SystemVpnScope.maybeOf(context) != null) {
+      return status;
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final preferences = _UpdatePreferences(
+          key: _preferences,
+          api: widget.api,
+        );
+        final pair =
+            MediaQuery.sizeOf(context).width >= 1024 &&
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(696);
+        return pair
+            ? _SettingsPair(first: status, second: preferences)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 16,
+                children: [status, preferences],
+              );
+      },
+    );
+  }
 }

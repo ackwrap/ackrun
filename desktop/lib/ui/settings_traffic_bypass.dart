@@ -72,8 +72,7 @@ class _TrafficBypassPaneState extends State<_TrafficBypassPane> {
 
   Future<void> _add() async {
     if (!_canEdit || _dialogs.isOpen) return;
-    final mobile =
-        context.getInheritedWidgetOfExactType<SystemVpnScope>() != null;
+    final mobile = SystemVpnScope.maybeOf(context) != null;
     final row = await _dialogs.show<TrafficBypassRule>(
       context,
       (_) => _BypassEditor(existing: _draft, mobile: mobile),
@@ -285,10 +284,11 @@ class _BypassHeading extends StatelessWidget {
               strings.specifiesWhichTrafficBypassesTransparencyAgent,
               style: caption,
             ),
-            Text(
-              strings.interfaceExclusionAlsoBypassesIpCidr,
-              style: caption.copyWith(height: 20 / 12),
-            ),
+            if (SystemVpnScope.maybeOf(context) == null)
+              Text(
+                strings.interfaceExclusionAlsoBypassesIpCidr,
+                style: caption.copyWith(height: 20 / 12),
+              ),
             _SettingsLink(
               strings.viewNetworkAndFirewall,
               onPressed: onOpenNetwork,
@@ -334,7 +334,8 @@ class _BypassEditorState extends State<_BypassEditor> {
     final mobile = widget.mobile || SystemVpnScope.maybeOf(context) != null;
     if ((!_initialized || mobile) &&
         mobile &&
-        _kind == TrafficBypassKind.process) {
+        (_kind == TrafficBypassKind.process ||
+            _kind == TrafficBypassKind.networkInterface)) {
       _kind = TrafficBypassKind.domain;
     }
     _initialized = true;
@@ -394,7 +395,9 @@ class _BypassEditorState extends State<_BypassEditor> {
                 value: _kind,
                 items: [
                   for (final kind in TrafficBypassKind.values)
-                    if (!mobile || kind != TrafficBypassKind.process)
+                    if (!mobile ||
+                        (kind != TrafficBypassKind.process &&
+                            kind != TrafficBypassKind.networkInterface))
                       DropdownMenuItem(value: kind, child: Text(kind.label)),
                 ],
                 onChanged: (kind) {

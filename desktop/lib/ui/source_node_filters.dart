@@ -52,21 +52,20 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
       'available': strings.available2,
       'unavailable': strings.notAvailable5,
     });
+    final enabled = _field(SourceNodeFilter.enabled, strings.enableStatus, {
+      'true': strings.enabled,
+      'false': strings.disabledStatus,
+    });
+    final preferred = _field(
+      SourceNodeFilter.preferred,
+      strings.preferredStatus,
+      {'true': strings.preferred, 'false': strings.nonPreferred},
+    );
     final toggles = Row(
       spacing: 8,
       children: [
-        Expanded(
-          child: _field(SourceNodeFilter.enabled, strings.enableStatus, {
-            'true': strings.enabled,
-            'false': strings.disabledStatus,
-          }),
-        ),
-        Expanded(
-          child: _field(SourceNodeFilter.preferred, strings.preferredStatus, {
-            'true': strings.preferred,
-            'false': strings.nonPreferred,
-          }),
-        ),
+        Expanded(child: enabled),
+        Expanded(child: preferred),
       ],
     );
     if (SystemVpnScope.maybeOf(context) != null) {
@@ -134,7 +133,13 @@ class _SourceNodeFiltersState extends State<SourceNodeFilters> {
                   minColumnWidth: 120,
                   columnGap: 8,
                   rowGap: 8,
-                  children: [subscription, protocol, status, toggles],
+                  children: [
+                    subscription,
+                    protocol,
+                    status,
+                    enabled,
+                    preferred,
+                  ],
                 ),
               ),
             ),

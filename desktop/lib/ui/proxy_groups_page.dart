@@ -62,6 +62,7 @@ Future<void> showDesktopProxyWorkbenchDialog(
         );
         return AckwrapDialog(
           size: AckwrapDialogSize.wide,
+          autoFocusInput: false,
           title: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 8,

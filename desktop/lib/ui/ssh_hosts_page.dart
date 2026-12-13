@@ -345,7 +345,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
     await _dialogs.show<void>(
       context,
       (context) => PopScope<void>(
-        canPop: false, // Escape belongs to the PTY.
+        // Desktop Escape belongs to the PTY; Android system back closes quick Shell.
+        canPop: SystemVpnScope.maybeOf(context) != null,
         child: Dialog(
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 16,
