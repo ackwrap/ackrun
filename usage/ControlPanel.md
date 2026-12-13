@@ -20,7 +20,7 @@ The Dashboard consolidates core lifecycle controls, proxy and inbound mode switc
 | --- | --- |
 | **Service uptime** | Elapsed uptime of the Ackwrap management service. |
 | **Core uptime** | Elapsed uptime of the embedded `sing-box` core (`Stopped` when inactive). |
-| **Day / Night toggle** | Switches between dark and light themes (persisted in `localStorage` on WebUI, or system/user preference on Desktop). |
+| **Theme** | The WebUI header shows the current theme. Choose Light or Night from the dropdown. The browser saves your choice in `localStorage`. Desktop supports system or manual selection. |
 | **Status pill (`Connected` / `Connecting`)** | WebSocket stream status; displays background `config.reconcile` failure notifications when applicable. |
 
 ---

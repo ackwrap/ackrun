@@ -1634,6 +1634,7 @@ const english: Record<string, string> = {
   "留空自动生成，或输入至少 32 位 Token":
     "Leave empty for automatic generation, or enter at least 32 bits Token",
   登录用户和会话数: "Login users and sessions",
+  主题: "Theme",
   白天: "Light",
   "百度 DNS UDP": "100 DNS UDP",
   百度搜索: "Baidu Search",

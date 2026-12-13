@@ -10,6 +10,7 @@ import {
 } from "vue";
 import {
   Clock3,
+  ChevronDown,
   Cpu,
   LayoutDashboard,
   ListChecks,
@@ -36,13 +37,18 @@ import {
 } from "@/services/mobileBridge";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 
-type Theme = "dark" | "light";
+const themes = [
+  { id: "dark", label: "夜间", icon: Moon, scheme: "dark", color: "#101113" },
+  { id: "light", label: "白天", icon: Sun, scheme: "light", color: "#F7F1E4" },
+] as const;
 const collapsed = ref(false);
 const mobileOpen = ref(false);
 let navigationTrigger: HTMLButtonElement | null = null;
 const pageScroll = ref<HTMLElement | null>(null);
-const theme = ref<Theme>(
-  (localStorage.getItem("ackwrap.theme") as Theme) || "dark",
+const savedTheme = localStorage.getItem("ackwrap.theme");
+const theme = ref(themes.find((item) => item.id === savedTheme)?.id ?? "dark");
+const currentTheme = computed(
+  () => themes.find((item) => item.id === theme.value) ?? themes[0],
 );
 const route = useRoute();
 const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
@@ -126,15 +132,15 @@ const coreRuntimeDuration = computed(() =>
 );
 
 watch(
-  theme,
+  currentTheme,
   (value) => {
-    document.documentElement.dataset.theme = value;
-    localStorage.setItem("ackwrap.theme", value);
+    document.documentElement.dataset.theme = value.id;
+    localStorage.setItem("ackwrap.theme", value.id);
     const meta = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]',
     );
-    if (meta) meta.content = value === "light" ? "#F7F1E4" : "#101113";
-    syncNativeShellTheme(value);
+    if (meta) meta.content = value.color;
+    syncNativeShellTheme(value.scheme);
   },
   { immediate: true },
 );
@@ -288,23 +294,27 @@ onBeforeUnmount(() => {
               coreRuntimeDuration
             }}</span>
           </div>
-          <button
-            type="button"
-            class="aw-theme-toggle focus-ring inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--button-secondary-bg)] px-3 text-xs"
-            :aria-label="
-              theme === 'dark' ? translate('白天') : translate('夜间')
-            "
-            :title="theme === 'dark' ? translate('白天') : translate('夜间')"
-            @click="theme = theme === 'dark' ? 'light' : 'dark'"
+          <div
+            class="aw-theme-picker inline-flex h-9 shrink-0 items-center gap-1 text-xs has-[:focus-visible]:outline"
           >
-            <Sun v-if="theme === 'dark'" :size="15" aria-hidden="true" /><Moon
-              v-else
-              :size="15"
+            <component :is="currentTheme.icon" :size="15" aria-hidden="true" />
+            <span
+              class="hidden max-w-24 truncate lg:inline"
               aria-hidden="true"
-            /><span class="aw-theme-toggle-label">{{
-              theme === "dark" ? translate("白天") : translate("夜间")
-            }}</span>
-          </button>
+              >{{ translate(currentTheme.label) }}</span
+            >
+            <ChevronDown :size="12" aria-hidden="true" />
+            <select
+              v-model="theme"
+              class="absolute inset-0 size-full cursor-pointer opacity-0"
+              :aria-label="translate('主题')"
+              :title="translate('主题')"
+            >
+              <option v-for="item in themes" :key="item.id" :value="item.id">
+                {{ translate(item.label) }}
+              </option>
+            </select>
+          </div>
           <div id="control-header-actions" class="aw-header-actions" />
           <button
             v-if="nativeVpn.isNative"
