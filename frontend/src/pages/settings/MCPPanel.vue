@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, ref, useId } from "vue";
 import { Copy, Eye, EyeOff, Plug, RefreshCw, Sparkles } from "lucide-vue-next";
@@ -487,6 +488,7 @@ onMounted(load);
             >
               {{ item.id === "generic" ? translate(item.label) : item.label }}
             </button>
+            <GlassSelection :active="activeClient" />
           </div>
 
           <div class="mcp-client-panels">

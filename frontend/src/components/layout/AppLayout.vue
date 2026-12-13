@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import {
   computed,
@@ -68,6 +69,10 @@ const mobileTabs = [
   { label: translate("规则"), icon: ListChecks, path: "/rules" },
   { label: translate("设置"), icon: Settings, path: "/settings" },
 ] as const;
+const dockLabels = [
+  ...mobileTabs,
+  { label: translate("更多"), icon: MoreHorizontal },
+];
 const moreTabActive = computed(
   () => !mobileTabs.some((tab) => tab.path === activePath.value),
 );
@@ -251,7 +256,7 @@ onBeforeUnmount(() => {
       :inert="mobileOpen"
     >
       <header
-        class="aw-topbar flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
+        class="aw-topbar relative z-30 flex h-[62px] shrink-0 items-center justify-between border-b border-[var(--border-light)] bg-[var(--header-bg)] px-5 backdrop-blur-xl"
       >
         <button
           type="button"
@@ -423,7 +428,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <nav
-        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 lg:hidden"
+        class="aw-mobile-tabbar grid shrink-0 grid-cols-5 gap-1 sm:hidden"
         :aria-label="translate('主导航')"
       >
         <RouterLink
@@ -448,6 +453,18 @@ onBeforeUnmount(() => {
           <MoreHorizontal :size="18" aria-hidden="true" />
           <span class="max-w-full truncate">{{ translate("更多") }}</span>
         </button>
+        <GlassSelection :active="mobileOpen ? 'more' : activePath">
+          <template v-if="theme === 'glass'" #ink>
+            <span
+              v-for="tab in dockLabels"
+              :key="tab.label"
+              class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1 text-[11px] leading-tight"
+            >
+              <component :is="tab.icon" :size="18" />
+              <span class="max-w-full truncate">{{ tab.label }}</span>
+            </span>
+          </template>
+        </GlassSelection>
       </nav>
     </main>
   </div>

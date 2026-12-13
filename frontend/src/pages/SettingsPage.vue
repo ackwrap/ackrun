@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -97,7 +98,7 @@ const input =
     <PageHeader :title="translate('设置')" />
     <nav
       ref="settingsNav"
-      class="aw-scroll-rail -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+      class="aw-settings-tabs aw-scroll-rail -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
       :aria-label="translate('设置分类')"
     >
       <RouterLink
@@ -117,6 +118,7 @@ const input =
           {{ link.label }}
         </a>
       </RouterLink>
+      <GlassSelection :active="activeTab" />
     </nav>
 
     <div

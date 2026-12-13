@@ -248,9 +248,9 @@ class _LogSourceTabsState extends State<_LogSourceTabs> {
           label: strings.logSource,
           container: true,
           explicitChildNodes: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
+          child: AckwrapTabStrip(
+            selected: widget.source.index,
+            wrap: false,
             children: [
               for (final source in LogSource.values)
                 MergeSemantics(

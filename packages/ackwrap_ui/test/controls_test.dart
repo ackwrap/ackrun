@@ -4,6 +4,62 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'glass thumb retargets in flight and snaps with motion disabled',
+    (tester) async {
+      final theme = ackwrapTheme(Brightness.light, glass: true);
+      Future<void> select(int selected, {bool still = false}) =>
+          tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: MediaQuery(
+                data: MediaQueryData(disableAnimations: still),
+                child: Center(
+                  child: SizedBox(
+                    width: 300,
+                    height: 44,
+                    child: AckwrapLiquidIndicator(selected: selected, count: 3),
+                  ),
+                ),
+              ),
+            ),
+          );
+      final thumb = find.byKey(const ValueKey('glass-indicator'));
+      await select(0);
+      final start = tester.getRect(thumb);
+      await select(2);
+      await tester.pump(const Duration(milliseconds: 120));
+      final mid = tester.getRect(thumb);
+      expect(mid.width, greaterThan(start.width));
+      await select(0);
+      expect(tester.getRect(thumb), mid);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(thumb), start);
+      await select(2, still: true);
+      expect(tester.getRect(thumb), start.shift(const Offset(200, 0)));
+    },
+  );
+
+  testWidgets(
+    'glass card uses one scoped blur and no filter in high contrast',
+    (tester) async {
+      for (final contrast in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ackwrapTheme(Brightness.dark, glass: true),
+            home: MediaQuery(
+              data: MediaQueryData(highContrast: contrast),
+              child: const AckwrapCard(child: Text('Card')),
+            ),
+          ),
+        );
+        final blur = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
+        expect(blur.enabled, !contrast);
+        expect(find.text('Card'), findsOneWidget);
+      }
+    },
+  );
+
   testWidgets('glass navigation respects high contrast in both palettes', (
     tester,
   ) async {

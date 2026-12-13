@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import {
   computed,
@@ -576,6 +577,7 @@ onBeforeUnmount(() => {
           >
             <component :is="item.icon" :size="14" />{{ item.label }}
           </button>
+          <GlassSelection :active="tab" />
         </div>
         <div
           class="flex max-w-full flex-wrap items-center justify-end gap-2 whitespace-nowrap max-sm:[&>button]:!px-2"

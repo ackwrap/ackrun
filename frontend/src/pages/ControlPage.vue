@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -583,6 +584,9 @@ onBeforeUnmount(() => {
                 @change="changeMode(group.key, value, $event)"
               />{{ label }}
             </label>
+            <GlassSelection
+              :active="group.key === 'proxy' ? proxyMode : inboundMode"
+            />
           </div>
         </fieldset>
       </div>

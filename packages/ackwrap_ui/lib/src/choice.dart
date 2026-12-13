@@ -37,8 +37,13 @@ class AckwrapChoice extends StatelessWidget {
         t.mobile && tab && icon != null && minimumWidth == 96
         ? 0.0
         : minimumWidth;
+    final onTrack =
+        tab &&
+        context.dependOnInheritedWidgetOfExactType<_LiquidTabRow>() != null;
     final lightTab = tab && !t.dark;
-    final (fill, ink) = selected
+    final (fill, ink) = onTrack
+        ? (Colors.transparent, selected ? t.accent : t.secondary)
+        : selected
         ? lightTab
               ? (
                   Color.alphaBlend(t.accentWash, selectionSurface ?? t.card),
@@ -92,7 +97,10 @@ class AckwrapChoice extends StatelessWidget {
                     : ink,
               ),
               backgroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.hovered) && !selected
+                (states) =>
+                    !onTrack &&
+                        states.contains(WidgetState.hovered) &&
+                        !selected
                     ? Color.alphaBlend(t.accentWash, t.buttonFill)
                     : fill,
               ),
@@ -100,7 +108,7 @@ class AckwrapChoice extends StatelessWidget {
                 (states) => BorderSide(
                   color: states.contains(WidgetState.focused)
                       ? t.accent
-                      : selected || (tab && icon != null)
+                      : onTrack || selected || (tab && icon != null)
                       ? Colors.transparent
                       : t.border,
                 ),
@@ -119,6 +127,72 @@ class AckwrapChoice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Preserve the existing wrapping layout outside the glass theme.
+class AckwrapTabStrip extends StatelessWidget {
+  const AckwrapTabStrip({
+    super.key,
+    required this.children,
+    required this.selected,
+    this.indicatorKey,
+    this.wrap = true,
+  });
+
+  final List<Widget> children;
+  final int selected;
+  final Key? indicatorKey;
+  final bool wrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    if (!t.glass || selected < 0) {
+      return wrap
+          ? Wrap(spacing: 6, runSpacing: 6, children: children)
+          : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: children);
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.text.withValues(alpha: t.dark ? .12 : .075),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: AckwrapLiquidIndicator(
+                  key: indicatorKey,
+                  selected: selected,
+                  count: children.length,
+                ),
+              ),
+              _LiquidTabRow(
+                child: IntrinsicWidth(
+                  child: Row(
+                    children: [
+                      for (final child in children) Expanded(child: child),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidTabRow extends InheritedWidget {
+  const _LiquidTabRow({required super.child});
+
+  @override
+  bool updateShouldNotify(_LiquidTabRow oldWidget) => false;
 }
 
 /// Equal-width choices above a single movable thumb.
@@ -150,7 +224,7 @@ class AckwrapSegmentedTrack extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.inset,
         borderRadius: BorderRadius.circular(
-          outlinedPill ? 99 : t.radiusModeTrack,
+          outlinedPill || t.glass ? 99 : t.radiusModeTrack,
         ),
         border: outlinedPill ? Border.all(color: t.cardBorder) : null,
       ),
@@ -158,7 +232,14 @@ class AckwrapSegmentedTrack extends StatelessWidget {
         padding: EdgeInsets.all(t.mobile ? 2.5 : 3),
         child: Stack(
           children: [
-            if (selected >= 0)
+            if (selected >= 0 && t.glass)
+              Positioned.fill(
+                child: AckwrapLiquidIndicator(
+                  selected: selected,
+                  count: children.length,
+                ),
+              )
+            else if (selected >= 0)
               Positioned.fill(
                 child: IgnorePointer(
                   child: ClipRect(

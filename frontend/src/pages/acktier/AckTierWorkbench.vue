@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, useId, watch } from "vue";
 import { AckTierClient, messages } from "@acktier-openwrt/client.js";
 import type { AckTierBridge } from "@acktier-openwrt/client.js";
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLanguage, translate } from "@/services/i18n";
 import { advancedApi } from "@/services/advancedApi";
 import type {
@@ -53,6 +54,9 @@ const configActionsEl = ref<HTMLElement | null>(null);
 const pairingHelpId = useId();
 const topbarInnerEl = ref<HTMLElement | null>(null);
 const topbarHostEl = ref<HTMLElement | null>(null);
+const meshTabs = computed(() =>
+  topbarInnerEl.value?.querySelector<HTMLElement>('.main-nav[role="tablist"]'),
+);
 let enrollmentResetCount = 0;
 let centerRequestSeq = 0;
 
@@ -290,6 +294,9 @@ onMounted(() => {
         />
       </template>
     </AckTierClient>
+    <Teleport v-if="meshTabs" :to="meshTabs">
+      <GlassSelection />
+    </Teleport>
     <Teleport v-if="configActionsEl" :to="configActionsEl">
       <div class="aw-acktier-pairing-help">
         <button

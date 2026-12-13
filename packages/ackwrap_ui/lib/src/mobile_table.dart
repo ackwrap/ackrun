@@ -239,7 +239,10 @@ class _AckwrapMobileTableState extends State<AckwrapMobileTable> {
               line,
               if (expandedContent != null) ...[
                 Divider(height: 1, color: t.line),
-                ColoredBox(color: t.inset, child: expandedContent),
+                ColoredBox(
+                  color: t.panelInset(context),
+                  child: expandedContent,
+                ),
               ],
             ],
           );
@@ -253,7 +256,7 @@ class _AckwrapMobileTableState extends State<AckwrapMobileTable> {
         }
 
         final header = ColoredBox(
-          color: t.inset,
+          color: t.panelInset(context, strong: true),
           child: DefaultTextStyle.merge(
             style: headStyle,
             child: buildRowLine(

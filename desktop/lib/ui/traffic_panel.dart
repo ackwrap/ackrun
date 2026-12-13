@@ -355,12 +355,17 @@ class _RateTile extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              t.dark
-                  ? Color.alphaBlend(t.accent.withValues(alpha: .07), t.inset)
-                  : t.inset,
-              t.dark || t.glass ? t.inset : const Color(0xfffbf8ee),
-            ],
+            colors: t.glass
+                ? [t.panelInset(context, strong: true), t.panelInset(context)]
+                : [
+                    t.dark
+                        ? Color.alphaBlend(
+                            t.accent.withValues(alpha: .07),
+                            t.inset,
+                          )
+                        : t.inset,
+                    t.dark ? t.inset : const Color(0xfffbf8ee),
+                  ],
           ),
         ),
         child: Stack(
@@ -532,12 +537,17 @@ class _CountTileState extends State<_CountTile> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              t.dark
-                  ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
-                  : t.inset,
-              t.dark || t.glass ? t.inset : const Color(0xfffbf8ee),
-            ],
+            colors: t.glass
+                ? [t.panelInset(context, strong: true), t.panelInset(context)]
+                : [
+                    t.dark
+                        ? Color.alphaBlend(
+                            t.accent.withValues(alpha: .06),
+                            t.inset,
+                          )
+                        : t.inset,
+                    t.dark ? t.inset : const Color(0xfffbf8ee),
+                  ],
           ),
         ),
         child: widget.inline

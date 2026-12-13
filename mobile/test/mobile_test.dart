@@ -839,6 +839,91 @@ void main() {
     },
   );
 
+  testWidgets('glass slides and stretches between mobile and node tabs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(380, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    initializeDesktopLanguage([const Locale('zh')]);
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    final api = _Api()..populateTables = true;
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-glass')));
+    await tester.pumpAndSettle();
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    final indicators = find.byKey(const ValueKey('glass-indicator'));
+    Rect bottom() => tester.getRect(indicators.last);
+    Rect header() => tester.getRect(indicators.first);
+    expect(find.byKey(const ValueKey('glass-dock-ink')), findsOneWidget);
+    final origin = bottom();
+    await tester.tap(find.byKey(const ValueKey('mobile-tab-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final moving = bottom();
+    expect(moving.width, greaterThan(origin.width * 1.2));
+    expect(moving.height, greaterThan(origin.height));
+    expect(moving.center.dx, greaterThan(origin.center.dx));
+    await tester.pump(const Duration(milliseconds: 440));
+    await tester.pump();
+    expect(bottom().center.dx, greaterThan(moving.center.dx));
+    expect(bottom().width, closeTo(origin.width, .1));
+    expect(bottom().height, closeTo(origin.height, .1));
+
+    for (final label in [strings.groupNodes, strings.nodeList]) {
+      final from = header();
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(header().width, greaterThan(from.width * 1.2));
+      await tester.pump(const Duration(milliseconds: 440));
+      await tester.pump();
+      expect(header().width, closeTo(from.width, .1));
+      expect(
+        header().center.dx,
+        closeTo(
+          tester.getCenter(find.widgetWithText(AckwrapChoice, label)).dx,
+          .1,
+        ),
+      );
+    }
+    Offset tab(int index) =>
+        tester.getCenter(find.byKey(ValueKey('mobile-tab-$index')));
+    final cancel = await tester.startGesture(tab(1));
+    await cancel.moveTo(tab(2));
+    await tester.pump();
+    await cancel.moveTo(tab(3));
+    await tester.pump();
+    expect(bottom().center.dx, closeTo(tab(3).dx, 1));
+    expect(find.byKey(const ValueKey('node-list-card')), findsOneWidget);
+    await cancel.cancel();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 480));
+    expect(bottom().center.dx, closeTo(tab(1).dx, 1));
+    final swipe = await tester.startGesture(tab(1));
+    await swipe.moveTo(tab(2));
+    await tester.pump();
+    await swipe.moveTo(tab(3));
+    await tester.pump();
+    await swipe.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 480));
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(bottom().center.dx, closeTo(tab(3).dx, 1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'early in-session theme, language and motion changes win over delayed filesDir load and persist',
     (tester) async {

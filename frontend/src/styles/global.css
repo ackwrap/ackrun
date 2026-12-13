@@ -625,12 +625,12 @@ button:disabled {
   border-color: var(--border-light) !important;
 }
 
-:root[data-theme="light"] .aw-data-table-wrap {
+:root[data-theme="light"]:not([data-glass]) .aw-data-table-wrap {
   background-color: var(--bg-surface) !important;
   border-color: var(--border-light) !important;
 }
 
-:root[data-theme="light"] .aw-data-table thead {
+:root[data-theme="light"]:not([data-glass]) .aw-data-table thead {
   background-color: var(--bg-inset) !important;
   color: var(--text-secondary) !important;
   box-shadow: none !important;

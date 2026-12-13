@@ -191,8 +191,7 @@ class _ProbeCardState extends State<_ProbeCard> {
   Widget _buildCard(BuildContext context, {double scale = 1}) {
     final addresses = widget.addresses;
     final mobile = SystemVpnScope.maybeOf(context) != null;
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -402,11 +401,14 @@ class _ProbeCardState extends State<_ProbeCard> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            t.inset,
+            t.panelInset(context),
             t.dark || t.glass
-                ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
+                ? Color.alphaBlend(
+                    t.accent.withValues(alpha: .06),
+                    t.panelInset(context),
+                  )
                 : const Color(0xfffbf6e7),
-            t.rowHover,
+            t.glass ? t.panelInset(context, strong: true) : t.rowHover,
           ],
         ),
       ),

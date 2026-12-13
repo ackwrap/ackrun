@@ -17,7 +17,11 @@ export default defineConfig({
   },
   server: {
     fs: {
-      allow: [searchForWorkspaceRoot(__dirname), path.resolve(__dirname, '../acktier')],
+      allow: [
+        searchForWorkspaceRoot(__dirname),
+        path.resolve(__dirname, '../acktier'),
+        path.resolve(__dirname, '../packages/ackwrap_ui/assets/flags'),
+      ],
     },
     port: 5173,
     proxy: {

@@ -623,9 +623,10 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                   label: strings.ackTierPage,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: Row(
+                    child: AckwrapTabStrip(
                       key: const ValueKey('acktier-tabs'),
-                      spacing: 6,
+                      selected: visibleTabs.indexOf(_tab),
+                      wrap: false,
                       children: [
                         for (final tab in visibleTabs)
                           AckwrapChoice(
@@ -647,10 +648,10 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
                     container: true,
                     explicitChildNodes: true,
                     label: strings.ackTierPage,
-                    child: Wrap(
+                    child: AckwrapTabStrip(
                       key: const ValueKey('acktier-tabs'),
-                      spacing: 6,
-                      runSpacing: 6,
+                      selected: visibleTabs.indexOf(_tab),
+                      wrap: true,
                       children: [
                         for (final tab in visibleTabs)
                           AckwrapChoice(

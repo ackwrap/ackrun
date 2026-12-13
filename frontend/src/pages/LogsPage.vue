@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -356,6 +357,7 @@ onMounted(() => void loadLogs());
           >
             {{ logSources[tab].label }}
           </button>
+          <GlassSelection :active="activeTab" />
         </div>
         <div
           class="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2"

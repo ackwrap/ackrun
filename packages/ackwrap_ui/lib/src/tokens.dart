@@ -64,7 +64,7 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   double get radiusLarge => dark ? 20 : 14;
   double get radiusDialog => dark ? 32 : 14;
   double get radiusCard => glass
-      ? 22
+      ? 27
       : dark
       ? 16
       : 14;
@@ -74,19 +74,19 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   double get radiusModeTrack => radiusMedium;
 
   Color get amber =>
-      glass ? _color(0xff8acbff, 0xff0054b5) : _color(0xffff8c38, 0xffcb861c);
+      glass ? _color(0xff88c4ff, 0xff005cc5) : _color(0xffff8c38, 0xffcb861c);
   Color get amberSoft =>
-      glass ? _color(0xff193e67, 0xffd9ebff) : _color(0x24ff8c38, 0xfffbe5ac);
+      glass ? _color(0xff203952, 0xffe0edfe) : _color(0x24ff8c38, 0xfffbe5ac);
   Color get download => _color(0xff55adff, 0xff4584bb);
   Color get accent =>
-      glass ? _color(0xff8acbff, 0xff0054b5) : _color(0xffff8c38, 0xff8c602f);
+      glass ? _color(0xffa6d5ff, 0xff005cc5) : _color(0xffff8c38, 0xff8c602f);
   Color get accentHover =>
       glass ? _color(0xffb7e2ff, 0xff004795) : _color(0xffffa45e, 0xff654426);
   Color get accentWash => amberSoft;
   Color get accentBorder =>
-      glass ? _color(0xff4773ab, 0xff9abce2) : _color(0x61ff8c38, 0x4d995120);
+      glass ? _color(0xff4773ab, 0xffa8c3e5) : _color(0x61ff8c38, 0x4d995120);
   Color get buttonPrimary =>
-      glass ? _color(0xff8acbff, 0xff0061d2) : _color(0xffff913f, 0xffe9a46d);
+      glass ? _color(0xff88c4ff, 0xff0064d6) : _color(0xffff913f, 0xffe9a46d);
   Color get buttonPrimaryHover =>
       glass ? _color(0xffa3d9ff, 0xff0053b5) : _color(0xffffa45e, 0xffe29a5f);
   Color get buttonPrimaryPressed =>
@@ -94,9 +94,9 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get buttonText =>
       glass ? _color(0xff071c35, 0xffffffff) : _color(0xff24170d, 0xff211e18);
   Color get buttonFill =>
-      glass ? _color(0xff202f48, 0xffebf1f9) : _color(0xff242527, 0xfff2ecd9);
+      glass ? _color(0xff202b3d, 0xffeff1f4) : _color(0xff242527, 0xfff2ecd9);
   Color get buttonHover =>
-      glass ? _color(0xff304464, 0xffdce8f8) : _color(0xff303134, 0xfff1e1ce);
+      glass ? _color(0xff374760, 0xffe3e8ef) : _color(0xff303134, 0xfff1e1ce);
   Color get dangerText => _color(0xff281215, 0xffffffff);
   Color get success =>
       glass ? _color(0xff70e7b2, 0xff076644) : _color(0xffa1e88d, 0xff346337);
@@ -119,52 +119,59 @@ class AckwrapTokens extends ThemeExtension<AckwrapTokens> {
   Color get latencyBadIndicator => _color(0xffff5766, 0xffe83245);
 
   Color get base =>
-      glass ? _color(0xff0a1428, 0xffeaf2ff) : _color(0xff101113, 0xfff7f1e4);
+      glass ? _color(0xff101a2b, 0xffeef0f3) : _color(0xff101113, 0xfff7f1e4);
   Color get card =>
-      glass ? _color(0xff152239, 0xfffbfdff) : _color(0xff191a1c, 0xfffffefb);
+      glass ? _color(0xff2a3546, 0xffffffff) : _color(0xff191a1c, 0xfffffefb);
   Color get inset =>
-      glass ? _color(0xff202f48, 0xffebf1f9) : _color(0xff232426, 0xfff2ecd9);
+      glass ? _color(0xff202b3d, 0xffeff1f4) : _color(0xff232426, 0xfff2ecd9);
+  // Tables and metrics can reuse the blur already painted by their card.
+  // Keep pinned cells opaque when other columns scroll underneath.
+  Color panelInset(BuildContext context, {bool strong = false}) {
+    if (!glass || MediaQuery.highContrastOf(context)) return inset;
+    return _color(0xff112137, 0xfff8fcff).withValues(alpha: strong ? .42 : .24);
+  }
+
   Color get elevated =>
-      glass ? _color(0xff1a2941, 0xfff8fbff) : _color(0xff202123, 0xfffffefb);
+      glass ? _color(0xff2b384d, 0xfff9fafb) : _color(0xff202123, 0xfffffefb);
   Color get sidebar =>
-      glass ? _color(0xff112039, 0xffeef5ff) : _color(0xff111214, 0xfff4eedb);
+      glass ? _color(0xff162338, 0xfff3f5f7) : _color(0xff111214, 0xfff4eedb);
   Color get sidebarHover =>
-      glass ? _color(0xff263b59, 0xffe0edff) : _color(0xff202123, 0xfff2ecd9);
+      glass ? _color(0xff33435a, 0xffe8edf3) : _color(0xff202123, 0xfff2ecd9);
   Color get sidebarActive =>
-      glass ? _color(0xff193e67, 0xffd9ebff) : _color(0xff422f23, 0xfffbe7b9);
+      glass ? _color(0xff203952, 0xffe0edfe) : _color(0xff422f23, 0xfffbe7b9);
   Color get sidebarActiveBorder =>
-      glass ? _color(0xff466997, 0xffffffff) : _color(0xff56616c, 0xffe7c995);
+      glass ? _color(0xff485b70, 0xffffffff) : _color(0xff56616c, 0xffe7c995);
   Color get sidebarText =>
-      glass ? _color(0xfff2f7ff, 0xff101f36) : _color(0xffdddddf, 0xff4b4033);
+      glass ? _color(0xfff7faff, 0xff191c21) : _color(0xffdddddf, 0xff4b4033);
   Color get sidebarActiveText => glass ? accent : text;
   Color get rowHover =>
-      glass ? _color(0xff263b59, 0xffe0edff) : _color(0xff2b2c2f, 0xfffaf3e0);
+      glass ? _color(0xff33435a, 0xffe8edf3) : _color(0xff2b2c2f, 0xfffaf3e0);
   Color get overlay => _color(0xad000000, 0x3d483122);
   Color get text =>
-      glass ? _color(0xfff2f7ff, 0xff101f36) : _color(0xfff5f5f6, 0xff211e18);
+      glass ? _color(0xfff7faff, 0xff191c21) : _color(0xfff5f5f6, 0xff211e18);
   Color get secondary =>
-      glass ? _color(0xffd0ddf2, 0xff354867) : _color(0xffceced1, 0xff4b4033);
+      glass ? _color(0xffd8e1f0, 0xff404650) : _color(0xffceced1, 0xff4b4033);
   Color get tertiary =>
-      glass ? _color(0xffacbfd9, 0xff50627b) : _color(0xff9b9ca1, 0xff6a5845);
+      glass ? _color(0xffb9c7db, 0xff565f6d) : _color(0xff9b9ca1, 0xff6a5845);
   Color get disabled =>
-      glass ? _color(0xff8395ae, 0xff708198) : _color(0xff6d6e73, 0xff9e8c76);
+      glass ? _color(0xff94a2b8, 0xff737984) : _color(0xff6d6e73, 0xff9e8c76);
   Color get border =>
-      glass ? _color(0xff354969, 0xffd2dfef) : _color(0x17ffffff, 0xffded0b6);
+      glass ? _color(0xff435169, 0xffd9dde3) : _color(0x17ffffff, 0xffded0b6);
   Color get line =>
-      glass ? _color(0xff2b405c, 0xffe0e9f6) : _color(0x0effffff, 0xffece4d6);
+      glass ? _color(0xff39475c, 0xffe6e8ec) : _color(0x0effffff, 0xffece4d6);
   Color get sidebarDivider => dark ? line : border;
   Color get cardBorder =>
-      glass ? _color(0xff2b405c, 0xffe0e9f6) : _color(0x17ffffff, 0xffcebca0);
+      glass ? _color(0xff39475c, 0xffe6e8ec) : _color(0x17ffffff, 0xffcebca0);
 
   Color get pageScrollThumb =>
-      glass ? _color(0xff617793, 0xff849bb9) : _color(0xff606061, 0xffa28a77);
+      glass ? _color(0xff696f79, 0xff9da4ae) : _color(0xff606061, 0xffa28a77);
   Color get insetScrollThumb =>
-      glass ? _color(0xff486384, 0xffaabfdc) : _color(0xff484748, 0xffdcc4ab);
+      glass ? _color(0xff595f69, 0xffb1b6bf) : _color(0xff484748, 0xffdcc4ab);
 
   List<BoxShadow> get cardShadows => glass
       ? [
           BoxShadow(
-            color: _color(0x59000413, 0x211b4181),
+            color: _color(0x59000413, 0x19152336),
             offset: const Offset(0, 3),
             blurRadius: 14,
           ),

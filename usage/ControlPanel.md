@@ -20,7 +20,7 @@ The Dashboard consolidates core lifecycle controls, proxy and inbound mode switc
 | --- | --- |
 | **Service uptime** | Elapsed uptime of the Ackwrap management service. |
 | **Core uptime** | Elapsed uptime of the embedded `sing-box` core (`Stopped` when inactive). |
-| **Theme** | Choose Light, Night or Liquid Glass in the header. Liquid Glass follows the system light/dark setting. Desktop also offers the standard system theme. Each client remembers its choice locally. |
+| **Theme** | Choose Light, Night or Liquid Glass in the header. Liquid Glass follows the system light/dark setting. On mobile, drag across the glass navigation bar and release to switch pages. Drag away from the bar and release to cancel. Desktop also offers the standard system theme. Each client remembers its choice locally. |
 | **Status pill (`Connected` / `Connecting`)** | WebSocket stream status; displays background `config.reconcile` failure notifications when applicable. |
 
 ---

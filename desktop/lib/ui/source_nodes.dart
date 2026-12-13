@@ -53,6 +53,8 @@ class _SourceNodesState extends State<SourceNodes> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   final _groupsScroll = ScrollController();
+  // Keep one moving indicator as the two independently scrolled headers swap.
+  final _activeIndicator = GlobalKey();
   final _listTabFocus = FocusNode();
   final _groupsTabFocus = FocusNode();
   final _selected = <String>{};
@@ -483,9 +485,9 @@ class _SourceNodesState extends State<SourceNodes> {
             spacing: 8,
             children: [
               Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                child: AckwrapTabStrip(
+                  selected: groups ? 1 : 0,
+                  indicatorKey: groups == _showGroups ? _activeIndicator : null,
                   children: [
                     AckwrapChoice(
                       label: strings.nodeList,
@@ -535,9 +537,8 @@ class _SourceNodesState extends State<SourceNodes> {
 
   Widget _buildListCard(BuildContext context) {
     final mobile = SystemVpnScope.maybeOf(context) != null;
-    return Card(
+    return AckwrapCard(
       key: const ValueKey('node-list-card'),
-      margin: EdgeInsets.zero,
       child: Padding(
         padding: EdgeInsets.all(mobile ? 11 : 21),
         child: Column(

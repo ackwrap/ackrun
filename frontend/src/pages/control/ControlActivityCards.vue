@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vSpotlight } from "@/directives/spotlight";
+import GlassSelection from "@/components/ui/GlassSelection.vue";
 import { displayLocale, translate } from "@/services/i18n";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -369,6 +371,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
     <section
+      v-spotlight
       class="aw-card aw-activity-card flex h-[340px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
       :aria-label="translate('连接记录')"
     >
@@ -404,6 +407,7 @@ onBeforeUnmount(() => {
                 tab.count
               }}</span>
             </button>
+            <GlassSelection :active="activeTab" />
           </div>
           <button
             id="control-tab-insights"

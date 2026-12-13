@@ -8,6 +8,14 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
+    final padding = EdgeInsets.all(
+      SystemVpnScope.maybeOf(context) != null ? 12 : 20,
+    );
+    if (t.glass) {
+      return AckwrapCard(
+        child: Padding(padding: padding, child: child),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: t.card,
@@ -16,9 +24,7 @@ class _SettingsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(t.radiusCard),
         boxShadow: t.cardShadows,
       ),
-      padding: EdgeInsets.all(
-        SystemVpnScope.maybeOf(context) != null ? 12 : 20,
-      ),
+      padding: padding,
       child: child,
     );
   }

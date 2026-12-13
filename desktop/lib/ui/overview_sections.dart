@@ -51,9 +51,8 @@ class _DashboardSectionsState extends State<_DashboardSections> {
         probe: widget.probe,
         routeEpoch: routeEpoch,
       );
-      final traffic = Card(
+      final traffic = AckwrapCard(
         key: _trafficKey,
-        margin: EdgeInsets.zero,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: mobile ? 156.0 : _dashboardPanelMinHeight,
@@ -112,8 +111,7 @@ class _DashboardSectionsState extends State<_DashboardSections> {
             children: [
               SizedBox(
                 width: listWidth,
-                child: Card(
-                  margin: EdgeInsets.zero,
+                child: AckwrapCard(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: mobile ? 180.0 : 320,

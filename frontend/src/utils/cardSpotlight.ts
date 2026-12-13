@@ -46,10 +46,12 @@ export function attachCardSpotlight(element: HTMLElement): () => void {
   }
 
   function move(event: PointerEvent) {
+    const touch =
+      event.pointerType === "touch" &&
+      element.ownerDocument.documentElement?.hasAttribute("data-glass");
     if (
-      event.pointerType !== "mouse" ||
-      !finePointer.matches ||
-      reducedMotion.matches
+      reducedMotion.matches ||
+      (!touch && (event.pointerType !== "mouse" || !finePointer.matches))
     ) {
       if (active) leave();
       return;
@@ -69,7 +71,12 @@ export function attachCardSpotlight(element: HTMLElement): () => void {
     if (frame === null) frame = view!.requestAnimationFrame(paint);
   }
 
+  function release(event: PointerEvent) {
+    if (event.pointerType === "touch") leave();
+  }
+
   element.classList.add("aw-spotlight");
+  element.addEventListener("pointerup", release);
   element.addEventListener("pointerenter", move, { passive: true });
   element.addEventListener("pointermove", move, { passive: true });
   element.addEventListener("pointerleave", leave);
@@ -80,6 +87,7 @@ export function attachCardSpotlight(element: HTMLElement): () => void {
 
   return () => {
     leave();
+    element.removeEventListener("pointerup", release);
     element.removeEventListener("pointerenter", move);
     element.removeEventListener("pointermove", move);
     element.removeEventListener("pointerleave", leave);

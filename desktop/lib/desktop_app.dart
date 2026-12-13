@@ -799,7 +799,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
   );
 }
 
-class _MobileBottomBar extends StatelessWidget {
+class _MobileBottomBar extends StatefulWidget {
   const _MobileBottomBar({
     required this.page,
     required this.drawerOpen,
@@ -813,7 +813,24 @@ class _MobileBottomBar extends StatelessWidget {
   final VoidCallback onOpenMore;
 
   @override
+  State<_MobileBottomBar> createState() => _MobileBottomBarState();
+}
+
+class _MobileBottomBarState extends State<_MobileBottomBar> {
+  double? _dragIndex;
+  bool _pressed = false;
+
+  void _reset() => setState(() {
+    _dragIndex = null;
+    _pressed = false;
+  });
+
+  @override
   Widget build(BuildContext context) {
+    final page = widget.page;
+    final drawerOpen = widget.drawerOpen;
+    final onSelect = widget.onSelect;
+    final onOpenMore = widget.onOpenMore;
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
     final zh = desktopLocale.languageCode == 'zh';
@@ -863,12 +880,100 @@ class _MobileBottomBar extends StatelessWidget {
             onTap: onOpenMore,
           ),
         ];
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final index = tabs.indexWhere((tab) => tab.selected);
+    final preview = _dragIndex?.round();
+    final highlighted = preview == null
+        ? index
+        : (rtl ? tabs.length - 1 - preview : preview);
+    final motion =
+        t.glass &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !MediaQuery.reduceMotionOf(context);
+    final row = Row(
+      children: [
+        for (final (i, tab) in tabs.indexed)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              child: Semantics(
+                key: tab.key,
+                button: true,
+                selected: tab.selected,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(t.glass ? 99 : 10),
+                  onTap: tab.onTap,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tab.selected && !t.glass
+                          ? t.accent.withValues(alpha: .13)
+                          : null,
+                      borderRadius: BorderRadius.circular(t.glass ? 99 : 10),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (motion)
+                            TweenAnimationBuilder<double>(
+                              key: ValueKey(i == highlighted),
+                              duration: const Duration(milliseconds: 350),
+                              tween: Tween(begin: 0, end: 1),
+                              builder: (context, value, icon) =>
+                                  Transform.scale(
+                                    scale: i != highlighted
+                                        ? 1
+                                        : _pressed
+                                        ? 1.14
+                                        : 1 + .18 * 4 * value * (1 - value),
+                                    child: icon,
+                                  ),
+                              child: Icon(tab.icon, size: 17),
+                            )
+                          else
+                            Icon(
+                              tab.icon,
+                              size: 17,
+                              color: tab.selected ? t.accent : t.sidebarText,
+                            ),
+                          const SizedBox(height: 2),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                tab.label,
+                                maxLines: 1,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tab.selected
+                                      ? t.accent
+                                      : t.sidebarText,
+                                  fontWeight: tab.selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
     return AckwrapGlass(
       fallback: t.sidebar,
       margin: EdgeInsets.fromLTRB(
-        10,
+        13,
         4,
-        10,
+        13,
         8 + MediaQuery.paddingOf(context).bottom,
       ),
       child: DecoratedBox(
@@ -882,73 +987,53 @@ class _MobileBottomBar extends StatelessWidget {
           bottom: !t.glass,
           child: SizedBox(
             height: t.glass ? 54 : 44,
-            child: Row(
-              children: [
-                for (final tab in tabs)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 3,
-                        vertical: 2,
-                      ),
-                      child: Semantics(
-                        key: tab.key,
-                        button: true,
-                        selected: tab.selected,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: tab.onTap,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tab.selected
-                                  ? t.accent.withValues(alpha: .13)
-                                  : null,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    tab.icon,
-                                    size: 17,
-                                    color: tab.selected
-                                        ? t.accent
-                                        : t.sidebarText,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        tab.label,
-                                        maxLines: 1,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: tab.selected
-                                                  ? t.accent
-                                                  : t.sidebarText,
-                                              fontWeight: tab.selected
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+            child: !t.glass
+                ? row
+                : LayoutBuilder(
+                    builder: (context, size) {
+                      void follow(Offset point) {
+                        final outside =
+                            point.dy < -24 || point.dy > size.maxHeight + 24;
+                        setState(() {
+                          _dragIndex = outside
+                              ? null
+                              : (point.dx * tabs.length / size.maxWidth - .5)
+                                    .clamp(0.0, tabs.length - 1.0);
+                        });
+                      }
+
+                      return Listener(
+                        onPointerCancel: (_) => _reset(),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onHorizontalDragDown: (_) =>
+                              setState(() => _pressed = true),
+                          onHorizontalDragStart: (event) =>
+                              follow(event.localPosition),
+                          onHorizontalDragUpdate: (event) =>
+                              follow(event.localPosition),
+                          onHorizontalDragCancel: _reset,
+                          onHorizontalDragEnd: (_) {
+                            final index = _dragIndex?.round();
+                            _reset();
+                            if (index == null) return;
+                            final tab =
+                                tabs[rtl ? tabs.length - 1 - index : index];
+                            if (!tab.selected) tab.onTap();
+                          },
+                          child: AckwrapLiquidIndicator(
+                            selected: index,
+                            count: tabs.length,
+                            inset: const EdgeInsets.all(4),
+                            pressed: _pressed,
+                            dragIndex: _dragIndex,
+                            destinations: row,
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
-              ],
-            ),
           ),
         ),
       ),
@@ -1241,6 +1326,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
   }
 
   Widget _selection(BuildContext context, Rect bounds) {
+    if (AckwrapTokens.of(context).glass) {
+      return Positioned.fill(child: AckwrapLiquidThumb(target: bounds));
+    }
     final motion = DesktopMotion.enabledOf(context);
     return Positioned(
       top: 0,

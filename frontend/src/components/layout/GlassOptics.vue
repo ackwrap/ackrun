@@ -44,6 +44,8 @@ function supportsBackdropLens() {
   );
 }
 
+const cardId = "aw-card-lens";
+const dockId = "aw-dock-lens";
 const host = ref<SVGSVGElement>();
 const filters = ref<(LensFilter | undefined)[]>([]);
 const activeFilters = computed(() =>
@@ -178,12 +180,37 @@ onMounted(() => {
     });
   });
 
+  // Share a single normalized map across cards, including lazily mounted pages.
+  const cardIndex = elements.length;
+  const clearCards = () => {
+    root.style.removeProperty("--card-lens");
+    root.style.removeProperty("--dock-lens");
+    filters.value[cardIndex] = undefined;
+    filters.value[cardIndex + 1] = undefined;
+  };
+  cleanup.push(clearCards);
+
   const syncPreferences = () => {
+    if (canLens && !isOpticsDisabled()) {
+      const source = lens(360, 240, 20);
+      if (source) {
+        filters.value[cardIndex] = { id: cardId, source };
+        root.style.setProperty("--card-lens", "url(#aw-card-lens)");
+      }
+      const dock = lens(96, 54, 27);
+      if (dock) {
+        filters.value[cardIndex + 1] = { id: dockId, source: dock };
+        root.style.setProperty("--dock-lens", "url(#aw-dock-lens)");
+      }
+    } else {
+      clearCards();
+    }
     if (isOpticsDisabled()) {
       elements.forEach((element) => element.style.removeProperty("--light"));
     }
     updaters.forEach((update) => update(true));
   };
+  syncPreferences();
   queries.forEach((query) => query.addEventListener("change", syncPreferences));
   cleanup.push(() => {
     queries.forEach((query) =>
@@ -224,7 +251,7 @@ onBeforeUnmount(() => cleanup.forEach((release) => release()));
         <feDisplacementMap
           in="SourceGraphic"
           in2="lens"
-          scale="46"
+          :scale="entry.id === dockId ? 9 : entry.id === cardId ? 19 : 46"
           xChannelSelector="R"
           yChannelSelector="G"
         />

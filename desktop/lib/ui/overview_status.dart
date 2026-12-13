@@ -41,9 +41,8 @@ class _CoreControlPanel extends StatelessWidget {
       _ when checking => strings.reading4,
       _ => strings.notConnected,
     };
-    return Card(
+    return AckwrapCard(
       key: const ValueKey('dashboard-core'),
-      margin: EdgeInsets.zero,
       child: Container(
         constraints: BoxConstraints(minHeight: vpn != null ? 0 : 166),
         decoration: BoxDecoration(

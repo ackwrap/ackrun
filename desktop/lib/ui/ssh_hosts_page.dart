@@ -647,9 +647,8 @@ class _SshHostsPageState extends State<SshHostsPage> {
                     container: true,
                     explicitChildNodes: true,
                     label: strings.sshHosts,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                    child: AckwrapTabStrip(
+                      selected: _tab.index,
                       children: [
                         for (final tab in _SshTab.values)
                           AckwrapChoice(
