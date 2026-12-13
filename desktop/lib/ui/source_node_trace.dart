@@ -330,7 +330,7 @@ class _SourceNodeTraceState extends State<SourceNodeTrace> {
           ),
           if (_failure case final failure?)
             AckwrapNotice(message: failure, isError: true),
-          if (mobile)
+          if (mobile || MediaQuery.sizeOf(context).width < 640)
             DecoratedBox(
               decoration: BoxDecoration(
                 color: t.card,

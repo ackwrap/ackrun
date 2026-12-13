@@ -440,7 +440,7 @@ class _ServerListState extends State<_ServerList> {
           ),
         ],
       ),
-      table: mobile
+      table: (mobile || MediaQuery.sizeOf(context).width < 640)
           ? AckwrapMobileTable(
               key: const ValueKey('dns-servers-table'),
               rowCount: servers.length + (showFakeIp ? 1 : 0),
@@ -810,7 +810,7 @@ class _HostList extends StatelessWidget {
         size: mobile ? AckwrapButtonSize.table : AckwrapButtonSize.action,
         onPressed: onAdd,
       ),
-      table: mobile
+      table: (mobile || MediaQuery.sizeOf(context).width < 640)
           ? AckwrapMobileTable(
               key: const ValueKey('dns-hosts-table'),
               rowCount: hosts.length,
@@ -1110,7 +1110,7 @@ class _RuleList extends StatelessWidget {
             ? null
             : () => onEdit!(available),
       ),
-      table: mobile
+      table: (mobile || MediaQuery.sizeOf(context).width < 640)
           ? AckwrapMobileTable(
               key: const ValueKey('dns-rules-table'),
               rowCount: visible.length + (showFakeIp ? 1 : 0),
@@ -1141,7 +1141,7 @@ class _RuleList extends StatelessWidget {
                 ),
                 AckwrapMobileColumn(
                   strings.operation,
-                  width: 32,
+                  width: 56,
                   align: TextAlign.center,
                   cellAlignment: Alignment.center,
                   scaleWidth: false,
@@ -1222,10 +1222,25 @@ class _RuleList extends StatelessWidget {
                               ? null
                               : () => onToggle!(rule, server),
                         ),
-                  AckwrapMobileChevron(
-                    expanded: scope.expanded,
-                    onTap: scope.toggleExpanded,
-                    label: strings.operation,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (editable && available.isNotEmpty)
+                        AckwrapMobileIconBtn(
+                          key: ValueKey('dns-edit-rule-${rule.id}'),
+                          icon: Icons.edit_outlined,
+                          label: strings.edit,
+                          width: 26,
+                          onPressed: onEdit == null
+                              ? null
+                              : () => onEdit!(available, rule),
+                        ),
+                      AckwrapMobileChevron(
+                        expanded: scope.expanded,
+                        onTap: scope.toggleExpanded,
+                        label: strings.operation,
+                      ),
+                    ],
                   ),
                 ];
               },
@@ -1288,7 +1303,7 @@ class _RuleList extends StatelessWidget {
                     if (editable && available.isNotEmpty)
                       _dnsRowAction(
                         context,
-                        'dns-edit-rule-${rule.id}',
+                        'dns-edit-rule-drawer-${rule.id}',
                         strings.edit,
                         onEdit == null ? null : () => onEdit!(available, rule),
                         icon: Icons.edit_outlined,

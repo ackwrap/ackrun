@@ -311,10 +311,11 @@ class _RoutingTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mobile =
+    final compactTable =
         AckwrapTokens.of(context).mobile ||
-        SystemVpnScope.maybeOf(context) != null;
-    if (mobile) {
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640;
+    if (compactTable) {
       final t = AckwrapTokens.of(context);
       return AckwrapMobileTable(
         key: const ValueKey('routing-table'),

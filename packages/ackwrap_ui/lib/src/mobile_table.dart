@@ -387,14 +387,44 @@ class AckwrapMobileTitleCell extends StatelessWidget {
       spacing: 1.5,
       children: [
         if (leading != null || badge != null)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 5,
-            children: [
-              ?leading,
-              Flexible(child: titleWidget),
-              ?badge,
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final maxW = constraints.maxWidth;
+              if (!maxW.isFinite) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 5,
+                  children: [
+                    ?leading,
+                    Flexible(child: titleWidget),
+                    ?badge,
+                  ],
+                );
+              }
+              final count =
+                  1 + (leading != null ? 1 : 0) + (badge != null ? 1 : 0);
+              final gap = maxW > 24 ? 5.0 : 0.0;
+              final avail = math.max(0.0, maxW - gap * (count - 1));
+              final leadingMax = avail * (badge != null ? 0.28 : 0.35);
+              final badgeMax = avail * (leading != null ? 0.38 : 0.45);
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: gap,
+                children: [
+                  if (leading != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: leadingMax),
+                      child: leading,
+                    ),
+                  Flexible(child: titleWidget),
+                  if (badge != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: badgeMax),
+                      child: badge,
+                    ),
+                ],
+              );
+            },
           )
         else
           titleWidget,

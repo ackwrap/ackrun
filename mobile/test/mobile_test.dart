@@ -1203,7 +1203,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Quick Shell dialog closes on Android system back.
+      // Expand host row in compact table, then verify Quick Shell dialog closes on Android system back.
+      await tester.tap(find.text('Edge Router'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(strings.shell));
       await tester.pumpAndSettle();
       expect(find.text(strings.quickShell), findsOneWidget);
@@ -1212,6 +1214,8 @@ void main() {
       expect(find.text(strings.quickShell), findsNothing);
 
       // Mobile Workbench shows single AppBar (no Quick Shell header), Terminal/SFTP switcher, and Reconnect.
+      await tester.tap(find.text('Edge Router'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(strings.workbench));
       await tester.pumpAndSettle();
       expect(find.text(strings.quickShell), findsNothing);

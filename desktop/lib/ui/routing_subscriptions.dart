@@ -716,7 +716,7 @@ class _RoutingSubscriptionsSectionState
           ],
           SizedBox(height: mobile ? 10 : 16),
           if (_items != null)
-            mobile
+            (mobile || MediaQuery.sizeOf(context).width < 640)
                 ? _mobileTable(context, items)
                 : AckwrapTable(
                     columns: _columns,

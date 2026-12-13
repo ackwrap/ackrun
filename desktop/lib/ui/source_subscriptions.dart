@@ -637,7 +637,7 @@ class _SourceSubscriptionsState extends State<SourceSubscriptions> {
         ),
       ),
     );
-    if (mobile) {
+    if (mobile || narrow) {
       return AckwrapMobileTable(
         columns: [
           AckwrapMobileColumn(strings.name, horizontalPadding: 8),

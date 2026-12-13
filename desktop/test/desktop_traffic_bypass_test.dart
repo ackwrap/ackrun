@@ -82,11 +82,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(horizontal, findsNothing);
       expect(_key('traffic-bypass-header'), findsNothing);
-      expect(tester.getSize(_key('traffic-bypass-list')).height, 259);
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(tester.getSize(_key('traffic-bypass-list')).height, 119);
       expect(tester.getTopLeft(value).dx, tester.getTopLeft(type).dx);
       expect(
-        tester.getTopLeft(value).dy,
-        greaterThan(tester.getTopLeft(type).dy),
+        tester.getTopLeft(type).dy,
+        greaterThan(tester.getTopLeft(value).dy),
       );
       expect(fixture.reads, 1);
       expect(fixture.writes, isEmpty);

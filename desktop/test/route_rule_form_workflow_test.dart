@@ -123,7 +123,7 @@ void main() {
           },
         });
 
-        await _tap(tester, _key('routing-edit:100'));
+        await _editRule(tester, 100);
         expect(_input(tester, 'routing-rule-values'), expectedValues);
         expect(
           tester.widget<TextFormField>(_key('routing-rule-name')).enabled,
@@ -283,9 +283,9 @@ void main() {
             await tester.pump(const Duration(milliseconds: 220));
             await _until(
               tester,
-              () => _tagRequests(
-                fixture,
-              ).any((query) => query['q'] == GeoRuleFixture.customTag),
+              () =>
+                  _tagRequests(fixture)
+                      .any((query) => query['q'] == GeoRuleFixture.customTag),
               'inline GeoSite query',
             );
           }
@@ -344,7 +344,7 @@ void main() {
           'strategy': binding,
         });
 
-        await _tap(tester, _key('routing-edit:100'));
+        await _editRule(tester, 100);
         expect(
           tester.widget<TextFormField>(_key('routing-rule-name')).enabled,
           isFalse,
@@ -375,7 +375,10 @@ void main() {
           'domain_suffix:$second',
           'rule_set:fixture-rule-set',
         ];
-        expect(_rowWith(100, updatedValues.join(', ')), findsOneWidget);
+        expect(
+          _rowWith(100, updatedValues.join(', ')),
+          findsAtLeastNWidgets(1),
+        );
         expect(fixture.rules[100]!['values'], updatedValues);
         expect(fixture.mixedBindings['100'], binding);
         expect(
@@ -575,6 +578,20 @@ Object? _preview(WidgetTester tester) {
     matching: find.byType(SelectableText),
   );
   return jsonDecode(tester.widget<SelectableText>(output).data!);
+}
+
+Future<void> _editRule(WidgetTester tester, int id) async {
+  final edit = _key('routing-edit:$id');
+  if (edit.evaluate().isEmpty) {
+    await _tap(
+      tester,
+      find.descendant(
+        of: _key('routing-rule:$id'),
+        matching: find.byType(AckwrapMobileChevron),
+      ),
+    );
+  }
+  await _tap(tester, edit);
 }
 
 Future<void> _open(WidgetTester tester, {String label = 'GEO 规则'}) async {

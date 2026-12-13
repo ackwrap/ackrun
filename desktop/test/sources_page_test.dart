@@ -107,8 +107,11 @@ void main() {
       tester.view.physicalSize = const Size(637, 600);
       await tester.pumpAndSettle();
       expect(horizontal, findsNothing);
-      expect(find.text('节点数'), findsNWidgets(2));
-      expect(find.text('订阅链接'), findsNWidgets(2));
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(find.byType(AckwrapTableCard), findsNothing);
+      expect(find.text('节点数'), findsOneWidget);
+      await _tap(tester, find.byIcon(Icons.keyboard_arrow_down_rounded).first);
+      expect(find.text('订阅链接'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -684,7 +687,7 @@ void main() {
       tester.view.physicalSize = const Size(637, 790);
       await tester.pumpAndSettle();
       expect(horizontal, findsNothing);
-      expect(find.byType(AckwrapTableCard), findsNWidgets(2));
+      expect(find.byType(AckwrapTableCard), findsNothing);
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('node-list-card'))),
         const Offset(16, 134),
@@ -694,9 +697,9 @@ void main() {
         tester.getTopLeft(subscription).dy - tester.getTopLeft(search).dy,
         closeTo(46, 1),
       );
-      expect(find.text('选择当前页'), findsOneWidget);
+      expect(find.bySemanticsLabel('选择当前页'), findsOneWidget);
+      await _tap(tester, find.text('演示直连节点'));
       final exit = find.widgetWithText(OutlinedButton, '出口 IP').first;
-      expect(tester.getSize(exit), const Size(74, 32));
       await _tap(tester, exit);
       expect(find.byKey(const ValueKey('node-exit-dialog')), findsOneWidget);
       expect(
@@ -1119,7 +1122,10 @@ void main() {
       ..nodes = [_node('fixture-a', 'Fixture A')];
     await tester.pumpWidget(_workspace(api, dark: true));
     await tester.pumpAndSettle();
-    await _tap(tester, find.byTooltip('编辑订阅'));
+    expect(find.byKey(const ValueKey('mobile-tab-0')), findsNothing);
+    await _tap(tester, find.byType(AckwrapMobileChevron).first);
+    await _tap(tester, find.text('编辑'));
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(find.byKey(const ValueKey('subscription-url')), findsOneWidget);
     await _tap(tester, find.text('取消'));
     await _tap(tester, find.text('本地订阅导入'));

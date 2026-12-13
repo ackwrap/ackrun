@@ -597,7 +597,9 @@ class _SourceNodesState extends State<SourceNodes> {
         ),
       ),
     );
-    if (SystemVpnScope.maybeOf(context) != null) {
+    if (AckwrapTokens.of(context).mobile ||
+        SystemVpnScope.maybeOf(context) != null ||
+        MediaQuery.sizeOf(context).width < 640) {
       return _MobileNodeTable(
         key: ValueKey(('mobile-node-table', _listRevision)),
         items: items,

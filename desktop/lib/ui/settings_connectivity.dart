@@ -261,7 +261,7 @@ class _ConnectivityPaneState extends State<_ConnectivityPane>
                 intervalField,
               ],
               _SettingsInfo(strings.harmonizesUseOfNodeGroupsProxy),
-              if (mobile)
+              if (mobile || narrow)
                 AckwrapMobileTable(
                   key: const ValueKey('settings-targets-table'),
                   rowCount: targets.length,

@@ -238,7 +238,7 @@ class _SourceFilterRulesState extends State<SourceFilterRules> {
                 onAction: _load,
               ),
             if (!_failed || _rules.isNotEmpty)
-              if (mobile)
+              if (mobile || narrow)
                 AckwrapMobileTable(
                   columns: [
                     AckwrapMobileColumn(strings.name, horizontalPadding: 8),

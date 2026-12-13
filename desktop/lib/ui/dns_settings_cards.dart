@@ -1030,6 +1030,7 @@ class _DnsExceptions extends StatelessWidget {
 
     final t = AckwrapTokens.of(context);
     final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
+    final compactTable = mobile || MediaQuery.sizeOf(context).width < 640;
     return AckwrapDialog(
       title: Text(strings.realIpException),
       size: AckwrapDialogSize.wide,
@@ -1040,7 +1041,7 @@ class _DnsExceptions extends StatelessWidget {
         spacing: mobile ? 10 : 16,
         children: [
           Text(strings.theseDomainNamesReturnedToReal),
-          if (mobile)
+          if (compactTable)
             AckwrapMobileTable(
               key: const ValueKey('dns-exceptions-table'),
               rowCount: items.length,

@@ -123,7 +123,7 @@ class _AckTierActiveRulesState extends State<_AckTierActiveRules> {
                 ? strings.ackTierNoCompiledRules
                 : strings.ackTierNoRuleMatch,
           )
-        else if (mobile)
+        else if (mobile || MediaQuery.sizeOf(context).width < 640)
           AckwrapMobileTable(
             key: const ValueKey('acktier-rule-table'),
             rowCount: visible.length,

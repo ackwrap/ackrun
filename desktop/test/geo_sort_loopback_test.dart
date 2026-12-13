@@ -258,7 +258,8 @@ void main() {
               _key('dns-server-22'),
             );
           } else {
-            expect(find.byType(AckwrapTableCard), findsWidgets);
+            expect(find.byType(AckwrapMobileTable), findsNWidgets(3));
+            expect(find.byType(AckwrapTableCard), findsNothing);
             await _tap(tester, _key('dns-server-order:21'));
             await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           }
@@ -274,12 +275,21 @@ void main() {
           );
 
           expect(_shown(_key('dns-rule-32')), isFalse);
-          expect(
-            tester
-                .widget<AckwrapIconAction>(_key('dns-rule-order:33:1'))
-                .onPressed,
-            isNull,
-          );
+          if (width >= 640) {
+            expect(
+              tester
+                  .widget<AckwrapIconAction>(_key('dns-rule-order:33:1'))
+                  .onPressed,
+              isNull,
+            );
+          } else {
+            expect(
+              tester
+                  .widget<AckwrapMobileIconBtn>(_key('dns-rule-order:33:1'))
+                  .onPressed,
+              isNull,
+            );
+          }
           await _tap(tester, _key('dns-rule-order:31:1'));
           await _until(tester, () => _text('DNS 规则顺序已保存。'));
           expect(fixture.forPath('dns/rules/reorder').single.body, [

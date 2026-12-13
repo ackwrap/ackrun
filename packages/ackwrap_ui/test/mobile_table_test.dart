@@ -123,18 +123,28 @@ void main() {
               Text('1'),
               AckwrapMobileTitleCell(
                 title: 'dns_cloudflare_very_long_tag_name',
+                badge: AckwrapMobilePill(
+                  'Domain suffix + Source IP CIDR + Process name',
+                ),
                 subtitle: 'https://cloudflare-dns.com/dns-query',
                 monospaceSubtitle: true,
               ),
               AckwrapMobileStatusChip(label: '启用', active: true),
               Text('只读'),
             ],
+            expandedBuilder: (context, index) =>
+                const AckwrapMobileDetailDrawer(
+                  items: [AckwrapMobileDetailItem('详情', Text('已展开'))],
+                ),
           ),
         ),
       );
 
       expect(tester.takeException(), isNull);
       expect(find.text('dns_cloudflare_very_long_tag_name'), findsOneWidget);
+      await tester.tap(find.text('dns_cloudflare_very_long_tag_name'));
+      await tester.pump();
+      expect(find.text('已展开'), findsOneWidget);
     },
   );
 }

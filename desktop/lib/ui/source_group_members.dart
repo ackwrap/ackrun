@@ -413,7 +413,8 @@ class _GroupMemberTable extends StatelessWidget {
         ),
       ),
     );
-    final Widget table = mobile
+    final compactTable = mobile || MediaQuery.sizeOf(context).width < 640;
+    final Widget table = compactTable
         ? AckwrapMobileTable(
             shrinkWrap: !bounded,
             rowCount: items.length,

@@ -354,7 +354,7 @@ class _SourceNodeGroupsState extends State<SourceNodeGroups> {
             actionLabel: strings.tryAgain,
             onAction: _loading ? null : _load,
           ),
-        if (mobile)
+        if (mobile || MediaQuery.sizeOf(context).width < 640)
           AckwrapMobileTable(
             key: const ValueKey('node-groups-table'),
             columns: [

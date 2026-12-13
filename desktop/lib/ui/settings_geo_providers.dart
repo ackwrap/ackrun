@@ -146,7 +146,7 @@ class _GeoProvidersPaneState extends State<_GeoProvidersPane>
   }) {
     final t = AckwrapTokens.of(context);
     final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
-    if (mobile) {
+    if (mobile || narrow) {
       return AckwrapMobileTable(
         key: const ValueKey('settings-providers-table'),
         rowCount: rows.length,

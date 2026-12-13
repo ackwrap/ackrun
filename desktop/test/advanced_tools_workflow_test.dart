@@ -36,8 +36,11 @@ void main() {
               messenger.setMockMethodCallHandler(SystemChannels.platform, null),
         );
 
+        expect(find.byKey(const ValueKey('mobile-tab-0')), findsNothing);
         await _tap(tester, find.byTooltip('展开导航'));
+        expect(_key('desktop-nav-aiWorkbench'), findsOneWidget);
         await _tap(tester, _key('desktop-nav-advanced'));
+        expect(_key('desktop-nav-sshHosts'), findsOneWidget);
         await _tap(tester, _key('desktop-nav-nodeEntries'));
         await _wait(tester, find.textContaining('暂无节点入口'));
         expect(find.byKey(const ValueKey('node-entries-page')), findsOneWidget);
@@ -240,7 +243,8 @@ void main() {
 
       tester.view.physicalSize = const Size(420, 840);
       await tester.pump();
-      await _wait(tester, find.byType(AckwrapTableCard));
+      await _wait(tester, find.byType(AckwrapMobileTable));
+      expect(find.byType(AckwrapTableCard), findsNothing);
       expect(button, findsOneWidget);
       fixture.failPasswordReveal = false;
       await _tap(tester, button);
@@ -352,7 +356,8 @@ void main() {
 
       tester.view.physicalSize = const Size(420, 840);
       await tester.pumpAndSettle();
-      expect(find.byType(AckwrapTableCard), findsWidgets);
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(find.byType(AckwrapTableCard), findsNothing);
       await _action(tester, '导入主机');
       await tester.enterText(_key('ssh-import-code'), _Fixture.sshShare);
       await _enter(tester, '分享密码', 'incorrect-fixture-password');
