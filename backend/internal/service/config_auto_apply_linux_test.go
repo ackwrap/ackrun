@@ -362,3 +362,92 @@ func TestDevicePrecedenceWithMACAndIP(t *testing.T) {
 		t.Fatal("simulation changed active protection")
 	}
 }
+
+func TestStaleProxyModeReview(t *testing.T) {
+	for _, scenario := range []string{"no device changes", "unmanaged with queued review", "updated review"} {
+		t.Run(scenario, func(t *testing.T) {
+			core, g, _, _, devices := protectedPublicationFixture(t)
+			settings := NewSettingsService(g.store)
+			settings.SetModeDependencies(core, g)
+			disabled := false
+			if _, err := settings.UpdateGeneralSettings(&model.GeneralSettingsRequest{DeviceProtectionEnabled: &disabled}, true); err != nil {
+				t.Fatal(err)
+			}
+			svc := NewConfigReconcileService(g, nil)
+			defer svc.Close()
+			svc.SetModeSettings(settings)
+			request := func(mode string) string {
+				t.Helper()
+				if err := svc.SetProxyMode(mode); !errors.Is(err, ErrConfigConfirmation) {
+					t.Fatalf("mode %s did not require review: %v", mode, err)
+				}
+				return svc.State().Revision
+			}
+			var revision string
+			if scenario == "unmanaged with queued review" {
+				revision = request("global")
+				setDeviceDirectDomains(t, g.store, devices[0], "pending.example")
+			} else {
+				// Direct mode has no active device rules. Its background
+				// sync can update the policy used when returning to Rule.
+				if _, err := svc.Resolve(request("direct")); err != nil {
+					t.Fatal(err)
+				}
+				revision = request("rule")
+				if scenario == "no device changes" {
+					for _, rule := range devices {
+						if err := g.store.DeleteRouteRule(rule.ID); err != nil {
+							t.Fatal(err)
+						}
+					}
+				} else {
+					setDeviceDirectDomains(t, g.store, devices[0], "updated.example")
+				}
+			}
+			svc.Trigger("background.sync")
+			svc.runPending()
+			if scenario == "unmanaged with queued review" {
+				applied, err := readAppliedCoreConfig(g.paths)
+				if err != nil {
+					t.Fatal(err)
+				}
+				applied.Manifest = nil
+				if err = writeAppliedCoreConfig(g.paths, applied); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mode := settings.GetProxyMode()
+			original, err := os.ReadFile(g.paths.AppliedCoreConfigPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, err := svc.Resolve(revision)
+			if scenario == "updated review" {
+				if !errors.Is(err, ErrConfigConfirmation) || next.ProxyMode != "rule" || next.Revision == "" || next.Revision == revision {
+					t.Fatalf("new review lost: %+v %v", next, err)
+				}
+			} else {
+				if !errors.Is(err, ErrStaleConfirmation) || next.ProxyMode != "" || next.Revision == revision {
+					t.Fatalf("stale mode review still active: %+v %v", next, err)
+				}
+				if scenario == "no device changes" && (next.Status != "idle" || next.Revision != "" || next.Changes != nil) {
+					t.Fatalf("stale approval must not become a retry or a successful switch: %+v", next)
+				}
+				if scenario == "unmanaged with queued review" && (next.Status != "confirmation_required" || next.Changes == nil || !next.Changes.Unmanaged || next.Revision == "") {
+					t.Fatalf("queued review lost: %+v", next)
+				}
+			}
+			if _, err := svc.Resolve(revision); !errors.Is(err, ErrStaleConfirmation) || svc.State().Revision != next.Revision {
+				t.Fatal("older client cleared a newer review")
+			}
+			if current, err := os.ReadFile(g.paths.AppliedCoreConfigPath()); err != nil || !bytes.Equal(current, original) || settings.GetProxyMode() != mode {
+				t.Fatal("stale confirmation published a configuration or switched modes")
+			}
+			restored := NewConfigReconcileService(g, nil)
+			defer restored.Close()
+			if state := restored.State(); state.Status != next.Status || state.ProxyMode != next.ProxyMode || state.Revision != next.Revision {
+				t.Fatal("stale state reappeared on reopen")
+			}
+		})
+	}
+}

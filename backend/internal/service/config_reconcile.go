@@ -191,6 +191,12 @@ func (svc *ConfigReconcileService) Resolve(revision string) (ConfigReconcileStat
 	}
 	if state.ProxyMode != "" {
 		err := svc.switchMode(state.ProxyMode, revision)
+		// This client matched the active review above, but the current
+		// policy no longer yields a replacement mode review. Retire the
+		// intent rather than turning it into a retry of an unrelated edit.
+		if revision != "" && errors.Is(err, ErrStaleConfirmation) && !svc.resumeWaiting() {
+			svc.publish(ConfigReconcileState{Status: "idle"}, "proxy.mode.changed")
+		}
 		return svc.State(), err
 	}
 	_, state, err := svc.run("review", state.Selected, revision)
@@ -256,21 +262,23 @@ func (svc *ConfigReconcileService) run(reason string, selected bool, revision st
 	return reply, state, err
 }
 
-func (svc *ConfigReconcileService) resumeWaiting() {
+// resumeWaiting reports whether it published another operation.
+func (svc *ConfigReconcileService) resumeWaiting() bool {
 	svc.mu.Lock()
 	waiting := svc.waiting
 	svc.waiting = nil
 	svc.mu.Unlock()
 	if waiting == nil {
-		return
+		return false
 	}
 	if waiting.ProxyMode != "" || waiting.Selected && waiting.Status == "failed" {
 		svc.publish(*waiting, "retry")
-		return
+		return true
 	}
 	// Re-evaluate against the new baseline. A previous failure (for
 	// example a missing snapshot) may have been fixed by this operation.
 	svc.execute("refresh review", waiting.Selected, "", true)
+	return true
 }
 
 func (svc *ConfigReconcileService) execute(reason string, selected bool, revision string, reviewOnly bool) (*model.ActionResponse, ConfigReconcileState, error) {
@@ -307,7 +315,7 @@ func (svc *ConfigReconcileService) persist(state ConfigReconcileState) {
 		return
 	}
 	var err error
-	if state.Status == "succeeded" && svc.waiting == nil && len(svc.reasons) == 0 {
+	if (state.Status == "succeeded" || state.Status == "idle") && svc.waiting == nil && len(svc.reasons) == 0 {
 		err = os.Remove(svc.path)
 		if os.IsNotExist(err) {
 			return
