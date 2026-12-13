@@ -246,6 +246,7 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ inputs.version }}
+      NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,20 +258,8 @@ jobs:
           flutter-version: "3.50.1"
           channel: stable
           cache: true
-      - name: Prepare Android toolchain
-        run: |
-          set -euo pipefail
-          ndk=28.2.13676358
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-35" "platforms;android-36" "build-tools;36.0.0" "ndk;$ndk"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
-          echo 'b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06  gradle.zip' | sha256sum -c -
-          unzip -q gradle.zip
-          echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+      - name: Prepare Linux Flutter test dependencies
+        run: bash .github/scripts/flutter-test-deps.sh
       - name: Check mobile app
         run: |
           set -euo pipefail
@@ -281,10 +270,70 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub
+      - name: Locate runner Android tools
+        id: sdk
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ndk=$ndk" >> "$GITHUB_OUTPUT"
+          if [[ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ndk
+        if: steps.sdk.outputs.preinstalled != 'true'
+        with:
+          path: ${{ steps.sdk.outputs.ndk }}
+          key: android-ndk-${{ runner.os }}-${{ runner.arch }}-${{ env.NDK_VERSION }}
+      - name: Install only missing Android tools
+        run: |
+          set -euo pipefail
+          missing=()
+          for api in 35 36; do
+            [[ -f "$ANDROID_HOME/platforms/android-$api/android.jar" ]] || missing+=("platforms;android-$api")
+          done
+          for tool in aapt2 apksigner zipalign; do
+            if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/$tool" ]]; then
+              missing+=("build-tools;36.0.0")
+              break
+            fi
+          done
+          clang="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          [[ -x "$clang" ]] || missing+=("ndk;$NDK_VERSION")
+          if (( ${#missing[@]} )); then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${missing[@]}"
+          fi
+          test -x "$clang"
+          grep -Fx "Pkg.Revision = $NDK_VERSION" "$ANDROID_NDK_HOME/source.properties"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.sdk.outputs.preinstalled != 'true' && steps.ndk.outputs.cache-hit != 'true'
+        with:
+          path: ${{ steps.sdk.outputs.ndk }}
+          key: ${{ steps.ndk.outputs.cache-primary-key }}
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gradle.zip
+          key: gradle-9.3.1-bin-b266d5ff6b90eada
+      - name: Verify and unpack Gradle
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [[ ! -f gradle.zip ]]; then
+            curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          fi
+          echo 'b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06  gradle.zip' | sha256sum -c -
+          unzip -q gradle.zip
+          echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
       - name: Build and check both apps and ABIs
         run: |
           set -euo pipefail
-          gradle -p mobile/android --no-daemon --console=plain assembleRelease \
+          gradle -p mobile/android --no-daemon --build-cache --console=plain assembleRelease \
             "-PackwrapVersion=$VERSION" "-PackwrapVersionCode=$GITHUB_RUN_NUMBER"
           mkdir unsigned
           for app in WebView Flutter; do
