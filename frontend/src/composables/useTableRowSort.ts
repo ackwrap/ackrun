@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { webviewScale } from "@/utils/webviewScale";
+import { viewportToClientRectScale, webviewScale } from "@/utils/webviewScale";
 
 export function useTableRowSort<T extends { id: number }>(
   getItems: () => T[],
@@ -29,6 +29,7 @@ export function useTableRowSort<T extends { id: number }>(
   let sourceRow: HTMLTableRowElement | null = null;
   let ghost: HTMLDivElement | null = null;
   let scale = 1;
+  let pointerScale = 1;
 
   function positionGhost() {
     if (!ghost) return;
@@ -108,7 +109,7 @@ export function useTableRowSort<T extends { id: number }>(
       for (const container of scrollContainers) {
         const rect = container.getBoundingClientRect();
         const top = Math.max(0, rect.top);
-        const bottom = Math.min(window.innerHeight, rect.bottom);
+        const bottom = Math.min(window.innerHeight * pointerScale, rect.bottom);
         const edge = Math.min(48, (bottom - top) / 4);
         if (edge <= 0) continue;
         const direction =
@@ -150,8 +151,8 @@ export function useTableRowSort<T extends { id: number }>(
   function move(event: PointerEvent) {
     if (event.pointerId !== pointerId) return;
     event.preventDefault();
-    pointerX = event.clientX;
-    pointerY = event.clientY;
+    pointerX = event.clientX * pointerScale;
+    pointerY = event.clientY * pointerScale;
     if (draggingId.value === null && Math.abs(pointerY - startY) >= 4) {
       if (!createGhost()) {
         cancel();
@@ -201,8 +202,9 @@ export function useTableRowSort<T extends { id: number }>(
     while (first > 0 && !isFixed(origin[first - 1])) first--;
     while (last < origin.length - 1 && !isFixed(origin[last + 1])) last++;
     pointerId = event.pointerId;
-    pointerX = event.clientX;
-    startY = pointerY = event.clientY;
+    pointerScale = viewportToClientRectScale();
+    pointerX = event.clientX * pointerScale;
+    startY = pointerY = event.clientY * pointerScale;
     const rect = row.getBoundingClientRect();
     sourceRow = row;
     grabOffsetX = pointerX - rect.left;
