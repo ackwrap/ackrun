@@ -29,6 +29,7 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
     private boolean bound;
     private boolean closed;
     private boolean notificationPermissionRequested;
+    private boolean autoResumePending;
     private int generation;
 
     String endpoint;
@@ -160,6 +161,16 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
         else if (pending) message = host.getString(R.string.vpn_connecting);
         else message = error = text == null ? "" : text;
         changed.run();
+        if (!closed
+                && !host.isFinishing()
+                && !host.isDestroyed()
+                && endpoint != null
+                && !connected
+                && !pending
+                && service != null
+                && service.consumeAutoConnect()) {
+            requestConnect(true);
+        }
     }
 
     void setConnected(boolean target) {
@@ -168,26 +179,43 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
             changed.run();
             return;
         }
-        pending = true;
-        error = "";
-        message = host.getString(target ? R.string.vpn_connecting : R.string.vpn_disconnected);
-        changed.run();
         if (!target) {
-            start(false);
+            autoResumePending = false;
+            if (service != null) service.clearDesiredVpn();
+            pending = true;
+            error = "";
+            message = host.getString(R.string.vpn_disconnected);
+            changed.run();
+            start(false, false);
             return;
         }
+        requestConnect(false);
+    }
+
+    private void requestConnect(boolean autoResume) {
+        if (closed || host.isFinishing() || endpoint == null || pending || connected) return;
+        autoResumePending = autoResume;
+        pending = true;
+        error = "";
+        message = host.getString(R.string.vpn_connecting);
+        changed.run();
         int current = ++generation;
         CompletableFuture.supplyAsync(() -> VpnService.prepare(host.getApplicationContext()))
                 .whenComplete((request, failure) -> host.runOnUiThread(() -> {
                     if (current != generation || host.isFinishing()) return;
                     if (failure != null) {
+                        autoResumePending = false;
+                        if (service != null) service.clearDesiredVpn();
                         fail(R.string.vpn_permission_check_failed);
                     } else if (request == null) {
-                        start(true);
+                        autoResumePending = false;
+                        start(true, autoResume);
                     } else {
                         try {
                             host.startActivityForResult(request, VPN_PERMISSION);
                         } catch (RuntimeException unavailable) {
+                            autoResumePending = false;
+                            if (service != null) service.clearDesiredVpn();
                             fail(R.string.vpn_permission_check_failed);
                         }
                     }
@@ -201,20 +229,28 @@ final class VpnClient implements ServiceConnection, AckwrapVpnService.Listener {
             return;
         }
         if (request != VPN_PERMISSION || closed) return;
-        if (result == Activity.RESULT_OK) start(true);
-        else fail(R.string.vpn_permission_denied);
+        boolean autoResume = autoResumePending;
+        autoResumePending = false;
+        if (result == Activity.RESULT_OK) {
+            start(true, autoResume);
+        } else {
+            if (service != null) service.clearDesiredVpn();
+            fail(R.string.vpn_permission_denied);
+        }
     }
 
-    private void start(boolean connect) {
+    private void start(boolean connect, boolean autoResume) {
         Intent intent = new Intent(host, AckwrapVpnService.class);
         try {
             if (connect) {
-                host.startForegroundService(intent.setAction(AckwrapVpnService.CONNECT));
+                host.startForegroundService(intent.setAction(
+                        autoResume ? AckwrapVpnService.AUTO_CONNECT : AckwrapVpnService.CONNECT));
                 requestNotificationPermissionIfNeeded();
             } else {
                 host.startService(intent.setAction(AckwrapVpnService.DISCONNECT));
             }
         } catch (RuntimeException unavailable) {
+            if (service != null) service.clearDesiredVpn();
             fail(R.string.vpn_service_disconnected);
         }
     }

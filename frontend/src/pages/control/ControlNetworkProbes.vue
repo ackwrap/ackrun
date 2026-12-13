@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   CircleAlert,
   CircleCheck,
@@ -30,6 +30,11 @@ import githubIcon from "@/assets/access-icons/github.ico";
 import youtubeIcon from "@/assets/access-icons/youtube.ico";
 import jerryWithCheese from "../../../../packages/ackwrap_ui/assets/dashboard/access-race-jerry.webp";
 
+const props = defineProps<{
+  isRunning?: boolean;
+  proxyMode?: string;
+  vpnConnected?: boolean;
+}>();
 const emit = defineEmits<{
   message: [message: string, type: "success" | "error" | "info"];
 }>();
@@ -118,14 +123,27 @@ const access = ref<
 const refreshingIPs = ref(false);
 const refreshingAccess = ref(false);
 const checkupOpen = ref(false);
-const controllers = new Set<AbortController>();
+const ipControllers = new Set<AbortController>();
+const accessControllers = new Set<AbortController>();
 let ipTimer: number | undefined;
 let accessTimer: number | undefined;
+let ipGeneration = 0;
+let accessGeneration = 0;
+let hasStartedProbe = false;
 let cancelled = false;
 
-async function timedFetch(url: string, options: RequestInit = {}) {
+function abortControllerSet(pool: Set<AbortController>) {
+  pool.forEach((controller) => controller.abort());
+  pool.clear();
+}
+
+async function timedFetch(
+  url: string,
+  options: RequestInit = {},
+  pool: Set<AbortController> = ipControllers,
+) {
   const controller = new AbortController();
-  controllers.add(controller);
+  pool.add(controller);
   const timeout = window.setTimeout(() => controller.abort(), 6000);
   try {
     const response = await fetch(url, {
@@ -137,7 +155,7 @@ async function timedFetch(url: string, options: RequestInit = {}) {
     return { ok: response.ok, body };
   } finally {
     clearTimeout(timeout);
-    controllers.delete(controller);
+    pool.delete(controller);
   }
 }
 const lookupIPDetails = createIPDetailsLookup(async (url) => {
@@ -166,26 +184,29 @@ function ipTitle(item: IPProbe) {
       : translate("归属地暂不可用"));
   return translate("{0}\n{1}\n点击复制 IP", item.value, detail);
 }
-async function refreshIPs() {
-  if (refreshingIPs.value || cancelled) return;
+async function refreshIPs(preempt = false) {
+  if (cancelled || (refreshingIPs.value && !preempt)) return;
+  hasStartedProbe = true;
   clearTimeout(ipTimer);
+  if (preempt) abortControllerSet(ipControllers);
+  const generation = ++ipGeneration;
   refreshingIPs.value = true;
   await Promise.all(
     sources.map(async (source, index) => {
       const item = ips.value[index]!;
       try {
-        const response = await timedFetch(source.url);
+        const response = await timedFetch(source.url, {}, ipControllers);
         if (!response.ok) throw Error("request failed");
         const value = normalizeIP(String(source.parse(response.body)));
         if (!value) throw Error("invalid response");
-        if (cancelled) return;
+        if (cancelled || generation !== ipGeneration) return;
         if (item.value !== value) item.details = null;
         item.value = value;
         item.error = "";
         if (!item.details) item.detailsState = "checking";
         void enrichIP(item);
       } catch (error: any) {
-        if (cancelled) return;
+        if (cancelled || generation !== ipGeneration) return;
         item.value = "";
         item.error =
           error?.name === "AbortError"
@@ -196,13 +217,16 @@ async function refreshIPs() {
       }
     }),
   );
-  if (cancelled) return;
+  if (cancelled || generation !== ipGeneration) return;
   refreshingIPs.value = false;
-  ipTimer = window.setTimeout(refreshIPs, 60000);
+  ipTimer = window.setTimeout(() => void refreshIPs(), 60000);
 }
-async function refreshAccess() {
-  if (refreshingAccess.value || cancelled) return;
+async function refreshAccess(preempt = false) {
+  if (cancelled || (refreshingAccess.value && !preempt)) return;
+  hasStartedProbe = true;
   clearTimeout(accessTimer);
+  if (preempt) abortControllerSet(accessControllers);
+  const generation = ++accessGeneration;
   refreshingAccess.value = true;
   await Promise.all(
     targets.map(async ({ url }, index) => {
@@ -210,12 +234,12 @@ async function refreshAccess() {
       const startedAt = performance.now();
       let latency: number | null = null;
       try {
-        await timedFetch(url, { mode: "no-cors" });
+        await timedFetch(url, { mode: "no-cors" }, accessControllers);
         latency = Math.max(1, Math.round(performance.now() - startedAt));
       } catch {
         // A rejected or timed-out probe has no latency.
       }
-      if (cancelled) return;
+      if (cancelled || generation !== accessGeneration) return;
       item.latency = latency;
       item.tone =
         latency === null
@@ -228,9 +252,9 @@ async function refreshAccess() {
       item.round++;
     }),
   );
-  if (cancelled) return;
+  if (cancelled || generation !== accessGeneration) return;
   refreshingAccess.value = false;
-  accessTimer = window.setTimeout(refreshAccess, 60000);
+  accessTimer = window.setTimeout(() => void refreshAccess(), 60000);
 }
 function formatLatency(value: number) {
   return `${Math.round(value)} ms`;
@@ -244,16 +268,42 @@ async function copyIP(item: { label: string; value: string }) {
     emit("message", translate("IP 复制失败: {0}", error.message), "error");
   }
 }
+watch(
+  () => [props.isRunning, props.vpnConnected, props.proxyMode] as const,
+  (next, prev) => {
+    if (cancelled || !hasStartedProbe) return;
+    const prevMode = prev?.[2] ?? "";
+    const nextMode = next[2] ?? "";
+    const runningChanged = next[0] !== prev?.[0] || next[1] !== prev?.[1];
+    const modeChanged =
+      prevMode !== "" && nextMode !== "" && prevMode !== nextMode;
+    if (!runningChanged && !modeChanged) return;
+    ipGeneration++;
+    accessGeneration++;
+    abortControllerSet(ipControllers);
+    abortControllerSet(accessControllers);
+    refreshingIPs.value = false;
+    refreshingAccess.value = false;
+    clearTimeout(ipTimer);
+    clearTimeout(accessTimer);
+    ipTimer = window.setTimeout(() => void refreshIPs(true), 650);
+    accessTimer = window.setTimeout(() => void refreshAccess(true), 650);
+  },
+);
+
 onMounted(() => {
   const initialDelay = hasNativeMobileShell() ? 2600 : 1200;
-  ipTimer = window.setTimeout(refreshIPs, initialDelay);
-  accessTimer = window.setTimeout(refreshAccess, initialDelay);
+  ipTimer = window.setTimeout(() => void refreshIPs(), initialDelay);
+  accessTimer = window.setTimeout(() => void refreshAccess(), initialDelay);
 });
 onBeforeUnmount(() => {
   cancelled = true;
+  ipGeneration++;
+  accessGeneration++;
   clearTimeout(ipTimer);
   clearTimeout(accessTimer);
-  controllers.forEach((controller) => controller.abort());
+  abortControllerSet(ipControllers);
+  abortControllerSet(accessControllers);
 });
 </script>
 
@@ -288,7 +338,7 @@ onBeforeUnmount(() => {
           :disabled="refreshingIPs"
           :aria-label="translate('刷新 IP 地址')"
           :title="translate('从当前浏览器探测，每分钟刷新。')"
-          @click="refreshIPs"
+          @click="() => refreshIPs()"
         >
           <RefreshCw
             :size="15"
@@ -426,7 +476,7 @@ onBeforeUnmount(() => {
         :disabled="refreshingAccess"
         :aria-label="translate('刷新访问检查')"
         :title="translate('从当前浏览器探测，每分钟刷新。')"
-        @click="refreshAccess"
+        @click="() => refreshAccess()"
       >
         <RefreshCw
           :size="15"

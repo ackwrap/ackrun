@@ -5,11 +5,13 @@ class _ProbeCard extends StatefulWidget {
     super.key,
     required this.addresses,
     required this.probe,
+    required this.routeEpoch,
     this.onCheckup,
   });
 
   final bool addresses;
   final DashboardProbe probe;
+  final ({bool? running, bool? vpnConnected, String? proxyMode}) routeEpoch;
   final VoidCallback? onCheckup;
 
   @override
@@ -26,6 +28,7 @@ typedef _ProbeResult = ({
 
 class _ProbeCardState extends State<_ProbeCard> {
   static const _initialDelay = Duration(milliseconds: 1200);
+  static const _transitionDelay = Duration(milliseconds: 650);
   static const _refreshInterval = Duration(minutes: 1);
   static const _ipSources = {
     DashboardProbeTarget.ipv4: 'IPIFY',
@@ -54,6 +57,25 @@ class _ProbeCardState extends State<_ProbeCard> {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: (_) => _scheduleRefresh());
     _scheduleRefresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProbeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_round == 0) return;
+    final before = oldWidget.routeEpoch;
+    final after = widget.routeEpoch;
+    // The first settings read and a transient unavailable status aren't route changes.
+    bool changed(Object? a, Object? b) => a != null && b != null && a != b;
+    if (!changed(before.running, after.running) &&
+        !changed(before.vpnConnected, after.vpnConnected) &&
+        !changed(before.proxyMode, after.proxyMode)) {
+      return;
+    }
+    _refreshTimer?.cancel();
+    _round++;
+    _loading = false;
+    _scheduleRefresh(_transitionDelay);
   }
 
   @override
@@ -114,7 +136,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         } catch (_) {
           result = _failed(target);
         }
-        if (mounted) {
+        if (mounted && round == _round) {
           setState(() {
             _results[target] = result;
             _resultRounds[target] = round;
@@ -122,7 +144,7 @@ class _ProbeCardState extends State<_ProbeCard> {
         }
       }),
     );
-    if (!mounted) return;
+    if (!mounted || round != _round) return;
     setState(() => _loading = false);
     _scheduleRefresh(_refreshInterval);
   }
@@ -528,9 +550,8 @@ class _ProbeCardState extends State<_ProbeCard> {
                   ),
                   Text(
                     label,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.labelSmall?.copyWith(color: t.secondary),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: t.secondary),
                   ),
                 ],
               ),
@@ -611,7 +632,9 @@ class _ProbeCardState extends State<_ProbeCard> {
                     padding: EdgeInsets.all(2 * scale),
                     child: Image.asset(
                       'assets/access/$asset.png',
-                      package: SystemVpnScope.maybeOf(context) == null ? null : 'ackwrap_desktop',
+                      package: SystemVpnScope.maybeOf(context) == null
+                          ? null
+                          : 'ackwrap_desktop',
                       width: 14 * scale,
                       height: 14 * scale,
                       excludeFromSemantics: true,

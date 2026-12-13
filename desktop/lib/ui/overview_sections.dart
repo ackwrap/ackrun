@@ -21,7 +21,8 @@ class _DashboardSectionsState extends State<_DashboardSections> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final mobile = SystemVpnScope.maybeOf(context) != null;
+      final vpn = SystemVpnScope.maybeOf(context);
+      final mobile = vpn != null;
       final gap = mobile ? 8.0 : _gap;
       final viewport = MediaQuery.sizeOf(context).width;
       final scale = MediaQuery.textScalerOf(context);
@@ -30,10 +31,16 @@ class _DashboardSectionsState extends State<_DashboardSections> {
       final two = viewport >= 768 && full >= scale.scale(570);
       final listWidth = two ? (full - gap) / 2 - .01 : full;
       final session = widget.session;
+      final routeEpoch = (
+        running: session.runtime?.isRunning,
+        vpnConnected: vpn?.connected,
+        proxyMode: session.modeValue(ManagedMode.proxy),
+      );
       final ip = _ProbeCard(
         key: _ipKey,
         addresses: true,
         probe: widget.probe,
+        routeEpoch: routeEpoch,
         onCheckup: session.workspaceRequest != null
             ? () => _openNetworkCheckupDialog(context, session, widget.probe)
             : null,
@@ -42,6 +49,7 @@ class _DashboardSectionsState extends State<_DashboardSections> {
         key: _accessKey,
         addresses: false,
         probe: widget.probe,
+        routeEpoch: routeEpoch,
       );
       final traffic = Card(
         key: _trafficKey,
@@ -120,9 +128,7 @@ class _DashboardSectionsState extends State<_DashboardSections> {
               SizedBox(
                 width: listWidth,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: mobile ? 180.0 : 320,
-                  ),
+                  constraints: BoxConstraints(minHeight: mobile ? 180.0 : 320),
                   child: _PolicyPanel(
                     key: ObjectKey(session.connectionIdentity),
                     session: session,
