@@ -866,7 +866,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip(strings.toggleLightInterface));
+      await tester.tap(find.byKey(const ValueKey('theme-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-glass')));
+      await tester.pumpAndSettle();
+      expect(
+        AckwrapTokens.of(
+          tester.element(find.byKey(const ValueKey('mobile-tab-3'))),
+        ).glass,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const ValueKey('theme-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-light')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,

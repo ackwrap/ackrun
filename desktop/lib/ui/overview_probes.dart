@@ -232,8 +232,9 @@ class _ProbeCardState extends State<_ProbeCard> {
                                   : strings.connectivityChecks,
                             ),
                           ),
-                          if (size.maxWidth >=
-                              MediaQuery.textScalerOf(context).scale(175))
+                          if (!AckwrapTokens.of(context).glass &&
+                              size.maxWidth >=
+                                  MediaQuery.textScalerOf(context).scale(175))
                             if (addresses)
                               const AckwrapCreamSticker(
                                 CreamSticker.paw,
@@ -402,7 +403,7 @@ class _ProbeCardState extends State<_ProbeCard> {
           end: Alignment.bottomRight,
           colors: [
             t.inset,
-            t.dark
+            t.dark || t.glass
                 ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
                 : const Color(0xfffbf6e7),
             t.rowHover,
@@ -648,15 +649,18 @@ class _ProbeCardState extends State<_ProbeCard> {
                 ),
                 child: label,
               ),
-              Expanded(
-                child: _AccessRaceTrack(
-                  key: ValueKey(('dashboard-access-race', target)),
-                  tone: tone,
-                  latencyMs: result?.milliseconds,
-                  round: _resultRounds[target],
-                  scale: scale,
+              if (t.glass)
+                const Spacer()
+              else
+                Expanded(
+                  child: _AccessRaceTrack(
+                    key: ValueKey(('dashboard-access-race', target)),
+                    tone: tone,
+                    latencyMs: result?.milliseconds,
+                    round: _resultRounds[target],
+                    scale: scale,
+                  ),
                 ),
-              ),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth * .55),
                 child: _resultBadge(target, _targets.indexOf(target), badge),

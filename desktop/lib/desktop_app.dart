@@ -56,6 +56,7 @@ class AckwrapDesktopApp extends StatefulWidget {
     this.useNativeTray = false,
     this.languagePreference,
     this.motionPreference,
+    this.themePreference,
   });
 
   final String initialEndpoint;
@@ -69,6 +70,7 @@ class AckwrapDesktopApp extends StatefulWidget {
   final bool useNativeTray;
   final DesktopLanguagePreference? languagePreference;
   final DesktopMotionPreference? motionPreference;
+  final DesktopThemePreference? themePreference;
 
   @override
   State<AckwrapDesktopApp> createState() => _AckwrapDesktopAppState();
@@ -78,11 +80,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     with WidgetsBindingObserver {
   late final DesktopSession _session;
   late final AppLifecycleListener _lifecycle;
-  late final _lightTheme = ackwrapTheme(Brightness.light);
-  late final _darkTheme = ackwrapTheme(Brightness.dark);
+  final _themes = AckwrapThemes();
   final _toastHost = GlobalKey<AckwrapToastHostState>();
   Object? _toastOwner;
-  ThemeMode _mode = ThemeMode.system;
+  late AckwrapAppearance _appearance =
+      widget.themePreference?.value ?? AckwrapAppearance.system;
   bool _customCaption = false;
   bool _foreground = true;
   late bool _simplifiedMotion = widget.motionPreference?.simplified ?? false;
@@ -210,9 +212,9 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     supportedLocales: supportedDesktopLocales,
     localizationsDelegates: desktopLocalizationDelegates,
     debugShowCheckedModeBanner: false,
-    themeMode: _mode,
-    theme: _lightTheme,
-    darkTheme: _darkTheme,
+    themeMode: _appearance.mode,
+    theme: _themes.resolve(_appearance, Brightness.light),
+    darkTheme: _themes.resolve(_appearance, Brightness.dark),
     themeAnimationDuration:
         !_foreground ||
             _simplifiedMotion ||
@@ -244,11 +246,11 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
       languagePreference: widget.languagePreference,
       simplifiedMotion: _simplifiedMotion,
       onSimplifiedMotionChanged: _setSimplifiedMotion,
-      changeTheme: (brightness) => setState(() {
-        _mode = brightness == Brightness.dark
-            ? ThemeMode.light
-            : ThemeMode.dark;
-      }),
+      appearance: _appearance,
+      changeTheme: (next) {
+        setState(() => _appearance = next);
+        unawaited(widget.themePreference?.save(next));
+      },
     ),
   );
 }
@@ -320,6 +322,7 @@ class AckwrapWorkspace extends StatefulWidget {
     super.key,
     required this.session,
     required this.changeTheme,
+    required this.appearance,
     this.simplifiedMotion = false,
     this.onSimplifiedMotionChanged,
     this.probe,
@@ -331,7 +334,8 @@ class AckwrapWorkspace extends StatefulWidget {
   final DesktopSession session;
   final DashboardProbe? probe;
   final DesktopLanguagePreference? languagePreference;
-  final ValueChanged<Brightness> changeTheme;
+  final AckwrapAppearance appearance;
+  final ValueChanged<AckwrapAppearance> changeTheme;
   final bool simplifiedMotion;
   final Future<void> Function(bool)? onSimplifiedMotionChanged;
   final bool allowConnectionEdit;
@@ -554,7 +558,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                         final transport? => (host) => openSshWorkbenchWindow(
                           transport,
                           host,
-                          Theme.of(context).brightness,
+                          AckwrapTokens.of(context),
                         ),
                         null => null,
                       },
@@ -644,7 +648,11 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             : usesPageActions
             ? null
             : text.refreshCurrentPage;
+        final t = AckwrapTokens.of(context);
         final scaffoldWidget = Scaffold(
+          backgroundColor: t.glass && !MediaQuery.highContrastOf(context)
+              ? Colors.transparent
+              : null,
           key: _scaffold,
           onDrawerChanged: mobileHost
               ? (open) => setState(() {
@@ -717,6 +725,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                           session: session,
                           title: page.label,
                           changeTheme: widget.changeTheme,
+                          appearance: widget.appearance,
                           refreshLabel: refreshLabel,
                           onRefresh:
                               refreshLabel == null || session.endpoint == null
@@ -771,13 +780,19 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             ),
           ),
         );
-        if (!mobileHost) return scaffoldWidget;
+        final workspace = CustomPaint(
+          painter: t.glass && !MediaQuery.highContrastOf(context)
+              ? AckwrapTide(t.dark)
+              : null,
+          child: scaffoldWidget,
+        );
+        if (!mobileHost) return workspace;
         return PopScope(
           canPop: drawerOpen || page == DesktopPage.overview,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && !drawerOpen) session.goTo(DesktopPage.overview);
           },
-          child: scaffoldWidget,
+          child: workspace,
         );
       },
     ),
@@ -848,16 +863,25 @@ class _MobileBottomBar extends StatelessWidget {
             onTap: onOpenMore,
           ),
         ];
-    return Material(
-      color: t.sidebar,
+    return AckwrapGlass(
+      fallback: t.sidebar,
+      margin: EdgeInsets.fromLTRB(
+        10,
+        4,
+        10,
+        8 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: t.sidebarDivider)),
+          border: t.glass
+              ? null
+              : Border(top: BorderSide(color: t.sidebarDivider)),
         ),
         child: SafeArea(
           top: false,
+          bottom: !t.glass,
           child: SizedBox(
-            height: 44,
+            height: t.glass ? 54 : 44,
             child: Row(
               children: [
                 for (final tab in tabs)
@@ -1060,15 +1084,21 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
         fontWeight: FontWeight.w700,
       ),
     );
-    return Material(
-      color: t.sidebar,
+    return AckwrapGlass(
+      fallback: t.sidebar,
+      radius: onToggle == null ? 0 : 26,
+      margin: onToggle == null
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(10, 10, 0, 10),
       child: SizedBox(
         width: expanded
             ? (onToggle == null ? _drawerWidth : _sidebarWidth)
             : _railWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: t.sidebarDivider)),
+            border: t.glass
+                ? null
+                : Border(right: BorderSide(color: t.sidebarDivider)),
           ),
           child: Column(
             children: [
@@ -1095,7 +1125,10 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                 )
               else
                 Padding(
-                  padding: EdgeInsets.only(bottom: expanded ? 0 : 16),
+                  padding: EdgeInsets.only(
+                    top: t.glass ? 14 : 0,
+                    bottom: expanded ? 0 : 16,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -1165,7 +1198,7 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                               ],
                             ),
                           ),
-                          if (highlight != null && expanded)
+                          if (!t.glass && highlight != null && expanded)
                             _rabbitPeek(context),
                         ],
                       ),
@@ -1173,7 +1206,9 @@ class _WorkspaceRailState extends State<_WorkspaceRail> {
                   ),
                 ),
               ),
-              if (expanded && MediaQuery.sizeOf(context).height >= 630)
+              if (!t.glass &&
+                  expanded &&
+                  MediaQuery.sizeOf(context).height >= 630)
                 DesktopMotionCue(
                   trigger: theme.brightness,
                   builder: DesktopMotion.fade,

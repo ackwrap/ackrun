@@ -494,7 +494,7 @@ class _ActivityPanelState extends State<_ActivityPanel> {
               constraints: const BoxConstraints(minWidth: 18),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: selected && !t.dark
+                color: selected && !t.dark && !t.glass
                     ? const Color(0xfff0bd59)
                     : t.amberSoft,
                 borderRadius: BorderRadius.circular(999),

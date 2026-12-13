@@ -4,6 +4,40 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('glass navigation respects high contrast in both palettes', (
+    tester,
+  ) async {
+    for (final brightness in Brightness.values) {
+      final themes = AckwrapThemes(density: AckwrapDensity.mobile);
+      final glass = themes.resolve(AckwrapAppearance.glass, brightness);
+      final t = glass.extension<AckwrapTokens>()!;
+      expect(t.copyWith().glass, isTrue);
+      expect(t.brightness, brightness);
+      expect(t.mobile, isTrue);
+      expect(
+        themes
+            .resolve(AckwrapAppearance.light, brightness)
+            .extension<AckwrapTokens>()!
+            .glass,
+        isFalse,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: glass,
+          home: const MediaQuery(
+            data: MediaQueryData(highContrast: true),
+            child: AckwrapGlass(child: Text('Navigation')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+        isFalse,
+      );
+    }
+  });
+
   for (final density in AckwrapDensity.values) {
     testWidgets('short select fits its options at $density', (tester) async {
       await tester.pumpWidget(

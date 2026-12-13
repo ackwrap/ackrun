@@ -1635,6 +1635,7 @@ const english: Record<string, string> = {
     "Leave empty for automatic generation, or enter at least 32 bits Token",
   登录用户和会话数: "Login users and sessions",
   主题: "Theme",
+  液态玻璃: "Liquid Glass",
   白天: "Light",
   "百度 DNS UDP": "100 DNS UDP",
   百度搜索: "Baidu Search",

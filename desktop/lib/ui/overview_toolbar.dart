@@ -43,7 +43,8 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     final theme = Theme.of(context);
     final t = AckwrapTokens.of(context);
     final status = widget.status;
-    final title = vpn == null && MediaQuery.sizeOf(context).width < workspaceWideWidth
+    final title =
+        vpn == null && MediaQuery.sizeOf(context).width < workspaceWideWidth
         ? strings.core
         : 'sing-box';
     final version = runtime?.version ?? '';
@@ -236,22 +237,29 @@ class _CoreToolbarState extends State<_CoreToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         // Use the actual available width and scaled labels, not window presets.
-        final fits = vpn == null &&
+        final fits =
+            vpn == null &&
             statusWidth + 2 * _gap + actionsWidth <= constraints.maxWidth;
         final overflow = fits ? [if (running) power, ...secondary] : actions;
         final puppyInline =
+            !t.glass &&
             statusWidth +
-                (fits ? actionsWidth : 32) +
-                4 * _gap +
-                _PuppyChase.minimumTrackWidth <=
-            constraints.maxWidth;
-        final puppy = LayoutBuilder(
-          builder: (context, constraints) => _PuppyChase(
-            trackWidth: constraints.maxWidth,
-            visible: session.windowVisible,
-            progressLabel: widget.chaseProgressLabel,
-          ),
-        );
+                    (fits ? actionsWidth : 32) +
+                    4 * _gap +
+                    _PuppyChase.minimumTrackWidth <=
+                constraints.maxWidth;
+        final puppy = t.glass
+            ? LinearProgressIndicator(
+                minHeight: 2,
+                semanticsLabel: widget.chaseProgressLabel,
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) => _PuppyChase(
+                  trackWidth: constraints.maxWidth,
+                  visible: session.windowVisible,
+                  progressLabel: widget.chaseProgressLabel,
+                ),
+              );
         final statusGroup = Wrap(
           spacing: _gap,
           runSpacing: 6,
@@ -354,7 +362,7 @@ class _CoreToolbarState extends State<_CoreToolbar> {
             ),
           ],
         );
-        return puppyInline
+        return puppyInline || (t.glass && widget.chaseProgressLabel == null)
             ? toolbar
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

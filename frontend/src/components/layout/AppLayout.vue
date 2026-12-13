@@ -16,41 +16,32 @@ import {
   LayoutDashboard,
   ListChecks,
   Menu,
-  Moon,
   MoreHorizontal,
   Network,
   Power,
   Settings,
-  Sun,
 } from "lucide-vue-next";
 import { useRoute } from "vue-router";
+import GlassOptics from "./GlassOptics.vue";
 import Sidebar from "./Sidebar.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import ErrorBoundary from "./ErrorBoundary.vue";
 import CreamSticker from "@/components/ui/CreamSticker.vue";
 import Toast from "@/components/ui/Toast.vue";
+import { themes, useAppearance } from "@/composables/useAppearance";
 import { useRealtimeSocket } from "@/composables/useRealtimeSocket";
 import {
   notifyNativeAppReady,
   registerNativeBackHandler,
-  syncNativeShellTheme,
   useNativeMobileVpn,
 } from "@/services/mobileBridge";
 import type { RuntimeResponse, RuntimeStatus } from "@/services/types";
 
-const themes = [
-  { id: "dark", label: "夜间", icon: Moon, scheme: "dark", color: "#101113" },
-  { id: "light", label: "白天", icon: Sun, scheme: "light", color: "#F7F1E4" },
-] as const;
+const { theme, currentTheme } = useAppearance();
 const collapsed = ref(false);
 const mobileOpen = ref(false);
 let navigationTrigger: HTMLButtonElement | null = null;
 const pageScroll = ref<HTMLElement | null>(null);
-const savedTheme = localStorage.getItem("ackwrap.theme");
-const theme = ref(themes.find((item) => item.id === savedTheme)?.id ?? "dark");
-const currentTheme = computed(
-  () => themes.find((item) => item.id === theme.value) ?? themes[0],
-);
 const themePicker = ref<HTMLElement>();
 const themeTrigger = ref<HTMLButtonElement>();
 const themeOpen = ref(false);
@@ -147,19 +138,6 @@ const coreRuntimeDuration = computed(() =>
     : formatDuration(coreUptimeSeconds.value, coreUptimeSyncedAt.value),
 );
 
-watch(
-  currentTheme,
-  (value) => {
-    document.documentElement.dataset.theme = value.id;
-    localStorage.setItem("ackwrap.theme", value.id);
-    const meta = document.querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"]',
-    );
-    if (meta) meta.content = value.color;
-    syncNativeShellTheme(value.scheme);
-  },
-  { immediate: true },
-);
 const { connected } = useRealtimeSocket((event) => {
   if (event.type === "runtime.status") {
     const data = event.data as RuntimeResponse;
@@ -249,6 +227,7 @@ onBeforeUnmount(() => {
     class="aw-app flex h-dvh bg-[var(--bg-base)] text-[var(--text-primary)]"
     @keydown.esc="closeNavigation"
   >
+    <GlassOptics v-if="theme === 'glass' && !nativeVpn.isNative" />
     <Toast
       :message="reconcileError"
       type="error"
@@ -431,7 +410,7 @@ onBeforeUnmount(() => {
           >
         </div>
       </header>
-      <div ref="pageScroll" class="min-h-0 flex-1 overflow-auto">
+      <div ref="pageScroll" class="aw-page-scroll min-h-0 flex-1 overflow-auto">
         <div
           class="aw-page-content min-h-full px-4 py-5 sm:px-6 lg:h-full lg:px-7"
         >

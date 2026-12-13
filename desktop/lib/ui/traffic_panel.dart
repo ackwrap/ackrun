@@ -359,7 +359,7 @@ class _RateTile extends StatelessWidget {
               t.dark
                   ? Color.alphaBlend(t.accent.withValues(alpha: .07), t.inset)
                   : t.inset,
-              t.dark ? t.inset : const Color(0xfffbf8ee),
+              t.dark || t.glass ? t.inset : const Color(0xfffbf8ee),
             ],
           ),
         ),
@@ -536,7 +536,7 @@ class _CountTileState extends State<_CountTile> {
               t.dark
                   ? Color.alphaBlend(t.accent.withValues(alpha: .06), t.inset)
                   : t.inset,
-              t.dark ? t.inset : const Color(0xfffbf8ee),
+              t.dark || t.glass ? t.inset : const Color(0xfffbf8ee),
             ],
           ),
         ),

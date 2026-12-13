@@ -22,6 +22,61 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('glass follows the system without replacing the workspace', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(_app(_DashboardFakeApi()));
+    await tester.pumpAndSettle();
+    final workspace = tester.state(find.byType(AckwrapWorkspace));
+    AckwrapTokens tokens() =>
+        AckwrapTokens.of(tester.element(find.byType(WorkspaceRuntimeBar)));
+    await _pickTheme(tester, 'glass');
+    expect(tokens().glass, isTrue);
+    expect(tokens().dark, isFalse);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(tokens().glass, isTrue);
+    expect(tokens().dark, isTrue);
+    await _pickTheme(tester, 'light');
+    expect(tokens().glass, isFalse);
+    expect(tokens().dark, isFalse);
+    expect(tester.state(find.byType(AckwrapWorkspace)), same(workspace));
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'theme file accepts old values, ignores invalid data and saves in order',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ackwrap-theme-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/theme');
+      final prefs = DesktopThemePreference(file);
+      await prefs.load();
+      expect(prefs.value, isNull);
+      await file.writeAsString('obsolete');
+      await prefs.load();
+      expect(prefs.value, isNull);
+      await file.writeAsString('dark');
+      await prefs.load();
+      expect(prefs.value, AckwrapAppearance.dark);
+      await Future.wait([
+        prefs.save(AckwrapAppearance.light),
+        prefs.save(AckwrapAppearance.glass),
+      ]);
+      final reopened = DesktopThemePreference(file);
+      await reopened.load();
+      expect(reopened.value, AckwrapAppearance.glass);
+    },
+  );
+
   testWidgets('desktop changes language in place and persists the preference', (
     tester,
   ) async {
@@ -802,7 +857,7 @@ void main() {
         tester.getRect(core),
         for (final panel in panels) tester.getRect(panel),
       ];
-      await tester.tap(find.byTooltip('切换深色界面'));
+      await _pickTheme(tester, 'dark');
       await tester.pumpAndSettle();
       expect([
         tester.getRect(core),
@@ -916,8 +971,8 @@ void main() {
         contentRect.topLeft + Offset(insets.left, insets.top),
       );
 
-      for (final themeToggle in ['切换深色界面', '切换浅色界面']) {
-        await tester.tap(find.byTooltip(themeToggle));
+      for (final themeToggle in ['dark', 'light']) {
+        await _pickTheme(tester, themeToggle);
         await tester.pumpAndSettle();
         for (final title in [
           '订阅管理',
@@ -2523,6 +2578,13 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+Future<void> _pickTheme(WidgetTester tester, String choice) async {
+  await tester.tap(find.byKey(const ValueKey('theme-picker')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('theme-$choice')));
+  await tester.pumpAndSettle();
 }
 
 Widget _app(

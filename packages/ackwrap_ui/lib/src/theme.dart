@@ -1,7 +1,36 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import 'tokens.dart';
+
+part 'glass.dart';
+
+enum AckwrapAppearance {
+  system(ThemeMode.system),
+  light(ThemeMode.light),
+  dark(ThemeMode.dark),
+  glass(ThemeMode.system);
+
+  const AckwrapAppearance(this.mode);
+  final ThemeMode mode;
+}
+
+/// Share the same palette selection and lazy theme cache across both hosts.
+class AckwrapThemes {
+  AckwrapThemes({this.density = AckwrapDensity.compact});
+  final AckwrapDensity density;
+  final _cache = <(Brightness, bool), ThemeData>{};
+
+  ThemeData resolve(AckwrapAppearance appearance, Brightness brightness) {
+    final glass = appearance == AckwrapAppearance.glass;
+    return _cache.putIfAbsent((
+      brightness,
+      glass,
+    ), () => ackwrapTheme(brightness, density: density, glass: glass));
+  }
+}
 
 enum AckwrapButtonSize {
   small(28, 12, 13),
@@ -148,8 +177,9 @@ ThemeData ackwrapTheme(
   Brightness brightness, {
   AckwrapDensity density = AckwrapDensity.compact,
   TargetPlatform? platform,
+  bool glass = false,
 }) {
-  final t = AckwrapTokens(brightness, density: density);
+  final t = AckwrapTokens(brightness, density: density, glass: glass);
   final target = platform ?? defaultTargetPlatform;
   final colors =
       ColorScheme.fromSeed(
@@ -244,9 +274,13 @@ ThemeData ackwrapTheme(
     textTheme: type,
     dividerColor: t.line,
     cardTheme: CardThemeData(
-      color: t.card,
+      color: t.glass ? t.card.withValues(alpha: .89) : t.card,
       surfaceTintColor: Colors.transparent,
-      shadowColor: t.dark ? const Color(0x4d231d30) : const Color(0x406d532f),
+      shadowColor: t.glass
+          ? t.cardShadows.first.color
+          : t.dark
+          ? const Color(0x4d231d30)
+          : const Color(0x406d532f),
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.radiusCard),
