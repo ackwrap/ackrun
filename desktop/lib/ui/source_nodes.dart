@@ -230,7 +230,7 @@ class _SourceNodesState extends State<SourceNodes> {
           _page = page;
           _offset = start;
           _loading = false;
-          _selected.retainAll(page.items.map((node) => node.uid));
+          _selected.retainAll(page.items.map(_selectionKey));
         });
         return;
       }
@@ -332,7 +332,7 @@ class _SourceNodesState extends State<SourceNodes> {
     working: strings.updatingState,
     failure: strings.updateNodeEnabledStatusFailed,
     request: (_) async {
-      await widget.api.setNodeEnabled(node.uid, !node.enabled);
+      await widget.api.setNodeEnabled(node.uid, !node.enabled, id: node.id);
       return (
         message: node.enabled ? strings.nodeDisabled : strings.nodeEnabled,
         isError: false,
@@ -345,7 +345,7 @@ class _SourceNodesState extends State<SourceNodes> {
     working: strings.updatingNodePriority,
     failure: strings.updateNodePreferredStatusFailed,
     request: (_) async {
-      await widget.api.setNodePreferred(node.uid, !node.preferred);
+      await widget.api.setNodePreferred(node.uid, !node.preferred, id: node.id);
       return (
         message: node.preferred
             ? strings.nodePriorityRemoved
@@ -363,8 +363,10 @@ class _SourceNodesState extends State<SourceNodes> {
     request: (isCurrent) async {
       var tested = 0;
       var reached = 0;
+      final probed = <String>{};
       for (final node in targets) {
         if (!isCurrent() || !_listActive) break;
+        if (!probed.add(node.uid)) continue;
         tested++;
         try {
           if (await widget.api.testNode(node.uid) != null) reached++;
@@ -619,7 +621,7 @@ class _SourceNodesState extends State<SourceNodes> {
         // widget diagnostics.
         key: ObjectKey(node),
         node: node,
-        selected: _selected.contains(node.uid),
+        selected: _selected.contains(_selectionKey(node)),
         testing: _testing.contains(node.uid),
         onSelect: _canChange ? (_) => _toggleNode(node) : null,
         onEnabled: _canChange ? () => _setEnabled(node) : null,
@@ -638,7 +640,7 @@ class _SourceNodesState extends State<SourceNodes> {
       minimumWidth: 1384,
       shrinkWrap: true,
       pinLastColumn: true,
-      selected: (index) => _selected.contains(items[index].uid),
+      selected: (index) => _selected.contains(_selectionKey(items[index])),
       firstHeading: _NodeCheckbox(
         caption: strings.selectCurrentPage,
         checked: _pageSelection,

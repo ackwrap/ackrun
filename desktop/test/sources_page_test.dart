@@ -779,6 +779,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('deleting a duplicate UID submits only the checked row', (
+    tester,
+  ) async {
+    _setNodeViewport(tester, const Size(1055, 850));
+    final writes = <Map<String, Object?>?>[];
+    await tester.pumpWidget(
+      _nodeParityHost(
+        _nodeParityApi((method, path, body) {
+          expect(path.last, 'batch-delete');
+          writes.add(body);
+          return {'success': 1, 'failed': 0};
+        }, duplicateUid: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.bySemanticsLabel('选择 演示备用节点'));
+    await _tap(tester, find.byTooltip('展开节点操作'));
+    await _tap(tester, find.text('批量删除'));
+    await _tap(tester, find.widgetWithText(FilledButton, '删除'));
+    expect(writes.single, {
+      'ids': [2],
+    });
+  });
+
   testWidgets('replacing the library stops unsent batch writes', (
     tester,
   ) async {
@@ -1151,8 +1175,9 @@ Widget _nodeParityHost(LibraryOptionsApi options, {LibraryApi? api}) {
 }
 
 LibraryOptionsApi _nodeParityApi(
-  Object? Function(String, List<String>, Map<String, Object?>?) other,
-) => LibraryOptionsApi((method, path, {query, body}) async {
+  Object? Function(String, List<String>, Map<String, Object?>?) other, {
+  bool duplicateUid = false,
+}) => LibraryOptionsApi((method, path, {query, body}) async {
   switch ((method, path.join('/'))) {
     case ('GET', 'nodes/facets'):
       return {
@@ -1171,7 +1196,9 @@ LibraryOptionsApi _nodeParityApi(
         'items': [
           for (final id in [1, 2])
             {
-              'uid': '$id'.padLeft(16, '0'),
+              if (duplicateUid) 'id': id,
+              if (duplicateUid) 'subscription_id': id,
+              'uid': duplicateUid ? '0000000000000001' : '$id'.padLeft(16, '0'),
               'name': id == 1 ? '演示直连节点' : '演示备用节点',
               'type': 'ss',
               'enabled': true,
@@ -1406,14 +1433,14 @@ class _LibraryFake implements LibraryApi {
   }
 
   @override
-  Future<void> setNodeEnabled(String uid, bool value) async {
+  Future<void> setNodeEnabled(String uid, bool value, {int? id}) async {
     enabled.add((uid, value));
     await enableGate;
     _updateNode(uid, isEnabled: value);
   }
 
   @override
-  Future<void> setNodePreferred(String uid, bool value) async {
+  Future<void> setNodePreferred(String uid, bool value, {int? id}) async {
     preferred.add((uid, value));
     _updateNode(uid, isPreferred: value);
   }

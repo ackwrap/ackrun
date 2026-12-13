@@ -173,6 +173,7 @@ class DesktopSubscription {
 
 class DesktopNode {
   const DesktopNode({
+    this.id,
     required this.uid,
     required this.name,
     required this.protocol,
@@ -182,6 +183,7 @@ class DesktopNode {
     this.latencyMs,
   });
 
+  final int? id;
   final String uid;
   final String name;
   final String protocol;
@@ -256,8 +258,8 @@ abstract interface class LibraryApi {
     int offset = 0,
     int limit = 50,
   });
-  Future<void> setNodeEnabled(String uid, bool value);
-  Future<void> setNodePreferred(String uid, bool value);
+  Future<void> setNodeEnabled(String uid, bool value, {int? id});
+  Future<void> setNodePreferred(String uid, bool value, {int? id});
   Future<int?> testNode(String uid);
   Future<NodeImportPreview> previewNodeImport(String content);
   Future<NodeImportResult> importNodes(String content);

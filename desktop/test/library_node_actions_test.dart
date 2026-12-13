@@ -12,7 +12,7 @@ void main() {
       return {'success': 1, 'failed': 0};
     });
     final result = await api.rename(
-      [first, second],
+      const NodeSelection.uids([first, second]),
       NodeRenameMode.lines,
       text: 'First fixture\r\nSecond fixture\n',
     );
@@ -29,8 +29,37 @@ void main() {
         'names': ['Second fixture'],
       },
     ]);
-    await expectLater(api.delete([first, first]), throwsFormatException);
-    await expectLater(api.delete(['not a node ID']), throwsFormatException);
+    await expectLater(
+      api.delete(const NodeSelection.uids([first, first])),
+      throwsFormatException,
+    );
+    await expectLater(
+      api.delete(const NodeSelection.uids(['not a node ID'])),
+      throwsFormatException,
+    );
     expect(payloads, hasLength(2));
+  });
+
+  test('row ids keep by-line rename ordered across subscriptions', () async {
+    final api = LibraryNodeActions((method, path, {body, query}) async {
+      expect(body, {
+        'ids': [12, 11],
+        'mode': 'lines',
+        'names': ['Beta', 'Alpha'],
+      });
+      return {'success': 2, 'failed': 0};
+    });
+    expect(
+      await api.rename(
+        const NodeSelection.ids([12, 11]),
+        NodeRenameMode.lines,
+        text: 'Beta\nAlpha',
+      ),
+      (success: 2, failed: 0),
+    );
+    await expectLater(
+      api.delete(const NodeSelection.ids([11, 11])),
+      throwsFormatException,
+    );
   });
 }

@@ -82,6 +82,7 @@ enum LibraryNodeStatus { unknown, available, unavailable }
 
 class LibraryNode extends DesktopNode {
   const LibraryNode({
+    super.id,
     required super.uid,
     required super.name,
     required super.protocol,
@@ -89,14 +90,12 @@ class LibraryNode extends DesktopNode {
     required super.enabled,
     required super.preferred,
     required this.status,
-    this.id,
     this.subscriptionId,
     this.updatedAt,
     super.latencyMs,
   });
 
   final LibraryNodeStatus status;
-  final int? id;
   final int? subscriptionId;
   final DateTime? updatedAt;
 }

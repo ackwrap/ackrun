@@ -1010,16 +1010,25 @@ class AckwrapApi
   }
 
   @override
-  Future<void> setNodeEnabled(String uid, bool value) =>
-      _setNodeFlag(uid, 'enabled', value);
+  Future<void> setNodeEnabled(String uid, bool value, {int? id}) =>
+      _setNodeFlag(uid, 'enabled', value, id);
 
   @override
-  Future<void> setNodePreferred(String uid, bool value) =>
-      _setNodeFlag(uid, 'preferred', value);
+  Future<void> setNodePreferred(String uid, bool value, {int? id}) =>
+      _setNodeFlag(uid, 'preferred', value, id);
 
-  Future<void> _setNodeFlag(String uid, String flag, bool value) async {
+  Future<void> _setNodeFlag(
+    String uid,
+    String flag,
+    bool value,
+    int? id,
+  ) async {
     _checkNodeUid(uid);
-    await _action('PUT', ['nodes', uid, flag], body: {'value': value});
+    await _action(
+      'PUT',
+      ['nodes', uid, flag],
+      body: {'id': ?id, 'value': value},
+    );
   }
 
   @override
@@ -1654,6 +1663,10 @@ class AckwrapApi
       if (latency == null || (latency is int && latency >= 0)) {
         final milliseconds = latency as int?;
         return DesktopNode(
+          id: switch (data['id']) {
+            final int id when id > 0 => id,
+            _ => null,
+          },
           uid: uid,
           name: _safeNodeName(name, data['server']),
           protocol: _redactText(protocol),

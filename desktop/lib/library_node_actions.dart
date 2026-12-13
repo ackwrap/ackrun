@@ -19,6 +19,29 @@ enum NodeRenameMode {
 
 typedef NodeBatchResult = ({int success, int failed});
 
+class NodeSelection {
+  const NodeSelection.ids(List<int> ids) : _key = 'ids', _values = ids;
+  const NodeSelection.uids(List<String> uids) : _key = 'uids', _values = uids;
+
+  final String _key;
+  final List<Object> _values;
+
+  void _validate() {
+    if (_values.isEmpty ||
+        _values.length > 200 ||
+        _values.toSet().length != _values.length ||
+        !_values.every(
+          (value) => switch (value) {
+            int id => id > 0,
+            String uid => LibraryNodeActions.supportsUid(uid),
+            _ => false,
+          },
+        )) {
+      throw FormatException(strings.selectedNodeCannotBeBatchedRefresh);
+    }
+  }
+}
+
 /// Metadata management only. The address, raw config and sharing endpoints are
 /// intentionally not exposed by this client.
 class LibraryNodeActions {
@@ -28,19 +51,19 @@ class LibraryNodeActions {
   static final _uid = RegExp(r'^[0-9a-f]{16}$');
   static bool supportsUid(String uid) => _uid.hasMatch(uid);
 
-  Future<NodeBatchResult> addEmoji(List<String> uids) =>
-      _post('add-emoji', uids);
-  Future<NodeBatchResult> delete(List<String> uids) =>
-      _post('batch-delete', uids);
+  Future<NodeBatchResult> addEmoji(NodeSelection selection) =>
+      _post('add-emoji', selection);
+  Future<NodeBatchResult> delete(NodeSelection selection) =>
+      _post('batch-delete', selection);
 
   Future<NodeBatchResult> rename(
-    List<String> uids,
+    NodeSelection selection,
     NodeRenameMode mode, {
     required String text,
     String replacement = '',
     bool Function()? isCurrent,
   }) async {
-    _validate(uids);
+    selection._validate();
     if (text.trim().isEmpty) throw FormatException(strings.enterChanges);
     if (mode == NodeRenameMode.lines) {
       final names = text
@@ -48,18 +71,24 @@ class LibraryNodeActions {
           .split(RegExp(r'\r?\n'))
           .map((name) => name.trim())
           .toList();
-      if (names.length != uids.length || names.any((name) => name.isEmpty)) {
+      if (names.length != selection._values.length ||
+          names.any((name) => name.isEmpty)) {
         throw FormatException(strings.enterNameForEachRowIn);
       }
-      // The backend selects by UID without a guaranteed result order.
-      // Submit one name to one UID, never pair names with SQL result order.
+      // Older UID-only servers do not guarantee result order.
+      if (selection._key == 'ids') {
+        return _post('batch-rename', selection, {
+          'mode': 'lines',
+          'names': names,
+        });
+      }
       var success = 0;
-      for (final (index, uid) in uids.indexed) {
+      for (final (index, uid) in selection._values.indexed) {
         if (isCurrent?.call() == false) break;
         try {
           final result = await _post(
             'batch-rename',
-            [uid],
+            NodeSelection.uids([uid as String]),
             {
               'mode': 'lines',
               'names': [names[index]],
@@ -70,9 +99,9 @@ class LibraryNodeActions {
           // Preserve and report earlier successes; don't retry a write.
         }
       }
-      return (success: success, failed: uids.length - success);
+      return (success: success, failed: selection._values.length - success);
     }
-    return _post('batch-rename', uids, {
+    return _post('batch-rename', selection, {
       'mode': mode.name,
       if (mode == NodeRenameMode.replace) ...{
         'find': text,
@@ -82,30 +111,19 @@ class LibraryNodeActions {
     });
   }
 
-  static void _validate(List<String> uids) {
-    if (uids.isEmpty ||
-        uids.length > 200 ||
-        uids.toSet().length != uids.length ||
-        !uids.every(supportsUid)) {
-      throw FormatException(strings.selectedNodeCannotBeBatchedRefresh);
-    }
-  }
-
   Future<NodeBatchResult> _post(
     String action,
-    List<String> uids, [
+    NodeSelection selection, [
     Map<String, Object?> payload = const {},
   ]) async {
-    _validate(uids);
+    selection._validate();
     final data = await _request(
       'POST',
       ['nodes', action],
-      body: {'uids': uids, ...payload},
+      body: {selection._key: selection._values, ...payload},
     );
-    if (data case {
-      'success': final int success,
-      'failed': final int failed,
-    } when success >= 0 && failed >= 0) {
+    if (data case {'success': final int success, 'failed': final int failed}
+        when success >= 0 && failed >= 0) {
       return (success: success, failed: failed);
     }
     throw FormatException(strings.nodeBatchOperationRespondedInIncorrect);

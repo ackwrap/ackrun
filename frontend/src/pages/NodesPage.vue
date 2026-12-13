@@ -45,7 +45,12 @@ import NodeBatchShareModal from "@/pages/nodes/NodeBatchShareModal.vue";
 import NodeTracerouteModal from "@/pages/nodes/NodeTracerouteModal.vue";
 import NodeExitIPModal from "@/pages/nodes/NodeExitIPModal.vue";
 import { api } from "@/services/api";
-import type { NodeFacetItem, NodeItem, Subscription } from "@/services/types";
+import type {
+  NodeBatchRenameRequest,
+  NodeFacetItem,
+  NodeItem,
+  Subscription,
+} from "@/services/types";
 import { writeClipboardText } from "@/utils/clipboard";
 
 const isNarrowViewport = useNarrowViewport();
@@ -116,15 +121,7 @@ const toastType = ref<"success" | "error">("success"),
   selectedNodes = computed(() =>
     nodes.value.filter((n) => selected.value.has(n.id)),
   ),
-  uniqueSelectedNodes = computed(() => {
-    const seen = new Set<string>();
-    return selectedNodes.value.filter((n) => {
-      if (seen.has(n.uid)) return false;
-      seen.add(n.uid);
-      return true;
-    });
-  }),
-  selectedUIDs = computed(() => uniqueSelectedNodes.value.map((n) => n.uid)),
+  selectedIDs = computed(() => selectedNodes.value.map((n) => n.id)),
   totalPages = computed(() =>
     Math.max(1, Math.ceil(total.value / pageSize.value)),
   );
@@ -236,32 +233,36 @@ function toggleAll() {
       : new Set(nodes.value.map((n) => n.id));
 }
 type NodeToggle = "enabled" | "preferred";
-async function updateNode(uid: string, field: NodeToggle, value: boolean) {
-  if (field === "enabled") await api.setNodeEnabled(uid, value);
-  else await api.setNodePreferred(uid, value);
+async function updateNode(
+  { uid, id }: NodeItem,
+  field: NodeToggle,
+  value: boolean,
+) {
+  if (field === "enabled") await api.setNodeEnabled(uid, id, value);
+  else await api.setNodePreferred(uid, id, value);
   ++toggleVersion;
   nodes.value.forEach((n) => {
-    if (n.uid === uid) n[field] = value;
+    if (n.id === id) n[field] = value;
   });
 }
 async function enabled(n: NodeItem) {
   try {
-    await updateNode(n.uid, "enabled", !n.enabled);
+    await updateNode(n, "enabled", !n.enabled);
   } catch (e: any) {
     show(translate("更新启用状态失败: {0}", e.message), "error");
   }
 }
 async function preferred(n: NodeItem) {
   try {
-    await updateNode(n.uid, "preferred", !n.preferred);
+    await updateNode(n, "preferred", !n.preferred);
   } catch (e: any) {
     show(translate("更新首选状态失败: {0}", e.message), "error");
   }
 }
 async function batchToggle(field: NodeToggle, value: boolean) {
-  const targets = selectedUIDs.value;
+  const targets = selectedNodes.value;
   const results = await Promise.allSettled(
-    targets.map((uid) => updateNode(uid, field, value)),
+    targets.map((node) => updateNode(node, field, value)),
   );
   const failures = results.filter((result) => result.status === "rejected");
   if (failures.length) {
@@ -287,9 +288,9 @@ async function batchToggle(field: NodeToggle, value: boolean) {
   }
 }
 async function ping(
-  uids = selectedUIDs.value.length
-    ? selectedUIDs.value
-    : [...new Set(nodes.value.map((n) => n.uid))],
+  uids = (selectedNodes.value.length ? selectedNodes.value : nodes.value).map(
+    (n) => n.uid,
+  ),
 ) {
   const uniqueUIDs = [...new Set(uids)];
   if (!uniqueUIDs.length) return;
@@ -322,7 +323,7 @@ async function ping(
 }
 async function emoji() {
   try {
-    const r = await api.addNodeEmoji(selectedUIDs.value);
+    const r = await api.addNodeEmoji(selectedIDs.value);
     show(
       translate(
         "添加 emoji 完成：成功 {0}，失败/跳过 {1}",
@@ -339,7 +340,7 @@ async function emoji() {
 function openRename() {
   renameText.value =
     renameMode.value === "lines"
-      ? uniqueSelectedNodes.value.map((n) => n.name).join("\n")
+      ? selectedNodes.value.map((n) => n.name).join("\n")
       : "";
   findText.value = "";
   replaceText.value = "";
@@ -347,8 +348,10 @@ function openRename() {
 }
 async function saveRename() {
   try {
-    const uids = selectedUIDs.value;
-    const payload: any = { uids, mode: renameMode.value };
+    const payload: NodeBatchRenameRequest = {
+      ids: selectedIDs.value,
+      mode: renameMode.value,
+    };
     if (renameMode.value === "lines")
       payload.names = renameText.value.split("\n");
     else if (renameMode.value === "replace") {
@@ -368,7 +371,7 @@ async function saveRename() {
 }
 async function remove() {
   try {
-    const r = await api.batchDeleteNodes(selectedUIDs.value);
+    const r = await api.batchDeleteNodes(selectedIDs.value);
     show(
       translate("删除完成：成功 {0}，失败 {1}", r.success, r.failed),
       r.failed ? "error" : "success",
@@ -475,11 +478,13 @@ onMounted(async () => {
       id="nodes-panel-nodes"
       role="tabpanel"
       aria-labelledby="nodes-tab-nodes"
-      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 sm:p-5"
+      class="rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      :class="isNarrowViewport ? 'p-3' : 'p-5'"
     >
       <div
         ref="headerRow"
-        class="relative mb-2 flex items-center justify-between gap-3 sm:mb-4"
+        class="relative flex items-center justify-between gap-3"
+        :class="isNarrowViewport ? 'mb-2' : 'mb-4'"
       >
         <div
           ref="summaryGroup"

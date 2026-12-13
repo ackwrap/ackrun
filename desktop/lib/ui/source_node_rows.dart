@@ -517,7 +517,7 @@ class _MobileNodeTableState extends State<_MobileNodeTable> {
   }) {
     final t = AckwrapTokens.of(context);
     final theme = Theme.of(context);
-    final isSelected = widget.selected.contains(node.uid);
+    final isSelected = widget.selected.contains(_selectionKey(node));
     final isTesting = widget.testing.contains(node.uid);
     final isExpanded = _isExpanded(node);
     final canProbe = !isTesting && widget.onProbe != null;

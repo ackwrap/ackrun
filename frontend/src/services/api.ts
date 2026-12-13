@@ -400,10 +400,10 @@ export const api = {
       `/nodes/${encodeURIComponent(uid)}/traceroute/${encodeURIComponent(traceID)}`,
       { method: "DELETE" },
     ),
-  addNodeEmoji: (uids: string[]) =>
+  addNodeEmoji: (ids: number[]) =>
     request<NodeBatchResult>("/nodes/add-emoji", {
       method: "POST",
-      body: JSON.stringify({ uids }),
+      body: JSON.stringify({ ids }),
     }),
   inferNodeFlag: (body: NodeFlagRequest) =>
     request<NodeFlagResponse>("/nodes/flag", {
@@ -420,20 +420,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  batchDeleteNodes: (uids: string[]) =>
+  batchDeleteNodes: (ids: number[]) =>
     request<NodeBatchResult>("/nodes/batch-delete", {
       method: "POST",
-      body: JSON.stringify({ uids }),
+      body: JSON.stringify({ ids }),
     }),
-  setNodeEnabled: (uid: string, value: boolean) =>
+  setNodeEnabled: (uid: string, id: number, value: boolean) =>
     request<ActionResponse>(`/nodes/${encodeURIComponent(uid)}/enabled`, {
       method: "PUT",
-      body: JSON.stringify({ value }),
+      body: JSON.stringify({ id, value }),
     }),
-  setNodePreferred: (uid: string, value: boolean) =>
+  setNodePreferred: (uid: string, id: number, value: boolean) =>
     request<ActionResponse>(`/nodes/${encodeURIComponent(uid)}/preferred`, {
       method: "PUT",
-      body: JSON.stringify({ value }),
+      body: JSON.stringify({ id, value }),
     }),
 
   getRouteRules: () => request<RouteRule[]>("/rules"),

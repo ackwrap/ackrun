@@ -347,7 +347,7 @@ void main() {
             });
             await _json(request, {
               'items': [
-                listedNode,
+                {...listedNode, 'id': 12},
                 {
                   ..._node,
                   'uid': 'node-2',
@@ -364,7 +364,7 @@ void main() {
               'total': 67,
             });
           case ('PUT', '/api/v1/nodes/$_uid/enabled'):
-            expect(await _body(request), {'value': false});
+            expect(await _body(request), {'id': 12, 'value': false});
             await _json(request, {'success': true});
           case ('PUT', '/api/v1/nodes/$_uid/preferred'):
             expect(await _body(request), {'value': true});
@@ -407,7 +407,7 @@ void main() {
       expect(second.name, '节点 [REDACTED]');
       expect(second.latencyMs, isNull);
       expect(third.name, '未命名节点');
-      await api.setNodeEnabled(_uid, false);
+      await api.setNodeEnabled(_uid, false, id: first.id);
       await api.setNodePreferred(_uid, true);
       expect(await api.testNode(_uid), 99);
       expect(await api.testNode(_uid), isNull);

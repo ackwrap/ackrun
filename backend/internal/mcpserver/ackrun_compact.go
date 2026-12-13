@@ -147,7 +147,7 @@ type compactProxyControlInput struct {
 	Group  string   `json:"group,omitempty" jsonschema:"Selector group tag for select_proxy"`
 	Proxy  string   `json:"proxy,omitempty" jsonschema:"Target node or sub-group tag for select_proxy"`
 	UIDs   []string `json:"uids,omitempty" jsonschema:"Node UIDs for test_nodes"`
-	ID     int64    `json:"id,omitempty" jsonschema:"Strategy ID for test_strategy or subscription ID for sync_subscription"`
+	ID     int64    `json:"id,omitempty" jsonschema:"Strategy ID for test_strategy, subscription ID for sync_subscription or node row ID for toggles"`
 	UID    string   `json:"uid,omitempty" jsonschema:"Node UID for set_node_enabled or set_node_preferred"`
 	Value  *bool    `json:"value,omitempty" jsonschema:"Required boolean for set_node_enabled or set_node_preferred"`
 }
@@ -409,7 +409,7 @@ func registerCompactTools(server *mcp.Server, api *apiExecutor) {
 			}
 			return api.call(ctx, http.MethodPut, apiCall{
 				path: "/nodes/" + uid + "/" + field,
-				body: model.NodeToggleRequest{Value: *input.Value},
+				body: model.NodeToggleRequest{ID: input.ID, Value: *input.Value},
 			})
 		case "create_subscription", "import_nodes":
 			if api.policy.AccessMode != model.MCPAccessModeFull {

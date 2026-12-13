@@ -44,7 +44,8 @@ func registerNodeTools(s *mcp.Server, api *apiExecutor) {
 	bodyTool[model.NodeImportRequest](s, api, "import_nodes", "Import local nodes, add or update them by stable UID; apply node filtering and auto-geographical grouping.", http.MethodPost, "/nodes/import")
 	idTool(s, api, "share_node", "Export the full connection of the specified node, URI, which contains a certificate and is called only when the user requests sharing.", http.MethodGet, "/nodes/:id/share")
 	for _, field := range []string{"enabled", "preferred"} {
-		addAPITool(s, api, "set_node_"+field, "Sets the specified UID node"+field+"Status.", http.MethodPut, false, func(input struct {
+		addAPITool(s, api, "set_node_"+field, "Set node "+field+" by UID. Include id to distinguish subscriptions.", http.MethodPut, false, func(input struct {
+			ID    int64  `json:"id,omitempty"`
 			UID   string `json:"uid"`
 			Value bool   `json:"value"`
 		}) (apiCall, error) {
@@ -53,13 +54,13 @@ func registerNodeTools(s *mcp.Server, api *apiExecutor) {
 			}) >= 0 {
 				return apiCall{}, errors.New("Invalid Node UID")
 			}
-			return apiCall{path: "/nodes/" + input.UID + "/" + field, body: model.NodeToggleRequest{Value: input.Value}}, nil
+			return apiCall{path: "/nodes/" + input.UID + "/" + field, body: model.NodeToggleRequest{ID: input.ID, Value: input.Value}}, nil
 		})
 	}
 	bodyTool[model.NodeUIDsRequest](s, api, "test_nodes", "Execute the existing speed measurement process and save the results for the specified UID node.", http.MethodPost, "/nodes/tcping")
-	bodyTool[model.NodeUIDsRequest](s, api, "delete_nodes", "Batch delete specified UID node.", http.MethodPost, "/nodes/batch-delete")
-	bodyTool[model.NodeUIDsRequest](s, api, "add_node_emoji", "Add geographical emoji to the name specified for UID node, and keep custom names for subscription updates.", http.MethodPost, "/nodes/add-emoji")
-	bodyTool[model.NodeBatchRenameRequest](s, api, "rename_nodes", "Batch change node name to retain the custom name for subscription updates.", http.MethodPost, "/nodes/batch-rename")
+	bodyTool[model.NodeWriteRequest](s, api, "delete_nodes", "Delete nodes by ids or unambiguous uids.", http.MethodPost, "/nodes/batch-delete")
+	bodyTool[model.NodeWriteRequest](s, api, "add_node_emoji", "Add geographical emoji to nodes by ids or unambiguous uids.", http.MethodPost, "/nodes/add-emoji")
+	bodyTool[model.NodeBatchRenameRequest](s, api, "rename_nodes", "Rename nodes in the supplied order of ids or unambiguous uids.", http.MethodPost, "/nodes/batch-rename")
 
 	fixedTool(s, api, "list_node_groups", "List the nodes grouping and matching nodes.", http.MethodGet, "/node-groups")
 	idTool(s, api, "get_node_group", "Read Node Group Configuration.", http.MethodGet, "/node-groups/:id")

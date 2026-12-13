@@ -671,7 +671,7 @@ export interface NodeFlagBatchResponse {
 }
 
 export interface NodeBatchRenameRequest {
-  uids: string[];
+  ids: number[];
   mode: "lines" | "replace" | "prefix" | "suffix";
   names?: string[];
   find?: string;

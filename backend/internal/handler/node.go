@@ -195,15 +195,23 @@ func (h *NodeHandler) CancelTraceroute(c *gin.Context) {
 	apiresponse.JSON(c, http.StatusOK, resp)
 }
 
+func nodeBatchError(c *gin.Context, code string, err error) {
+	status := http.StatusInternalServerError
+	if errors.Is(err, service.ErrNodeSelection) {
+		status, code = http.StatusBadRequest, "NODE_SELECTION_INVALID"
+	}
+	apiresponse.JSON(c, status, model.ErrorResponse{Error: model.APIError{Code: code, Message: err.Error()}})
+}
+
 func (h *NodeHandler) AddEmoji(c *gin.Context) {
-	var req model.NodeUIDsRequest
+	var req model.NodeWriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
-	resp, err := h.svc.AddEmoji(req.UIDs)
+	resp, err := h.svc.AddEmoji(req)
 	if err != nil {
-		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_EMOJI_FAILED", Message: err.Error()}})
+		nodeBatchError(c, "NODE_EMOJI_FAILED", err)
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -235,21 +243,21 @@ func (h *NodeHandler) BatchRename(c *gin.Context) {
 	}
 	resp, err := h.svc.BatchRename(req)
 	if err != nil {
-		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_RENAME_FAILED", Message: err.Error()}})
+		nodeBatchError(c, "NODE_RENAME_FAILED", err)
 		return
 	}
 	c.JSON(http.StatusOK, resp)
 }
 
 func (h *NodeHandler) BatchDelete(c *gin.Context) {
-	var req model.NodeUIDsRequest
+	var req model.NodeWriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_INVALID", Message: err.Error()}})
 		return
 	}
-	resp, err := h.svc.BatchDelete(req.UIDs)
+	resp, err := h.svc.BatchDelete(req)
 	if err != nil {
-		apiresponse.JSON(c, http.StatusInternalServerError, model.ErrorResponse{Error: model.APIError{Code: "NODE_DELETE_FAILED", Message: err.Error()}})
+		nodeBatchError(c, "NODE_DELETE_FAILED", err)
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -269,9 +277,9 @@ func (h *NodeHandler) setNodeBool(c *gin.Context, field string) {
 	var resp *model.ActionResponse
 	var err error
 	if field == "enabled" {
-		resp, err = h.svc.SetEnabled(uid, req.Value)
+		resp, err = h.svc.SetEnabled(uid, req.ID, req.Value)
 	} else {
-		resp, err = h.svc.SetPreferred(uid, req.Value)
+		resp, err = h.svc.SetPreferred(uid, req.ID, req.Value)
 	}
 	if err != nil {
 		apiresponse.JSON(c, http.StatusBadRequest, model.ErrorResponse{Error: model.APIError{Code: "NODE_UPDATE_FAILED", Message: err.Error()}})
