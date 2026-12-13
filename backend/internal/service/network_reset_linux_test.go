@@ -6,11 +6,26 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ackwrap/ackrun/internal/model"
+	"github.com/ackwrap/ackrun/internal/paths"
+	"github.com/ackwrap/ackrun/internal/store"
 )
 
+func networkResetFixture(t *testing.T) (*store.Store, *ConfigGeneratorService, []*model.RouteRule) {
+	t.Helper()
+	// Repair opens its own connection by filename, outside the running service.
+	p := paths.ForDataDir(t.TempDir())
+	db, err := store.Open(p.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return devicePolicyFixtureWithStore(t, db, p)
+}
+
 func TestNetworkResetReleasesCorruptPolicyAndStaysDisabledAfterRecovery(t *testing.T) {
-	db, g, rules := devicePolicyFixture(t)
-	g.paths.DBPath = filepath.Join(g.paths.DataDir, "test.db")
+	db, g, rules := networkResetFixture(t)
 	guard, nft := testDeviceProtection(t)
 	settings, err := db.GetGeneralSettings()
 	if err != nil {
@@ -55,8 +70,7 @@ func TestNetworkResetReleasesCorruptPolicyAndStaysDisabledAfterRecovery(t *testi
 }
 
 func TestNetworkResetRetainsGuardWhenSettingCannotBeSaved(t *testing.T) {
-	_, g, rules := devicePolicyFixture(t)
-	g.paths.DBPath = filepath.Join(g.paths.DataDir, "test.db")
+	_, g, rules := networkResetFixture(t)
 	guard, nft := testDeviceProtection(t)
 	if err := guard.Apply(rules[0].Values, nil); err != nil {
 		t.Fatal(err)
@@ -78,8 +92,7 @@ func TestNetworkResetRetainsGuardWhenSettingCannotBeSaved(t *testing.T) {
 }
 
 func TestNetworkResetReleaseFailureCanBeRetried(t *testing.T) {
-	_, g, rules := devicePolicyFixture(t)
-	g.paths.DBPath = filepath.Join(g.paths.DataDir, "test.db")
+	_, g, rules := networkResetFixture(t)
 	guard, nft := testDeviceProtection(t)
 	if err := guard.Apply(rules[0].Values, nil); err != nil {
 		t.Fatal(err)

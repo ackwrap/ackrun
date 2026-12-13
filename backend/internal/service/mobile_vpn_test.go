@@ -209,9 +209,11 @@ func TestMobileVPNPreservedAcrossRestartAndClosedOnStopOrFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { openMobileTUNDevice = prevOpenDevice })
 
-	const cfgA = `{"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.1/30"],"auto_route":true}]}`
-	const cfgB = `{"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.5/30"],"auto_route":true}]}`
-	const cfgFail = `{"log":{"level":"warn"},"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.9/30"],"auto_route":true}]}`
+	// The fake mobile platform requests AutoRoute in Start. The test host
+	// must not claim or modify Linux routing tables on its behalf.
+	const cfgA = `{"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.1/30"],"auto_route":false}]}`
+	const cfgB = `{"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.5/30"],"auto_route":false}]}`
+	const cfgFail = `{"log":{"level":"warn"},"inbounds":[{"type":"tun","tag":"tun-in","address":["172.31.255.9/30"],"auto_route":false}]}`
 
 	vpn := &fakeMobileVPN{}
 	var svc *SingboxService

@@ -23,9 +23,10 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Test and vet the embedded backend
+      - name: Compile-check, test and vet the embedded backend
         working-directory: backend
         run: |
+          python scripts/embedded-core.py build ./...
           python scripts/embedded-core.py test ./...
           python scripts/embedded-core.py vet ./...
 

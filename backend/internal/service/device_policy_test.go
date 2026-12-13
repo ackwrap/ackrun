@@ -42,12 +42,11 @@ func TestDeviceRuleValidation(t *testing.T) {
 
 func devicePolicyFixture(t *testing.T) (*store.Store, *ConfigGeneratorService, []*model.RouteRule) {
 	t.Helper()
-	dir := t.TempDir()
-	db, err := openTestStoreErr(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	return devicePolicyFixtureWithStore(t, openTestStore(t), &paths.Paths{DataDir: t.TempDir()})
+}
+
+func devicePolicyFixtureWithStore(t *testing.T, db *store.Store, p *paths.Paths) (*store.Store, *ConfigGeneratorService, []*model.RouteRule) {
+	t.Helper()
 	if err := db.SetProxyMode("rule"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +96,7 @@ func devicePolicyFixture(t *testing.T) (*store.Store, *ConfigGeneratorService, [
 		}
 		rules = append(rules, rule)
 	}
-	g := NewConfigGeneratorService(db, &paths.Paths{DataDir: dir})
+	g := NewConfigGeneratorService(db, p)
 	g.dnsmasqSupported = func() bool { return true }
 	return db, g, rules
 }
