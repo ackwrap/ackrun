@@ -4,6 +4,47 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final density in AckwrapDensity.values) {
+    testWidgets('short select fits its options at $density', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ackwrapTheme(Brightness.dark, density: density),
+          home: Scaffold(
+            body: SizedBox(
+              width: 180,
+              child: AckwrapSelect<int>(
+                value: 1,
+                items: [
+                  for (var i = 0; i < 3; i++)
+                    DropdownMenuItem(value: i, child: Text('Option $i')),
+                ],
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(InputDecorator));
+      await tester.pumpAndSettle();
+      final options = find.byType(MenuItemButton);
+      expect(options, findsNWidgets(3));
+      final scroll = find
+          .ancestor(of: options.first, matching: find.byType(Scrollable))
+          .first;
+      final menu = tester.getRect(
+        find.ancestor(of: scroll, matching: find.byType(Material)).first,
+      );
+      expect(menu.width, closeTo(180, 1));
+      expect(
+        menu.bottom - tester.getRect(options.last).bottom,
+        inInclusiveRange(0, 8),
+      );
+      await tester.tap(options.last);
+      await tester.pumpAndSettle();
+      expect(options, findsNothing);
+    });
+  }
+
   testWidgets('select stays below the field with a scrollable list', (
     tester,
   ) async {

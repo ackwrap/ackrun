@@ -150,8 +150,7 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
     final anchor = _anchor.currentContext!;
     final tokens = AckwrapTokens.of(context);
     final minItemHeight = tokens.mobile ? 36.0 : tokens.controlHeight(40);
-    if (room.height < minItemHeight + 8 &&
-        Scrollable.maybeOf(anchor) != null) {
+    if (room.height < minItemHeight + 8 && Scrollable.maybeOf(anchor) != null) {
       _opening = true;
       try {
         await Scrollable.ensureVisible(anchor, alignment: .2);
@@ -205,13 +204,12 @@ class _SelectTriggerState<T> extends State<_SelectTrigger<T>> {
       reservedPadding: const EdgeInsets.all(_screenMargin),
       style: MenuStyle(
         alignment: AlignmentDirectional.bottomStart,
-        minimumSize: const WidgetStatePropertyAll(Size.zero),
-        fixedSize: room == null
-            ? null
-            : WidgetStatePropertyAll(Size(room.width, double.infinity)),
+        // Pin only the width. A fixed infinite height resolves to the full
+        // available height when Flutter applies the maximum constraints.
+        minimumSize: WidgetStatePropertyAll(Size(room?.width ?? 0, 0)),
         maximumSize: room == null
             ? null
-            : WidgetStatePropertyAll(Size(double.infinity, room.height)),
+            : WidgetStatePropertyAll(Size(room.width, room.height)),
         visualDensity: VisualDensity.standard,
         padding: WidgetStatePropertyAll(
           EdgeInsets.symmetric(
