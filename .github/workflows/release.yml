@@ -6,17 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without the v prefix (for example, 0.1.0)"
+        description: "Release version without the v prefix"
         required: true
         type: string
+        default: "1.5.9"
       publish:
         description: "Publish all packages to GitHub Releases (main only)"
         type: boolean
         default: false
       android:
-        description: "Include Android APKs (WebView and Flutter, arm64 and x86_64)"
+        description: "Include Android beta APKs (WebView and Flutter, arm64 and x86_64)"
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.version }}
@@ -303,7 +304,7 @@ jobs:
               manifest="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
               grep -Eq 'android:extractNativeLibs.*=true' <<< "$manifest"
               unzip -tq "$apk" "lib/$abi/libackwrap.so"
-              cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}.apk"
+              cp "$apk" "unsigned/ackwrap_${VERSION}_android_${app,,}_${abi}_beta.apk"
             done
           done
       - name: Check native library compression
@@ -417,7 +418,7 @@ jobs:
             "dist/ackwrap_${VERSION}_macos_arm64.pkg"
           )
           if [[ "$ANDROID" == true ]]; then
-            assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}.apk)
+            assets+=("dist/ackwrap_${VERSION}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk)
           fi
           for asset in "${assets[@]}"; do
             [[ -s "$asset" ]] || { echo "Missing release asset: $asset" >&2; exit 1; }

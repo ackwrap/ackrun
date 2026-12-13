@@ -25,7 +25,7 @@ case "${1:-}" in
 esac
 
 mkdir -p dist
-for apk in "ackwrap_${VERSION:?}_android_"{webview,flutter}_{arm64-v8a,x86_64}.apk; do
+for apk in "ackwrap_${VERSION:?}_android_"{webview,flutter}_{arm64-v8a,x86_64}_beta.apk; do
   "$tools/apksigner" sign --ks "$store" --ks-key-alias ackwrap-release \
     --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
     --out "dist/$apk" "unsigned/$apk"

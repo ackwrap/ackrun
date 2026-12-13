@@ -33,7 +33,10 @@ def read_version(value: str | None) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", nargs="?")
-    parser.add_argument("--android", action="store_true", help="Include signed Android APKs")
+    parser.add_argument(
+        "--android", action=argparse.BooleanOptionalAction, default=True,
+        help="Include signed Android beta APKs (default: enabled)",
+    )
     args = parser.parse_args()
     version = read_version(args.version)
     notes = PROJECT_ROOT / ".github" / "release-notes" / f"{version}.md"
@@ -56,9 +59,9 @@ def main() -> int:
         f"version={version}",
         "--raw-field",
         "publish=true",
+        "--raw-field",
+        f"android={str(args.android).lower()}",
     ]
-    if args.android:
-        command.extend(["--raw-field", "android=true"])
     print(f"> {subprocess.list2cmdline(command)}", flush=True)
     subprocess.run(command, cwd=PROJECT_ROOT, check=True)
     print(f"Triggered v{version}: https://github.com/{REPOSITORY}/actions")

@@ -65,8 +65,8 @@ permission denial, retry, background/resume and disconnect with test data.
 
 ### Android CI and signing
 
-Android is off by default in the manual [release workflow](../.github/workflows/release.yml).
-Select **Include Android APKs** to analyze and test the mobile app and build
+Android is enabled by default in the manual [release workflow](../.github/workflows/release.yml).
+Leave **Include Android beta APKs** selected to analyze and test the mobile app and build
 `arm64-v8a` and `x86_64` APKs for each shell. Both launcher labels are
 `Ackwrap`; the APK names and application IDs distinguish the shells.
 CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
@@ -74,7 +74,7 @@ CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`)
 - Build only: the `android-test-<version>` artifact uses a disposable signing
   key. These APKs cannot update a production installation.
 - Publish: on `main`, a separate `android-release` environment job signs and
-  verifies all four APKs. Only the signed `ackwrap_<version>_android_<shell>_<abi>.apk`
+  verifies all four APKs. Only the signed `ackwrap_<version>_android_<shell>_<abi>_beta.apk`
   files go into the GitHub Release. Missing keys or APKs block publication.
 
 Restrict the `android-release` GitHub environment to the `main` branch.
