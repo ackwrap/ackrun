@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { webviewScale } from "@/utils/webviewScale";
 import { translate } from "@/services/i18n";
 import { computed, ref, watch, type CSSProperties } from "vue";
 import { useRoute } from "vue-router";
@@ -77,12 +78,13 @@ watch(
     const measure = () => {
       const bounds = row.getBoundingClientRect();
       const origin = track.getBoundingClientRect();
+      const scale = webviewScale();
       selectionStyle.value = bounds.width
         ? {
-            "--nav-selection-x": `${bounds.left - origin.left}px`,
-            "--nav-selection-y": `${bounds.top - origin.top}px`,
-            "--nav-selection-width": `${bounds.width}px`,
-            "--nav-selection-height": `${bounds.height}px`,
+            "--nav-selection-x": `${(bounds.left - origin.left) / scale}px`,
+            "--nav-selection-y": `${(bounds.top - origin.top) / scale}px`,
+            "--nav-selection-width": `${bounds.width / scale}px`,
+            "--nav-selection-height": `${bounds.height / scale}px`,
             "--nav-selection-radius": getComputedStyle(row).borderRadius,
           }
         : null;

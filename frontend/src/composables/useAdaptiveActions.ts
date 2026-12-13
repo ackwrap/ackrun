@@ -1,3 +1,4 @@
+import { webviewScale } from "@/utils/webviewScale";
 import {
   computed,
   onBeforeUnmount,
@@ -34,7 +35,8 @@ export function useAdaptiveActions(
       children.reduce(
         (width, child) => width + child.getBoundingClientRect().width,
         0,
-      ) +
+      ) /
+        webviewScale() +
       Math.max(0, children.length - 1) * gap
     );
   }

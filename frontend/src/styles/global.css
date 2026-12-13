@@ -137,6 +137,21 @@ html {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Scale the entire WebView, including dialogs teleported to body. */
+html.aw-native-mobile {
+  --webview-scale: 0.9;
+  zoom: var(--webview-scale);
+}
+
+/* Viewport units do not compensate for CSS zoom. */
+.aw-native-mobile :is(body, #root) {
+  min-height: calc(100dvh / var(--webview-scale));
+}
+
+.aw-native-mobile .h-dvh {
+  height: calc(100dvh / var(--webview-scale));
+}
+
 body {
   font-size: 12px;
   /* Text fonts must precede emoji fonts, which can also contain ASCII digits. */

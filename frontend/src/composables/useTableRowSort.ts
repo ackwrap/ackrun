@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { webviewScale } from "@/utils/webviewScale";
 
 export function useTableRowSort<T extends { id: number }>(
   getItems: () => T[],
@@ -27,14 +28,16 @@ export function useTableRowSort<T extends { id: number }>(
   let scrollContainers: HTMLElement[] = [];
   let sourceRow: HTMLTableRowElement | null = null;
   let ghost: HTMLDivElement | null = null;
+  let scale = 1;
 
   function positionGhost() {
     if (!ghost) return;
-    ghost.style.transform = `translate3d(${pointerX - grabOffsetX}px, ${pointerY - grabOffsetY}px, 0)`;
+    ghost.style.transform = `translate3d(${(pointerX - grabOffsetX) / scale}px, ${(pointerY - grabOffsetY) / scale}px, 0)`;
   }
 
   function createGhost() {
     if (!sourceRow?.isConnected) return false;
+    scale = webviewScale();
     const rect = sourceRow.getBoundingClientRect();
     const clone = sourceRow.cloneNode(true) as HTMLTableRowElement;
     clone.removeAttribute("data-sort-id");
@@ -51,7 +54,7 @@ export function useTableRowSort<T extends { id: number }>(
     const columns = document.createElement("colgroup");
     Array.from(sourceRow.cells).forEach((cell) => {
       const column = document.createElement("col");
-      column.style.width = `${cell.getBoundingClientRect().width}px`;
+      column.style.width = `${cell.getBoundingClientRect().width / scale}px`;
       columns.append(column);
     });
     const body = tableBody.value!.cloneNode(false) as HTMLTableSectionElement;
@@ -60,7 +63,7 @@ export function useTableRowSort<T extends { id: number }>(
     table.append(columns, body);
     ghost = document.createElement("div");
     ghost.className = "aw-sort-ghost";
-    ghost.style.width = `${rect.width}px`;
+    ghost.style.width = `${rect.width / scale}px`;
     ghost.setAttribute("aria-hidden", "true");
     ghost.setAttribute("inert", "");
     ghost.append(table);
