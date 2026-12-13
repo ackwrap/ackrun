@@ -312,7 +312,7 @@ button:disabled {
   opacity: 0.5 !important;
 }
 
-:root[data-theme="light"] button:disabled {
+:root[data-theme="light"]:not([data-glass]) button:disabled {
   background-color: #e5e7eb !important;
   border-color: #d1d5db !important;
   color: #9ca3af !important;
@@ -583,7 +583,7 @@ button:disabled {
   background-color: var(--bg-overlay) !important;
 }
 
-:root[data-theme="light"] .aw-modal-panel {
+:root[data-theme="light"]:not([data-glass]) .aw-modal-panel {
   background: var(--bg-surface) !important;
   border-color: var(--border-light) !important;
   box-shadow: var(--shadow-xl) !important;
@@ -767,7 +767,7 @@ button:disabled {
     text-wrap: pretty;
   }
 
-  :root[data-theme="light"] button:disabled {
+  :root[data-theme="light"]:not([data-glass]) button:disabled {
     background-color: var(--bg-subtle) !important;
     border-color: var(--border-default) !important;
     color: var(--text-muted) !important;

@@ -8,12 +8,12 @@
   --bg-overlay: rgb(15 32 65 / 28%);
   --bg-hover: #e0edff;
   --text-primary: #101f36;
-  --text-secondary: #354867;
-  --text-tertiary: #50627b;
-  --text-disabled: #708198;
-  --color-primary: #0054b5;
-  --color-primary-hover: #004795;
-  --color-primary-active: #003c83;
+  --text-secondary: #2b3f5e;
+  --text-tertiary: #455974;
+  --text-disabled: #647690;
+  --color-primary: #004ca8;
+  --color-primary-hover: #003e8c;
+  --color-primary-active: #003375;
   --color-primary-bg: #d9ebff;
   --button-primary-bg: #0061d2;
   --button-primary-hover: #0053b5;
@@ -28,9 +28,32 @@
   --color-error-bg: #ffe4e8;
   --glass-edge: rgb(255 255 255 / 90%);
   --glass-glint: rgb(255 255 255 / 58%);
-  --glass-shadow: rgb(27 65 129 / 13%);
+  --glass-shadow: rgb(27 65 129 / 14%);
   --glass-aqua: #69dfe9;
-  --tide-wash: rgb(234 243 255 / 26%);
+  --tide-wash: rgb(234 243 255 / 38%);
+  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 68%, transparent);
+  --glass-card-fill: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  --glass-card-border: color-mix(
+    in srgb,
+    var(--glass-edge) 72%,
+    var(--border-light)
+  );
+  --glass-card-inset: inset 0 1px
+    color-mix(in srgb, var(--glass-edge) 80%, transparent);
+  --glass-seg-track: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --glass-seg-track-border: color-mix(
+    in srgb,
+    var(--text-secondary) 12%,
+    transparent
+  );
+  --glass-seg-thumb: #fff;
+  --glass-seg-thumb-border: color-mix(
+    in srgb,
+    var(--glass-edge) 92%,
+    var(--border-light)
+  );
+  --glass-seg-thumb-shadow:
+    inset 0 1px 2px #fff, 0 2px 8px rgb(27 65 129 / 14%);
 }
 
 :root[data-glass][data-theme="dark"] {
@@ -60,11 +83,30 @@
   --color-warning-bg: #473622;
   --color-error: #ff9ba9;
   --color-error-bg: #49263a;
-  --glass-edge: rgb(211 235 255 / 24%);
-  --glass-glint: rgb(188 222 255 / 13%);
-  --glass-shadow: rgb(0 4 19 / 35%);
+  --glass-edge: rgb(211 235 255 / 26%);
+  --glass-glint: rgb(188 222 255 / 14%);
+  --glass-shadow: rgb(0 4 19 / 38%);
   --glass-aqua: #08697f;
-  --tide-wash: rgb(4 11 39 / 48%);
+  --tide-wash: rgb(4 11 39 / 50%);
+  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 66%, transparent);
+  --glass-card-fill: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  --glass-card-border: color-mix(
+    in srgb,
+    var(--glass-edge) 55%,
+    var(--border-default)
+  );
+  --glass-card-inset: inset 0 1px
+    color-mix(in srgb, var(--glass-edge) 45%, transparent);
+  --glass-seg-track: rgb(6 14 28 / 48%);
+  --glass-seg-track-border: rgb(190 220 255 / 14%);
+  --glass-seg-thumb: linear-gradient(
+    180deg,
+    rgb(64 94 140 / 94%),
+    rgb(46 71 110 / 94%)
+  );
+  --glass-seg-thumb-border: rgb(196 226 255 / 32%);
+  --glass-seg-thumb-shadow:
+    inset 0 1px 1px rgb(222 241 255 / 32%), 0 2px 8px rgb(0 4 19 / 42%);
 }
 
 :root[data-glass] {
@@ -116,10 +158,9 @@
   --shadow-xl: 0 18px 54px var(--glass-shadow);
   --card-texture-opacity: 0;
   --card-texture-highlight: 0;
-  --radius-card: 18px;
+  --radius-card: 20px;
   --radius-xl: 24px;
-  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 48%, transparent);
-  --glass-filter: blur(9px) saturate(135%);
+  --glass-filter: blur(20px) saturate(155%);
   --glass-depth:
     inset 0 1px 1px var(--glass-edge), inset 0 -1px 2px var(--glass-edge),
     inset 2px 0 4px var(--glass-glint), inset -3px 0 5px var(--glass-glint),
@@ -151,7 +192,7 @@
   .aw-topbar {
     position: relative;
     z-index: 10;
-    border-radius: 28px;
+    border-radius: 27px;
     margin: 12px 22px 10px;
     padding: 0 16px;
     block-size: 54px;
@@ -160,6 +201,18 @@
     margin-top: -76px;
     padding-top: 76px;
     scroll-padding-top: 76px;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.14) 0,
+      rgb(0 0 0 / 0.42) 52px,
+      #000 76px
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.14) 0,
+      rgb(0 0 0 / 0.42) 52px,
+      #000 76px
+    );
   }
   .aw-sidebar-track [data-active="true"] > svg:first-child {
     color: var(--color-primary);
@@ -169,23 +222,39 @@
     border-radius: var(--radius-pill);
   }
   .aw-sidebar-highlight {
-    box-shadow: var(--glass-depth);
+    border-color: color-mix(
+      in srgb,
+      var(--color-primary) 24%,
+      var(--glass-edge)
+    );
+    background: color-mix(
+      in srgb,
+      var(--color-primary-bg) 82%,
+      var(--bg-surface)
+    );
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      0 2px 8px var(--glass-shadow);
     &::before {
       display: none;
     }
   }
   .aw-mobile-tabbar {
-    border-radius: 26px;
+    border-radius: 29px;
     position: relative;
     z-index: 9;
-    margin: 4px 10px max(8px, env(safe-area-inset-bottom, 0px));
-    padding-block: 5px;
+    margin: 4px max(10px, env(safe-area-inset-right, 0px))
+      max(8px, env(safe-area-inset-bottom, 0px))
+      max(10px, env(safe-area-inset-left, 0px));
+    padding: 5px;
   }
   .aw-mobile-tab {
     border-radius: var(--radius-pill);
   }
+  .aw-mobile-tab[data-active="true"] {
+    box-shadow: inset 0 1px 0 var(--glass-glint);
+  }
   .aw-theme-picker:focus-visible {
-    color: var(--color-primary);
     text-decoration: underline;
   }
 }
@@ -205,11 +274,14 @@
   backdrop-filter: var(--glass-filter) var(--lens,);
 }
 
-:root[data-glass] :is(#theme-options, .aw-dialog, .aw-modal-panel) {
-  --glass-fill: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  --light: 12% 0%;
+:root[data-glass] #theme-options {
+  --glass-fill: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  --glass-filter: blur(24px) saturate(160%);
+}
+
+:root[data-glass] :is(.aw-dialog, .aw-modal-panel) {
+  --glass-fill: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  --glass-filter: blur(24px) saturate(160%);
 }
 
 @media (min-width: 1024px) {
@@ -221,20 +293,45 @@
 }
 
 @media (max-width: 1023px) {
+  :root[data-glass] .aw-app .aw-sidebar {
+    border-inline-start: 0;
+    border-block: 0;
+    border-radius: 0 24px 24px 0;
+  }
   :root[data-glass] .aw-app .aw-topbar {
-    margin: calc(6px + env(safe-area-inset-top, 0px)) 10px 0;
+    margin: calc(6px + env(safe-area-inset-top, 0px))
+      max(10px, env(safe-area-inset-right, 0px)) 0
+      max(10px, env(safe-area-inset-left, 0px));
     min-block-size: 56px;
     block-size: auto;
-    padding: 0 8px;
-    border-radius: 22px;
+    padding: 6px 8px 6px 6px;
+    border-radius: 28px;
   }
   :root[data-glass] .aw-app .aw-page-scroll {
-    --top-clearance: calc(62px + env(safe-area-inset-top, 0px));
-    --bottom-clearance: calc(64px + max(8px, env(safe-area-inset-bottom, 0px)));
+    --top-clearance: calc(64px + env(safe-area-inset-top, 0px));
+    --bottom-clearance: calc(68px + max(8px, env(safe-area-inset-bottom, 0px)));
     margin-block: calc(-1 * var(--top-clearance))
       calc(-1 * var(--bottom-clearance));
     padding-block: var(--top-clearance) var(--bottom-clearance);
     scroll-padding-block: var(--top-clearance) var(--bottom-clearance);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.14) 0,
+      rgb(0 0 0 / 0.42) calc(var(--top-clearance) - 14px),
+      #000 var(--top-clearance),
+      #000 calc(100% - var(--bottom-clearance) - 4px),
+      rgb(0 0 0 / 0.36) calc(100% - var(--bottom-clearance) + 18px),
+      rgb(0 0 0 / 0.12) 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.14) 0,
+      rgb(0 0 0 / 0.42) calc(var(--top-clearance) - 14px),
+      #000 var(--top-clearance),
+      #000 calc(100% - var(--bottom-clearance) - 4px),
+      rgb(0 0 0 / 0.36) calc(100% - var(--bottom-clearance) + 18px),
+      rgb(0 0 0 / 0.12) 100%
+    );
   }
   :root[data-glass] .aw-app .aw-theme-picker {
     inline-size: 44px;
@@ -242,16 +339,22 @@
   }
 }
 
+/* Content layer uses higher-opacity standard surfaces, never backdrop blur. */
+:root[data-glass] .aw-app .aw-card,
+:root[data-glass] .aw-app main section[class*="bg-[var(--bg-surface)]"] {
+  background: var(--glass-card-fill);
+  border: 1px solid var(--glass-card-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-card-inset), var(--shadow-card);
+}
+
 :root[data-glass] .aw-app .aw-dashboard {
   .aw-core-card,
-  .aw-activity-card,
   .aw-cream-card {
-    background: color-mix(in srgb, var(--bg-surface) 83%, transparent);
-    border: 1px solid var(--glass-glint);
-    border-radius: 22px;
-    box-shadow:
-      inset 0 1px var(--glass-edge),
-      var(--shadow-card);
+    background: var(--glass-card-fill);
+    border: 1px solid var(--glass-card-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--glass-card-inset), var(--shadow-card);
   }
   .aw-core-header {
     grid-template-areas: "status actions";
@@ -269,45 +372,55 @@
   }
   .aw-segmented {
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+    background: var(--glass-seg-track);
+    box-shadow: inset 0 0 0 1px var(--glass-seg-track-border);
     &::before {
       border-radius: inherit;
-      border: 1px solid var(--glass-edge);
-      box-shadow:
-        inset 0 1px 2px var(--glass-edge),
-        0 2px 6px var(--glass-shadow);
+      background: var(--glass-seg-thumb);
+      border: 1px solid var(--glass-seg-thumb-border);
+      box-shadow: var(--glass-seg-thumb-shadow);
     }
   }
   .aw-ip-source > svg:not(.aw-ip-source-paw) {
     display: block;
+  }
+  .aw-cream-card-heading > h2 button:disabled {
+    cursor: default !important;
+    opacity: 0.88 !important;
+  }
+  .aw-ip-source:disabled {
+    opacity: 0.82 !important;
+    color: var(--text-tertiary);
   }
 }
 
 /* Keep the native WebView's existing no-blur budget. */
 :root[data-glass].aw-native-mobile {
   --glass-filter: none;
-  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 82%, transparent);
+  --glass-fill: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
+}
+
+:root[data-glass].aw-native-mobile .aw-app .aw-page-scroll {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 @media (prefers-reduced-transparency: reduce),
   (prefers-contrast: more),
   (forced-colors: active) {
-  :root[data-glass] .aw-app {
-    background: var(--bg-base);
-    :is(.aw-sidebar, .aw-topbar, .aw-mobile-tabbar) {
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-    .aw-dashboard :is(.aw-core-card, .aw-activity-card, .aw-cream-card) {
-      background: var(--bg-surface);
-    }
-  }
-  :root[data-glass][data-theme],
+  :root[data-glass],
   :root[data-glass] :is(#theme-options, .aw-dialog, .aw-modal-panel) {
     --glass-fill: var(--bg-elevated);
+    --glass-card-fill: var(--bg-surface);
+    --glass-card-border: var(--border-default);
+    --glass-card-inset: inset 0 0 0 transparent;
     --glass-glint: transparent;
     --glass-filter: none;
     --glass-sheen: none;
     --glass-edge: var(--border-default);
+  }
+  :root[data-glass] .aw-app .aw-page-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
