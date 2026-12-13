@@ -176,7 +176,13 @@ onMounted(() => {
       'dialog[open], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]';
     const focused =
       document.activeElement instanceof Element ? document.activeElement : null;
+    // showModal() puts the dialog above ordinary overlays even if a disabled
+    // submit button just lost focus and the overlay is later in DOM order.
+    const nativeDialogs =
+      document.querySelectorAll<HTMLDialogElement>("dialog[open]");
     const topmost =
+      focused?.closest<HTMLDialogElement>("dialog[open]") ??
+      Array.from(nativeDialogs).pop() ??
       focused?.closest<HTMLElement>(modalSelector) ??
       Array.from(document.querySelectorAll<HTMLElement>(modalSelector)).pop();
     if (!topmost) return false;

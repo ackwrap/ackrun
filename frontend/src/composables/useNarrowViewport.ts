@@ -1,8 +1,9 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { hasNativeMobileShell } from "@/services/mobileBridge";
 
 export function useNarrowViewport(query = "(max-width: 639px)") {
   const media =
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
+    hasNativeMobileShell() && typeof window.matchMedia === "function"
       ? window.matchMedia(query)
       : null;
   const isNarrowViewport = ref(Boolean(media?.matches));
