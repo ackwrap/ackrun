@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { computed } from "vue";
 import Modal from "@/components/ui/Modal.vue";
@@ -82,21 +83,14 @@ const subscriptionLabel = computed(() =>
       </div>
     </div>
     <div class="aw-data-table-wrap aw-mobile-table-wrap max-h-[60vh]">
-      <table class="aw-data-table aw-mobile-table min-w-[820px]">
+      <table class="aw-data-table aw-fold-table aw-with-metric min-w-[820px]">
         <thead>
           <tr>
-            <th
-              v-for="col in [
-                translate('节点名称'),
-                translate('协议'),
-                translate('订阅来源'),
-                translate('延迟'),
-                translate('状态'),
-              ]"
-              :key="col"
-            >
-              {{ col }}
-            </th>
+            <th class="aw-mobile-name">{{ translate("节点名称") }}</th>
+            <th>{{ translate("协议") }}</th>
+            <th>{{ translate("订阅来源") }}</th>
+            <th class="aw-mobile-metric">{{ translate("延迟") }}</th>
+            <th class="aw-mobile-status">{{ translate("状态") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -110,9 +104,18 @@ const subscriptionLabel = computed(() =>
               {{ translate("没有匹配到节点") }}
             </td>
           </tr>
-          <tr v-for="node in nodes" v-else :key="node.uid">
-            <td class="aw-mobile-title max-w-[420px] truncate font-medium">
+          <CompactRow
+            v-for="node in nodes"
+            v-else
+            :key="`${node.subscription_id}:${node.uid}`"
+            :label="node.name"
+          >
+            <td class="aw-mobile-name max-w-[420px] truncate font-medium">
               <NodeFlagName :name="node.name" :flag="flags[node.uid]" />
+              <small class="aw-row-subtitle"
+                >{{ node.type }} ·
+                {{ node.subscription_name || node.subscription_id }}</small
+              >
             </td>
             <td :data-label="translate('协议')" class="uppercase">
               {{ node.type }}
@@ -123,13 +126,13 @@ const subscriptionLabel = computed(() =>
                 translate("订阅 {0}", node.subscription_id)
               }}
             </td>
-            <td :data-label="translate('延迟')">
+            <td class="aw-mobile-metric">
               {{ node.latency_ms > 0 ? `${node.latency_ms} ms` : "-" }}
             </td>
-            <td :data-label="translate('状态')">
+            <td class="aw-mobile-status">
               {{ node.status || "unknown" }}
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

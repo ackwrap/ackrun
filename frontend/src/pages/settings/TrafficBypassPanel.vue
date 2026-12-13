@@ -231,7 +231,15 @@ onMounted(() => {
       class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-default)]"
     >
       <div
-        v-if="!isNarrowViewport"
+        v-if="isNarrowViewport"
+        class="grid grid-cols-[minmax(0,1fr)_28%_2.5rem] gap-2 bg-[var(--bg-inset)] py-2 pl-2 pr-1 text-xs font-semibold text-[var(--text-secondary)]"
+      >
+        <span>{{ translate("匹配值") }}</span>
+        <span>{{ translate("备注") }}</span>
+        <span class="text-center">{{ translate("操作") }}</span>
+      </div>
+      <div
+        v-else
         class="hidden grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] gap-3 border-b border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:grid"
       >
         <span>{{ translate("排除类型") }}</span
@@ -258,27 +266,23 @@ onMounted(() => {
         class="border-b border-[var(--border-default)] last:border-b-0"
         :class="
           isNarrowViewport
-            ? 'flex items-center gap-2 py-1 pl-3 pr-2'
+            ? 'grid grid-cols-[minmax(0,1fr)_28%_2.5rem] items-center gap-2 py-1 pl-2 pr-1 [overflow-wrap:anywhere]'
             : 'grid gap-2 p-3 sm:grid-cols-[180px_minmax(240px,1fr)_minmax(180px,0.7fr)_44px] sm:gap-3'
         "
       >
-        <div
-          v-if="isNarrowViewport"
-          class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-[13px] leading-5 [overflow-wrap:anywhere]"
-        >
-          <span
-            class="min-w-20 text-[var(--text-secondary)] [&:lang(en)]:min-w-28"
-          >
-            {{ typeLabel(rule.type) }}
-          </span>
-          <span class="font-mono font-medium">{{ rule.value }}</span>
-          <span
-            v-if="rule.remark?.trim()"
-            class="w-full text-[var(--text-secondary)]"
-          >
-            {{ rule.remark }}
-          </span>
-        </div>
+        <template v-if="isNarrowViewport">
+          <div class="min-w-0 leading-5">
+            <span class="block font-mono text-[13px] font-medium">{{
+              rule.value
+            }}</span>
+            <span class="block text-xs text-[var(--text-secondary)]">{{
+              typeLabel(rule.type)
+            }}</span>
+          </div>
+          <span class="text-xs text-[var(--text-secondary)]">{{
+            rule.remark || "—"
+          }}</span>
+        </template>
         <template v-else>
           <span class="self-center text-xs text-[var(--text-secondary)]">
             {{ typeLabel(rule.type) }}

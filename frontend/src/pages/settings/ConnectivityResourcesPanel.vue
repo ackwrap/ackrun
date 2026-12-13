@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import { Edit, Gauge, Plus, Trash2 } from "lucide-vue-next";
@@ -165,14 +166,12 @@ onMounted(load);
         }}
       </p>
       <div class="aw-data-table-wrap aw-mobile-table-wrap h-[170px] shrink-0">
-        <table
-          class="aw-data-table aw-mobile-table aw-mobile-compact-row h-full min-w-[620px]"
-        >
+        <table class="aw-data-table aw-fold-table h-full min-w-[620px]">
           <thead>
             <tr>
-              <th>{{ translate("名称") }}</th>
+              <th class="aw-mobile-name">{{ translate("名称") }}</th>
               <th>URL</th>
-              <th>{{ translate("状态") }}</th>
+              <th class="aw-mobile-status">{{ translate("状态") }}</th>
               <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
@@ -182,7 +181,12 @@ onMounted(load);
                 {{ translate("加载中...") }}
               </td>
             </tr>
-            <tr v-for="target in targets" v-else :key="target.id">
+            <CompactRow
+              v-for="target in targets"
+              v-else
+              :key="target.id"
+              :label="target.name"
+            >
               <td class="aw-mobile-name">
                 {{ target.name
                 }}<span
@@ -193,7 +197,7 @@ onMounted(load);
               </td>
               <td
                 data-label="URL"
-                class="aw-mobile-wide aw-mobile-nolabel max-w-72 truncate font-mono text-xs text-[var(--text-secondary)]"
+                class="max-w-72 truncate font-mono text-xs text-[var(--text-secondary)]"
                 :title="target.url"
               >
                 {{ target.url }}
@@ -225,7 +229,7 @@ onMounted(load);
                   </button>
                 </div>
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

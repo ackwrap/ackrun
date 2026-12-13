@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, ref } from "vue";
@@ -592,16 +593,16 @@ onMounted(load);
           :aria-busy="serverOrderPending"
         >
           <table
-            class="aw-data-table aw-mobile-table aw-mobile-compact min-w-[760px]"
+            class="aw-data-table aw-fold-table aw-with-lead aw-with-metric min-w-[760px]"
           >
             <thead>
               <tr>
-                <th>{{ translate("排序") }}</th>
-                <th>Tag</th>
-                <th>{{ translate("类型") }}</th>
+                <th class="aw-mobile-sort">{{ translate("排序") }}</th>
+                <th class="aw-mobile-name">Tag</th>
+                <th class="aw-mobile-metric">{{ translate("类型") }}</th>
                 <th>{{ translate("地址") }}</th>
                 <th>Detour</th>
-                <th>{{ translate("状态") }}</th>
+                <th class="aw-mobile-status">{{ translate("状态") }}</th>
                 <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
@@ -611,9 +612,10 @@ onMounted(load);
                   {{ translate("暂无 DNS 服务器") }}
                 </td>
               </tr>
-              <tr
+              <CompactRow
                 v-for="s in displayServers"
                 :key="s.id"
+                :label="s.tag"
                 :data-sort-id="s.id"
                 :class="{ 'aw-sort-placeholder': draggingServerID === s.id }"
               >
@@ -652,23 +654,17 @@ onMounted(load);
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td
-                  :data-label="translate('类型')"
-                  class="aw-mobile-inline aw-mobile-meta-a"
-                >
+                <td :data-label="translate('类型')" class="aw-mobile-metric">
                   {{ s.server_type }}
                 </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide aw-mobile-inline max-w-[420px] truncate"
+                  class="max-w-[420px] truncate"
                   :title="s.address"
                 >
                   {{ s.address }}
                 </td>
-                <td
-                  data-label="Detour"
-                  class="aw-mobile-inline aw-mobile-meta-b"
-                >
+                <td data-label="Detour">
                   {{ s.detour || "-" }}
                 </td>
                 <td :data-label="translate('状态')" class="aw-mobile-status">
@@ -704,8 +700,8 @@ onMounted(load);
                     </button>
                   </div>
                 </td>
-              </tr>
-              <tr v-if="global.fakeip_enabled">
+              </CompactRow>
+              <CompactRow v-if="global.fakeip_enabled" label="FakeIP">
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     role="img"
@@ -726,26 +722,18 @@ onMounted(load);
                     >{{ translate("系统") }}</small
                   >
                 </td>
-                <td
-                  :data-label="translate('类型')"
-                  class="aw-mobile-inline aw-mobile-meta-a"
-                >
+                <td :data-label="translate('类型')" class="aw-mobile-metric">
                   fakeip
                 </td>
                 <td
                   :data-label="translate('地址')"
-                  class="aw-mobile-wide aw-mobile-inline max-w-[420px] truncate"
+                  class="max-w-[420px] truncate"
                   :title="`${global.fakeip_inet4_range} / ${global.fakeip_inet6_range}`"
                 >
                   {{ global.fakeip_inet4_range }} /
                   {{ global.fakeip_inet6_range }}
                 </td>
-                <td
-                  data-label="Detour"
-                  class="aw-mobile-inline aw-mobile-meta-b"
-                >
-                  -
-                </td>
+                <td data-label="Detour">-</td>
                 <td :data-label="translate('状态')" class="aw-mobile-status">
                   <span class="text-xs text-[var(--color-success)]">{{
                     translate("按模式启用")
@@ -756,7 +744,7 @@ onMounted(load);
                 >
                   {{ translate("只读") }}
                 </td>
-              </tr>
+              </CompactRow>
             </tbody>
           </table>
         </div>
@@ -785,15 +773,15 @@ onMounted(load);
         </header>
         <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
           <table
-            class="aw-data-table aw-mobile-table aw-mobile-compact min-w-[760px]"
+            class="aw-data-table aw-fold-table aw-with-lead aw-rule-order min-w-[760px]"
           >
             <thead>
               <tr>
-                <th>{{ translate("排序") }}</th>
-                <th>{{ translate("匹配条件") }}</th>
+                <th class="aw-mobile-sort">{{ translate("排序") }}</th>
+                <th class="aw-mobile-name">{{ translate("匹配条件") }}</th>
                 <th>{{ translate("DNS 服务器") }}</th>
                 <th>{{ translate("禁用缓存") }}</th>
-                <th>{{ translate("状态") }}</th>
+                <th class="aw-mobile-status">{{ translate("状态") }}</th>
                 <th>{{ translate("操作") }}</th>
               </tr>
             </thead>
@@ -803,7 +791,11 @@ onMounted(load);
                   {{ translate("暂无 DNS 规则") }}
                 </td>
               </tr>
-              <tr v-for="(r, i) in matchingRules" :key="r.id">
+              <CompactRow
+                v-for="(r, i) in matchingRules"
+                :key="r.id"
+                :label="conditionText(r)"
+              >
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <OrderButtons
                     :up-disabled="
@@ -828,22 +820,17 @@ onMounted(load);
                   :title="conditionText(r)"
                 >
                   {{ conditionText(r) }}
+                  <small class="aw-row-subtitle">{{ r.server }}</small>
                   <small
                     v-if="isLegacyFakeIPRule(r)"
                     class="ml-2 rounded-full bg-[var(--button-secondary-bg)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
                     >{{ translate("旧版") }}</small
                   >
                 </td>
-                <td
-                  :data-label="translate('DNS 服务器')"
-                  class="aw-mobile-inline aw-mobile-meta-a"
-                >
+                <td :data-label="translate('DNS 服务器')">
                   {{ r.server }}
                 </td>
-                <td
-                  :data-label="translate('禁用缓存')"
-                  class="aw-mobile-inline aw-mobile-meta-b"
-                >
+                <td :data-label="translate('禁用缓存')">
                   {{ r.disable_cache ? translate("是") : translate("否") }}
                 </td>
                 <td :data-label="translate('状态')" class="aw-mobile-status">
@@ -879,8 +866,8 @@ onMounted(load);
                     </button>
                   </div>
                 </td>
-              </tr>
-              <tr v-if="global.fakeip_enabled">
+              </CompactRow>
+              <CompactRow v-if="global.fakeip_enabled" label="FakeIP">
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
@@ -893,16 +880,8 @@ onMounted(load);
                 >
                   query_type: ["A", "AAAA"]
                 </td>
-                <td
-                  :data-label="translate('DNS 服务器')"
-                  class="aw-mobile-inline aw-mobile-meta-a"
-                >
-                  fakeip
-                </td>
-                <td
-                  :data-label="translate('禁用缓存')"
-                  class="aw-mobile-inline aw-mobile-meta-b"
-                >
+                <td :data-label="translate('DNS 服务器')">fakeip</td>
+                <td :data-label="translate('禁用缓存')">
                   {{ translate("否") }}
                 </td>
                 <td :data-label="translate('状态')" class="aw-mobile-status">
@@ -915,7 +894,7 @@ onMounted(load);
                 >
                   {{ translate("只读") }}
                 </td>
-              </tr>
+              </CompactRow>
             </tbody>
           </table>
         </div>

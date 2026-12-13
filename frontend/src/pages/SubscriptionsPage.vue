@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { displayLocale, translate } from "@/services/i18n";
 import { mobilePickerLabel } from "@/components/ui/mobilePickers";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
@@ -429,25 +430,20 @@ const pretty = (s: string) => {
       <div
         class="aw-mobile-table-wrap overflow-x-auto border border-[var(--border-default)]"
       >
-        <table class="aw-data-table aw-mobile-table min-w-[1100px]">
+        <table
+          class="aw-data-table aw-fold-table aw-with-metric min-w-[1100px]"
+        >
           <thead>
             <tr>
-              <th
-                v-for="c in [
-                  translate('名称'),
-                  translate('订阅链接'),
-                  translate('节点数'),
-                  translate('流量使用'),
-                  translate('到期时间'),
-                  translate('最后同步'),
-                  translate('同步周期'),
-                  translate('状态'),
-                  translate('操作'),
-                ]"
-                :key="c"
-              >
-                {{ c }}
-              </th>
+              <th class="aw-mobile-name">{{ translate("名称") }}</th>
+              <th>{{ translate("订阅链接") }}</th>
+              <th class="aw-mobile-metric">{{ translate("节点数") }}</th>
+              <th>{{ translate("流量使用") }}</th>
+              <th>{{ translate("到期时间") }}</th>
+              <th>{{ translate("最后同步") }}</th>
+              <th>{{ translate("同步周期") }}</th>
+              <th class="aw-mobile-status">{{ translate("状态") }}</th>
+              <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -456,17 +452,22 @@ const pretty = (s: string) => {
                 {{ loading ? translate("加载中...") : translate("暂无订阅") }}
               </td>
             </tr>
-            <tr v-for="x in displayed" v-else :key="x.id">
-              <td class="aw-mobile-title">
+            <CompactRow
+              v-for="x in displayed"
+              v-else
+              :key="x.id"
+              :label="x.name"
+            >
+              <td class="aw-mobile-name">
                 {{ x.url === manualURL ? translate("本地节点源") : x.name }}
               </td>
               <td
                 :data-label="translate('订阅链接')"
-                class="aw-mobile-wide max-w-[260px] truncate"
+                class="max-w-[260px] truncate"
               >
                 {{ x.url === manualURL ? translate("本地导入") : x.url }}
               </td>
-              <td :data-label="translate('节点数')">
+              <td class="aw-mobile-metric">
                 <button
                   :disabled="!x.node_count"
                   @click="router.push(`/nodes?subscription_id=${x.id}`)"
@@ -486,7 +487,7 @@ const pretty = (s: string) => {
               <td :data-label="translate('同步周期')">
                 {{ x.url === manualURL ? translate("本地") : schedule(x) }}
               </td>
-              <td :data-label="translate('状态')">
+              <td class="aw-mobile-status">
                 <span :title="syncErrors[x.id]">{{
                   x.url === manualURL
                     ? translate("本地")
@@ -499,7 +500,9 @@ const pretty = (s: string) => {
                         ? translate("失败")
                         : translate("已更新")
                 }}</span>
-                <div class="max-w-[180px] truncate text-xs text-red-400">
+                <div
+                  class="aw-row-extra max-w-[180px] truncate text-xs text-red-400"
+                >
                   {{ syncErrors[x.id] }}
                 </div>
               </td>
@@ -530,7 +533,7 @@ const pretty = (s: string) => {
                   </button>
                 </div>
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>
@@ -635,21 +638,14 @@ const pretty = (s: string) => {
         </button>
       </div>
       <div class="aw-mobile-table-wrap overflow-x-auto">
-        <table class="aw-data-table aw-mobile-table min-w-[680px]">
+        <table class="aw-data-table aw-fold-table aw-with-metric min-w-[680px]">
           <thead>
             <tr>
-              <th
-                v-for="c in [
-                  translate('名称'),
-                  translate('目标字段'),
-                  translate('正则'),
-                  translate('状态'),
-                  translate('操作'),
-                ]"
-                :key="c"
-              >
-                {{ c }}
-              </th>
+              <th class="aw-mobile-name">{{ translate("名称") }}</th>
+              <th class="aw-mobile-metric">{{ translate("目标字段") }}</th>
+              <th>{{ translate("正则") }}</th>
+              <th class="aw-mobile-status">{{ translate("状态") }}</th>
+              <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -658,18 +654,15 @@ const pretty = (s: string) => {
                 {{ translate("暂无过滤规则") }}
               </td>
             </tr>
-            <tr v-for="x in filters" v-else :key="x.id">
-              <td class="aw-mobile-title">{{ x.name }}</td>
-              <td :data-label="translate('目标字段')">
+            <CompactRow v-for="x in filters" v-else :key="x.id" :label="x.name">
+              <td class="aw-mobile-name">{{ x.name }}</td>
+              <td class="aw-mobile-metric">
                 {{ targets.find((t) => t[0] === x.target)?.[1] || x.target }}
               </td>
-              <td
-                :data-label="translate('正则')"
-                class="aw-mobile-wide font-mono"
-              >
+              <td :data-label="translate('正则')" class="font-mono">
                 {{ x.pattern }}
               </td>
-              <td :data-label="translate('状态')">
+              <td class="aw-mobile-status">
                 <button
                   @click="
                     api
@@ -686,7 +679,7 @@ const pretty = (s: string) => {
                   {{ translate("删除") }}
                 </button>
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

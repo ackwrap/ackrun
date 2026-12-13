@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { translate } from "@/services/i18n";
 import { computed, ref, watch } from "vue";
 import {
@@ -687,15 +688,13 @@ const expanded = ref(false);
       </div>
 
       <div class="aw-data-table-wrap aw-mobile-table-wrap mt-3 sm:mt-4">
-        <table
-          class="aw-data-table aw-mobile-table aw-mobile-compact-row min-w-[760px]"
-        >
+        <table class="aw-data-table aw-fold-table min-w-[760px]">
           <thead>
             <tr>
               <th>{{ translate("类型") }}</th>
-              <th>{{ translate("域名") }}</th>
+              <th class="aw-mobile-name">{{ translate("域名") }}</th>
               <th>DNS Server</th>
-              <th>{{ translate("状态") }}</th>
+              <th class="aw-mobile-status">{{ translate("状态") }}</th>
               <th>{{ translate("操作") }}</th>
             </tr>
           </thead>
@@ -708,11 +707,12 @@ const expanded = ref(false);
                 {{ translate("暂无真实 IP 例外") }}
               </td>
             </tr>
-            <tr v-for="item in exceptions" :key="item.rule.id">
-              <td
-                :data-label="translate('类型')"
-                class="aw-mobile-inline aw-mobile-meta-a"
-              >
+            <CompactRow
+              v-for="item in exceptions"
+              :key="item.rule.id"
+              :label="item.values.join('、')"
+            >
+              <td :data-label="translate('类型')">
                 {{ conditionLabel(item.conditionType) }}
               </td>
               <td
@@ -721,11 +721,9 @@ const expanded = ref(false);
                 :title="item.values.join('\n')"
               >
                 {{ item.values.join("、") }}
+                <small class="aw-row-subtitle">{{ item.rule.server }}</small>
               </td>
-              <td
-                data-label="DNS Server"
-                class="aw-mobile-inline aw-mobile-meta-b"
-              >
+              <td data-label="DNS Server">
                 {{ item.rule.server }}
                 <span
                   v-if="
@@ -772,7 +770,7 @@ const expanded = ref(false);
                   </button>
                 </div>
               </td>
-            </tr>
+            </CompactRow>
           </tbody>
         </table>
       </div>

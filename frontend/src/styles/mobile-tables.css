@@ -1,4 +1,12 @@
-/* Management lists share the same record layout below the sm breakpoint. */
+.aw-row-toggle,
+.aw-row-subtitle {
+  display: none;
+}
+
+.aw-row-title-text {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 639px) {
   .aw-mobile-table-wrap {
     min-width: 0;
@@ -90,137 +98,211 @@
     border-top: 1px solid var(--border-light) !important;
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr {
-    grid-template-columns: auto minmax(0, 1fr) fit-content(40%);
-    align-items: center;
-    gap: 0.4rem 0.55rem;
-    padding: 0.65rem 0.75rem;
+  /* A single grid row stays attached to the record during sorting. */
+  .aw-fold-table {
+    display: block;
+    min-width: 0 !important;
+    height: auto;
+    --row-lead: 0px;
+    --row-metric: 0px;
+    --row-state: clamp(4rem, 24%, 7rem);
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-sort {
-    grid-column: 1;
-    grid-row: 1;
+  .aw-fold-table.aw-with-lead {
+    --row-lead: 2.25rem;
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-name {
-    grid-column: 2;
-    grid-row: 1;
-    font-size: 0.875rem;
-    font-weight: 650;
-    color: var(--text-primary);
+  .aw-fold-table.aw-rule-order {
+    --row-lead: 4.5rem;
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-status {
-    grid-column: 3;
-    grid-row: 1;
-    justify-self: end;
+  .aw-fold-table.aw-with-metric {
+    --row-metric: clamp(3.25rem, 20%, 6rem);
   }
 
-  .aw-mobile-table.aw-mobile-compact
-    > tbody
-    > tr
-    > :is(.aw-mobile-sort, .aw-mobile-name, .aw-mobile-status)::before {
+  .aw-fold-table > colgroup,
+  .aw-fold-table tr > :is(th, td),
+  .aw-fold-table tr:not(.aw-row-open) .aw-row-extra {
     display: none;
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-inline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.3rem;
-    font-size: 0.75rem;
+  .aw-fold-table > :is(thead, tbody) {
+    display: block;
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-inline::before {
-    display: inline;
-    margin-bottom: 0;
-    font-size: 11px;
-    color: var(--text-tertiary);
+  .aw-fold-table > thead {
+    z-index: 1;
+    border-bottom: 1px solid var(--border-default);
   }
 
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-meta-a {
-    grid-column: 1 / 3;
-  }
-
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-meta-b {
-    grid-column: 3;
-    grid-row: 2;
-    justify-self: end;
-  }
-
-  .aw-mobile-table.aw-mobile-compact > tbody > tr > .aw-mobile-actions {
-    justify-content: flex-end;
-    padding-top: 0.45rem;
-  }
-
-  .aw-mobile-table.aw-mobile-compact .aw-mobile-actions > div {
-    justify-content: flex-end;
-    width: 100%;
-  }
-
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr {
-    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  .aw-fold-table tr {
+    display: grid;
+    grid-template-columns:
+      var(--row-lead) minmax(0, 1fr) var(--row-metric)
+      var(--row-state) 2.25rem;
     align-items: center;
-    gap: 0.35rem 0.6rem;
-    padding: 0.65rem 0.75rem;
+    min-height: 3rem;
+    padding-block: 0.25rem;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-name {
-    grid-column: 1;
+  :root[data-theme] .aw-fold-table > tbody > tr > td {
+    border-bottom: 0;
+  }
+
+  .aw-fold-table > tbody > tr:not(:last-child) {
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .aw-fold-table thead tr {
+    min-height: 2rem;
+    color: var(--text-secondary);
+  }
+
+  .aw-fold-table tr > :is(th, td) {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 0.125rem;
+    border: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .aw-fold-table
+    tr
+    > :is(
+      .aw-mobile-sort,
+      .aw-mobile-selection,
+      .aw-mobile-name,
+      .aw-mobile-metric,
+      .aw-mobile-status,
+      .aw-row-toggle
+    ) {
+    display: block;
     grid-row: 1;
-    font-size: 0.875rem;
-    font-weight: 650;
+  }
+
+  .aw-fold-table :is(.aw-mobile-sort, .aw-mobile-selection) {
+    grid-column: 1;
+  }
+
+  .aw-fold-table .aw-mobile-selection input {
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+  }
+
+  .aw-fold-table tr > .aw-mobile-name {
+    grid-column: 2;
+    padding-inline: 0.375rem;
+    text-align: left;
+  }
+
+  .aw-fold-table td.aw-mobile-name {
     color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-status {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
+  .aw-fold-table .aw-mobile-name > * {
+    max-width: 100%;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row
-    > tbody
-    > tr
-    > :is(.aw-mobile-name, .aw-mobile-status, .aw-mobile-nolabel)::before {
-    display: none;
+  .aw-fold-table .aw-mobile-metric {
+    grid-column: 3;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-inline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.3rem;
+  .aw-fold-table .aw-mobile-status {
+    grid-column: 4;
+  }
+
+  .aw-fold-table tr > .aw-row-toggle {
+    grid-column: 5;
+    padding: 0;
+  }
+
+  .aw-fold-table
+    tr:not(.aw-row-open)
+    > :is(td.aw-mobile-name, td.aw-mobile-metric),
+  .aw-row-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aw-fold-table tr:not(.aw-row-open) .aw-row-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aw-fold-table tr:not(.aw-row-open) .aw-row-subtitle {
+    display: block;
+    color: var(--text-secondary);
     font-size: 0.75rem;
+    font-weight: 400;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row
-    > tbody
-    > tr
-    > .aw-mobile-inline::before {
-    display: inline;
-    margin-bottom: 0;
-    font-size: 11px;
+  .aw-fold-table .aw-row-open {
+    background: var(--bg-inset);
+  }
+
+  .aw-fold-table .aw-row-open .truncate {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+
+  .aw-fold-table
+    .aw-row-open
+    > td:not(
+      .aw-mobile-sort,
+      .aw-mobile-selection,
+      .aw-mobile-name,
+      .aw-mobile-metric,
+      .aw-mobile-status,
+      .aw-row-toggle
+    ),
+  .aw-fold-table tr > td:only-child {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 0.375rem 0.5rem;
+    text-align: left;
+  }
+
+  .aw-fold-table tr > td:only-child {
+    padding-block: 1.5rem;
+    text-align: center;
+  }
+
+  .aw-fold-table
+    .aw-row-open
+    > td[data-label]:not(
+      .aw-mobile-name,
+      .aw-mobile-status,
+      .aw-mobile-metric,
+      .aw-mobile-sort
+    )::before {
+    content: attr(data-label);
+    display: block;
     color: var(--text-tertiary);
+    margin-bottom: 0.125rem;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-meta-a {
-    grid-column: 1;
+  .aw-fold-table .aw-mobile-actions > div {
+    flex-wrap: wrap;
   }
 
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-meta-b {
-    grid-column: 2;
-    justify-self: end;
-  }
-
-  .aw-mobile-table.aw-mobile-compact-row > tbody > tr > .aw-mobile-actions {
-    justify-content: flex-end;
-    padding-top: 0.4rem;
-  }
-
-  .aw-mobile-table.aw-mobile-compact-row .aw-mobile-actions > div {
-    justify-content: flex-end;
-    width: 100%;
+  .aw-fold-table .aw-action-button,
+  .aw-fold-table button:not([class]) {
+    min-height: 2rem;
+    height: auto;
+    max-width: 100%;
+    padding-inline: 0.375rem;
+    white-space: normal;
   }
 
   .aw-mobile-table > tbody > tr > td[colspan]:only-child {
