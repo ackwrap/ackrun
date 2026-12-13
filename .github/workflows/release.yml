@@ -258,6 +258,8 @@ jobs:
           flutter-version: "3.50.1"
           channel: stable
           cache: true
+      - name: Prepare Linux Flutter test dependencies
+        run: bash .github/scripts/flutter-test-deps.sh
       - name: Check mobile app
         run: |
           set -euo pipefail
