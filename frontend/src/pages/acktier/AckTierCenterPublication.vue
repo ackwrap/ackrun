@@ -205,7 +205,7 @@ onMounted(() => Promise.all([loadPublication(), loadHistory()]));
               : 'acktier-publication-hint'
           "
           :aria-invalid="!!formError"
-          class="aw-input mt-2 w-full max-w-full"
+          class="aw-input mt-2 w-full min-w-0 max-w-full text-xs"
           :disabled="publishing || reviewing"
           required
           @change="selectFile"
@@ -221,6 +221,7 @@ onMounted(() => Promise.all([loadPublication(), loadHistory()]));
       </p>
       <Button
         type="submit"
+        size="sm"
         variant="primary"
         :disabled="publishing"
         :loading="reviewing"

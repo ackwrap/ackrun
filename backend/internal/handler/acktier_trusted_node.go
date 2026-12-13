@@ -123,6 +123,15 @@ func (h *AckTierTrustedNodeHandler) Requests(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "items": items})
 }
 
+func (h *AckTierTrustedNodeHandler) Nodes(c *gin.Context) {
+	items, err := h.node.Nodes(c.Request.Context())
+	if err != nil {
+		writeTrustedNodeAction(c, err, "Could not load enrolled nodes")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "items": items})
+}
+
 func (h *AckTierTrustedNodeHandler) Keys(c *gin.Context) {
 	items, err := h.node.Keys(c.Request.Context())
 	if err != nil {

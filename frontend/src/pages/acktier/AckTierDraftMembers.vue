@@ -2,6 +2,7 @@
 import { translate } from "@/services/i18n";
 import { computed, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import Modal from "@/components/ui/Modal.vue";
 import type { AckTierCenterRequest } from "@/services/acktierCenterApi";
 import type { PolicyMember } from "@/services/acktierPolicyApi";
@@ -101,7 +102,7 @@ async function removeMember() {
       <h4 id="acktier-draft-members" class="text-sm font-semibold">
         {{ translate("草稿成员") }}
       </h4>
-      <Button :disabled="busy" @click="openAdd()">{{
+      <Button size="sm" :disabled="busy" @click="openAdd()">{{
         translate("手动添加成员")
       }}</Button>
     </div>
@@ -120,12 +121,13 @@ async function removeMember() {
       <div class="flex flex-wrap gap-2">
         <Button
           v-if="!alreadyIncluded"
+          size="sm"
           variant="primary"
           :disabled="busy"
           @click="openAdd(pending)"
           >{{ translate("核对并加入") }}</Button
         >
-        <Button :disabled="busy" @click="emit('clearRequest')">{{
+        <Button size="sm" :disabled="busy" @click="emit('clearRequest')">{{
           alreadyIncluded ? translate("关闭") : translate("取消加入")
         }}</Button>
       </div>
@@ -138,32 +140,52 @@ async function removeMember() {
       role="region"
       aria-labelledby="acktier-draft-members"
       tabindex="0"
-      class="aw-data-table-wrap focus-ring"
+      class="aw-data-table-wrap aw-mobile-table-wrap focus-ring"
     >
-      <table class="aw-data-table min-w-[36rem]">
+      <table class="aw-data-table aw-fold-table min-w-[36rem]">
         <thead>
           <tr>
-            <th scope="col">{{ translate("成员") }}</th>
-            <th scope="col">{{ translate("虚拟地址") }}</th>
+            <th scope="col" class="aw-mobile-name">{{ translate("成员") }}</th>
+            <th scope="col" class="aw-mobile-status">
+              {{ translate("虚拟地址") }}
+            </th>
             <th scope="col">{{ translate("授权网段") }}</th>
             <th scope="col">{{ translate("标签") }}</th>
             <th scope="col">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="member in members" :key="member.nodeKey">
-            <th scope="row" class="min-w-24 break-words">{{ member.name }}</th>
-            <td class="min-w-24 break-words font-mono text-xs">
-              <div>{{ member.ipv4 }}</div>
+          <CompactRow
+            v-for="member in members"
+            :key="member.nodeKey"
+            :label="member.name"
+          >
+            <td
+              :data-label="translate('成员')"
+              class="aw-mobile-name min-w-24 break-words"
+            >
+              <div class="aw-row-title-text">{{ member.name }}</div>
+            </td>
+            <td
+              :data-label="translate('虚拟地址')"
+              class="aw-mobile-status min-w-24 break-words font-mono text-xs"
+            >
+              <div>{{ member.ipv4 || "—" }}</div>
               <div v-if="member.ipv6">{{ member.ipv6 }}</div>
             </td>
-            <td class="min-w-24 break-words font-mono text-xs">
+            <td
+              :data-label="translate('授权网段')"
+              class="min-w-24 break-words font-mono text-xs"
+            >
               {{ member.routes?.join("、") || "—" }}
             </td>
-            <td class="min-w-24 break-words font-mono text-xs">
+            <td
+              :data-label="translate('标签')"
+              class="min-w-24 break-words font-mono text-xs"
+            >
               {{ member.tags?.join("、") || "—" }}
             </td>
-            <td>
+            <td :data-label="translate('操作')" class="aw-mobile-actions">
               <Button
                 size="sm"
                 variant="danger"
@@ -173,7 +195,7 @@ async function removeMember() {
                 >{{ translate("移除") }}</Button
               >
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

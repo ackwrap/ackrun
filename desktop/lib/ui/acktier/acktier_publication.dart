@@ -117,88 +117,178 @@ class _AckTierPublicationPanelState extends State<_AckTierPublicationPanel> {
   });
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      FutureBuilder<AckTierAuthorization?>(
-        future: _current,
-        builder: (context, snapshot) => _AckTierItem(
-          title: strings.ackTierCurrentAuthorization,
-          lines: [
-            if (snapshot.connectionState != ConnectionState.done)
-              strings.checking
-            else if (!snapshot.hasError)
-              _ackTierAuthorizationLabel(context, snapshot.data),
-          ],
-          actions: [if (snapshot.hasError) _ackTierError(snapshot.error)],
+  Widget build(BuildContext context) {
+    final compact = _ackTierCompact(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        FutureBuilder<AckTierAuthorization?>(
+          future: _current,
+          builder: (context, snapshot) => _AckTierItem(
+            title: strings.ackTierCurrentAuthorization,
+            lines: [
+              if (snapshot.connectionState != ConnectionState.done)
+                strings.checking
+              else if (!snapshot.hasError)
+                _ackTierAuthorizationLabel(context, snapshot.data),
+            ],
+            actions: [if (snapshot.hasError) _ackTierError(snapshot.error)],
+          ),
         ),
-      ),
-      Text(strings.ackTierPublicationHint),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          AckwrapActionButton(
-            label: strings.ackTierSelectAuthorization,
-            icon: Icons.folder_open_rounded,
-            variant: AckwrapButtonVariant.primary,
-            onPressed: _busy ? null : _reviewFile,
-          ),
-          AckwrapActionButton(
-            label: strings.refresh,
-            icon: Icons.refresh_rounded,
-            onPressed: _busy ? null : _refresh,
-          ),
-        ],
-      ),
-      if (_busy) const LinearProgressIndicator(),
-      if (_error case final error?) _ackTierError(error),
-      const Divider(height: 1),
-      Text(
-        strings.ackTierHistory,
-        style: Theme.of(context).textTheme.titleSmall,
-      ),
-      FutureBuilder<List<AckTierPublication>>(
-        future: _history,
-        builder: (context, snapshot) {
-          final loading = snapshot.connectionState != ConnectionState.done;
-          if (loading) return const LinearProgressIndicator();
-          if (snapshot.hasError) return _ackTierError(snapshot.error);
-          final versions = snapshot.data ?? const <AckTierPublication>[];
-          if (versions.isEmpty) return Text(strings.ackTierNoHistory);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final item in versions)
-                _AckTierItem(
-                  title: _ackTierAuthorizationLabel(
-                    context,
-                    item.authorization,
+        Text(strings.ackTierPublicationHint),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            AckwrapActionButton(
+              label: strings.ackTierSelectAuthorization,
+              icon: Icons.folder_open_rounded,
+              variant: AckwrapButtonVariant.primary,
+              size: compact
+                  ? AckwrapButtonSize.toolbar
+                  : AckwrapButtonSize.action,
+              onPressed: _busy ? null : _reviewFile,
+            ),
+            AckwrapActionButton(
+              label: strings.refresh,
+              icon: Icons.refresh_rounded,
+              size: compact
+                  ? AckwrapButtonSize.toolbar
+                  : AckwrapButtonSize.action,
+              onPressed: _busy ? null : _refresh,
+            ),
+          ],
+        ),
+        if (_busy) const LinearProgressIndicator(),
+        if (_error case final error?) _ackTierError(error),
+        const Divider(height: 1),
+        Text(
+          strings.ackTierHistory,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        FutureBuilder<List<AckTierPublication>>(
+          future: _history,
+          builder: (context, snapshot) {
+            final loading = snapshot.connectionState != ConnectionState.done;
+            if (loading) return const LinearProgressIndicator();
+            if (snapshot.hasError) return _ackTierError(snapshot.error);
+            final versions = snapshot.data ?? const <AckTierPublication>[];
+            if (versions.isEmpty) return Text(strings.ackTierNoHistory);
+            if (compact) {
+              return AckwrapMobileTable(
+                key: const ValueKey('acktier-history-mobile-table'),
+                rowCount: versions.length,
+                rowIdentity: (row) => versions[row].authorization.version,
+                columns: [
+                  AckwrapMobileColumn(strings.ackTierHistory),
+                  AckwrapMobileColumn(
+                    strings.actions,
+                    width: 64,
+                    align: TextAlign.center,
+                    cellAlignment: Alignment.center,
                   ),
-                  badge: item.active
-                      ? AckwrapStatusPill(
-                          label: strings.ackTierCurrent,
-                          highlight: true,
-                        )
-                      : null,
-                  lines: [
-                    '${strings.ackTierPublishedAt}: ${_ackTierTime(context, item.publishedAt)}',
-                    '${strings.ackTierDraftMembers}: ${item.members} · ${strings.ackTierCompiledRules}: ${item.rules}',
-                  ],
-                  actions: [
+                  const AckwrapMobileColumn(
+                    '',
+                    width: 28,
+                    cellAlignment: Alignment.center,
+                    scaleWidth: false,
+                    horizontalPadding: 0,
+                  ),
+                ],
+                cells: (context, row, scope) {
+                  final item = versions[row];
+                  return [
+                    AckwrapMobileTitleCell(
+                      title: 'v${item.authorization.version}',
+                      badge: item.active
+                          ? AckwrapMobilePill(
+                              strings.ackTierCurrent,
+                              highlight: true,
+                            )
+                          : null,
+                      subtitle:
+                          '${strings.ackTierDraftMembers}: ${item.members} · ${strings.ackTierCompiledRules}: ${item.rules}',
+                    ),
                     AckwrapActionButton(
                       label: strings.details,
+                      size: AckwrapButtonSize.row,
                       onPressed: _busy
                           ? null
                           : () => _inspect(item.authorization.version),
                     ),
-                  ],
-                ),
-            ],
-          );
-        },
-      ),
-    ],
-  );
+                    AckwrapMobileChevron(
+                      expanded: scope.expanded,
+                      onTap: scope.toggleExpanded,
+                      label: strings.details,
+                    ),
+                  ];
+                },
+                expandedBuilder: (context, row) {
+                  final item = versions[row];
+                  return AckwrapMobileDetailDrawer(
+                    items: [
+                      AckwrapMobileDetailItem(
+                        strings.ackTierCurrentAuthorization,
+                        Text(
+                          _ackTierAuthorizationLabel(
+                            context,
+                            item.authorization,
+                          ),
+                        ),
+                        fullWidth: true,
+                      ),
+                      AckwrapMobileDetailItem(
+                        strings.ackTierPublishedAt,
+                        Text(_ackTierTime(context, item.publishedAt)),
+                      ),
+                    ],
+                    actions: [
+                      AckwrapActionButton(
+                        label: strings.details,
+                        size: AckwrapButtonSize.row,
+                        onPressed: _busy
+                            ? null
+                            : () => _inspect(item.authorization.version),
+                      ),
+                    ],
+                  );
+                },
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final item in versions)
+                  _AckTierItem(
+                    title: _ackTierAuthorizationLabel(
+                      context,
+                      item.authorization,
+                    ),
+                    badge: item.active
+                        ? AckwrapStatusPill(
+                            label: strings.ackTierCurrent,
+                            highlight: true,
+                          )
+                        : null,
+                    lines: [
+                      '${strings.ackTierPublishedAt}: ${_ackTierTime(context, item.publishedAt)}',
+                      '${strings.ackTierDraftMembers}: ${item.members} · ${strings.ackTierCompiledRules}: ${item.rules}',
+                    ],
+                    actions: [
+                      AckwrapActionButton(
+                        label: strings.details,
+                        onPressed: _busy
+                            ? null
+                            : () => _inspect(item.authorization.version),
+                      ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
 }

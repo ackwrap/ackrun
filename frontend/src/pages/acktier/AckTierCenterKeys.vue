@@ -2,6 +2,7 @@
 import { translate } from "@/services/i18n";
 import { computed, onMounted, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import Modal from "@/components/ui/Modal.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { ackTierCenterApi } from "@/services/acktierCenterApi";
@@ -124,11 +125,14 @@ onMounted(load);
 
 <template>
   <div class="space-y-3">
-    <div v-if="keys" class="flex flex-wrap items-center justify-between gap-3">
+    <div
+      v-if="keys"
+      class="flex flex-wrap items-center justify-between gap-2.5"
+    >
       <p class="text-sm text-[var(--text-secondary)]">
         {{ translate("申请码用于提交入网申请，入网需由所有者签发授权。") }}
       </p>
-      <Button variant="primary" @click="openCreate">{{
+      <Button size="sm" variant="primary" @click="openCreate">{{
         translate("生成申请码")
       }}</Button>
     </div>
@@ -171,9 +175,11 @@ onMounted(load);
       role="region"
       aria-labelledby="acktier-keys-table"
       tabindex="0"
-      class="aw-data-table-wrap focus-ring"
+      class="aw-data-table-wrap aw-mobile-table-wrap focus-ring"
     >
-      <table class="aw-data-table min-w-[36rem] whitespace-nowrap">
+      <table
+        class="aw-data-table aw-fold-table aw-with-metric min-w-[36rem] whitespace-nowrap"
+      >
         <caption id="acktier-keys-table" class="sr-only">
           {{
             translate("中心申请码记录")
@@ -181,20 +187,31 @@ onMounted(load);
         </caption>
         <thead>
           <tr>
-            <th scope="col">{{ translate("备注") }}</th>
-            <th scope="col">{{ translate("状态") }}</th>
-            <th scope="col">{{ translate("类型") }}</th>
+            <th scope="col" class="aw-mobile-name">{{ translate("备注") }}</th>
+            <th scope="col" class="aw-mobile-status">
+              {{ translate("状态") }}
+            </th>
+            <th scope="col" class="aw-mobile-metric">
+              {{ translate("类型") }}
+            </th>
             <th scope="col">{{ translate("使用次数") }}</th>
             <th scope="col">{{ translate("到期时间") }}</th>
             <th scope="col">{{ translate("操作") }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="{ key, badge } in rows" :key="key.id">
-            <th scope="row" class="max-w-48 whitespace-normal break-words">
-              {{ key.label || key.id }}
-            </th>
-            <td>
+          <CompactRow
+            v-for="{ key, badge } in rows"
+            :key="key.id"
+            :label="key.label || key.id"
+          >
+            <td
+              :data-label="translate('备注')"
+              class="aw-mobile-name max-w-48 whitespace-normal break-words"
+            >
+              <div class="aw-row-title-text">{{ key.label || key.id }}</div>
+            </td>
+            <td :data-label="translate('状态')" class="aw-mobile-status">
               <StatusBadge
                 :status="badge.status"
                 :label="badge.label"
@@ -202,12 +219,14 @@ onMounted(load);
                 size="sm"
               />
             </td>
-            <td>
+            <td :data-label="translate('类型')" class="aw-mobile-metric">
               {{ key.reusable ? translate("可重复") : translate("单次") }}
             </td>
-            <td>{{ key.used_count }}</td>
-            <td>{{ formatTime(key.expires_at) }}</td>
-            <td>
+            <td :data-label="translate('使用次数')">{{ key.used_count }}</td>
+            <td :data-label="translate('到期时间')">
+              {{ formatTime(key.expires_at) }}
+            </td>
+            <td :data-label="translate('操作')" class="aw-mobile-actions">
               <Button
                 v-if="badge.status === 'online'"
                 size="sm"
@@ -218,7 +237,7 @@ onMounted(load);
               </Button>
               <span v-else>—</span>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

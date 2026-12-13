@@ -28,7 +28,7 @@ func protectedAndroidDialer(timeout time.Duration) net.Dialer {
 func controlPlaneDialer(timeout time.Duration) net.Dialer {
 	dialer := protectedAndroidDialer(timeout)
 	dialer.KeepAlive = 30 * time.Second
-	if len(androidControlPlaneNameServers()) > 0 {
+	if activeMobileVPNSession.Load() != nil || len(androidControlPlaneNameServers()) > 0 {
 		dnsDialer := protectedAndroidDialer(4 * time.Second)
 		dialer.Resolver = controlPlaneResolver(dnsDialer.DialContext)
 	}

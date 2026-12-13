@@ -2445,6 +2445,79 @@ const english: Record<string, string> = {
   "删除 DNS 规则": "Delete DNS Rule",
   "移动端系统 VPN 需要 TUN 或 TUN + Mixed 模式":
     "Mobile system VPN requires TUN or TUN + Mixed mode",
+  "已恢复为当前已发布的 ACL 规则": "Restored to currently published ACL rules",
+  "已加入全网互通规则草稿，请点击「签名并发布策略」生效。":
+    'Added allow-all rule to draft. Click "Sign & Publish Policy" to apply.',
+  "P2P 策略已签名并发布（v{0}）": "P2P policy signed and published (v{0})",
+  "策略版本已被更新（版本冲突），请先重新加载最新策略快照后再发布。":
+    "Policy version changed (version conflict). Reload the latest policy snapshot before publishing.",
+  "已批准 {0} 加入 P2P 组网": "Approved {0} to join the P2P mesh",
+  "已忽略来自 {0} 的入网请求（未获批节点无组网权限，邀请到期后自动失效）":
+    "Ignored join request from {0} (unapproved nodes have no mesh access and expire with the invite)",
+  "已撤销成员 {0} 的组网授权": "Revoked mesh authorization for member {0}",
+  "P2P 邀请码已生成": "P2P invite generated",
+  "P2P 组网策略": "P2P Mesh Policy",
+  管理员: "Admin",
+  草稿未发布: "Unpublished Draft",
+  签名并发布策略: "Sign & Publish Policy",
+  "网络 ID": "Network ID",
+  "网络 ID 已复制": "Network ID copied",
+  当前策略版本: "Active Policy Version",
+  重新加载最新策略: "Reload Latest Policy",
+  "P2P 策略管理视图": "P2P Policy Views",
+  "编辑无中心组网访问控制规则，完成后点击上方「签名并发布策略」广播至全网成员。":
+    'Edit zero-center mesh ACL rules, then click "Sign & Publish Policy" above to broadcast to all members.',
+  "正在读取 P2P 策略…": "Loading P2P policy…",
+  "当前无 ACL 放行规则，除成员间基础 Ping 外默认拒绝组网流量。":
+    "No ACL allow rules configured. Mesh traffic is denied by default except basic member ICMP ping.",
+  添加全网互通规则: "Add Allow-All Rule",
+  "P2P ACL 规则列表": "P2P ACL Rules",
+  待审批入网申请: "Pending Join Requests",
+  "恢复已忽略申请 ({0})": "Restore Ignored ({0})",
+  "暂无待审批的 P2P 入网申请。": "No pending P2P join requests.",
+  申请时间: "Requested At",
+  待审批: "Pending",
+  批准: "Approve",
+  已授权成员: "Authorized Members",
+  "新成员须通过「邀请入网」加入并经审批授权。":
+    'New members must join via "Invites" and be approved.',
+  "暂无已授权成员。": "No authorized members.",
+  "标签 / 网段": "Tags / Subnets",
+  撤权: "Revoke",
+  本机管理员: "Local Admin",
+  签发一次性入网邀请码: "Issue Single-Use Join Invite",
+  "生成包含当前网络公钥信任锚的 acktier-p2p:// 邀请链接，供新设备安全加入。":
+    "Mint an acktier-p2p:// invite link containing this network's public trust anchor for a new device.",
+  "有效期（秒，60–86400）": "Validity (seconds, 60–86400)",
+  "15 分钟": "15m",
+  "1 小时": "1h",
+  "6 小时": "6h",
+  "24 小时": "24h",
+  自动批准持此邀请码入网的设备: "Auto-approve devices joining with this invite",
+  生成邀请码: "Generate Invite",
+  最新生成的邀请链接: "Generated Invite Link",
+  邀请链接已复制: "Invite link copied",
+  复制邀请链接: "Copy Invite Link",
+  短凭证: "Join Code",
+  短凭证已复制: "Join code copied",
+  自动批准: "Auto-Approve",
+  需管理员审批: "Requires Approval",
+  撤销成员授权: "Revoke Member Authorization",
+  "可填 tcp、udp、icmp 或留空表示任意":
+    "Enter tcp, udp, icmp, or leave blank for any",
+  "每行一项，例如 *:*、tag:server:22,443 或 [fd00::1]:443":
+    "One per line, e.g. *:*, tag:server:22,443, or [fd00::1]:443",
+  "确定从策略草稿删除第 {0} 条 ACL 规则？":
+    "Delete ACL rule #{0} from the policy draft?",
+  "确认撤销「{0}」的 P2P 组网授权？撤销后将立即签发并广播新策略。":
+    'Revoke P2P mesh authorization for "{0}"? A new policy will be signed and broadcast immediately.',
+  确认撤权: "Confirm Revoke",
+  确认草稿修改: "Apply to Draft",
+  成员与审批: "Members & Approvals",
+  邀请入网: "Invites",
+  "已存在无中心组网身份，是否覆盖并切换到新网络？":
+    "A zero-center P2P identity already exists. Replace it and switch to the new network?",
+  "已取消切换组网。": "Canceled switching P2P network.",
 };
 
 export default english;

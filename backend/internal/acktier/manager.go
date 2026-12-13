@@ -1,4 +1,4 @@
-//go:build (linux && !android) || windows || (darwin && !ios)
+//go:build linux || windows || darwin || android || ios
 
 package acktier
 
@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -20,20 +21,34 @@ type meshSession struct {
 	hostname            string
 	hostnameSyncPending bool
 	p2p                 bool
+	customDevice        bool
 	checkingCard        atomic.Bool
 	cardFailed          atomic.Bool
 }
 
 type Manager struct {
-	mu        sync.Mutex
-	statePath string
-	dialer    net.Dialer
-	session   *meshSession
-	lastError error
+	mu                  sync.Mutex
+	statePath           string
+	dialer              net.Dialer
+	packetDeviceFactory func() (client.PacketDevice, error)
+	session             *meshSession
+	lastError           error
 }
 
 func NewManager(statePath string, dialer net.Dialer) *Manager {
 	return &Manager{statePath: statePath, dialer: dialer}
+}
+
+func (m *Manager) SetDialer(dialer net.Dialer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dialer = dialer
+}
+
+func (m *Manager) SetPacketDeviceFactory(factory func() (client.PacketDevice, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.packetDeviceFactory = factory
 }
 
 func (m *Manager) Status() Status {
@@ -95,7 +110,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	if cfg.P2P != nil {
 		statePath = cfg.P2P.StatePath
 	}
-	session, err := launchSession(ctx, cfg, statePath, m.dialer)
+	session, err := launchSession(ctx, cfg, statePath, m.dialer, m.packetDeviceFactory)
 	if err != nil {
 		m.recordErrorLocked(err)
 		return m.statusLocked(), err
@@ -117,6 +132,36 @@ func (m *Manager) P2PAdmin() (*client.Node, error) {
 		}
 	}
 	return nil, ErrP2PAdmin
+}
+
+func (m *Manager) P2PPolicy() (*P2PPolicySnapshot, error) {
+	node, err := m.P2PAdmin()
+	if err != nil {
+		return nil, err
+	}
+	snap, err := node.DecentralizedPolicy()
+	if err != nil {
+		return nil, err
+	}
+	return &P2PPolicySnapshot{
+		NetworkID:   snap.NetworkID,
+		Version:     snap.Version,
+		VersionText: strconv.FormatUint(snap.Version, 10),
+		ExpiresAt:   snap.ExpiresAt,
+		Policy:      snap.Policy,
+	}, nil
+}
+
+func (m *Manager) PublishP2PPolicy(rawPolicy []byte, expectedNetworkID string, expectedVersion uint64) (*P2PStatus, error) {
+	node, err := m.P2PAdmin()
+	if err != nil {
+		return nil, err
+	}
+	st, err := node.PublishDecentralizedPolicy(rawPolicy, expectedNetworkID, expectedVersion)
+	if err != nil {
+		return nil, err
+	}
+	return publicP2PStatus(&st), nil
 }
 
 func (m *Manager) Stop() error {

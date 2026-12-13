@@ -71,13 +71,8 @@ Future<ApiException> _advancedHttpError(
       await AckwrapApi._readResponseBytes(response, 8192),
     );
     if (data case {'error': {'code': final String code} && final Map error}) {
-      if (path case [
-        'advanced',
-        'ssh',
-        'hosts',
-        _,
-        'test' || 'sessions',
-      ] when status == HttpStatus.conflict) {
+      if (path case ['advanced', 'ssh', 'hosts', _, 'test' || 'sessions']
+          when status == HttpStatus.conflict) {
         final challenge = SshHostKeyChallenge._parse(code, error['details']);
         if (challenge != null) return challenge;
       }
@@ -158,11 +153,14 @@ Future<ApiException> _ackTierHttpError(HttpClientResponse response) async {
         'ACKTIER_CORE_CONFLICT' => strings.ackTierBackendClosing,
         'ACKTIER_START_FAILED' => strings.ackTierStartFailed,
         'ACKTIER_P2P_CONFLICT' => strings.ackTierP2PConflict,
+        'ACKTIER_P2P_POLICY_CONFLICT' => strings.ackTierDraftChanged,
         'ACKTIER_P2P_ADMIN' => strings.ackTierP2PAdmin,
         'ACKTIER_P2P_PENDING' => strings.ackTierP2PPending,
         'ACKTIER_P2P_START_FAILED' => strings.ackTierP2PStartFailed,
         'ACKTIER_P2P_FAILED' => strings.ackTierP2PFailed,
         'ACKTIER_TRUSTED_NODE_FORBIDDEN' => strings.ackTierSignerAccess,
+        'ACKTIER_TRUSTED_NODE_STATE' => strings.ackTierTrustedNodeStateConflict,
+        'ACKTIER_TRUSTED_NODE_FAILED' => strings.ackTierTrustedNodeFailed,
         'ACKTIER_STOP_FAILED' => strings.ackTierStopFailed,
         'ACKTIER_AWAITING_OWNER' => strings.ackTierAwaitingOwner,
         'ACKTIER_CONFIG_FAILED' => strings.ackTierConfigFailed,

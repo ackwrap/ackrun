@@ -48,6 +48,8 @@ type Application struct {
 	stopToolLogEvents      func()
 	toolLogEventsCompleted chan struct{}
 	stopProcdWatchdog      func()
+	bgCtx                  context.Context
+	cancelBg               context.CancelFunc
 
 	lifecycleMu sync.Mutex
 	started     bool
@@ -202,6 +204,7 @@ func New(options Options) (*Application, error) {
 		return nil, err
 	}
 
+	bgCtx, cancelBg := context.WithCancel(context.Background())
 	return &Application{
 		paths:                  options.Paths,
 		handler:                router,
@@ -221,6 +224,8 @@ func New(options Options) (*Application, error) {
 		ackTierTrustedNode:     ackTierTrustedNode,
 		stopToolLogEvents:      stopToolLogEvents,
 		toolLogEventsCompleted: toolLogEventsCompleted,
+		bgCtx:                  bgCtx,
+		cancelBg:               cancelBg,
 	}, nil
 }
 
@@ -280,6 +285,13 @@ func (app *Application) ResumeAckTier(ctx context.Context) {
 	app.singbox.ResumeAckTier(ctx)
 }
 
+func (app *Application) ResumeAckTierAsync() {
+	if app.bgCtx == nil {
+		return
+	}
+	go app.ResumeAckTier(app.bgCtx)
+}
+
 // ConnectVPN starts the configured core after the OS has authorized the host.
 // Only a fresh installation without nodes may use a direct-only profile.
 func (app *Application) ConnectVPN() error {
@@ -303,23 +315,33 @@ func (app *Application) ConnectVPN() error {
 			}
 		}
 	}
-	_, err := app.singbox.Start()
-	return err
+	if _, err := app.singbox.Start(); err != nil {
+		return err
+	}
+	app.ResumeAckTierAsync()
+	return nil
 }
 
 func (app *Application) DisconnectVPN() error {
 	app.lifecycleMu.Lock()
 	defer app.lifecycleMu.Unlock()
-	if app.closed || !app.singbox.IsRunning() {
+	if app.closed {
 		return nil
 	}
-	_, err := app.singbox.Stop()
-	return err
+	meshErr := app.singbox.SuspendAckTier()
+	if !app.singbox.IsRunning() {
+		return meshErr
+	}
+	_, stopErr := app.singbox.Stop()
+	return errors.Join(stopErr, meshErr)
 }
 
 // PrepareShutdown stops background work and the managed core without closing the store.
 // The HTTP server can then drain in-flight requests before Close releases shared resources.
 func (app *Application) PrepareShutdown() {
+	if app.cancelBg != nil {
+		app.cancelBg()
+	}
 	// Automatic recovery holds lifecycleMu while waiting for a legacy
 	// installer. Signal it before waiting on that same lock.
 	app.singbox.BeginShutdown()

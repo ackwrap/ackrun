@@ -1,4 +1,4 @@
-//go:build (linux && !android) || windows || (darwin && !ios)
+//go:build linux || windows || darwin || android || ios
 
 package service
 

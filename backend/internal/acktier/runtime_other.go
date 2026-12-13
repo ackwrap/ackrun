@@ -1,4 +1,4 @@
-//go:build android || ios || (!linux && !windows && !darwin)
+//go:build !linux && !windows && !darwin && !android && !ios
 
 package acktier
 
@@ -14,11 +14,21 @@ type Manager struct{}
 
 func NewManager(string, net.Dialer) *Manager { return &Manager{} }
 
+func (*Manager) SetDialer(net.Dialer) {}
+
+func (*Manager) SetPacketDeviceFactory(func() (client.PacketDevice, error)) {}
+
 func (*Manager) Status() Status { return Status{Status: "unsupported"} }
 
 func (*Manager) ActiveServerURL() string { return "" }
 
 func (*Manager) P2PAdmin() (*client.Node, error) { return nil, ErrUnsupported }
+
+func (*Manager) P2PPolicy() (*P2PPolicySnapshot, error) { return nil, ErrUnsupported }
+
+func (*Manager) PublishP2PPolicy([]byte, string, uint64) (*P2PStatus, error) {
+	return nil, ErrUnsupported
+}
 
 func (m *Manager) Start(context.Context, Config) (Status, error) {
 	return m.Status(), ErrUnsupported

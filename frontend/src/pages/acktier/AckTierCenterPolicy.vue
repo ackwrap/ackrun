@@ -266,13 +266,14 @@ onMounted(refresh);
 
 <template>
   <div class="min-w-0 space-y-5">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
       <h3 class="text-sm font-semibold">{{ translate("策略草稿") }}</h3>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="busy" @click="refresh">{{
+        <Button size="sm" :disabled="busy" @click="refresh">{{
           translate("刷新策略")
         }}</Button>
         <Button
+          size="sm"
           variant="primary"
           :disabled="!active || busy"
           @click="openDialog('create')"
@@ -366,10 +367,11 @@ onMounted(refresh);
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <Button :disabled="busy" @click="openDialog('edit')">{{
+          <Button size="sm" :disabled="busy" @click="openDialog('edit')">{{
             translate("编辑策略 JSON")
           }}</Button>
           <Button
+            size="sm"
             variant="danger"
             :disabled="busy"
             @click="openDialog('delete')"
@@ -403,12 +405,13 @@ onMounted(refresh);
         <AckTierPolicyReview :review="detail.analysis" />
         <div class="flex flex-wrap gap-2">
           <Button
+            size="sm"
             variant="primary"
             :disabled="busy || !detail.analysis.valid"
             @click="exportDraft"
             >{{ translate("导出待签策略") }}</Button
           >
-          <Button :disabled="busy" @click="emit('openPublication')">{{
+          <Button size="sm" :disabled="busy" @click="emit('openPublication')">{{
             translate("前往签名发布")
           }}</Button>
         </div>
@@ -419,7 +422,8 @@ onMounted(refresh);
             )
           }}
         </p>
-        <code class="block break-all font-mono text-xs"
+        <code
+          class="block overflow-x-auto break-all rounded-md bg-[var(--bg-inset)] px-2.5 py-1.5 font-mono text-xs"
           >acktier owner sign --dir ./owner --policy ./policy.json --valid-for
           168h</code
         >

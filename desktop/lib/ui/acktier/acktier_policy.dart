@@ -238,6 +238,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
   @override
   Widget build(BuildContext context) {
     final draft = _draft;
+    final compact = _ackTierCompact(context);
     final insets =
         WorkspacePageInsets.maybeOf(context) ??
         WorkspacePageInsets.forWidth(MediaQuery.sizeOf(context).width);
@@ -252,7 +253,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
             status: widget.status,
             active: active,
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 8 : 12),
         ],
         Card(
           margin: EdgeInsets.zero,
@@ -358,6 +359,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
 
   Widget _policyTabs(BuildContext context, AckTierPolicySource? view) {
     final t = AckwrapTokens.of(context);
+    final compact = _ackTierCompact(context);
     final radius = BorderRadius.circular(20);
     final rules = view?.visibleRules.length ?? _active?.rules.length;
     final members = view?.members.length;
@@ -369,7 +371,10 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
       strings.ackTierSourceTab,
     ];
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : 16,
+        vertical: compact ? 8 : 16,
+      ),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: DecoratedBox(
@@ -411,81 +416,91 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
     );
   }
 
-  Widget _toolbar(BuildContext context, AckTierDraft? draft) => ColoredBox(
-    color: AckwrapTokens.of(context).inset,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      child: tier.CockpitToolbar(
-        leading: Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (_drafts.isNotEmpty)
-              SizedBox(
-                width: 200,
-                child: AckwrapSelect<String>(
-                  label: strings.ackTierChooseDraft,
-                  showLabel: false,
-                  value: _selecting ?? draft?.info.id,
-                  hint: strings.ackTierChooseDraft,
-                  onChanged: _busy || _pending != null ? null : _select,
-                  items: [
-                    for (final item in _drafts)
-                      DropdownMenuItem(
-                        value: item.id,
-                        child: Text(
-                          _ackTierName(item.name, item.id),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            if (_active case final active?)
-              Text(
-                draft != null && _tab == _PolicyTab.rules && !_publication
-                    ? strings.ackTierDraftOnly
-                    : _ackTierAuthorizationLabel(context, active.authorization),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-          ],
+  Widget _toolbar(BuildContext context, AckTierDraft? draft) {
+    final compact = _ackTierCompact(context);
+    return ColoredBox(
+      color: AckwrapTokens.of(context).inset,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 16,
+          vertical: compact ? 6 : 7,
         ),
-        trailing: [
-          AckwrapActionButton(
-            label: strings.ackTierNewDraft,
-            variant: AckwrapButtonVariant.ghost,
-            size: AckwrapButtonSize.toolbar,
-            onPressed: _busy || _pending != null || _active == null
-                ? null
-                : () => _edit(),
+        child: tier.CockpitToolbar(
+          leading: Wrap(
+            spacing: compact ? 8 : 12,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (_drafts.isNotEmpty)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: compact ? 168 : 200),
+                  child: AckwrapSelect<String>(
+                    label: strings.ackTierChooseDraft,
+                    showLabel: false,
+                    value: _selecting ?? draft?.info.id,
+                    hint: strings.ackTierChooseDraft,
+                    onChanged: _busy || _pending != null ? null : _select,
+                    items: [
+                      for (final item in _drafts)
+                        DropdownMenuItem(
+                          value: item.id,
+                          child: Text(
+                            _ackTierName(item.name, item.id),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (_active case final active?)
+                Text(
+                  draft != null && _tab == _PolicyTab.rules && !_publication
+                      ? strings.ackTierDraftOnly
+                      : _ackTierAuthorizationLabel(
+                          context,
+                          active.authorization,
+                        ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
           ),
-          if (draft != null)
+          trailing: [
             AckwrapActionButton(
-              label: strings.ackTierExportPolicy,
+              label: strings.ackTierNewDraft,
               variant: AckwrapButtonVariant.ghost,
               size: AckwrapButtonSize.toolbar,
-              onPressed: _busy || _pending != null || !draft.analysis.valid
+              onPressed: _busy || _pending != null || _active == null
                   ? null
-                  : () => _export(draft),
+                  : () => _edit(),
             ),
-          AckwrapActionButton(
-            label: _publication
-                ? strings.ackTierPolicy
-                : strings.ackTierOpenPublication,
-            size: AckwrapButtonSize.toolbar,
-            onPressed: _busy || _pending != null
-                ? null
-                : () => setState(() => _publication = !_publication),
-          ),
-        ],
+            if (draft != null)
+              AckwrapActionButton(
+                label: strings.ackTierExportPolicy,
+                variant: AckwrapButtonVariant.ghost,
+                size: AckwrapButtonSize.toolbar,
+                onPressed: _busy || _pending != null || !draft.analysis.valid
+                    ? null
+                    : () => _export(draft),
+              ),
+            AckwrapActionButton(
+              label: _publication
+                  ? strings.ackTierPolicy
+                  : strings.ackTierOpenPublication,
+              size: AckwrapButtonSize.toolbar,
+              onPressed: _busy || _pending != null
+                  ? null
+                  : () => setState(() => _publication = !_publication),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _body(AckTierDraft? draft) {
+    final compact = _ackTierCompact(context);
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(compact ? 10 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,

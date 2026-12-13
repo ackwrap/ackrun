@@ -2,6 +2,7 @@
 import { translate } from "@/services/i18n";
 import { onMounted, ref } from "vue";
 import Button from "@/components/ui/Button.vue";
+import CompactRow from "@/components/ui/CompactRow.vue";
 import { ackTierCenterApi } from "@/services/acktierCenterApi";
 import type { AckTierCenterRequest } from "@/services/acktierCenterApi";
 import { writeClipboardText } from "@/utils/clipboard";
@@ -59,9 +60,11 @@ onMounted(load);
       role="region"
       aria-labelledby="acktier-requests-table"
       tabindex="0"
-      class="aw-data-table-wrap focus-ring"
+      class="aw-data-table-wrap aw-mobile-table-wrap focus-ring"
     >
-      <table class="aw-data-table min-w-[42rem] whitespace-nowrap">
+      <table
+        class="aw-data-table aw-fold-table min-w-[42rem] whitespace-nowrap"
+      >
         <caption id="acktier-requests-table" class="sr-only">
           {{
             translate("中心入网申请")
@@ -69,25 +72,39 @@ onMounted(load);
         </caption>
         <thead>
           <tr>
-            <th scope="col">{{ translate("设备") }}</th>
+            <th scope="col" class="aw-mobile-name">{{ translate("设备") }}</th>
             <th scope="col">{{ translate("节点公钥") }}</th>
             <th scope="col">{{ translate("申报网段") }}</th>
             <th scope="col">{{ translate("最近请求") }}</th>
-            <th scope="col">{{ translate("操作") }}</th>
+            <th scope="col" class="aw-mobile-status">
+              {{ translate("操作") }}
+            </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in requests" :key="item.node_key">
-            <th scope="row" class="min-w-28 whitespace-normal break-words">
-              <div>{{ item.hostname || translate("未命名设备") }}</div>
+          <CompactRow
+            v-for="item in requests"
+            :key="item.node_key"
+            :label="item.hostname || translate('未命名设备')"
+          >
+            <td
+              :data-label="translate('设备')"
+              class="aw-mobile-name min-w-28 whitespace-normal break-words"
+            >
+              <div class="aw-row-title-text">
+                {{ item.hostname || translate("未命名设备") }}
+              </div>
+              <span class="aw-row-subtitle font-mono">
+                {{ item.node_key.slice(0, 18) }}…
+              </span>
               <div
                 v-if="item.os"
                 class="text-xs font-normal text-[var(--text-secondary)]"
               >
                 {{ item.os }}
               </div>
-            </th>
-            <td class="min-w-52">
+            </td>
+            <td :data-label="translate('节点公钥')" class="min-w-52">
               <code class="block max-w-60 whitespace-normal break-all text-xs">
                 {{ item.node_key }}
               </code>
@@ -103,17 +120,20 @@ onMounted(load);
               </Button>
             </td>
             <td
+              :data-label="translate('申报网段')"
               class="max-w-56 whitespace-normal break-words font-mono text-xs"
             >
               {{ item.routes?.join("、") || "—" }}
             </td>
-            <td>{{ formatTime(item.last_seen) }}</td>
-            <td>
+            <td :data-label="translate('最近请求')">
+              {{ formatTime(item.last_seen) }}
+            </td>
+            <td :data-label="translate('操作')" class="aw-mobile-status">
               <Button size="sm" @click="emit('addToDraft', item)">{{
                 translate("加入草稿")
               }}</Button>
             </td>
-          </tr>
+          </CompactRow>
         </tbody>
       </table>
     </div>

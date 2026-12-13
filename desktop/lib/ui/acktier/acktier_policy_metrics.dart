@@ -22,6 +22,11 @@ class _AckTierPolicyMetrics extends StatelessWidget {
         : active.hasActive && auth != null
         ? strings.ackTierActive
         : strings.ackTierUnsigned;
+    final tone = expired
+        ? tier.PillTone.danger
+        : auth == null
+        ? tier.PillTone.neutral
+        : tier.PillTone.ok;
     final rules = view?.visibleRules ?? active.rules;
     final denied = rules.where((e) => _ackTierIsDrop(e.$2['action'])).length;
     final forwarded = status?['gatewayProxiedPkts'];
@@ -31,6 +36,48 @@ class _AckTierPolicyMetrics extends StatelessWidget {
         ? inbound + outbound
         : null;
     const key = ValueKey('acktier-policy-metrics');
+
+    if (_ackTierCompact(context)) {
+      final t = AckwrapTokens.of(context);
+      final subStyle = Theme.of(context).textTheme.bodySmall
+          ?.copyWith(fontSize: 11.5, color: t.secondary);
+      return Container(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: t.inset,
+          borderRadius: BorderRadius.circular(t.radiusMedium),
+          border: Border.all(color: t.border),
+        ),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            tier.CockpitStatusPill(
+              compact: true,
+              dot: true,
+              label: label,
+              tone: tone,
+            ),
+            AckwrapMobilePill(
+              auth == null ? strings.ackTierNotPublished : 'v${auth.version}',
+              highlight: auth != null && !expired,
+            ),
+            Text(
+              '${strings.ackTierRuleCount}: ${rules.length} (${strings.ackTierAllow} ${rules.length - denied} · ${strings.ackTierDrop} $denied)',
+              style: subStyle,
+            ),
+            if (view case final policy?)
+              Text(
+                '${strings.ackTierDraftMembers}: ${policy.members.length}',
+                style: subStyle,
+              ),
+          ],
+        ),
+      );
+    }
+
     if (view case final policy?) {
       return tier.PolicyTopKpisBar(
         key: key,
@@ -39,11 +86,7 @@ class _AckTierPolicyMetrics extends StatelessWidget {
         statusSubtitle: auth == null
             ? strings.ackTierNotPublished
             : 'v${auth.version}',
-        statusTone: expired
-            ? tier.PillTone.danger
-            : auth == null
-            ? tier.PillTone.neutral
-            : tier.PillTone.ok,
+        statusTone: tone,
         ruleCount: rules.length,
         allowCount: rules.length - denied,
         denyCount: denied,

@@ -4,10 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ackwrap/ackrun/internal/paths"
 	"github.com/ackwrap/ackrun/internal/service"
+	"github.com/ackwrap/acktier/pkg/trustednode"
+	"github.com/ackwrap/acktier/pkg/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -100,4 +106,114 @@ func TestOpenWrtEnrollmentResetRequiresManagementAccessAndConfirmation(t *testin
 			}
 		})
 	}
+}
+
+func TestAckTierTrustedNodeSupportedCrossPlatformAndNodesEndpointStripsEndpoints(t *testing.T) {
+	p := paths.ForDataDir(filepath.Join(t.TempDir(), "trusted-node"))
+	if err := p.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	mesh := service.NewSingboxService(p, nil, nil, nil)
+	trustedSvc := service.NewAckTierTrustedNodeService(mesh)
+	if trustedSvc == nil {
+		t.Fatal("expected NewAckTierTrustedNodeService to be enabled across all platforms")
+	}
+	defer trustedSvc.Close()
+
+	router := gin.New()
+	router.Use(SecurityMiddleware("test-token"))
+	RegisterAckTierTrustedNodeRoutes(router, trustedSvc)
+
+	call := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://127.0.0.1"+path, nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer test-token")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	statusRec := call(http.MethodGet, "/api/v1/acktier/trusted-node")
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/acktier/trusted-node = %d: %s", statusRec.Code, statusRec.Body.String())
+	}
+	var statusBody struct {
+		Supported bool `json:"supported"`
+		Paired    bool `json:"paired"`
+	}
+	if err := json.Unmarshal(statusRec.Body.Bytes(), &statusBody); err != nil {
+		t.Fatal(err)
+	}
+	if !statusBody.Supported || statusBody.Paired {
+		t.Fatalf("expected supported=true paired=false, got %+v", statusBody)
+	}
+
+	// Unpaired /nodes returns 409 ACKTIER_TRUSTED_NODE_STATE.
+	unpairedNodes := call(http.MethodGet, "/api/v1/acktier/trusted-node/nodes")
+	if unpairedNodes.Code != http.StatusConflict {
+		t.Fatalf("unpaired GET /nodes = %d, want 409: %s", unpairedNodes.Code, unpairedNodes.Body.String())
+	}
+
+	// Simulate paired state against a local controller stub and verify /nodes strips Endpoints.
+	nodeKey, err := types.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	center := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/trusted-node/challenge":
+			_ = json.NewEncoder(w).Encode(map[string]any{"challenge": strings.Repeat("a", 64)})
+		case "/api/v1/trusted-node/nodes":
+			_ = json.NewEncoder(w).Encode([]types.PeerNode{{
+				ID:        1,
+				Name:      "mobile-peer",
+				Hostname:  "mobile-peer",
+				NodeKey:   nodeKey.Public(),
+				IPv4:      netip.MustParseAddr("100.64.0.5"),
+				Endpoints: []types.Endpoint{{Addr: "198.51.100.8:41641"}},
+				Online:    true,
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer center.Close()
+
+	dir := p.AckTierTrustedNodeDir()
+	if err := trustednode.Prepare(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := trustednode.SaveConnection(dir, center.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trustedSvc.Status(); err != nil {
+		t.Fatal(err)
+	}
+	// Mark publication present so Inspect reports paired=true.
+	if err := writeTestPublicationMarker(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	nodesRec := call(http.MethodGet, "/api/v1/acktier/trusted-node/nodes")
+	if nodesRec.Code != http.StatusOK {
+		t.Fatalf("paired GET /nodes = %d: %s", nodesRec.Code, nodesRec.Body.String())
+	}
+	if strings.Contains(nodesRec.Body.String(), "198.51.100.8") {
+		t.Fatalf("underlay endpoint leaked in /nodes response: %s", nodesRec.Body.String())
+	}
+	var nodesResp struct {
+		OK    bool             `json:"ok"`
+		Items []types.PeerNode `json:"items"`
+	}
+	if err := json.Unmarshal(nodesRec.Body.Bytes(), &nodesResp); err != nil {
+		t.Fatal(err)
+	}
+	if !nodesResp.OK || len(nodesResp.Items) != 1 || nodesResp.Items[0].Name != "mobile-peer" || len(nodesResp.Items[0].Endpoints) != 0 {
+		t.Fatalf("unexpected /nodes payload: %+v", nodesResp)
+	}
+}
+
+func writeTestPublicationMarker(dir string) error {
+	return os.WriteFile(filepath.Join(dir, trustednode.PublicationFile), []byte("{}\n"), 0o600)
 }

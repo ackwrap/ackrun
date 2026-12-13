@@ -1401,6 +1401,281 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'mobile AckTier hides policy tab for ordinary member and reveals compact ACL workbench when paired or P2P admin',
+    (tester) async {
+      HttpOverrides.global = null;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      initializeDesktopLanguage([const Locale('zh')]);
+      addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+
+      var paired = false;
+      var p2pActive = false;
+      var p2pAdmin = false;
+      var meshState = 'running';
+      final server = (await tester.runAsync(
+        () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+      ))!;
+      addTearDown(() => tester.runAsync(() => server.close(force: true)));
+
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType.json;
+        final path = req.uri.path;
+        final Object reply = switch ((req.method, path)) {
+          ('GET', '/api/v1/runtime') => {
+            'status': 'running',
+            'version': '1.0.0',
+            'core_mode': 'embedded',
+            'platform': 'android',
+          },
+          ('GET', '/api/v1/runtime/summary') => {
+            'monthly_traffic': {'upload_bytes': 0, 'download_bytes': 0},
+          },
+          ('GET', '/api/v1/config/status') => {'has_config': true},
+          ('GET', '/api/v1/settings/inbound-mode') => {'mode': 'tun'},
+          ('GET', '/api/v1/settings/proxy-mode') => {'mode': 'rule'},
+          ('GET', '/api/v1/clash/proxies') => {'proxies': <String, Object?>{}},
+          ('GET', '/api/v1/clash/connections') => {
+            'uploadTotal': 0,
+            'downloadTotal': 0,
+            'connections': <Object?>[],
+          },
+          ('GET', '/api/v1/acktier') => {
+            'status': meshState,
+            if (meshState == 'running') ...{
+              'mode': 'standalone',
+              'interface_name': 'acktier0',
+            },
+            if (p2pActive)
+              'decentralized': {
+                'enabled': true,
+                'networkId': 'mobile-p2p-net',
+                'isAdmin': p2pAdmin,
+                'policyVersion': 1,
+              },
+          },
+          ('GET', '/api/v1/acktier/overview') => {
+            'daemonRunning': meshState == 'running',
+            'selfHostname': 'phone-node',
+            'mesh': {'routes': <Object?>[]},
+            if (meshState == 'running')
+              'status': {
+                'state': 'Running',
+                'networkAuthorized': true,
+                'selfName': 'phone-node',
+                'selfNodeKey': 'phone-short',
+                'selfNodePublicKey': 'ab' * 32,
+                'ipv4': '10.77.0.8',
+                'tunName': 'acktier0',
+                'peers': <Object?>[],
+              },
+          },
+          ('GET', '/api/v1/acktier/center') => {'status': 'unconfigured'},
+          ('GET', '/api/v1/acktier/preferences') => {
+            'server_url': 'https://mesh.mobile.test',
+            'hostname': 'phone-node',
+            'udp_listen': '0.0.0.0:0',
+            'allow_insecure_http': false,
+            'enable_upnp': true,
+            'enable_lan_discovery': true,
+            'relay_mode': 'off',
+            'relay_max_mbps': 0,
+            'owner_trust_configured': false,
+          },
+          ('GET', '/api/v1/acktier/trusted-node') => {
+            'supported': true,
+            'paired': paired,
+            'versionText': paired ? '1' : '',
+            'expiresAt': paired ? '2099-01-01T00:00:00Z' : '',
+            'serverUrl': paired ? 'https://mesh.mobile.test' : '',
+            'policy': paired
+                ? {
+                    'members': <Object?>[],
+                    'acl': {
+                      'groups': <String, Object?>{},
+                      'hosts': <String, Object?>{},
+                      'acls': [
+                        {
+                          'action': 'accept',
+                          'proto': 'tcp',
+                          'src': ['*'],
+                          'dst': ['*:443'],
+                        },
+                      ],
+                    },
+                  }
+                : null,
+            'trust': paired
+                ? {'publicKey': 'a' * 64, 'minimumVersion': 1}
+                : null,
+          },
+          ('POST', '/api/v1/acktier/trusted-node/pair') => () {
+            final map = jsonDecode(body) as Map<String, Object?>;
+            expect(map['code'], hasLength(32));
+            paired = true;
+            return {'ok': true};
+          }(),
+          ('GET', '/api/v1/acktier/trusted-node/requests') => {
+            'ok': true,
+            'items': <Object?>[],
+          },
+          ('GET', '/api/v1/acktier/trusted-node/nodes') => {
+            'ok': true,
+            'items': <Object?>[],
+          },
+          ('GET', '/api/v1/acktier/trusted-node/keys') => {
+            'ok': true,
+            'items': <Object?>[],
+          },
+          ('DELETE', '/api/v1/acktier/enrollment') => () {
+            paired = false;
+            meshState = 'stopped';
+            return {'ok': true, 'trustedNodeReset': true};
+          }(),
+          ('GET', '/api/v1/acktier/p2p/policy') => {
+            'networkId': 'mobile-p2p-net',
+            'version': 1,
+            'versionText': '1',
+            'expiresAt': '2099-01-01T00:00:00Z',
+            'policy': {
+              'members': [
+                {
+                  'id': 1,
+                  'nodeKey': 'ab' * 32,
+                  'name': 'phone-node',
+                  'ipv4': '10.77.0.8',
+                  'tags': ['tag:admin'],
+                },
+              ],
+              'acl': {
+                'groups': <String, Object?>{},
+                'hosts': <String, Object?>{},
+                'acls': [
+                  {
+                    'action': 'accept',
+                    'proto': 'tcp',
+                    'src': ['*'],
+                    'dst': ['*:443'],
+                  },
+                ],
+              },
+            },
+          },
+          _ => () {
+            req.response.statusCode = HttpStatus.notFound;
+            return {
+              'error': {'code': 'not_found', 'message': path},
+            };
+          }(),
+        };
+        req.response.write(jsonEncode(reply));
+        await req.response.close();
+      });
+
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          'endpoint': 'http://127.0.0.1:${server.port}',
+          'token': 'fixture-mobile-token',
+          'connected': true,
+          'pending': false,
+        },
+      );
+
+      Future<void> waitFor(Finder target) async {
+        for (var i = 0; i < 120; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          if (target.evaluate().isNotEmpty) {
+            await tester.pump(const Duration(milliseconds: 100));
+            return;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+        fail('Timed out waiting for $target');
+      }
+
+      await tester.pumpWidget(const AckwrapMobile(probe: _noopProbe));
+      await waitFor(find.byKey(const ValueKey('mobile-tab-4')));
+
+      // Open drawer -> Advanced -> AckTier
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-4')));
+      await waitFor(find.byKey(const ValueKey('desktop-nav-advanced')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('desktop-nav-advanced')),
+      );
+      await tester.tap(find.byKey(const ValueKey('desktop-nav-advanced')));
+      await waitFor(find.byKey(const ValueKey('desktop-nav-ackTier')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('desktop-nav-ackTier')),
+      );
+      await tester.tap(find.byKey(const ValueKey('desktop-nav-ackTier')));
+      await waitFor(find.byKey(const ValueKey('acktier-toolbar')));
+      await waitFor(find.textContaining('10.77.0.8'));
+
+      // Ordinary member: compact single-row header, no overflow, policy tab hidden.
+      expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // Pair as trusted signer in Config tab -> Policy tab dynamically appears.
+      final configTab = find.byKey(const ValueKey('acktier-tab-config'));
+      await Scrollable.ensureVisible(tester.element(configTab));
+      await tester.tap(configTab);
+      await waitFor(find.byKey(const ValueKey('acktier-trusted-pair-open')));
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey('acktier-trusted-pair-open'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('acktier-trusted-pair-open')));
+      await waitFor(find.byKey(const ValueKey('acktier-trusted-pair-code')));
+      await tester.enterText(
+        find.byKey(const ValueKey('acktier-trusted-pair-code')),
+        'abcdef0123456789abcdef0123456789',
+      );
+      await tester.tap(find.text(strings.ackTierTrustedPairSubmit));
+      await waitFor(find.byKey(const ValueKey('acktier-tab-policy')));
+      expect(tester.takeException(), isNull);
+
+      // Unbind trusted signer -> Policy tab hides and returns to Overview.
+      await Scrollable.ensureVisible(tester.element(configTab));
+      await tester.tap(configTab);
+      await waitFor(find.byKey(const ValueKey('acktier-trusted-unbind')));
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey('acktier-trusted-unbind'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('acktier-trusted-unbind')));
+      await waitFor(find.byType(AckwrapDialog));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AckwrapDialog),
+          matching: find.widgetWithText(
+            AckwrapActionButton,
+            strings.ackTierTrustedUnbind,
+          ),
+        ),
+      );
+      await waitFor(find.text(strings.ackTierEnrollmentDeleted));
+      expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+
+      // Switch to P2P Admin -> Policy tab dynamically appears with compact AckwrapMobileTable.
+      meshState = 'running';
+      p2pActive = true;
+      p2pAdmin = true;
+      await tester.tap(find.byTooltip(strings.refresh));
+      await waitFor(find.byKey(const ValueKey('acktier-tab-policy')));
+      await tester.tap(find.byKey(const ValueKey('acktier-tab-policy')));
+      await waitFor(find.byKey(const ValueKey('acktier-p2p-rule-table')));
+      expect(find.byType(AckwrapMobileTable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
 
 class _FakeSshHostsApi extends Fake implements SshHostsApi {

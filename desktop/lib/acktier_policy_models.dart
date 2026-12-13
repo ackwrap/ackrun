@@ -31,6 +31,19 @@ typedef AckTierMember = ({
 /// Only the ACL may be round-tripped from this decoded view. Member IDs in
 /// the original policy can exceed the native integer range.
 class AckTierPolicySource {
+  factory AckTierPolicySource.fromJson(tier.Json policy) =>
+      AckTierPolicySource._({
+        ...policy,
+        'members': policy['members'] is List ? policy['members'] : const [],
+        'acl': policy['acl'] is Map<String, Object?>
+            ? policy['acl']
+            : <String, Object?>{
+                'groups': <String, Object?>{},
+                'hosts': <String, Object?>{},
+                'acls': <Object?>[],
+              },
+      });
+
   AckTierPolicySource._(this.policy)
     : acl = _object(policy['acl']),
       members = _objects(policy['members']);
@@ -50,6 +63,42 @@ class AckTierPolicySource {
     ).entries)
       entry.key: _requiredString(entry.value),
   };
+
+  late final visibleGroups = <String, List<String>>{
+    for (final entry in groups.entries)
+      entry.key: entry.value.where((v) => !_hidden(v)).toList(),
+  };
+
+  late final visibleHosts = <String, String>{
+    for (final entry in hosts.entries)
+      if (!_isDefaultRoute(entry.value)) entry.key: entry.value,
+  };
+
+  List<String> mergeGroupMembers(String name, List<String> visible) => [
+    ...visible,
+    ...?groups[name]?.where(_hidden),
+  ];
+
+  bool isHiddenHostAlias(String alias) => _isDefaultRoute(hosts[alias] ?? '');
+
+  /// Preserves hidden default-route / internet selectors when editing or
+  /// deleting a visible rule slice.
+  void replaceRule(List<tier.Json> targetRules, int index, tier.Json? edited) {
+    final original = targetRules[index];
+    final retained = <tier.Json>[];
+    var remaining = original;
+    for (final field in ['src', 'dst']) {
+      final values = _strings(original[field]);
+      final hidden = values.where(_hidden).toList();
+      if (hidden.isEmpty) continue;
+      retained.add({...remaining, field: hidden});
+      remaining = {
+        ...remaining,
+        field: values.where((s) => !_hidden(s)).toList(),
+      };
+    }
+    targetRules.replaceRange(index, index + 1, [...retained, ?edited]);
+  }
 
   AckTierPolicySource editAcl(void Function(tier.Json) edit) {
     final next = <String, dynamic>{

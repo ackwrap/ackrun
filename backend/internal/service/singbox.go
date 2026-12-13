@@ -102,11 +102,25 @@ func (svc *SingboxService) SetMobileVPN(vpn MobileVPN) {
 	if svc.mobileSession != nil {
 		setActiveMobileVPNSession(svc.mobileSession)
 	}
+	if svc.ackTier != nil {
+		svc.ackTier.SetDialer(controlPlaneDialer(10 * time.Second))
+		if svc.mobileSession != nil {
+			svc.ackTier.SetPacketDeviceFactory(svc.mobileSession.newAckTierPacketDevice)
+		} else {
+			svc.ackTier.SetPacketDeviceFactory(nil)
+		}
+	}
 	if lib, ok := svc.embeddedCore.(embeddedLibrary); ok {
 		lib.mobileVPN = vpn
 		lib.mobileSession = svc.mobileSession
 		svc.embeddedCore = lib
 	}
+}
+
+func (svc *SingboxService) SuspendAckTier() error {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	return svc.stopAckTier()
 }
 
 func (svc *SingboxService) closeMobileVPNTunnel() error {

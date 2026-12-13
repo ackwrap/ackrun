@@ -195,3 +195,40 @@ func (svc *SingboxService) ExportAckTierP2P(passphrase string) (json.RawMessage,
 	})
 	return recovery, err
 }
+
+func (svc *SingboxService) AckTierP2PPolicy() (*acktier.P2PPolicySnapshot, error) {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	if svc.closing.Load() {
+		return nil, ErrAckTierShuttingDown
+	}
+	if svc.ackTier == nil {
+		return nil, acktier.ErrUnsupported
+	}
+	return svc.ackTier.P2PPolicy()
+}
+
+func (svc *SingboxService) PublishAckTierP2PPolicy(rawPolicy []byte, expectedNetworkID string, expectedVersion uint64) (*acktier.P2PStatus, error) {
+	svc.lifecycleMu.Lock()
+	defer svc.lifecycleMu.Unlock()
+	if svc.closing.Load() {
+		return nil, ErrAckTierShuttingDown
+	}
+	if svc.ackTier == nil {
+		return nil, acktier.ErrUnsupported
+	}
+	status, err := svc.ackTier.PublishP2PPolicy(rawPolicy, expectedNetworkID, expectedVersion)
+	if err != nil {
+		logging.Error("acktier.p2p", "AckTier P2P policy publish failed")
+		if errors.Is(err, acktier.ErrP2PAdmin) || errors.Is(err, client.ErrDecentralizedPolicyConflict) || errors.Is(err, acktier.ErrUnsupported) {
+			return nil, err
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return nil, err
+		}
+		return nil, ErrInvalidAckTierConfig
+	}
+	logging.Info("acktier.p2p", "Published signed AckTier P2P policy")
+	return status, nil
+}

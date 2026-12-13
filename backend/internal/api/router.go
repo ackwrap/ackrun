@@ -103,6 +103,8 @@ func RegisterRoutes(
 		v1.POST("/acktier/p2p/revoke", p2pAccess, coreH.RevokeAckTierP2P)
 		v1.POST("/acktier/p2p/recovery/export", p2pAccess, coreH.ExportAckTierP2P)
 		v1.POST("/acktier/p2p/recovery/import", p2pAccess, coreH.ImportAckTierP2P)
+		v1.GET("/acktier/p2p/policy", p2pAccess, coreH.GetAckTierP2PPolicy)
+		v1.PUT("/acktier/p2p/policy", p2pAccess, coreH.PublishAckTierP2PPolicy)
 		v1.DELETE("/acktier/p2p/enrollment", p2pAccess, coreH.DeleteAckTierP2P)
 		v1.PUT("/acktier/peer-transport", coreH.SetAckTierPeerTransport)
 		v1.PUT("/acktier/peer-relay", coreH.SetAckTierPeerRelay)

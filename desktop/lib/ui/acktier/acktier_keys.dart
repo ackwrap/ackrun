@@ -80,12 +80,32 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
     }
   }
 
+  String _keyStatusLabel(AckTierKey key, DateTime now) {
+    final expired = key.expiresAt?.isAfter(now) == false;
+    final spent = !key.reusable && key.usedCount > 0;
+    return switch ((key.revoked, expired, spent)) {
+      (true, _, _) => strings.ackTierRevoked,
+      (_, true, _) => strings.ackTierExpired,
+      (_, _, true) => strings.ackTierKeyUsed,
+      _ => strings.ackTierKeyValid,
+    };
+  }
+
+  bool _keyIsActive(AckTierKey key, DateTime now) {
+    final expired = key.expiresAt?.isAfter(now) == false;
+    final spent = !key.reusable && key.usedCount > 0;
+    return !key.revoked && !expired && !spent;
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<AckTierKey>>(
     future: _keys,
     builder: (context, snapshot) {
       final loading = snapshot.connectionState != ConnectionState.done;
       final now = DateTime.now();
+      final items = snapshot.data ?? const <AckTierKey>[];
+      final compact = _ackTierCompact(context);
+      final t = AckwrapTokens.of(context);
       return Column(
         spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,11 +118,17 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
               AckwrapActionButton(
                 label: strings.ackTierCreateKey,
                 variant: AckwrapButtonVariant.primary,
+                size: compact
+                    ? AckwrapButtonSize.toolbar
+                    : AckwrapButtonSize.action,
                 onPressed: loading ? null : _create,
               ),
               AckwrapActionButton(
                 label: strings.refresh,
                 icon: Icons.refresh_rounded,
+                size: compact
+                    ? AckwrapButtonSize.toolbar
+                    : AckwrapButtonSize.action,
                 onPressed: loading ? null : _refresh,
               ),
             ],
@@ -131,10 +157,94 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
             ),
           if (loading) const LinearProgressIndicator(),
           if (snapshot.hasError) _ackTierError(snapshot.error),
-          if (!loading && snapshot.data?.isEmpty == true)
-            Text(strings.ackTierNoKeys),
-          for (final key in snapshot.data ?? const <AckTierKey>[])
-            _keyRow(context, key, now, loading),
+          if (!loading && items.isEmpty) Text(strings.ackTierNoKeys),
+          if (items.isNotEmpty && compact)
+            AckwrapMobileTable(
+              key: const ValueKey('acktier-keys-mobile-table'),
+              rowCount: items.length,
+              rowIdentity: (row) => items[row].id,
+              columns: [
+                AckwrapMobileColumn(strings.ackTierKeys),
+                AckwrapMobileColumn(
+                  strings.actions,
+                  width: 96,
+                  align: TextAlign.center,
+                  cellAlignment: Alignment.center,
+                ),
+                const AckwrapMobileColumn(
+                  '',
+                  width: 28,
+                  cellAlignment: Alignment.center,
+                  scaleWidth: false,
+                  horizontalPadding: 0,
+                ),
+              ],
+              cells: (context, row, scope) {
+                final key = items[row];
+                final statusLabel = _keyStatusLabel(key, now);
+                final active = _keyIsActive(key, now);
+                return [
+                  AckwrapMobileTitleCell(
+                    title: _ackTierName(key.label, key.id),
+                    badge: AckwrapMobilePill(
+                      statusLabel,
+                      highlight: active,
+                      color: key.revoked ? t.error : null,
+                    ),
+                    subtitle:
+                        '${key.reusable ? strings.ackTierReusable : strings.ackTierSingleUse} · ${strings.ackTierUses}: ${key.usedCount}',
+                  ),
+                  if (!key.revoked)
+                    AckwrapActionButton(
+                      label: strings.ackTierRevokeKey,
+                      size: AckwrapButtonSize.row,
+                      onPressed: loading ? null : () => _revoke(key),
+                    )
+                  else
+                    const Text('—', style: TextStyle(fontSize: 11)),
+                  AckwrapMobileChevron(
+                    expanded: scope.expanded,
+                    onTap: scope.toggleExpanded,
+                    label: strings.details,
+                  ),
+                ];
+              },
+              expandedBuilder: (context, row) {
+                final key = items[row];
+                return AckwrapMobileDetailDrawer(
+                  items: [
+                    AckwrapMobileDetailItem(
+                      'ID',
+                      SelectableText(
+                        key.id,
+                        style: const TextStyle(fontFamily: 'Consolas'),
+                      ),
+                    ),
+                    AckwrapMobileDetailItem(
+                      strings.ackTierUses,
+                      Text('${key.usedCount}'),
+                    ),
+                    if (key.expiresAt != null)
+                      AckwrapMobileDetailItem(
+                        strings.ackTierExpires,
+                        Text(_ackTierTime(context, key.expiresAt)),
+                        fullWidth: true,
+                      ),
+                  ],
+                  actions: [
+                    if (!key.revoked)
+                      AckwrapActionButton(
+                        label: strings.ackTierRevokeKey,
+                        size: AckwrapButtonSize.row,
+                        variant: AckwrapButtonVariant.danger,
+                        onPressed: loading ? null : () => _revoke(key),
+                      ),
+                  ],
+                );
+              },
+            )
+          else
+            for (final key in items) _keyRow(context, key, now, loading),
         ],
       );
     },
@@ -146,19 +256,14 @@ class _AckTierKeysPanelState extends State<_AckTierKeysPanel> {
     DateTime now,
     bool loading,
   ) {
-    final expired = key.expiresAt?.isAfter(now) == false;
-    final spent = !key.reusable && key.usedCount > 0;
+    final statusLabel = _keyStatusLabel(key, now);
+    final active = _keyIsActive(key, now);
     return _AckTierItem(
       title: _ackTierName(key.label, key.id),
       badge: AckwrapStatusPill(
-        label: switch ((key.revoked, expired, spent)) {
-          (true, _, _) => strings.ackTierRevoked,
-          (_, true, _) => strings.ackTierExpired,
-          (_, _, true) => strings.ackTierKeyUsed,
-          _ => strings.ackTierKeyValid,
-        },
+        label: statusLabel,
         isError: key.revoked,
-        highlight: !key.revoked && !expired && !spent,
+        highlight: active,
       ),
       lines: [
         key.reusable ? strings.ackTierReusable : strings.ackTierSingleUse,

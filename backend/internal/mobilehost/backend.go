@@ -85,6 +85,8 @@ func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 				logging.Error("mobile.backend", "embedded core startup failed: %v", err)
 			}
 		}()
+	} else {
+		app.ResumeAckTierAsync()
 	}
 	logging.Info("mobile.backend", "local management server started")
 	return backend, nil

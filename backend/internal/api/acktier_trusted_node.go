@@ -21,6 +21,7 @@ func RegisterAckTierTrustedNodeRoutes(r *gin.Engine, node *service.AckTierTruste
 	group.PUT("/policy", h.Publish)
 	group.POST("/members/prepare", h.PrepareMember)
 	group.POST("/renew", h.Renew)
+	group.GET("/nodes", h.Nodes)
 	group.GET("/requests", h.Requests)
 	group.DELETE("/requests/:key", h.RejectRequest)
 	group.GET("/keys", h.Keys)

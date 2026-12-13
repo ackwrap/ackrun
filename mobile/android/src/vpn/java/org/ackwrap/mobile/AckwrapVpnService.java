@@ -60,6 +60,7 @@ public final class AckwrapVpnService extends VpnService {
     private String message = "Starting local management";
     private boolean backendStarted;
     private volatile boolean enabled;
+    private volatile boolean disconnecting;
     // A descriptor can exist while the Go core is still starting. Only a
     // completed connection owns unsolicited shutdown notifications.
     private volatile int readyGeneration = -1;
@@ -92,6 +93,7 @@ public final class AckwrapVpnService extends VpnService {
         String action = intent == null ? null : intent.getAction();
         if (CONNECT.equals(action)) {
             int gen = generation.incrementAndGet();
+            disconnecting = false;
             startForeground(NOTIFICATION, notification("Connecting VPN"));
             WORK.execute(() -> connect(startId, gen));
         } else if (DISCONNECT.equals(action)) {
@@ -110,6 +112,7 @@ public final class AckwrapVpnService extends VpnService {
     @Override public void onDestroy() {
         listener = null;
         generation.incrementAndGet();
+        disconnecting = true;
         enabled = false;
         unregisterNetworkCallbacks();
         WORK.execute(() -> {
@@ -300,11 +303,18 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private void disconnect(int startId, int gen, String reason) {
+        disconnecting = true;
         WORK.execute(() -> {
-            if (generation.get() != gen) return;
-            enabled = false;
-            String failure = backendStarted ? disconnectVPN() : null;
-            finishDisconnect(startId, gen, failure == null ? reason : failure);
+            try {
+                if (generation.get() != gen) return;
+                enabled = false;
+                String failure = backendStarted ? disconnectVPN() : null;
+                finishDisconnect(startId, gen, failure == null ? reason : failure);
+            } finally {
+                if (generation.get() == gen) {
+                    disconnecting = false;
+                }
+            }
         });
     }
 
@@ -342,13 +352,15 @@ public final class AckwrapVpnService extends VpnService {
     // Called from Go on attached native threads. The descriptor stays owned by
     // this service until closeTunnel; the Go core duplicates it.
     private synchronized int openTunnel(String settings) {
-        if (!enabled || settings == null || prepare(this) != null) return -1;
-        if (tunnel != null && settings.equals(tunnelSettings)) {
-            syncUnderlyingNetworkLocked(selectBestUnderlyingNetwork());
-            return tunnel.getFd();
-        }
+        if (settings == null || disconnecting || prepare(this) != null) return -1;
         try {
             JSONObject options = new JSONObject(settings);
+            boolean splitOnly = options.optBoolean("split_only", false);
+            if (!enabled && !splitOnly) return -1;
+            if (tunnel != null && settings.equals(tunnelSettings)) {
+                syncUnderlyingNetworkLocked(selectBestUnderlyingNetwork());
+                return tunnel.getFd();
+            }
             Builder builder = new Builder().setSession("Ackwrap").setMtu(options.getInt("mtu"));
             JSONArray addresses = options.getJSONArray("addresses");
             for (int i = 0; i < addresses.length(); i++) {
@@ -406,6 +418,28 @@ public final class AckwrapVpnService extends VpnService {
                         Log.w(TAG, "Could not close replaced VPN descriptor", e);
                     }
                 }
+                if (splitOnly) {
+                    if (enabled) {
+                        enabled = false;
+                        int owner = readyGeneration;
+                        readyGeneration = -1;
+                        if (owner != -1 && generation.compareAndSet(owner, owner + 1)) {
+                            int nextGen = owner + 1;
+                            main.post(() -> {
+                                if (generation.get() != nextGen) return;
+                                message = "VPN disconnected";
+                                publish();
+                            });
+                        }
+                    } else {
+                        try {
+                            startForegroundService(new Intent(this, AckwrapVpnService.class));
+                            startForeground(NOTIFICATION, notification("VPN connected"));
+                        } catch (RuntimeException e) {
+                            Log.w(TAG, "Could not promote VPN service for split tunnel", e);
+                        }
+                    }
+                }
                 return next.getFd();
             }
             return -1;
@@ -415,7 +449,9 @@ public final class AckwrapVpnService extends VpnService {
         }
     }
 
-    private boolean protectSocket(int fd) { return enabled && protect(fd); }
+    private boolean protectSocket(int fd) {
+        return !disconnecting && (enabled || tunnel != null) && protect(fd);
+    }
 
     private Network resolveTrackedDefaultPhysicalNetwork(ConnectivityManager manager) {
         Network active = manager.getActiveNetwork();
@@ -562,6 +598,13 @@ public final class AckwrapVpnService extends VpnService {
         }
         if (enabled && owner != -1 && generation.compareAndSet(owner, owner + 1)) {
             stopUnsolicitedTunnelSession(owner + 1);
+        } else if (!enabled && !disconnecting) {
+            int currentGen = generation.get();
+            main.post(() -> {
+                if (generation.get() != currentGen || isTunnelOpen() || enabled) return;
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+            });
         }
         return closed;
     }

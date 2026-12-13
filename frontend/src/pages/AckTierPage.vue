@@ -134,6 +134,10 @@ async function startWithSavedSettings() {
     serverURL.value =
       pairedServer || pendingServer || preferences.server_url.trim();
     if (!serverURL.value) {
+      if (status.value?.p2p_saved) {
+        await advancedApi.p2pResume();
+        return advancedApi.getAckTierStatus();
+      }
       needsConfiguration = true;
       return;
     }
@@ -191,8 +195,20 @@ async function deleteEnrollment() {
   pending.value = "deleteEnrollment";
   requestError.value = "";
   try {
+    const hadActiveP2P = Boolean(status.value?.decentralized?.enabled);
+    const hadSavedP2P = hadActiveP2P || Boolean(status.value?.p2p_saved);
+    if (hadActiveP2P) {
+      await advancedApi.stopAckTier();
+    }
+    if (hadSavedP2P) {
+      await advancedApi.p2pDeleteEnrollment();
+    }
     const result = await deleteAckTierEnrollment();
-    status.value = { status: "stopped" };
+    status.value = (await advancedApi
+      .getAckTierStatus()
+      .catch(() => undefined)) ?? {
+      status: "stopped",
+    };
     serverURL.value = "";
     return result;
   } catch (cause) {
@@ -227,6 +243,7 @@ onUnmounted(() => clearInterval(statusTimer));
     <PageHeader :title="translate('异地组网')" />
 
     <AckTierWorkbench
+      :status="status"
       :delete-enrollment="
         status && status.status !== 'unsupported' ? deleteEnrollment : undefined
       "
@@ -240,7 +257,7 @@ onUnmounted(() => clearInterval(statusTimer));
       <template #toolbar>
         <section
           aria-labelledby="acktier-local-title"
-          class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2"
+          class="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:w-auto sm:justify-end"
         >
           <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
             <h2 id="acktier-local-title" class="sr-only">

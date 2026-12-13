@@ -473,23 +473,46 @@ void main() {
   );
 
   testWidgets(
-    'ACL opens directly and waits for center delegation before reading drafts',
+    'ordinary member hides ACL tab and jump controls until center delegation is available',
     (tester) async {
       _language(const Locale('zh'));
       _size(tester, const Size(430, 760));
       final fixture = (await tester.runAsync(_Fixture.open))!
-        ..configured = false;
+        ..configured = false
+        ..meshState = 'running';
       final transport = fixture.connect();
       try {
         await tester.pumpWidget(
           _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
         );
-        await _tab(tester, strings.ackTierPolicy);
-        await _wait(tester, find.text(strings.ackTierCenterUnconfigured));
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
+        expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+        expect(
+          tester
+              .widget<tier.LocalNodeOverview>(
+                find.byType(tier.LocalNodeOverview),
+              )
+              .onOpenPolicy,
+          isNull,
+        );
+        await _tab(tester, strings.ackTierPeersTab);
+        await _wait(tester, find.byType(tier.LocalNodePeersTab));
+        expect(
+          tester
+              .widget<tier.LocalNodePeersTab>(
+                find.byType(tier.LocalNodePeersTab),
+              )
+              .onManageNetwork,
+          isNull,
+        );
+        expect(find.text('本地网络所有者'), findsNothing);
+        expect(find.text('Local network owner'), findsNothing);
         expect(fixture.calls.any((c) => c.path.contains('/policy/')), isFalse);
 
         fixture.configured = true;
-        await _action(tester, strings.ackTierRefreshCenter);
+        await _action(tester, strings.refresh);
+        await _wait(tester, find.byKey(const ValueKey('acktier-tab-policy')));
+        await _tab(tester, strings.ackTierPolicy);
         await _wait(
           tester,
           find.byKey(const ValueKey('acktier-policy-metrics')),
@@ -1080,6 +1103,182 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'trusted center pairing and unbinding dynamically reveals and hides policy tab on mobile width',
+    (tester) async {
+      _language(const Locale('zh'));
+      _size(tester, const Size(390, 780));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..configured = false
+        ..trustedSupported = true;
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _wait(tester, find.byKey(const ValueKey('acktier-toolbar')));
+        expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+        expect(_selectedTab(tester), '概览');
+
+        await _tab(tester, strings.ackTierConfigTab);
+        final pairButton = find.byKey(
+          const ValueKey('acktier-trusted-pair-open'),
+        );
+        await _wait(tester, pairButton);
+        await _tap(tester, pairButton);
+
+        final urlField = find.byKey(const ValueKey('acktier-trusted-pair-url'));
+        final codeField = find.byKey(
+          const ValueKey('acktier-trusted-pair-code'),
+        );
+        await _wait(tester, urlField);
+        await tester.enterText(urlField, 'https://center.example.test');
+        await tester.enterText(codeField, 'short-code');
+        await _action(tester, strings.ackTierTrustedPairSubmit, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierTrustedPairInvalidCode));
+
+        const validCode = '1234567890abcdef1234567890abcdef';
+        await tester.enterText(codeField, validCode);
+        await _action(tester, strings.ackTierTrustedPairSubmit, inDialog: true);
+
+        await _wait(tester, find.byKey(const ValueKey('acktier-tab-policy')));
+        await _wait(tester, find.byType(tier.TrustedAclStudio));
+        expect(_selectedTab(tester), strings.ackTierPolicy);
+        expect(fixture.trustedPaired, isTrue);
+        expect(fixture.trustedServerUrl, 'https://center.example.test');
+        expect(
+          jsonDecode(
+            fixture.calls
+                .singleWhere((c) => c.path.endsWith('/trusted-node/pair'))
+                .body,
+          ),
+          {'serverUrl': 'https://center.example.test', 'code': validCode},
+        );
+        _expectNoExit();
+
+        await _tab(tester, strings.ackTierConfigTab);
+        await _wait(tester, find.text(strings.ackTierTrustedPairedBadge));
+        await _tap(
+          tester,
+          find.byKey(const ValueKey('acktier-trusted-unbind')),
+        );
+        await _action(tester, strings.ackTierTrustedUnbind, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierEnrollmentDeleted));
+
+        expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+        expect(_selectedTab(tester), '概览');
+        expect(fixture.trustedPaired, isFalse);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'P2P ordinary member hides policy tab while P2P admin edits ACL and members with compact mobile tables',
+    (tester) async {
+      _language(const Locale('zh'));
+      _size(tester, const Size(390, 780));
+      final fixture = (await tester.runAsync(_Fixture.open))!
+        ..configured = false
+        ..p2pSaved = true
+        ..p2pAdmin = false
+        ..meshState = 'running';
+      final transport = fixture.connect();
+      try {
+        await tester.pumpWidget(
+          _meshWorkspace(AckTierPage(api: AckTierApi(transport))),
+        );
+        await _wait(tester, find.byType(tier.LocalNodeOverview));
+        expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+        expect(
+          tester
+              .widget<tier.LocalNodeOverview>(
+                find.byType(tier.LocalNodeOverview),
+              )
+              .onOpenPolicy,
+          isNull,
+        );
+
+        fixture
+          ..p2pAdmin = true
+          ..p2pPendingJoins = [
+            {
+              'nodeKey': 'cd' * 32,
+              'hostname': 'mobile-joiner',
+              'requestedAt': '2026-12-13T08:00:00Z',
+            },
+          ];
+        await _action(tester, strings.refresh);
+        await _wait(tester, find.byKey(const ValueKey('acktier-tab-policy')));
+
+        await _tab(tester, strings.ackTierPolicy);
+        await _wait(
+          tester,
+          find.byKey(const ValueKey('acktier-p2p-rule-table')),
+        );
+        expect(find.byType(AckwrapMobileTable), findsOneWidget);
+
+        await _tap(tester, find.text('快捷场景向导'));
+        await _wait(tester, find.text('全网互联放行'));
+        await _action(tester, strings.add, inDialog: true);
+        await _wait(tester, find.text(strings.ackTierP2PUnsavedChanges));
+
+        await _tap(
+          tester,
+          find.byKey(const ValueKey('acktier-p2p-publish-policy')),
+        );
+        await _wait(tester, find.text(strings.ackTierP2PPolicyPublished));
+        final publishedCall = fixture.calls.lastWhere(
+          (c) => c.path.endsWith('/p2p/policy') && c.body.isNotEmpty,
+        );
+        final payload = jsonDecode(publishedCall.body) as Map<String, dynamic>;
+        expect(payload['networkId'], 'fixture-network');
+        expect(payload['expectedVersion'], '1');
+        expect((payload['policy'] as Map)['acl']['acls'], isNotEmpty);
+
+        await _tap(
+          tester,
+          find.byKey(const ValueKey('acktier-p2p-tab-members')),
+        );
+        await _wait(
+          tester,
+          find.byKey(const ValueKey('acktier-p2p-pending-table')),
+        );
+        expect(find.text('mobile-joiner'), findsOneWidget);
+        await _tap(
+          tester,
+          find.byKey(ValueKey('acktier-p2p-approve-${'cd' * 32}')),
+        );
+        await _wait(tester, find.text(strings.ackTierP2PMemberApproved));
+        expect(
+          fixture.calls.any((c) => c.path.endsWith('/p2p/approve')),
+          isTrue,
+        );
+        expect(
+          find.byKey(const ValueKey('acktier-p2p-members-table')),
+          findsOneWidget,
+        );
+
+        await _action(tester, strings.ackTierStop);
+        await _wait(
+          tester,
+          find.widgetWithText(AckwrapActionButton, strings.ackTierP2PResume),
+        );
+        expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+        expect(_selectedTab(tester), '概览');
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        transport.close();
+        await tester.runAsync(fixture.close);
+      }
+    },
+  );
 }
 
 class _TestFiles extends AckTierFiles {
@@ -1147,6 +1346,43 @@ class _Fixture {
   };
   bool trustSaved = false;
   bool enrollmentDeleted = false;
+  bool trustedSupported = false;
+  bool trustedPaired = false;
+  String trustedServerUrl = '';
+  int trustedVersion = 1;
+  Map<String, Object?> trustedPolicy = jsonDecode(policySource);
+  List<Map<String, Object?>> p2pPendingJoins = [];
+  int p2pPolicyVersion = 1;
+  Map<String, Object?> p2pPolicyDoc = {
+    'members': [
+      {
+        'id': 1,
+        'nodeKey': 'ab' * 32,
+        'name': 'admin-node',
+        'ipv4': '10.77.0.1',
+        'tags': ['tag:admin'],
+      },
+      {
+        'id': 2,
+        'nodeKey': 'ef' * 32,
+        'name': 'peer-node',
+        'ipv4': '10.77.0.2',
+        'tags': <String>[],
+      },
+    ],
+    'acl': {
+      'groups': <String, Object?>{},
+      'hosts': <String, Object?>{},
+      'acls': [
+        {
+          'action': 'accept',
+          'proto': 'tcp',
+          'src': ['*'],
+          'dst': ['*:443'],
+        },
+      ],
+    },
+  };
 
   Uri get endpoint => Uri(scheme: 'http', host: '127.0.0.1', port: server.port);
   Iterable<_Call> get signedCalls => calls.where(
@@ -1205,7 +1441,38 @@ class _Fixture {
       ('POST', '$_mesh/p2p/init') => _p2pStart(admin: true),
       ('POST', '$_mesh/p2p/join') => _p2pStart(admin: false, pending: true),
       ('POST', '$_mesh/p2p/resume') => _p2pStart(admin: p2pAdmin),
+      ('POST', '$_mesh/p2p/invite') => {'invite': 'acktier-p2p://v1/fixture'},
+      ('POST', '$_mesh/p2p/approve') => _p2pApprove(body),
+      ('POST', '$_mesh/p2p/revoke') => _p2pRevoke(body),
+      ('GET', '$_mesh/p2p/policy') => {
+        'networkId': 'fixture-network',
+        'version': p2pPolicyVersion,
+        'versionText': '$p2pPolicyVersion',
+        'expiresAt': _expiration,
+        'policy': p2pPolicyDoc,
+      },
+      ('PUT', '$_mesh/p2p/policy') => _p2pPublishPolicy(response, body),
       ('DELETE', '$_mesh/p2p/enrollment') => _p2pDelete(),
+      ('GET', '$_mesh/trusted-node') =>
+        trustedSupported
+            ? {
+                'supported': true,
+                'paired': trustedPaired,
+                'versionText': trustedPaired ? '$trustedVersion' : '',
+                'expiresAt': trustedPaired ? _expiration : '',
+                'serverUrl': trustedPaired ? trustedServerUrl : '',
+                'policy': trustedPaired ? trustedPolicy : null,
+                'trust': trustedPaired
+                    ? {'publicKey': 'a' * 64, 'minimumVersion': 1}
+                    : null,
+              }
+            : _error(response, HttpStatus.notFound, 'fixture_not_found'),
+      ('POST', '$_mesh/trusted-node/pair') => _pairTrusted(body),
+      ('PUT', '$_mesh/trusted-node/policy') => _publishTrusted(body),
+      ('POST', '$_mesh/trusted-node/renew') => {'ok': true},
+      ('GET', '$_mesh/trusted-node/requests') => {'ok': true, 'items': []},
+      ('GET', '$_mesh/trusted-node/nodes') => {'ok': true, 'items': []},
+      ('GET', '$_mesh/trusted-node/keys') => {'ok': true, 'items': []},
       ('GET', '$_mesh/overview') => {
         'daemonRunning': meshState == 'running',
         'selfHostname': 'host-alias',
@@ -1502,7 +1769,72 @@ class _Fixture {
     meshState = 'stopped';
     savedServerUrl = '';
     trustSaved = false;
+    trustedPaired = false;
+    trustedServerUrl = '';
+    return {'ok': true, 'trustedNodeReset': trustedSupported};
+  }
+
+  Map<String, Object?> _pairTrusted(String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    trustedPaired = true;
+    trustedServerUrl = payload['serverUrl'] as String;
     return {'ok': true};
+  }
+
+  Map<String, Object?> _publishTrusted(String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    trustedPolicy = payload['policy'] as Map<String, Object?>;
+    trustedVersion++;
+    return {'ok': true};
+  }
+
+  Map<String, Object?> _p2pApprove(String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    final key = payload['nodeKey'] as String;
+    final match = p2pPendingJoins
+        .where((item) => item['nodeKey'] == key)
+        .toList();
+    p2pPendingJoins = p2pPendingJoins
+        .where((item) => item['nodeKey'] != key)
+        .toList();
+    final members = List<Object?>.from(p2pPolicyDoc['members'] as List);
+    members.add({
+      'id': members.length + 1,
+      'nodeKey': key,
+      'name': match.isNotEmpty ? match.first['hostname'] : 'joined-peer',
+      'ipv4': '10.77.0.${members.length + 1}',
+      'tags': <String>[],
+    });
+    p2pPolicyDoc = {...p2pPolicyDoc, 'members': members};
+    p2pPolicyVersion++;
+    return _p2pInfo();
+  }
+
+  Map<String, Object?> _p2pRevoke(String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    final key = payload['nodeKey'] as String;
+    final members = (p2pPolicyDoc['members'] as List)
+        .whereType<Map<String, Object?>>()
+        .where((m) => m['nodeKey'] != key)
+        .toList();
+    p2pPolicyDoc = {...p2pPolicyDoc, 'members': members};
+    p2pPolicyVersion++;
+    return _p2pInfo();
+  }
+
+  Map<String, Object?> _p2pPublishPolicy(HttpResponse response, String body) {
+    final payload = jsonDecode(body) as Map<String, Object?>;
+    if (payload['networkId'] != 'fixture-network' ||
+        payload['expectedVersion'] != '$p2pPolicyVersion') {
+      return _error(
+        response,
+        HttpStatus.conflict,
+        'ACKTIER_P2P_POLICY_CONFLICT',
+      );
+    }
+    p2pPolicyDoc = payload['policy'] as Map<String, Object?>;
+    p2pPolicyVersion++;
+    return _p2pInfo();
   }
 
   Map<String, Object?> _p2pStart({required bool admin, bool pending = false}) {
@@ -1522,7 +1854,8 @@ class _Fixture {
     'networkId': 'fixture-network',
     'isAdmin': p2pAdmin,
     'pendingApproval': meshState == 'reconnecting',
-    'policyVersion': 1,
+    'policyVersion': p2pPolicyVersion,
+    if (p2pPendingJoins.isNotEmpty) 'pendingJoins': p2pPendingJoins,
   };
 
   Map<String, Object?> _status() => {
@@ -1699,9 +2032,12 @@ Future<void> _action(
 }) {
   final button = find.byWidgetPredicate(
     (widget) =>
-        widget is AckwrapActionButton &&
-        widget.label == label &&
-        widget.onPressed != null,
+        (widget is AckwrapActionButton &&
+            widget.label == label &&
+            widget.onPressed != null) ||
+        (widget is AckwrapIconAction &&
+            widget.label == label &&
+            widget.onPressed != null),
     description: 'Enabled action "$label"',
   );
   return _tap(
