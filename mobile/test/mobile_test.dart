@@ -1345,16 +1345,32 @@ void main() {
       expect(find.byKey(const ValueKey('routing-edit:2')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // 3. DNS Management (Servers, Hosts, Rules) compact mobile tables.
+      // 3. DNS Management: Global Settings & DNS Mode collapsed by default, plus 3 compact mobile tables.
       await tab(4);
       final dnsNav = find.byKey(const ValueKey('desktop-nav-dns'));
       await tester.ensureVisible(dnsNav);
       await tester.tap(dnsNav);
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('dns-global-disclosure')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('dns-mode-disclosure')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dns-global-cache')), findsNothing);
+      expect(find.byKey(const ValueKey('dns-global-mode')), findsNothing);
       expect(find.byType(AckwrapMobileTable), findsNWidgets(3));
       expect(find.byType(AckwrapTableCard), findsNothing);
       expect(find.text('dns_ali_udp'), findsOneWidget);
       expect(find.text('nas.home.arpa'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('dns-global-disclosure')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dns-global-cache')), findsOneWidget);
+      final modeDisclosure = find.byKey(const ValueKey('dns-mode-disclosure'));
+      await tester.ensureVisible(modeDisclosure);
+      await tester.tap(modeDisclosure);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dns-global-mode')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // 4. Settings (Connectivity Targets, GeoIP Providers, Traffic Bypass) compact mobile tables.
