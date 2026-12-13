@@ -18,8 +18,6 @@ import { useNarrowViewport } from "@/composables/useNarrowViewport";
 import { authenticatedFetch } from "@/services/apiAuth";
 
 interface DNSModeSettings {
-  final: string;
-  reverse_mapping: boolean;
   fakeip_enabled: boolean;
   fakeip_inet4_range: string;
   fakeip_inet6_range: string;
@@ -60,6 +58,7 @@ interface ExceptionForm {
 
 const settings = defineModel<DNSModeSettings>({ required: true });
 const props = defineProps<{
+  finalServer: string;
   rules: DNSRule[];
   servers: DNSServer[];
   busy: boolean;
@@ -96,13 +95,6 @@ const pendingRuleID = ref<number | null>(null);
 const deleteTarget = ref<ExceptionItem | null>(null);
 const managerClosable = computed(
   () => !saving.value && pendingRuleID.value === null && !deleteTarget.value,
-);
-
-watch(
-  () => settings.value.fakeip_enabled,
-  (enabled) => {
-    if (!enabled) settings.value.reverse_mapping = true;
-  },
 );
 
 watch(
@@ -173,10 +165,8 @@ function preferredServer(): string {
     ["local", "dhcp", "hosts"].includes(server.server_type),
   );
   if (local) return local.tag;
-  if (
-    enabledServers.value.some((server) => server.tag === settings.value.final)
-  ) {
-    return settings.value.final;
+  if (enabledServers.value.some((server) => server.tag === props.finalServer)) {
+    return props.finalServer;
   }
   return enabledServers.value[0]?.tag || "";
 }

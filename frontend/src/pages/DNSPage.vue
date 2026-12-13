@@ -64,6 +64,8 @@ const defaults = {
   rules = ref<Rule[]>([]),
   collections = ref<Col[]>([]),
   global = ref({ ...defaults }),
+  mode = ref(modeFields(defaults)),
+  saved = ref<typeof defaults | null>(null),
   loading = ref(true),
   message = ref(""),
   messageType = ref<"success" | "error">("success"),
@@ -193,6 +195,19 @@ const show = (s: string, t: "success" | "error" = "success") => {
   message.value = s;
   messageType.value = t;
 };
+
+function modeFields(settings: typeof defaults) {
+  const { fakeip_enabled, fakeip_inet4_range, fakeip_inet6_range } = settings;
+  return { fakeip_enabled, fakeip_inet4_range, fakeip_inet6_range };
+}
+
+// A reload after any DNS write must not discard edits on the other card.
+function refreshDraft<T extends object>(draft: T, previous: T, next: T) {
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    if (draft[key] === previous[key]) draft[key] = next[key];
+  }
+}
+
 async function load() {
   const revision = ++loadRevision;
   try {
@@ -206,7 +221,11 @@ async function load() {
     servers.value = Array.isArray(a) ? a : [];
     rules.value = Array.isArray(b) ? b : [];
     collections.value = Array.isArray(d) ? d : [];
-    Object.assign(global.value, c || {});
+    const next = { ...defaults, ...c };
+    const previous = saved.value ?? defaults;
+    refreshDraft(global.value, previous, next);
+    refreshDraft(mode.value, modeFields(previous), modeFields(next));
+    saved.value = next;
   } catch (e: any) {
     if (revision === loadRevision)
       show(translate("加载失败: {0}", e.message), "error");
@@ -252,15 +271,24 @@ function isLegacyFakeIPRule(rule: Rule) {
     )
   );
 }
-async function saveGlobal() {
-  if (globalSaving.value) return;
+async function saveGlobal(section: "global" | "mode") {
+  if (globalSaving.value || !saved.value) return;
+  // The endpoint replaces the whole document, even for a single-card save.
+  const payload =
+    section === "mode"
+      ? { ...saved.value, ...mode.value }
+      : { ...global.value, ...modeFields(saved.value) };
+  if (!payload.fakeip_enabled) payload.reverse_mapping = true;
   globalSaving.value = true;
   try {
     await request("/api/v1/dns/global", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(global.value),
+      body: JSON.stringify(payload),
     });
+    Object.assign(global.value, modeFields(payload));
+    if (!payload.fakeip_enabled) global.value.reverse_mapping = true;
+    saved.value = payload;
     show(translate("DNS 设置已保存，重新生成并应用配置后生效"));
     await load();
   } catch (e: any) {
@@ -543,15 +571,16 @@ onMounted(load);
           v-model="global"
           :servers="servers"
           :strategies="strategies"
-          :busy="globalSaving"
-          @save="saveGlobal"
+          :busy="globalSaving || !saved"
+          @save="saveGlobal('global')"
         />
         <DNSModeCard
-          v-model="global"
+          v-model="mode"
+          :final-server="saved?.final ?? defaults.final"
           :rules="rules"
           :servers="servers"
-          :busy="globalSaving"
-          @save="saveGlobal"
+          :busy="globalSaving || !saved"
+          @save="saveGlobal('mode')"
           @changed="load"
           @notify="show"
         />
@@ -607,7 +636,7 @@ onMounted(load);
               </tr>
             </thead>
             <tbody :ref="setServerTableBody">
-              <tr v-if="!servers.length && !global.fakeip_enabled">
+              <tr v-if="!servers.length && !mode.fakeip_enabled">
                 <td colspan="7" class="py-10 text-center">
                   {{ translate("暂无 DNS 服务器") }}
                 </td>
@@ -701,7 +730,7 @@ onMounted(load);
                   </div>
                 </td>
               </CompactRow>
-              <CompactRow v-if="global.fakeip_enabled" label="FakeIP">
+              <CompactRow v-if="mode.fakeip_enabled" label="FakeIP">
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     role="img"
@@ -728,10 +757,10 @@ onMounted(load);
                 <td
                   :data-label="translate('地址')"
                   class="max-w-[420px] truncate"
-                  :title="`${global.fakeip_inet4_range} / ${global.fakeip_inet6_range}`"
+                  :title="`${mode.fakeip_inet4_range} / ${mode.fakeip_inet6_range}`"
                 >
-                  {{ global.fakeip_inet4_range }} /
-                  {{ global.fakeip_inet6_range }}
+                  {{ mode.fakeip_inet4_range }} /
+                  {{ mode.fakeip_inet6_range }}
                 </td>
                 <td data-label="Detour">-</td>
                 <td :data-label="translate('状态')" class="aw-mobile-status">
@@ -786,7 +815,7 @@ onMounted(load);
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!matchingRules.length && !global.fakeip_enabled">
+              <tr v-if="!matchingRules.length && !mode.fakeip_enabled">
                 <td colspan="6" class="py-10 text-center">
                   {{ translate("暂无 DNS 规则") }}
                 </td>
@@ -867,7 +896,7 @@ onMounted(load);
                   </div>
                 </td>
               </CompactRow>
-              <CompactRow v-if="global.fakeip_enabled" label="FakeIP">
+              <CompactRow v-if="mode.fakeip_enabled" label="FakeIP">
                 <td :data-label="translate('排序')" class="aw-mobile-sort">
                   <span
                     class="rounded-full bg-[var(--button-primary-bg)] px-2 py-0.5 text-[10px] text-[var(--button-primary-text)]"
