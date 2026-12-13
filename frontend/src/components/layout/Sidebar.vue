@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { webviewScale } from "@/utils/webviewScale";
 import { translate } from "@/services/i18n";
 import { computed, ref, watch, type CSSProperties } from "vue";
 import { useRoute } from "vue-router";
@@ -76,15 +75,14 @@ watch(
     }
 
     const measure = () => {
-      const bounds = row.getBoundingClientRect();
-      const origin = track.getBoundingClientRect();
-      const scale = webviewScale();
-      selectionStyle.value = bounds.width
+      // The positioned track is the offset parent for both menu levels.
+      // Stay in layout pixels: older WebViews report unzoomed client rects.
+      selectionStyle.value = row.offsetWidth
         ? {
-            "--nav-selection-x": `${(bounds.left - origin.left) / scale}px`,
-            "--nav-selection-y": `${(bounds.top - origin.top) / scale}px`,
-            "--nav-selection-width": `${bounds.width / scale}px`,
-            "--nav-selection-height": `${bounds.height / scale}px`,
+            "--nav-selection-x": `${row.offsetLeft}px`,
+            "--nav-selection-y": `${row.offsetTop}px`,
+            "--nav-selection-width": `${row.offsetWidth}px`,
+            "--nav-selection-height": `${row.offsetHeight}px`,
             "--nav-selection-radius": getComputedStyle(row).borderRadius,
           }
         : null;
