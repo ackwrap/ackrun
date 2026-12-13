@@ -914,7 +914,7 @@ func (s *ConfigGeneratorService) generateOutbounds(requireUsableProxy ...bool) (
 				}
 			}
 			if len(collectionTags) == 0 {
-				return nil, nil, fmt.Errorf("The DNS configuration requires a proxy path: %w", ErrNoEnabledNodes)
+				return nil, nil, fmt.Errorf("The DNS configuration or routing policy requires a proxy path: %w", ErrNoEnabledNodes)
 			}
 		}
 		if strictProxy && !hasUsableNonDirectOutboundPath(outbounds, endpoints, collectionTags) {
