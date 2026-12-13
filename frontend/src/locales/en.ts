@@ -2448,6 +2448,9 @@ const english: Record<string, string> = {
   "查看当前策略组与可用节点延迟，帮我把主要代理组切换到延迟最低的可用节点。":
     "Inspect active strategy groups and node latencies, then switch the primary proxy group to the lowest-latency available node.",
   "连接 VPN": "Connect VPN",
+  "系统 VPN 服务不可用": "System VPN service is unavailable",
+  "VPN 操作失败": "VPN operation failed",
+  "VPN 操作超时": "VPN operation timed out",
   "VPN 已连接": "VPN Connected",
   "点击断开 VPN": "Tap to disconnect VPN",
   "点击连接 VPN": "Tap to connect VPN",

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ackwrap_desktop/ackwrap_api.dart';
+import 'package:ackwrap_desktop/l10n/desktop_language.dart';
 import 'package:ackwrap_desktop/ui/desktop_session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,7 +21,9 @@ class VpnController extends ChangeNotifier {
   bool connected = false;
   bool pending = false;
   bool unavailable = false;
-  String error = '';
+  String _errorEn = '';
+  String _errorZh = '';
+  String get error => desktopLocale.languageCode == 'zh' ? _errorZh : _errorEn;
   bool _visible = true;
   int _revision = 0;
   Timer? _startup;
@@ -47,7 +50,7 @@ class VpnController extends ChangeNotifier {
   void toggle() {
     if (pending || _session == null) return;
     pending = true;
-    error = '';
+    _errorEn = _errorZh = '';
     notifyListeners();
     unawaited(_request(connected ? 'disconnect' : 'connect'));
   }
@@ -58,7 +61,7 @@ class VpnController extends ChangeNotifier {
       return;
     }
     unavailable = false;
-    error = '';
+    _errorEn = _errorZh = '';
     notifyListeners();
     _session?.refresh();
     unawaited(_request('retry'));
@@ -97,7 +100,9 @@ class VpnController extends ChangeNotifier {
     final previous = connected;
     connected = state['connected'] == true;
     pending = state['pending'] == true;
-    error = state['error'] as String? ?? '';
+    final fallback = state['error'] as String? ?? '';
+    _errorEn = state['errorEn'] as String? ?? fallback;
+    _errorZh = state['errorZh'] as String? ?? fallback;
     unavailable = false;
 
     // Only accept the ephemeral loopback listener created by mobilehost.

@@ -52,7 +52,9 @@ public final class MainActivity extends FlutterActivity {
         Map<String, Object> value = new HashMap<>();
         value.put("connected", vpn.connected);
         value.put("pending", vpn.pending);
-        value.put("error", vpn.error);
+        value.put("error", vpn.error());
+        value.put("errorEn", vpn.errorFor("en"));
+        value.put("errorZh", vpn.errorFor("zh"));
         value.put("endpoint", vpn.endpoint);
         value.put("token", vpn.token);
         value.put("filesDir", getFilesDir().getAbsolutePath());

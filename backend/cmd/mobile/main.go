@@ -34,6 +34,7 @@ import "C"
 import (
 	"encoding/json"
 	"errors"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -184,6 +185,9 @@ func AckwrapConnectVPN() *C.char {
 	}
 	if err := host.current.ConnectVPN(); err != nil {
 		logging.Error("mobile.vpn", "connect failed: %v", err)
+		if runtime.GOOS == "android" && errors.Is(err, service.ErrNoEnabledNodes) {
+			return C.CString("NO_ENABLED_NODES")
+		}
 		return C.CString(err.Error())
 	}
 	return nil

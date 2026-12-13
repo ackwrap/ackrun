@@ -160,7 +160,7 @@ public final class AckwrapVpnService extends VpnService {
                 startForeground(NOTIFICATION, notification("Connecting VPN"));
             } catch (RuntimeException e) {
                 Log.w(TAG, "Could not promote VPN service to foreground", e);
-                disconnect(startId, gen, "Could not start VPN; check system permission");
+                disconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
                 return START_NOT_STICKY;
             }
             WORK.execute(() -> connect(startId, gen, autoResume));
@@ -176,7 +176,7 @@ public final class AckwrapVpnService extends VpnService {
         clearDesiredVpn();
         int gen = generation.incrementAndGet();
         enabled = false;
-        disconnect(0, gen, "VPN permission revoked");
+        disconnect(0, gen, "VPN_PERMISSION_REVOKED");
     }
 
     @Override public void onDestroy() {
@@ -582,16 +582,20 @@ public final class AckwrapVpnService extends VpnService {
     private void connect(int startId, int gen, boolean autoResume) {
         ensureBackend();
         if (generation.get() != gen) return;
+        if (!backendStarted) {
+            finishDisconnect(startId, gen, "VPN_BACKEND_FAILED");
+            return;
+        }
         Intent permRequest;
         try {
             permRequest = prepare(this);
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not verify VPN permission", e);
-            finishDisconnect(startId, gen, "Could not start VPN; check system permission");
+            finishDisconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
             return;
         }
-        if (!backendStarted || permRequest != null) {
-            finishDisconnect(startId, gen, "Could not start VPN; check system permission");
+        if (permRequest != null) {
+            finishDisconnect(startId, gen, "VPN_PERMISSION_REQUIRED");
             return;
         }
         readyGeneration = -1;
@@ -610,7 +614,7 @@ public final class AckwrapVpnService extends VpnService {
         }
         if (failure == null) {
             disconnectVPN();
-            failure = "The VPN core started without a system tunnel";
+            failure = "VPN_NO_TUNNEL";
         }
         finishDisconnect(startId, gen, failure);
     }
@@ -622,7 +626,7 @@ public final class AckwrapVpnService extends VpnService {
                 if (generation.get() != gen) return;
                 enabled = false;
                 String failure = backendStarted ? disconnectVPN() : null;
-                finishDisconnect(startId, gen, failure == null ? reason : failure);
+                finishDisconnect(startId, gen, failure == null ? reason : "VPN_DISCONNECT_FAILED");
             } finally {
                 if (generation.get() == gen) {
                     disconnecting = false;

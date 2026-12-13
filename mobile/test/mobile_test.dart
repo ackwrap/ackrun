@@ -676,6 +676,34 @@ void main() {
     },
   );
 
+  testWidgets('VPN errors follow the panel language, not Android', (
+    tester,
+  ) async {
+    initializeDesktopLanguage([const Locale('en')]);
+    addTearDown(() => initializeDesktopLanguage([const Locale('zh')]));
+    final api = _Api();
+    messenger.setMockMethodCallHandler(channel, (_) async => _ready);
+    await tester.pumpWidget(
+      AckwrapMobile(apiFactory: (_, _) => api, probe: _noopProbe),
+    );
+    await tester.pumpAndSettle();
+    const zh = '没有可用节点，请先添加订阅或手动添加节点，并确保节点已启用。';
+    const en =
+        'Add a subscription or a node manually, then enable at least one node.';
+    await publish({..._ready, 'error': zh, 'errorZh': zh, 'errorEn': en});
+    await tester.pumpAndSettle();
+    expect(find.text(en), findsOneWidget);
+    expect(find.text(zh), findsNothing);
+    initializeDesktopLanguage([const Locale('zh')]);
+    await tester.pumpAndSettle();
+    expect(find.text(zh), findsOneWidget);
+    expect(find.text(en), findsNothing);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text(zh), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'permission rejection, retry, native connect and disconnect on a fresh install',
     (tester) async {
