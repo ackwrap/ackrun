@@ -1661,12 +1661,26 @@ void main() {
       );
       await waitFor(find.text(strings.ackTierEnrollmentDeleted));
       expect(find.byKey(const ValueKey('acktier-tab-policy')), findsNothing);
+      final toolbarRefresh = find.descendant(
+        of: find.byKey(const ValueKey('acktier-toolbar')),
+        matching: find.byTooltip(strings.refresh),
+      );
+      final toolbarStart = find.descendant(
+        of: find.byKey(const ValueKey('acktier-toolbar')),
+        matching: find.byType(AckwrapActionButton),
+      );
+      await waitFor(toolbarStart);
+      expect(
+        tester.getTopLeft(toolbarStart).dx -
+            tester.getTopRight(toolbarRefresh).dx,
+        lessThanOrEqualTo(12),
+      );
 
       // Switch to P2P Admin -> Policy tab dynamically appears with compact AckwrapMobileTable.
       meshState = 'running';
       p2pActive = true;
       p2pAdmin = true;
-      await tester.tap(find.byTooltip(strings.refresh));
+      await tester.tap(toolbarRefresh);
       await waitFor(find.byKey(const ValueKey('acktier-tab-policy')));
       await tester.tap(find.byKey(const ValueKey('acktier-tab-policy')));
       await waitFor(find.byKey(const ValueKey('acktier-p2p-rule-table')));

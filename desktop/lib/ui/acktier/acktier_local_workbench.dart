@@ -540,70 +540,82 @@ class _AckTierLocalWorkbenchState extends State<_AckTierLocalWorkbench> {
             spacing: compact ? 6 : 8,
             children: [
               if (compact) ...[
-                Row(
-                  key: const ValueKey('acktier-toolbar'),
-                  mainAxisAlignment: summary.isEmpty
-                      ? MainAxisAlignment.spaceBetween
-                      : MainAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 148),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: tier.CockpitStatusPill(
-                          label: label,
-                          dot: true,
-                          compact: true,
-                          tone: authorized
-                              ? tier.PillTone.ok
-                              : tier.PillTone.neutral,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final actionMaxWidth =
+                        (constraints.maxWidth *
+                                (state == AckTierState.error && !running
+                                    ? 0.34
+                                    : 0.56))
+                            .clamp(76.0, 240.0);
+                    return Row(
+                      key: const ValueKey('acktier-toolbar'),
+                      spacing: 6,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 136),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: tier.CockpitStatusPill(
+                              label: label,
+                              dot: true,
+                              compact: true,
+                              tone: authorized
+                                  ? tier.PillTone.ok
+                                  : tier.PillTone.neutral,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    if (summary.isNotEmpty)
-                      Expanded(
-                        child: Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        Expanded(
+                          child: summary.isEmpty
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  summary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
                         ),
-                      ),
-                    AckwrapIconAction(
-                      label: strings.refresh,
-                      icon: Icons.refresh_rounded,
-                      size: AckwrapButtonSize.toolbar,
-                      onPressed: disabled ? null : _manualRefresh,
-                    ),
-                    if (running || state == AckTierState.error)
-                      Flexible(
-                        flex: 3,
-                        child: AckwrapActionButton(
-                          label: strings.ackTierStop,
-                          icon: Icons.stop_rounded,
+                        AckwrapIconAction(
+                          label: strings.refresh,
+                          icon: Icons.refresh_rounded,
                           size: AckwrapButtonSize.toolbar,
-                          onPressed: disabled
-                              ? null
-                              : () => _run(widget.api.stop),
+                          onPressed: disabled ? null : _manualRefresh,
                         ),
-                      ),
-                    if (state == AckTierState.stopped ||
-                        (state == AckTierState.error && !running))
-                      Flexible(
-                        flex: 3,
-                        child: AckwrapActionButton(
-                          label: status?.p2pSaved == true
-                              ? strings.ackTierP2PResume
-                              : strings.ackTierStart,
-                          icon: Icons.play_arrow_rounded,
-                          size: AckwrapButtonSize.toolbar,
-                          variant: AckwrapButtonVariant.primary,
-                          onPressed: disabled ? null : () => _run(_start),
-                        ),
-                      ),
-                  ],
+                        if (running || state == AckTierState.error)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: actionMaxWidth,
+                            ),
+                            child: AckwrapActionButton(
+                              label: strings.ackTierStop,
+                              icon: Icons.stop_rounded,
+                              size: AckwrapButtonSize.toolbar,
+                              onPressed: disabled
+                                  ? null
+                                  : () => _run(widget.api.stop),
+                            ),
+                          ),
+                        if (state == AckTierState.stopped ||
+                            (state == AckTierState.error && !running))
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: actionMaxWidth,
+                            ),
+                            child: AckwrapActionButton(
+                              label: status?.p2pSaved == true
+                                  ? strings.ackTierP2PResume
+                                  : strings.ackTierStart,
+                              icon: Icons.play_arrow_rounded,
+                              size: AckwrapButtonSize.toolbar,
+                              variant: AckwrapButtonVariant.primary,
+                              onPressed: disabled ? null : () => _run(_start),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 Semantics(
                   container: true,
