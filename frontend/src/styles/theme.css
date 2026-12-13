@@ -40,8 +40,7 @@
   border-bottom-color: transparent;
 }
 
-:root[data-theme] .aw-header-pill,
-:root[data-theme] .aw-theme-picker {
+:root[data-theme] .aw-header-pill {
   border-color: transparent;
   background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
 }
@@ -340,12 +339,6 @@
   padding-inline: 0;
 }
 
-.aw-theme-picker > select {
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-}
-
 :root[data-theme] .aw-header-pill > svg {
   display: none;
 }
@@ -556,10 +549,6 @@
       block-size: 38px;
       justify-content: center;
       gap: 2px;
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-full);
-      background: var(--button-secondary-bg);
-      padding-inline: 0;
     }
 
     .aw-theme-picker > svg:first-child {

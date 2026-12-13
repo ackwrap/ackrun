@@ -9,8 +9,9 @@ import {
   watch,
 } from "vue";
 import {
-  Clock3,
+  Check,
   ChevronDown,
+  Clock3,
   Cpu,
   LayoutDashboard,
   ListChecks,
@@ -50,6 +51,21 @@ const theme = ref(themes.find((item) => item.id === savedTheme)?.id ?? "dark");
 const currentTheme = computed(
   () => themes.find((item) => item.id === theme.value) ?? themes[0],
 );
+const themePicker = ref<HTMLElement>();
+const themeTrigger = ref<HTMLButtonElement>();
+const themeOpen = ref(false);
+
+function dismissThemeMenu(event: Event) {
+  if (themeOpen.value && !themePicker.value?.contains(event.target as Node)) {
+    themeOpen.value = false;
+  }
+}
+
+function closeThemeMenu() {
+  themeOpen.value = false;
+  themeTrigger.value?.focus({ preventScroll: true });
+}
+
 const route = useRoute();
 const pageTitle = computed(() => translate(String(route.meta.title ?? "")));
 const activePath = computed(() =>
@@ -169,11 +185,17 @@ const { connected } = useRealtimeSocket((event) => {
 });
 
 onMounted(() => {
+  document.addEventListener("pointerdown", dismissThemeMenu);
+  document.addEventListener("focusin", dismissThemeMenu);
   wideViewport.addEventListener("change", closeNavigation);
   clockTimer = setInterval(() => {
     now.value = performance.now();
   }, 1000);
   unregisterNativeBack = registerNativeBackHandler(() => {
+    if (themeOpen.value) {
+      closeThemeMenu();
+      return true;
+    }
     if (mobileOpen.value) {
       closeNavigation();
       return true;
@@ -214,6 +236,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", dismissThemeMenu);
+  document.removeEventListener("focusin", dismissThemeMenu);
   wideViewport.removeEventListener("change", closeNavigation);
   if (clockTimer) clearInterval(clockTimer);
   unregisterNativeBack?.();
@@ -295,25 +319,68 @@ onBeforeUnmount(() => {
             }}</span>
           </div>
           <div
-            class="aw-theme-picker inline-flex h-9 shrink-0 items-center gap-1 text-xs has-[:focus-visible]:outline"
+            ref="themePicker"
+            class="shrink-0"
+            @keydown.esc="themeOpen && closeThemeMenu()"
           >
-            <component :is="currentTheme.icon" :size="15" aria-hidden="true" />
-            <span
-              class="hidden max-w-24 truncate lg:inline"
-              aria-hidden="true"
-              >{{ translate(currentTheme.label) }}</span
+            <button
+              ref="themeTrigger"
+              type="button"
+              class="aw-theme-picker inline-flex h-9 cursor-pointer items-center gap-1 align-middle text-xs outline-none hover:text-[var(--color-primary)] focus-visible:text-[var(--color-primary)] aria-expanded:text-[var(--color-primary)]"
+              :aria-label="
+                translate('主题') + ' · ' + translate(currentTheme.label)
+              "
+              :aria-expanded="themeOpen"
+              aria-controls="theme-options"
+              @click="themeOpen = !themeOpen"
             >
-            <ChevronDown :size="12" aria-hidden="true" />
-            <select
-              v-model="theme"
-              class="absolute inset-0 size-full cursor-pointer opacity-0"
+              <component
+                :is="currentTheme.icon"
+                :size="15"
+                aria-hidden="true"
+              />
+              <span class="hidden max-w-24 truncate lg:inline">{{
+                translate(currentTheme.label)
+              }}</span>
+              <ChevronDown
+                :size="12"
+                :class="{ 'rotate-180': themeOpen }"
+                aria-hidden="true"
+              />
+            </button>
+            <div
+              v-if="themeOpen"
+              id="theme-options"
+              role="group"
               :aria-label="translate('主题')"
-              :title="translate('主题')"
+              class="absolute right-0 top-full z-20 mt-2 flex max-h-[60dvh] w-36 flex-col gap-1 overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-card)]"
             >
-              <option v-for="item in themes" :key="item.id" :value="item.id">
+              <button
+                v-for="item in themes"
+                :key="item.id"
+                type="button"
+                class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 text-sm lg:min-h-9"
+                :class="
+                  theme === item.id
+                    ? 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                "
+                :aria-pressed="theme === item.id"
+                @click="
+                  theme = item.id;
+                  closeThemeMenu();
+                "
+              >
+                <component :is="item.icon" :size="16" aria-hidden="true" />
                 {{ translate(item.label) }}
-              </option>
-            </select>
+                <Check
+                  v-if="theme === item.id"
+                  class="ml-auto"
+                  :size="16"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
           </div>
           <div id="control-header-actions" class="aw-header-actions" />
           <button
