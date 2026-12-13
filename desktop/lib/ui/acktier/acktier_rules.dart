@@ -279,8 +279,7 @@ class _AckTierCompactAclEditorState extends State<_AckTierCompactAclEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        Card(
-          margin: EdgeInsets.zero,
+        AckwrapCard(
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(
@@ -469,8 +468,7 @@ class _AckTierCompactAclEditorState extends State<_AckTierCompactAclEditor> {
             ),
           ),
         ),
-        Card(
-          margin: EdgeInsets.zero,
+        AckwrapCard(
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(

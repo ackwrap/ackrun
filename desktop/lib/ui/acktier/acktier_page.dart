@@ -29,6 +29,7 @@ part 'acktier_policy_metrics.dart';
 part 'acktier_publication.dart';
 part 'acktier_review.dart';
 part 'acktier_rules.dart';
+part 'acktier_theme.dart';
 
 class AckTierPage extends StatelessWidget {
   const AckTierPage({
@@ -46,30 +47,37 @@ class AckTierPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AckwrapTokens.of(context);
     final baseTheme = tier.ackTierTheme(
       Theme.of(context).brightness,
       platform: Theme.of(context).platform,
+      palette: tokens.glass ? _MeshGlassPalette(context, tokens) : null,
     );
-    final compact = _ackTierCompact(context);
+    var text = baseTheme.textTheme;
+    if (tokens.glass) {
+      final host = Theme.of(context).textTheme.bodyMedium;
+      text = text.apply(
+        fontFamily: host?.fontFamily,
+        fontFamilyFallback: host?.fontFamilyFallback,
+      );
+    }
+    if (_ackTierCompact(context)) {
+      text = text.copyWith(bodySmall: text.bodySmall?.copyWith(fontSize: 10.5));
+    }
     return cockpit.Theme(
-      data: compact
-          ? baseTheme.copyWith(
-              textTheme: baseTheme.textTheme.copyWith(
-                bodySmall: baseTheme.textTheme.bodySmall?.copyWith(
-                  fontSize: 10.5,
-                ),
-              ),
-            )
-          : baseTheme,
-      child: cockpit.ScaffoldMessenger(
-        child: cockpit.Scaffold(
-          backgroundColor: Colors.transparent,
-          body: _AckTierLocalWorkbench(
-            key: ObjectKey(api),
-            api: api,
-            files: files,
-            visible: visible,
-            refreshRevision: refreshRevision,
+      data: baseTheme.copyWith(textTheme: text),
+      child: tier.CockpitCardSurface(
+        builder: tokens.glass ? _meshGlassCard : null,
+        child: cockpit.ScaffoldMessenger(
+          child: cockpit.Scaffold(
+            backgroundColor: Colors.transparent,
+            body: _AckTierLocalWorkbench(
+              key: ObjectKey(api),
+              api: api,
+              files: files,
+              visible: visible,
+              refreshRevision: refreshRevision,
+            ),
           ),
         ),
       ),

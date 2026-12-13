@@ -1028,6 +1028,50 @@ void main() {
     },
   );
 
+  testWidgets('embedded mesh surfaces follow glass and restore defaults', (
+    tester,
+  ) async {
+    _language(const Locale('zh'));
+    final fixture = (await tester.runAsync(_Fixture.open))!
+      ..meshState = 'running';
+    final transport = fixture.connect();
+    final api = AckTierApi(transport);
+    _size(tester, const Size(380, 844));
+    try {
+      final page = AckTierPage(api: api);
+      await tester.pumpWidget(_meshWorkspace(page, glass: true));
+      await _wait(tester, find.byType(tier.LocalNodeOverview));
+      await _tab(tester, strings.ackTierLogsTab);
+      final logs = find.byType(tier.LocalNodeLogsTab);
+      await _wait(tester, logs);
+      final summary = find.byKey(const ValueKey('compact-log-summary'));
+      expect(tester.getSize(summary).height, lessThan(56));
+      expect(
+        find.descendant(of: logs, matching: find.byType(AckwrapCard)),
+        findsWidgets,
+      );
+      final palette = tier.CockpitPalette.of(tester.element(logs));
+      expect(palette.logBackground.a, lessThan(1));
+      expect(palette.logMessage, AckwrapTokens.of(tester.element(logs)).text);
+      await _tab(tester, strings.ackTierConfigTab);
+      await _wait(tester, find.byType(tier.CockpitField));
+      final field = find.byType(tier.CockpitField).first;
+      Color fill() =>
+          cockpit.Theme.of(tester.element(field))
+              .inputDecorationTheme
+              .fillColor!;
+      expect(fill().a, lessThan(1));
+      await tester.pumpWidget(_meshWorkspace(page));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(fill(), tier.CockpitPalette.light.buttonFill);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      transport.close();
+      await tester.runAsync(fixture.close);
+    }
+  });
+
   testWidgets(
     'visibility, authorization and log refresh stay scoped to the session',
     (tester) async {
@@ -1925,13 +1969,23 @@ void _language(Locale locale) {
   addTearDown(() => initializeDesktopLanguage([previous], preferred: previous));
 }
 
-Widget _meshWorkspace(AckTierPage page, {bool dark = false}) => MaterialApp(
+Widget _meshWorkspace(
+  AckTierPage page, {
+  bool dark = false,
+  bool glass = false,
+}) => MaterialApp(
   locale: desktopLocale,
   localizationsDelegates: desktopLocalizationDelegates,
-  theme: ThemeData(
-    platform: TargetPlatform.windows,
-    brightness: dark ? Brightness.dark : Brightness.light,
-  ),
+  theme: glass
+      ? ackwrapTheme(
+          Brightness.light,
+          glass: true,
+          platform: TargetPlatform.windows,
+        )
+      : ThemeData(
+          platform: TargetPlatform.windows,
+          brightness: dark ? Brightness.dark : Brightness.light,
+        ),
   supportedLocales: supportedDesktopLocales,
   builder: (_, child) => AckwrapToastHost(child: child!),
   home: Scaffold(body: page),

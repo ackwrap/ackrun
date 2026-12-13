@@ -255,8 +255,7 @@ class _AckTierPolicyPanelState extends State<_AckTierPolicyPanel>
           ),
           SizedBox(height: compact ? 8 : 12),
         ],
-        Card(
-          margin: EdgeInsets.zero,
+        AckwrapCard(
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

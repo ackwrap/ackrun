@@ -471,8 +471,7 @@ class _AckTierP2PPolicyPanelState extends State<_AckTierP2PPolicyPanel> {
     final t = AckwrapTokens.of(context);
     final selfKey = _ackTierText(widget.nodeStatus?['selfNodePublicKey'])
         .trim();
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       child: Padding(
         padding: EdgeInsets.all(compact ? 10 : 16),
         child: Column(

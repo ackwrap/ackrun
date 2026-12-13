@@ -62,8 +62,7 @@ class _DnsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final mobile = t.mobile || SystemVpnScope.maybeOf(context) != null;
-    return Card(
-      margin: EdgeInsets.zero,
+    return AckwrapCard(
       shape: t.dark
           ? RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(t.radiusCard),

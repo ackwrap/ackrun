@@ -369,10 +369,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="aw-dashboard-lists grid items-stretch gap-4 md:grid-cols-2">
+  <div
+    class="aw-dashboard-lists grid auto-rows-[340px] items-stretch gap-4 md:grid-cols-2"
+  >
     <section
       v-spotlight
-      class="aw-card aw-activity-card flex h-[340px] min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
+      class="aw-card aw-activity-card flex min-h-0 min-w-0 flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-4"
       :aria-label="translate('连接记录')"
     >
       <div

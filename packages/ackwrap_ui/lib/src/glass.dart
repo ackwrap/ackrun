@@ -113,10 +113,16 @@ class _GlassRim extends CustomPainter {
 /// Limit filtering to the visible rounded surface. The highlight paints below
 /// the content and never takes over a button press or scroll gesture.
 class AckwrapCard extends StatelessWidget {
-  const AckwrapCard({super.key, required this.child, this.clipBehavior});
+  const AckwrapCard({
+    super.key,
+    required this.child,
+    this.clipBehavior,
+    this.shape,
+  });
 
   final Widget child;
   final Clip? clipBehavior;
+  final ShapeBorder? shape;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +131,7 @@ class AckwrapCard extends StatelessWidget {
       return Card(
         margin: EdgeInsets.zero,
         clipBehavior: clipBehavior,
+        shape: shape,
         child: child,
       );
     }
