@@ -92,15 +92,21 @@ func StartWithVPN(dataDir string, vpn service.MobileVPN) (*Backend, error) {
 	return backend, nil
 }
 
+var (
+	waitForMeshOnConnectFailure = runtime.GOOS == "ios" || runtime.GOOS == "android"
+	meshConnectWaitTimeout      = 20 * time.Second
+)
+
 func (backend *Backend) ConnectVPN() error {
 	if !backend.hasVPN {
 		return errors.New("No system VPN host is attached to this backend")
 	}
 	err := backend.app.ConnectVPN()
-	if err != nil && runtime.GOOS == "ios" {
-		// Returning a startup error tears down the Packet Tunnel extension.
-		// Give a saved mesh up to one join timeout to establish its own routes.
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if err != nil && waitForMeshOnConnectFailure {
+		// Returning a startup error allows the mobile host to stop the
+		// foreground service or Packet Tunnel extension. Give a saved mesh up
+		// to one join timeout to establish its own routes before returning.
+		ctx, cancel := context.WithTimeout(context.Background(), meshConnectWaitTimeout)
 		defer cancel()
 		backend.app.WaitForAckTierResume(ctx)
 	}

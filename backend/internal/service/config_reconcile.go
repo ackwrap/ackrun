@@ -248,12 +248,15 @@ func (svc *ConfigReconcileService) switchMode(mode, revision string) error {
 // of the applied snapshot. Scheduled restarts never enter this path.
 func (svc *ConfigReconcileService) Restart(core *SingboxService) (*model.ActionResponse, error) {
 	pending := svc.State()
-	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped ||
+	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped || !core.IsRunning() ||
 		pending.ProxyMode != "" || pending.Changes == nil || !pending.Changes.restartOnly() {
 		return core.Restart()
 	}
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
+	if !core.IsRunning() {
+		return core.Restart()
+	}
 	if current := svc.State(); current.Status != pending.Status || current.Revision != pending.Revision {
 		return nil, ErrStaleConfirmation
 	}

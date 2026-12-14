@@ -73,43 +73,78 @@ var quitPanelWindow = windows.NewCallback(func(hwnd windows.HWND, target *uint32
 	return 1
 })
 
+type windowsPanelProcessOps struct {
+	openProcess func(desiredAccess uint32, inheritHandle bool, pid uint32) (windows.Handle, error)
+	closeHandle func(windows.Handle) error
+	imageName   func(windows.Handle) (string, error)
+	requestQuit func(pid uint32) error
+	waitExit    func(windows.Handle, uint32) (uint32, error)
+	terminate   func(windows.Handle, uint32) error
+}
+
+var defaultWindowsPanelOps = windowsPanelProcessOps{
+	openProcess: windows.OpenProcess,
+	closeHandle: windows.CloseHandle,
+	imageName: func(process windows.Handle) (string, error) {
+		path := make([]uint16, 32768)
+		length := uint32(len(path))
+		if err := windows.QueryFullProcessImageName(process, 0, &path[0], &length); err != nil {
+			return "", err
+		}
+		return windows.UTF16ToString(path[:length]), nil
+	},
+	requestQuit: func(pid uint32) error {
+		return windows.EnumWindows(quitPanelWindow, unsafe.Pointer(&pid))
+	},
+	waitExit:  windows.WaitForSingleObject,
+	terminate: windows.TerminateProcess,
+}
+
 func stopWindowsPanel(root string, pid uint32) error {
-	// Keep the same handle from path validation through exit, even if the
-	// original process exits and its PID is reused during uninstall.
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|
-		windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, pid)
+	return stopWindowsPanelWithOps(root, pid, defaultWindowsPanelOps)
+}
+
+func stopWindowsPanelWithOps(root string, pid uint32, ops windowsPanelProcessOps) error {
+	// Validate the image path with limited rights first so an unrelated
+	// restricted process named ackwrap_desktop.exe never blocks uninstall.
+	// Holding this handle open prevents the kernel from recycling pid until
+	// shutdown finishes.
+	process, err := ops.openProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return nil // Already exited after the snapshot.
 	}
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(process)
-	path := make([]uint16, 32768)
-	length := uint32(len(path))
-	if err := windows.QueryFullProcessImageName(process, 0, &path[0], &length); err != nil {
-		if state, waitErr := windows.WaitForSingleObject(process, 0); waitErr == nil && state == windows.WAIT_OBJECT_0 {
+	defer ops.closeHandle(process)
+	image, err := ops.imageName(process)
+	if err != nil {
+		if state, waitErr := ops.waitExit(process, 0); waitErr == nil && state == windows.WAIT_OBJECT_0 {
 			return nil
 		}
 		return err
 	}
-	if !installedWindowsPanel(root, windows.UTF16ToString(path[:length])) {
+	if !installedWindowsPanel(root, image) {
 		return nil
 	}
-	if err := windows.EnumWindows(quitPanelWindow, unsafe.Pointer(&pid)); err != nil {
+	if err := ops.requestQuit(pid); err != nil {
 		return err
 	}
 	// The workbench close timer allows 12 seconds. Older panels do not
 	// implement the quit message, and other sessions have separate desktops.
-	state, err := windows.WaitForSingleObject(process, 20000)
+	state, err := ops.waitExit(process, 20000)
 	if err != nil || state == windows.WAIT_OBJECT_0 {
 		return err
 	}
 	if state != uint32(windows.WAIT_TIMEOUT) {
 		return fmt.Errorf("unexpected panel wait result %d", state)
 	}
-	killErr := windows.TerminateProcess(process, 1)
-	state, err = windows.WaitForSingleObject(process, 5000)
+	killHandle, killErr := ops.openProcess(windows.PROCESS_TERMINATE, false, pid)
+	if killErr == nil {
+		defer ops.closeHandle(killHandle)
+		killErr = ops.terminate(killHandle, 1)
+	}
+	state, err = ops.waitExit(process, 5000)
 	if err != nil || state == windows.WAIT_OBJECT_0 {
 		return err
 	}

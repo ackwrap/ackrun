@@ -60,7 +60,7 @@ class AckwrapDialog extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final headHeight = t.controlHeight(32);
     final maxWidth = width ?? size.width;
-    final glass = glassPanel && t.glass;
+    final glass = glassPanel && t.glass && !MediaQuery.highContrastOf(context);
     final radius = glass ? t.radiusCard : t.radiusDialog;
     Widget panel({required Widget child}) => SizedBox(
       key: panelKey,

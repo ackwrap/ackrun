@@ -53,9 +53,10 @@ Future<void> showDesktopProxyWorkbenchDialog(
   session.enterGroupWorkbench();
   try {
     final t = AckwrapTokens.of(context);
+    final glass = t.glass && !MediaQuery.highContrastOf(context);
     await showDialog<void>(
       context: context,
-      barrierColor: t.glass
+      barrierColor: glass
           ? Colors.black.withValues(alpha: t.dark ? .5 : .24)
           : null,
       builder: (dialogContext) {
@@ -380,7 +381,9 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
       child: content,
     );
-    if (t.glass) return AckwrapCard(child: padded);
+    if (t.glass && !MediaQuery.highContrastOf(context)) {
+      return AckwrapCard(child: padded);
+    }
     return Card(margin: EdgeInsets.zero, color: t.card, child: padded);
   }
 }
@@ -653,18 +656,20 @@ class _WorkbenchGroupCard extends StatelessWidget {
       _ => strings.noNodeSelected,
     };
 
+    final glass = t.glass && !MediaQuery.highContrastOf(context);
+
     return Container(
       decoration: BoxDecoration(
-        color: t.glass ? t.panelInset(context) : t.card,
+        color: glass ? t.panelInset(context) : t.card,
         borderRadius: BorderRadius.circular(t.radiusCard),
         border: Border.all(
           color: expanded
               ? t.accentBorder
-              : t.glass
+              : glass
               ? Colors.white.withValues(alpha: t.dark ? .18 : .62)
               : t.cardBorder,
         ),
-        boxShadow: t.glass ? null : t.cardShadows,
+        boxShadow: glass ? null : t.cardShadows,
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),

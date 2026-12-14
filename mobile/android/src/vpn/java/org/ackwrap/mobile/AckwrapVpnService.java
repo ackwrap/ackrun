@@ -693,7 +693,7 @@ public final class AckwrapVpnService extends VpnService {
     // Called from Go on attached native threads. The descriptor stays owned by
     // this service until closeTunnel; the Go core duplicates it.
     private synchronized int openTunnel(String settings) {
-        if (settings == null || disconnecting) return -1;
+        if (settings == null || destroyed || disconnecting) return -1;
         try {
             if (prepare(this) != null) return -1;
         } catch (RuntimeException e) {

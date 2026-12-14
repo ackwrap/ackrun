@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"net/netip"
 	"os"
 	"testing"
@@ -223,5 +224,52 @@ func TestManualRestartPreservesOtherReviews(t *testing.T) {
 		if _, err := svc.Restart(core); err != nil || previous == core.embeddedRun || svc.State() != state {
 			t.Fatalf("restart lost pending changes %+v: %v", extra, err)
 		}
+	}
+}
+
+func TestManualRestartWhenCoreStoppedPreservesRestartReview(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return wifiPolicyFixture{}, nil
+	}})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(core.paths.ConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	svc.reconcile("bootstrap")
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	routes := NewRouteRuleService(db, core.paths, nil)
+	if _, err := routes.Create(&model.RouteRuleRequest{Name: "fixture", Enabled: true, RuleType: "domain_suffix", Values: []string{"wifi.invalid"}, Outbound: "block"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("rules")
+	review := svc.State()
+	if review.Status != "confirmation_required" || review.Stopped || review.Changes == nil || !review.Changes.restartOnly() {
+		t.Fatalf("unexpected pending review: %+v", review)
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restart(core); err == nil || errors.Is(err, ErrStaleConfirmation) || errors.Is(err, ErrConfigConfirmation) {
+		t.Fatalf("restart after stop returned unexpected error: %v", err)
+	}
+	if got := svc.State(); got.Status != "confirmation_required" || got.Revision != review.Revision || got.Error != "" {
+		t.Fatalf("restart after stop corrupted pending review: %+v", got)
 	}
 }
