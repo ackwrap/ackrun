@@ -54,6 +54,9 @@ Future<void> showDesktopProxyWorkbenchDialog(
   try {
     final t = AckwrapTokens.of(context);
     final glass = t.glass && !MediaQuery.highContrastOf(context);
+    // Keep filters, expansion and scroll state when the dialog swaps its
+    // glass wrapper for the high-contrast surface while open.
+    final workbenchKey = GlobalKey();
     await showDialog<void>(
       context: context,
       barrierColor: glass
@@ -88,6 +91,7 @@ Future<void> showDesktopProxyWorkbenchDialog(
             child: ListenableBuilder(
               listenable: session,
               builder: (context, _) => ProxyGroupsWorkbench(
+                key: workbenchKey,
                 session: session,
                 initialExpandedGroup: initialGroup,
                 inDialog: true,

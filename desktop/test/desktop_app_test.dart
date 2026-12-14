@@ -2192,6 +2192,8 @@ void main() {
     await tester.tap(inside(find.text('全部')));
     await tester.pumpAndSettle();
     expect(inside(find.text('GLOBAL')), findsOneWidget);
+    await tester.enterText(inside(find.byType(TextField)), 'GLO');
+    await tester.pumpAndSettle();
 
     final platform = tester.platformDispatcher;
     addTearDown(() {
@@ -2204,12 +2206,19 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(inside(find.byType(BackdropFilter)), findsNothing);
+    expect(inside(find.text('GLO')), findsOneWidget);
     final materialDialog = tester.widget<Dialog>(inside(find.byType(Dialog)));
     expect(materialDialog.elevation, 16);
     expect(
       (materialDialog.shape as RoundedRectangleBorder).side,
       isNot(BorderSide.none),
     );
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    await tester.pumpAndSettle();
+    expect(inside(find.byType(BackdropFilter)), findsOneWidget);
+    expect(inside(find.text('GLO')), findsOneWidget);
   });
 
   testWidgets('narrow workbench scrolls to the group opened from overview', (

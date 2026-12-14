@@ -155,33 +155,56 @@ class AckwrapTabStrip extends StatelessWidget {
     return Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.text.withValues(alpha: t.dark ? .12 : .075),
-          borderRadius: BorderRadius.circular(99),
+      child: _LiquidTrack(
+        selected: selected,
+        indicatorKey: indicatorKey,
+        count: children.length,
+        child: _LiquidTabRow(
+          child: IntrinsicWidth(
+            child: Row(
+              children: [for (final child in children) Expanded(child: child)],
+            ),
+          ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Stack(
-            children: [
+      ),
+    );
+  }
+}
+
+class _LiquidTrack extends StatelessWidget {
+  const _LiquidTrack({
+    required this.selected,
+    required this.count,
+    required this.child,
+    this.indicatorKey,
+  });
+
+  final int selected, count;
+  final Widget child;
+  final Key? indicatorKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AckwrapTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.text.withValues(alpha: t.dark ? .12 : .075),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Stack(
+          children: [
+            if (selected >= 0)
               Positioned.fill(
                 child: AckwrapLiquidIndicator(
                   key: indicatorKey,
                   selected: selected,
-                  count: children.length,
+                  count: count,
                 ),
               ),
-              _LiquidTabRow(
-                child: IntrinsicWidth(
-                  child: Row(
-                    children: [
-                      for (final child in children) Expanded(child: child),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+            child,
+          ],
         ),
       ),
     );
@@ -237,7 +260,6 @@ class AckwrapSegmentedTrack extends StatelessWidget {
                 child: AckwrapLiquidIndicator(
                   selected: selected,
                   count: children.length,
-                  emphasized: emphasizeSelection,
                 ),
               )
             else if (selected >= 0)
@@ -324,8 +346,7 @@ class AckwrapModeGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AckwrapTokens.of(context);
     final useTrack = outlinedPill || !t.dark;
-    // The dashboard's white glass thumb nearly disappears on the pale track.
-    final accentPill =
+    final glassPill =
         t.glass &&
         outlinedPill &&
         Theme.of(context).platform == TargetPlatform.windows;
@@ -338,12 +359,29 @@ class AckwrapModeGroup extends StatelessWidget {
         final animated = useTrack && !stacked && options.length >= 2;
         final buttons = [
           for (final option in options.entries)
-            _option(context, t, option.key, option.value, animated, accentPill),
+            _option(context, t, option.key, option.value, animated, glassPill),
         ];
         if (animated) {
+          final selected = options.keys.toList().indexWhere(
+            (mode) => mode == value,
+          );
+          if (glassPill) {
+            return _LiquidTrack(
+              selected: selected,
+              count: buttons.length,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final button in buttons) Expanded(child: button),
+                  ],
+                ),
+              ),
+            );
+          }
           return AckwrapSegmentedTrack(
-            selected: options.keys.toList().indexWhere((mode) => mode == value),
-            emphasizeSelection: !t.glass || accentPill,
+            selected: selected,
+            emphasizeSelection: true,
             outlinedPill: outlinedPill,
             slideDuration: slideDuration,
             slideCurve: slideCurve,
@@ -384,13 +422,11 @@ class AckwrapModeGroup extends StatelessWidget {
     String mode,
     String label,
     bool animated,
-    bool accentPill,
+    bool glassPill,
   ) {
     final selected = value == mode;
     final fill = animated
         ? Colors.transparent
-        : accentPill
-        ? t.accentWash
         : outlinedPill
         ? t.card
         : t.dark
@@ -439,9 +475,11 @@ class AckwrapModeGroup extends StatelessWidget {
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
-                      ? (accentPill || (!t.dark && !outlinedPill)
-                            ? t.accentHover
-                            : t.text)
+                      ? (glassPill
+                            ? t.accent
+                            : t.dark || outlinedPill
+                            ? t.text
+                            : t.accentHover)
                       : onChanged == null
                       ? (outlinedPill ? t.secondary : t.tertiary)
                       : t.secondary,
@@ -449,7 +487,7 @@ class AckwrapModeGroup extends StatelessWidget {
                 backgroundColor: WidgetStateProperty.resolveWith(
                   (states) => selected
                       ? fill
-                      : states.contains(WidgetState.hovered)
+                      : !glassPill && states.contains(WidgetState.hovered)
                       ? t.buttonHover
                       : Colors.transparent,
                 ),
@@ -458,7 +496,9 @@ class AckwrapModeGroup extends StatelessWidget {
                       (t.dark && !outlinedPill && selected)) {
                     return BorderSide(color: t.accent, width: 1.5);
                   }
-                  if (selected && !animated) return BorderSide(color: t.accent);
+                  if (selected && !animated && !glassPill) {
+                    return BorderSide(color: t.accent);
+                  }
                   return BorderSide.none;
                 }),
               ),

@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Windows glass dashboard keeps the active mode distinct', (
+  testWidgets('Windows glass dashboard shares the tab strip lens and ink', (
     tester,
   ) async {
     const options = {'both': 'TUN + Mixed', 'tun': 'TUN', 'mixed': 'Mixed'};
@@ -52,16 +52,26 @@ void main() {
 
       await show('both');
       final start = tester.getRect(lens);
-      expect(thumb().border, Border.all(color: t.accent));
+      expect(thumb().border, isNull);
+      expect(thumb().gradient, isNull);
+      expect(
+        thumb().color,
+        t.dark ? const Color(0x556e8bae) : const Color(0xf7ffffff),
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).color ==
+                  t.text.withValues(alpha: t.dark ? .12 : .075),
+        ),
+        findsOneWidget,
+      );
       final ink = button(
         'TUN + Mixed',
       ).style!.foregroundColor!.resolve({WidgetState.disabled})!;
-      expect(ink, t.accentHover);
-      for (final color in thumb().gradient!.colors) {
-        final a = color.computeLuminance() + .05;
-        final b = ink.computeLuminance() + .05;
-        expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
-      }
+      expect(ink, t.accent);
       writes.clear();
       await tester.tap(find.text('Mixed'));
       expect(writes, ['mixed']);
@@ -70,7 +80,7 @@ void main() {
         tester.getRect(lens).left,
         closeTo(start.left + 2 * start.width, .01),
       );
-      expect(thumb().border, Border.all(color: t.accent));
+      expect(thumb().border, isNull);
       expect(button('TUN').onPressed, isNull);
       expect(
         button('Mixed').style!.foregroundColor!.resolve({WidgetState.disabled}),
@@ -78,12 +88,13 @@ void main() {
       );
       await show('mixed', contrast: true);
       expect(thumb().gradient, isNull);
-      expect(thumb().color, t.accentWash);
+      expect(thumb().color, t.card);
+      expect(thumb().border, Border.all(color: t.accent));
       await show('mixed', width: 160);
       expect(lens, findsNothing);
       expect(
         button('Mixed').style!.backgroundColor!.resolve({WidgetState.disabled}),
-        t.accentWash,
+        t.card,
       );
     }
   });
