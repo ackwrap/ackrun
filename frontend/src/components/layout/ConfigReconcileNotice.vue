@@ -144,7 +144,7 @@ async function resolve(revision = "") {
   <Toast :message="result" type="success" @dismiss="result = ''" />
   <div
     v-if="pending || state?.status === 'failed'"
-    class="mx-3 mt-2 flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-sm sm:mx-6"
+    class="aw-reconcile-notice mx-3 mt-2 flex shrink-0 items-center gap-2 rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-sm sm:mx-6"
     role="status"
   >
     <ShieldAlert class="shrink-0 text-[var(--color-warning)]" :size="16" />
@@ -169,7 +169,7 @@ async function resolve(revision = "") {
     }}</span>
     <button
       type="button"
-      class="focus-ring inline-flex shrink-0 items-center gap-1 font-medium text-[var(--color-primary)]"
+      class="focus-ring -my-1.5 -mr-1.5 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full px-2 font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-bg)] sm:min-h-8"
       :disabled="busy"
       @click="pending ? (reviewing = state?.revision || '') : resolve()"
     >

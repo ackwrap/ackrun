@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'theme.dart';
 import 'tokens.dart';
 
 enum AckwrapDialogSize {
@@ -27,6 +28,7 @@ class AckwrapDialog extends StatelessWidget {
     this.focusClose = false,
     this.autoFocusInput,
     this.reserveScrollbarSpace = false,
+    this.glassPanel = false,
     this.panelKey,
   });
 
@@ -47,6 +49,9 @@ class AckwrapDialog extends StatelessWidget {
   /// Reserve a Windows-style scrollbar gutter when the form is taller than
   /// its viewport.
   final bool reserveScrollbarSpace;
+
+  /// Share one blurred surface across the header, scrolling body and footer.
+  final bool glassPanel;
   final Key? panelKey;
 
   @override
@@ -55,6 +60,13 @@ class AckwrapDialog extends StatelessWidget {
     final t = AckwrapTokens.of(context);
     final headHeight = t.controlHeight(32);
     final maxWidth = width ?? size.width;
+    final glass = glassPanel && t.glass;
+    final radius = glass ? t.radiusCard : t.radiusDialog;
+    Widget panel({required Widget child}) => SizedBox(
+      key: panelKey,
+      width: maxWidth,
+      child: glass ? AckwrapGlass(radius: radius, child: child) : child,
+    );
     const padding = EdgeInsets.symmetric(
       horizontal: AckwrapTokens.dialogHorizontalPadding,
       vertical: AckwrapTokens.dialogVerticalPadding,
@@ -62,20 +74,20 @@ class AckwrapDialog extends StatelessWidget {
     return Dialog(
       constraints: BoxConstraints(maxWidth: maxWidth),
       insetPadding: const EdgeInsets.all(AckwrapTokens.dialogInset),
-      elevation: 16,
+      elevation: glass ? 0 : 16,
       shadowColor: Colors.black.withValues(alpha: t.dark ? .54 : .25),
       // Define the shape here as well as in the app's theme, so individually
       // mounted dialogs keep the same geometry.
-      backgroundColor: t.elevated,
+      backgroundColor: glass ? Colors.transparent : t.elevated,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(t.radiusDialog),
-        side: BorderSide(color: t.dark ? t.line : t.border),
+        borderRadius: BorderRadius.circular(radius),
+        side: glass
+            ? BorderSide.none
+            : BorderSide(color: t.dark ? t.line : t.border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        key: panelKey,
-        width: maxWidth,
+      child: panel(
         child: Padding(
           padding: const EdgeInsets.all(1),
           child: Column(

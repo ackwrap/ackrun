@@ -210,6 +210,13 @@
     padding: 0 16px;
     block-size: 54px;
   }
+  /* The scroll area extends behind the header. Keep its mask and hit
+     testing below the notice, and the header's menu above both. */
+  .aw-reconcile-notice {
+    position: relative;
+    z-index: 20;
+    margin-block: 0 8px;
+  }
   .aw-page-scroll {
     margin-top: -76px;
     padding-top: 76px;
@@ -257,7 +264,9 @@
   }
 }
 
-:root[data-glass] .aw-app :is(.aw-sidebar, .aw-topbar, .aw-mobile-tabbar),
+:root[data-glass]
+  .aw-app
+  :is(.aw-sidebar, .aw-topbar, .aw-mobile-tabbar, .aw-reconcile-notice),
 :root[data-glass] :is(#theme-options, .aw-dialog, .aw-modal-panel) {
   background:
     radial-gradient(
@@ -350,7 +359,9 @@
 }
 
 @media (prefers-contrast: no-preference) and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-  :root[data-glass] .aw-app .aw-page-content {
+  /* The proxy workbench is teleported to body, outside .aw-app. */
+  :root[data-glass]
+    :is(.aw-app .aw-page-content, .aw-dialog:has(.aw-proxy-workbench)) {
     --glass-inner: rgb(248 252 255 / 24%);
     --glass-inner-strong: rgb(248 252 255 / 42%);
     --glass-inner-hover: rgb(220 237 255 / 52%);
@@ -390,6 +401,20 @@
       --log-bg: var(--glass-inner);
       --btn-sec-bg: var(--glass-inner-strong);
       --accent-tint: var(--glass-inner-hover);
+      .mesh-table {
+        --bg-surface: var(--glass-inner);
+        thead,
+        tbody th {
+          -webkit-backdrop-filter: var(--glass-pinned-filter, blur(16px));
+          backdrop-filter: var(--glass-pinned-filter, blur(16px));
+        }
+        thead {
+          background: var(--glass-inner-strong);
+        }
+        tbody tr:hover :is(th, td) {
+          background: var(--glass-inner-hover);
+        }
+      }
       :is(.cockpit-metric, .tl-tile, .detail-kpi-box, .cfg-overview-grid > *) {
         background: var(--glass-inner);
         border-color: var(--border-light);
@@ -402,10 +427,24 @@
       }
     }
   }
-  :root[data-glass][data-theme="dark"] .aw-app .aw-page-content {
+  :root[data-glass][data-theme="dark"]
+    :is(.aw-app .aw-page-content, .aw-dialog:has(.aw-proxy-workbench)) {
     --glass-inner: rgb(12 26 46 / 24%);
     --glass-inner-strong: rgb(17 33 55 / 44%);
     --glass-inner-hover: rgb(138 188 240 / 18%);
+  }
+
+  :root[data-glass] .aw-dialog:has(.aw-proxy-workbench) {
+    --glass-fill: color-mix(in srgb, var(--bg-elevated) 36%, transparent);
+    --glass-card-filter: none;
+    --proxy-node-bg: var(--glass-inner);
+    --proxy-node-hover: var(--glass-inner-hover);
+    --button-secondary-hover: var(--glass-inner-hover);
+    .aw-proxy-toolbar {
+      background: var(--glass-sheen), var(--glass-inner-strong);
+      -webkit-backdrop-filter: var(--glass-filter);
+      backdrop-filter: var(--glass-filter);
+    }
   }
 }
 
@@ -418,7 +457,8 @@
     .aw-core-card,
     .acktier-workbench .cockpit-root :is(.topbar, .sheet, .panel-surface),
     main section[class*="bg-[var(--bg-surface)]"]
-  ) {
+  ),
+:root[data-glass] .aw-dialog .aw-workbench-card {
   background:
     linear-gradient(
       132deg,
@@ -438,6 +478,10 @@
   backdrop-filter: var(--glass-card-filter) var(--card-lens,);
 }
 
+:root[data-glass] .aw-dialog .aw-workbench-card-expanded {
+  border-color: var(--card-hover-border);
+}
+
 :root[data-glass] .aw-app .aw-dashboard {
   .aw-core-header {
     grid-template-areas: "status actions";
@@ -453,17 +497,6 @@
   .aw-access-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .aw-segmented {
-    border-radius: 999px;
-    background: var(--glass-seg-track);
-    box-shadow: inset 0 0 0 1px var(--glass-seg-track-border);
-    &::before {
-      border-radius: inherit;
-      background: var(--glass-seg-thumb);
-      border: 1px solid var(--glass-seg-thumb-border);
-      box-shadow: var(--glass-seg-thumb-shadow);
-    }
-  }
   .aw-ip-source > svg:not(.aw-ip-source-paw) {
     display: block;
   }
@@ -474,6 +507,20 @@
   .aw-ip-source:disabled {
     opacity: 0.82 !important;
     color: var(--text-tertiary);
+  }
+}
+
+:root[data-glass]
+  :is(.aw-app .aw-dashboard, .aw-proxy-workbench)
+  .aw-segmented {
+  border-radius: 999px;
+  background: var(--glass-seg-track);
+  box-shadow: inset 0 0 0 1px var(--glass-seg-track-border);
+  &::before {
+    border-radius: inherit;
+    background: var(--glass-seg-thumb);
+    border: 1px solid var(--glass-seg-thumb-border);
+    box-shadow: var(--glass-seg-thumb-shadow);
   }
 }
 
@@ -494,7 +541,25 @@
 :root[data-glass].aw-native-mobile {
   --glass-filter: none;
   --glass-card-filter: none;
+  --glass-pinned-filter: none;
   --glass-fill: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
+}
+
+:root[data-glass].aw-native-mobile .aw-dialog:has(.aw-proxy-workbench) {
+  --glass-filter: none;
+  --glass-fill: color-mix(in srgb, var(--bg-base) 90%, transparent);
+  .aw-proxy-toolbar {
+    background: var(--bg-elevated);
+  }
+}
+
+:root[data-glass].aw-native-mobile
+  .aw-app
+  .acktier-workbench
+  .cockpit-root
+  .mesh-table
+  :is(thead, tbody tr th) {
+  background: color-mix(in srgb, var(--glass-aqua) 12%, var(--bg-base));
 }
 
 :root[data-glass].aw-native-mobile .aw-app .aw-page-scroll {
@@ -530,7 +595,7 @@
 .aw-tab-lens {
   display: none;
 }
-:root[data-glass] .aw-app :has(> .aw-tab-lens) {
+:root[data-glass] :is(.aw-app, .aw-dialog) :has(> .aw-tab-lens) {
   position: relative;
   isolation: isolate;
 

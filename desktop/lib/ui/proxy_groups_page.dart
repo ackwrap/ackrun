@@ -52,8 +52,12 @@ Future<void> showDesktopProxyWorkbenchDialog(
 }) async {
   session.enterGroupWorkbench();
   try {
+    final t = AckwrapTokens.of(context);
     await showDialog<void>(
       context: context,
+      barrierColor: t.glass
+          ? Colors.black.withValues(alpha: t.dark ? .5 : .24)
+          : null,
       builder: (dialogContext) {
         final viewportHeight = MediaQuery.sizeOf(dialogContext).height;
         final contentHeight = math.max(
@@ -62,6 +66,7 @@ Future<void> showDesktopProxyWorkbenchDialog(
         );
         return AckwrapDialog(
           size: AckwrapDialogSize.wide,
+          glassPanel: true,
           autoFocusInput: false,
           title: Row(
             mainAxisSize: MainAxisSize.min,
@@ -371,14 +376,12 @@ class _ProxyGroupsWorkbenchState extends State<ProxyGroupsWorkbench> {
       return content;
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      color: t.card,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-        child: content,
-      ),
+    final padded = Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+      child: content,
     );
+    if (t.glass) return AckwrapCard(child: padded);
+    return Card(margin: EdgeInsets.zero, color: t.card, child: padded);
   }
 }
 
@@ -423,6 +426,15 @@ class _WorkbenchToolbar extends StatelessWidget {
       (_ProxyCategory.policy, strings.policyGroupsTab, policyCount),
       (_ProxyCategory.nodeGroup, strings.nodeGroupsTab, nodeGroupCount),
     ];
+    final chips = [
+      for (final (id, label, count) in tabs)
+        _CategoryChip(
+          label: label,
+          count: count,
+          selected: category == id,
+          onTap: () => onCategoryChanged(id),
+        ),
+    ];
 
     return Wrap(
       spacing: 8,
@@ -435,26 +447,27 @@ class _WorkbenchToolbar extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: t.inset,
-                borderRadius: BorderRadius.circular(t.radiusMedium),
+            if (t.glass)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: AckwrapTabStrip(
+                  selected: category.index,
+                  children: chips,
+                ),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: t.inset,
+                  borderRadius: BorderRadius.circular(t.radiusMedium),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: chips,
+                ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  for (final (id, label, count) in tabs)
-                    _CategoryChip(
-                      label: label,
-                      count: count,
-                      selected: category == id,
-                      onTap: () => onCategoryChanged(id),
-                    ),
-                ],
-              ),
-            ),
             SizedBox(
               width: 240,
               child: TextField(
@@ -462,6 +475,9 @@ class _WorkbenchToolbar extends StatelessWidget {
                 onChanged: (_) => onSearchChanged(),
                 decoration: InputDecoration(
                   hintText: strings.searchProxyGroupOrMember,
+                  fillColor: t.glass
+                      ? t.panelInset(context, strong: true)
+                      : null,
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
                   isDense: true,
                 ),
@@ -548,25 +564,26 @@ class _CategoryChip extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? t.card : Colors.transparent,
+          color: selected && !t.glass ? t.card : Colors.transparent,
           borderRadius: BorderRadius.circular(t.radiusSmall),
-          boxShadow: selected ? AckwrapTokens.thumbShadows : null,
+          boxShadow: selected && !t.glass ? AckwrapTokens.thumbShadows : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           spacing: 6,
           children: [
             Text(
               label,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: selected ? t.text : t.secondary,
+                color: selected ? (t.glass ? t.accent : t.text) : t.secondary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
-                color: t.inset,
+                color: t.panelInset(context),
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
@@ -638,10 +655,16 @@ class _WorkbenchGroupCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: t.card,
+        color: t.glass ? t.panelInset(context) : t.card,
         borderRadius: BorderRadius.circular(t.radiusCard),
-        border: Border.all(color: expanded ? t.accentBorder : t.cardBorder),
-        boxShadow: t.cardShadows,
+        border: Border.all(
+          color: expanded
+              ? t.accentBorder
+              : t.glass
+              ? Colors.white.withValues(alpha: t.dark ? .18 : .62)
+              : t.cardBorder,
+        ),
+        boxShadow: t.glass ? null : t.cardShadows,
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -1023,7 +1046,7 @@ class _MemberTile extends StatelessWidget {
         }.contains(memberName.trim().toLowerCase());
     final resolved = detail?.resolvedName;
 
-    final tileBg = selected ? t.buttonPrimary : t.inset;
+    final tileBg = selected ? t.buttonPrimary : t.panelInset(context);
     final tileFg = selected ? t.buttonText : t.text;
     final subFg = selected ? t.buttonText.withValues(alpha: 0.78) : t.tertiary;
 

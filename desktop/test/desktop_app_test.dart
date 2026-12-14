@@ -229,6 +229,7 @@ void main() {
     }
     platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
       highContrast: true,
+      disableAnimations: true,
     );
     await tester.pumpAndSettle();
     expect(tide, findsNothing);
@@ -2153,6 +2154,44 @@ void main() {
     await tester.tap(hk2);
     await tester.pumpAndSettle();
     expect(api.proxyWrites, [(group: '香港节点', member: 'HK-2')]);
+  });
+
+  testWidgets('glass proxy workbench shares a blur and moves its tab lens', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..groups = const [
+        ProxyGroup(
+          name: 'GLOBAL',
+          type: 'Selector',
+          members: ['DIRECT'],
+          selected: 'DIRECT',
+        ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _pickTheme(tester, 'glass');
+    await tester.tap(find.byTooltip('打开策略组面板'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AckwrapDialog);
+    Finder inside(Finder target) =>
+        find.descendant(of: dialog, matching: target);
+    expect(inside(find.byType(BackdropFilter)), findsOneWidget);
+    final lens = inside(find.byKey(const ValueKey('glass-indicator')));
+    final start = tester.getCenter(lens).dx;
+    await tester.tap(inside(find.text('节点组')));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(lens).dx, greaterThan(start));
+    expect(inside(find.text('GLOBAL')), findsNothing);
+    await tester.tap(inside(find.text('全部')));
+    await tester.pumpAndSettle();
+    expect(inside(find.text('GLOBAL')), findsOneWidget);
   });
 
   testWidgets('narrow workbench scrolls to the group opened from overview', (
