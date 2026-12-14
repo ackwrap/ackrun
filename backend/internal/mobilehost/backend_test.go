@@ -102,32 +102,23 @@ func (stubMobileVPN) Open(service.MobileTunnelSettings) (int, error) {
 func (stubMobileVPN) Protect(int) error { return nil }
 func (stubMobileVPN) Close() error      { return nil }
 
-func TestConnectVPNWaitsForSavedMeshResumeOnFailure(t *testing.T) {
-	prevWait, prevTimeout := waitForMeshOnConnectFailure, meshConnectWaitTimeout
-	waitForMeshOnConnectFailure = true
-	meshConnectWaitTimeout = 150 * time.Millisecond
-	t.Cleanup(func() {
-		waitForMeshOnConnectFailure = prevWait
-		meshConnectWaitTimeout = prevTimeout
-	})
-
-	// Without a saved mesh profile, a proxy startup failure returns promptly.
+func TestConnectVPNMeshResumeOnFailure(t *testing.T) {
+	// The Packet Tunnel can return as soon as there is no saved profile.
 	emptyDir := filepath.Join(t.TempDir(), "empty")
 	emptyBackend, err := StartWithVPN(emptyDir, stubMobileVPN{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = emptyBackend.Close() })
-	start := time.Now()
-	if err := emptyBackend.ConnectVPN(); !errors.Is(err, service.ErrNoEnabledNodes) {
+	if err := emptyBackend.connectVPN(true); !errors.Is(err, service.ErrNoEnabledNodes) {
 		t.Fatalf("ConnectVPN without mesh = %v, want ErrNoEnabledNodes", err)
 	}
-	if elapsed := time.Since(start); elapsed >= meshConnectWaitTimeout {
-		t.Fatalf("ConnectVPN waited %v without a saved mesh profile", elapsed)
+	if emptyBackend.MeshResumePending() {
+		t.Fatal("Packet Tunnel returned with an outstanding resume")
 	}
 
-	// With a saved mesh profile in its retry window, ConnectVPN waits before
-	// returning so a mobile host does not tear down the foreground service early.
+	// Android must return the failure to the serial worker while the mesh
+	// retries, so the very next queued disconnect can cancel the attempt.
 	meshDir := filepath.Join(t.TempDir(), "mesh")
 	if err := os.MkdirAll(meshDir, 0700); err != nil {
 		t.Fatal(err)
@@ -144,11 +135,15 @@ func TestConnectVPNWaitsForSavedMeshResumeOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = meshBackend.Close() })
-	start = time.Now()
-	if err := meshBackend.ConnectVPN(); !errors.Is(err, service.ErrNoEnabledNodes) {
-		t.Fatalf("ConnectVPN with mesh = %v, want ErrNoEnabledNodes", err)
-	}
-	if elapsed := time.Since(start); elapsed < 100*time.Millisecond {
-		t.Fatalf("ConnectVPN returned after %v before waiting for saved mesh resume", elapsed)
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := meshBackend.connectVPN(false); !errors.Is(err, service.ErrNoEnabledNodes) {
+			t.Fatalf("ConnectVPN with mesh = %v, want ErrNoEnabledNodes", err)
+		}
+		if !meshBackend.MeshResumePending() {
+			t.Fatalf("attempt %d lost pending recovery on proxy failure", attempt)
+		}
+		if err := meshBackend.DisconnectVPN(); err != nil || meshBackend.MeshResumePending() {
+			t.Fatalf("attempt %d did not cancel recovery: %v", attempt, err)
+		}
 	}
 }

@@ -20,7 +20,7 @@ The apps have separate data directories, settings, subscriptions and local
 management sessions. Android allows one active VPN per user/profile. Granting
 permission to the other app can disconnect the first one.
 
-With Android VPN permission, AckTier can resume its own routes while sing-box starts. If the proxy fails, an active mesh-only tunnel keeps working and the panel still reports the proxy failure. Disconnecting the VPN explicitly suspends both services and cancels pending mesh retries.
+With Android VPN permission, AckTier can resume its own routes while sing-box starts. If the proxy fails, the panel reports the failure immediately. The foreground service stays available during saved mesh retries and keeps a successful mesh-only tunnel running. Disconnecting the VPN explicitly suspends both services and cancels pending mesh retries without waiting for the retry window to expire.
 
 Both shells use the same [VPN service and activity binding](android/src/vpn/java/org/ackwrap/mobile/),
 Android resources and Go library (built once per selected ABI). Keep the Java

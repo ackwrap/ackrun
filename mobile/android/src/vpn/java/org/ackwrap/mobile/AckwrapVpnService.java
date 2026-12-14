@@ -118,6 +118,7 @@ public final class AckwrapVpnService extends VpnService {
     private boolean autoConnectHandled;
     private volatile boolean enabled;
     private volatile boolean disconnecting;
+    private volatile int restoringMeshGeneration = -1;
     // A descriptor can exist while the Go core is still starting. Only a
     // completed connection owns unsolicited shutdown notifications.
     private volatile int readyGeneration = -1;
@@ -134,6 +135,7 @@ public final class AckwrapVpnService extends VpnService {
 
     private native String startBackend(String path);
     private native String connectVPN();
+    private native boolean meshResumePending();
     private native String disconnectVPN();
     private native String stopBackend();
 
@@ -604,6 +606,7 @@ public final class AckwrapVpnService extends VpnService {
         enabled = true;
         setMessage("Connecting VPN", gen);
         String failure = connectVPN();
+        boolean restoring = failure != null && meshResumePending();
         synchronized (this) {
             if (generation.get() != gen) return;
             if (failure == null && isTunnelOpen() && !meshOnlyTunnel) {
@@ -613,9 +616,30 @@ public final class AckwrapVpnService extends VpnService {
                 return;
             }
             enabled = false;
+            if (restoring) restoringMeshGeneration = gen;
+        }
+        if (restoring) {
+            clearDesiredVpn();
+            setMessage(failure, gen);
+            checkMeshResume(startId, gen, failure);
+            return;
         }
         // The backend rolls back only the proxy if its TUN did not open.
         finishDisconnect(startId, gen, failure == null ? "VPN_NO_TUNNEL" : failure);
+    }
+
+    // Keep the foreground service for the whole saved-profile retry window.
+    // Yield WORK between checks so disconnect, revoke and shutdown can cancel
+    // the Go attempt. A superseded check must not stop a new VPN generation.
+    private void checkMeshResume(int startId, int gen, String failure) {
+        main.postDelayed(() -> WORK.execute(() -> {
+            if (destroyed || generation.get() != gen) return;
+            if (meshResumePending()) {
+                checkMeshResume(startId, gen, failure);
+            } else {
+                finishDisconnect(startId, gen, failure);
+            }
+        }), 500);
     }
 
     private void disconnect(int startId, int gen, String reason) {
@@ -640,6 +664,7 @@ public final class AckwrapVpnService extends VpnService {
 
     private synchronized void finishDisconnect(int startId, int gen, String text) {
         if (generation.get() != gen) return;
+        restoringMeshGeneration = -1;
         clearDesiredVpn();
         enabled = false;
         // A failed core start can leave the independent AckTier routes live.
@@ -673,10 +698,12 @@ public final class AckwrapVpnService extends VpnService {
     }
 
     private void updateNotification(String text) {
-        if (!isTunnelOpen()) return;
+        boolean restoring = restoringMeshGeneration == generation.get();
+        if (!isTunnelOpen() && !restoring) return;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (hasMeshOnlyTunnel()) text = getString(R.string.vpn_mesh_only);
+            else if (restoring) text = getString(R.string.vpn_mesh_restoring);
             if (nm != null) nm.notify(NOTIFICATION, notification(text));
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not update VPN notification", e);
@@ -762,6 +789,10 @@ public final class AckwrapVpnService extends VpnService {
             builder.setUnderlyingNetworks(underlying != null ? new Network[]{underlying} : null);
             ParcelFileDescriptor next = builder.establish();
             if (next != null) {
+                if (destroyed || disconnecting) {
+                    next.close();
+                    return -1;
+                }
                 ParcelFileDescriptor previous = tunnel;
                 tunnel = next;
                 tunnelSettings = settings;
@@ -786,7 +817,7 @@ public final class AckwrapVpnService extends VpnService {
                         if (generation.compareAndSet(owner, owner + 1)) {
                             setMessage("VPN disconnected", owner + 1);
                         }
-                    } else if (!enabled) {
+                    } else if (!enabled && restoringMeshGeneration != generation.get()) {
                         try {
                             startForegroundService(new Intent(this, AckwrapVpnService.class));
                             startForeground(NOTIFICATION, notification(getString(R.string.vpn_mesh_only)));
@@ -946,7 +977,7 @@ public final class AckwrapVpnService extends VpnService {
         }
         if (enabled && owner != -1 && generation.compareAndSet(owner, owner + 1)) {
             stopUnsolicitedTunnelSession(owner + 1);
-        } else if (!enabled && !disconnecting) {
+        } else if (!enabled && !disconnecting && restoringMeshGeneration != generation.get()) {
             int currentGen = generation.get();
             main.post(() -> {
                 if (generation.get() != currentGen || isTunnelOpen() || enabled) return;

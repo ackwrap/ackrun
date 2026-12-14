@@ -303,6 +303,14 @@ func (app *Application) ResumeAckTierAsync() {
 	}()
 }
 
+// AckTierResumePending lets Android retain its foreground service during
+// recovery without blocking the VPN worker that also handles disconnect.
+func (app *Application) AckTierResumePending() bool {
+	app.resumeMu.Lock()
+	defer app.resumeMu.Unlock()
+	return app.resumeCtx != nil && app.resumeCtx.Err() == nil
+}
+
 // WaitForAckTierResume lets a native VPN host defer teardown on a failed
 // proxy start. It never starts a new attempt or holds a lock while waiting.
 func (app *Application) WaitForAckTierResume(ctx context.Context) {

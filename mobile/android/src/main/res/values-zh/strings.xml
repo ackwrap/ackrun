@@ -6,6 +6,7 @@
     <string name="splash_retry">重试</string>
     <string name="vpn_connected">VPN 已连接</string>
     <string name="vpn_mesh_only">仅异地组网已连接</string>
+    <string name="vpn_mesh_restoring">代理未连接，正在恢复异地组网…</string>
     <string name="vpn_connecting">正在连接 VPN…</string>
     <string name="vpn_disconnected">VPN 未连接</string>
     <string name="vpn_permission_denied">未授予系统 VPN 权限</string>

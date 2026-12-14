@@ -198,6 +198,16 @@ func AckwrapConnectVPN() *C.char {
 	return nil
 }
 
+//export AckwrapMeshResumePending
+func AckwrapMeshResumePending() C.int {
+	host.Lock()
+	defer host.Unlock()
+	if host.current != nil && host.current.MeshResumePending() {
+		return 1
+	}
+	return 0
+}
+
 //export AckwrapDisconnectVPN
 func AckwrapDisconnectVPN() *C.char {
 	host.Lock()
