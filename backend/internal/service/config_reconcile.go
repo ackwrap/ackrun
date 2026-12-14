@@ -18,7 +18,7 @@ var errAlreadyApplied = errors.New("configuration already applied")
 const configReconcileDebounce = 1200 * time.Millisecond
 
 type configReconcileGenerator interface {
-	publishChanges(bool, string, *ConfigReconcileState) (*model.ActionResponse, error)
+	publishChanges(bool, string, *ConfigReconcileState, func()) (*model.ActionResponse, error)
 }
 
 // Persist both intents when a manual review and background updates overlap.
@@ -248,15 +248,12 @@ func (svc *ConfigReconcileService) switchMode(mode, revision string) error {
 // of the applied snapshot. Scheduled restarts never enter this path.
 func (svc *ConfigReconcileService) Restart(core *SingboxService) (*model.ActionResponse, error) {
 	pending := svc.State()
-	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped || !core.IsRunning() ||
+	if pending.Status != "confirmation_required" || pending.Revision == "" || pending.Stopped ||
 		pending.ProxyMode != "" || pending.Changes == nil || !pending.Changes.restartOnly() {
 		return core.Restart()
 	}
 	svc.runMu.Lock()
 	defer svc.runMu.Unlock()
-	if !core.IsRunning() {
-		return core.Restart()
-	}
 	if current := svc.State(); current.Status != pending.Status || current.Revision != pending.Revision {
 		return nil, ErrStaleConfirmation
 	}
@@ -318,8 +315,16 @@ func (svc *ConfigReconcileService) resumeWaiting() bool {
 
 func (svc *ConfigReconcileService) execute(reason string, selected bool, revision string, intent reconcileIntent) (*model.ActionResponse, ConfigReconcileState, error) {
 	state := ConfigReconcileState{Status: "started", Selected: selected, intent: intent}
-	svc.publish(state, reason)
-	reply, err := svc.generator.publishChanges(selected, revision, &state)
+	started := false
+	reply, err := svc.generator.publishChanges(selected, revision, &state, func() {
+		started = true
+		svc.publish(state, reason)
+	})
+	if intent == reconcileRestart && !started && err != nil {
+		// The core stopped before we took the lifecycle lock. Keep the
+		// original review on disk and do not broadcast a spurious failure.
+		return nil, svc.State(), err
+	}
 	if errors.Is(err, errAlreadyApplied) {
 		err = nil
 	}

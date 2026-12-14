@@ -18,7 +18,8 @@ type fakeConfigGenerator struct {
 	applied       chan struct{}
 }
 
-func (fake *fakeConfigGenerator) publishChanges(_ bool, _ string, _ *ConfigReconcileState) (*model.ActionResponse, error) {
+func (fake *fakeConfigGenerator) publishChanges(_ bool, _ string, _ *ConfigReconcileState, onStart func()) (*model.ActionResponse, error) {
+	onStart()
 	fake.mu.Lock()
 	fake.generateCalls++
 	if fake.generateErr != nil || fake.result == nil || !fake.result.Valid {

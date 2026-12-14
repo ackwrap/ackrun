@@ -119,6 +119,13 @@ func TestLocalTrafficProtectionSurvivesCoreLifecycle(t *testing.T) {
 	if status := restarted.LocalTrafficProtection(); status.Status != "paused" || !status.Enabled || firewall.installed {
 		t.Fatalf("after explicit stop: %+v", status)
 	}
+	calls := len(firewall.calls)
+	if _, err := restarted.Restart(); !errors.Is(err, ErrCoreNotReady) {
+		t.Fatalf("restart after manual stop: %v", err)
+	}
+	if status := restarted.LocalTrafficProtection(); status.Status != "paused" || len(firewall.calls) != calls {
+		t.Fatalf("restart re-armed protection on a stopped core: %+v, %v", status, firewall.calls)
+	}
 	restarted.SetStartHooks(nil, func(context.Context) error {
 		return errors.New("synthetic startup synchronization failure")
 	})

@@ -708,6 +708,11 @@ func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error)
 	if err := svc.checkCoreStartPermissions(plan); err != nil {
 		return nil, err
 	}
+	// Preserve preflight errors, but never re-arm a paused firewall or
+	// install a transition guard for a stopped core. Caller holds lifecycleMu.
+	if !svc.IsRunning() {
+		return nil, ErrCoreNotReady
+	}
 	return svc.restartCoreLaunch(plan, reason, nil)
 }
 

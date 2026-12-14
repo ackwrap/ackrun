@@ -266,10 +266,26 @@ func TestManualRestartWhenCoreStoppedPreservesRestartReview(t *testing.T) {
 	if _, err := core.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Restart(core); err == nil || errors.Is(err, ErrStaleConfirmation) || errors.Is(err, ErrConfigConfirmation) {
+	intentPath := core.paths.ConfigReconcilePath()
+	before, err := os.ReadFile(intentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.SetBeforeStopHook(func() { t.Error("stopped core entered the restart path") })
+	if _, err := svc.Restart(core); !errors.Is(err, ErrCoreNotReady) {
 		t.Fatalf("restart after stop returned unexpected error: %v", err)
 	}
-	if got := svc.State(); got.Status != "confirmation_required" || got.Revision != review.Revision || got.Error != "" {
+	if got := svc.State(); got != review {
 		t.Fatalf("restart after stop corrupted pending review: %+v", got)
+	}
+	if after, err := os.ReadFile(intentPath); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("stopped restart changed the persisted review: %v", err)
+	}
+	core.SetBeforeStopHook(nil)
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restart(core); err != nil || svc.State().Status != "succeeded" {
+		t.Fatalf("restart review could not be retried: %v, %+v", err, svc.State())
 	}
 }

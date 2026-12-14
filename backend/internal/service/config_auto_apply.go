@@ -94,13 +94,19 @@ func (s *ConfigGeneratorService) approvalRevision(operation string, before, afte
 	return coreConfigDigest(data), nil
 }
 
-func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, state *ConfigReconcileState) (*model.ActionResponse, error) {
+func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, state *ConfigReconcileState, onStart func()) (*model.ActionResponse, error) {
 	core, ok := s.singbox.(*SingboxService)
 	if !ok || core == nil {
 		return nil, errors.New("core unavailable")
 	}
 	var initial *coreConfigSnapshot
 	reply, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
+		// reloadConfig holds lifecycleMu through publication. A manual restart
+		// must never become approval of a stopped configuration.
+		if state.intent == reconcileRestart && !core.IsRunning() {
+			return nil, ErrCoreNotReady
+		}
+		onStart()
 		before, recovery, err := s.approvalBaseline(core, selected)
 		if err != nil {
 			return nil, err
@@ -141,6 +147,19 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 		if !state.Stopped {
 			if err := core.planPublication(plan, before, &changes, state); err != nil {
 				return nil, err
+			}
+			// A WiFi requirement discovered at live-apply time is cached on
+			// the running instance. After a stop/start, honor the exact same
+			// restart review only if there is still no device change.
+			if revision != "" && changes == (DeviceConfigChanges{}) {
+				restartDigest, err := s.approvalRevision(operation+":restart", before, after, recovery)
+				if err != nil {
+					return nil, err
+				}
+				if revision == restartDigest {
+					changes.Restart = true
+					plan.publication.restart = true
+				}
 			}
 			if changes.Restart {
 				operation += ":restart"
