@@ -299,7 +299,12 @@ func (svc *ConfigReconcileService) execute(reason string, selected bool, revisio
 		if errors.Is(err, ErrStaleConfirmation) {
 			state.Error = "changed"
 		}
-		if errors.Is(err, errLiveDNSFlush) {
+		switch {
+		case errors.Is(err, errLiveDNSFlush) && errors.Is(err, errLiveExposureSync):
+			state.Error = "post_sync"
+		case errors.Is(err, errLiveExposureSync):
+			state.Error = "exposure_sync"
+		case errors.Is(err, errLiveDNSFlush):
 			state.Error = "dns_flush"
 		}
 		if errors.Is(err, ErrNoEnabledNodes) {

@@ -44,8 +44,10 @@ type embeddedRun struct {
 	dnsmasqTakeover bool
 	deviceDNSCIDRs  []string
 
-	pendingDNSFlush  bool       // lifecycleMu; retry only the dnsmasq cache flush
-	unconfirmedRules ruleTables // lifecycleMu; live tables may differ from config
+	wifiRestartDigest   string     // lifecycleMu; metadata discovered during staging
+	pendingExposureSync bool       // lifecycleMu; retry runtime binding after publication
+	pendingDNSFlush     bool       // lifecycleMu; retry only the dnsmasq cache flush
+	unconfirmedRules    ruleTables // lifecycleMu; live tables may differ from config
 }
 
 type embeddedOwnership struct {

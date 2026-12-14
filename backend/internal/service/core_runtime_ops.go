@@ -238,14 +238,14 @@ func normalizeCoreProbeParams(testURL string, timeout time.Duration) (string, ti
 	return trimmed, timeout
 }
 
-func (core *embeddedLibraryInstance) lookupProbeOutbound(tag string) (adapter.Outbound, bool) {
+func (core *embeddedLibraryInstance) lookupProbeOutbound(manager adapter.OutboundManager, tag string) (adapter.Outbound, bool) {
 	if tag == "GLOBAL" {
-		if def := core.Outbound().Default(); def != nil {
+		if def := manager.Default(); def != nil {
 			return def, true
 		}
 		return nil, false
 	}
-	if outbound, ok := core.Outbound().Outbound(tag); ok {
+	if outbound, ok := manager.Outbound(tag); ok {
 		return outbound, true
 	}
 	if endpoints := core.Endpoint(); endpoints != nil {
@@ -257,8 +257,9 @@ func (core *embeddedLibraryInstance) lookupProbeOutbound(tag string) (adapter.Ou
 }
 
 func (core *embeddedLibraryInstance) probeProxyDelay(parent context.Context, tag, testURL string, timeout time.Duration) (int, error) {
-	manager := core.Outbound()
-	outbound, ok := core.lookupProbeOutbound(tag)
+	manager, release, commit := core.PinProbeOutbounds()
+	defer release()
+	outbound, ok := core.lookupProbeOutbound(manager, tag)
 	if !ok {
 		return 0, ErrCoreOutboundNotFound
 	}
@@ -279,7 +280,11 @@ func (core *embeddedLibraryInstance) probeProxyDelay(parent context.Context, tag
 		return 0, parent.Err()
 	}
 	timedOut := ctx.Err() != nil
-	recordCoreProbe(manager, singservice.PtrFromContext[urltest.HistoryStorage](core.ctx), outbound, delay, err)
+	if !commit(func() {
+		recordCoreProbe(manager, singservice.PtrFromContext[urltest.HistoryStorage](core.ctx), outbound, delay, err)
+	}) {
+		return 0, ErrCoreNotReady
+	}
 	if timedOut {
 		return 0, errors.New("Core protocol speed measurement timeout")
 	}
@@ -293,7 +298,8 @@ func (core *embeddedLibraryInstance) probeProxyDelay(parent context.Context, tag
 }
 
 func (core *embeddedLibraryInstance) probeGroupDelay(parent context.Context, groupTag, testURL string, timeout time.Duration) (map[string]int, error) {
-	manager := core.Outbound()
+	manager, release, commit := core.PinProbeOutbounds()
+	defer release()
 	history := singservice.PtrFromContext[urltest.HistoryStorage](core.ctx)
 	var memberTags []string
 	if groupTag == "GLOBAL" {
@@ -344,7 +350,7 @@ func (core *embeddedLibraryInstance) probeGroupDelay(parent context.Context, gro
 	targets := make([]probeTarget, 0, len(memberTags))
 	seenRealTags := make(map[string]struct{}, len(memberTags))
 	for _, memberTag := range memberTags {
-		member, ok := core.lookupProbeOutbound(memberTag)
+		member, ok := core.lookupProbeOutbound(manager, memberTag)
 		if !ok {
 			continue
 		}
@@ -381,16 +387,13 @@ func (core *embeddedLibraryInstance) probeGroupDelay(parent context.Context, gro
 					if core.ctx.Err() != nil || parent.Err() != nil {
 						continue
 					}
-					if history != nil {
-						if err != nil {
-							history.DeleteURLTestHistory(target.realTag)
-						} else if delay > 0 {
-							history.StoreURLTestHistory(target.realTag, &adapter.URLTestHistory{Time: time.Now(), Delay: delay})
-						}
-					}
-					if err == nil && delay > 0 {
+					if err != nil || delay > 0 {
 						mu.Lock()
-						resultsByReal[target.realTag] = int(delay)
+						if err != nil {
+							resultsByReal[target.realTag] = 0
+						} else {
+							resultsByReal[target.realTag] = int(delay)
+						}
 						mu.Unlock()
 					}
 				}
@@ -400,7 +403,10 @@ func (core *embeddedLibraryInstance) probeGroupDelay(parent context.Context, gro
 			if ctx.Err() != nil {
 				break
 			}
-			jobs <- target
+			select {
+			case jobs <- target:
+			case <-ctx.Done():
+			}
 		}
 		close(jobs)
 		wg.Wait()
@@ -413,17 +419,30 @@ func (core *embeddedLibraryInstance) probeGroupDelay(parent context.Context, gro
 		return nil, parent.Err()
 	}
 
-	for _, candidate := range manager.Outbounds() {
-		if test, ok := candidate.(adapter.URLTestGroup); ok {
-			for realTag := range seenRealTags {
-				if coreGroupContains(manager, test, realTag, map[string]bool{test.Tag(): true}) {
-					test.PerformUpdateCheck()
-					break
+	if !commit(func() {
+		if history != nil {
+			for tag, delay := range resultsByReal {
+				if delay == 0 {
+					history.DeleteURLTestHistory(tag)
+				} else {
+					history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: time.Now(), Delay: uint16(delay)})
 				}
 			}
 		}
-	}
+		for _, candidate := range manager.Outbounds() {
+			if test, ok := candidate.(adapter.URLTestGroup); ok {
+				for realTag := range seenRealTags {
+					if coreGroupContains(manager, test, realTag, map[string]bool{test.Tag(): true}) {
+						test.PerformUpdateCheck()
+						break
+					}
+				}
+			}
+		}
 
+	}) {
+		return nil, ErrCoreNotReady
+	}
 	delays := make(map[string]int, len(memberRealTags))
 	for _, memberTag := range memberTags {
 		realTag, ok := memberRealTags[memberTag]

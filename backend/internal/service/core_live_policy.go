@@ -3,23 +3,26 @@ package service
 import (
 	"bytes"
 	"context"
-
 	"errors"
 	"net/netip"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 	"github.com/ackwrap/ackrun/internal/model"
+	box "github.com/sagernet/sing-box"
 )
 
+var errLiveExposureSync = errors.New("policy applied but node exposure synchronization failed")
 var errLiveDNSFlush = errors.New("policy applied but dnsmasq cache flush failed")
 
 type policyPublication struct {
-	state   *ConfigReconcileState
-	restart bool
-	revoke  func(netip.Addr, string) bool
+	reviewRestart func() error
+	state         *ConfigReconcileState
+	restart       bool
+	revoke        func(netip.Addr, string) bool
 }
 
 type embeddedPolicyReloader interface {
@@ -44,7 +47,15 @@ func policyEnvelope(data []byte) (map[string]any, error) {
 	}
 	route, _ := doc["route"].(map[string]any)
 	dns, _ := doc["dns"].(map[string]any)
-	deps := ruleDependencies(route["rules"], dns["rules"])
+	deps := ruleDependencies(route["rules"], dns["rules"], route["rule_set"])
+	// TUN retains concrete RuleSet pointers and subscriptions until it stops.
+	inbounds, _ := doc["inbounds"].([]any)
+	for _, raw := range inbounds {
+		in, _ := raw.(map[string]any)
+		if in["type"] == "tun" && (len(dnsRuleStringConditions(in, "route_address_set")) != 0 || len(dnsRuleStringConditions(in, "route_exclude_address_set")) != 0) {
+			return nil, nil
+		}
+	}
 	for k := range deps {
 		if k != "wifi" && !strings.HasPrefix(k, "clash_mode:") {
 			delete(deps, k)
@@ -59,9 +70,12 @@ func policyEnvelope(data []byte) (map[string]any, error) {
 	}
 	servers, _ := dns["servers"].([]any)
 	var pools []any
-	for _, raw := range servers {
+	for i, raw := range servers {
 		server, _ := raw.(map[string]any)
 		if server["type"] == "fakeip" {
+			if tag, _ := server["tag"].(string); tag == "" {
+				server["tag"] = strconv.Itoa(i)
+			}
 			pools = append(pools, raw)
 		}
 	}
@@ -83,6 +97,10 @@ func policyEnvelope(data []byte) (map[string]any, error) {
 }
 
 func samePolicyEnvelope(previous, next []byte) (bool, error) {
+	return compatiblePolicy(previous, next, false)
+}
+
+func compatiblePolicy(previous, next []byte, wifiReady bool) (bool, error) {
 	a, err := policyEnvelope(previous)
 	if err != nil {
 		return false, err
@@ -91,6 +109,16 @@ func samePolicyEnvelope(previous, next []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if a == nil || b == nil {
+		return false, nil
+	}
+	oldDeps := a["dependencies"].(map[string]bool)
+	nextDeps := b["dependencies"].(map[string]bool)
+	if nextDeps["wifi"] && !oldDeps["wifi"] && !wifiReady {
+		return false, nil
+	}
+	delete(oldDeps, "wifi")
+	delete(nextDeps, "wifi")
 	return reflect.DeepEqual(a, b), nil
 }
 
@@ -122,11 +150,13 @@ func (svc *SingboxService) planPublication(plan *coreLaunchConfig, before *coreC
 	_, supported := run.instance.(embeddedPolicyReloader)
 	restart := plan.switchProtection || before == nil || !sameCoreRevision(run.snapshot, before) || diff.Added != 0 || diff.Removed != 0 || diff.Unmanaged || diff.Recovery || diff.Protection
 	if !restart && (!bytes.Equal(run.config, plan.runtimeData) || run.unconfirmedRules.any()) {
-		compatible, err := samePolicyEnvelope(run.config, plan.runtimeData)
+		core, _ := run.instance.(*embeddedLibraryInstance)
+		wifiReady := core != nil && core.Network().NeedWIFIState()
+		compatible, err := compatiblePolicy(run.config, plan.runtimeData, wifiReady)
 		if err != nil {
 			return err
 		}
-		restart = !supported || !compatible
+		restart = !supported || !compatible || (run.wifiRestartDigest != "" && run.wifiRestartDigest == coreConfigDigest(plan.runtimeData))
 		// macOS installs a system resolver only for a non-local upstream.
 		// With PF enabled it also pins the allowed upstream addresses.
 		if !restart && runtime.GOOS == "darwin" && run.tun {
@@ -231,6 +261,12 @@ func (svc *SingboxService) publishLivePolicy(plan *coreLaunchConfig) (*model.Act
 		return nil, errCoreRuntimeUnavailable
 	}
 	if err != nil {
+		if errors.Is(err, box.ErrPolicyRequiresWiFi) && plan.publication.reviewRestart != nil {
+			// Remote/binary rule set metadata is available only after staging.
+			run.wifiRestartDigest = coreConfigDigest(plan.runtimeData)
+			logging.Info("core.hot_reload", "Rule set requires WiFi monitoring; requesting restart review")
+			return nil, plan.publication.reviewRestart()
+		}
 		logging.Error("core.hot_reload", "Live policy publication failed; keeping the running policy")
 		return nil, err
 	}
@@ -239,17 +275,32 @@ func (svc *SingboxService) publishLivePolicy(plan *coreLaunchConfig) (*model.Act
 	run.config = plan.runtimeData
 	run.snapshot = plan.snapshot
 	run.unconfirmedRules = ruleTables{}
+	run.wifiRestartDigest = ""
+	syncExposures := svc.afterStart
 	svc.rememberRunningNetwork(plan.network)
 	svc.mu.Unlock()
 	svc.networkLifecycleMu.Unlock()
+	// Publication is committed. Retry failed follow-up work independently,
+	// without applying the policy or revoking existing sessions twice.
+	retrying := run.pendingDNSFlush || run.pendingExposureSync
 	if run.dnsmasqTakeover && (applied == "hot" || run.pendingDNSFlush) {
-		// The core has already committed. Only retry the outer resolver cache
-		// on the next reconciliation, without publishing the old policy again.
-		run.pendingDNSFlush = true
-		if err := flushSystemDNS(); err != nil {
-			return nil, errLiveDNSFlush
+		run.pendingDNSFlush = flushSystemDNS() != nil
+		if run.pendingDNSFlush {
+			err = errLiveDNSFlush
 		}
-		run.pendingDNSFlush = false
+	}
+	if syncExposures != nil && (applied == "hot" || run.pendingExposureSync) {
+		ctx, cancel := context.WithTimeout(context.Background(), coreStartupReadinessTimeout)
+		run.pendingExposureSync = syncExposures(ctx) != nil
+		cancel()
+		if run.pendingExposureSync {
+			err = errors.Join(err, errLiveExposureSync)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if retrying {
 		applied = "hot"
 	}
 	plan.publication.state.Applied = applied

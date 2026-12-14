@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -155,32 +157,12 @@ func (s *ProxyCollectionService) Test(id int) (*model.CollectionTestResponse, er
 	}
 
 	logging.Info("proxy_collection.test", "Commencing strategic group health checkup =%d nodes=%d", id, len(nodes))
-	results := make([]model.CollectionTestNodeResult, 0, len(nodes))
 	testedAt := time.Now().UnixMilli()
-	nodeTags := buildNodeOutboundTags(nodes)
-	jobs := make(chan model.Node)
-	resultCh := make(chan model.CollectionTestNodeResult, len(nodes))
-	workerCount := min(len(nodes), 8)
-	var workers sync.WaitGroup
-	for range workerCount {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for node := range jobs {
-				resultCh <- s.testNode(node.UID, nodeTags[node.UID], settings.TestURL)
-			}
-		}()
+	results, err := s.measureNodes(nodes, settings.TestURL)
+	if err != nil {
+		return nil, err
 	}
-	go func() {
-		for _, node := range nodes {
-			jobs <- node
-		}
-		close(jobs)
-		workers.Wait()
-		close(resultCh)
-	}()
-	for result := range resultCh {
-		results = append(results, result)
+	for _, result := range results {
 		if err := s.store.UpdateNodeHealthCheck(result.UID, result.LatencyMS, result.Success, testedAt); err != nil {
 			logging.Error("proxy_collection.test", "Failed to save health checkup uid =%s: %v", result.UID, err)
 		}
@@ -249,10 +231,59 @@ func (s *ProxyCollectionService) collectionNodes(collection *model.ProxyCollecti
 	return nodes, nil
 }
 
-func (s *ProxyCollectionService) testNode(uid, outboundTag, testURL string) model.CollectionTestNodeResult {
-	delay, err := s.probeDelay.test(outboundTag, testURL)
-	if err != nil {
-		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}
+// Stop scheduling as soon as the core invalidates the batch. Wait for
+// in-flight probes to release their policy pins before accepting a retry.
+func (s *ProxyCollectionService) measureNodes(nodes []model.Node, testURL string) ([]model.CollectionTestNodeResult, error) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	results := make([]model.CollectionTestNodeResult, len(nodes))
+	tags := buildNodeOutboundTags(nodes)
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for range min(len(nodes), 8) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				uid := nodes[i].UID
+				result, err := s.testNode(ctx, uid, tags[uid], testURL)
+				if err != nil {
+					cancel(err)
+					return
+				}
+				results[i] = result
+			}
+		}()
 	}
-	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: delay}
+dispatch:
+	for i := range nodes {
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+			break dispatch
+		}
+	}
+	close(jobs)
+	workers.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *ProxyCollectionService) testNode(ctx context.Context, uid, outboundTag, testURL string) (model.CollectionTestNodeResult, error) {
+	if s.probeDelay == nil {
+		return model.CollectionTestNodeResult{}, errCoreRuntimeUnavailable
+	}
+	delay, err := s.probeDelay(ctx, outboundTag, testURL, coreProbeTimeout)
+	if err != nil {
+		if errors.Is(err, ErrCoreNotReady) {
+			return model.CollectionTestNodeResult{}, err
+		}
+		return model.CollectionTestNodeResult{UID: uid, Error: err.Error()}, nil
+	}
+	return model.CollectionTestNodeResult{UID: uid, Success: true, LatencyMS: delay}, nil
 }

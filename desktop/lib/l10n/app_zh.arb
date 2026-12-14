@@ -2402,6 +2402,8 @@
   "quickRuleProxyDraft": "代理规则将保存为停用草稿，请到分流规则绑定策略后启用。",
   "quickRuleProxySaved": "已保存代理规则草稿，请到分流规则绑定策略后启用。",
   "configPending": "配置变更待确认，尚未应用",
+  "configPostSyncFailed": "配置已生效，dnsmasq 缓存清理和节点暴露同步均失败，请重试",
+  "configExposureSyncFailed": "配置已生效，节点暴露同步失败，请重试",
   "configDNSFlushFailed": "配置已生效，dnsmasq 缓存清理失败，请重试",
   "configHotApplied": "配置已生效，核心未重启",
   "configRestartApplied": "配置已生效，核心已重启",

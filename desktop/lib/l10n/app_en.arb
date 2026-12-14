@@ -3907,6 +3907,8 @@
   "quickRuleProxyDraft": "Proxy rules are saved disabled. Bind a policy in Routing Rules before enabling.",
   "quickRuleProxySaved": "Proxy draft saved. Bind a policy in Routing Rules before enabling.",
   "configPending": "Configuration changes awaiting approval",
+  "configPostSyncFailed": "Configuration applied. Retry clearing the dnsmasq cache and syncing node exposures.",
+  "configExposureSyncFailed": "Configuration applied. Retry syncing node exposures.",
   "configDNSFlushFailed": "Configuration applied. Retry clearing the dnsmasq cache.",
   "configHotApplied": "Configuration applied without restarting the core",
   "configRestartApplied": "Configuration applied and core restarted",

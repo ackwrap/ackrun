@@ -605,6 +605,12 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
       if (review['status'] == 'confirmation_required') {
         final diff = review['changes'];
         if (diff is! Map || review['revision'] is! String) return;
+        final hasDeviceCounts = const [
+          'added',
+          'removed',
+          'exits',
+          'allow_lists',
+        ].any((key) => (diff[key] ?? 0) != 0);
         final message = [
           if (review['proxy_mode'] case final String mode)
             '${strings.proxyMode} · ${switch (mode) {
@@ -626,13 +632,15 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
           if (diff['replacement'] == true) strings.configReplacementReview,
           if (diff['unmanaged'] == true) strings.configReplaceUnmanaged,
           if (diff['protection'] == true) strings.configProtectionPool,
-          strings.configReviewCounts(
-            '${diff['added'] ?? 0}',
-            '${diff['removed'] ?? 0}',
-            '${diff['exits'] ?? 0}',
-            '${diff['allow_lists'] ?? 0}',
-          ),
-          strings.configReviewHint,
+          if (hasDeviceCounts)
+            strings.configReviewCounts(
+              '${diff['added'] ?? 0}',
+              '${diff['removed'] ?? 0}',
+              '${diff['exits'] ?? 0}',
+              '${diff['allow_lists'] ?? 0}',
+            ),
+          if (hasDeviceCounts || diff['restart'] != true)
+            strings.configReviewHint,
         ].join('\n');
         final ok = await showDialog<bool>(
           context: context,
@@ -835,6 +843,10 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
                             child: AckwrapNotice(
                               message: review['error'] == 'dns_flush'
                                   ? strings.configDNSFlushFailed
+                                  : review['error'] == 'post_sync'
+                                  ? strings.configPostSyncFailed
+                                  : review['error'] == 'exposure_sync'
+                                  ? strings.configExposureSyncFailed
                                   : review['error'] == 'missing_nodes'
                                   ? strings.enableNodeFirst
                                   : review['status'] == 'failed'

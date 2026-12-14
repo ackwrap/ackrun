@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ackwrap/ackrun/internal/model"
+	box "github.com/sagernet/sing-box"
 )
 
 type autoPolicyFixture struct{ embeddedInstanceFixture }
@@ -137,5 +138,50 @@ func TestRestoreParkedReviewAtPublicationBoundary(t *testing.T) {
 				t.Fatal("lost queued intent")
 			}
 		}
+	}
+}
+
+type wifiPolicyFixture struct{ embeddedInstanceFixture }
+
+func (wifiPolicyFixture) replacePolicy([]byte, func() error, func(netip.Addr, string) bool) error {
+	return box.ErrPolicyRequiresWiFi
+}
+func TestLivePolicyDiscoveredWiFiRequiresRestartApproval(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return wifiPolicyFixture{}, nil }})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(core.paths.ConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	svc.reconcile("bootstrap")
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	before := core.embeddedRun
+	routes := NewRouteRuleService(db, core.paths, nil)
+	if _, err := routes.Create(&model.RouteRuleRequest{Name: "fixture", Enabled: true, RuleType: "domain_suffix", Values: []string{"wifi.invalid"}, Outbound: "block"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("rules")
+	review := svc.State()
+	if review.Status != "confirmation_required" || review.Changes == nil || !review.Changes.Restart || review.Revision == "" || core.embeddedRun != before || before.wifiRestartDigest == "" {
+		t.Fatalf("restart not reviewed: %+v", review)
+	}
+	if state, err := svc.Resolve(review.Revision); err != nil || state.Applied != "restart" || before == core.embeddedRun {
+		t.Fatalf("approved restart: %+v %v", state, err)
 	}
 }

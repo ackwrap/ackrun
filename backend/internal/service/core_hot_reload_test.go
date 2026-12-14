@@ -374,10 +374,20 @@ func TestEmbeddedReloadConfigHotReloadsRouteAndDNSRulesWithoutDroppingConnection
 	if err := controller.UpsertMixedNodeExposure(t.Context(), "1", listen, nil, "new-exit"); err != nil {
 		t.Fatalf("new outbound unavailable to runtime: %v", err)
 	}
+	inbounds := instance.Inbound().Inbounds()
+	svc.SetStartHooks(nil, func(ctx context.Context) error {
+		return controller.UpsertMixedNodeExposure(ctx, "1", listen, nil, "renamed-exit")
+	})
+	publishTestPolicy(t, svc, []byte(strings.ReplaceAll(managed, "new-exit", "renamed-exit")), nil)
+	after := instance.Inbound().Inbounds()
+	if len(after) != len(inbounds) || len(after) == 0 || after[len(after)-1] != inbounds[len(inbounds)-1] {
+		t.Fatal("renaming the target replaced the listener")
+	}
+	svc.SetStartHooks(nil, nil)
 	if err := controller.DeleteNodeExposure(t.Context(), "1"); err != nil {
 		t.Fatal(err)
 	}
-	if instance.Outbound().Default().Tag() != "new-exit" {
+	if instance.Outbound().Default().Tag() != "renamed-exit" {
 		t.Fatal("old default outbound")
 	}
 	addrs, err = dnsRouter.Lookup(context.Background(), "hot.test.invalid", adapter.DNSQueryOptions{})

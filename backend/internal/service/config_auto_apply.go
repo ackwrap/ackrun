@@ -144,6 +144,17 @@ func (s *ConfigGeneratorService) publishChanges(selected bool, revision string, 
 			}
 			if changes.Restart {
 				operation += ":restart"
+			} else {
+				plan.publication.reviewRestart = func() error {
+					digest, err := s.approvalRevision(operation+":restart", before, after, recovery)
+					if err != nil {
+						return err
+					}
+					changes.Restart = true
+					state.Revision = digest
+					state.Changes = &changes
+					return ErrConfigConfirmation
+				}
 			}
 		}
 		digest, err := s.approvalRevision(operation, before, after, recovery)

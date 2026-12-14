@@ -151,7 +151,7 @@ func New(options Options) (*Application, error) {
 	nodeSvc.SetCoreExitIPProbe(singboxSvc.ProbeNodeExitIP)
 	settingsSvc.SetGeoSourcePreparer(routeRuleSvc)
 	proxyCollectionSvc := service.NewProxyCollectionService(db, realtimeSvc)
-	proxyCollectionSvc.SetCoreDelayProbe(singboxSvc.ProbeOutboundDelay)
+	proxyCollectionSvc.SetCoreDelayProbe(singboxSvc.ProbeProxyDelay)
 	routeRuleSvc.SetProxyCollectionService(proxyCollectionSvc)
 	configGenSvc := service.NewConfigGeneratorService(db, options.Paths, singboxSvc)
 	configGenSvc.SetRuntimeAPISecret(coreAPIToken)

@@ -1,10 +1,14 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/model"
 	"github.com/ackwrap/ackrun/internal/store"
@@ -28,7 +32,7 @@ func TestCollectionHealthCheckUsesCoreProbeAndPersistsResult(t *testing.T) {
 	}
 
 	svc := NewProxyCollectionService(db, nil)
-	svc.SetCoreDelayProbe(func(tag, testURL string) (int, error) {
+	svc.SetCoreDelayProbe(func(_ context.Context, tag, testURL string, _ time.Duration) (int, error) {
 		if tag != "Node-1-node-1" || testURL != "http://connectivity.example/generate_204" {
 			t.Errorf("unexpected probe: tag %q, URL %q", tag, testURL)
 		}
@@ -56,6 +60,14 @@ func TestCollectionHealthCheckUsesCoreProbeAndPersistsResult(t *testing.T) {
 	if !nodes[0].TestSuccess || nodes[0].TestLatencyMS != 123 || nodes[0].LastTestAt == 0 {
 		t.Fatalf("health result not persisted: %+v", nodes[0])
 	}
+	svc.SetCoreDelayProbe(func(context.Context, string, string, time.Duration) (int, error) { return 0, ErrCoreNotReady })
+	if _, err := svc.Test(collection.ID); !errors.Is(err, ErrCoreNotReady) {
+		t.Fatalf("obsolete probe returned %v", err)
+	}
+	after, err := db.ListNodesByUIDs([]string{"node-1"})
+	if err != nil || len(after) != 1 || !after[0].TestSuccess || after[0].TestLatencyMS != 123 {
+		t.Fatal("obsolete probe changed stored health")
+	}
 }
 
 func TestCollectionHealthSettingsValidation(t *testing.T) {
@@ -80,20 +92,20 @@ func TestCollectionHealthSettingsValidation(t *testing.T) {
 }
 
 func TestCollectionHealthCheckReportsCoreFailure(t *testing.T) {
-	svc := &ProxyCollectionService{probeDelay: func(string, string) (int, error) {
+	svc := &ProxyCollectionService{probeDelay: func(context.Context, string, string, time.Duration) (int, error) {
 		return 0, errors.New("composite latency test failed")
 	}}
-	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
+	result, _ := svc.testNode(t.Context(), "node-1", "Node-1-node-1", "https://example.com")
 	if result.Success || !strings.Contains(result.Error, "composite latency test failed") {
 		t.Fatalf("unexpected failure result: %+v", result)
 	}
 }
 
 func TestCollectionHealthCheckExplainsMissingActiveOutbound(t *testing.T) {
-	svc := &ProxyCollectionService{probeDelay: func(string, string) (int, error) {
+	svc := &ProxyCollectionService{probeDelay: func(context.Context, string, string, time.Duration) (int, error) {
 		return 0, ErrCoreOutboundNotFound
 	}}
-	result := svc.testNode("node-1", "Node-1-node-1", "https://example.com")
+	result, _ := svc.testNode(t.Context(), "node-1", "Node-1-node-1", "https://example.com")
 	if result.Success || !strings.Contains(result.Error, "not loaded in the running configuration") {
 		t.Fatalf("unexpected missing outbound result: %+v", result)
 	}
@@ -185,4 +197,40 @@ func createHealthTestProxyRule(t *testing.T, db *store.Store, name string) int64
 		t.Fatal(err)
 	}
 	return rule.ID
+}
+
+func TestCollectionHealthCancelsInFlightOnPolicyChange(t *testing.T) {
+	var started, finished atomic.Int32
+	workersReady := make(chan struct{})
+	svc := &ProxyCollectionService{}
+	svc.SetCoreDelayProbe(func(ctx context.Context, _, _ string, _ time.Duration) (int, error) {
+		id := started.Add(1)
+		defer finished.Add(1)
+		if id == 8 {
+			close(workersReady)
+		}
+		if id == 1 {
+			select {
+			case <-workersReady:
+			case <-time.After(3 * time.Second):
+				t.Error("workers not started")
+			}
+			return 0, ErrCoreNotReady
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(3 * time.Second):
+			t.Error("in-flight probe not cancelled")
+			return 0, ErrCoreNotReady
+		}
+	})
+	nodes := make([]model.Node, 24)
+	for i := range nodes {
+		nodes[i].UID = fmt.Sprint(i)
+	}
+	results, err := svc.measureNodes(nodes, "https://test.invalid")
+	if !errors.Is(err, ErrCoreNotReady) || results != nil || started.Load() != 8 || finished.Load() != 8 {
+		t.Fatalf("started=%d finished=%d error=%v", started.Load(), finished.Load(), err)
+	}
 }

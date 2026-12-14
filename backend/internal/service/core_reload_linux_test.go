@@ -205,6 +205,7 @@ func TestLivePolicyDNSMasqCacheRetry(t *testing.T) {
 	if err = os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	retryState := &ConfigReconcileState{}
 	attempt := func() error {
 		_, err := core.reloadConfig(func() (*coreLaunchConfig, error) {
 			plan, err := core.checkCoreLaunch(&coreConfigSnapshot{Data: []byte(data), BaseDigest: run.snapshot.BaseDigest})
@@ -212,7 +213,7 @@ func TestLivePolicyDNSMasqCacheRetry(t *testing.T) {
 				return nil, err
 			}
 			var diff DeviceConfigChanges
-			if err = core.planPublication(plan, run.snapshot, &diff, &ConfigReconcileState{}); err != nil {
+			if err = core.planPublication(plan, run.snapshot, &diff, retryState); err != nil {
 				return nil, err
 			}
 			if diff.Restart {
@@ -232,7 +233,7 @@ func TestLivePolicyDNSMasqCacheRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent, err := os.ReadFile(signals)
-	if err != nil || strings.Count(string(sent), "\n") != 1 || core.embeddedRun != run || fake.restartCalls != 1 || fake.usedDeltaDir || run.pendingDNSFlush || len(live.revocations) != 1 {
+	if err != nil || strings.Count(string(sent), "\n") != 1 || core.embeddedRun != run || fake.restartCalls != 1 || fake.usedDeltaDir || retryState.Applied != "hot" || run.pendingDNSFlush || len(live.revocations) != 1 {
 		t.Fatal("retry replaced policy or rewrote dnsmasq instead of flushing cache")
 	}
 }

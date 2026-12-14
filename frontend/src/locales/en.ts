@@ -1,4 +1,8 @@
 const english: Record<string, string> = {
+  "配置已生效，dnsmasq 缓存清理和节点暴露同步均失败，请重试":
+    "Configuration applied. Retry clearing the dnsmasq cache and syncing node exposures.",
+  "配置已生效，节点暴露同步失败，请重试":
+    "Configuration applied. Retry syncing node exposures.",
   "配置已生效，dnsmasq 缓存清理失败，请重试":
     "Configuration applied. Retry clearing the dnsmasq cache.",
   "配置已生效，核心未重启": "Configuration applied without restarting the core",

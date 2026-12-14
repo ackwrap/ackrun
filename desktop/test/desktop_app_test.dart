@@ -23,6 +23,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Restart-only review omits unrelated device counts', (
+    tester,
+  ) async {
+    final api = _ReviewApi()
+      ..remote = {
+        'status': 'confirmation_required',
+        'revision': 'restart',
+        'changes': {'restart': true, 'added': 0, 'removed': 0},
+      };
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看变更'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('现有连接会中断'), findsOneWidget);
+    expect(find.textContaining('设备来源新增'), findsNothing);
+    expect(find.textContaining('移除的来源'), findsNothing);
+  });
+
   testWidgets(
     'HTTP fallback finds pending review and refreshes on a stale approval',
     (tester) async {

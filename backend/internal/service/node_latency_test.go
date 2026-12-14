@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestURLTestNodeUsesCoreProbe(t *testing.T) {
 		}
 		return 42, nil
 	}}
-	result := svc.urlTestNode(node, tag)
+	result, _ := svc.urlTestNode(node, tag)
 	if !result.Success || result.LatencyMS != 42 || result.Error != "" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -43,7 +44,7 @@ func TestURLTestNodeReportsMissingActiveOutbound(t *testing.T) {
 	svc := &NodeService{probeDelay: func(string, string) (int, error) {
 		return 0, ErrCoreOutboundNotFound
 	}}
-	result := svc.urlTestNode(node, "udp-test")
+	result, _ := svc.urlTestNode(node, "udp-test")
 	if result.Success || !strings.Contains(result.Error, "not loaded in the running configuration") {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -108,5 +109,50 @@ func TestElapsedLatencyMilliseconds(t *testing.T) {
 				t.Fatalf("elapsedLatencyMilliseconds(%s) = %d, want %d", test.elapsed, got, test.want)
 			}
 		})
+	}
+}
+
+func TestTCPingInterruptedBatchKeepsPreviousResults(t *testing.T) {
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sub, err := db.CreateSubscription(&model.SubscriptionRequest{Name: "fixture", URL: "https://test.invalid/sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.UpsertSubscriptionNodes(sub.ID, []model.ParsedNode{
+		{Name: "one", UID: "one", Type: "tuic", Server: "127.0.0.1", ServerPort: 9001, RawJSON: `{}`},
+		{Name: "two", UID: "two", Type: "tuic", Server: "127.0.0.1", ServerPort: 9002, RawJSON: `{}`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"one", "two"}
+	for _, id := range ids {
+		if err = db.UpdateNodeTCPing(id, 33, "available"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewNodeService(db)
+	count := 0
+	svc.SetCoreDelayProbe(func(string, string) (int, error) {
+		count++
+		if count == 1 {
+			return 99, nil
+		}
+		return 0, ErrCoreNotReady
+	})
+	if _, err := svc.TCPing(ids); !errors.Is(err, ErrCoreNotReady) || count != 2 {
+		t.Fatalf("interrupted batch: %v", err)
+	}
+	nodes, err := db.ListNodesByUIDs(ids)
+	if err != nil || len(nodes) != 2 {
+		t.Fatal("missing nodes")
+	}
+	for _, node := range nodes {
+		if node.LatencyMS != 33 || node.Status != "available" {
+			t.Fatal("partial result saved")
+		}
 	}
 }

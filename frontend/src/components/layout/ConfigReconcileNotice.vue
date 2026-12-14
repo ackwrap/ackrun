@@ -155,11 +155,17 @@ async function resolve(revision = "") {
           ? state?.changes?.restart
             ? translate("配置需重启核心，等待确认")
             : translate("配置变更待确认，尚未应用")
-          : state?.error === "dns_flush"
-            ? translate("配置已生效，dnsmasq 缓存清理失败，请重试")
-            : state?.error === "missing_nodes"
-              ? translate("缺少可用节点，请添加或启用节点后重试")
-              : translate("配置未能自动应用，请检查规则、节点和 DNS")
+          : state?.error === "post_sync"
+            ? translate(
+                "配置已生效，dnsmasq 缓存清理和节点暴露同步均失败，请重试",
+              )
+            : state?.error === "exposure_sync"
+              ? translate("配置已生效，节点暴露同步失败，请重试")
+              : state?.error === "dns_flush"
+                ? translate("配置已生效，dnsmasq 缓存清理失败，请重试")
+                : state?.error === "missing_nodes"
+                  ? translate("缺少可用节点，请添加或启用节点后重试")
+                  : translate("配置未能自动应用，请检查规则、节点和 DNS")
     }}</span>
     <button
       type="button"
