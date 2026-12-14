@@ -85,8 +85,8 @@ func (svc *SingboxService) readStoredAckTierPreferences() (acktier.Preferences, 
 }
 
 func (svc *SingboxService) SaveAckTierPreferences(ctx context.Context, preferences acktier.Preferences, updateUDP, updateHostname bool) (acktier.Preferences, error) {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	current, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return current, err
@@ -117,8 +117,8 @@ func (svc *SingboxService) SaveAckTierPreferences(ctx context.Context, preferenc
 }
 
 func (svc *SingboxService) SaveAckTierTransportListeners(listeners client.TransportListeners) error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	preferences, err := svc.readStoredAckTierPreferences()
 	if err != nil {
 		return err
@@ -132,8 +132,8 @@ func (svc *SingboxService) SaveAckTierTransportListeners(listeners client.Transp
 }
 
 func (svc *SingboxService) SaveAckTierOwnerTrust(content string) error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.AckTierStatus().Status == "unsupported" {
 		return acktier.ErrUnsupported
 	}
@@ -175,8 +175,8 @@ func (svc *SingboxService) DeleteAckTierEnrollment() error {
 }
 
 func (svc *SingboxService) deleteAckTierEnrollment(resetSigner func(string) error) error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	if svc.AckTierStatus().Status == "unsupported" {
 		return acktier.ErrUnsupported
 	}

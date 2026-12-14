@@ -121,7 +121,7 @@ func (m *Manager) Start(ctx context.Context, cfg Config) (Status, error) {
 	return m.statusLocked(), nil
 }
 
-// The service holds lifecycleMu until the admin operation finishes.
+// The service holds its AckTier lock until the admin operation finishes.
 func (m *Manager) P2PAdmin() (*client.Node, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

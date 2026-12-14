@@ -242,6 +242,7 @@ class _AckwrapDesktopAppState extends State<AckwrapDesktopApp>
     },
     home: AckwrapWorkspace(
       session: _session,
+      windowPaintsBackdrop: _customCaption,
       probe: widget.probe,
       languagePreference: widget.languagePreference,
       simplifiedMotion: _simplifiedMotion,
@@ -323,6 +324,7 @@ class AckwrapWorkspace extends StatefulWidget {
     required this.session,
     required this.changeTheme,
     required this.appearance,
+    this.windowPaintsBackdrop = false,
     this.simplifiedMotion = false,
     this.onSimplifiedMotionChanged,
     this.probe,
@@ -335,6 +337,7 @@ class AckwrapWorkspace extends StatefulWidget {
   final DashboardProbe? probe;
   final DesktopLanguagePreference? languagePreference;
   final AckwrapAppearance appearance;
+  final bool windowPaintsBackdrop;
   final ValueChanged<AckwrapAppearance> changeTheme;
   final bool simplifiedMotion;
   final Future<void> Function(bool)? onSimplifiedMotionChanged;
@@ -741,10 +744,9 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
             ? null
             : text.refreshCurrentPage;
         final t = AckwrapTokens.of(context);
+        final glass = t.glass && !MediaQuery.highContrastOf(context);
         final scaffoldWidget = Scaffold(
-          backgroundColor: t.glass && !MediaQuery.highContrastOf(context)
-              ? Colors.transparent
-              : null,
+          backgroundColor: glass ? Colors.transparent : null,
           key: _scaffold,
           onDrawerChanged: mobileHost
               ? (open) => setState(() {
@@ -900,7 +902,7 @@ class _AckwrapWorkspaceState extends State<AckwrapWorkspace> {
           ),
         );
         final workspace = CustomPaint(
-          painter: t.glass && !MediaQuery.highContrastOf(context)
+          painter: glass && !widget.windowPaintsBackdrop
               ? AckwrapTide(t.dark)
               : null,
           child: scaffoldWidget,

@@ -3,10 +3,12 @@ package service
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,6 +57,7 @@ type fakePacketMobileVPN struct {
 	history      []MobileTunnelSettings
 	pipes        map[int]*fakeHostPipePair
 	openCalls    atomic.Int32
+	rejectProxy  atomic.Bool
 	closeCalls   atomic.Int32
 	protectCalls atomic.Int32
 }
@@ -69,6 +72,9 @@ func newFakePacketMobileVPN() *fakePacketMobileVPN {
 
 func (v *fakePacketMobileVPN) Open(settings MobileTunnelSettings) (int, error) {
 	v.openCalls.Add(1)
+	if !settings.SplitOnly && v.rejectProxy.Load() {
+		return -1, errors.New("synthetic proxy tunnel rejection")
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.history = append(v.history, cloneTunnelSettings(settings))
@@ -280,9 +286,30 @@ func TestMobileAckTierMuxTransitionsAndL3Demux(t *testing.T) {
 			netip.MustParsePrefix("10.0.0.0/8"), // excludes RFC1918, yet 10.77.77.0/24 must still enter tun0!
 		},
 	}
+	svc := &SingboxService{mobileSession: session}
+	vpn.rejectProxy.Store(true)
+	if _, err := platform.OpenInterface(singOpts, option.TunPlatformOptions{}); err == nil {
+		t.Fatal("rejected proxy tunnel reported success")
+	}
+	if err := svc.CheckMobileProxyTunnel(); !errors.Is(err, ErrVPNNoTunnel) {
+		t.Fatalf("rejected proxy still marked active: %v", err)
+	}
+	if vpn.activePipe(t) != pipe1 || pipe1.closed.Load() || vpn.closeCalls.Load() != 0 {
+		t.Fatal("proxy rejection replaced or closed the mesh tunnel")
+	}
+	if err := pipe1.inbound.write(splitPkt); err != nil {
+		t.Fatal(err)
+	}
+	if got := readWithTimeout(t, "mesh after proxy rejection", ackDev.ReadPacket); !bytes.Equal(got, splitPkt) {
+		t.Fatal("mesh stopped delivering packets after proxy rejection")
+	}
+	vpn.rejectProxy.Store(false)
 	singTUN, err := platform.OpenInterface(singOpts, option.TunPlatformOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := svc.CheckMobileProxyTunnel(); err != nil {
+		t.Fatalf("combined tunnel after retry: %v", err)
 	}
 
 	if !pipe1.closed.Load() {
@@ -503,6 +530,9 @@ func TestSingboxServiceMobileVPNWiresAckTierCustomPacketDevice(t *testing.T) {
 	if vpn.openCalls.Load() == 0 || vpn.closeCalls.Load() != 0 {
 		t.Fatalf("MobileVPN tunnel was not opened by AckTier Configure: open=%d close=%d", vpn.openCalls.Load(), vpn.closeCalls.Load())
 	}
+	if err := svc.CheckMobileProxyTunnel(); !errors.Is(err, ErrVPNNoTunnel) {
+		t.Fatalf("mesh-only tunnel was counted as a proxy tunnel: %v", err)
+	}
 	split := vpn.latestSettings(t)
 	if !split.SplitOnly || split.MTU != 1280 || len(split.DNS) != 0 {
 		t.Fatalf("expected split-only tunnel settings from live AckTier P2P node, got %+v", split)
@@ -515,8 +545,48 @@ func TestSingboxServiceMobileVPNWiresAckTierCustomPacketDevice(t *testing.T) {
 	if vpn.closeCalls.Load() != 1 {
 		t.Fatalf("SuspendAckTier did not release OS tunnel: closeCalls=%d", vpn.closeCalls.Load())
 	}
-	resumed, err := svc.resumeAckTierOnce(t.Context())
-	if err != nil || !resumed || svc.AckTierStatus().Status != "running" {
-		t.Fatalf("resumeAckTierOnce after SuspendAckTier = (%t, %v), status=%+v", resumed, err, svc.AckTierStatus())
+	// Keep a real core auto-start in its configuration hook until the
+	// saved mesh is back. No external network or OS tunnel is involved.
+	if err := os.WriteFile(p.ConfigPath, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	failure := errors.New("synthetic core startup failure")
+	svc.SetStartHooks(func() error {
+		close(entered)
+		<-release
+		return failure
+	}, nil)
+	coreDone := make(chan error, 1)
+	go func() { coreDone <- svc.StartIfConfigured(true) }()
+	select {
+	case <-entered:
+	case err := <-coreDone:
+		t.Fatalf("auto-start skipped configuration hook: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("core startup did not reach configuration hook")
+	}
+	meshDone := make(chan struct{})
+	go func() {
+		defer close(meshDone)
+		svc.ResumeAckTier(t.Context())
+	}()
+	select {
+	case <-meshDone:
+		if svc.AckTierStatus().Status != "running" || !vpn.latestSettings(t).SplitOnly {
+			t.Fatal("mesh did not recover independently")
+		}
+	case <-time.After(10 * time.Second):
+		unblock()
+		t.Fatal("mesh waited on core startup")
+	}
+	unblock()
+	if err := <-coreDone; !errors.Is(err, failure) {
+		t.Fatalf("core failure was hidden: %v", err)
+	}
+	if svc.AckTierStatus().Status != "running" || vpn.closeCalls.Load() != 1 || !vpn.latestSettings(t).SplitOnly {
+		t.Fatal("failed core startup disrupted the restored mesh")
 	}
 }

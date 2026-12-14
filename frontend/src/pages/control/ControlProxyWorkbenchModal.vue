@@ -401,9 +401,12 @@ onBeforeUnmount(() => {
       </span>
     </template>
 
-    <div ref="workbenchContainer" class="space-y-4">
+    <div
+      ref="workbenchContainer"
+      class="aw-proxy-workbench -mt-3.5 space-y-3 sm:-mt-4"
+    >
       <div
-        class="sticky top-0 z-10 -mx-6 -mt-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-6 py-3"
+        class="aw-proxy-toolbar sticky top-0 z-10 -mx-4 border-b border-[var(--border-light)] bg-[var(--bg-elevated)] px-4 py-3 sm:-mx-6 sm:px-6"
       >
         <div
           class="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between"

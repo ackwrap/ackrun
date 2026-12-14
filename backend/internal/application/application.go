@@ -50,6 +50,12 @@ type Application struct {
 	bgCtx                  context.Context
 	cancelBg               context.CancelFunc
 
+	// Core startup may hold lifecycleMu while loading a configuration.
+	// Scheduling or cancelling mesh recovery must never wait on that lock.
+	resumeMu     sync.Mutex
+	resumeCtx    context.Context
+	cancelResume context.CancelFunc
+
 	lifecycleMu sync.Mutex
 	started     bool
 	closed      bool
@@ -281,15 +287,50 @@ func (app *Application) StartCoreIfConfigured() error {
 	return app.singbox.StartIfConfigured(settings.AutoStartCore)
 }
 
-func (app *Application) ResumeAckTier(ctx context.Context) {
-	app.singbox.ResumeAckTier(ctx)
-}
-
+// ResumeAckTierAsync coalesces backend startup and an immediate VPN connect.
+// Explicit VPN disconnect cancels pending retries without forgetting the profile.
 func (app *Application) ResumeAckTierAsync() {
-	if app.bgCtx == nil {
+	app.resumeMu.Lock()
+	defer app.resumeMu.Unlock()
+	if app.bgCtx == nil || app.bgCtx.Err() != nil || (app.resumeCtx != nil && app.resumeCtx.Err() == nil) {
 		return
 	}
-	go app.ResumeAckTier(app.bgCtx)
+	ctx, cancel := context.WithCancel(app.bgCtx)
+	app.resumeCtx, app.cancelResume = ctx, cancel
+	go func() {
+		defer cancel()
+		app.singbox.ResumeAckTier(ctx)
+	}()
+}
+
+// AckTierResumePending lets Android retain its foreground service during
+// recovery without blocking the VPN worker that also handles disconnect.
+func (app *Application) AckTierResumePending() bool {
+	app.resumeMu.Lock()
+	defer app.resumeMu.Unlock()
+	return app.resumeCtx != nil && app.resumeCtx.Err() == nil
+}
+
+// WaitForAckTierResume lets a native VPN host defer teardown on a failed
+// proxy start. It never starts a new attempt or holds a lock while waiting.
+func (app *Application) WaitForAckTierResume(ctx context.Context) {
+	app.resumeMu.Lock()
+	resume := app.resumeCtx
+	app.resumeMu.Unlock()
+	if resume != nil {
+		select {
+		case <-resume.Done():
+		case <-ctx.Done():
+		}
+	}
+}
+
+func (app *Application) cancelAckTierResume() {
+	app.resumeMu.Lock()
+	defer app.resumeMu.Unlock()
+	if app.cancelResume != nil {
+		app.cancelResume()
+	}
 }
 
 // ConnectVPN starts the configured core after the OS has authorized the host.
@@ -299,19 +340,23 @@ func (app *Application) ConnectVPN() error {
 	if app.closed {
 		return ErrClosed
 	}
-	if app.singbox.IsRunning() {
-		return nil
-	}
-	if !app.paths.HasActiveConfigFile() {
-		if err := app.configGen.EnsureInitialConfig(); err != nil {
-			logging.Error("mobile.vpn", "initial managed configuration failed")
-			return fmt.Errorf("prepare VPN configuration: %w", err)
+	app.ResumeAckTierAsync()
+	if !app.singbox.IsRunning() {
+		if !app.paths.HasActiveConfigFile() {
+			if err := app.configGen.EnsureInitialConfig(); err != nil {
+				logging.Error("mobile.vpn", "initial managed configuration failed")
+				return fmt.Errorf("prepare VPN configuration: %w", err)
+			}
+		}
+		if _, err := app.singbox.Start(); err != nil {
+			return err
 		}
 	}
-	if _, err := app.singbox.Start(); err != nil {
-		return err
+	if err := app.singbox.CheckMobileProxyTunnel(); err != nil {
+		// DisconnectVPN would also cancel a pending or active mesh session.
+		_, stopErr := app.singbox.Stop()
+		return errors.Join(err, stopErr)
 	}
-	app.ResumeAckTierAsync()
 	return nil
 }
 
@@ -321,6 +366,7 @@ func (app *Application) DisconnectVPN() error {
 	if app.closed {
 		return nil
 	}
+	app.cancelAckTierResume()
 	meshErr := app.singbox.SuspendAckTier()
 	if !app.singbox.IsRunning() {
 		return meshErr

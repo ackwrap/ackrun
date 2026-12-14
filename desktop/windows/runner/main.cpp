@@ -15,6 +15,16 @@ constexpr wchar_t kTitle[] = L"Ackwrap Desktop";
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Setup holds this from confirmed uninstall through file deletion.
+  const HANDLE uninstall =
+      OpenMutexW(SYNCHRONIZE, FALSE, L"Global\\AckwrapUninstall");
+  if (uninstall) {
+    CloseHandle(uninstall);
+    return EXIT_SUCCESS;
+  }
+  if (GetLastError() == ERROR_ACCESS_DENIED) {
+    return EXIT_SUCCESS;
+  }
   const HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\AckwrapDesktopUI");
   const DWORD mutex_status = GetLastError();
   if (!mutex) {

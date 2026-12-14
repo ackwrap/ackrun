@@ -3,6 +3,7 @@ import Foundation
 struct LocalSession: Codable {
     let endpoint: URL
     let token: String
+    var meshOnly: Bool?
 }
 
 struct VPNError: LocalizedError {

@@ -36,6 +36,8 @@ english.LicenseLabel3=Read the licenses for Ackwrap and the bundled components. 
 chinesesimplified.LicenseLabel3=请阅读 Ackwrap 及随包组件的许可证。接受条款后可继续安装。
 english.FinishedLabel=Ackwrap is installed. Open it from the Start menu or use the option below.
 chinesesimplified.FinishedLabel=Ackwrap 已安装。可从开始菜单打开，也可以勾选下方选项立即打开。
+english.ConfirmUninstall=Uninstall %1? This will close the desktop panel, including open SSH sessions, and stop the background service. You can choose whether to keep local data in the next step.
+chinesesimplified.ConfirmUninstall=确定要卸载 %1 吗？卸载时会关闭桌面端和所有 SSH 会话，并停止后台服务。下一步可选择是否保留本地数据。
 
 [CustomMessages]
 english.LaunchPanel=Open Ackwrap
@@ -46,6 +48,18 @@ english.ServicePortInUse=Windows could not assign a local management port to the
 chinesesimplified.ServicePortInUse=Windows 无法为 Ackwrap 后台服务分配本机管理端口。请查看服务日志后重试。
 english.ServiceFailed=The Ackwrap service operation %1 failed (code %2).%n%n%3%n%nService log: %4
 chinesesimplified.ServiceFailed=Ackwrap 后台服务操作 %1 失败（错误码 %2）。%n%n%3%n%n服务日志：%4
+english.UninstallBlocked=Ackwrap could not finish closing the desktop panel or removing the background service. No application files have been removed. Close Ackwrap from the tray and retry.%n%n%1
+chinesesimplified.UninstallBlocked=未能完全退出 Ackwrap 桌面端或移除后台服务，已暂停卸载，程序文件仍保留。请从托盘退出 Ackwrap 后重试。%n%n%1
+english.UninstallOptions=Uninstall Ackwrap
+chinesesimplified.UninstallOptions=卸载 Ackwrap
+english.RemoveData=Also delete local Ackwrap data
+chinesesimplified.RemoveData=同时清理 Ackwrap 本地数据
+english.RemoveDataHint=Leave unchecked to keep your data for reinstall. Checking this permanently deletes shared subscriptions, nodes, rules, credentials and logs, plus this account's panel preferences and AI profiles.
+chinesesimplified.RemoveDataHint=不勾选可在重装后继续使用原有数据。勾选后将永久删除本机所有用户共享的订阅、节点、规则、凭据和日志，以及当前账户的面板偏好和 AI 配置。
+english.UninstallButton=Uninstall
+chinesesimplified.UninstallButton=卸载
+english.RemoveDataFailed=Some data could not be deleted from %1.%n%nClose any files in this folder and retry, or choose Cancel to leave the remaining data in place.
+chinesesimplified.RemoveDataFailed=未能完全清理以下目录：%n%1%n%n请关闭占用文件的程序后重试，或点击“取消”保留剩余数据。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -71,6 +85,7 @@ Type: filesandordirs; Name: "{app}\PanelConnections"
 [Code]
 var
   ServiceInstallError: String;
+  RemoveLocalData: Boolean;
 
 function CanLaunchPanel: Boolean;
 begin
@@ -104,6 +119,11 @@ begin
       Details := SysErrorMessage(ExitCode);
   except
     Details := GetExceptionMessage;
+  end;
+  if Operation = 'service-remove' then
+  begin
+    Result := FmtMessage(CustomMessage('UninstallBlocked'), [Details]);
+    Exit;
   end;
   Result := FmtMessage(CustomMessage('ServiceFailed'), [Operation, IntToStr(ExitCode), Details,
     ExpandConstant('{sys}\config\systemprofile\Ackwrap\service.log')]);
@@ -144,14 +164,93 @@ begin
     Result := 10;
 end;
 
+procedure ChooseUninstallOptions;
+var
+  Form: TSetupForm;
+  CheckBox: TNewCheckBox;
+  HintText: TNewStaticText;
+  UninstallButton, CancelButton: TNewButton;
+  Margin, ButtonWidth: Integer;
+begin
+  RemoveLocalData := False;
+  if UninstallSilent then
+    Exit;
+
+  Margin := ScaleX(16);
+  Form := CreateCustomForm(ScaleX(420), ScaleY(160), False, True);
+  try
+    Form.Caption := CustomMessage('UninstallOptions');
+    CheckBox := TNewCheckBox.Create(Form);
+    CheckBox.Parent := Form;
+    CheckBox.SetBounds(Margin, ScaleY(16), Form.ClientWidth - 2 * Margin, ScaleY(20));
+    CheckBox.Caption := CustomMessage('RemoveData');
+    CheckBox.Checked := False;
+
+    HintText := TNewStaticText.Create(Form);
+    HintText.Parent := Form;
+    HintText.AutoSize := False;
+    HintText.WordWrap := True;
+    HintText.SetBounds(Margin, CheckBox.Top + CheckBox.Height + ScaleY(6), CheckBox.Width, 0);
+    HintText.Caption := CustomMessage('RemoveDataHint');
+    HintText.AdjustHeight;
+
+    UninstallButton := TNewButton.Create(Form);
+    UninstallButton.Parent := Form;
+    UninstallButton.Caption := CustomMessage('UninstallButton');
+    UninstallButton.ModalResult := mrOk;
+    CancelButton := TNewButton.Create(Form);
+    CancelButton.Parent := Form;
+    CancelButton.Caption := SetupMessage(msgButtonCancel);
+    CancelButton.ModalResult := mrCancel;
+    CancelButton.Cancel := True;
+    CancelButton.Default := True;
+    ButtonWidth := Form.CalculateButtonWidth([UninstallButton.Caption, CancelButton.Caption]);
+    CancelButton.SetBounds(Form.ClientWidth - Margin - ButtonWidth,
+      HintText.Top + HintText.Height + ScaleY(18), ButtonWidth, ScaleY(25));
+    UninstallButton.SetBounds(CancelButton.Left - ButtonWidth - ScaleX(8),
+      CancelButton.Top, ButtonWidth, CancelButton.Height);
+    Form.ClientHeight := CancelButton.Top + CancelButton.Height + ScaleY(14);
+    Form.ActiveControl := CancelButton;
+    if Form.ShowModal() <> mrOk then
+      Abort;
+    RemoveLocalData := CheckBox.Checked;
+  finally
+    Form.Free();
+  end;
+end;
+
+procedure RemoveDataDirectory(const Path: String);
+begin
+  while DirExists(Path) do
+  begin
+    if DelTree(Path, True, True, True) then
+      Exit;
+    Log('Could not completely remove Ackwrap data from ' + Path);
+    if MsgBox(FmtMessage(CustomMessage('RemoveDataFailed'), [Path]),
+        mbError, MB_RETRYCANCEL) <> IDRETRY then
+      Exit;
+  end;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Error: String;
 begin
-  if Step = usUninstall then
+  if Step = usAppMutexCheck then
+    ChooseUninstallOptions()
+  else if Step = usUninstall then
   begin
+    { Hold until the uninstaller exits, including while files are removed. }
+    CreateMutex('Global\AckwrapUninstall');
+    Log('Closing the installed Ackwrap panels before stopping and removing the service');
     Error := ServiceCommand('service-remove');
     if Error <> '' then
       RaiseException(Error);
+  end
+  else if (Step = usPostUninstall) and RemoveLocalData then
+  begin
+    { Only the managed service and the uninstalling account's own panel data. }
+    RemoveDataDirectory(ExpandConstant('{sys}\config\systemprofile\Ackwrap'));
+    RemoveDataDirectory(ExpandConstant('{userappdata}\Ackwrap Desktop'));
   end;
 end;

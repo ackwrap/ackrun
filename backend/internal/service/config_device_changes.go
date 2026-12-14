@@ -23,6 +23,10 @@ type DeviceConfigChanges struct {
 	Unmanaged   bool `json:"unmanaged"`
 }
 
+func (changes DeviceConfigChanges) restartOnly() bool {
+	return changes == (DeviceConfigChanges{Restart: true})
+}
+
 type deviceBinding struct {
 	exit, domains string
 	precedence    int

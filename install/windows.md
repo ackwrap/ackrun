@@ -62,6 +62,7 @@ Use **Settings > Connection Settings** to switch to a manual address and token. 
 | Desktop panel | `C:\Program Files\Ackwrap\Panel\<version>\ackwrap_desktop.exe` |
 | Wintun driver | `C:\Program Files\Ackwrap\wintun.dll` |
 | Service data | `%SystemRoot%\System32\config\systemprofile\Ackwrap` |
+| Desktop preferences and AI profiles | `%APPDATA%\Ackwrap Desktop` |
 | Protected panel connection | `C:\Program Files\Ackwrap\PanelConnections\<Windows account SID>.json` |
 | Management token | `%SystemRoot%\System32\config\systemprofile\Ackwrap\management-token` |
 | Service log | `%SystemRoot%\System32\config\systemprofile\Ackwrap\service.log` |
@@ -87,9 +88,16 @@ Run the newer installer over the existing installation. It stops the old service
 
 ## Uninstall
 
-Use **Settings > Apps > Installed apps > Ackwrap > Uninstall**, or **Control Panel > Programs and Features**. The uninstaller stops and removes the `Ackwrap` service.
+Use **Settings > Apps > Installed apps > Ackwrap > Uninstall**, or **Control Panel > Programs and Features**. Save any work in SSH sessions before confirming.
 
-The service data directory is kept so an upgrade or reinstall retains your data. Remove `%SystemRoot%\System32\config\systemprofile\Ackwrap` manually only if you want to delete subscriptions, nodes, rules, and logs.
+After the initial confirmation, choose whether to **Also delete local Ackwrap data**, then click **Uninstall**. Canceling here leaves the panel, service and data untouched.
+
+- Leave the box unchecked (the default) to keep data for a reinstall. Silent uninstalls also keep data.
+- Check the box to permanently delete the shared service data for **all users** (including subscriptions, nodes, rules, credentials and logs) and the desktop preferences and AI profiles of the Windows account running the uninstaller. Other accounts' preferences and files outside these two directories are left alone.
+
+The uninstaller asks the installed desktop panel to quit, including its tray icon and SSH windows. It allows 20 seconds for each panel to exit before ending a remaining process from the same installation. It then stops and removes the Windows service before deleting application files and protected panel connection files. If shutdown fails, the uninstaller reports the error and leaves the application files and data in place for a retry.
+
+Optional data cleanup runs last. If a file is in use, close it and retry. Canceling a cleanup retry leaves the remaining files in that directory in place. Files already deleted cannot be restored.
 
 ## Troubleshooting
 

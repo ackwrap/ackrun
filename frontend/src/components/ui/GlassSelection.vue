@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-const props = defineProps<{ active?: string | number }>();
+const props = defineProps<{ active: string | number }>();
 const thumb = ref<HTMLElement>();
 const ink = ref<HTMLElement>();
 let resize: ResizeObserver | undefined;
-let selection: MutationObserver | undefined;
 let motion: Animation | undefined;
 let inkMotion: Animation | undefined;
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -264,14 +263,6 @@ onMounted(() => {
   if (!track) return;
   const dock = track.classList.contains("aw-mobile-tabbar");
   if (dock) stopScrubbing = enableScrubbing(track, thumb.value!);
-  // Embedded tab lists own their selection and can switch from panel links.
-  if (props.active === undefined) {
-    selection = new MutationObserver(() => place(true));
-    selection.observe(track, {
-      subtree: true,
-      attributeFilter: ["aria-selected"],
-    });
-  }
   resize = new ResizeObserver(() => place());
   resize.observe(track);
   for (const item of track.children)
@@ -281,7 +272,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   stopScrubbing?.();
-  selection?.disconnect();
   resize?.disconnect();
   reduced.removeEventListener("change", cancel);
   cancel();

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { translate } from "@/services/i18n";
+import { vSpotlight } from "@/directives/spotlight";
 import { computed } from "vue";
 import { ChevronDown, ChevronUp, Loader2, Zap } from "lucide-vue-next";
 import type { ProxyGroup, ProxyMap } from "@/services/clash";
@@ -101,6 +102,7 @@ function memberCardData(name: string) {
 
 <template>
   <article
+    v-spotlight
     :data-group-name="group.name"
     class="aw-workbench-card flex flex-col rounded-[var(--radius-lg)] border border-[var(--border-card)] bg-[var(--bg-surface)] p-3.5 shadow-[var(--shadow-card)] transition-colors"
     :class="{ 'aw-workbench-card-expanded': expanded }"

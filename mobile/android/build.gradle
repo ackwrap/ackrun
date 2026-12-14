@@ -74,7 +74,7 @@ def resolvePythonExecutable = {
     return isWindows ? 'python' : 'python3'
 }
 
-ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.6.1-dev')
+ext.ackwrapVersionName = providers.gradleProperty('ackwrapVersion').getOrElse('1.6.2-dev')
 def pythonExecutable = resolvePythonExecutable()
 def repository = rootDir.parentFile.parentFile
 def nativeOutput = layout.buildDirectory.dir('ackwrap')

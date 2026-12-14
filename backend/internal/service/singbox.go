@@ -45,6 +45,7 @@ type SingboxService struct {
 	ruleCheckCtx         context.Context
 	cancelRuleCheck      context.CancelFunc
 	ackTier              *acktier.Manager
+	ackTierMu            sync.Mutex // mesh lifecycle and saved intent, independent of core startup
 	runtimeAPISecret     string
 	embeddedRun          *embeddedRun                          // mu; retained until library close is confirmed
 	wireGuardProbes      map[*wireGuardExitIPProbeRun]struct{} // mu
@@ -118,8 +119,8 @@ func (svc *SingboxService) SetMobileVPN(vpn MobileVPN) {
 }
 
 func (svc *SingboxService) SuspendAckTier() error {
-	svc.lifecycleMu.Lock()
-	defer svc.lifecycleMu.Unlock()
+	svc.ackTierMu.Lock()
+	defer svc.ackTierMu.Unlock()
 	return svc.stopAckTier()
 }
 
@@ -536,10 +537,10 @@ func (svc *SingboxService) BeginShutdown() {
 
 func (svc *SingboxService) Shutdown() (*model.ActionResponse, error) {
 	svc.BeginShutdown()
+	meshErr := svc.SuspendAckTier()
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
 	defer clearActiveMobileVPNSession(svc.mobileSession)
-	meshErr := svc.stopAckTier()
 	if !svc.IsRunning() {
 		return &model.ActionResponse{Success: true, Message: "service already stopped"}, errors.Join(meshErr, svc.closeMobileVPNTunnel())
 	}
@@ -706,6 +707,11 @@ func (svc *SingboxService) restart(reason string) (*model.ActionResponse, error)
 	}
 	if err := svc.checkCoreStartPermissions(plan); err != nil {
 		return nil, err
+	}
+	// Preserve preflight errors, but never re-arm a paused firewall or
+	// install a transition guard for a stopped core. Caller holds lifecycleMu.
+	if !svc.IsRunning() {
+		return nil, ErrCoreNotReady
 	}
 	return svc.restartCoreLaunch(plan, reason, nil)
 }

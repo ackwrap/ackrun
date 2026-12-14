@@ -4,6 +4,101 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Windows glass dashboard shares the tab strip lens and ink', (
+    tester,
+  ) async {
+    const options = {'both': 'TUN + Mixed', 'tun': 'TUN', 'mixed': 'Mixed'};
+    final lens = find.byKey(const ValueKey('glass-indicator'));
+    final writes = <String>[];
+    for (final brightness in Brightness.values) {
+      final theme = ackwrapTheme(
+        brightness,
+        glass: true,
+        platform: TargetPlatform.windows,
+      );
+      final t = theme.extension<AckwrapTokens>()!;
+      Future<void> show(
+        String value, {
+        double width = 290,
+        bool locked = false,
+        bool contrast = false,
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: MediaQuery(
+              data: MediaQueryData(highContrast: contrast),
+              child: Center(
+                child: SizedBox(
+                  width: width,
+                  child: AckwrapModeGroup(
+                    options: options,
+                    value: value,
+                    outlinedPill: true,
+                    onChanged: locked ? null : writes.add,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      BoxDecoration thumb() =>
+          tester.widget<DecoratedBox>(lens).decoration as BoxDecoration;
+      TextButton button(String label) =>
+          tester.widget<TextButton>(find.widgetWithText(TextButton, label));
+
+      await show('both');
+      final start = tester.getRect(lens);
+      expect(thumb().border, isNull);
+      expect(thumb().gradient, isNull);
+      expect(
+        thumb().color,
+        t.dark ? const Color(0x556e8bae) : const Color(0xf7ffffff),
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).color ==
+                  t.text.withValues(alpha: t.dark ? .12 : .075),
+        ),
+        findsOneWidget,
+      );
+      final ink = button(
+        'TUN + Mixed',
+      ).style!.foregroundColor!.resolve({WidgetState.disabled})!;
+      expect(ink, t.accent);
+      writes.clear();
+      await tester.tap(find.text('Mixed'));
+      expect(writes, ['mixed']);
+      await show('mixed', locked: true);
+      expect(
+        tester.getRect(lens).left,
+        closeTo(start.left + 2 * start.width, .01),
+      );
+      expect(thumb().border, isNull);
+      expect(button('TUN').onPressed, isNull);
+      expect(
+        button('Mixed').style!.foregroundColor!.resolve({WidgetState.disabled}),
+        ink,
+      );
+      await show('mixed', contrast: true);
+      expect(thumb().gradient, isNull);
+      expect(thumb().color, t.card);
+      expect(thumb().border, Border.all(color: t.accent));
+      await show('mixed', width: 160);
+      expect(lens, findsNothing);
+      expect(
+        button('Mixed').style!.backgroundColor!.resolve({WidgetState.disabled}),
+        t.card,
+      );
+    }
+  });
+
   testWidgets(
     'glass thumb retargets in flight and snaps with motion disabled',
     (tester) async {

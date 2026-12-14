@@ -20,6 +20,8 @@ The apps have separate data directories, settings, subscriptions and local
 management sessions. Android allows one active VPN per user/profile. Granting
 permission to the other app can disconnect the first one.
 
+With Android VPN permission, AckTier can resume its own routes while sing-box starts. If the proxy fails, the panel reports the failure immediately. The foreground service stays available during saved mesh retries and keeps a successful mesh-only tunnel running. Disconnecting the VPN explicitly suspends both services and cancels pending mesh retries without waiting for the retry window to expire.
+
 Both shells use the same [VPN service and activity binding](android/src/vpn/java/org/ackwrap/mobile/),
 Android resources and Go library (built once per selected ABI). Keep the Java
 namespace `org.ackwrap.mobile` in both modules for JNI. The Flutter shell uses
@@ -74,7 +76,7 @@ Leave **Include Android beta APKs** selected to analyze and test the mobile app 
 CI passes the workflow run number as `-PackwrapVersionCode` (local default: `1`).
 
 For local release-mode testing, stage the four unsigned APKs using the workflow's
-`unsigned/` names and run `VERSION=1.6.1 bash packaging/sign-android.sh test` from
+`unsigned/` names and run `VERSION=1.6.2 bash packaging/sign-android.sh test` from
 the repository root. The signed APKs go to `dist/`. Both shells reuse the local
 `mobile/android/.test-signing/ackwrap-test.p12`, created only when missing.
 Keep that ignored directory private and outside build cleanup. Use the same
@@ -110,4 +112,7 @@ Open `mobile/ios/Ackwrap.xcodeproj` and sign both the `Ackwrap` app and
 Packet Tunnel and the same App Group. Set `ACKWRAP_BUNDLE_ID` and
 `ACKWRAP_APP_GROUP` if your registered identifiers differ. Build and run
 the `Ackwrap` scheme on an iPhone running iOS 15 or later. The extension
-owns the backend while connected; the app hosts it while disconnected.
+owns the backend while connected. The app hosts it while disconnected.
+If proxy startup fails, the extension allows up to 20 seconds for saved
+AckTier routes to come up. It stays active only with an established tunnel.
+The app reports a mesh-only connection separately from a connected proxy.

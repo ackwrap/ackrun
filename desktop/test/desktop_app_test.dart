@@ -168,6 +168,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('glass spans the Windows caption and workspace once', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1158, 758);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      ackwrapWindowChannel,
+      (call) async => call.method == 'enableCustomCaption',
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ackwrapWindowChannel, null),
+    );
+    final platform = tester.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    addTearDown(() {
+      platform.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+    });
+    await tester.pumpWidget(
+      AckwrapDesktopApp(
+        initialEndpoint: 'http://127.0.0.1:8080',
+        apiFactory: (_, _) => _DashboardFakeApi(),
+        probe: _offlineProbe,
+        requestCustomCaption: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tide = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is AckwrapTide,
+    );
+    Material caption() => tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.bySemanticsLabel(strings.closeWindow),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(tide, findsNothing);
+    expect(caption().type, MaterialType.canvas);
+    await _pickTheme(tester, 'glass');
+    for (final brightness in Brightness.values) {
+      platform.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      expect(tide, findsOneWidget);
+      expect(
+        tester.getRect(tide),
+        tester.getRect(find.byType(WindowsFramedContent)),
+      );
+      expect(caption().type, MaterialType.transparency);
+      expect(
+        tester.getTopLeft(find.byType(AckwrapWorkspace)).dy,
+        windowsCaptionHeight,
+      );
+    }
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+      disableAnimations: true,
+    );
+    await tester.pumpAndSettle();
+    expect(tide, findsNothing);
+    expect(caption().type, MaterialType.canvas);
+  });
+
   test(
     'theme file accepts old values, ignores invalid data and saves in order',
     () async {
@@ -2086,6 +2154,71 @@ void main() {
     await tester.tap(hk2);
     await tester.pumpAndSettle();
     expect(api.proxyWrites, [(group: '香港节点', member: 'HK-2')]);
+  });
+
+  testWidgets('glass proxy workbench shares a blur and moves its tab lens', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = _FakeApi()
+      ..runtime = _runtime('running')
+      ..groups = const [
+        ProxyGroup(
+          name: 'GLOBAL',
+          type: 'Selector',
+          members: ['DIRECT'],
+          selected: 'DIRECT',
+        ),
+      ];
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+    await _pickTheme(tester, 'glass');
+    await tester.tap(find.byTooltip('打开策略组面板'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AckwrapDialog);
+    Finder inside(Finder target) =>
+        find.descendant(of: dialog, matching: target);
+    expect(inside(find.byType(BackdropFilter)), findsOneWidget);
+    final lens = inside(find.byKey(const ValueKey('glass-indicator')));
+    final start = tester.getCenter(lens).dx;
+    await tester.tap(inside(find.text('节点组')));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(lens).dx, greaterThan(start));
+    expect(inside(find.text('GLOBAL')), findsNothing);
+    await tester.tap(inside(find.text('全部')));
+    await tester.pumpAndSettle();
+    expect(inside(find.text('GLOBAL')), findsOneWidget);
+    await tester.enterText(inside(find.byType(TextField)), 'GLO');
+    await tester.pumpAndSettle();
+
+    final platform = tester.platformDispatcher;
+    addTearDown(() {
+      platform.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+    });
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+      disableAnimations: true,
+    );
+    await tester.pumpAndSettle();
+    expect(inside(find.byType(BackdropFilter)), findsNothing);
+    expect(inside(find.text('GLO')), findsOneWidget);
+    final materialDialog = tester.widget<Dialog>(inside(find.byType(Dialog)));
+    expect(materialDialog.elevation, 16);
+    expect(
+      (materialDialog.shape as RoundedRectangleBorder).side,
+      isNot(BorderSide.none),
+    );
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    await tester.pumpAndSettle();
+    expect(inside(find.byType(BackdropFilter)), findsOneWidget);
+    expect(inside(find.text('GLO')), findsOneWidget);
   });
 
   testWidgets('narrow workbench scrolls to the group opened from overview', (

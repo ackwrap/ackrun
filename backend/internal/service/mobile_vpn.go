@@ -75,6 +75,23 @@ func activeMobileDNSServers() []string {
 	return session.upstreamDNSServers()
 }
 
+var ErrVPNNoTunnel = errors.New("proxy started without a system VPN tunnel")
+
+// CheckMobileProxyTunnel distinguishes an active proxy from AckTier-only routes.
+// A backend without a native VPN host does not own a system tunnel.
+func (svc *SingboxService) CheckMobileProxyTunnel() error {
+	s := svc.mobileSession
+	if s == nil {
+		return nil
+	}
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
+	if !s.singboxActive || !s.open.Load() || !s.hasActiveSettings || s.activeSettings.SplitOnly {
+		return ErrVPNNoTunnel
+	}
+	return nil
+}
+
 func (s *mobileVPNSession) openTunnel(settings MobileTunnelSettings) (int, error) {
 	s.tunnelMu.Lock()
 	defer s.tunnelMu.Unlock()

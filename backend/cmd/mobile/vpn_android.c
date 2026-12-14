@@ -139,6 +139,10 @@ JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_connectVPN(J
     return take_string(env, AckwrapConnectVPN());
 }
 
+JNIEXPORT jboolean JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_meshResumePending(JNIEnv *env, jobject self) {
+    return AckwrapMeshResumePending() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL Java_org_ackwrap_mobile_AckwrapVpnService_disconnectVPN(JNIEnv *env, jobject self) {
     return take_string(env, AckwrapDisconnectVPN());
 }

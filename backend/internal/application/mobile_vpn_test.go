@@ -76,3 +76,31 @@ func TestConnectVPNDoesNotReplaceInvalidManagedProfileWithDirect(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedVPNStartKeepsMeshRecoveryUntilDisconnect(t *testing.T) {
+	f := newEmbeddedBridgeFixture(t)
+	// A saved intent without its identity enters the retry window without dialing.
+	if err := os.WriteFile(f.paths.AckTierResumePath(), []byte("https://mesh.invalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.ConnectVPN(); !errors.Is(err, service.ErrNoEnabledNodes) {
+		t.Fatalf("missing proxy configuration should still be reported: %v", err)
+	}
+	resume := f.app.resumeCtx
+	if resume == nil || resume.Err() != nil {
+		t.Fatal("mesh recovery was skipped with a missing proxy node")
+	}
+	f.app.ResumeAckTierAsync()
+	if resume != f.app.resumeCtx {
+		t.Fatal("concurrent resume attempts were not coalesced")
+	}
+	if err := f.app.DisconnectVPN(); err != nil {
+		t.Fatal(err)
+	}
+	if resume.Err() == nil {
+		t.Fatal("explicit disconnect left a pending mesh retry")
+	}
+	if _, err := os.Stat(f.paths.AckTierResumePath()); err != nil {
+		t.Fatal("suspending the VPN lost mesh intent")
+	}
+}

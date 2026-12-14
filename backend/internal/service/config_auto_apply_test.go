@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"net/netip"
 	"os"
 	"testing"
@@ -147,6 +148,11 @@ func (wifiPolicyFixture) replacePolicy([]byte, func() error, func(netip.Addr, st
 	return box.ErrPolicyRequiresWiFi
 }
 func TestLivePolicyDiscoveredWiFiRequiresRestartApproval(t *testing.T) {
+	t.Run("explicit review", func(t *testing.T) { checkWiFiRestart(t, false) })
+	t.Run("manual restart", func(t *testing.T) { checkWiFiRestart(t, true) })
+}
+
+func checkWiFiRestart(t *testing.T, manual bool) {
 	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) { return wifiPolicyFixture{}, nil }})
 	db, err := openTestStoreErr(t)
 	if err != nil {
@@ -181,7 +187,105 @@ func TestLivePolicyDiscoveredWiFiRequiresRestartApproval(t *testing.T) {
 	if review.Status != "confirmation_required" || review.Changes == nil || !review.Changes.Restart || review.Revision == "" || core.embeddedRun != before || before.wifiRestartDigest == "" {
 		t.Fatalf("restart not reviewed: %+v", review)
 	}
-	if state, err := svc.Resolve(review.Revision); err != nil || state.Applied != "restart" || before == core.embeddedRun {
-		t.Fatalf("approved restart: %+v %v", state, err)
+	if manual {
+		if reply, err := svc.Restart(core); err != nil || reply == nil || !reply.Success {
+			t.Fatalf("manual restart: %+v %v", reply, err)
+		}
+	} else if _, err := svc.Resolve(review.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if state := svc.State(); state.Status != "succeeded" || state.Applied != "restart" || before == core.embeddedRun ||
+		!bytes.Contains(core.embeddedRun.config, []byte("wifi.invalid")) {
+		t.Fatalf("approved restart: %+v", state)
+	}
+	if _, err := os.Stat(core.paths.ConfigReconcilePath()); !os.IsNotExist(err) {
+		t.Fatal("completed restart review survived on disk")
+	}
+}
+
+func TestManualRestartPreservesOtherReviews(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return autoPolicyFixture{}, nil
+	}})
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	svc := newConfigReconcileService(nil, nil, 0)
+	defer svc.Close()
+	for _, extra := range []DeviceConfigChanges{
+		{Added: 1}, {Removed: 1}, {Exits: 1}, {AllowLists: 1}, {Order: true},
+		{Protection: true}, {Recovery: true}, {Unmanaged: true}, {Replacement: true},
+	} {
+		extra.Restart = true
+		state := ConfigReconcileState{Status: "confirmation_required", Changes: &extra, Revision: "pending"}
+		svc.publish(state, "fixture")
+		previous := core.embeddedRun
+		if _, err := svc.Restart(core); err != nil || previous == core.embeddedRun || svc.State() != state {
+			t.Fatalf("restart lost pending changes %+v: %v", extra, err)
+		}
+	}
+}
+
+func TestManualRestartWhenCoreStoppedPreservesRestartReview(t *testing.T) {
+	core := newEmbeddedServiceFixture(t, `{"inbounds":[]}`, embeddedCoreFixture{newInstance: func([]byte) (EmbeddedCoreInstance, error) {
+		return wifiPolicyFixture{}, nil
+	}})
+	db, err := openTestStoreErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	core.store = db
+	if err := db.SetInboundMode("mixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetProxyMode("rule"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(core.paths.ConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	g := NewConfigGeneratorService(db, core.paths, core)
+	svc := NewConfigReconcileService(g, nil)
+	defer svc.Close()
+	svc.reconcile("bootstrap")
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	routes := NewRouteRuleService(db, core.paths, nil)
+	if _, err := routes.Create(&model.RouteRuleRequest{Name: "fixture", Enabled: true, RuleType: "domain_suffix", Values: []string{"wifi.invalid"}, Outbound: "block"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.reconcile("rules")
+	review := svc.State()
+	if review.Status != "confirmation_required" || review.Stopped || review.Changes == nil || !review.Changes.restartOnly() {
+		t.Fatalf("unexpected pending review: %+v", review)
+	}
+	if _, err := core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	intentPath := core.paths.ConfigReconcilePath()
+	before, err := os.ReadFile(intentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.SetBeforeStopHook(func() { t.Error("stopped core entered the restart path") })
+	if _, err := svc.Restart(core); !errors.Is(err, ErrCoreNotReady) {
+		t.Fatalf("restart after stop returned unexpected error: %v", err)
+	}
+	if got := svc.State(); got != review {
+		t.Fatalf("restart after stop corrupted pending review: %+v", got)
+	}
+	if after, err := os.ReadFile(intentPath); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("stopped restart changed the persisted review: %v", err)
+	}
+	core.SetBeforeStopHook(nil)
+	if _, err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Restart(core); err != nil || svc.State().Status != "succeeded" {
+		t.Fatalf("restart review could not be retried: %v, %+v", err, svc.State())
 	}
 }
