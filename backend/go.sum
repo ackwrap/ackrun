@@ -8,8 +8,8 @@ github.com/RyuaNerin/go-krypto v1.3.0 h1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp
 github.com/RyuaNerin/go-krypto v1.3.0/go.mod h1:9R9TU936laAIqAmjcHo/LsaXYOZlymudOAxjaBf62UM=
 github.com/RyuaNerin/testingutil v0.1.0 h1:IYT6JL57RV3U2ml3dLHZsVtPOP6yNK7WUVdzzlpNrss=
 github.com/RyuaNerin/testingutil v0.1.0/go.mod h1:yTqj6Ta/ycHMPJHRyO12Mz3VrvTloWOsy23WOZH19AA=
-github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261012034339-303ff56b4249 h1:Nfj0T25GKtkwQCpQNLE3+SvX0xe8tTcaUo2qRnZ/XkU=
-github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261012034339-303ff56b4249/go.mod h1:R3IXQ2AqCmWvbt5O3H2m/J358EojW7U1t9FrDmeMcPI=
+github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261214092718-c76337aa5dab h1:myir+Rw4wlWtAVD5LrgRZKPxBE6cRu0HjFU+Xd2rzsY=
+github.com/ackwrap/sing-vmess v0.2.8-ackwrap.1.0.20261214092718-c76337aa5dab/go.mod h1:R3IXQ2AqCmWvbt5O3H2m/J358EojW7U1t9FrDmeMcPI=
 github.com/ajg/form v1.5.1 h1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=
 github.com/ajg/form v1.5.1/go.mod h1:uL1WgH+h2mgNtvBq0339dVnzXdBETtL2LeUXaIv25UY=
 github.com/akutz/memconn v0.1.0 h1:NawI0TORU4hcOMsMr11g7vwlCdkYeLKXBcxWu2W/P8A=

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -47,17 +48,17 @@ type apiCall struct {
 }
 
 type AckrunServerSet struct {
-	servers map[model.MCPPolicy]*mcp.Server
+	servers map[model.MCPPolicy]func() *mcp.Server
 }
 
 func NewAckrunServerSet(api http.Handler, apiToken string) *AckrunServerSet {
 	modes := []string{model.MCPAccessModeReadOnly, model.MCPAccessModeControl, model.MCPAccessModeFull}
 	profiles := []string{model.MCPToolProfileCompact, model.MCPToolProfileFull}
-	servers := make(map[model.MCPPolicy]*mcp.Server, len(modes)*len(profiles))
+	servers := make(map[model.MCPPolicy]func() *mcp.Server, len(modes)*len(profiles))
 	for _, mode := range modes {
 		for _, profile := range profiles {
 			policy := model.MCPPolicy{AccessMode: mode, ToolProfile: profile}
-			servers[policy] = NewAckrunServerForPolicy(api, apiToken, policy)
+			servers[policy] = sync.OnceValue(func() *mcp.Server { return NewAckrunServerForPolicy(api, apiToken, policy) })
 		}
 	}
 	return &AckrunServerSet{servers: servers}
@@ -66,9 +67,9 @@ func NewAckrunServerSet(api http.Handler, apiToken string) *AckrunServerSet {
 func (set *AckrunServerSet) ForPolicy(policy model.MCPPolicy) *mcp.Server {
 	normalized := normalizePolicy(policy)
 	if server, ok := set.servers[normalized]; ok {
-		return server
+		return server()
 	}
-	return set.servers[model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact}]
+	return set.servers[model.MCPPolicy{AccessMode: model.MCPAccessModeReadOnly, ToolProfile: model.MCPToolProfileCompact}]()
 }
 
 func (set *AckrunServerSet) ForRequest(r *http.Request) *mcp.Server {

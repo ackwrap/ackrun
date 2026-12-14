@@ -68,7 +68,7 @@ func TestLivePolicyBackgroundProbes(t *testing.T) {
 	err := core.replacePolicy(config("rejected"), func() error {
 		time.Sleep(150 * time.Millisecond)
 		return rejected
-	}, nil)
+	}, nil, nil)
 	if !errors.Is(err, rejected) || candidate.Load() != 0 || canceled.Load() {
 		t.Fatalf("premature probe or retirement: %v requests=%d canceled=%v", err, candidate.Load(), canceled.Load())
 	}
@@ -144,11 +144,11 @@ func TestLivePolicyBackgroundRuleSets(t *testing.T) {
 			t.Error("staging changed shared rule cache")
 		}
 		return rejected
-	}, nil)
+	}, nil, nil)
 	if !errors.Is(err, rejected) || !cached("old") || candidate.Load() != 1 || canceled.Load() {
 		t.Fatalf("rejected policy changed cache or background jobs: %v fetches=%d canceled=%v", err, candidate.Load(), canceled.Load())
 	}
-	if err = core.replacePolicy(config("current"), func() error { return nil }, nil); err != nil {
+	if err = core.replacePolicy(config("current"), func() error { return nil }, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	awaitPolicyEvent(t, "old updater cancellation and current refresh", func() bool {
@@ -270,7 +270,7 @@ func TestLivePolicyConcurrentNetworkReset(t *testing.T) {
 				}
 			}()
 			return nil
-		}, nil)
+		}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

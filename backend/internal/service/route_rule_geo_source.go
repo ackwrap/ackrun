@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -166,37 +165,23 @@ func (svc *RouteRuleService) validateGeoSourceCategories(assets []model.GeoAsset
 }
 
 func geoAssetCodes(kind, path string) ([]string, error) {
+	data, err := geoquery.ReadDatabaseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return validateGeoAsset(kind, data)
+}
+
+func validateGeoAsset(kind string, data []byte) ([]string, error) {
 	if kind == "geoip" {
-		reader, err := geoquery.OpenGeoIP(path)
+		reader, err := geoquery.NewGeoIPReader(data)
 		if err != nil {
 			return nil, err
 		}
 		defer reader.Close()
 		return reader.Codes()
 	}
-	reader, codes, err := geoquery.OpenGeosite(path)
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-	// Validate all entries before a downloaded file can replace a working database.
-	for _, code := range codes {
-		items, err := reader.Read(code)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range items {
-			if item.Type > geoquery.GeositeRuleTypeDomainRegex || item.Value == "" {
-				return nil, fmt.Errorf("invalid geosite entry in %s", code)
-			}
-			if item.Type == geoquery.GeositeRuleTypeDomainRegex {
-				if _, err := regexp.Compile(item.Value); err != nil {
-					return nil, fmt.Errorf("invalid geosite expression in %s: %w", code, err)
-				}
-			}
-		}
-	}
-	return codes, nil
+	return geoquery.ValidatedGeositeCodes(data)
 }
 
 func (svc *RouteRuleService) cacheGeoDatabase(asset *model.GeoAsset, body []byte) (string, error) {
@@ -231,7 +216,7 @@ func (svc *RouteRuleService) cacheGeoDatabase(asset *model.GeoAsset, body []byte
 	if err := file.Close(); err != nil {
 		return "", err
 	}
-	codes, err := geoAssetCodes(asset.Type, name)
+	codes, err := validateGeoAsset(asset.Type, body)
 	if err != nil {
 		return "", fmt.Errorf("invalid %s database: %w", asset.Type, err)
 	} else if len(codes) == 0 {
@@ -357,6 +342,7 @@ func (svc *RouteRuleService) pruneGeoDatabaseCache(source, kind, publishedPath s
 		if err := os.Remove(snapshot.path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		geoDatabaseReads.forget(snapshot.path)
 		removed++
 		// A digest directory is shared across types. Retain it if another
 		// database still has that digest (possible for an empty category).
@@ -614,7 +600,8 @@ func geoDatabaseRuleSetSource(kind, code, path string) ([]byte, error) {
 			rule["ip_cidr"] = values
 		}
 	} else {
-		items, err := cachedGeositeItems(path, code)
+		// Compilation is a one-shot consumer. Do not populate the interactive lookup cache.
+		items, err := geoquery.ReadGeositeCategory(path, code)
 		if err != nil {
 			return nil, err
 		}

@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
 )
@@ -34,6 +36,12 @@ func openStore(dbPath string, application bool) (*Store, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
+	// Release per-connection page caches after idle periods. Memory-only
+	// databases must keep their connection for the lifetime of the store.
+	if dbPath != "" && !strings.Contains(dbPath, ":memory:") && !strings.Contains(dbPath, "mode=memory") {
+		db.SetMaxIdleConns(1)
+		db.SetConnMaxIdleTime(time.Minute)
+	}
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ping db: %w", err)

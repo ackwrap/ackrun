@@ -14,6 +14,16 @@ import (
 
 const MaxDatabaseSize int64 = 64 * 1024 * 1024
 
+// ReadDatabaseFile bounds disk input before allocating for a complete database.
+func ReadDatabaseFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readDatabase(file)
+}
+
 func readDatabase(reader io.Reader) ([]byte, error) {
 	if file, ok := reader.(*os.File); ok {
 		info, err := file.Stat()
@@ -22,6 +32,17 @@ func readDatabase(reader io.Reader) ([]byte, error) {
 		}
 		if info.Size() > MaxDatabaseSize {
 			return nil, fmt.Errorf("geo database exceeds %d bytes", MaxDatabaseSize)
+		}
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			data := make([]byte, info.Size())
+			if _, err := io.ReadFull(file, data); err != nil {
+				return nil, err
+			}
+			var tail [1]byte
+			if n, err := file.Read(tail[:]); n != 0 || err != io.EOF {
+				return nil, fmt.Errorf("geo database changed while reading")
+			}
+			return data, nil
 		}
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, MaxDatabaseSize+1))
@@ -201,6 +222,12 @@ func parseDATCIDR(data []byte) (netip.Prefix, error) {
 }
 
 func parseGeositeDAT(data []byte) (map[string][]GeositeItem, error) {
+	return scanGeositeDAT(data, nil)
+}
+
+// A nil filter keeps the full database. An empty filter only indexes the
+// codes. Every mode validates every entry, including unselected categories.
+func scanGeositeDAT(data []byte, wanted *string) (map[string][]GeositeItem, error) {
 	result := make(map[string][]GeositeItem)
 	err := walkDAT(data, func(field datField) error {
 		if field.number != 1 {
@@ -209,15 +236,29 @@ func parseGeositeDAT(data []byte) (map[string][]GeositeItem, error) {
 		if err := field.require(protowire.BytesType); err != nil {
 			return err
 		}
+		// Protobuf does not require the code to precede its domains.
 		var code string
+		if err := walkDAT(field.bytes, func(f datField) error {
+			if f.number != 1 {
+				return nil
+			}
+			var err error
+			code, err = f.text()
+			return err
+		}); err != nil {
+			return err
+		}
+		code, err := normalizeCode(code)
+		if err != nil {
+			return err
+		}
+		keepBase := wanted == nil || *wanted == code
 		var items []GeositeItem
 		attributes := make(map[string][]GeositeItem)
-		err := walkDAT(field.bytes, func(field datField) error {
+		err = walkDAT(field.bytes, func(field datField) error {
 			switch field.number {
 			case 1:
-				var err error
-				code, err = field.text()
-				return err
+				return nil
 			case 2:
 				if err := field.require(protowire.BytesType); err != nil {
 					return err
@@ -226,19 +267,21 @@ func parseGeositeDAT(data []byte) (map[string][]GeositeItem, error) {
 				if err != nil {
 					return err
 				}
-				items = append(items, item)
+				if keepBase {
+					items = append(items, item)
+				}
 				for key := range keys {
-					attributes[key] = append(attributes[key], item)
+					if wanted == nil || *wanted == code+"@"+key {
+						attributes[key] = append(attributes[key], item)
+					} else {
+						attributes[key] = nil
+					}
 				}
 			default:
 				return fmt.Errorf("unsupported GeoSite field %d", field.number)
 			}
 			return nil
 		})
-		if err != nil {
-			return err
-		}
-		code, err = normalizeCode(code)
 		if err != nil {
 			return err
 		}

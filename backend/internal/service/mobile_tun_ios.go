@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"sync"
 
 	tun "github.com/sagernet/sing-tun"
 	"golang.org/x/sys/unix"
@@ -23,11 +24,18 @@ func (*packetFlowTUN) UpdateRouteOptions(tun.Options) error {
 }
 
 type darwinAFPacketPipe struct {
-	file *os.File
+	file                  *os.File
+	readMu, writeMu       sync.Mutex
+	readFrame, writeFrame []byte
 }
 
 func (p *darwinAFPacketPipe) ReadPacket(buf []byte) (int, error) {
-	frame := make([]byte, len(buf)+4)
+	p.readMu.Lock()
+	defer p.readMu.Unlock()
+	if cap(p.readFrame) < len(buf)+4 {
+		p.readFrame = make([]byte, len(buf)+4)
+	}
+	frame := p.readFrame[:len(buf)+4]
 	for {
 		n, err := p.file.Read(frame)
 		if n > 4 {
@@ -52,7 +60,12 @@ func (p *darwinAFPacketPipe) WritePacket(pkt []byte) error {
 	default:
 		return nil
 	}
-	frame := make([]byte, 4+len(pkt))
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	if cap(p.writeFrame) < len(pkt)+4 {
+		p.writeFrame = make([]byte, len(pkt)+4)
+	}
+	frame := p.writeFrame[:len(pkt)+4]
 	frame[2] = byte(family >> 8)
 	frame[3] = byte(family)
 	copy(frame[4:], pkt)

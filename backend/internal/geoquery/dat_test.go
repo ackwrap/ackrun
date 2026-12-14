@@ -352,3 +352,24 @@ func TestDatabaseSizeLimit(t *testing.T) {
 		t.Error("oversized GeoSite database succeeded")
 	}
 }
+
+func TestGeositeSelectiveReadAndValidation(t *testing.T) {
+	key := datBytes(1, []byte("test"))
+	data := datMessage(datCategory("FIRST", datDomain(2, "one.invalid", key), datDomain(3, "two.invalid")), datCategory("SECOND", datDomain(3, "three.invalid")))
+	codes, err := ValidatedGeositeCodes(data)
+	if err != nil || !reflect.DeepEqual(codes, []string{"first", "first@test", "second"}) {
+		t.Fatalf("codes=%v err=%v", codes, err)
+	}
+	path := writeFixture(t, "select.dat", data)
+	selected, err := ReadGeositeCategory(path, "FIRST@test")
+	if err != nil || len(selected) != 1 || selected[0].Value != "one.invalid" {
+		t.Fatalf("wrong selection: %v err=%v", selected, err)
+	}
+	invalid := append(data, datCategory("BROKEN", datDomain(1, "["))...)
+	if _, err := ValidatedGeositeCodes(invalid); err == nil {
+		t.Fatal("accepted invalid regex")
+	}
+	if _, err := ReadGeositeCategory(writeFixture(t, "broken.dat", invalid), "first"); err == nil {
+		t.Fatal("skipped validation of unselected category")
+	}
+}

@@ -100,6 +100,7 @@ func (p *legacyLeoProvider) connect(ctx context.Context) error {
 		}
 		return fmt.Errorf("legacy WebSocket dial: %w", err)
 	}
+	conn.SetReadLimit(1 << 20)
 	p.conn = conn
 	return nil
 }

@@ -131,22 +131,45 @@ index 0000000..ef8037c
 +	return true
 +}
 diff --git a/box.go b/box.go
-index 7d77557..fc59cdb 100644
+index 7d77557c23d0fd6743446a1c014923041dceb29c..ea17017c1e827be6e5b62cef18d0ff59b3477e4e 100644
 --- a/box.go
 +++ b/box.go
-@@ -41,4 +41,5 @@ var _ adapter.SimpleLifecycle = (*Box)(nil)
+@@ -40,6 +40,7 @@ import (
+ var _ adapter.SimpleLifecycle = (*Box)(nil)
  
  type Box struct {
 +	policy              *policyHost
  	createdAt           time.Time
  	debugOptions        option.DebugOptions
-@@ -63,4 +64,5 @@ type Box struct {
+ 	logFactory          log.Factory
+@@ -47,13 +48,13 @@ type Box struct {
+ 	network             *route.NetworkManager
+ 	endpoint            *endpoint.Manager
+ 	inbound             *inbound.Manager
+-	outbound            *outbound.Manager
++	outbound            adapter.OutboundManager
+ 	service             *boxService.Manager
+ 	certificateProvider *boxCertificate.Manager
+-	dnsTransport        *dns.TransportManager
+-	dnsRouter           *dns.Router
++	dnsTransport        adapter.DNSTransportManager
++	dnsRouter           adapter.DNSRouter
+ 	connection          *route.ConnectionManager
+-	router              *route.Router
++	router              adapter.Router
+ 	referenceManager    *route.ReferenceManager
+ 	httpClientService   adapter.LifecycleService
+ 	internalService     []adapter.LifecycleService
+@@ -62,6 +63,7 @@ type Box struct {
+ }
  
  type Options struct {
 +	LivePolicy bool
  	option.Options
  	Context                    context.Context
-@@ -218,5 +220,11 @@ func New(options Options) (*Box, error) {
+ 	PlatformLogWriter          log.PlatformWriter
+@@ -217,7 +219,13 @@ func New(options Options) (*Box, error) {
+ 	service.MustRegister[adapter.DNSTransportManager](ctx, dnsTransportManager)
  	service.MustRegister[adapter.ServiceManager](ctx, serviceManager)
  	service.MustRegister[adapter.CertificateProviderManager](ctx, certificateProviderManager)
 -	dnsRouter, err := dns.NewRouter(ctx, logFactory, dnsOptions)
@@ -159,7 +182,9 @@ index 7d77557..fc59cdb 100644
 +	dnsRouter, err := dns.NewRouter(policyCtx, logFactory, dnsOptions)
  	if err != nil {
  		return nil, E.Cause(err, "initialize DNS router")
-@@ -235,10 +243,33 @@ func New(options Options) (*Box, error) {
+ 	}
+@@ -234,12 +242,38 @@ func New(options Options) (*Box, error) {
+ 	httpClientManager := httpclient.NewManager(ctx, logFactory.NewLogger("httpclient"), options.HTTPClients, routeOptions.DefaultHTTPClient)
  	service.MustRegister[adapter.HTTPClientManager](ctx, httpClientManager)
  	httpClientService := adapter.LifecycleService(httpClientManager)
 -	router := route.NewRouter(ctx, logFactory, routeOptions, dnsOptions)
@@ -191,65 +216,110 @@ index 7d77557..fc59cdb 100644
  	}
 +	referenceManager := route.NewReferenceManager(policyCtx, logFactory.NewLogger("reference"), options.Options)
 +	if policy != nil {
++		// Only the per-policy reference manager may retain rule options and policyCtx.
++		policy.active.Load().references = referenceManager
++		referenceManager = route.NewReferenceManager(ctx, logFactory.NewLogger("reference"), option.Options{})
 +		policy.registerViews(referenceManager)
 +	}
  	if needClashAPI || needAPIService || options.PlatformLogWriter != nil {
  		trafficManager := trafficcontrol.NewManager()
-@@ -254,5 +285,4 @@ func New(options Options) (*Box, error) {
+ 		service.MustRegisterPtr(ctx, trafficManager)
+@@ -253,7 +287,6 @@ func New(options Options) (*Box, error) {
+ 		service.MustRegisterPtr(ctx, clashMode)
  		internalServices = append(internalServices, clashMode)
  	}
 -	referenceManager := route.NewReferenceManager(ctx, logFactory.NewLogger("reference"), options.Options)
  	internalServices = append(internalServices, referenceManager)
  	ntpOptions := common.PtrValueOrDefault(options.NTP)
-@@ -270,5 +300,5 @@ func New(options Options) (*Box, error) {
+ 	var timeService *tls.TimeServiceWrapper
+@@ -269,7 +302,7 @@ func New(options Options) (*Box, error) {
+ 			tag = F.ToString(i)
  		}
  		err = dnsTransportManager.Create(
 -			ctx,
 +			policyCtx,
  			logFactory.NewLogger(F.ToString("dns/", transportOptions.Type, "[", tag, "]")),
  			tag,
-@@ -296,5 +326,5 @@ func New(options Options) (*Box, error) {
+ 			transportOptions.Type,
+@@ -295,7 +328,7 @@ func New(options Options) (*Box, error) {
+ 		}
  		err = endpointManager.Create(
  			endpointCtx,
 -			router,
 +			entry,
  			logFactory.NewLogger(F.ToString("endpoint/", endpointOptions.Type, "[", tag, "]")),
  			tag,
-@@ -315,5 +345,5 @@ func New(options Options) (*Box, error) {
+ 			endpointOptions.Type,
+@@ -314,7 +347,7 @@ func New(options Options) (*Box, error) {
+ 		}
  		err = inboundManager.Create(
  			ctx,
 -			router,
 +			entry,
  			logFactory.NewLogger(F.ToString("inbound/", inboundOptions.Type, "[", tag, "]")),
  			tag,
-@@ -350,5 +380,5 @@ func New(options Options) (*Box, error) {
+ 			inboundOptions.Type,
+@@ -349,7 +382,7 @@ func New(options Options) (*Box, error) {
+ 		} else {
  			tag = F.ToString(i)
  		}
 -		outboundCtx := ctx
 +		outboundCtx := policyCtx
  		if tag != "" {
  			// TODO: remove this
-@@ -446,5 +476,5 @@ func New(options Options) (*Box, error) {
+ 			outboundCtx = adapter.WithContext(outboundCtx, &adapter.InboundContext{
+@@ -400,6 +433,9 @@ func New(options Options) (*Box, error) {
+ 	}
+ 	if needCacheFile {
+ 		cacheFile := cachefile.New(ctx, logFactory.NewLogger("cache-file"), common.PtrValueOrDefault(experimentalOptions.CacheFile))
++		if policy != nil {
++			cacheFile.LiveDNSKey = func() string { return policy.active.Load().cacheKey }
++		}
+ 		service.MustRegister[adapter.CacheFile](ctx, cacheFile)
+ 		internalServices = append(internalServices, cacheFile)
+ 	}
+@@ -445,7 +481,7 @@ func New(options Options) (*Box, error) {
+ 	}
  	err = outboundManager.Initialize(func() (adapter.Outbound, error) {
  		return direct.NewOutbound(
 -			ctx,
 +			policyCtx,
  			router,
  			logFactory.NewLogger("outbound/direct"),
-@@ -458,5 +488,5 @@ func New(options Options) (*Box, error) {
+ 			"direct",
+@@ -457,7 +493,7 @@ func New(options Options) (*Box, error) {
+ 	}
  	err = dnsTransportManager.Initialize(func() (adapter.DNSTransport, error) {
  		return dnsTransportRegistry.CreateDNSTransport(
 -			ctx,
 +			policyCtx,
  			logFactory.NewLogger("dns/local"),
  			"local",
-@@ -477,4 +507,5 @@ func New(options Options) (*Box, error) {
+ 			C.DNSTypeLocal,
+@@ -476,16 +512,17 @@ func New(options Options) (*Box, error) {
+ 		return nil, E.Cause(err, "initialize router")
  	}
  	return &Box{
 +		policy:              policy,
  		network:             networkManager,
  		endpoint:            endpointManager,
-@@ -526,5 +557,17 @@ type boxComponent struct {
+ 		inbound:             inboundManager,
+-		outbound:            outboundManager,
+-		dnsTransport:        dnsTransportManager,
++		outbound:            service.FromContext[adapter.OutboundManager](ctx),
++		dnsTransport:        service.FromContext[adapter.DNSTransportManager](ctx),
+ 		service:             serviceManager,
+ 		certificateProvider: certificateProviderManager,
+-		dnsRouter:           dnsRouter,
++		dnsRouter:           service.FromContext[adapter.DNSRouter](ctx),
+ 		connection:          connectionManager,
+-		router:              router,
++		router:              entry,
+ 		referenceManager:    referenceManager,
+ 		httpClientService:   httpClientService,
+ 		createdAt:           createdAt,
+@@ -525,7 +562,19 @@ type boxComponent struct {
+ 
  func (s *Box) startComponents(stage adapter.StartStage, components ...boxComponent) error {
  	for _, component := range components {
 -		err := s.scope.Start(component.name, component.lifecycle, stage)
@@ -268,7 +338,9 @@ index 7d77557..fc59cdb 100644
 +		err := scope.Start(component.name, component.lifecycle, stage)
  		if err != nil {
  			return err
-@@ -565,4 +608,7 @@ func (s *Box) preStart() error {
+ 		}
+@@ -564,6 +613,9 @@ func (s *Box) preStart() error {
+ 	if err != nil {
  		return err
  	}
 +	if s.policy != nil {
@@ -276,7 +348,9 @@ index 7d77557..fc59cdb 100644
 +	}
  	err = s.startComponents(adapter.StartStateInitialize,
  		boxComponent{s.httpClientService.Name(), s.httpClientService},
-@@ -661,4 +707,7 @@ func (s *Box) start() error {
+ 		boxComponent{"network", s.network},
+@@ -660,6 +712,9 @@ func (s *Box) start() error {
+ 	if err != nil {
  		return err
  	}
 +	if s.policy != nil {
@@ -284,7 +358,9 @@ index 7d77557..fc59cdb 100644
 +	}
  	return nil
  }
-@@ -673,4 +722,7 @@ func (s *Box) Network() adapter.NetworkManager {
+ 
+@@ -672,6 +727,9 @@ func (s *Box) Network() adapter.NetworkManager {
+ }
  
  func (s *Box) Router() adapter.Router {
 +	if s.policy != nil {
@@ -292,7 +368,9 @@ index 7d77557..fc59cdb 100644
 +	}
  	return s.router
  }
-@@ -681,4 +733,7 @@ func (s *Box) Inbound() adapter.InboundManager {
+ 
+@@ -680,6 +738,9 @@ func (s *Box) Inbound() adapter.InboundManager {
+ }
  
  func (s *Box) Outbound() adapter.OutboundManager {
 +	if s.policy != nil {
@@ -300,6 +378,7 @@ index 7d77557..fc59cdb 100644
 +	}
  	return s.outbound
  }
+ 
 diff --git a/common/dialer/detour.go b/common/dialer/detour.go
 index b2fc3ef..2ab41eb 100644
 --- a/common/dialer/detour.go
@@ -617,10 +696,10 @@ index ae6fd91..08ccc6a 100644
  		hook.Emit(struct{}{})
 diff --git a/live_policy.go b/live_policy.go
 new file mode 100644
-index 0000000..ac06806
+index 0000000000000000000000000000000000000000..36dd955d6801eee51c366516645bf141f7babcf1
 --- /dev/null
 +++ b/live_policy.go
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,761 @@
 +package box
 +
 +import (
@@ -664,6 +743,8 @@ index 0000000..ac06806
 +// A listener pins one complete policy for the life of each flow. Replacement
 +// never starts a second inbound or changes the network manager's ownership.
 +type policyVersion struct {
++	cacheKey   string
++	drained    func()
 +	activity   *adapter.PolicyActivity
 +	defaults   adapter.NetworkOptions
 +	clients    *httpclient.Manager
@@ -685,7 +766,6 @@ index 0000000..ac06806
 +	generation  uint64
 +	commits     sync.RWMutex
 +	monitor     *route.ReferenceManager
-+	*route.Router
 +	ctx         context.Context
 +	active      atomic.Pointer[policyVersion]
 +	fakeScope   *adapter.Scope
@@ -699,11 +779,12 @@ index 0000000..ac06806
 +
 +func newPolicyHost(ctx context.Context, factory log.Factory, r *route.Router, out *outbound.Manager, d *dns.Router, transports *dns.TransportManager) *policyHost {
 +	initial := &policyVersion{activity: adapter.NewPolicyActivity(ctx), router: r, out: out, dns: d, transports: transports, scope: adapter.NewScope(ctx, factory.Logger())}
-+	h := &policyHost{Router: r, ctx: ctx, flows: make(map[*policyFlow]struct{}), versions: map[*policyVersion]struct{}{initial: {}}, fakeScope: adapter.NewScope(ctx, factory.Logger())}
++	h := &policyHost{ctx: ctx, flows: make(map[*policyFlow]struct{}), versions: map[*policyVersion]struct{}{initial: {}}, fakeScope: adapter.NewScope(ctx, factory.Logger())}
 +	var nonce [16]byte
 +	rand.Read(nonce[:])
 +	h.cachePrefix = hex.EncodeToString(nonce[:]) + "-"
-+	d.SetPolicyCacheKey(h.nextCacheKey(), false)
++	initial.cacheKey = h.nextCacheKey()
++	d.SetPolicyCacheKey(initial.cacheKey, false)
 +	transports.OwnFakeIP(h.fakeScope)
 +	h.active.Store(initial)
 +	return h
@@ -711,17 +792,17 @@ index 0000000..ac06806
 +
 +func (h *policyHost) registerViews(m *route.ReferenceManager) {
 +	v := h.active.Load()
-+	v.references = m
 +	h.monitor = m
 +	m.PermanentClients = service.FromContext[adapter.HTTPClientManager](h.ctx)
 +	m.CurrentPolicy = func() (*route.ReferenceManager, func()) {
 +		active, release := h.pin(nil)
 +		return active.references, release
 +	}
-+	service.MustRegister[adapter.OutboundManager](h.ctx, &liveOutbounds{v.out, h})
-+	service.MustRegister[adapter.DNSTransportManager](h.ctx, &liveTransports{v.transports, h})
-+	live := &liveDNS{v.dns, h}
++	service.MustRegister[adapter.OutboundManager](h.ctx, &liveOutbounds{h})
++	service.MustRegister[adapter.DNSTransportManager](h.ctx, &liveTransports{h})
++	live := &liveDNS{h}
 +	service.MustRegister[adapter.DNSRouter](h.ctx, live)
++	service.MustRegister[adapter.DNSRuleSetUpdateValidator](h.ctx, live)
 +	v.router.SetInboundDNS(live)
 +}
 +
@@ -755,6 +836,9 @@ index 0000000..ac06806
 +	h.draining.Add(1)
 +	go func() {
 +		defer h.draining.Done()
++		if v.drained != nil {
++			defer v.drained()
++		}
 +		if err := v.close(); err != nil {
 +			service.FromContext[log.Factory](h.ctx).Logger().Warn("close retired policy: ", err)
 +		}
@@ -984,8 +1068,52 @@ index 0000000..ac06806
 +	return h.active.Load().router.ReplaceRuntimeRouting(config)
 +}
 +
++// Permanent views must not embed the initial generation. Startup runs
++// before publication; runtime state is shared by successive routers.
++func (h *policyHost) Start(stage adapter.StartStage, scope *adapter.Scope) error {
++	return h.active.Load().router.Start(stage, scope)
++}
++func (h *policyHost) AppendTracker(t adapter.ConnectionTracker) {
++	h.active.Load().router.AppendTracker(t)
++}
++func (h *policyHost) SetRuntimeInboundOutbound(inbound, outbound string) {
++	h.active.Load().router.SetRuntimeInboundOutbound(inbound, outbound)
++}
++func (h *policyHost) RemoveRuntimeInboundOutbound(inbound string) {
++	h.active.Load().router.RemoveRuntimeInboundOutbound(inbound)
++}
++func (h *policyHost) RuntimeRoutingSnapshot() adapter.RuntimeRoutingConfig {
++	return h.active.Load().router.RuntimeRoutingSnapshot()
++}
++func (h *policyHost) RuntimeAccessEvents(after uint64, limit int) adapter.RuntimeAccessEventList {
++	return h.active.Load().router.RuntimeAccessEvents(after, limit)
++}
++func (m *liveOutbounds) Start(stage adapter.StartStage, scope *adapter.Scope) error {
++	return m.host.active.Load().out.Start(stage, scope)
++}
++func (m *liveOutbounds) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag, kind string, options any) error {
++	v, release := m.host.pin(nil)
++	defer release()
++	return v.out.Create(ctx, router, logger, tag, kind, options)
++}
++func (m *liveTransports) Start(stage adapter.StartStage, scope *adapter.Scope) error {
++	return m.host.active.Load().transports.Start(stage, scope)
++}
++func (m *liveTransports) Create(ctx context.Context, logger log.ContextLogger, tag, kind string, options any) error {
++	v, release := m.host.pin(nil)
++	defer release()
++	return v.transports.Create(ctx, logger, tag, kind, options)
++}
++func (d *liveDNS) Start(stage adapter.StartStage, scope *adapter.Scope) error {
++	return d.host.active.Load().dns.Start(stage, scope)
++}
++func (d *liveDNS) ValidateRuleSetMetadataUpdate(tag string, metadata adapter.RuleSetMetadata) error {
++	v, release := d.host.pin(nil)
++	defer release()
++	return v.dns.ValidateRuleSetMetadataUpdate(tag, metadata)
++}
++
 +type liveOutbounds struct {
-+	adapter.OutboundManager
 +	host *policyHost
 +}
 +
@@ -996,7 +1124,6 @@ index 0000000..ac06806
 +func (m *liveOutbounds) Default() adapter.Outbound { return m.host.active.Load().out.Default() }
 +
 +type liveTransports struct {
-+	adapter.DNSTransportManager
 +	host *policyHost
 +}
 +
@@ -1043,7 +1170,6 @@ index 0000000..ac06806
 +}
 +
 +type liveDNS struct {
-+	adapter.DNSRouter
 +	host *policyHost
 +}
 +
@@ -1125,7 +1251,7 @@ index 0000000..ac06806
 +// ReplacePolicy stages only routing resources. The caller checks immutable
 +// options and serializes changes with start/stop. Persist before publication:
 +// all remaining work after persist succeeds is infallible pointer exchange.
-+func (s *Box) ReplacePolicy(options option.Options, persist func() error, revoke func(netip.Addr, string) bool) error {
++func (s *Box) ReplacePolicy(options option.Options, persist func() error, revoke func(netip.Addr, string) bool, drained func()) error {
 +	h := s.policy
 +	if h == nil {
 +		return errors.New("live policy is disabled")
@@ -1158,6 +1284,7 @@ index 0000000..ac06806
 +			}
 +		}
 +	}
++	previous.drained = drained
 +	h.collectLocked(previous)
 +	h.mu.Unlock()
 +	h.commits.Unlock()
@@ -1199,7 +1326,8 @@ index 0000000..ac06806
 +	if err != nil {
 +		return err
 +	}
-+	v.dns.SetPolicyCacheKey(s.policy.nextCacheKey(), true)
++	v.cacheKey = s.policy.nextCacheKey()
++	v.dns.SetPolicyCacheKey(v.cacheKey, true)
 +	service.MustRegister[adapter.DNSRouter](ctx, v.dns)
 +	service.MustRegister[adapter.DNSRuleSetUpdateValidator](ctx, v.dns)
 +	v.clients = newPolicyClients(ctx, factory, o)
@@ -1853,3 +1981,75 @@ index bb6b0ef..538b212 100644
 +	}
  	if err := a.inboundManager.RemoveRuntime(existing.Inbound.Tag); err != nil {
  		return a.restoreLocked(existing, E.Cause(err, "remove previous runtime inbound"))
+diff --git a/experimental/cachefile/cache.go b/experimental/cachefile/cache.go
+index 6a41b788f76f0b2131a8542e358e2bfb05a2ff1a..8d8807667c67f743709689796866dfc95e12280b 100644
+--- a/experimental/cachefile/cache.go
++++ b/experimental/cachefile/cache.go
+@@ -41,6 +41,9 @@ var (
+ var _ adapter.CacheFile = (*CacheFile)(nil)
+ 
+ type CacheFile struct {
++	// LiveDNSKey returns the active generation prefix for this cache ID.
++	// Standalone instances without live policy retain upstream behavior.
++	LiveDNSKey         func() string
+ 	ctx                context.Context
+ 	logger             logger.Logger
+ 	path               string
+diff --git a/experimental/cachefile/dns_cache.go b/experimental/cachefile/dns_cache.go
+index 55718c59a1c5dba4df8a7996040a9526a0b71f6a..7b1904f404a47327b8c65182c86aa25fe5e0bb97 100644
+--- a/experimental/cachefile/dns_cache.go
++++ b/experimental/cachefile/dns_cache.go
+@@ -2,6 +2,7 @@ package cachefile
+ 
+ import (
+ 	"encoding/binary"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/sagernet/bbolt"
+@@ -57,6 +58,11 @@ func (c *CacheFile) SaveDNSCache(transportName string, qName string, qType uint1
+ 	binary.BigEndian.PutUint64(value[:8], uint64(expireAt.Unix()))
+ 	copy(value[8:], rawMessage)
+ 	return c.batch(func(tx *bbolt.Tx) error {
++		// Check inside the write transaction as a previously queued batch
++		// can reach disk after a new generation has cleared its cache.
++		if c.LiveDNSKey != nil && !strings.HasPrefix(transportName, c.LiveDNSKey()) {
++			return nil
++		}
+ 		bucket, err := c.createBucket(tx, bucketDNSCache)
+ 		if err != nil {
+ 			return err
+@@ -74,6 +80,9 @@ func (c *CacheFile) SaveDNSCache(transportName string, qName string, qType uint1
+ }
+ 
+ func (c *CacheFile) SaveDNSCacheAsync(transportName string, qName string, qType uint16, rawMessage []byte, expireAt time.Time, logger logger.Logger) {
++	if c.LiveDNSKey != nil && !strings.HasPrefix(transportName, c.LiveDNSKey()) {
++		return
++	}
+ 	saveKey := saveCacheKey{transportName, qName, qType}
+ 	if !c.queueDNSCacheSave(saveKey, rawMessage, expireAt) {
+ 		return
+@@ -170,6 +179,11 @@ func (c *CacheFile) cleanupDNSCache() {
+ 		}
+ 		var emptyTransports [][]byte
+ 		err := bucket.ForEachBucket(func(transportName []byte) error {
++			// A retired namespace cannot be read again, even with disable_expire.
++			if c.LiveDNSKey != nil && !strings.HasPrefix(string(transportName), c.LiveDNSKey()) {
++				emptyTransports = append(emptyTransports, append([]byte(nil), transportName...))
++				return nil
++			}
+ 			transportBucket := bucket.Bucket(transportName)
+ 			if transportBucket == nil {
+ 				return nil
+@@ -251,6 +265,11 @@ func (c *CacheFile) cleanupRDRC() {
+ 		}
+ 		var emptyTransports [][]byte
+ 		err := bucket.ForEachBucket(func(transportName []byte) error {
++			// A retired namespace cannot be read again, even with disable_expire.
++			if c.LiveDNSKey != nil && !strings.HasPrefix(string(transportName), c.LiveDNSKey()) {
++				emptyTransports = append(emptyTransports, append([]byte(nil), transportName...))
++				return nil
++			}
+ 			transportBucket := bucket.Bucket(transportName)
+ 			if transportBucket == nil {
+ 				return nil

@@ -152,34 +152,56 @@ func (s *Store) UpdateRouteRule(id int64, req *model.RouteRuleRequest) (*model.R
 }
 
 func (s *Store) DeleteRouteRule(id int64) error {
+	_, err := s.DeleteRouteRuleWithCollections(id)
+	return err
+}
+
+// Return only the jobs owned by rows actually deleted in this transaction.
+func (s *Store) DeleteRouteRuleWithCollections(id int64) ([]int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	// Strategies are owned by their canonical rule; deleting only the binding
 	// leaves an enabled orphan that has no entry point in rule management.
-	if _, err := tx.Exec(`DELETE FROM proxy_collections WHERE route_rule_id = ?`, id); err != nil {
-		return err
+	rows, err := tx.Query("DELETE FROM proxy_collections WHERE route_rule_id = ? RETURNING id", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var removed []int
+	for rows.Next() {
+		var collectionID int
+		if err := rows.Scan(&collectionID); err != nil {
+			return nil, err
+		}
+		removed = append(removed, collectionID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	if _, err := updateIntJSONRefsTx(tx, "proxy_collections", "route_rule_ids", map[int64]bool{id: true}); err != nil {
-		return err
+		return nil, err
 	}
 	result, err := tx.Exec(`DELETE FROM route_rules WHERE id = ?`, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if rowsAffected == 0 {
-		return sql.ErrNoRows
+		return nil, sql.ErrNoRows
 	}
 	if err := normalizeSystemRouteRuleOrderInTx(tx); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return removed, nil
 }
 
 func (s *Store) ReorderRouteRules(ids []int64) error {

@@ -74,6 +74,7 @@ func (svc *SingboxService) enrollLocalTrustedAckTier(ctx context.Context, cfg ac
 	defer cancel()
 	cc, err := trustednode.NewClient(dir, cfg.ServerURL, cfg.TLSCAFile)
 	if err == nil {
+		defer cc.CloseIdleConnections()
 		err = trustednode.JoinLocal(joinCtx, cc, dir, svc.paths.AckTierStatePath(), cfg.ServerURL, cfg.TLSCAFile, true)
 	}
 	if err != nil {
@@ -245,6 +246,7 @@ func (svc *AckTierTrustedNodeService) Publish(ctx context.Context, policy []byte
 	if err != nil {
 		return err
 	}
+	defer cc.CloseIdleConnections()
 	_, err = trustednode.Publish(ctx, cc, svc.dir, "", policy, ttl, false, version)
 	if err == nil {
 		logging.Info("acktier.trusted_node", "Published a signed AckTier policy")
@@ -259,6 +261,7 @@ func (svc *AckTierTrustedNodeService) PrepareMember(ctx context.Context, nodeKey
 	if err != nil {
 		return trustednode.Member{}, err
 	}
+	defer cc.CloseIdleConnections()
 	return trustednode.PrepareMember(ctx, cc, svc.dir, nodeKey, name, policy)
 }
 
@@ -269,6 +272,7 @@ func (svc *AckTierTrustedNodeService) Renew(ctx context.Context, ttl time.Durati
 	if err != nil {
 		return err
 	}
+	defer cc.CloseIdleConnections()
 	_, err = trustednode.Renew(ctx, cc, svc.dir, ttl)
 	if err == nil {
 		logging.Info("acktier.trusted_node", "Renewed the signed AckTier policy")
@@ -283,6 +287,7 @@ func (svc *AckTierTrustedNodeService) Requests(ctx context.Context) ([]types.Own
 	if err != nil {
 		return nil, err
 	}
+	defer cc.CloseIdleConnections()
 	items, err := cc.OwnerJoinRequests(ctx)
 	for i := range items {
 		items[i].Endpoints = nil
@@ -297,6 +302,7 @@ func (svc *AckTierTrustedNodeService) Nodes(ctx context.Context) ([]types.PeerNo
 	if err != nil {
 		return nil, err
 	}
+	defer cc.CloseIdleConnections()
 	items, err := cc.Nodes(ctx)
 	for i := range items {
 		items[i].Endpoints = nil
@@ -311,6 +317,7 @@ func (svc *AckTierTrustedNodeService) Keys(ctx context.Context) ([]types.PreAuth
 	if err != nil {
 		return nil, err
 	}
+	defer cc.CloseIdleConnections()
 	items, err := cc.ListPreAuthKeys(ctx)
 	for i := range items {
 		items[i].Key = ""
@@ -325,6 +332,7 @@ func (svc *AckTierTrustedNodeService) RejectRequest(ctx context.Context, key typ
 	if err != nil {
 		return err
 	}
+	defer cc.CloseIdleConnections()
 	if err := cc.RejectOwnerJoinRequest(ctx, key.String()); err != nil {
 		logging.Error("acktier.trusted_node", "Could not reject an AckTier join request")
 		return err
@@ -340,6 +348,7 @@ func (svc *AckTierTrustedNodeService) CreateKey(ctx context.Context, label strin
 	if err != nil {
 		return types.PreAuthKey{}, err
 	}
+	defer cc.CloseIdleConnections()
 	key, err := cc.CreateKey(ctx, label, reusable, ttlHours)
 	if err == nil {
 		logging.Info("acktier.trusted_node", "Created an AckTier enrollment key")
@@ -354,6 +363,7 @@ func (svc *AckTierTrustedNodeService) RevokeKey(ctx context.Context, id string) 
 	if err != nil {
 		return err
 	}
+	defer cc.CloseIdleConnections()
 	err = cc.RevokeKey(ctx, id)
 	if err == nil {
 		logging.Info("acktier.trusted_node", "Revoked an AckTier enrollment key")

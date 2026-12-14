@@ -58,6 +58,7 @@ type fakePacketMobileVPN struct {
 	pipes        map[int]*fakeHostPipePair
 	openCalls    atomic.Int32
 	rejectProxy  atomic.Bool
+	failPipe     atomic.Bool
 	closeCalls   atomic.Int32
 	protectCalls atomic.Int32
 }
@@ -97,6 +98,9 @@ func (v *fakePacketMobileVPN) Open(settings MobileTunnelSettings) (int, error) {
 func (v *fakePacketMobileVPN) OpenPacketPipe(fd int) (mobilePacketPipe, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.failPipe.Swap(false) {
+		return nil, errors.New("synthetic pipe failure")
+	}
 	return v.pipes[fd], nil
 }
 
@@ -588,5 +592,43 @@ func TestSingboxServiceMobileVPNWiresAckTierCustomPacketDevice(t *testing.T) {
 	}
 	if svc.AckTierStatus().Status != "running" || vpn.closeCalls.Load() != 1 || !vpn.latestSettings(t).SplitOnly {
 		t.Fatal("failed core startup disrupted the restored mesh")
+	}
+}
+
+func TestMobileHostPipeFailureRollback(t *testing.T) {
+	vpn := newFakePacketMobileVPN()
+	session := newMobileVPNSession(vpn)
+	vpn.failPipe.Store(true)
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err == nil {
+		t.Fatal("expected failed open")
+	}
+	if session.open.Load() || session.hasActiveSettings || session.lastHostFD != -1 || vpn.closeCalls.Load() != 1 {
+		t.Fatal("failed first open left a host tunnel")
+	}
+	device, err := session.newAckTierPacketDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	self := netip.MustParsePrefix("192.0.2.7/32")
+	if err := device.Configure(self, netip.Prefix{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := vpn.latestSettings(t)
+	vpn.failPipe.Store(true)
+	if _, err := session.openTunnel(MobileTunnelSettings{MTU: 1500}); err == nil {
+		t.Fatal("expected failed proxy attach")
+	}
+	if !session.open.Load() || session.singboxActive || !before.SplitOnly || !tunnelSettingsEqual(before, vpn.latestSettings(t)) {
+		t.Fatal("mesh-only tunnel not restored")
+	}
+	pipe := vpn.activePipe(t)
+	pkt := buildTestIPv4Packet("192.0.2.8", "192.0.2.7", []byte("ok"))
+	if err := pipe.inbound.write(pkt); err != nil {
+		t.Fatal(err)
+	}
+	got := readWithTimeout(t, "restored mesh", device.ReadPacket)
+	if !slices.Equal(got, pkt) {
+		t.Fatal("restored mesh dropped packet")
 	}
 }

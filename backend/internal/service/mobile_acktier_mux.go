@@ -392,19 +392,23 @@ func (s *mobileVPNSession) replaceHostPipeLocked(pipe mobilePacketPipe) {
 	}
 }
 
+func (s *mobileVPNSession) closeHostTunnelLocked() error {
+	s.replaceHostPipeLocked(nil)
+	s.lastHostFD = -1
+	s.activeSettings = MobileTunnelSettings{}
+	s.hasActiveSettings = false
+	s.publishMuxSnapshotLocked()
+	if !s.open.Swap(false) {
+		return nil
+	}
+	s.dnsServers.Store(nil)
+	return s.host.Close()
+}
+
 func (s *mobileVPNSession) reconcileTunnelLocked(forceOpen bool) (int, error) {
 	desired, active := s.synthesizeTunnelSettingsLocked()
 	if !active {
-		s.replaceHostPipeLocked(nil)
-		s.lastHostFD = -1
-		s.activeSettings = MobileTunnelSettings{}
-		s.hasActiveSettings = false
-		s.publishMuxSnapshotLocked()
-		if !s.open.Swap(false) {
-			return -1, nil
-		}
-		s.dnsServers.Store(nil)
-		return -1, s.host.Close()
+		return -1, s.closeHostTunnelLocked()
 	}
 
 	if !forceOpen && s.open.Load() && s.hasActiveSettings && tunnelSettingsEqual(desired, s.activeSettings) {
@@ -421,7 +425,22 @@ func (s *mobileVPNSession) reconcileTunnelLocked(forceOpen bool) (int, error) {
 	if needNewPipe {
 		pipe, err := s.openHostPipeLocked(fd)
 		if err != nil {
-			return -1, err
+			// Open may already have replaced the OS tunnel. Restore the
+			// previous consumer's settings before the caller rolls back.
+			if s.hasActiveSettings {
+				restored, restoreErr := s.host.Open(cloneTunnelSettings(s.activeSettings))
+				if restoreErr == nil {
+					var old mobilePacketPipe
+					old, restoreErr = s.openHostPipeLocked(restored)
+					if restoreErr == nil {
+						s.lastHostFD = restored
+						s.replaceHostPipeLocked(old)
+						return -1, err
+					}
+				}
+				err = errors.Join(err, restoreErr)
+			}
+			return -1, errors.Join(err, s.closeHostTunnelLocked())
 		}
 		s.replaceHostPipeLocked(pipe)
 	}

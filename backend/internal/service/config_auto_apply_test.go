@@ -13,7 +13,7 @@ import (
 
 type autoPolicyFixture struct{ embeddedInstanceFixture }
 
-func (autoPolicyFixture) replacePolicy(_ []byte, persist func() error, _ func(netip.Addr, string) bool) error {
+func (autoPolicyFixture) replacePolicy(_ []byte, persist func() error, _ func(netip.Addr, string) bool, _ func()) error {
 	return persist()
 }
 
@@ -144,7 +144,7 @@ func TestRestoreParkedReviewAtPublicationBoundary(t *testing.T) {
 
 type wifiPolicyFixture struct{ embeddedInstanceFixture }
 
-func (wifiPolicyFixture) replacePolicy([]byte, func() error, func(netip.Addr, string) bool) error {
+func (wifiPolicyFixture) replacePolicy([]byte, func() error, func(netip.Addr, string) bool, func()) error {
 	return box.ErrPolicyRequiresWiFi
 }
 func TestLivePolicyDiscoveredWiFiRequiresRestartApproval(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sort"
@@ -81,12 +82,22 @@ func newDN42Provider() (geoProvider, error) {
 		return nil, fmt.Errorf("open DN42 geofeed: %w", err)
 	}
 	defer file.Close()
-	records, err := csv.NewReader(file).ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("read DN42 geofeed: %w", err)
-	}
-	rows := make([]dn42Row, 0, len(records))
-	for _, record := range records {
+	const maxFeedBytes = 32 << 20
+	limited := &io.LimitedReader{R: file, N: maxFeedBytes + 1}
+	reader := csv.NewReader(limited)
+	reader.ReuseRecord = true
+	var rows []dn42Row
+	for {
+		record, err := reader.Read()
+		if limited.N == 0 {
+			return nil, errors.New("DN42 geofeed exceeds 32 MiB")
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read DN42 geofeed: %w", err)
+		}
 		if len(record) < 4 {
 			continue
 		}

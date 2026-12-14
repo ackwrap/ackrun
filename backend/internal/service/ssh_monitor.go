@@ -212,8 +212,29 @@ func runSSHMonitorCommand(ctx context.Context, client *ssh.Client, command strin
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	// Keep the interactive connection when the server handles channel
+	// cancellation. A wedged channel open/close must not pin the session.
+	completed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		timer := time.NewTimer(sshSFTPCloseGrace)
+		defer timer.Stop()
+		select {
+		case <-completed:
+		case <-timer.C:
+			_ = client.Close()
+		}
+	})
+	defer func() {
+		if ctx.Err() == nil {
+			stop()
+		}
+	}()
 	session, err := client.NewSession()
 	if err != nil {
+		close(completed)
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
 		return nil, nil, err
 	}
 	defer session.Close()
@@ -222,6 +243,7 @@ func runSSHMonitorCommand(ctx context.Context, client *ssh.Client, command strin
 	session.Stderr = io.Discard
 	result := make(chan sshMonitorCommandResult, 1)
 	go func() {
+		defer close(completed)
 		commandErr := session.Run(command)
 		result <- sshMonitorCommandResult{
 			output: output.buffer.Bytes(), overflow: output.overflow, err: commandErr,
@@ -237,13 +259,7 @@ func runSSHMonitorCommand(ctx context.Context, client *ssh.Client, command strin
 		}
 		return completed.output, nil, nil
 	case <-ctx.Done():
-		_ = session.Close()
-		completion := make(chan struct{})
-		go func() {
-			<-result
-			close(completion)
-		}()
-		return nil, completion, ctx.Err()
+		return nil, completed, ctx.Err()
 	}
 }
 

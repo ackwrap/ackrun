@@ -2,12 +2,10 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ackwrap/ackrun/internal/logging"
@@ -33,7 +31,7 @@ type embeddedRun struct {
 	instance        EmbeddedCoreInstance
 	config          []byte
 	snapshot        *coreConfigSnapshot
-	logValues       any
+	logValues       *coreLogValues
 	cancel          context.CancelFunc
 	exited          chan struct{}
 	closeErr        error // published by closing exited
@@ -79,8 +77,8 @@ func checkEmbeddedConfig(core EmbeddedCore, data []byte) error {
 }
 
 func newEmbeddedRun(core EmbeddedCore, data []byte, observer func(level, line string)) (*embeddedRun, error) {
-	var logValues any
-	if err := json.Unmarshal(data, &logValues); err != nil {
+	logValues := new(coreLogValues)
+	if _, err := logValues.add(data); err != nil {
 		return nil, errors.New("Embedded core configuration is not effective JSON")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -109,34 +107,6 @@ func (run *embeddedRun) close() error {
 		return fmt.Errorf("Embedded core shut down failed: %s", embeddedDiagnostic(err.Error(), run.logValues))
 	}
 	return nil
-}
-
-func embeddedDiagnostic(line string, logValues any) string {
-	return strings.TrimSpace(redactCoreCheckValues(cleanLogLine(line), logValues))
-}
-
-// In addition to credentials, a core diagnostic may quote node addresses.
-func redactCoreCheckValues(message string, value any) string {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, item := range typed {
-			switch strings.ToLower(key) {
-			case "server", "server_name", "address", "host", "url", "control_url", "uuid", "public_key", "username", "obfs_param", "protocol_param":
-				message = redactConfigSecretValue(message, item)
-			default:
-				if isSensitiveConfigField(key) {
-					message = redactConfigSecretValue(message, item)
-				} else {
-					message = redactCoreCheckValues(message, item)
-				}
-			}
-		}
-	case []any:
-		for _, item := range typed {
-			message = redactCoreCheckValues(message, item)
-		}
-	}
-	return message
 }
 
 // Callers hold the normal network lifecycle locks and mu. The lease stays

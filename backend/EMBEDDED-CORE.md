@@ -19,7 +19,7 @@ Manage local protection through `GET/PUT /api/v1/settings/local-traffic-protecti
 ## Migration Boundaries
 
 1. The SSR prototype at `60829f6` verified protocol registration and UDP domain handling. Production links the full patch stack.
-2. The [build script](scripts/embedded-core.py) archives upstream `36c518d` (`v1.14.7`) and applies [the patch series](../core/patches/series) in a temporary directory. The Go workspace inherits the `sing-vmess` replacement. Local, CI, and OpenWrt builds use this entry point.
+2. The [build script](scripts/embedded-core.py) archives upstream `36c518d` (`v1.14.7`) and applies [the patch series](../core/patches/series) in a temporary directory. The Go workspace inherits the `sing-vmess` replacement. The fork includes the pinned upstream VMess fixes and adds cancellable VLESS encryption handshakes. Local, CI, and OpenWrt builds use this entry point.
 3. [Core lifecycle](internal/service/singbox.go) uses `Box.Start/Close`. Validation and startup use the same candidate bytes. Safe startup failures restore the old instance and preserve the active file. Readiness requires network ownership, enabled DNS takeover, and node exposure synchronization. Connections can be interrupted during reload.
 4. REST and WebSocket paths remain compatible. Runtime reports `core_mode: embedded` and instance uptime. Traffic counters and logs come from the instance. The legacy installation GET returns the pinned version and POST returns HTTP 409. Old data and binaries are retained.
 5. Library validation covers generated, active, and protected configurations. Geo SRS compilation, validation, and `geoip-private` decompilation run in process. Candidate validation opens no listeners or TUN interface. SRS replacement follows successful validation.

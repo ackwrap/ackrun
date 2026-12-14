@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -59,11 +60,23 @@ type sshSingboxDeployment struct {
 }
 
 type sshSingboxCommandOutput struct {
+	mu       sync.Mutex
 	buffer   bytes.Buffer
 	overflow bool
 }
 
+func (output *sshSingboxCommandOutput) result(err error) ([]byte, error) {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	if err == nil && output.overflow {
+		err = errors.New("SSH sing-box command output is too large")
+	}
+	return bytes.Clone(output.buffer.Bytes()), err
+}
+
 func (output *sshSingboxCommandOutput) Write(content []byte) (int, error) {
+	output.mu.Lock()
+	defer output.mu.Unlock()
 	written := len(content)
 	remaining := sshSingboxMaximumOutput - output.buffer.Len()
 	if remaining <= 0 {
@@ -695,7 +708,12 @@ func runSSHSingboxCommand(ctx context.Context, client *ssh.Client, command strin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Deployment owns this connection, including the channel-opening phase.
+	stopOpen := context.AfterFunc(ctx, func() { _ = client.Close() })
 	session, err := client.NewSession()
+	if !stopOpen() {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -709,21 +727,17 @@ func runSSHSingboxCommand(ctx context.Context, client *ssh.Client, command strin
 	go func() { completed <- session.Run(command) }()
 	select {
 	case runErr := <-completed:
-		if output.overflow {
-			return output.buffer.Bytes(), errors.New("SSH sing-box command output is too large")
-		}
-		return output.buffer.Bytes(), runErr
+		return output.result(runErr)
 	case <-ctx.Done():
-		if signalErr := session.Signal(ssh.SIGTERM); signalErr == nil {
-			select {
-			case <-completed:
-				return output.buffer.Bytes(), ctx.Err()
-			case <-time.After(sshSingboxRollbackGrace):
-			}
+		// Signal itself can block when the peer stops reading. Bound the
+		// entire rollback grace period, including the signal write.
+		forceClose := time.AfterFunc(sshSingboxRollbackGrace, func() { _ = client.Close() })
+		defer forceClose.Stop()
+		if signalErr := session.Signal(ssh.SIGTERM); signalErr != nil {
+			_ = client.Close()
 		}
-		_ = session.Close()
-		_ = client.Close()
-		return output.buffer.Bytes(), ctx.Err()
+		<-completed
+		return output.result(ctx.Err())
 	}
 }
 

@@ -1026,10 +1026,10 @@ index c10f121..933b454 100644
  func (r *Router) AppendTracker(tracker adapter.ConnectionTracker) {
 diff --git a/route/runtime_routing.go b/route/runtime_routing.go
 new file mode 100644
-index 0000000..297ad8c
+index 0000000000000000000000000000000000000000..8d03d2815de05b4f23979448bdd0bdd1961d5616
 --- /dev/null
 +++ b/route/runtime_routing.go
-@@ -0,0 +1,656 @@
+@@ -0,0 +1,659 @@
 +package route
 +
 +import (
@@ -1077,7 +1077,7 @@ index 0000000..297ad8c
 +
 +type runtimeAccessEventRing struct {
 +	access      sync.Mutex
-+	items       [runtimeAccessEventRingSize]adapter.RuntimeAccessEvent
++	items       []adapter.RuntimeAccessEvent
 +	start       int
 +	count       int
 +	latest      uint64
@@ -1657,6 +1657,9 @@ index 0000000..297ad8c
 +	}
 +	event.ID = candidate
 +	r.latest = candidate
++	if r.items == nil {
++		r.items = make([]adapter.RuntimeAccessEvent, runtimeAccessEventRingSize)
++	}
 +	if r.count < len(r.items) {
 +		r.items[(r.start+r.count)%len(r.items)] = event
 +		r.count++
@@ -1668,7 +1671,7 @@ index 0000000..297ad8c
 +}
 +
 +func (r *runtimeAccessEventRing) clearLocked() {
-+	r.items = [runtimeAccessEventRingSize]adapter.RuntimeAccessEvent{}
++	r.items = nil
 +	r.start = 0
 +	r.count = 0
 +}

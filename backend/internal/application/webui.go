@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -44,16 +45,20 @@ func registerWebUI(router *gin.Engine) error {
 		}
 		fileName := strings.TrimPrefix(c.Request.URL.Path, "/")
 		if fileName != "" && fs.ValidPath(fileName) {
-			if data, readErr := fs.ReadFile(dist, fileName); readErr == nil {
-				contentType := mime.TypeByExtension(path.Ext(fileName))
-				if contentType == "" {
-					contentType = "application/octet-stream"
+			if file, openErr := dist.Open(fileName); openErr == nil {
+				defer file.Close()
+				if content, ok := file.(io.ReadSeeker); ok {
+					contentType := mime.TypeByExtension(path.Ext(fileName))
+					if contentType == "" {
+						contentType = "application/octet-stream"
+					}
+					if strings.HasPrefix(fileName, "assets/") {
+						c.Header("Cache-Control", "public, max-age=31536000, immutable")
+					}
+					c.Header("Content-Type", contentType)
+					http.ServeContent(c.Writer, c.Request, fileName, time.Time{}, content)
+					return
 				}
-				if strings.HasPrefix(fileName, "assets/") {
-					c.Header("Cache-Control", "public, max-age=31536000, immutable")
-				}
-				c.Data(http.StatusOK, contentType, data)
-				return
 			}
 		}
 		c.Header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
